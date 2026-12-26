@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   alias MishkaAutomation.Workflow.Page.SettingsForm
   alias MishkaAutomation.Workflow.Readable
   alias MishkaAutomationWeb.{Components, Leave, Meanwhile}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.MemoryPanel
   alias MishkaCmsCoreWeb.Live.Admin.Panel
   alias MishkaGervaz.Toast
@@ -172,6 +173,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
     assigns =
       assign(assigns,
         may?: MishkaAutomation.Hooks.WorkflowPage.publisher?(assigns.context),
+        rests: WorkflowParts.rests(assigns.workflow),
         deletable?: MayDelete.check(assigns.workflow, assigns.context.actor) == :ok,
         form_id: form_id(assigns)
       )
@@ -201,7 +203,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
         </div>
         <Meanwhile.saved_notice said={@saved_by} testid="settings-saved-by" class="mt-3" />
         <Panel.panel :let={choices} async={@choices} key={:choices} rows={6} class="mt-4">
-          <fieldset disabled={!@may?} class="m-0 border-0 p-0">
+          <fieldset disabled={!@may? or @rests != nil} title={@rests} class="m-0 border-0 p-0">
             <.live_component
               module={MishkaGervaz.Form.Web.Live}
               id={@form_id}
@@ -214,6 +216,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
           </fieldset>
           <div :if={@may?} class="mt-[18px] flex justify-end gap-2">
             <Components.action_button
+              why={@rests}
               phx-click="discard"
               phx-target={@myself}
               data-testid="settings-discard"
@@ -223,8 +226,11 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
             <button
               type="submit"
               form={@form_id <> "-form"}
+              disabled={@rests != nil}
+              title={@rests}
               data-testid="settings-save"
               class={[
+                "disabled:cursor-not-allowed disabled:opacity-60",
                 "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
                 Tailwind.working_class()
               ]}

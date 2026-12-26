@@ -46,7 +46,7 @@ defmodule MishkaAutomationWeb.Workflow.Proof do
   defp read(workflow, actor) do
     EvalSuite
     |> Ash.Query.filter(workflow_id == ^workflow.id)
-    |> Ash.Query.load([:cases_count, :current_run, :last_run, :alone_run])
+    |> Ash.Query.load([:cases_count, :current_run, :last_run, :alone_run, :rests?])
     |> Ash.Query.limit(1)
     |> Ash.read_one!(actor: actor, tenant: workflow.site_id)
   end

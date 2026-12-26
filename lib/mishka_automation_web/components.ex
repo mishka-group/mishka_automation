@@ -928,6 +928,8 @@ defmodule MishkaAutomationWeb.Components do
 
   With `navigate`, `patch` or `href` it is a link (`href` loads the page, as a link into the builder
   must); otherwise a `<button>`, and `rest` carries `phx-click`.
+
+  With `why` it rests: whatever it was, it is a button nobody can press, and it says why on hover.
   """
   attr(:variant, :atom,
     default: :secondary,
@@ -943,12 +945,34 @@ defmodule MishkaAutomationWeb.Components do
   attr(:href, :string, default: nil)
   attr(:type, :string, default: "button")
   attr(:class, :any, default: nil)
+  attr(:why, :string, default: nil, doc: "Why it rests; nil while it can be pressed.")
 
   attr(:rest, :global,
     include: ~w(disabled form name value aria-pressed aria-expanded target rel download)
   )
 
   slot(:inner_block)
+
+  # The reason stands around it: a button that is off gets no hover in every browser.
+  def action_button(%{why: "" <> _why} = assigns) do
+    assigns = assign(assigns, :rest, Map.put(assigns.rest, :disabled, true))
+
+    ~H"""
+    <span title={@why}>
+      <.action_button
+        variant={@variant}
+        icon={@icon}
+        icon_size={@icon_size}
+        icon_stroke={@icon_stroke}
+        label={@label}
+        class={@class}
+        {@rest}
+      >
+        {render_slot(@inner_block) || @label}
+      </.action_button>
+    </span>
+    """
+  end
 
   def action_button(%{navigate: nav, patch: patch, href: href} = assigns)
       when is_binary(nav) or is_binary(patch) or is_binary(href) do

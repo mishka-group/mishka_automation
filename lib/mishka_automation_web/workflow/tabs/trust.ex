@@ -50,6 +50,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomation.Workflow.Readable
   alias MishkaAutomationWeb.{Components, Design}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Budgets.{Cells, Form}
   alias MishkaAutomationWeb.Trust.{History, Parts, Rules}
   alias MishkaAutomationWeb.Workflow.{Page, StepChecks}
@@ -151,7 +152,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
               </div>
             </div>
             <div class="flex flex-wrap gap-2">
-              <Components.action_button :if={@may?} phx-click="lower" data-testid="trust-lower">
+              <Components.action_button
+                :if={@may?}
+                why={WorkflowParts.rests(@workflow)}
+                phx-click="lower"
+                data-testid="trust-lower"
+              >
                 {gettext("Lower it")}
               </Components.action_button>
               <Components.action_button

@@ -36,7 +36,9 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
 
   It follows `automation:trigger:<workflow_id>` and the site's signals; the page hands it what it hears (`heard:`), and
   `changed:`/`retry:` read it again. Adding, changing, switching and removing need the publisher
-  role in the workflow's project; a viewer sees the cards only.
+  role in the workflow's project; a viewer sees the cards only. While the workflow is archived each
+  of those buttons rests and says why (`MishkaAutomationWeb.Templates.WorkflowParts.rests/1`), and the
+  actions refuse it (`MishkaAutomation.Resources.Validations.WorkflowNotArchived`).
   """
 
   use Phoenix.LiveComponent
@@ -49,8 +51,9 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   alias MishkaAutomation.{Scope, Topics, Trigger}
   alias MishkaAutomation.Triggers.{TriggerForm, Unstarted}
   alias MishkaAutomation.TriggerType.Webhook
-  alias MishkaAutomation.Workflow.{Draft, Readable}
+  alias MishkaAutomation.Workflow.{Draft, Readable, States}
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Triggers.Words
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, Windows}
@@ -180,6 +183,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
          {:ok, back} <-
            Scope.update(trigger, :bring_back, socket.assigns.context.actor) do
       Toast.send_toast(:ok, gettext("The trigger \"{$title}\" is back.", title: back.title))
+    else
+      refused -> refused(refused, gettext("You may not bring this trigger back."))
     end
 
     read(socket)
@@ -245,7 +250,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
            Scope.update(trigger, :switch, %{on: !trigger.on}, socket.assigns.context.actor) do
       switched_toast(switched)
     else
-      _refused -> Toast.send_toast(:error, gettext("You may not switch this trigger."))
+      refused -> refused(refused, gettext("You may not switch this trigger."))
     end
 
     {:noreply, read(socket)}
@@ -287,8 +292,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           undo: %{trigger_back: removed.id}
         )
 
-      {:error, _refused} ->
-        Toast.send_toast(:error, gettext("You may not remove this trigger."))
+      refused ->
+        refused(refused, gettext("You may not remove this trigger."))
     end
 
     {:noreply, socket |> assign(:removing, nil) |> read()}
@@ -315,8 +320,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
 
           shown_secret(renewed, secret, socket.assigns[:host])
 
-        _refused ->
-          Toast.send_toast(:error, gettext("You may not make a new secret for this trigger."))
+        refused ->
+          refused(refused, gettext("You may not make a new secret for this trigger."))
           socket.assigns.secret
       end
 
@@ -325,6 +330,12 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   end
 
   def handle_event("new_secret", _params, socket), do: {:noreply, socket}
+
+  # What a value of the trigger or the state of its workflow refuses is said in its own words.
+  defp refused({:error, %Ash.Error.Invalid{} = error}, _may_not),
+    do: Toast.send_toast(:error, States.message(error))
+
+  defp refused(_forbidden_or_gone, may_not), do: Toast.send_toast(:error, may_not)
 
   defp find(socket, id), do: Enum.find(socket.assigns.triggers || [], &(&1.id == id))
 
@@ -400,6 +411,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
         waiting: Words.waiting(assigns.starts || %{}),
         unlogged: Words.unlogged(assigns.starts || %{}),
         builder: builder_row(assigns.triggers || []),
+        rests: WorkflowParts.rests(assigns.record),
         starts: start_names(Readable.of(assigns.record))
       )
 
@@ -412,6 +424,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
         <Components.action_button
           :if={@may?}
           icon="plus"
+          why={@rests}
           phx-click="add"
           phx-target={@myself}
           data-testid="triggers-add"
@@ -549,7 +562,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
             phx-click="switch"
             phx-value-id={trigger.id}
             phx-target={@myself}
-            disabled={!@may?}
+            disabled={!@may? or @rests != nil}
+            title={@rests}
             aria-pressed={to_string(trigger.on)}
             aria-label={gettext("Turn this trigger on or off")}
             data-testid="trigger-switch"
@@ -638,6 +652,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           <Components.action_button
             :if={@may? and trigger.type == "webhook"}
             icon="key"
+            why={@rests}
             phx-click="ask_new_secret"
             phx-value-id={trigger.id}
             phx-target={@myself}
@@ -647,6 +662,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           </Components.action_button>
           <Components.action_button
             icon="beaker"
+            why={@rests}
             phx-click="test"
             phx-value-id={trigger.id}
             phx-target={@myself}
@@ -657,6 +673,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           <Components.action_button
             :if={@may? and not trigger.from_draft}
             icon="edit"
+            why={@rests}
             phx-click="edit"
             phx-value-id={trigger.id}
             phx-target={@myself}
@@ -664,23 +681,27 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           >
             {gettext("Edit")}
           </Components.action_button>
-          <.link
+          <Components.action_button
             :if={trigger.from_draft}
+            icon="edit"
+            why={@rests}
             href={Routes.builder_path(@record.id)}
-            class="mk-b2 inline-flex max-[640px]:hidden h-9 items-center justify-center gap-[7px] rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f] no-underline"
+            class={Components.wide_only()}
             data-testid="trigger-edit-builder"
           >
-            <Components.glyph name="edit" size={14} />{gettext("Edit in the builder")}
-          </.link>
+            {gettext("Edit in the builder")}
+          </Components.action_button>
           <button
             :if={@may? and not trigger.from_draft}
             type="button"
             phx-click="ask_remove"
             phx-value-id={trigger.id}
             phx-target={@myself}
+            disabled={@rests != nil}
+            title={@rests}
             aria-label={gettext("Remove this trigger")}
             data-testid="trigger-remove"
-            class="flex h-8 w-8 flex-none cursor-pointer items-center justify-center rounded-lg border border-[#f0dcd8] bg-[#fdf3f1] text-[#c0473d]"
+            class="disabled:cursor-not-allowed disabled:opacity-60 flex h-8 w-8 flex-none cursor-pointer items-center justify-center rounded-lg border border-[#f0dcd8] bg-[#fdf3f1] text-[#c0473d]"
           >
             <Components.glyph name="trash" size={14} />
           </button>

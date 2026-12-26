@@ -7,6 +7,8 @@
   the run's page with its card, in the builder before it is published, and in the answer an agent or a script gets.
 - The card for keeping or sharing a note shows the note: its text, its memory and who will find it, as the person who
   decides may read it.
+- An archived workflow's page rests every button that would start or change something, with the reason on hover, and the
+  actions behind them refuse too: its triggers, settings, level and kept memory stay as they are until it is restored.
 - What it costs to embed a site counts the titles and headings that are sent too, and says about how much and at most.
 - The "New workflow" form and the trigger form ask a schedule its day and its time and say its next three starts, as the
   builder does.

@@ -254,6 +254,24 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
     refute has_element?(view, "[data-testid=eval-suite-banner-passed]")
   end
 
+  test "the tab of an archived workflow rests its run button with the words of the suite's page",
+       ctx do
+    {suite, _kase, _view} = mugs!(ctx)
+    MishkaAutomation.archive_workflow!(ctx.workflow, actor: ctx.admin, tenant: ctx.site.id)
+    master = create_user_with_permissions!(["*"])
+    :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+    why = ~s([title="#{MishkaAutomationWeb.Evals.Words.cannot(%{rests?: true})}"] )
+    page = open(ctx.conn, Routes.eval_suite_path(suite.id))
+    assert has_element?(page, why <> "[data-testid=eval-suite-run][disabled]")
+
+    for conn <- [ctx.conn, log_in(build_conn_for_host(), master)] do
+      tab = open(conn, Routes.workflow_path(ctx.workflow.id, "checks"))
+      assert has_element?(tab, why <> "[data-testid=checks-run-suite][disabled]")
+      tab |> with_target("[data-testid=workflow-checks]") |> render_click("run_suite", %{})
+      assert unmarked(render(tab)) =~ "Its workflow is archived. Restore the workflow to run"
+    end
+  end
+
   test "the suite of an archived workflow rests, and comes back with it", ctx do
     without_shipped!()
     {suite, kase, _view} = mugs!(ctx)

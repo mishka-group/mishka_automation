@@ -372,6 +372,24 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     assert reread(ctx).memory_state == :durable
   end
 
+  test "an archived workflow's presses rest and say why, but what is in flight can still be stopped",
+       ctx do
+    id = ctx.workflow.id
+    MishkaAutomation.archive_workflow!(ctx.workflow, opts(ctx))
+    view = open(ctx.admin, ctx.workflow)
+    why = ~s([title^="It is archived, so nothing here starts or changes it."] )
+
+    for button <- ["memory-pause-#{id}", "memory-durable-#{id}", "memory-cap-save"],
+        do: assert(has_element?(view, why <> "[data-testid=#{button}][disabled]"), button)
+
+    assert has_element?(view, why <> "[data-testid=memory-limits-save][disabled]")
+
+    view |> element("[data-testid=memory-cancel-#{id}]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => ""})
+    refute unmarked(render(view)) =~ "can't be changed"
+    assert reread(ctx).memory_state == :on
+  end
+
   test "a site taken off the memory sites says it runs durable, and a durable workflow has no panel",
        ctx do
     {:ok, _off} = Settings.put(Memory.sites_key(), [])

@@ -81,6 +81,7 @@ defmodule MishkaAutomation.Trigger do
 
   alias MishkaAutomation.Resources.{Actions, Changes}
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
+  alias MishkaAutomation.Resources.Validations.WorkflowNotArchived
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
@@ -229,6 +230,7 @@ defmodule MishkaAutomation.Trigger do
       primary? true
       accept [:workflow_id, :type, :settings, :dedupe]
       validate {TenantContext, require_master: false}
+      validate WorkflowNotArchived, before_action?: true
 
       validate {TenantIsolation,
                 field: :workflow_id,
@@ -245,6 +247,7 @@ defmodule MishkaAutomation.Trigger do
       accept [:site_id, :workflow_id, :type, :settings, :dedupe]
       validate present(:site_id)
       validate {TenantContext, require_master: true}
+      validate WorkflowNotArchived, before_action?: true
       change TenantFromSite
 
       validate {TenantIsolation,
@@ -263,6 +266,7 @@ defmodule MishkaAutomation.Trigger do
       require_atomic? false
       accept [:type, :settings, :dedupe]
       validate {TenantContext, require_master: false}
+      validate WorkflowNotArchived, before_action?: true
       validate attribute_equals(:from_draft, false)
       change Changes.BuildTrigger
       change Changes.MayAnswer
@@ -274,6 +278,7 @@ defmodule MishkaAutomation.Trigger do
       accept [:type, :settings, :dedupe]
       multitenancy :bypass
       validate {TenantContext, require_master: true}
+      validate WorkflowNotArchived, before_action?: true
       change TenantFromSite
       validate attribute_equals(:from_draft, false)
       change Changes.BuildTrigger
@@ -284,6 +289,7 @@ defmodule MishkaAutomation.Trigger do
       description "Switches a trigger on or off, at once."
       require_atomic? false
       validate {TenantContext, require_master: false}
+      validate WorkflowNotArchived, before_action?: true
       argument :on, :boolean, allow_nil?: false
       change set_attribute(:on, arg(:on))
       change Changes.BuildTrigger
@@ -295,6 +301,7 @@ defmodule MishkaAutomation.Trigger do
       require_atomic? false
       multitenancy :bypass
       validate {TenantContext, require_master: true}
+      validate WorkflowNotArchived, before_action?: true
       change TenantFromSite
       argument :on, :boolean, allow_nil?: false
       change set_attribute(:on, arg(:on))
@@ -304,7 +311,9 @@ defmodule MishkaAutomation.Trigger do
 
     update :remove do
       description "Removes a trigger; it can be brought back. The builder's own trigger is removed only in the builder."
+      require_atomic? false
       validate {TenantContext, require_master: false}
+      validate WorkflowNotArchived, before_action?: true
       validate attribute_equals(:from_draft, false)
       change set_attribute(:removed_at, &DateTime.utc_now/0)
     end
@@ -314,6 +323,7 @@ defmodule MishkaAutomation.Trigger do
       require_atomic? false
       multitenancy :bypass
       validate {TenantContext, require_master: true}
+      validate WorkflowNotArchived, before_action?: true
       change TenantFromSite
       validate attribute_equals(:from_draft, false)
       change set_attribute(:removed_at, &DateTime.utc_now/0)
@@ -323,6 +333,7 @@ defmodule MishkaAutomation.Trigger do
       description "Brings back a removed trigger."
       require_atomic? false
       validate {TenantContext, require_master: false}
+      validate WorkflowNotArchived, before_action?: true
       change set_attribute(:removed_at, nil)
       change Changes.BuildTrigger
       change Changes.MayAnswer
@@ -333,6 +344,7 @@ defmodule MishkaAutomation.Trigger do
       require_atomic? false
       multitenancy :bypass
       validate {TenantContext, require_master: true}
+      validate WorkflowNotArchived, before_action?: true
       change TenantFromSite
       change set_attribute(:removed_at, nil)
       change Changes.BuildTrigger
@@ -344,6 +356,7 @@ defmodule MishkaAutomation.Trigger do
       require_atomic? false
       accept []
       validate {TenantContext, require_master: false}
+      validate WorkflowNotArchived, before_action?: true
       validate attribute_equals(:type, "webhook")
 
       metadata :secret, :string do
@@ -360,6 +373,7 @@ defmodule MishkaAutomation.Trigger do
       accept []
       multitenancy :bypass
       validate {TenantContext, require_master: true}
+      validate WorkflowNotArchived, before_action?: true
       change TenantFromSite
       validate attribute_equals(:type, "webhook")
 

@@ -6,7 +6,9 @@ defmodule MishkaAutomation.Workflow.ArchivedTest do
   @moduledoc """
   An archived workflow runs nothing (ADR 0058): a card of its runs can't be answered from then on, a
   minute later its runs end with the archive's reason, and an Undo before that loses nothing. The
-  question says how many end, and a master and a site's admin read the same.
+  question says how many end, and a master and a site's admin read the same. Until it is restored
+  nothing on its page starts or changes it: each button rests and says why, and the action behind it
+  refuses too.
   """
   # The job queue is every test's.
   use MishkaAutomation.ConnCase, async: false
@@ -18,7 +20,7 @@ defmodule MishkaAutomation.Workflow.ArchivedTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{People, Run, Wait}
+  alias MishkaAutomation.{People, Run, Scope, Trigger, Wait}
   alias MishkaAutomation.Workflow.{Archived, PutBack}
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -204,6 +206,124 @@ defmodule MishkaAutomation.Workflow.ArchivedTest do
       assert html =~ others
       assert html =~ "Why: Its workflow was archived: Replaced"
     end
+  end
+
+  @rests "It is archived, so nothing here starts or changes it. Restore it first."
+
+  # Two versions, one trigger of the builder's and one webhook of its own.
+  defp on_shelf!(ctx, name) do
+    workflow = asks!(ctx, name)
+    webhook = %{workflow_id: workflow.id, type: "webhook", settings: %{"verify" => "hmac_sha256"}}
+    trigger = MishkaAutomation.add_trigger!(webhook, ctx.opts)
+
+    again =
+      workflow
+      |> Ash.Changeset.for_update(:publish, %{note: "Again"}, ctx.opts)
+      |> Ash.update!()
+
+    {again, trigger, archive!(ctx, again)}
+  end
+
+  test "its page's buttons rest and say why, and work again once it is restored", ctx do
+    {_live, trigger, archived} = on_shelf!(ctx, "Old")
+
+    resting = %{
+      "" => ~w(lane-builder latest-try),
+      "checks" => ~w(checks-add),
+      "triggers" => ~w(triggers-add),
+      "trust" => ~w(trust-lower),
+      "versions" => ~w(version-1-back),
+      "settings" => ~w(settings-discard settings-save)
+    }
+
+    on_card = ~w(trigger-switch trigger-new-secret trigger-test trigger-edit trigger-remove)
+    places = [{"triggers", "[data-testid=trigger-#{trigger.id}] ", on_card}]
+    places = places ++ for {tab, buttons} <- resting, do: {tab, "", buttons}
+
+    pages = fn ->
+      for person <- people(ctx), {tab, place, buttons} <- places do
+        conn = log_in(build_conn_for_host(), person)
+        {:ok, view, _html} = live(conn, "#{@root}/workflows/#{archived.id}?tab=#{tab}")
+        render_async(view)
+        render_async(view)
+        {view, place, Enum.map(buttons, &"[data-testid=#{&1}]")}
+      end
+    end
+
+    why = ~s([title="#{@rests}"])
+
+    for {view, place, buttons} <- pages.(), button <- buttons do
+      assert has_element?(view, "#{place}#{why} #{button}, #{place}#{button}#{why}"), button
+      refute has_element?(view, "#{place}a#{button}[href]"), button
+    end
+
+    MishkaAutomation.unarchive_workflow!(archived, ctx.opts)
+
+    for {view, place, buttons} <- pages.(), button <- buttons do
+      assert has_element?(view, place <> button), button
+      refute has_element?(view, why), button
+      refute has_element?(view, "#{place}#{button}[disabled]"), button
+    end
+  end
+
+  test "the actions behind those buttons refuse too, for a site's admin and a master", ctx do
+    for person <- people(ctx) do
+      {_live, trigger, archived} = on_shelf!(ctx, "Old #{person.id}")
+      site_id = ctx.site.id
+      triggers = "Its workflow is archived. Restore the workflow to change its triggers."
+      itself = "It is archived, so it can't be changed. Bring it back first."
+      add = %{workflow_id: archived.id, type: "signal", settings: %{"name" => "late"}}
+
+      refused = [
+        {triggers, Scope.create(Trigger, :add, add, person, site_id)},
+        {triggers, Scope.update(trigger, :edit, %{dedupe: false}, person)},
+        {triggers, Scope.update(trigger, :switch, %{on: false}, person)},
+        {triggers, Scope.update(trigger, :new_secret, person)},
+        {triggers, Scope.update(trigger, :remove, person)},
+        {triggers, Scope.update(trigger, :bring_back, person)},
+        {itself, Scope.update(archived, :lower_level, %{level: 1, reason: "Late"}, person)},
+        {itself, Scope.update(archived, :update_settings, %{name: "Late"}, person)},
+        {itself, Scope.update(archived, :control_memory, %{memory_at_once: 3}, person)}
+      ]
+
+      for {why, answer} <- refused do
+        assert {:error, error} = answer
+        assert unmarked(Exception.message(error)) =~ why
+      end
+
+      assert {:ok, %{__metadata__: %{signal: %{outcome: :failed, run_id: nil}}}} =
+               Scope.update(trigger, :send_test, %{}, person)
+
+      version = archived.live_version_id
+
+      assert {:error, _the_state_machine} =
+               Scope.update(archived, :restore, %{version_id: version}, person)
+
+      assert {:ok, _back} = Scope.update(archived, :unarchive, person)
+      assert {:ok, %{on: false}} = Scope.update(trigger, :switch, %{on: false}, person)
+    end
+  end
+
+  test "a press on a page that was open when it was archived says why it did nothing", ctx do
+    workflow = asks!(ctx, "Old")
+    webhook = %{workflow_id: workflow.id, type: "webhook", settings: %{"verify" => "hmac_sha256"}}
+    trigger = MishkaAutomation.add_trigger!(webhook, ctx.opts)
+    conn = log_in(build_conn_for_host(), ctx.admin)
+    {:ok, view, _html} = live(conn, "#{@root}/workflows/#{workflow.id}?tab=triggers")
+
+    archive!(ctx, workflow)
+    render(view)
+    assert has_element?(view, ~s([title="#{@rests}"] [data-testid=triggers-add][disabled]))
+
+    for event <- ~w(switch test) do
+      view
+      |> with_target("[data-testid=triggers-tab]")
+      |> render_click(event, %{"id" => trigger.id})
+
+      assert unmarked(render(view)) =~ "archived"
+    end
+
+    refute has_element?(view, "[data-role=gervaz-toast-undo]")
   end
 
   defp read(conn, path) do

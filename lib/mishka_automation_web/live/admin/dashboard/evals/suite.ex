@@ -1270,7 +1270,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       |> assign(:last, last)
       |> assign(:running, loaded(suite.current_run))
       |> assign(:pill, pill(suite, last, assigns.trial))
-      |> assign(:cannot, cannot(suite))
+      |> assign(:cannot, Words.cannot(suite))
       |> assign(
         :tab_links,
         RecordPage.tab_links(
@@ -1395,19 +1395,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           >
             {gettext("Read your runs")}
           </Components.action_button>
-          <span :if={@may_manage?} title={@cannot}>
-            <Components.action_button
-              variant={:primary}
-              class="h-10!"
-              icon="play"
-              phx-click="eval_run_now"
-              phx-disable-with={gettext("Starting…")}
-              disabled={is_binary(@cannot)}
-              data-testid="eval-suite-run"
-            >
-              {gettext("Run it now")}
-            </Components.action_button>
-          </span>
+          <Components.action_button
+            :if={@may_manage?}
+            variant={:primary}
+            class="h-10!"
+            icon="play"
+            why={@cannot}
+            phx-click="eval_run_now"
+            phx-disable-with={gettext("Starting…")}
+            data-testid="eval-suite-run"
+          >
+            {gettext("Run it now")}
+          </Components.action_button>
         </:actions>
         <.banner
           suite={@suite}
@@ -1546,14 +1545,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   defp gone?(%{unready: %{gone?: gone?}}), do: gone?
   defp gone?(_ready), do: false
-
-  # Why its Run cannot be pressed, nil when it can.
-  defp cannot(%{current_run: %EvalRun{}}), do: gettext("It is running")
-  defp cannot(%{unready: %{gone?: true}}), do: gettext("It is not installed")
-  defp cannot(%{unready: %{why: why}}), do: gettext("It cannot be checked: {$why}", why: why)
-  defp cannot(%{cases_count: 0}), do: gettext("It has no case to run")
-  defp cannot(%{asked_at: %DateTime{}}), do: gettext("It waits its turn")
-  defp cannot(_ready), do: nil
 
   attr(:suite, :map, required: true)
   attr(:last, :map, default: nil)

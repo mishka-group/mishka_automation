@@ -752,6 +752,7 @@ defmodule MishkaAutomation.Workflow do
       description "Lowers its autonomy level at once, never raising it, and keeps why."
       require_atomic? false
       validate {TenantContext, require_master: false}
+      validate attribute_does_not_equal(:state, :archived), message: @archived
       argument :level, :integer, allow_nil?: false, constraints: [min: 1, max: 4]
       argument :reason, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 500]
       change Changes.LowerLevel
@@ -771,6 +772,7 @@ defmodule MishkaAutomation.Workflow do
       require_atomic? false
       multitenancy :bypass
       validate {TenantContext, require_master: true}
+      validate attribute_does_not_equal(:state, :archived), message: @archived
       change TenantFromSite
       argument :level, :integer, allow_nil?: false, constraints: [min: 1, max: 4]
       argument :reason, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 500]
