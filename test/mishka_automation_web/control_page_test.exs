@@ -908,6 +908,42 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     assert sheet =~ ~s(href="#{@path}")
   end
 
+  test "the thumb bar counts no card for a person who reads only their own", ctx do
+    MishkaCmsCore.Sidebar.Counts.put("automation.decisions", 70, :attention, ctx.site.id)
+
+    on_exit(fn ->
+      MishkaCmsCore.Sidebar.Counts.put("automation.decisions", 0, :plain, ctx.site.id)
+    end)
+
+    view =
+      ["admin:dashboard:automation:workflow"]
+      |> create_user_with_permissions!(site_id: ctx.site.id)
+      |> open()
+
+    assert has_element?(view, "[data-testid=thumb-decisions]")
+    refute has_element?(view, "[data-testid=thumb-decisions-count]")
+  end
+
+  # Drawn where the core hands no `@sidebar_counts`, the bar reads the site's numbers itself.
+  test "the thumb bar that is handed no counts asks who reads the number too", ctx do
+    MishkaCmsCore.Sidebar.Counts.put("automation.decisions", 70, :attention, ctx.site.id)
+
+    on_exit(fn ->
+      MishkaCmsCore.Sidebar.Counts.put("automation.decisions", 0, :plain, ctx.site.id)
+    end)
+
+    draw = fn permission ->
+      person = create_user_with_permissions!([permission], site_id: ctx.site.id)
+      render_component(&MishkaAutomationWeb.ThumbBar.thumb_bar/1, user: person)
+    end
+
+    assert draw.("admin:dashboard:automation:*") =~ "thumb-decisions-count"
+
+    narrow = draw.("admin:dashboard:automation:decision")
+    assert narrow =~ "thumb-decisions"
+    refute narrow =~ "thumb-decisions-count"
+  end
+
   test "the thumb bar's Decisions count moves while the page is open", ctx do
     on_exit(fn ->
       MishkaCmsCore.Sidebar.Counts.put("automation.decisions", 0, :plain, ctx.site.id)

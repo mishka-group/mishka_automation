@@ -19,6 +19,8 @@ defmodule MishkaAutomation.Spend.Page do
 
   The reads run as the system on the site they are given: a page asks `reads?/1` first, and
   shows no number of spend to a person who may not read usage (`MishkaAutomation.Usage.readers/0`).
+  Whoever holds the workflow or the run area reads it, a role in a project or none: it is the site's one
+  budget, and it says why a run stops.
   Only a master (`MishkaCmsCore.Accounts.Helper.master_user?/1`) reads every site or a site of
   its choosing; anyone else reads only their own site, and a read of another site, or of every
   site, is refused before it queries: its numbers are zeros.
