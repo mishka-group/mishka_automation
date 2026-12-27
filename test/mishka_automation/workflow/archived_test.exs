@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Workflow.ArchivedTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{People, Run, Scope, Trigger, Wait}
+  alias MishkaAutomation.{Budget, People, Run, Scope, Trigger, Wait}
   alias MishkaAutomation.Workflow.{Archived, PutBack}
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -231,7 +231,7 @@ defmodule MishkaAutomation.Workflow.ArchivedTest do
       "" => ~w(lane-builder latest-try),
       "checks" => ~w(checks-add),
       "triggers" => ~w(triggers-add),
-      "trust" => ~w(trust-lower),
+      "trust" => ~w(trust-lower trust-change-budget),
       "versions" => ~w(version-1-back),
       "settings" => ~w(settings-discard settings-save)
     }
@@ -302,6 +302,73 @@ defmodule MishkaAutomation.Workflow.ArchivedTest do
       assert {:ok, _back} = Scope.update(archived, :unarchive, person)
       assert {:ok, %{on: false}} = Scope.update(trigger, :switch, %{on: false}, person)
     end
+  end
+
+  test "its budget is set and changed by nobody and may be deleted, by a site's admin and a master",
+       ctx do
+    for person <- people(ctx) do
+      {_live, _trigger, archived} = on_shelf!(ctx, "Old #{person.id}")
+      site_id = ctx.site.id
+      of_it = %{scope: :workflow, scope_id: archived.id, cap: 30}
+
+      set = &Scope.create(Budget, :set, Map.put(of_it, :period, &1), person, site_id)
+
+      assert {:error, error} = set.(:month)
+      assert Exception.message(error) =~ "Restore it to set or change its budget."
+
+      back = MishkaAutomation.unarchive_workflow!(archived, ctx.opts)
+      assert {:ok, budget} = set.(:month)
+      archive!(ctx, back)
+
+      assert {:error, error} = Scope.update(budget, :change, %{cap: 40}, person)
+      assert Exception.message(error) =~ "Restore it to set or change its budget."
+      assert :ok = Scope.destroy(budget, :remove, person)
+    end
+  end
+
+  test "New budget offers no archived workflow, and says why when one is sent", ctx do
+    {_live, _trigger, archived} = on_shelf!(ctx, "Old")
+    live = asks!(ctx, "Other")
+    picker = "[id^=multi-select-trust-budget-form][id$=-workflow_ids]"
+
+    for person <- people(ctx) do
+      conn = log_in(build_conn_for_host(), person)
+      {:ok, view, _html} = live(conn, "#{@root}/trust?tab=budgets")
+      render_async(view)
+      view |> element("[data-testid=trust-budget-new]") |> render_click()
+      view |> element(picker) |> render_hook("relation_focus", %{"filter" => "workflow_ids"})
+
+      assert has_element?(view, "#{picker} [role=option]", live.name)
+      refute has_element?(view, "#{picker} [role=option]", archived.name)
+
+      params = %{
+        scope: :workflow,
+        workflow_ids: [archived.id],
+        amount: 30,
+        period: :month,
+        site_id: ctx.site.id
+      }
+
+      assert {:error, error} =
+               MishkaAutomation.Trust.BudgetForm
+               |> Ash.Changeset.for_create(:save, params, actor: person)
+               |> Ash.create()
+
+      assert Exception.message(error) =~ "The workflow is archived."
+    end
+  end
+
+  test "its card of a start by hand says that it starts nothing, never that it is always on",
+       ctx do
+    {_live, _trigger, archived} = on_shelf!(ctx, "Old")
+    conn = log_in(build_conn_for_host(), ctx.admin)
+    path = "#{@root}/workflows/#{archived.id}?tab=triggers"
+
+    assert read(conn, path) =~ "archived: it starts nothing"
+    refute read(conn, path) =~ "always on"
+
+    MishkaAutomation.unarchive_workflow!(archived, ctx.opts)
+    assert read(conn, path) =~ "always on"
   end
 
   test "a press on a page that was open when it was archived says why it did nothing", ctx do

@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   `{:workflow_window, :open | :close, id}`): its close button, backdrop, Escape and Cancel ask
   "Discard your changes?" first when the form holds changes. A workflow with no trigger by hand shows the always-on
   "By hand" card. A By hand trigger has no on/off switch: Run now works whatever it holds, so its
-  card says "always on" instead.
+  card says "always on" instead, or that it starts nothing while the workflow is archived.
 
   The builder's trigger cards are designed in the builder, one per start; each row here follows
   its start (`start_key`) each time the workflow goes live. Its card says so, names its start
@@ -551,7 +551,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
             {(@rests && gettext("archived: it starts nothing")) || Words.next(trigger)}
           </span>
           <span
-            :if={trigger.type == "manual"}
+            :if={trigger.type == "manual" and is_nil(@rests)}
             class="text-right text-xs font-medium text-[#6f6d68]"
             data-testid="trigger-always-on"
           >
@@ -722,7 +722,9 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           >
             <Components.chip>{gettext("By hand")}</Components.chip>
           </.head>
-          <span class="text-right text-xs font-medium text-[#6f6d68]">{gettext("always on")}</span>
+          <span class="text-right text-xs font-medium text-[#6f6d68]" data-testid="trigger-by-hand-on">
+            {(@rests && gettext("archived: it starts nothing")) || gettext("always on")}
+          </span>
         </div>
         <div class={[
           "mt-3 rounded-[10px] border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-2 text-[11.5px] text-[#4f4bcc]",

@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- Needs ash 3.43.0 and ash_json_api 1.9.0, with their safety fixes. A caller without an account is refused a person's own
+  rows and a project's, as before.
 - A note that a workflow keeps and that waits for a person says so: in the step's output (`waits`, `said`, `note_id`), on
   the run's page with its card, in the builder before it is published, and in the answer an agent or a script gets.
 - The card for keeping or sharing a note shows the note: its text, its memory and who will find it, as the person who
@@ -20,7 +22,8 @@
 - The waiting cards of an agent end by themselves when the person it acts for can no longer use the hub, with one line in
   Activity, and the agent reads why. Hosts run `mix ash.codegen` and `mix ash.migrate` for a new column and index.
 - An archived workflow's page rests every button that would start or change something, with the reason on hover, and the
-  actions behind them refuse too: its triggers, settings, level and kept memory stay as they are until it is restored.
+  actions behind them refuse too: its triggers, settings, level, budget and kept memory stay as they are until it is
+  restored. A budget it has can still be deleted on Trust and budgets.
 - A decision card that waits since before titles said names is titled with its tool's name on the Decisions page.
 - Settings, Connections keeps the health in sight on a laptop: a narrower table leaves out other values
   instead of cutting it.

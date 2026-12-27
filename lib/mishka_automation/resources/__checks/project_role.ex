@@ -94,8 +94,10 @@ defmodule MishkaAutomation.Resources.Checks.ProjectRole do
   @impl true
   def describe(opts), do: "actor's role in the project may do what #{opts[:role]} does"
 
-  # A line of the log may belong to no run: then to the workflow or the project it is about.
   @impl true
+  def filter(nil, _authorizer, _opts), do: expr(false)
+
+  # A line of the log may belong to no run: then to the workflow or the project it is about.
   def filter(actor, %{resource: MishkaAutomation.RunEvent}, opts) do
     roles = at_least(opts[:role], site(actor))
     of_run = member([:run, :workflow], roles)

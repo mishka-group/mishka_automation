@@ -35,6 +35,7 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeRead, KnowledgeSearch}
   alias MishkaAutomation.{LedgerExport, LogExport, RunExport}
+  alias MishkaAutomation.{PromptShadow, PromptShadowAnswer}
   alias MishkaAutomation.Resources.Checks.OwnRow
   alias MishkaAutomation.{Run, Scope, ThemeImport, Version}
   alias MishkaAutomation.Test.Hub
@@ -192,6 +193,16 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
           assert {resource, Ash.count!(resource, run) > 0} == {resource, resource in open}
         end
       end
+    end
+  end
+
+  test "nobody signed in is refused a person's own rows and a project's, not answered an empty list",
+       ctx do
+    nobody = [actor: nil, tenant: ctx.site.id, authorize_with: :error]
+
+    for resource <- [PromptShadow, PromptShadowAnswer | Map.keys(own!(ctx, ctx.person))] do
+      assert {^resource, {:error, %Ash.Error.Forbidden{}}} =
+               {resource, Ash.read(resource, nobody)}
     end
   end
 
