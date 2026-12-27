@@ -35,6 +35,10 @@ defmodule MishkaAutomation.ToolChange do
   hub's manage area; a site's person turns one off only on their own site, and never the group a
   site's new keys start on (`automation.hub.key_group`).
 
+  `:client_live` keeps that a key or sign-in was let to change what is live without asking
+  (`:live_alone`) or asks again (`:live_asks`, ADR 0098), written by
+  `MishkaAutomation.HubClient :trust_live` in its own transaction.
+
   `:record` writes the change in the site's settings and keeps the line in one transaction
   (`MishkaAutomation.Settings.StandIns.tool_setting/3`,
   `MishkaAutomation.Resources.Changes.ToolChanged`): both are kept, or neither.
@@ -97,6 +101,7 @@ defmodule MishkaAutomation.ToolChange do
     rule :rule, :person, line: gettext_noop("Change what agents may do")
     rule :hub_open, :person, line: gettext_noop("Open the hub to anyone")
     rule :hub_group, :person, line: gettext_noop("Turn a built-in MCP off or on")
+    rule :client_live, :person, line: gettext_noop("Let an agent change what is live")
   end
 
   @doc "The permission names whose holders change what a tool may do on a site."
@@ -212,6 +217,15 @@ defmodule MishkaAutomation.ToolChange do
       change MishkaAutomation.Resources.Changes.HubGroupSwitched
     end
 
+    create :client_live do
+      description "Keeps that a key or sign-in may change what is live without asking, or asks again, as one line of the activity log. Only the switch itself writes it."
+      accept [:kind, :client_id, :reason]
+      validate one_of(:kind, [:live_alone, :live_asks])
+      validate present(:client_id)
+      change set_attribute(:tool, "hub:live")
+      change relate_actor(:by, allow_nil?: true)
+    end
+
     create :open_limits do
       description "Sets the ceilings of the MCPs without sign-in (calls a minute), on All sites for every site, kept as one line of the activity log."
       accept [:reason]
@@ -236,7 +250,7 @@ defmodule MishkaAutomation.ToolChange do
       authorize_if {AccessPermissions, permissions: @manage}
     end
 
-    policy action(:cards_ended) do
+    policy action([:cards_ended, :client_live]) do
       forbid_if always()
     end
 
@@ -290,7 +304,9 @@ defmodule MishkaAutomation.ToolChange do
                     :open_limits,
                     :group_off,
                     :group_on,
-                    :cards_ended
+                    :cards_ended,
+                    :live_alone,
+                    :live_asks
                   ]
     end
 
@@ -343,7 +359,7 @@ defmodule MishkaAutomation.ToolChange do
       attribute_public? true
       sortable? false
 
-      description "The key or sign-in of the site whose own rules a `:rule` line changed; nil for the site's."
+      description "The key or sign-in of the site whose own rules a `:rule` line changed, or that a `:client_live` line is about; nil for the site's."
     end
   end
 end

@@ -52,6 +52,8 @@ only here", and the card could say one thing while the door did another.
    `HubClient.rules` until 2026-12-18); an Ash action's in its resource, through the Spark
    extension `MishkaAutomation.Hub.AgentRules`. A key's `read_only`, an MCP's `reads_only` and a
    caller who is not staff become rules of the same shape when they are read.
+   One thing beside them loosens, and only for one key: its `live_alone` (ADR 0098) leaves out the ask
+   that an extension's rule brings in because of the record a call changes.
 5. **One reader.** `MishkaAutomation.Hub.Rules.verdict/4` decides for the catalogue (`for/2`,
    `find/3`, `describe/3`, `on_site/2`), the door and a workflow's tool step, and `box/2` for the
    hub card. A tool capped `:never`, or capped for a caller that could not see it anyway, answers

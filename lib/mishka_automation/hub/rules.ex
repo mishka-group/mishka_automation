@@ -63,11 +63,18 @@ defmodule MishkaAutomation.Hub.Rules do
   function), or an attribute a `create` sets itself with `set_attribute`, holds. A change of a
   record gives nothing to what it leaves out.
 
-  A derived tool's `rule_when` is about the record too: a call that changes a record which has one of
-  its values now asks as well, so a published post's words ask, setting it back to a draft asks, and
-  a draft's words run alone. `called/6` reads the record for it, once, and only when the rule could
-  still make the verdict stricter (`MishkaAutomation.Hub.Rules.OnRecord`). A plugin's rule with
-  `when` (`"hub:rules"`) stays about the input alone; no page makes a rule with `when`.
+  A derived tool's rule may be about the record too (its `rule_on`): a call that changes a record
+  which has one of those values now asks as well, so a published post's words ask, setting it back to
+  a draft asks, and a draft's words run alone. The two lists stand apart, since what a call may not
+  make alone and what may not be changed alone differ: marking a comment as spam asks, the words of
+  a spam comment do not. `called/6` reads the record for it, once, and only when the rule could
+  still make the verdict stricter (`MishkaAutomation.Hub.Rules.OnRecord`). An extension that names
+  no `rule_on` yet is asked by its `rule_when` for both. A plugin's rule with `when`
+  (`"hub:rules"`) stays about the input alone; no page makes a rule with `when`.
+
+  A key that staff trust with what is live (`MishkaAutomation.HubClient`'s `live_alone`, ADR 0098)
+  is not asked for the record on its own site: `called/6` leaves that ask out for it, and nothing
+  else. What the call itself makes live asks it still.
 
   ## Never allowed, at any level
 
@@ -352,7 +359,7 @@ defmodule MishkaAutomation.Hub.Rules do
     who = who(set, asker, group)
 
     (set.rules ++ who.rules ++ ash(tool) ++ declared(tool) ++ anyone(tool, who))
-    |> Enum.reject(&is_map(&1.when))
+    |> Enum.reject(&(is_map(&1.when) or is_map(&1.on)))
     |> Enum.flat_map(&capped(&1, tool, who))
     |> Enum.concat(blocked(set, tool, who))
     |> Enum.reduce(base(tool, set.policies), &stricter/2)
@@ -405,8 +412,8 @@ defmodule MishkaAutomation.Hub.Rules do
   workflow's "Use a CMS tool" step (`MishkaAutomation.StepType.ToolCall`).
 
   `record` is the record the call names, its id and the Ash options the call runs with
-  (`t:MishkaAutomation.Hub.Rules.OnRecord.named/0`): the tool's own rule about some input holds for
-  it too, see "A rule about some input". No query once the rules are kept, but one read of that
+  (`t:MishkaAutomation.Hub.Rules.OnRecord.named/0`): the tool's own rule about its record is asked
+  for it, see "A rule about some input". The answer's `on` or `when` says which of the two held. No query once the rules are kept, but one read of that
   record when the rule could make the verdict stricter.
 
       Rules.called(verdict, tool, %{"status" => "published"}, {:workflow, actor}, [site_id])
@@ -426,21 +433,38 @@ defmodule MishkaAutomation.Hub.Rules do
     |> Enum.reduce(verdict, fn site_id, held ->
       site_id |> of() |> with_input(held, tool, input, asked_on(asker, site_id))
     end)
-    |> with_record(tool, record)
+    |> with_record(tool, record, trusted?(asker, site_ids))
   end
 
-  defp with_record(verdict, _tool, nil), do: verdict
+  defp with_record(verdict, _tool, nil, _trusted?), do: verdict
 
-  defp with_record(verdict, tool, record) do
+  defp with_record(verdict, tool, record, trusted?) do
     case on_record(verdict, tool) do
-      nil -> verdict
-      rule -> if OnRecord.holds?(rule, tool, record), do: stricter(rule, verdict), else: verdict
+      nil ->
+        verdict
+
+      %Rule{cap: :ask} when trusted? ->
+        verdict
+
+      rule ->
+        if OnRecord.holds?(rule, tool, record),
+          do: rule |> of_record() |> stricter(verdict),
+          else: verdict
     end
   end
 
+  # A master's key may name another site, which its own site's staff do not speak for.
+  defp trusted?(%Caller{live_alone: true, site_id: own}, site_ids),
+    do: Enum.all?(site_ids, &(&1 == own))
+
+  defp trusted?(_asker, _site_ids), do: false
+
+  # Held by the record, so the input it is about too has no part in the answer.
+  defp of_record(%Rule{on: nil} = rule), do: rule
+  defp of_record(rule), do: %{rule | when: nil}
+
   @doc """
-  The tool's own rule about some input when a record that has one of its values could make `verdict`
-  stricter, or nil: also for a tool that changes no record. No query.
+  The tool's own rule when a record that has one of its values could make `verdict` stricter, or nil: also for a tool that changes no record. No query.
   """
   @spec on_record(Rule.t(), map()) :: Rule.t() | nil
   def on_record(%Rule{} = verdict, tool) do
@@ -507,7 +531,7 @@ defmodule MishkaAutomation.Hub.Rules do
 
   defp strictest(rules, verdict, tool, who) do
     rules
-    |> Enum.flat_map(&capped(&1, tool, who))
+    |> Enum.flat_map(&capped(%{&1 | on: nil}, tool, who))
     |> Enum.reduce(verdict, &stricter/2)
     |> for_nobody(who)
   end
@@ -647,7 +671,7 @@ defmodule MishkaAutomation.Hub.Rules do
   """
   @spec cap(t(), map()) :: Rule.t() | nil
   def cap(%__MODULE__{} = set, tool),
-    do: set |> on(tool) |> Enum.find(&(is_nil(&1.when) and everyone?(&1.scope)))
+    do: set |> on(tool) |> Enum.find(&(is_nil(&1.when) and is_nil(&1.on) and everyone?(&1.scope)))
 
   @doc """
   Whether the Library's choice `policy` (`:alone`, `:ask` or `:never`) is looser than `cap`, so
@@ -806,19 +830,29 @@ defmodule MishkaAutomation.Hub.Rules do
 
   # The rule a derived action carries (`MishkaCmsCore.Agent.Actions`, its map's `rule`), source
   # `:plugin` as an extension's: it only caps, so a site's choice may be stricter, never looser.
-  # Its `rule_when` is the rule's `when`: it holds only for a call whose input matches it.
+  # Its `rule_when` is the rule's `when` and its `rule_on` the rule's `on`: it holds only for a call
+  # whose input matches the one, or whose record the other.
   defp declared(%{rule: rule, name: name} = tool) when rule in [:ask, :person, :never],
-    do: [%Rule{tool: name, cap: rule, risks: [], source: :plugin, when: wanted(tool)}]
+    do: [
+      %Rule{
+        tool: name,
+        cap: rule,
+        risks: [],
+        source: :plugin,
+        when: wanted(Map.get(tool, :rule_when)),
+        on: wanted(Map.get(tool, :rule_on))
+      }
+    ]
 
   defp declared(_tool), do: []
 
-  defp wanted(%{rule_when: %{} = wanted}) when map_size(wanted) > 0,
+  defp wanted(%{} = wanted) when map_size(wanted) > 0,
     do:
       Map.new(wanted, fn {key, values} ->
         {to_string(key), values |> List.wrap() |> Enum.map(&to_string/1)}
       end)
 
-  defp wanted(_tool), do: nil
+  defp wanted(_every_call), do: nil
 
   @doc """
   What only a person does on `site_id`, as the hub card says it: the line of every `:person` rule

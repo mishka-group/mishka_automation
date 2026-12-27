@@ -706,6 +706,16 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       tone: :ok
     }
 
+  defp changes(%{live_alone: true}, false),
+    do: %{
+      title: gettext("May change what is live without asking"),
+      note:
+        gettext(
+          "A change that makes something live, and every other ask of this site, still waits for a person."
+        ),
+      tone: :warn
+    }
+
   defp changes(_client, false),
     do: %{
       title: gettext("May change things"),

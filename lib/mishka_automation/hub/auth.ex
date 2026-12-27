@@ -520,6 +520,7 @@ defmodule MishkaAutomation.Hub.Auth do
       group: group.key,
       tool_group: group |> Group.listed_as(client.list_mode) |> kept_to(client),
       read_only: client.read_only,
+      live_alone: client.live_alone,
       rules: Kept.of_row({:key, client.id}),
       calls_a_minute: client.calls_a_minute
     })

@@ -48,8 +48,9 @@ defmodule MishkaAutomation.Tools do
       (`builder:document:undo` takes back `builder:document:apply`);
     * `needs`, the permissions it needs, and `checks`, the stages that must pass for its receipt
       to say it worked;
-    * `rule` and `rule_when`, the rule its extension declared for a derived tool (`:ask`,
-      `:person`, `:never`, or nil; ADR 0026) and the input it is about (nil for every call),
+    * `rule`, `rule_when` and `rule_on`, the rule its extension declared for a derived tool (`:ask`,
+      `:person`, `:never`, or nil; ADR 0026), the input and the record it is about (both nil for
+      every call),
       copied from the hub's tool so the Library counts what a site offers as the hub does
       (`MishkaAutomation.Hub.Rules`).
 
@@ -87,6 +88,7 @@ defmodule MishkaAutomation.Tools do
     :down,
     :rule,
     :rule_when,
+    :rule_on,
     missing?: false,
     locked?: false,
     takes: [],

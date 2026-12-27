@@ -2140,7 +2140,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           </span>
           <span class="text-xs font-medium text-[#3a382f]">
             {(rule.line && Gettext.gettext(MishkaCmsCore.Gettext, rule.line)) ||
-              AsksWhen.text(%{rule: rule.cap, rule_when: rule.when}) || rule_cover(rule.tool)}
+              AsksWhen.text(%{rule: rule.cap, rule_when: rule.when, rule_on: rule.on}) ||
+              rule_cover(rule.tool)}
           </span>
           <span class="text-[11.5px] font-semibold text-[#5c5a54]">
             {Agent.source_text(rule.source, @site_name)}

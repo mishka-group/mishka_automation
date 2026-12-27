@@ -37,6 +37,10 @@ defmodule MishkaAutomation.Hub.Rule do
       whatever the client sent. It holds only for a call whose input names one of those values
       (`MishkaAutomation.Hub.Rules.with_input/3`); for a list or a card, where there is no input,
       it does not hold, so the tool stays offered and a call that matches still asks;
+    * `on`: only of a tool's own rule (its `rule_on`), never of one that is kept or that a plugin of
+      `"hub:rules"` hands over: the values the record a call changes has now, as `when` has them for
+      the input (`MishkaAutomation.Hub.Rules.OnRecord`). A list or a card has no record, so it does
+      not hold there either;
     * `scope`: where it holds: `site_id` (nil is every site), `group` (an MCP's key), `client_id`
       (one access key or sign-in), `who` (`:any`, `:staff`, `:site_user`, or `:anyone`: only a
       stranger on an open MCP, nobody signed in; `:any` and `:site_user` cover them too) and `via` (`:any`,
@@ -67,6 +71,7 @@ defmodule MishkaAutomation.Hub.Rule do
 
     field :line, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=300])"
     field :when, map(), validator: {__MODULE__, :when_shape}
+    field :on, map(), validator: {__MODULE__, :never_declared}
 
     sub_field :scope, struct(), authorized_fields: true do
       field :site_id, String.t(), derives: "validate(optional=[string, uuid])"
@@ -163,6 +168,13 @@ defmodule MishkaAutomation.Hub.Rule do
   def when_shape(:when, _wanted),
     do: {:error, :when, "Each input of when names its values, at most 20 of them."}
 
+  # Only the hub sets it, from what the tool's extension declared.
+  @doc false
+  def never_declared(:on, nil), do: {:ok, :on, nil}
+
+  def never_declared(:on, _values),
+    do: {:error, :on, "Only a tool's own rule is about its record."}
+
   defp condition?({key, values}) when (is_atom(key) or is_binary(key)) and is_list(values),
     do:
       length(values) in 1..20 and
@@ -242,6 +254,18 @@ defmodule MishkaAutomation.Hub.Rule do
   defp text(%Ash.CiString{} = value), do: Ash.CiString.value(value)
   defp text(value) when is_atom(value) or is_number(value), do: to_string(value)
   defp text(_value), do: nil
+
+  @doc """
+  Whether a tool's own `rule` holds for a record whose attributes are `now` (their names and values):
+  by its `on`, or by its `when` for a declaration that names no `on` yet. No query.
+  """
+  @spec holds_on?(t(), map()) :: boolean()
+  def holds_on?(%__MODULE__{} = rule, now), do: holds_for?(%{rule | when: about(rule)}, now)
+
+  @doc "The values of a record a tool's own `rule` is about: its `on`, or its `when`, or nil."
+  @spec about(t()) :: map() | nil
+  def about(%__MODULE__{on: nil, when: wanted}), do: wanted
+  def about(%__MODULE__{on: on}), do: on
 
   @doc "The map a rule is kept as in a setting or on a row: string keys, plain values."
   @spec kept(t()) :: map()

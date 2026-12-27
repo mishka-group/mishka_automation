@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.{HubClient, HubMcp, HubRule, ToolChange}
   alias MishkaAutomation.Test.Hub
+  alias MishkaCmsCore.Test.Factory
 
   @read "workflows.read"
   @draft "workflows.draft"
@@ -108,6 +109,58 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     view |> element(take_away(id)) |> render_click()
     render_submit(view, "question_confirm", %{"reason" => "Drafts are fine here"})
     gets.(2)
+  end
+
+  test "a site's admin lets a key change what is live, with why, and turns it off; the badge and the log follow",
+       ctx do
+    key = hub_key!(ctx, name: "prices", group: "dev", read_only: false)
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, key, tab: "rules")
+    {:ok, other, _html} = open_hub(ctx.master_conn, :client, key, tab: "rules")
+    switch = "[data-testid=hub-live-alone-switch]"
+    badge = "[data-testid=hub-live-alone-badge]"
+
+    assert has_element?(view, switch <> "[aria-checked=false]")
+    refute has_element?(view, badge)
+
+    view |> element(switch) |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => ""})
+    assert has_element?(view, switch <> "[aria-checked=false]")
+
+    # A why too long asks again with the typed text.
+    long = String.duplicate("prices ", 50)
+    render_submit(view, "question_confirm", %{"reason" => long})
+    assert render(view) =~ "prices prices"
+    assert has_element?(view, switch <> "[aria-checked=false]")
+
+    settled(other, fn ->
+      render_submit(view, "question_confirm", %{"reason" => "It keeps our prices"})
+    end)
+
+    for page <- [view, other] do
+      assert has_element?(page, switch <> "[aria-checked=true]")
+      assert has_element?(page, badge)
+    end
+
+    settled(view, fn -> other |> element(switch) |> render_click() end)
+    assert has_element?(view, switch <> "[aria-checked=false]")
+    refute has_element?(view, badge)
+  end
+
+  test "a key that only reads has no such switch, and who may not give the key more may not turn it on",
+       ctx do
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key, tab: "rules")
+    refute has_element?(view, "[data-testid=hub-live-alone]")
+
+    holder = Factory.create_user_with_permissions!(["*"], site_id: ctx.site.id)
+    key = hub_key!(ctx, actor: holder, name: "theirs", group: "dev", read_only: false)
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, key, tab: "rules")
+    assert has_element?(view, "[data-testid=hub-live-alone-switch][disabled]")
+
+    render_click(view, "hub_live_alone", %{"reason" => "Please"})
+    refute has_element?(view, "[data-testid=hub-live-alone-badge]")
+
+    assert %{live_alone: false} =
+             Ash.get!(HubClient, key.id, tenant: ctx.site.id, authorize?: false)
   end
 
   test "a paused MCP keeps its own Never on its Tools tab, and nobody gets its tools", ctx do
