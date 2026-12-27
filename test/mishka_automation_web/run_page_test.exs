@@ -190,6 +190,10 @@ defmodule MishkaAutomationWeb.RunPageTest do
            ) =~ "Approved (sandbox)"
   end
 
+  # The page has heard all that was sent before this. It reads the run again by a message of its own
+  # (`LivePage.soon/2`), which now stands before whatever the test asks next.
+  defp heard(view), do: view |> render() |> then(fn _html -> :ok end)
+
   defp step_row_id(run, step_id) do
     StepRun
     |> Ash.Query.filter(run_id == ^run.id and step_id == ^step_id)
@@ -1075,6 +1079,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, MishkaAutomation.Topics.run_events(run.id))
     drain()
     assert_receive %Phoenix.Socket.Broadcast{payload: %{data: %{kind: "run_finished"}}}
+    heard(view)
 
     assert render(view) =~ "Run finished well"
     assert has_element?(view, "[data-testid=run-panel][data-panel=finished]")
@@ -1198,6 +1203,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-approve]:not([disabled])")
     view |> element("[data-testid=run-approve]") |> render_click()
     drain()
+    heard(view)
 
     second = open.()
     refute second.id == first.id
