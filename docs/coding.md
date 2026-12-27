@@ -339,7 +339,7 @@ MISHKA_RUNNER_OPENCODE_KEY=MAKER_API_KEY
 ```
 
 `…_KEY` is the name of the variable that holds the key. Give the runner a key of its own, with a limit at the
-provider. The site needs a price for the model.
+provider. The site needs a price for the model: one it does not know is typed on the page of the machine.
 
 An address with `http://` is for a model on the machine's own network; one out in the world needs `https://`.
 
@@ -486,6 +486,10 @@ freed or given, and when a machine's limits or pause change.
   place and may take the task. It is claimed for it as `tasks.claim` does.
 - **What:** signed work with the model and its price (`Dispatch.Prices`), what is left of the limit of the task,
   the hosts the agent may reach, and words that name the task by its id (`Dispatch.Prompt`).
+- **A model without a known price** (`Machines.Price`): a person types it in the settings of the machine, in dollars for
+  a million tokens, or says that the model costs nothing, as a local one does. The price is for that model by its name:
+  once the machine runs another, it gets no work until someone says what that one costs. The limit is kept with the
+  typed price, and the page says who typed it and when. A typed price goes before the site's list.
 - **The token** (`Dispatch.Token`) stands beside the work. It opens the five `tasks.` tools of that one task and
   ends with the attempt. The machine has one hub client for it, of the kind `runner`, which a person can revoke.
 - **Again:** while the machine holds the task and nothing works on it, as the next attempt, in the same

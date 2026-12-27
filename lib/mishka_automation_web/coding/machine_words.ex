@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
 
   alias MishkaAutomation.Coding.Dispatch.Ready
   alias MishkaAutomation.Coding.Machines
-  alias MishkaAutomation.Coding.Machines.{Open, Steps}
+  alias MishkaAutomation.Coding.Machines.{Open, Price, Steps}
   alias MishkaAutomation.{CodingMachine, Plugins}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.Coding.{MachineChoices, TaskWords}
@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
 
   @doc "What a page loads with a machine to say it."
   @spec loads() :: list()
-  def loads, do: [:state, :seen_at, :owner_text, :key_name, site: [:name]]
+  def loads, do: [:state, :seen_at, :owner_text, :priced_by_text, :key_name, site: [:name]]
 
   @doc """
   The pill of its state, as `MishkaAutomationWeb.Components.pill/1` draws one. An agent that a person
@@ -411,21 +411,60 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
       {gettext("Runs as"), gettext("Its own release, beside the CMS")},
       {gettext("Agents"), found(machine)},
       {gettext("Signs in with"), gettext("The API keys of the site, never a personal login")},
+      {gettext("Its model"), model(machine)},
       {gettext("How steps reach it"), gettext("Push: the engine sends a signed task")},
       {gettext("Sandbox"), boxes(machine)},
       {gettext("Version"), version(machine)}
     ]
 
   def facts(machine),
-    do: [
-      {gettext("Owner"), machine.owner_text || gettext("Nobody: a shared machine")},
-      {gettext("Agent"), agent(machine)},
-      {gettext("Signs in with"), signs_in(machine)},
-      {gettext("How steps reach it"), reached(machine)},
-      {gettext("When it is off"), off(machine)},
-      {gettext("When it may work"), MachineChoices.hours_text(machine.hours)},
-      {gettext("The runner"), version(machine)}
-    ]
+    do:
+      [
+        {gettext("Owner"), machine.owner_text || gettext("Nobody: a shared machine")},
+        {gettext("Agent"), agent(machine)}
+      ] ++
+        named(machine) ++
+        [
+          {gettext("Signs in with"), signs_in(machine)},
+          {gettext("How steps reach it"), reached(machine)},
+          {gettext("When it is off"), off(machine)},
+          {gettext("When it may work"), MachineChoices.hours_text(machine.hours)},
+          {gettext("The runner"), version(machine)}
+        ]
+
+  # The site hears nothing of the model of an agent that a person starts.
+  defp named(%{kind: :mcp}), do: []
+  defp named(machine), do: [{gettext("Its model"), model(machine)}]
+
+  @doc "The model the runner of `machine` names, what 1M tokens of it cost, and who says so."
+  @spec model(CodingMachine.t()) :: String.t()
+  def model(machine) do
+    case {Price.model(machine), Price.of(machine), Ready.model(machine)} do
+      {nil, _said, _listed} ->
+        gettext("Its runner names none yet")
+
+      {name, nil, nil} ->
+        gettext("{$model}. No price is known for it", model: name)
+
+      {name, nil, model} ->
+        gettext("{$model}: {$price} at most, by the price list",
+          model: name,
+          price: MachineChoices.price_text(model.price)
+        )
+
+      {name, said, _model} ->
+        who = machine.priced_by_text || gettext("a person")
+
+        if Price.free?(said),
+          do: gettext("{$model}: it costs nothing, says {$who}", model: name, who: who),
+          else:
+            gettext("{$model}: {$price}, typed by {$who}",
+              model: name,
+              price: MachineChoices.price_text(said),
+              who: who
+            )
+    end
+  end
 
   defp signs_in(%{kind: :mcp, key_name: name}) when is_binary(name),
     do: gettext("The key \"{$name}\" of the hub", name: name)

@@ -90,6 +90,105 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     refute has_element?(view, "[data-testid=machine-restart]")
   end
 
+  describe "what the model of a machine costs" do
+    defp local!(ctx) do
+      machine = ready_machine!(ctx, name: "Rack", agent: "claude_code")
+      [program] = machine.programs
+      Ash.Seed.update!(machine, %{programs: [%{program | "model" => "made-up-model-1"}]})
+    end
+
+    @price "[data-testid=machine-settings] form"
+
+    defp pick(view, price) do
+      view |> form(@price, %{"form" => %{"price_from" => price}}) |> render_change()
+      view
+    end
+
+    defp save(view, given) do
+      view |> form(@price, %{"form" => given}) |> render_submit()
+      _read = render_async(view)
+      view
+    end
+
+    # A person's own name, never the address they sign in with.
+    defp named(%{email: email}),
+      do: email |> to_string() |> String.split("@") |> hd() |> String.capitalize()
+
+    defp facts(ctx, machine),
+      do:
+        ctx.conn
+        |> open(Routes.machine_path(machine.id))
+        |> element("[data-testid=machine-facts]")
+        |> render()
+        |> Text.unmarked()
+
+    test "is typed by a person, who the page names, and the machine is ready then", ctx do
+      machine = local!(ctx)
+      view = open(ctx.conn, Routes.machine_path(machine.id))
+
+      assert view |> element("[data-testid=machine-banner]") |> render() =~
+               "No price is known for made-up-model-1"
+
+      press(view, "machine-banner-act")
+      _read = render_async(view)
+      assert render(view) =~ "It is not in the list, so the machine gets no work by it."
+      refute has_element?(view, "#{@price} [name='form[price_in]']")
+
+      view |> pick("typed") |> save(%{"price_in" => "0.25", "price_out" => ""})
+      assert render(view) =~ "Type both prices, or pick that it costs nothing."
+      save(view, %{"price_in" => "0.25", "price_out" => "2,5"})
+      assert render(view) =~ "A price from 0 to 1,000 dollars is needed."
+      assert [%{price: nil}] = reads(ctx)
+
+      save(view, %{"price_in" => "0.25", "price_out" => "2.5"})
+      assert [%{price: price, priced_by_id: by, priced_at: %DateTime{}}] = reads(ctx)
+      assert %{"model" => "made-up-model-1", "in" => 0.25, "out" => 2.5} = price
+      assert by == ctx.admin.id
+      refute has_element?(view, "[data-testid=machine-banner]")
+
+      assert facts(ctx, machine) =~
+               "made-up-model-1: $0.25 in and $2.5 out for 1M tokens, typed by #{named(ctx.admin)}"
+
+      # What it was opened with is what is saved, so a save of another field changes no price.
+      again = open(ctx.conn, Routes.machine_path(machine.id, "settings"))
+      assert has_element?(again, "#{@price} [name='form[price_in]'][value='0.25']")
+      save(again, %{"at_once" => "2"})
+      assert [%{at_once: 2, price: ^price}] = reads(ctx)
+    end
+
+    test "is nothing for one that runs there, and the list's again when that is picked", ctx do
+      machine = local!(ctx)
+      view = open(ctx.conn, Routes.machine_path(machine.id, "settings"))
+      view |> pick("free") |> save(%{})
+      assert facts(ctx, machine) =~ "made-up-model-1: it costs nothing, says #{named(ctx.admin)}"
+
+      view |> pick("list") |> save(%{})
+      assert [%{price: nil, priced_by_id: nil, priced_at: nil}] = reads(ctx)
+      assert facts(ctx, machine) =~ "made-up-model-1. No price is known for it"
+    end
+
+    test "is of the model the page showed, not of one the runner names since", ctx do
+      machine = local!(ctx)
+      view = ctx.conn |> open(Routes.machine_path(machine.id, "settings")) |> pick("free")
+      [program] = machine.programs
+      Ash.Seed.update!(machine, %{programs: [%{program | "model" => "made-up-model-2"}]})
+      save(view, %{})
+      assert render(view) =~ "The machine names another model now."
+      assert [%{price: nil}] = reads(ctx)
+    end
+
+    test "is said of a model in the list, and not asked of an agent a person starts", ctx do
+      machine = ready_machine!(ctx, name: "Rack")
+      assert facts(ctx, machine) =~ "claude-haiku-5-5: $"
+      assert facts(ctx, machine) =~ "at most, by the price list"
+
+      desk = paired!(ctx)
+      refute facts(ctx, desk) =~ "Its model"
+      view = open(ctx.conn, Routes.machine_path(desk.id, "settings"))
+      refute has_element?(view, "[name='form[price_from]']")
+    end
+  end
+
   test "a server runner without a model says that it runs the checks, not that it gets no work",
        ctx do
     view = open(ctx.conn, Routes.machine_path(runner!(ctx).id))

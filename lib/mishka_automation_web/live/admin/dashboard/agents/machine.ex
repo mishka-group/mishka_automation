@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   alias MishkaAutomation.{Coding, CodingMachine, Topics}
   alias MishkaAutomation.Coding.Dispatch.Ready
   alias MishkaAutomation.Coding.Machines
-  alias MishkaAutomation.Coding.Machines.{Download, EditForm, Steps, UnpairForm, Work}
+  alias MishkaAutomation.Coding.Machines.{Download, EditForm, Price, Steps, UnpairForm, Work}
   alias MishkaAutomationWeb.Coding.{MachineTabs, MachineWords, Pairing, Parts}
   alias MishkaAutomationWeb.{Components, Leave, Live, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.Calls
@@ -149,6 +149,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
        )
        when part in ~w(name limits),
        do: socket |> assign(:part, part) |> Windows.open(@window)
+
+  defp press("machine_price", _params, machine, %{assigns: %{may_write?: true}} = socket),
+    do: push_patch(socket, to: Routes.machine_path(machine.id, "settings"))
 
   defp press("machine_code", _params, machine, %{assigns: %{may_write?: true}} = socket) do
     case CodingMachine.change(machine, :new_code, %{}, socket.assigns.current_user) do
@@ -800,7 +803,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
         nil
 
       {:error, why} ->
-        if checks_only?(machine), do: only_checks(why), else: lacks(machine, why)
+        if checks_only?(machine), do: only_checks(machine, why), else: lacks(machine, why)
     end
   end
 
@@ -812,23 +815,33 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
 
   defp checks_only?(_machine), do: false
 
-  defp only_checks(why),
-    do: %{
-      tone: :mute,
-      icon: "shield",
-      title: gettext("It runs the checks and starts no agent"),
-      text:
-        gettext("{$why} Only a step that an agent does here needs that. The checks do not.",
-          why: why
-        )
-    }
+  defp only_checks(machine, why),
+    do:
+      Map.merge(
+        way_out(machine, why),
+        %{
+          tone: :mute,
+          icon: "shield",
+          title: gettext("It runs the checks and starts no agent"),
+          text:
+            gettext("{$why} Only a step that an agent does here needs that. The checks do not.",
+              why: why
+            )
+        }
+      )
 
   defp lacks(machine, why),
     do:
       Map.merge(
         %{tone: :warn, icon: "warn", title: gettext("It gets no tasks yet"), text: why},
-        newer(machine)
+        way_out(machine, why)
       )
+
+  defp way_out(machine, why) do
+    if why == Ready.no_price(Price.model(machine)),
+      do: %{act: gettext("Say what it costs"), event: "machine_price"},
+      else: newer(machine)
+  end
 
   # Only a released runner can be put over an old one.
   defp newer(machine) do

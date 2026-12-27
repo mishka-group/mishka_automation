@@ -28,7 +28,8 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.Machines.EditForm
+  alias MishkaAutomation.Coding.Dispatch.Ready
+  alias MishkaAutomation.Coding.Machines.{EditForm, Price}
   alias MishkaAutomation.{CodingTask, HubCall, Meanwhile}
   alias MishkaAutomationWeb.Coding.{MachineChoices, MachineWords, TaskWords}
   alias MishkaAutomationWeb.{Components, Design, Routes}
@@ -567,9 +568,16 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
   @spec form_values(map(), String.t()) :: map()
   def form_values(machine, part) do
     machine
+    price = EditForm.Save.shown(machine)
+
     |> Map.take([:owner_id, :at_once, :wait_hours, :project_ids])
     |> Map.merge(%{
-      opened: machine |> Map.take(@edited) |> Meanwhile.opened(),
+    |> Map.merge(price)
+      opened: machine |> Map.take(@edited) |> Map.merge(price) |> Meanwhile.opened(),
+      price_from: to_string(price.price_from),
+      price_model: Price.model(machine),
+      price_listed:
+        machine |> Map.put(:price, nil) |> Ready.model() |> MachineChoices.listed_text(),
       machine_id: machine.id,
       site_id: machine.site_id,
       part: part,
