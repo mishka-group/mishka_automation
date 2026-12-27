@@ -10,6 +10,10 @@
 - The card for keeping or sharing a note shows the note: its text, its memory and who will find it, as the person who
   decides may read it. A yes is for the text it showed: when the note changed meanwhile, the card shows the new text and
   asks again.
+- The runner of the coding agents can be made as a download for Linux on x86_64 and arm64 that needs no Elixir, with
+  checksums. Once one is released, "Pair a machine" shows how to download, check, pair and start it, and the page of a machine
+  with an older runner how to get the new one. `mishka-runner version` says which one it is, and the runner names the
+  package when the computer lacks OpenSSL or certificates.
 - The card of an agent's call says to each reader what they may open: whoever could answer it reads all of it, anyone else
   that it waits, which agent asks, for whom, with which tool and who answers, on every page, by the hub's tools, in the
   bell and by email. What changed since it was asked is told while it is open, and not on an ended card.

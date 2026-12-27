@@ -121,6 +121,16 @@ defmodule MishkaRunner.CLITest do
     assert {1, "Others can read the key" <> _rest} = run(site, ["run"])
   end
 
+  test "it says its version, paired or not", %{site: site} do
+    assert run(site, ["version"]) == {0, MishkaRunner.version() <> "\n"}
+  end
+
+  test "what the computer itself lacks is said by the name of its package" do
+    assert CLI.lacks() == nil
+    assert CLI.lacks({false, false}) =~ "libssl3"
+    assert CLI.lacks({true, false}) =~ "ca-certificates"
+  end
+
   test "anything else shows how it is used", %{site: site} do
     for args <- [[], ["dance"], ["pair"], ["pair", "--site", "https://site.test"], ["run", "--x"]] do
       assert {2, said} = run(site, args)
