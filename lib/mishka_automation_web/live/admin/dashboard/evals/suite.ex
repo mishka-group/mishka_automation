@@ -1493,7 +1493,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         proposals={@proposals}
       />
 
-      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

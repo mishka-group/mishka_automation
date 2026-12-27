@@ -10,6 +10,10 @@
   the site" moves at once when the site names another zone, and so does a knowledge source that captures by itself.
 - On the day the clock changes, "Today" of the budgets counts all 23 or 25 hours. Before, the last hour of the long day
   was left out, and a zone whose clock skips midnight had no "Today" that day.
+- "Discard your changes?" is asked for the browser's Back and Forward too, and for a link or a tab pressed right after the
+  last key, wherever a page of Automation asks. It now also asks before you leave a typed answer in Decisions, a
+  capture in Knowledge, a chat account's keys, a workflow's memory cap and limits, and the settings of Knowledge, memory
+  runs and MCPs without sign-in. Back is held with a mishka_cms_builder that knows `data-forms`.
 - The number of waiting cards beside a person's name on People and the list "Has to answer" on their page hold what they
   can answer or end. A line under the list says how many more they can only read. The tile "Cards waiting" counts every
   open card of the site, and says so.
@@ -147,8 +151,11 @@
   does, and "last used" stays after the key that was used is revoked.
 - A decision card reminds its people three times at most, each time later than before, then is quiet until it ends.
   "Remind at most" beside "Remind the people after" makes it once or 5 times. A person gets one reminder in that time,
-  by email too, however many cards wait; it then says "Decisions still wait for you" and opens the deck. A card given
-  to somebody else reminds that person too, from the start.
+  by email too, however many cards wait; it then says how many ("12 decisions wait for you") and opens the deck. A card
+  given to somebody else reminds that person too, from the start.
+- A reminder in the bell stays true: a person has one unread reminder of a site, it says how many decisions wait now, and
+  it goes once they are answered, by whomever. It needs the core release after 0.0.11-alpha.2; until then a reminder stays
+  until it is read.
 - A call of a model provider that fails is one line in the server's log: the provider, the model, the site, the status
   and the kind of failure.
 - A connected server that stays down is asked less and less often, once an hour at the longest, and its page says when

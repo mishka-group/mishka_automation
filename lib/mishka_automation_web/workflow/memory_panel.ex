@@ -55,7 +55,6 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
   attr(:workflow, :map, required: true)
   attr(:actor, :map, required: true)
   attr(:may?, :boolean, required: true)
-  attr(:round, :integer, default: 0)
   attr(:seen, :integer, default: 0, doc: "Moves when its site's memory settings changed.")
   attr(:numbers, :map, default: nil, doc: "Every node's numbers of it, as the page last heard.")
 
@@ -76,9 +75,9 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
         site_held?: site_state != :on,
         in_flight: (assigns.numbers && assigns.numbers[:in_flight]) || in_flight(workflow),
         counts: (assigns.numbers && assigns.numbers[:counts]) || Stats.counts(workflow.id),
-        cap_form: "memory-cap-#{workflow.id}-#{assigns.round}-#{workflow.memory_at_once}",
+        cap_form: "memory-cap-#{workflow.id}-#{workflow.memory_at_once}",
         limits: MemoryLimitsForm.defaults(Readable.of(workflow)),
-        limits_form: "memory-limits-#{workflow.id}-#{assigns.round}",
+        limits_form: "memory-limits-#{workflow.id}",
         live_limits: live_limits(workflow.live_version_id),
         runs_path:
           Routes.runs_path(%{"workflow" => workflow.id, "mode" => "memory", "range" => "month"}),
@@ -202,6 +201,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
             resource={MishkaAutomation.Workflow.Page.MemoryCapForm}
             current_user={@actor}
             submit={:external}
+            notify_dirty
             defaults={%{workflow_id: @workflow.id, memory_at_once: @workflow.memory_at_once}}
           />
           <div class="mt-2 flex justify-end">
@@ -248,6 +248,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
           resource={MemoryLimitsForm}
           current_user={@actor}
           submit={:external}
+          notify_dirty
           defaults={Map.put(@limits, :workflow_id, @workflow.id)}
         />
         <div class="mt-2 flex justify-end">

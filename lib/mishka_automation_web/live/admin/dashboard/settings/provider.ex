@@ -2320,7 +2320,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         </:footer>
       </Windows.drawer>
 
-      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

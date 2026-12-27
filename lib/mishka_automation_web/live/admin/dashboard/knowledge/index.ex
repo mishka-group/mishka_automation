@@ -117,7 +117,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   }
 
   alias MishkaAutomation.Settings.Features
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter}
   alias MishkaAutomationWeb.Knowledge.{Sections, ShareActions, SourceActions, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -173,7 +173,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       |> assign(may: may(user), header_parts: PageParts.all(@page, :header_action, context))
       |> assign(sections: sections(context))
       |> Ask.attach()
-      |> Windows.attach(start_over: :form_round)
+      |> Windows.attach(start_over: :form_round, inline: ["knowledge-capture-form"])
+      |> Leave.attach()
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.tables(&topics/1, &read_soon/1, halt: false)
 
@@ -576,7 +577,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   defp answered(socket) do
     socket
     |> assign(capture: AsyncResult.ok(nil), capture_error: nil, place_defaults: nil)
-    |> update(:capture_round, &(&1 + 1))
+    |> new_capture_form()
     |> read_capture()
   end
 
@@ -817,9 +818,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     do:
       socket
       |> assign(capture: AsyncResult.ok(nil), capture_error: nil)
-      |> update(:capture_round, &(&1 + 1))
+      |> new_capture_form()
 
   defp captured(socket, _capture, _shown), do: socket
+
+  defp new_capture_form(%{assigns: %{capture_round: round}} = socket) do
+    Leave.forget("knowledge-capture-form-#{round}")
+    assign(socket, :capture_round, round + 1)
+  end
 
   ## Drawing
 
@@ -1126,6 +1132,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         </:footer>
       </Windows.drawer>
 
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

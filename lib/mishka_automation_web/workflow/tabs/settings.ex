@@ -154,7 +154,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
     }
   end
 
-  defp form_id(%{round: round}), do: "workflow-settings-#{round}"
+  defp form_id(assigns), do: "workflow-settings-#{assigns.round}"
 
   @impl true
   def handle_event("discard", _params, %{assigns: %{dirty: true}} = socket) do
@@ -249,7 +249,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
           workflow={@workflow}
           actor={@context.actor}
           may?={@may?}
-          round={@round}
           seen={@memory_seen}
           numbers={@memory_numbers}
         />

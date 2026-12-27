@@ -9,8 +9,8 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
   person the card names (by id, by role in the run's project, by permission) and nobody else; a
   card given to someone reaches that person only. A type the site turned off tells nobody, and a
   person who turned it off for themselves is skipped while the others are told. However many cards
-  wait, a person gets one reminder of a site in the time of "Remind after". The emails of the same
-  notices are `card_email_test.exs`.
+  wait, a person gets one reminder of a site in the time of "Remind after"; it says how many wait, and goes
+  once none does. The emails of the same notices are `card_email_test.exs`.
   """
 
   # The engine runs: its Jido processes share the sandbox.
@@ -209,7 +209,7 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
       assert remind!(ctx, ctx.second, ctx.now).reminders_sent == 1
 
       assert [many] = reminder(ctx, ctx.named)
-      assert many.title == "Decisions still wait for you"
+      assert many.title == "2 decisions wait for you"
       assert unmarked(many.body) == ctx.first.title <> " and others"
       assert many.link == "/admin/dashboard/automation/decisions"
 
@@ -279,8 +279,77 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
 
     test "once the time is over the next card's reminder reaches the person", ctx do
       remind!(ctx, ctx.first, ctx.now)
+      Notify.mark_all_read(ctx.named)
       remind!(ctx, ctx.second, DateTime.add(ctx.now, 31, :minute))
       assert [_first, _second] = reminder(ctx, ctx.named)
+    end
+
+    # A row that is replaced and taken back came to the core with `withdraw/1`.
+    @notify Code.ensure_loaded!(Notify)
+    @no_kept_row not function_exported?(@notify, :withdraw, 1)
+
+    defp said(ctx, person),
+      do: for(row <- reminder(ctx, person), do: {row.title, unmarked(row.body), row.link})
+
+    defp answer!(ctx, card) do
+      {:ok, _answered} =
+        MishkaAutomation.Scope.update(
+          card,
+          :answer,
+          %{answer: %{"answer" => "approved"}},
+          ctx.named
+        )
+    end
+
+    @tag skip: @no_kept_row
+    test "the next reminder takes the place of an unread one", ctx do
+      remind!(ctx, ctx.first, ctx.now)
+      remind!(ctx, ctx.second, DateTime.add(ctx.now, 31, :minute))
+      assert [_one] = reminder(ctx, ctx.named)
+    end
+
+    @tag skip: @no_kept_row
+    test "a reminder says how many wait after each answer, then goes", ctx do
+      third = card!(ctx, ["user:" <> ctx.named.id], "Third")
+      remind!(ctx, ctx.first, ctx.now)
+      remind!(ctx, ctx.second, ctx.now)
+
+      deck = "/admin/dashboard/automation/decisions"
+      assert said(ctx, ctx.named) == [{"3 decisions wait for you", "First and others", deck}]
+
+      one = {"A decision still waits for you", "Second", Notices.card_path(ctx.second)}
+      assert said(ctx, ctx.publisher) == [one]
+
+      answer!(ctx, ctx.first)
+      assert said(ctx, ctx.named) == [{"2 decisions wait for you", "Second and others", deck}]
+
+      answer!(ctx, third)
+      assert said(ctx, ctx.named) == [one]
+      assert said(ctx, ctx.publisher) == [one]
+
+      answer!(ctx, ctx.second)
+      assert {said(ctx, ctx.named), said(ctx, ctx.publisher)} == {[], []}
+    end
+
+    @tag skip: @no_kept_row
+    test "a reminder that was read stays as it is once its card is answered", ctx do
+      remind!(ctx, ctx.second, ctx.now)
+      :ok = Notify.mark_all_read(ctx.publisher)
+      answer!(ctx, ctx.second)
+      assert [%{title: "A decision still waits for you"}] = reminder(ctx, ctx.publisher)
+
+      assert [%{title: "A decision still waits for you", body: "First"}] =
+               reminder(ctx, ctx.named)
+    end
+
+    @tag skip: @no_kept_row
+    test "with nobody reminded an answer costs one read more", ctx do
+      {_done, sources} =
+        MishkaAutomation.Test.Memory.queries_anywhere(fn ->
+          Notices.settle_reminders(ctx.site.id)
+        end)
+
+      assert [_one] = sources
     end
 
     test "a reminder the bell has yet to write counts too", ctx do

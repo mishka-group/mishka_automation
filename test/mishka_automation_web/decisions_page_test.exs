@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Spend.CapCard
-  alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Test.{AI, Leaving}
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.Decisions.{Press, ToolKey}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
@@ -769,6 +769,47 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert {sent.answer_kind, sent.answer["lesson"]} == {:rejected, false}
   end
 
+  test "a typed answer is not left without asking: another card, a tab, a link", ctx do
+    for name <- ["Briefs", "More briefs"], do: run!(ctx, name, [brief("brief")])
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+
+    id = card_id(view)
+    typed = %{"form" => %{"answer" => %{"title" => "Spring", "count" => "3"}}}
+    view |> form("#question-#{id}-form", typed) |> render_change()
+    assert Leaving.armed?(view)
+
+    # The card that is open already loses nothing.
+    render_click(view, "pick", %{"id" => id})
+    render_async(view)
+    refute Leaving.asks?(view)
+    assert has_element?(view, "#question-#{id}-form input[value=Spring]")
+    assert Leaving.armed?(view)
+
+    [other] =
+      MishkaAutomation.Wait
+      |> Ash.Query.filter(state == :open and id != ^id)
+      |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+
+    for leave <- [
+          &render_click(&1, "pick", %{"id" => other.id}),
+          &render_click(&1, "tab", %{"tab" => "answered"}),
+          &Leaving.leave(&1, "/admin/dashboard/automation"),
+          &Leaving.leave(&1, @path <> "?card=" <> other.id, step: true, patch: true)
+        ] do
+      leave.(view)
+      assert Leaving.asks?(view)
+      render_click(view, "question_cancel", %{})
+      assert has_element?(view, "#question-#{id}-form input[value=Spring]")
+    end
+
+    render_click(view, "pick", %{"id" => other.id})
+    render_submit(view, "question_confirm", %{})
+    render_async(view)
+    assert has_element?(view, "#question-#{other.id}-form")
+    refute Leaving.armed?(view)
+  end
+
   test "a question with its own fields is answered through its gervaz form", ctx do
     run = run!(ctx, "Briefs", [brief("brief")])
     {:ok, view, _html} = live(ctx.conn, @path)
@@ -789,12 +830,19 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert reload_run(ctx, run).state == :waiting
 
     view
+    |> form(form, %{"form" => %{"answer" => %{"title" => "Spring", "count" => "3"}}})
+    |> render_change()
+
+    assert Leaving.armed?(view)
+
+    view
     |> form(form)
     |> render_submit(%{
       "form" => %{"answer" => %{"title" => "Spring sale", "count" => "3", "urgent" => "true"}}
     })
 
     assert unmarked(render(view)) =~ "The run goes on."
+    refute Leaving.armed?(view)
 
     answered =
       MishkaAutomation.Wait
