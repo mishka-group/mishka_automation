@@ -50,6 +50,7 @@ defmodule MishkaAutomation.People.Tiles do
   alias MishkaAutomation.{Bot, Events, ProjectMember, Topics, Wait}
   alias MishkaAutomation.Bots.Page, as: BotsPage
   alias MishkaAutomation.Decisions.{Audience, Card}
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.People.Roster
   alias MishkaAutomation.Settings.Store
   alias MishkaCmsCore.Accounts.User
@@ -141,7 +142,7 @@ defmodule MishkaAutomation.People.Tiles do
     User
     |> Ash.Query.do_filter(people)
     |> Ash.aggregate(
-      [Ash.Query.Aggregate.new!(User, :all, :count) | Enum.map(tiles(site_id), &share/1)],
+      [Ash.Query.Aggregate.new!(User, :all, :count) | shares(site_id)],
       authorize?: false,
       tenant: nil
     )
@@ -149,6 +150,9 @@ defmodule MishkaAutomation.People.Tiles do
     |> numbers()
     |> Map.merge(%{waiting: waiting(site_id), on: on(site_id, people)})
   end
+
+  defp shares(site_id),
+    do: for({name, filter} <- tiles(site_id), do: Reads.share(User, name, filter))
 
   # The people the open cards wait for, a full admin apart, in a filter of its own: there the
   # database matches them person first in one pass (`MishkaAutomation.Decisions.Audience.counted_by/2`),
@@ -159,19 +163,6 @@ defmodule MishkaAutomation.People.Tiles do
       expr(^people and not (^Roster.owner_expr()) and ^Roster.waited_expr(site_id))
     )
     |> Ash.count!(authorize?: false, tenant: nil)
-  end
-
-  defp share({name, filter}) do
-    {:ok, one} =
-      Ash.Query.Calculation.new(
-        name,
-        Ash.Resource.Calculation.Expression,
-        [expr: expr(if ^filter, do: 1, else: 0)],
-        :integer,
-        []
-      )
-
-    Ash.Query.Aggregate.new!(User, name, :sum, field: one)
   end
 
   defp waiting(site_id) do

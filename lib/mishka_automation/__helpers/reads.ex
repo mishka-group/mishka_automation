@@ -8,6 +8,7 @@ defmodule MishkaAutomation.Helpers.Reads do
   what a read gives back when it fails.
   """
 
+  require Ash.Expr
   require Ash.Query
 
   alias Ash.Query.Operator.{Eq, In}
@@ -87,6 +88,25 @@ defmodule MishkaAutomation.Helpers.Reads do
       %Eq{left: %Ref{attribute: %{name: :id}}, right: id} -> [id]
       _other -> nil
     end)
+  end
+
+  @doc """
+  How many rows of `resource` an aggregate read finds `filter` true of, as a sum of 1 for each (nil
+  of no rows). It is one of the read's own numbers whatever `filter` asks: a `:count` whose filter
+  holds an `exists` is a query of its own.
+  """
+  @spec share(Ash.Resource.t(), atom(), Ash.Expr.t()) :: Ash.Query.Aggregate.t()
+  def share(resource, name, filter) do
+    {:ok, one} =
+      Ash.Query.Calculation.new(
+        name,
+        Ash.Resource.Calculation.Expression,
+        [expr: Ash.Expr.expr(if ^filter, do: 1, else: 0)],
+        :integer,
+        []
+      )
+
+    Ash.Query.Aggregate.new!(resource, name, :sum, field: one)
   end
 
   @doc """
