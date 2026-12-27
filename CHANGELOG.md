@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- An address typed as "A picture it looks at" of an AI step is refused under its field and holds the publish, in the words
+  every run refused it with. A value of the run stays free.
 - An approval sent back with "Ask for changes" says that it waits for a person again, on the workflow's page, on the
   run's page and in the Builder, until the run comes back to it. Before, the workflow's page said "Done".
 - A template's card, its panel and its trigger say when it starts in the same words: "Every night", "Every Monday".

@@ -749,6 +749,24 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       assert has_element?(view, "[data-testid=ai-step-inspector]", "20")
     end
 
+    test "an address typed as the picture is refused under its field and stops a publish", ctx do
+      for_each_person(ctx, fn conn ->
+        workflow = workflow!(ctx, "ai.generate")
+        view = open(conn, workflow)
+        type(view, %{"picture" => "https://pictures.example/cat.png"})
+
+        said = "It takes the id of a file of the media library, never an address."
+        assert text(view, "#" <> form_id(view, "step-setup")) =~ said
+        assert Enum.any?(wrong(ctx, workflow), &(&1.level == :error and &1.message =~ said))
+        assert Live.stage_state(%{id: workflow.id, actor: ctx.admin}) == :blocked
+
+        # A value of the run is judged as it runs.
+        type(view, %{"picture" => "{{input.id}}"})
+        refute text(view, "#" <> form_id(view, "step-setup")) =~ said
+        refute Enum.any?(wrong(ctx, workflow), &(&1.message =~ said))
+      end)
+    end
+
     test "a cap that caps nothing is kept as typed, said by the Audit, and stops a publish",
          ctx do
       for_each_person(ctx, fn conn ->
