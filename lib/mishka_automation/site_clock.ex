@@ -50,7 +50,10 @@ defmodule MishkaAutomation.SiteClock do
   The site whose clock it is: its id, a person or a record of it (its `site_id`), `nil` for every site
   (the Global clock).
   """
-  @type site_id :: String.t() | %{required(:site_id) => String.t() | nil} | nil
+  @type site_id ::
+          String.t()
+          | %{:site_id => String.t() | nil, optional(atom()) => term()}
+          | nil
 
   @doc "What a schedule and the site's default keep to follow the site's own time zone."
   @spec same() :: String.t()
