@@ -48,6 +48,7 @@ defmodule MishkaAutomationWeb.People.Page do
   alias MishkaAutomation.StepType.Page.Numbers.Median
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Bots.Words, as: BotWords
+  alias MishkaAutomationWeb.Decisions.Asker
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -613,10 +614,13 @@ defmodule MishkaAutomationWeb.People.Page do
     |> case do
       {:ok, %{results: cards, more?: more?}} ->
         shaped = Enum.map(cards, &card_source/1)
-        askers = askers(shaped, reader)
+        people = people_of(cards, shaped, reader)
+        askers = Map.new(people, fn {id, %{name: name}} -> {id, name} end)
 
         rows =
-          Enum.zip_with(cards, shaped, &card_row(&1, &2, askers, now))
+          Enum.zip_with(cards, shaped, fn card, source ->
+            card |> Asker.named(people) |> card_row(source, askers, now)
+          end)
 
         %{cards: rows, more?: more?}
 
@@ -625,14 +629,15 @@ defmodule MishkaAutomationWeb.People.Page do
     end
   end
 
-  # Who asked each level card, named as `MishkaAutomation.People.by_id/2` names them for the
-  # reader (a master as "A master" to a site's people): one query, none when no level card shows.
-  defp askers(cards, user) do
-    cards
-    |> Enum.map(&(&1.level? && &1[:asked_by_id]))
+  # Who asked each level card and whom each agent's card acts as, named as
+  # `MishkaAutomation.People.by_id/2` names them for the reader (a master as "A master" to a site's
+  # people): one query, none when no such card shows.
+  defp people_of(cards, shaped, user) do
+    asked = Enum.map(shaped, &(&1.level? && &1[:asked_by_id]))
+
+    (asked ++ Enum.map(cards, &Asker.acts_as/1))
     |> Enum.filter(&is_binary/1)
     |> People.by_id(user)
-    |> Map.new(fn {id, %{name: name}} -> {id, name} end)
   end
 
   defp card_source(card) do
@@ -651,7 +656,7 @@ defmodule MishkaAutomationWeb.People.Page do
     %{
       id: card.id,
       title: card.title || gettext("A decision"),
-      from: card_from(source, askers),
+      from: Asker.text(card) || card_from(source, askers),
       left: card.until && DecisionParts.left(card.until, now),
       until: card.until,
       hot?: DecisionParts.hot?(card, now)

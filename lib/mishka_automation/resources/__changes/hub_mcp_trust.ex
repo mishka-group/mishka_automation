@@ -8,6 +8,9 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpTrust do
   staff let change what is live without asking asks first again (ADR 0098): through the client's own
   `:trust_live`, so each is a line of the activity log, in the same transaction. A trust that no page
   shows while the MCP only reads does not come back with its first tool that writes.
+
+  An MCP opened to anyone only reads too, and needs nothing here: opening it revokes every key and
+  sign-in it has (`MishkaAutomation.Resources.Changes.HubMcpOpened`), and it takes no new one.
   """
 
   use Ash.Resource.Change
