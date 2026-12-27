@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Knowledge.ParsersTest do
 
   import MishkaAutomation.Test.Case, only: [watch_telemetry: 1]
 
-  alias MishkaAutomation.Knowledge.Parser
+  alias MishkaAutomation.Knowledge.{Capture, Parser}
 
   defp blocks(parser, binary) do
     {:ok, parsed} = Parser.parse(parser, binary)
@@ -69,6 +69,45 @@ defmodule MishkaAutomation.Knowledge.ParsersTest do
                %{type: :paragraph, text: "Plain words."},
                %{type: :code, text: "left open", language: nil}
              ]
+    end
+
+    # Each row as it is written, and its cells.
+    @rows [
+      {~S(| a \| b | pipes a into b |), ["a | b", "pipes a into b"]},
+      {~S(| `ps \| wc` | counts |), ["`ps | wc`", "counts"]},
+      {~S(first | last \|), ["first", "last |"]},
+      {~S(| \| | the pipe |), ["|", "the pipe"]},
+      {~S(| a \\\| b | an escaped backslash, then a pipe |),
+       [~S(a \| b), "an escaped backslash, then a pipe"]},
+      {~S(| C:\\| a drive |), [~S(C:\\), "a drive"]},
+      {~S(| \d+ | C:\dir |), [~S(\d+), ~S(C:\dir)]},
+      {"|| none before |", ["", "none before"]},
+      {"| none after ||", ["none after", ""]}
+    ]
+
+    for {row, cells} <- @rows do
+      test "the table row #{row} has the cells #{inspect(cells)}" do
+        text = "| A | B |\n| --- | --- |\n" <> unquote(row)
+
+        assert [%{type: :table, header: ["A", "B"], rows: [unquote(cells)]}] =
+                 blocks(Parser.Markdown, text).blocks
+      end
+    end
+
+    test "a table written by Capture comes back with every cell whole" do
+      table = %{
+        type: :table,
+        header: ["Command", ~S(\|)],
+        rows: [
+          ["a | b", "`ps aux | wc -l`"],
+          [~S(a\|b), ~S(a\\|b)],
+          ["ends in \\", "ends in |"],
+          ["|", ""],
+          ["", ~S(\d+ and C:\dir)]
+        ]
+      }
+
+      assert blocks(Parser.Markdown, Capture.markdown([table])).blocks == [table]
     end
 
     test "a hash with no space is a paragraph, and a list after a paragraph starts its own block" do

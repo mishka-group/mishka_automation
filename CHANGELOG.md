@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- A table of a note keeps a cell with a pipe in it as one cell: `\|` is read as `|`, also inside code, and a table that
+  Capture writes comes back with each cell as it was. Before, such a row had one cell more than its head.
 - A template's card says what it needs as a sentence: "Needs a model key", "Needs the connection "GitHub"".
 - "Add an address" on a site that has a server of its own says "Another server of your own", and that server's page has
   "Add another server".

@@ -10,12 +10,20 @@ defmodule MishkaAutomation.Knowledge.Parser.Markdown do
   (`-`, `*`, `+`, `1.`; a line indented under an item is part of it) and paragraphs. A line's
   marks of emphasis, code and links are kept as they are typed; a link's words and address are
   both searched.
+
+  A pipe of a cell is written `\\|`, also inside code, and is read as `|`; any other pipe ends the
+  cell. A backslash before such a pipe is written twice.
   """
   use MishkaAutomation.Knowledge.Parser,
     key: "markdown",
     label: "Markdown",
     summary: "Reads Markdown's headings, paragraphs, lists, tables and code.",
     media_types: ["text/markdown", "text/x-markdown"]
+
+  # A pipe after an even number of backslashes ends a cell, after an odd number it is part of it.
+  @pipe ~r/(?<!\\)(?:\\\\)*\K\|/
+  @closing_pipe ~r/(?<!\\)(?:\\\\)*\K\|\z/
+  @escaped_pipe ~r/(?<!\\)(\\\\)*\\\|/
 
   @impl true
   def parse(binary, _options) when is_binary(binary) do
@@ -100,10 +108,17 @@ defmodule MishkaAutomation.Knowledge.Parser.Markdown do
   defp cells(line) do
     line
     |> String.trim()
-    |> String.trim_leading("|")
-    |> String.trim_trailing("|")
-    |> String.split("|")
-    |> Enum.map(&String.trim/1)
+    |> String.replace_prefix("|", "")
+    |> String.replace(@closing_pipe, "")
+    |> String.split(@pipe)
+    |> Enum.map(&(&1 |> unescaped() |> String.trim()))
+  end
+
+  # The backslashes right before an escaped pipe are escaped too: two of them are one.
+  defp unescaped(cell) do
+    Regex.replace(@escaped_pipe, cell, fn escaped, _pairs ->
+      String.duplicate("\\", div(byte_size(escaped) - 2, 2)) <> "|"
+    end)
   end
 
   defp item(line) do

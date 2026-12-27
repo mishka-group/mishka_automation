@@ -370,7 +370,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
     head = header || List.duplicate("", width)
 
     Enum.map_join([head, List.duplicate("---", width) | rows], "\n", fn cells ->
-      "| " <> Enum.map_join(cells, " | ", &String.replace(&1, "|", "\\|")) <> " |"
+      "| " <> Enum.map_join(cells, " | ", &cell/1) <> " |"
     end)
   end
 
@@ -378,6 +378,9 @@ defmodule MishkaAutomation.Knowledge.Capture do
     do: "```" <> (code[:language] || "") <> "\n" <> text <> "\n```"
 
   defp block(%{text: text}), do: text
+
+  # A pipe is escaped, and each backslash right before it, so `Parser.Markdown` reads the cell as it was.
+  defp cell(text), do: Regex.replace(~r/(?<!\\)(\\*)\|/, text, "\\1\\1\\|")
 
   ## The job
 
