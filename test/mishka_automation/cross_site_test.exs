@@ -721,6 +721,15 @@ defmodule MishkaAutomation.CrossSiteTest do
         site.id
       )
 
+    # A note that waits for a person, so no read of the waiting ones is empty here.
+    MishkaAutomation.Test.Knowledge.note!(site_memory,
+      title: "Waits",
+      scope: :site,
+      text: "A person looks at it first.",
+      hold: "A person looks first.",
+      actor: admin
+    )
+
     # Its item and vector too, made here so no later site's jobs make them after the rows are read.
     MishkaAutomation.Test.Knowledge.index!(site)
     MishkaAutomation.Test.Knowledge.embed!(site)
@@ -980,6 +989,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       server_ids: [world.server.id],
       memory_id: world.site_memory.id,
       note_id: world.note.id,
+      note_ids: Enum.map(rows[MishkaAutomation.KnowledgeNote], & &1.id),
       item_id: hd(rows[MishkaAutomation.KnowledgeItem]).id,
       suite_id: world.eval_suite.id,
       work_id: hd(rows[MishkaAutomation.BulkWork]).id
@@ -1038,6 +1048,7 @@ defmodule MishkaAutomation.CrossSiteTest do
   end
 
   defp value(:id, resource, world), do: {:ok, hd(world.rows[resource]).id}
+  defp value(:ids, resource, world), do: {:ok, Enum.map(world.rows[resource], & &1.id)}
   defp value(:run_id, EvalResult, world), do: {:ok, world.eval_run.id}
   defp value(name, _resource, world) when is_map_key(world.ids, name), do: {:ok, world.ids[name]}
   defp value(name, _resource, _world) when is_map_key(@plain, name), do: {:ok, @plain[name]}

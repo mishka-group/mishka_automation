@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- A tool of the hub that answers a note's text says it is data, as `knowledge.search` does. A note that waits for a
+  person is told by its title and state, without its text. `automation:knowledge_item:list` with `include: ["pieces"]`
+  answers instead of failing.
 - An agent keeps a note in its own person's notebook without asking, as long as only the tool's own default would ask:
   a rule of the site, of the MCP or of the key still asks, and so does a shared memory. The note names the agent and its
   key, and waits for one look of its person: no search finds it before. A note they said yes to on its card is kept at
