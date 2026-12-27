@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsHomeTest do
   alias MishkaCmsBuilder.States.EditorSessionState
 
   @page "cms_core:page:before_create"
-  @durable "a durable run begins only after it is done"
+  @durable "A durable workflow cannot answer"
 
   setup :serve_localhost!
 

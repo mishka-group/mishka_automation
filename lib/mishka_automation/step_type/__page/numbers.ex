@@ -99,6 +99,7 @@ defmodule MishkaAutomation.StepType.Page.Numbers do
 
   defmodule Median do
     @moduledoc "The median of the number field `field:`, Postgres' `percentile_cont(0.5)`."
+    use Ash.Resource.Aggregate.CustomAggregate
     use AshPostgres.CustomAggregate
 
     require Ecto.Query

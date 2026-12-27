@@ -80,6 +80,8 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- Needs ash 3.43.0 and ash_json_api 1.9.0, with their safety fixes. A caller without an account is refused a person's own
+  rows and a project's, as before.
 - A note that a workflow keeps and that waits for a person says so: in the step's output (`waits`, `said`, `note_id`), on
   the run's page with its card, in the builder before it is published, and in the answer an agent or a script gets.
 - The card for keeping or sharing a note shows the note: its text, its memory and who will find it, as the person who
@@ -769,3 +771,4 @@
   instead"). "Run it in memory" is offered only while no step waits, and the Audit says what "durable" and "in memory" mean.
 - "Describe it" fills "What it does, in one sentence" with your sentence while you typed none there. The assistant says when
   the start and your wish do not fit, and changes the start.
+- The people picker of the Email step says, when nobody of the site matches, that anyone else goes under "Or an address" below it.
