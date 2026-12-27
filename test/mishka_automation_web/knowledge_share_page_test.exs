@@ -261,7 +261,7 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
       assert has_element?(
                view,
                "[data-testid=knowledge-note-history][data-kind=share_open]",
-               "Waits for"
+               "Whoever may share notes can read it on its card until it is decided."
              )
 
       refute has_element?(view, "[data-testid=knowledge-note-head-share]")
@@ -362,8 +362,8 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
   end
 
   describe "a held note nobody is asked about" do
-    # What an older version left: held, and no request.
-    defp stuck!(ctx, person) do
+    # A person's own, held: nobody but its owner decides about it.
+    defp own!(ctx, person) do
       note =
         KnowledgeNote
         |> Ash.Changeset.for_create(
@@ -374,7 +374,6 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
         )
         |> Ash.create!()
 
-      {:ok, _back} = MishkaAutomation.Scope.update(share_request(note), :take_back, %{}, person)
       nil = share_request(note)
       note
     end
@@ -385,7 +384,7 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
             {ctx.site_admin_conn, ctx.site_admin},
             {ctx.writer_conn, ctx.writer}
           ] do
-        note = stuck!(ctx, person)
+        note = own!(ctx, person)
         {:ok, view, _html} = open_knowledge(conn, :note, note)
         banner = view |> element("[data-testid=knowledge-note-banner]") |> render() |> unmarked()
         assert banner =~ "nobody is asked about it"
@@ -402,7 +401,7 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
     end
 
     test "opens Ask to share it wider from its banner", ctx do
-      note = stuck!(ctx, ctx.writer)
+      note = own!(ctx, ctx.writer)
       {:ok, view, _html} = open_knowledge(ctx.writer_conn, :note, note)
       view |> element("[data-testid=knowledge-note-banner] button", "wider") |> render_click()
       assert has_element?(view, "#knowledge-share-ask-window form")
@@ -442,38 +441,22 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
       %{note: note, request: share_request(note)}
     end
 
-    test "a master approves its card on Decisions and it stays its owner's", ctx do
-      {:ok, view, _html} = live(ctx.master_conn, Decisions.address(%{"tab" => "waiting"}))
-      render_async(view)
+    test "opens no card and no request to anybody, and its page asks its owner", ctx do
+      assert ctx.request == nil
 
-      view |> element("[data-testid=deck-card]", "From the hub") |> render_click()
-      assert has_element?(view, "[data-testid=chosen-approve]")
-      assert view |> render() |> unmarked() =~ "shared with only its owner."
+      {:ok, decisions, _html} =
+        live(ctx.master_conn, Decisions.address(%{"tab" => "waiting"}))
 
-      view |> element("[data-testid=chosen-approve]") |> render_click()
+      render_async(decisions)
+      refute has_element?(decisions, "[data-testid=deck-card]")
 
-      refute toast?(view, "%{")
-      assert toast?(view, "Approved. It is shared with only its owner.")
-      assert %{state: :fresh, scope: :personal} = kept = reload(ctx.note)
-      assert kept.owner_id == ctx.writer.id
-      assert nil == share_request(ctx.note)
-    end
+      for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+        {:ok, view, _html} = open_knowledge(conn)
+        refute has_element?(view, "[data-testid=knowledge-share-row]")
+      end
 
-    test "Knowledge's Approve offers only its notebook, as a site admin", ctx do
-      {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
-
-      assert has_element?(view, "[data-testid=knowledge-share-row]", "From the hub")
-      view |> element("[data-testid=knowledge-share-approve]") |> render_click()
-
-      window = view |> element("#knowledge-share-approve-window") |> render() |> unmarked()
-      assert window =~ "Only its owner"
-      refute window =~ "The whole site"
-      refute window =~ "One workflow"
-
-      view
-      |> form("#knowledge-share-approve-window form")
-      |> render_submit(%{"form" => %{"to_scope" => "personal", "again" => "90", "why" => ""}})
-
+      {:ok, view, _html} = open_knowledge(ctx.writer_conn, :note, ctx.note)
+      view |> element("[data-testid=knowledge-note-banner-only-me]") |> render_click()
       assert %{state: :fresh, scope: :personal} = reload(ctx.note)
     end
   end

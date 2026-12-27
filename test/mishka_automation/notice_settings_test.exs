@@ -126,7 +126,7 @@ defmodule MishkaAutomation.NoticeSettingsTest do
 
       for type <- ~w(automation:bot:capped automation:bot:answered automation:hub:key_ending
                      automation:hub:open_made automation:model:unsafe automation:tool:changed
-                     automation:knowledge:share_answered),
+                     automation:knowledge:share_answered automation:knowledge:kept),
           do: refute(type in seen, type)
     end
 
@@ -137,6 +137,7 @@ defmodule MishkaAutomation.NoticeSettingsTest do
             {"admin:dashboard:automation:hub", "automation:hub:key_ending"},
             {"admin:dashboard:automation:hub:keys", "automation:hub:key_ending"},
             {"admin:dashboard:automation:knowledge", "automation:knowledge:share_answered"},
+            {"admin:dashboard:automation:knowledge:write", "automation:knowledge:kept"},
             {"admin:dashboard:automation:hub:manage", "automation:tool:changed"},
             {"admin:dashboard:automation:settings", "automation:model:unsafe"},
             {"admin:dashboard:automation:knowledge:write", "automation:knowledge:share_answered"}

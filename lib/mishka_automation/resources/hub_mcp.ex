@@ -106,6 +106,7 @@ defmodule MishkaAutomation.HubMcp do
   alias MishkaAutomation.Resources.Changes.{
     HubMcpOpened,
     HubMcpRemove,
+    HubMcpTrust,
     HubOpenIndex,
     StillAsOpened
   }
@@ -236,6 +237,7 @@ defmodule MishkaAutomation.HubMcp do
       validate HubMcpOpen
       change HubMcpOpened
       change {StillAsOpened, fields: @fields}
+      change HubMcpTrust
     end
 
     update :master_edit do
@@ -249,6 +251,7 @@ defmodule MishkaAutomation.HubMcp do
       validate HubMcpOpen
       change HubMcpOpened
       change {StillAsOpened, fields: @fields}
+      change HubMcpTrust
     end
 
     update :pause do

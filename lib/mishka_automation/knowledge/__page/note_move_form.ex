@@ -51,7 +51,7 @@ defmodule MishkaAutomation.Knowledge.Page.NoteMoveForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Runs that could read it in the old memory lose it. Moving to a wider memory is a kind of sharing, so it asks a person the same way."
+                "Runs that could read it in the old memory lose it. Moving to a wider memory is a kind of sharing, so it asks a person the same way, and the people who decide will read this note."
               )
             end
           end

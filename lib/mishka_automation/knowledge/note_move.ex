@@ -96,7 +96,8 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
       origin: :moved,
       to_scope: if(to.kind == :shared, do: :site, else: :project),
       to_memory_id: to.id,
-      why: Changeset.get_argument(changeset, :why)
+      why: Changeset.get_argument(changeset, :why),
+      owner_asked: KnowledgeNoteSave.by_hand?(changeset)
     }
 
     changeset

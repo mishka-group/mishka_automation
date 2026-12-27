@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
 
   A refusal says why: an MCP hub card locked for the actor (`:rights`: "Only someone with at
   least the rights of the person it acts as can answer this one."; `:master_only`: "Only a master
-  can answer this one: the agent asks as somebody who is not of this site."); a level card the actor may not raise that far
+  can answer this one: the agent asks as somebody who is not of this site."); a card that asks to
+  share a note whose owner has not asked for it (`:owner_first`), or whose note is gone (`:gone`),
+  which whoever may answer it can only close, with "rejected"; a level card the actor may not raise that far
   (`MishkaAutomation.Workflow.Trust.may_raise/3`, read only then); else "This decision is not one
   you may answer.". Nobody signed in answers none. A card whose workflow is archived is answered by
   nobody (`MishkaAutomation.Workflow.Archived`): its run ends.
@@ -38,6 +40,7 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
          message: gettext("You asked this yourself, so a second person answers it.")}
 
   def validate(changeset, _opts, %{actor: %{id: id} = actor}) when is_binary(id) do
+    closes? = match?(%{"answer" => "rejected"}, Ash.Changeset.get_argument(changeset, :answer))
     args = Audience.args(actor)
     reads_all = MishkaAutomation.Resources.Preparations.MayAnswer.reads_all?(actor)
 
@@ -47,36 +50,41 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
       tenant: changeset.tenant,
       authorize?: false
     )
-    |> refusal(actor)
+    |> refusal(actor, closes?)
   end
 
   def validate(_changeset, _opts, _context), do: refuse()
 
-  defp refusal({:ok, %{workflow_archived: true}}, _actor),
+  defp refusal({:ok, %{workflow_archived: true}}, _actor, _closes?),
     do: {:error, field: :answer, message: Archived.lock_sentence()}
 
-  defp refusal({:ok, %{waits_for: true, hub_lock: :none}}, _actor), do: :ok
+  defp refusal({:ok, %{waits_for: true, hub_lock: :none}}, _actor, _closes?), do: :ok
+  defp refusal({:ok, %{waits_for: true, hub_lock: :gone}}, _actor, true), do: :ok
 
-  defp refusal({:ok, %{hub_lock: lock}}, _actor) when lock in [:rights, :master_only],
+  defp refusal({:ok, %{hub_lock: lock}}, _actor, _closes?) when lock != :none,
     do: {:error, field: :answer, message: lock_sentence(lock)}
 
-  defp refusal({:ok, %{purpose: :level} = wait}, actor) do
+  defp refusal({:ok, %{purpose: :level} = wait}, actor, _closes?) do
     case raising(%{data: wait}, actor) do
       {:error, message} -> {:error, field: :answer, message: message}
       :ok -> refuse()
     end
   end
 
-  defp refusal(_other, _actor), do: refuse()
+  defp refusal(_other, _actor, _closes?), do: refuse()
 
   @doc """
-  Why `actor` may only read each of the open MCP hub cards among `waits`, as their `hub_lock`
-  says it (`lock_sentence/1`): their id to the sentence, those nothing locks left out. One query
-  of the hub cards, none when there is none.
+  Why `actor` may only read each of the open MCP hub cards, and of those that ask to share a note,
+  among `waits`, as their `hub_lock` says it (`lock_sentence/1`): their id to the sentence, those
+  nothing locks left out. One query of these cards, none when there is none.
   """
   @spec locks([map()], map()) :: %{String.t() => String.t()}
   def locks(waits, actor) do
-    case for(%{purpose: :hub, state: :open, id: id} <- waits, do: id) do
+    case for(
+           %{purpose: purpose, state: :open, id: id} <- waits,
+           purpose in [:hub, :share],
+           do: id
+         ) do
       [] ->
         %{}
 
@@ -92,10 +100,9 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   end
 
   @doc """
-  The sentence an MCP hub card's lock (`MishkaAutomation.Wait`'s `hub_lock`) is shown with:
-  nil for `:none`.
+  The sentence a card's lock (`MishkaAutomation.Wait`'s `hub_lock`) is shown with: nil for `:none`.
   """
-  @spec lock_sentence(:none | :rights | :master_only) :: String.t() | nil
+  @spec lock_sentence(atom()) :: String.t() | nil
   def lock_sentence(:none), do: nil
 
   def lock_sentence(:rights),
@@ -110,11 +117,20 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
         "Only a master can answer this one: the agent asks as somebody who is not of this site."
       )
 
+  def lock_sentence(:owner_first),
+    do: gettext("Its owner has not asked to share it. This card opens once they ask.")
+
+  def lock_sentence(:gone),
+    do: gettext("Its note is not here any more, so this card can only be closed.")
+
+  def lock_sentence(_not_yours_or_kept), do: not_yours()
+
   defp raising(%{data: wait}, person) do
     level = get_in(wait.decision || %{}, ["to"]) || 4
     MishkaAutomation.Workflow.Trust.may_raise(person, wait, level)
   end
 
-  defp refuse,
-    do: {:error, field: :answer, message: gettext("This decision is not one you may answer.")}
+  defp refuse, do: {:error, field: :answer, message: not_yours()}
+
+  defp not_yours, do: gettext("This decision is not one you may answer.")
 end

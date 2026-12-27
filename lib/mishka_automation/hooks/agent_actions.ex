@@ -630,6 +630,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :open_cap,
              :open_extension,
              :person_gone,
+             :client_gone,
              :close,
              :withdraw,
              :child_ended,

@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Knowledge.HeldNoteTest do
   @moduledoc """
-  A held note never waits with nobody asked (`Changes.KnowledgeNoteHeld`), and never leaks: every
+  A held note never waits with nobody told (`Changes.KnowledgeNoteHeld`), and never leaks: every
   way a text that looks private comes in, every answer to "Where does it belong?", the steps of a
   held note's life, and who finds it before and after.
   """
@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Knowledge.HeldNoteTest do
   require Ash.Query
 
   alias MishkaAutomation.Knowledge
-  alias MishkaAutomation.Knowledge.{Capture, NotePage, Reader}
+  alias MishkaAutomation.Knowledge.{Capture, KeptNotice, NotePage, Reader}
 
   alias MishkaAutomation.{
     KnowledgeItem,
@@ -63,6 +63,14 @@ defmodule MishkaAutomation.Knowledge.HeldNoteTest do
     KnowledgeShareRequest
     |> Ash.Query.filter(note_id == ^note.id)
     |> Ash.count!(tenant: note.site_id, authorize?: false)
+  end
+
+  # Who was told that the note is theirs alone and how to share it.
+  defp kept_notices(note) do
+    MishkaCmsCore.Notify.Notification
+    |> Ash.Query.filter(type == ^KeptNotice.notice() and contains(link, ^note.id))
+    |> Ash.read!(tenant: note.site_id, authorize?: false)
+    |> Enum.map(& &1.user_id)
   end
 
   defp held?(note), do: match?(%{state: :needs_approval, held_reason: "" <> _why}, reload(note))
@@ -209,7 +217,7 @@ defmodule MishkaAutomation.Knowledge.HeldNoteTest do
     test "edited or marked old meanwhile, the answer still settles it", ctx do
       capture = capture!("text", %{text: @phone}, ctx.writer)
       {:ok, _edited} = Scope.update(note(capture), :edit, %{text: @phone <> " Now."}, ctx.writer)
-      assert %{to_scope: :personal} = share_request(note(capture))
+      assert share_request(note(capture)) == nil
       {:ok, saved} = Capture.place(capture, :site, ctx.writer)
       assert held?(note(saved))
       assert %{origin: :kept, to_scope: :site} = share_request(note(saved))
@@ -245,13 +253,13 @@ defmodule MishkaAutomation.Knowledge.HeldNoteTest do
       assert finds?(ctx, ctx.admin, note(capture))
     end
 
-    test "that cannot be had keeps it in the notebook, asking there, once", ctx do
+    test "that cannot be had keeps it in the notebook, once, and asks its owner alone", ctx do
       stranger = reader(ctx.site, permissions: @writer)
       capture = capture!("text", %{text: @phone}, stranger, place: :project)
 
       assert %{state: :asking} = capture
       assert held?(note(capture))
-      assert %{origin: :held, to_scope: :personal} = share_request(note(capture))
+      assert share_request(note(capture)) == nil
 
       mine = Ash.Query.filter(KnowledgeNote, owner_id == ^stranger.id)
       assert Ash.count!(mine, tenant: ctx.site.id, authorize?: false) == 1
@@ -261,7 +269,8 @@ defmodule MishkaAutomation.Knowledge.HeldNoteTest do
       assert share_request(note(saved)) == nil
     end
 
-    test "by a source that captures by itself always waits, with its request", ctx do
+    test "by a source that captures by itself always waits: a project's with its request, one's own with its owner told",
+         ctx do
       {:ok, notebook} = Knowledge.notebook(ctx.admin)
 
       feed =
@@ -270,10 +279,10 @@ defmodule MishkaAutomation.Knowledge.HeldNoteTest do
 
       serve_site(%{"/feed.xml" => feed, "/news/1" => "<h1>Lanterns</h1><p>#{@phone}</p>"})
 
-      for {memory, scope} <- [
-            {ctx.project_memory, :project},
-            {ctx.site_memory, :site},
-            {notebook, :personal}
+      for {memory, own?} <- [
+            {ctx.project_memory, false},
+            {ctx.site_memory, true},
+            {notebook, true}
           ] do
         run_source!(source!(memory, ctx.admin))
 
@@ -282,7 +291,14 @@ defmodule MishkaAutomation.Knowledge.HeldNoteTest do
           |> Ash.Query.filter(state == :needs_approval)
           |> Ash.read!(tenant: ctx.site.id, authorize?: false)
 
-        assert %{to_scope: ^scope} = share_request(note)
+        if own? do
+          assert share_request(note) == nil
+          assert kept_notices(note) == [ctx.admin.id]
+        else
+          assert %{to_scope: :project} = share_request(note)
+          assert kept_notices(note) == []
+        end
+
         hidden!(ctx, note, [ctx.admin, ctx.member])
         Scope.destroy(note, :archive, ctx.admin)
       end
@@ -304,11 +320,11 @@ defmodule MishkaAutomation.Knowledge.HeldNoteTest do
       |> Ash.create!()
     end
 
-    # One an older version left: held, and nobody asked.
-    defp stuck!(ctx, actor) do
+    # A person's own, held by their own hand: nobody else is asked, and they need no notice.
+    defp own!(ctx, actor) do
       note = held!(ctx, nil, actor)
-      {:ok, _back} = Scope.update(share_request(note), :take_back, %{}, actor)
       assert share_request(note) == nil
+      assert kept_notices(note) == []
       note
     end
 
@@ -318,8 +334,8 @@ defmodule MishkaAutomation.Knowledge.HeldNoteTest do
       assert %{origin: :held, to_scope: :site, why: "It waits."} = share_request(note)
     end
 
-    test "nobody is asked about is its owner's to let go, from its page", ctx do
-      note = stuck!(ctx, ctx.writer)
+    test "of a person's own is theirs to let go, from its page", ctx do
+      note = own!(ctx, ctx.writer)
       hidden!(ctx, note, [ctx.writer, ctx.admin])
 
       assert {:ok, %{state: :fresh}} = Scope.update(note, :keep_mine, %{}, ctx.writer)
@@ -357,19 +373,20 @@ defmodule MishkaAutomation.Knowledge.HeldNoteTest do
 
     test "asks again after it was old, archived or edited, and for its new place after a move",
          ctx do
-      note = stuck!(ctx, ctx.writer)
-      {:ok, old} = Scope.update(note, :make_old, %{}, ctx.writer)
+      note = held!(ctx, ctx.project_memory, ctx.admin, :project)
+      {:ok, _back} = Scope.update(share_request(note), :take_back, %{}, ctx.admin)
+      {:ok, old} = Scope.update(note, :make_old, %{}, ctx.admin)
       assert share_request(note) == nil
-      {:ok, back} = Scope.update(old, :make_fresh, %{}, ctx.writer)
+      {:ok, back} = Scope.update(old, :make_fresh, %{}, ctx.admin)
       assert held?(note)
-      assert %{to_scope: :personal} = share_request(note)
+      assert %{to_scope: :project} = share_request(note)
 
-      :ok = Scope.destroy(back, :archive, ctx.writer)
+      :ok = Scope.destroy(back, :archive, ctx.admin)
       assert share_request(note) == nil
-      {:ok, again} = Scope.update(reload(note), :bring_back, %{}, ctx.writer)
-      assert %{to_scope: :personal} = first = share_request(note)
+      {:ok, again} = Scope.update(reload(note), :bring_back, %{}, ctx.admin)
+      assert %{to_scope: :project} = first = share_request(note)
 
-      {:ok, _edited} = Scope.update(again, :edit, %{text: @phone <> " Now."}, ctx.writer)
+      {:ok, _edited} = Scope.update(again, :edit, %{text: @phone <> " Now."}, ctx.admin)
       assert share_request(note).id == first.id
 
       wide = held!(ctx, ctx.site_memory, ctx.admin)
@@ -388,8 +405,15 @@ defmodule MishkaAutomation.Knowledge.HeldNoteTest do
     end
 
     test "kept narrow stays held, and its owner may still keep it for themselves", ctx do
-      note = held!(ctx, nil, ctx.writer)
-      {:ok, _kept} = note |> share_request() |> decide_share("rejected", ctx.admin, note: "No.")
+      note = own!(ctx, ctx.writer)
+      ask = %{note_id: note.id, to_scope: :site, why: "All need it."}
+
+      {:ok, _kept} =
+        KnowledgeShareRequest
+        |> Ash.Changeset.for_create(:ask, ask, actor: ctx.writer, tenant: ctx.site.id)
+        |> Ash.create!()
+        |> decide_share("rejected", ctx.admin, note: "No.")
+
       assert held?(note)
       assert share_request(note) == nil
       assert {:ok, %{state: :fresh}} = Scope.update(note, :keep_mine, %{}, ctx.writer)

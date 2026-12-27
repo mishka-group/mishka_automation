@@ -88,6 +88,11 @@ defmodule MishkaAutomation.Knowledge.Share do
   def may_share?(nil), do: false
   def may_share?(actor), do: AccessPermissions.match?(actor, %{}, permissions: @sharers)
 
+  @doc "Whether `note` is one person's own: nobody else reads it until they ask to share it."
+  @spec own?(map()) :: boolean()
+  def own?(%{scope: :personal, owner_id: owner_id}), do: is_binary(owner_id)
+  def own?(_note), do: false
+
   @doc """
   How wide a scope reads, `:held` (found by nobody) first.
 

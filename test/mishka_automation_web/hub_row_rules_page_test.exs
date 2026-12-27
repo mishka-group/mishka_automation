@@ -151,6 +151,20 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key, tab: "rules")
     refute has_element?(view, "[data-testid=hub-live-alone]")
 
+    # Its own Read only is off, and its MCP only reads: one in code, and one the site made.
+    mcp!(ctx, key: "shop", name: "Shop helper", tools: [@read, @draft], reads_only: true)
+
+    for {name, group} <- [{"built", "read"}, {"made", "shop"}],
+        conn <- [ctx.site_admin_conn, ctx.master_conn] do
+      name = "#{name}-#{System.unique_integer([:positive])}"
+      reads = hub_key!(ctx, name: name, group: group, read_only: false)
+      {:ok, view, _html} = open_hub(conn, :client, reads, tab: "rules")
+      assert has_element?(view, "[data-testid=hub-row-rules]")
+      refute has_element?(view, "[data-testid=hub-live-alone]")
+      render_click(view, "hub_live_alone", %{"reason" => "Please"})
+      refute Ash.get!(HubClient, reads.id, tenant: ctx.site.id, authorize?: false).live_alone
+    end
+
     holder = Factory.create_user_with_permissions!(["*"], site_id: ctx.site.id)
     key = hub_key!(ctx, actor: holder, name: "theirs", group: "dev", read_only: false)
     {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, key, tab: "rules")

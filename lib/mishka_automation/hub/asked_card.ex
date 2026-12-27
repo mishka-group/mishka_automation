@@ -26,6 +26,13 @@ defmodule MishkaAutomation.Hub.AskedCard do
   can't happen any more, and nobody answers for them. The agent of a person who is let in again reads
   why (`person_gone`) and asks anew.
 
+  `client_gone/2` ends every open card of a key or an agent's sign-in that is revoked
+  (`MishkaAutomation.HubClient :revoke`). Only the client that asked can fetch the answer
+  (`MishkaAutomation.Hub.Call.own/2`), another key of the same person cannot, so a yes would run
+  nothing. A client whose time ran out may still be given a new key, so its cards end only once a
+  person opens one or says yes to it (`key_over?/1`); the client of a machine that is unpaired and
+  may be paired again only pauses, and its cards wait.
+
   `tools_changed/1` draws the open cards of an outside server's tools again once the server says other
   words for them, the card of a workflow's step or of its agent that calls one too.
 
@@ -49,8 +56,9 @@ defmodule MishkaAutomation.Hub.AskedCard do
 
   require Ash.Query
 
+  alias MishkaAutomation.CodingMachine
   alias MishkaAutomation.Hub.{Asked, Auth, Call, Caller, Servers}
-  alias MishkaAutomation.HubCall
+  alias MishkaAutomation.{HubCall, HubClient}
   alias MishkaAutomation.Resources.Changes.AgentOnCard
   alias MishkaAutomation.ToolChange
   alias MishkaAutomation.Tools
@@ -164,10 +172,9 @@ defmodule MishkaAutomation.Hub.AskedCard do
 
     {:ok, _ended} =
       Ash.transact([Wait, HubCall, ToolChange], fn ->
-        Wait
-        |> Ash.Query.filter(id in ^Map.keys(calls) and state == :open)
-        |> Ash.Query.lock(:for_update)
-        |> Ash.read!(authorize?: false, tenant: site_id)
+        calls
+        |> Map.keys()
+        |> open_locked(site_id)
         |> Enum.map(fn card ->
           card
           |> Ash.Changeset.for_update(:person_gone, %{}, tenant: site_id, authorize?: false)
@@ -191,6 +198,85 @@ defmodule MishkaAutomation.Hub.AskedCard do
       authorize?: false
     )
     |> Ash.create!()
+  end
+
+  @doc """
+  Ends the open cards that `client` asked, on every site, with their calls: `:revoked` for good, or
+  `:ended` once its time ran out. One read for a client that asked nothing. An answer given before
+  stands.
+  """
+  @spec client_gone(struct(), :revoked | :ended) :: :ok
+  def client_gone(%HubClient{} = client, how) when how in [:revoked, :ended] do
+    HubCall
+    |> Ash.Query.for_read(:engine_read)
+    |> Ash.Query.filter(
+      client_id == ^client.id and outcome == :asked and is_nil(ran_at) and not is_nil(card_id)
+    )
+    |> Ash.read!(authorize?: false)
+    |> Enum.group_by(& &1.site_id, &{&1.card_id, &1})
+    |> Enum.each(&end_asked(&1, said_gone(client, how)))
+  end
+
+  defp said_gone(%{kind: :agent}, _how), do: "sign_in"
+  defp said_gone(_key, how), do: Atom.to_string(how)
+
+  defp end_asked({site_id, calls}, how) do
+    calls = Map.new(calls)
+
+    {:ok, _ended} =
+      Ash.transact([Wait, HubCall], fn ->
+        for card <- open_locked(Map.keys(calls), site_id) do
+          card
+          |> Ash.Changeset.for_update(:client_gone, %{how: how},
+            tenant: site_id,
+            authorize?: false
+          )
+          |> Ash.update!()
+
+          Call.ended(calls[card.id], :client_gone)
+        end
+      end)
+
+    :ok
+  end
+
+  defp open_locked(ids, site_id) do
+    Wait
+    |> Ash.Query.filter(id in ^ids and state == :open)
+    |> Ash.Query.lock(:for_update)
+    |> Ash.read!(authorize?: false, tenant: site_id)
+  end
+
+  @doc """
+  Whether the key or sign-in that asked the open hub `card` ran out of time, and with it every open
+  card it asked, which end now. False for a client that is live or only paused.
+  """
+  @spec key_over?(struct()) :: boolean()
+  def key_over?(%{purpose: :hub, state: :open} = card) do
+    with {:ok, %HubCall{client_id: <<_::binary>> = id}} <- waiting_call(card),
+         {:ok, %HubClient{} = client} <- run_out(id),
+         false <- paused?(client) do
+      :ok = client_gone(client, :ended)
+      true
+    else
+      _live_or_paused -> false
+    end
+  end
+
+  def key_over?(_card), do: false
+
+  defp run_out(client_id) do
+    HubClient
+    |> Ash.Query.for_read(:engine_read)
+    |> Ash.Query.filter(id == ^client_id and is_nil(revoked_at) and ends_at <= now())
+    |> Ash.read_one(authorize?: false)
+  end
+
+  # Unpaired, its machine keeps when the client would have ended, to give it back.
+  defp paused?(client) do
+    CodingMachine
+    |> Ash.Query.filter(hub_client_id == ^client.id and not is_nil(client_ended_from))
+    |> Ash.exists?(authorize?: false, tenant: client.site_id)
   end
 
   @doc """
@@ -257,6 +343,7 @@ defmodule MishkaAutomation.Hub.AskedCard do
   def look_again(%{id: id, site_id: site_id} = card) do
     with {:ok, %Wait{state: :open} = now} <-
            Ash.get(Wait, id, authorize?: false, tenant: site_id),
+         {:over, false} <- {:over, key_over?(now)},
          {:drawn, true} <- {:drawn, drawn(now) == drawn(card)},
          {:changed, drawing} <- looked(now) do
       now
@@ -265,6 +352,7 @@ defmodule MishkaAutomation.Hub.AskedCard do
 
       {:changed, read_again(card)}
     else
+      {:over, true} -> {:changed, over()}
       {:drawn, false} -> {:changed, read_again(card)}
       {:refused, why} -> {:changed, not_any_more(why)}
       _as_shown_or_ended -> :as_shown
@@ -327,6 +415,12 @@ defmodule MishkaAutomation.Hub.AskedCard do
     do:
       gettext(
         "The record changed after this was asked, so nothing was approved. The card shows it as it is now: read it again, then answer."
+      )
+
+  defp over,
+    do:
+      gettext(
+        "The key this agent used has ended, so nothing was approved. The agent asks again with a new one."
       )
 
   defp tool_read_again,

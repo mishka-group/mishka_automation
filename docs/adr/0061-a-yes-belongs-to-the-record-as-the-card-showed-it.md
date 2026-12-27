@@ -47,7 +47,8 @@ query on the id, with no way to add a condition), and `after_transaction` hooks 
    or was given to, reads its title, and whoever a permission reaches reads one that names no record.
    A workflow's card stays its run's, for whom its project lets read the run (ADR 0045). An ended
    card is what was asked and what was answered: it is never compared with the record again, and what changed
-   since is told only while it is open (`Decisions.Card.since/1`).
+   since is told only while it is open (`Decisions.Card.since/1`). A card that asks to share a note
+   follows the same preparation and lock, by its own rule (ADR 0099).
 8. **A card is held to the rights its person had when it asked** (2026-12-26), whatever they are given
    or give up since. `Wait` keeps the names of those permissions in a column of its own
    (`acts_with`), not public and selected by no read, which the lock compares inside the database. A
@@ -58,6 +59,11 @@ query on the id, with no way to add a condition), and `after_transaction` hooks 
    nothing, and nobody answers for somebody who left. No bell rings; the activity log has one line.
    The core's events of an account written or removed ask for it: one read by an index, and nothing
    more for a person whom no open card acts as.
+   **When the key or sign-in that asked is revoked**, its open cards end the same way, with
+   `"gone" => %{"key" => "revoked" | "ended" | "sign_in"}` and their calls as `client_gone`: only the
+   client that asked fetches the answer (`Hub.Call.own/2`), never another key of the same person. A key
+   that ran out may be given a new one, so its cards end once a person opens one or says yes. A machine
+   that is unpaired and may be paired again only pauses its client, and its cards wait.
 
 A call that makes a new record, and an action of its own, name no record of theirs, so they are held
 to their arguments, their hours and the checks of the door, which all run again.

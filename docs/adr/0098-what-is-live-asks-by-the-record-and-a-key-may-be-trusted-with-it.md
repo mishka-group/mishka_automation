@@ -39,8 +39,12 @@ gets forty cards a day reads none of them.
    key's, a tool that always asks (publish, delete, restore), and a tool kept for a person or set to
    Never. The person's permissions decide each call as before.
 5. **On the key's own site only.** A master's key may name another site, whose staff trusted nobody.
-6. **A key made read only loses it,** so that letting it write again later does not bring the trust back
-   unseen. A new key made in place of a revoked one starts without it.
+6. **A key that only reads cannot have it and loses it,** by its own Read only or its MCP's
+   (`Hub.OnlyReads`, the one meaning of it, for the pages too), so that letting it write again later does
+   not bring the trust back unseen. It goes when the key's scope changes and when its MCP is made to only
+   read, or to write again, each time with a line of Activity, as one turned off by hand. An MCP whose
+   tools all happen to read is not one that only reads: the badge stays on its keys. A new key made in
+   place of a revoked one starts without it.
 
 ## What else was weighed
 

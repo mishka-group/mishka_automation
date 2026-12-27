@@ -17,8 +17,15 @@ defmodule MishkaAutomation.Knowledge.ShareCard do
 
   Its `decision` carries the request (`request_id`), the note (`note_id`), the place asked
   (`to`) and the note's page (`link`), which the Decisions page opens. The note's text is not in it:
-  the page reads it as the person who looks (`with_note/2`), so the card shows the note as it is now,
-  and nobody reads there what they may not read in Knowledge.
+  the page reads it for the person who looks (`with_note/2`), so the card shows the note as it is now.
+
+  ## Who reads the note there
+
+  Asking to share a note lets the people who decide read it on its card, until they have decided:
+  its title and its text, only there and only while the card waits, whatever they may read in
+  Knowledge. Any other reader is told that a note asks to be shared and where to
+  (`title_for_anyone/1`). `MishkaAutomation.Decisions.Audience.hub_lock/1` is that rule, and every read of
+  a card asks it (`MishkaAutomation.Resources.Preparations.Veiled`).
   """
 
   import MishkaCmsCore.Localized, only: [plain: 3]
@@ -26,9 +33,10 @@ defmodule MishkaAutomation.Knowledge.ShareCard do
 
   require Ash.Query
 
+  alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Knowledge.{NoteScope, Share}
-  alias MishkaAutomation.KnowledgeNote
+  alias MishkaAutomation.{KnowledgeNote, Wait}
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Tools.Handed
 
@@ -92,28 +100,59 @@ defmodule MishkaAutomation.Knowledge.ShareCard do
   end
 
   @doc """
-  The open share `card` with the note it asks about on it, as `actor` may read it: its memory, who will
-  find it and its text, a secret hidden (`MishkaAutomation.Tools.Handed`), or a line that says they may
-  not read it. Any other card as it is. One query, with the memory and the text of now.
+  The title of a share card for whoever may not read its note, from the card's `decision`: "A note
+  asks to be shared with the whole site".
+  """
+  @spec title_for_anyone(map() | nil) :: String.t()
+  def title_for_anyone(%{"to" => to}) when is_binary(to) do
+    plain("default", gettext_noop("A note asks to be shared with {$place}"),
+      place: to |> reach() |> place()
+    )
+  end
+
+  def title_for_anyone(_decision),
+    do: plain("default", gettext_noop("A note asks to be shared"), [])
+
+  @doc """
+  The open share `card` with the note it asks about on it, for `actor`, who reads the card whole: its
+  text, who will find it and its memory, a secret hidden (`MishkaAutomation.Tools.Handed`). The note is
+  read because the card lets them, whatever they may read in Knowledge, in one query that asks the
+  card's own rule once more, so a request taken back this moment shows nothing. A note that is one
+  person's own has no link for anybody else, since its page opens for its owner alone. A card they read
+  veiled, and any other card, as it is.
   """
   @spec with_note(map() | nil, map()) :: map() | nil
+  def with_note(%{decision: %{"veiled" => true}} = card, _actor), do: card
+
   def with_note(
         %{purpose: :share, state: :open, decision: %{"note_id" => id} = decision} = card,
         actor
       ) do
-    look = id |> note(actor: actor, tenant: card.site_id) |> look(decision["to"])
-    %{card | decision: Map.put(decision, "look", Map.put(look, "on_card", true))}
+    note = note(id, card, actor)
+    look = Map.put(look(note, decision["to"]), "on_card", true)
+
+    %{card | decision: decision |> Map.put("look", look) |> linked(note, actor)}
   end
 
   def with_note(card, _actor), do: card
 
-  defp note(id, opts) do
+  defp note(id, %{id: card_id, site_id: site_id}, actor) do
+    %{person_id: person_id, person_site_id: person_site_id} = Audience.args(actor)
+    lock = person_id |> Audience.person(person_site_id) |> Audience.hub_lock()
+
     KnowledgeNote
-    |> Ash.Query.filter(id == ^id)
-    |> Ash.Query.select([:id, :title])
+    |> Ash.Query.filter(
+      id == ^id and exists(Wait, id == ^card_id and state == :open and ^lock == :none)
+    )
+    |> Ash.Query.select([:id, :title, :scope, :owner_id])
     |> Ash.Query.load(memory: [:name], current_version: [:text])
-    |> Ash.read_one(opts)
+    |> Ash.read_one(tenant: site_id, authorize?: false)
   end
+
+  defp linked(decision, {:ok, %{scope: :personal, owner_id: owner}}, %{id: id}) when owner != id,
+    do: Map.delete(decision, "link")
+
+  defp linked(decision, _note, _actor), do: decision
 
   defp look({:ok, %{current_version: %{text: text}} = note}, to) do
     [
@@ -126,18 +165,31 @@ defmodule MishkaAutomation.Knowledge.ShareCard do
     |> Map.put("title", gettext("The note as it is now"))
   end
 
-  defp look(_not_theirs, _to),
+  defp look(_gone, _to),
     do: %{
       "label" => gettext("Show all"),
       "rows" => [],
-      "title" =>
-        gettext("You may not read this note, or it is gone, so its text is not shown here.")
+      "title" => gettext("The note can no longer be read here.")
     }
 
   defp memory(%{name: name}), do: name
-  defp memory(_not_theirs), do: nil
+  defp memory(_none), do: nil
 
   defp reach(to), do: Enum.find(NoteScope.scopes(), &(Atom.to_string(&1) == to))
+
+  @doc """
+  Whether somebody may answer the card `wait` now: false for a share card whose note is gone, or is
+  one person's own and they have not asked to share it, so nobody is reminded of it. One query for a
+  share card, none for any other.
+  """
+  @spec answerable?(map()) :: boolean()
+  def answerable?(%{purpose: :share, id: id, site_id: site_id}) do
+    Wait
+    |> Ash.Query.filter(id == ^id and ^Audience.share_readable())
+    |> Ash.exists?(tenant: site_id, authorize?: false)
+  end
+
+  def answerable?(_wait), do: true
 
   @doc "Closes the card `card_id` of `site_id` that waits, with nothing answered: its request left."
   @spec close(String.t() | nil, String.t()) :: :ok

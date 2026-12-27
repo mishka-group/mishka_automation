@@ -1030,8 +1030,12 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   defp share_line(%{state: :open} = request, actor, decides?) do
     %{
       kind: "share_open",
-      title: gettext("Asked to be shared with {$place}", place: share_place(request)),
-      note: gettext("Waits for {$person}", person: Words.decider(request)),
+      title:
+        gettext("Asks to be shared with {$place} since {$time}",
+          place: share_place(request),
+          time: day(request.inserted_at)
+        ),
+      note: Words.share_readers(request) || gettext("Nobody else reads it until you ask."),
       when: gettext("open"),
       at: request.inserted_at,
       dot: "bg-[#d9a21b]",
