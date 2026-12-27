@@ -95,7 +95,11 @@ defmodule MishkaAutomation.Channels.Discord.Gateway.Wire.Mint do
     end
   end
 
-  defp read([{:data, _ref, data} | parts], %{socket: %{}} = wire, frames) do
+  # The body of a refusal: no WebSocket was opened.
+  defp read([{:data, _ref, _data} | parts], %{socket: nil} = wire, frames),
+    do: read(parts, wire, frames)
+
+  defp read([{:data, _ref, data} | parts], wire, frames) do
     case wire.held + byte_size(data) do
       held when held > @most -> {:error, :too_big}
       held -> decoded(%{wire | held: held}, data, parts, frames)

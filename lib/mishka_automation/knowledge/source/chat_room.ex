@@ -97,7 +97,7 @@ defmodule MishkaAutomation.Knowledge.Source.ChatRoom do
   end
 
   @doc "`query` narrowed to the rooms a source may keep from."
-  @spec open(Ash.Queryable.t()) :: Ash.Query.t()
+  @spec open(Ash.Query.t() | module()) :: Ash.Query.t()
   def open(query),
     do:
       Ash.Query.filter(
