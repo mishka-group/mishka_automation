@@ -17,8 +17,9 @@ defmodule MishkaAutomationWeb.Coding.NewTask do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding
+  alias MishkaAutomation.Coding.Machines.Open
   alias MishkaAutomation.Coding.Tasks.TaskForm
-  alias MishkaAutomationWeb.Coding.{Pairing, TaskChoices}
+  alias MishkaAutomationWeb.Coding.{MachineWords, Pairing, TaskChoices}
   alias MishkaAutomationWeb.{Components, Pickers, Routes, UIAdapter}
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
@@ -46,10 +47,12 @@ defmodule MishkaAutomationWeb.Coding.NewTask do
     do: %{rounds: Coding.settings(nil).rounds, checks: TaskChoices.usual_checks()}
 
   defp defaults(%{site_id: site_id} = user) do
-    project = Pickers.default_project(user, site_id)
+    works = Open.projects(site_id)
+    project = Pickers.default_project(user, site_id, works)
 
     %{
       site_id: site_id,
+      works: works,
       project_id: project && project.id,
       workflow_id: newest(user),
       rounds: Coding.settings(site_id).rounds,
@@ -84,14 +87,28 @@ defmodule MishkaAutomationWeb.Coding.NewTask do
     )
   end
 
-  def made(socket, %TaskForm{task: task}) do
+  def made(%{assigns: %{current_user: user}} = socket, %TaskForm{task: task}) do
     socket
     |> cancelled()
-    |> Toast.push(:ok, gettext("The task was created and waits to be pulled."),
+    |> Toast.push(:ok, task |> Open.next(reader: user) |> comes(task),
       navigate: Routes.coding_job_path(task.id),
       link_label: gettext("Open it")
     )
   end
+
+  defp comes(nil, _task), do: gettext("The task was created and waits to be pulled.")
+
+  defp comes({:runner, machine}, _task),
+    do:
+      gettext("The task was created. {$name} takes it by itself in a few seconds.",
+        name: machine.name
+      )
+
+  defp comes(kept, task),
+    do:
+      gettext("The task was created and waits. {$why}",
+        why: MachineWords.held(kept, task.site_id)
+      )
 
   @doc "Drops `tasking`, whether the task was made or not."
   @spec cancelled(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()

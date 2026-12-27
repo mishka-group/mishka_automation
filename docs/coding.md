@@ -225,8 +225,8 @@ sudo journalctl --unit mishka-runner --follow
 **6. Look at the page of the machine.** It is "Connected", and as long as something is missing a box
 says "It gets no tasks yet" and in one sentence why. After a change in the settings start the runner again.
 
-**7. Give it work.** Press "New task". If a workflow is picked there already, clear it. Pick a project the machine may
-work for and "No repository", and say what you want back. On the tab "Who does it" pick the agent and the machine. The
+**7. Give it work.** Press "New task". If a workflow is picked there already, clear it. The window starts with a project
+a machine works for, and says so of a project no machine takes. Pick "No repository", and say what you want back. On the tab "Who does it" pick the agent and the machine. The
 task goes there within seconds, and its page shows each turn, the cost, and what came back.
 
 ### For work on a repository
@@ -403,7 +403,8 @@ Pair a machine ▶ a code, shown once ▶ the agent calls machines.pair   ▶ pa
 The window writes the sentence for the agent, "Pair this machine with the code … on the mishka-<site>-dev server.",
 where `mishka-<site>-dev` is the name the hub's own lines give the MCP in the agent's settings. Without the name of the server an agent may not look for the
 tool. When no machine takes a ready task, the page of its run and its own page say why, with the way to the machine's
-settings for whoever may change them (`Coding.Machines.Open.held/2`). The agent hears why too, and the name of a project
+settings for whoever may change them (`Coding.Machines.Open.held/2`). The page of a task also says when a runner takes it
+by itself, or what keeps the runner from it (`next/2`). The agent hears why too, and the name of a project
 only when the person it works for may see it.
 
 The agent's hub key must be one that may change things: a key that only reads finds neither `machines.pair`

@@ -22,6 +22,11 @@
 - A machine gets no task on a site where Automation is not set up or is turned off, and its page says so: its agent would
   find no tools there and only spend money. The guide "A machine from nothing" says what the site needs first and how to
   keep the runner running after a restart of the computer.
+- "New task" starts with a project that a paired machine works for, and says of a project without one that its task would
+  wait, before it is made. A task that a runner takes by itself says so, or what keeps the runner from it; only the work
+  of a person's own agent "waits to be pulled".
+- The windows of the builder, "Publish" first, always show their buttons: what does not fit scrolls between the head and
+  the foot, on a small screen and a phone too.
 - The card of an agent's call says to each reader what they may open: whoever could answer it reads all of it, anyone else
   that it waits, which agent asks, for whom, with which tool and who answers, on every page, by the hub's tools, in the
   bell and by email. What changed since it was asked is told while it is open, and not on an ended card.

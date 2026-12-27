@@ -11,9 +11,12 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import Ash.Expr, only: [expr: 1]
+
   require Ash.Query
 
   alias MishkaAutomation.Coding.{Checks, Tasks}
+  alias MishkaAutomation.Coding.Machines.Open
   alias MishkaAutomation.Coding.Template.IssueToPr
   alias MishkaAutomation.{CodingMachine, CodingTask, Plugins}
   alias MishkaAutomation.Resources.Actions.Sign
@@ -250,6 +253,60 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
   @doc "Whether it is one task on a repository, so the form asks for all a workflow would know."
   @spec placed?(map()) :: boolean()
   def placed?(state), do: repository?(state) and alone?(state)
+
+  @doc """
+  Every project of the form's site, by name, each with whether some machine takes its tasks
+  (`MishkaAutomation.Coding.Machines.Open.projects/1`), for `project_label/2`. One read more.
+  """
+  @spec projects(Ash.Query.t(), map()) :: Ash.Query.t()
+  def projects(query, state) do
+    offered = Pickers.site_projects(query, state)
+
+    case Pickers.site_id(state) do
+      nil ->
+        offered
+
+      site_id ->
+        taken = Open.projects(site_id)
+        Ash.Query.calculate(offered, :taken, :boolean, expr(id in ^taken))
+    end
+  end
+
+  @doc "A project of `projects/2` in the picker, which says when no machine takes its tasks."
+  @spec project_label(map(), map()) :: String.t()
+  def project_label(%{calculations: %{taken: false}} = project, state),
+    do:
+      gettext("{$project} · no machine works for it",
+        project: Pickers.project_label(project, state)
+      )
+
+  def project_label(project, state), do: Pickers.project_label(project, state)
+
+  @doc """
+  The line under the project. `works` of the form's defaults are the projects some machine takes tasks of, read
+  when the window opened; a master who picks the site in the form sees it in each `project_label/2`.
+  """
+  @spec project_text(map()) :: String.t()
+  def project_text(%{defaults: %{works: []}}),
+    do:
+      gettext(
+        "No machine works for a project of this site yet, so the task would wait. Pair a machine on this page, or add the project in the settings of one."
+      )
+
+  def project_text(%{defaults: %{works: works}} = state) do
+    picked = FormState.value(state, :project_id, nil)
+
+    if picked in [nil, "" | works],
+      do: sent_to(),
+      else:
+        gettext(
+          "No machine works for this project yet, so the task would wait. Add the project in the settings of a machine, or pick another one."
+        )
+  end
+
+  def project_text(_state), do: sent_to()
+
+  defp sent_to, do: gettext("Only machines this project may send work to take it.")
 
   @doc "The connections a task of the picked project may use to a place code is kept, by name."
   @spec connections(Ash.Query.t(), map()) :: Ash.Query.t()

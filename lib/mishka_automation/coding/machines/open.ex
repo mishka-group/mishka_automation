@@ -23,9 +23,11 @@ defmodule MishkaAutomation.Coding.Machines.Open do
   require Ash.Query
 
   alias MishkaAutomation.Coding
+  alias MishkaAutomation.Coding.Dispatch.Ready
   alias MishkaAutomation.Coding.Tasks
   alias MishkaAutomation.{CodingMachine, CodingTask, Project}
   alias MishkaAutomation.Triggers.Defaults
+  alias MishkaAutomationWeb.Coding.MachineWords
 
   @hours %{day: {8, 18}, night: {20, 6}}
 
@@ -135,9 +137,11 @@ defmodule MishkaAutomation.Coding.Machines.Open do
   def held(tasks, opts \\ [])
   def held([], _opts), do: %{}
 
-  def held([%{site_id: site_id} | _more] = tasks, opts) do
+  def held([%{site_id: site_id} | _more] = tasks, opts),
+    do: site_id |> machines() |> held_of(tasks, opts)
+
+  defp held_of(all, [%{site_id: site_id} | _more] = tasks, opts) do
     now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
-    all = machines(site_id)
 
     held =
       for task <- tasks,
@@ -146,6 +150,52 @@ defmodule MishkaAutomation.Coding.Machines.Open do
 
     named(held, site_id, opts[:reader])
   end
+
+  @typedoc "What becomes of a ready task next, as `next/2` answers it."
+  @type next ::
+          {:runner, CodingMachine.t()}
+          | {:waits, CodingMachine.t()}
+          | {:closed, {DateTime.t(), CodingMachine.t()}}
+          | {:nobody, nobody()}
+          | nil
+
+  @doc """
+  What becomes of the ready `task` next, with the options and the queries of `held/2`: what keeps it from every
+  machine, as `held/2` says it; else `{:runner, machine}`, which takes it by itself; `{:waits, machine}`, when only
+  machines that start their agents by themselves may take it and none does now, with the first of them by name; or
+  nil: the agent of a person pulls it.
+  """
+  @spec next(CodingTask.t(), keyword()) :: next()
+  def next(task, opts \\ []) do
+    all = machines(task.site_id, MachineWords.waits_loads())
+
+    with nil <- all |> held_of([task], opts) |> Map.get(task.id) do
+      {pulling, runners} =
+        all |> Enum.filter(&may?(&1, task)) |> Enum.split_with(&(&1.kind == :mcp))
+
+      case {Enum.find(runners, &is_nil(MachineWords.waits(&1))), pulling, runners} do
+        {%{} = machine, _pulling, _runners} -> {:runner, machine}
+        {nil, [], [machine | _more]} -> {:waits, machine}
+        _an_agent_pulls -> nil
+      end
+    end
+  end
+
+  @doc """
+  The projects of `site_id` whose tasks some paired machine takes, whether it is on or not. A server runner that
+  cannot start an agent runs only checks, so it takes none. One query.
+  """
+  @spec projects(String.t()) :: [String.t()]
+  def projects(site_id) do
+    site_id
+    |> machines()
+    |> Enum.filter(&takes?/1)
+    |> Enum.flat_map(& &1.project_ids)
+    |> Enum.uniq()
+  end
+
+  defp takes?(%{kind: :server} = machine), do: match?({:ok, _ready}, Ready.of(machine))
+  defp takes?(_machine), do: true
 
   defp held([], task, all, _now) do
     with why when is_map(why) <- nobody(task, all), do: {:nobody, why}
@@ -276,10 +326,11 @@ defmodule MishkaAutomation.Coding.Machines.Open do
   defp ready_at(%{asked_at: asked, last_call_at: called}),
     do: Enum.max([asked, called], DateTime)
 
-  defp machines(site_id) do
+  defp machines(site_id, loads \\ [:state]) do
     CodingMachine
     |> Ash.Query.filter(is_nil(unpaired_at) and not is_nil(paired_at))
-    |> Ash.Query.load(:state)
+    |> Ash.Query.load(loads)
+    |> Ash.Query.sort(:name)
     |> Ash.read!(tenant: site_id, authorize?: false)
   end
 

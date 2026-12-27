@@ -123,7 +123,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           content fn ->
             dgettext(
               "mishka_gervaz",
-              "It shows under \"Ready to pull now\". Any agent that is connected through the hub may claim it."
+              "It shows under \"Ready to pull now\". Any agent that is connected through the hub may claim it, and a machine with a runner takes it by itself."
             )
           end
         end
@@ -192,11 +192,11 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         field :project_id, :relation do
           visible &Choices.alone?/1
           resource MishkaAutomation.Project
-          display_field &Pickers.project_label/2
+          display_field &Choices.project_label/2
           search_field :name
           mode :search
           load_action :pick
-          load &Pickers.site_projects/2
+          load &Choices.projects/2
           depends_on :site_id
 
           ui do
@@ -204,9 +204,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
             placeholder fn -> dgettext("mishka_gervaz", "Search the projects by name") end
             empty_text fn -> dgettext("mishka_gervaz", "No project of this site matches") end
 
-            description fn ->
-              dgettext("mishka_gervaz", "Only machines this project may send work to take it.")
-            end
+            description &Choices.project_text/1
           end
         end
 

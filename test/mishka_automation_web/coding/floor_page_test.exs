@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
   import MishkaAutomation.Test.Case, only: [queries: 1]
   import MishkaAutomation.Test.Factory, only: [create_project!: 2]
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
+  import MishkaAutomation.Test.StandInRunner, only: [ready_machine!: 2, runner!: 1]
 
   alias MishkaAutomation.Coding.{Floor, Machines, Tasks}
   alias MishkaAutomation.Coding.Tasks.Ask
@@ -92,6 +93,11 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
   defp tasks(ctx), do: Ash.read!(CodingTask, tenant: ctx.site.id, authorize?: false)
 
   describe "a new task" do
+    # The form starts with a project a machine works for.
+    setup ctx do
+      if ctx[:no_machine], do: :ok, else: %{bench: paired!(ctx, name: "Bench", agent: "codex")}
+    end
+
     defp factory!(ctx, name \\ "Fixes") do
       by = [actor: ctx.admin, tenant: ctx.site.id]
 
@@ -133,6 +139,83 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       assert has_element?(view, card(:ready, task), "Nobody yet")
       assert has_element?(view, "[data-testid=coding-ready][data-task='#{task.id}']", "219")
       refute has_element?(view, "#coding-task-window")
+    end
+
+    defp picked_project(view) do
+      [value] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#coding-task-window input[type=hidden][name=project_id]")
+        |> LazyHTML.attribute("value")
+
+      value
+    end
+
+    test "starts with a project a machine works for, and says so of one no machine does", ctx do
+      # First by its name, so the form would start with it.
+      blog = create_project!([name: "Blog"], actor: ctx.admin, tenant: ctx.site.id)
+      _desk = paired!(ctx)
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+
+      window = "#coding-task-window"
+      picker = window <> " [id^=search-select-][id$=-project_id]"
+      assert picked_project(view) == ctx.project.id
+      refute says?(view, window, "No machine works for")
+
+      view |> element(picker) |> render_hook("relation_focus", %{"filter" => "project_id"})
+      _read = render_async(view)
+      assert says?(view, picker, "Blog · no machine works for it")
+      refute says?(view, picker, "Shop · no machine works for it")
+
+      view
+      |> element(picker)
+      |> render_hook("relation_select", %{
+        "filter" => "project_id",
+        "id" => blog.id,
+        "label" => "Blog"
+      })
+
+      _read = render_async(view)
+      assert says?(view, window, "No machine works for this project yet, so the task would wait.")
+    end
+
+    @tag :no_machine
+    test "starts with no project when no machine takes work, and says why", ctx do
+      # A server runner that names no model runs checks and takes no task.
+      _checks_only = runner!(ctx)
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+
+      assert picked_project(view) in [nil, ""]
+
+      assert says?(
+               view,
+               "#coding-task-window",
+               "No machine works for a project of this site yet, so the task would wait."
+             )
+    end
+
+    @tag :no_machine
+    test "waits to be pulled by an agent, and a runner takes it by itself", ctx do
+      desk = paired!(ctx, agent: "opencode")
+      work = %{"repository" => "mishka-group/shop", "issue" => "219"}
+      view = open(ctx.conn)
+      _html = fill(view, work)
+      assert says?(view, "[data-role=gervaz-toast]", "waits to be pulled")
+
+      Ash.Seed.update!(desk, %{unpaired_at: DateTime.utc_now()})
+      box = ready_machine!(ctx, name: "Linuxbox")
+      view = open(ctx.conn)
+      _html = fill(view, %{work | "issue" => "220"})
+      refute says?(view, "[data-role=gervaz-toast]", "pulled")
+      assert says?(view, "[data-role=gervaz-toast]", "Linuxbox takes it by itself")
+
+      Ash.Seed.update!(box, %{programs: []})
+      view = open(ctx.conn)
+      _html = fill(view, %{work | "issue" => "221"})
+      assert says?(view, "[data-role=gervaz-toast]", "The machine Linuxbox is not ready.")
     end
 
     test "says what is wrong and is not made", ctx do
