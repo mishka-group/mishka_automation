@@ -15,7 +15,8 @@ defmodule MishkaRunner.Door.Route do
   What goes on is made anew from what the box said: a path and a header only when they are on the list
   (`c:MishkaRunner.Door.Wire.paths/0`, `c:MishkaRunner.Door.Wire.headers/0`), a body only as the data it
   holds, and only for a model of the task. No answer is followed to another address. One connection is one
-  request.
+  request, on both sides of the door: one that is kept for the next request may be closed just as that goes, and
+  nobody knows then whether it was done. Nor is a request sent a second time, unless it was never sent.
 
   An answer goes to the box as it comes. Its tokens are counted before the last part of it does, so a
   program that dies then has not lost what was paid. An answer that is an error is read whole first, and the
@@ -36,6 +37,16 @@ defmodule MishkaRunner.Door.Route do
   @error_bytes 1_000_000
   @piece 1_000_000
   @wait 15_000
+  # Each step of opening a connection may take this long: TCP and TLS, over IPv6 and then over IPv4.
+  @connect 5_000
+  # Mint gives up sending after this long, so a sooner timeout is one of a connection that never opened. The
+  # other errors of opening one come before that too.
+  @sending 30_000
+  @unopened ~w(timeout econnrefused nxdomain ehostunreach enetunreach)a
+  # What TLS says of a certificate or before the two agree, and of nothing after that: no question asks for ours.
+  @unagreed ~w(handshake_failure bad_certificate unsupported_certificate certificate_revoked certificate_expired
+               certificate_unknown unknown_ca protocol_version insufficient_security unrecognized_name
+               no_application_protocol)a
   @quiet 600_000
 
   @asks ~w(accept content-type)
@@ -102,7 +113,7 @@ defmodule MishkaRunner.Door.Route do
       ours =
         [@plain, {"authorization", "Bearer " <> token}] ++ sent(headers, @asks ++ @hub_asks)
 
-      go([method: method, headers: ours, body: body], [[url: hub.address]], client, %{
+      go([method: method, headers: ours, body: body], [place(hub.address)], client, %{
         door: door,
         count: nil,
         hand_ins: body |> JSON.decode() |> hand_ins(),
@@ -121,7 +132,7 @@ defmodule MishkaRunner.Door.Route do
       request = [method: :post, headers: [@plain | sent(headers, @asks)], body: body]
 
       # It gets no token and no key: the address says which hand-in it is.
-      go(request, [[url: URI.to_string(place)]], client, %{
+      go(request, [place |> URI.to_string() |> place()], client, %{
         door: door,
         count: nil,
         secret: token,
@@ -229,7 +240,7 @@ defmodule MishkaRunner.Door.Route do
     with %URI{host: host} = uri when is_binary(host) <- URI.parse(address),
          true <- near? or uri.scheme == "https",
          {:ok, found} <- if(near?, do: Door.near(host), else: door.find.(host)) do
-      {:ok, Enum.map(found, &place(&1, %{uri | path: (uri.path || "") <> path}))}
+      {:ok, Enum.map(found, &found(&1, %{uri | path: (uri.path || "") <> path}))}
     else
       _not_found ->
         Logger.warning(
@@ -240,11 +251,17 @@ defmodule MishkaRunner.Door.Route do
     end
   end
 
-  defp place({address, port}, uri) do
+  defp found({address, port}, uri) do
     port = if uri.port == 443, do: port, else: uri.port
-    family = if tuple_size(address) == 8, do: [transport_opts: [inet6: true]], else: []
     found = %{uri | host: address |> :inet.ntoa() |> to_string(), port: port, authority: nil}
-    [url: URI.to_string(found), connect_options: [hostname: uri.host] ++ family]
+    found |> URI.to_string() |> place(hostname: uri.host)
+  end
+
+  # A connection that was used is too old for the next request at once.
+  defp place(url, named \\ []) do
+    family = if URI.parse(url).host =~ ":", do: [inet6: true], else: []
+    opening = [transport_opts: [timeout: @connect] ++ family]
+    [url: url, finch: [conn_max_idle_time: 0, conn_opts: named ++ opening]]
   end
 
   # Only a question that costs money is counted.
@@ -320,15 +337,17 @@ defmodule MishkaRunner.Door.Route do
 
       {:error, error} ->
         log(to, broken(error), began)
+        sent? = sent?(error, System.monotonic_time(:millisecond) - began)
 
-        if unreached?(error) and others != [],
-          do: go(request, others, client, to),
-          else: missed(error, to)
+        if sent? or others == [],
+          do: missed(sent?, to),
+          else: go(request, others, client, to)
     end
   end
 
-  defp missed(error, to) do
-    close(to, if(unreached?(error), do: :nothing, else: %{}))
+  # What was never sent costs nothing. Of the rest nobody knows, so it counts at the most.
+  defp missed(sent?, to) do
+    close(to, if(sent?, do: %{}, else: :nothing))
     {:refuse, "502 Bad Gateway", "#{to.who} was not reached."}
   end
 
@@ -337,18 +356,16 @@ defmodule MishkaRunner.Door.Route do
   defp broken(%{reason: {:tls_alert, {kind, _said}}}), do: kind
   defp broken(%name{}), do: inspect(name)
 
-  defp both(:connect_options, ours, given),
-    do: Keyword.merge(ours, given, fn _name, one, other -> one ++ other end)
+  defp both(name, ours, given) when name in [:finch, :conn_opts, :transport_opts],
+    do: Keyword.merge(ours, given, &both/3)
 
   defp both(_name, _ours, given), do: given
 
-  # Nothing was said yet, so nothing was paid.
-  defp unreached?(%{reason: {:tls_alert, _said}}), do: true
-
-  defp unreached?(%{reason: reason}),
-    do: reason in [:econnrefused, :nxdomain, :ehostunreach, :enetunreach]
-
-  defp unreached?(_error), do: false
+  # Whether a request that ended with `error` after `spent` milliseconds may have gone out, or a part of it.
+  defp sent?(_error, spent) when spent >= @sending, do: true
+  defp sent?(%{reason: {:tls_alert, {kind, _said}}}, _spent), do: kind not in @unagreed
+  defp sent?(%{reason: reason}, _spent), do: reason not in @unopened
+  defp sent?(_error, _spent), do: true
 
   # What the maker says of a key it does not take may repeat a part of it.
   defp answered(%{status: 401} = answer, _client, to) do

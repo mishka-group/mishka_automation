@@ -305,6 +305,9 @@
   the site too. Who may add projects and has none on a site is offered one named after them, not a second "General".
 - "New task" and "Give it to an agent" empty the picked machine when another agent is picked.
 - The window "Connect" of a template's setup stands over the whole page: its top lay under the admin's top bar.
+- The runner no longer answers a task "502, The site was not reached" now and then while the site is well: each question,
+  call of a tool and hand-in has a connection of its own, and none is sent twice. A question whose connection never opened
+  costs nothing, also when that took too long.
 - An agent that a runner started hands its commits in through the runner, so its sandbox needs no way to the site.
 - A coding task that names no checks must pass Format, Compile and Tests. Credo and Dialyzer are ticked for a repository
   that has them, and a round without a result names the check that said nothing and why.
