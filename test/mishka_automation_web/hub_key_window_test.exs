@@ -364,9 +364,11 @@ defmodule MishkaAutomationWeb.HubKeyWindowTest do
         |> render()
         |> LazyHTML.from_fragment()
         |> LazyHTML.query("[data-testid=hub-mcp-user]")
-        |> Enum.count()
 
-      assert rows == 2
+      assert Enum.count(rows) == 2
+      assert LazyHTML.text(rows) =~ "A master"
+      assert LazyHTML.text(rows) =~ to_string(ctx.site_admin.email)
+      refute LazyHTML.text(rows) =~ to_string(ctx.master.email)
     end
   end
 

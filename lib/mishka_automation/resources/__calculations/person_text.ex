@@ -5,9 +5,9 @@
 defmodule MishkaAutomation.Resources.Calculations.PersonText do
   @moduledoc """
   The name of the person a record points at through the relationship `relationship` (an option),
-  as the reader may see it: their address, "A master" or "someone" (`MishkaAutomation.People`).
-  It finds a master's account, which the relationship alone does not in a site's tenant, with one
-  query for every row of the read.
+  as the reader may see it: their name, "A master" or "someone" (`MishkaAutomation.People.names/3`).
+  It finds the accounts the relationship alone does not (a master's in a site's tenant, and any when
+  the reader may not read the core's accounts) with one query for every row of the read.
 
       calculate :owner_text, :string, {MishkaAutomation.Resources.Calculations.PersonText, relationship: :owner}
   """

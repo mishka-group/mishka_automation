@@ -556,7 +556,7 @@ defmodule MishkaAutomation.Tools.Use do
     |> Ash.Query.limit(@per)
     |> Ash.read(tenant: site_id, authorize?: false)
     |> case do
-      {:ok, step_runs} -> {:ok, step_runs |> Enum.map(&call/1) |> with_masters(viewer)}
+      {:ok, step_runs} -> {:ok, step_runs |> Enum.map(&call/1) |> with_names(viewer)}
       {:error, error} -> {:error, error}
     end
   end
@@ -599,7 +599,7 @@ defmodule MishkaAutomation.Tools.Use do
     |> Ash.Query.limit(@per)
     |> Ash.read(tenant: site_id, authorize?: false)
     |> case do
-      {:ok, hub_calls} -> {:ok, hub_calls |> Enum.map(&hub_call/1) |> with_masters(viewer)}
+      {:ok, hub_calls} -> {:ok, hub_calls |> Enum.map(&hub_call/1) |> with_names(viewer)}
       {:error, error} -> {:error, error}
     end
   end
@@ -633,12 +633,12 @@ defmodule MishkaAutomation.Tools.Use do
   defp account(id, %{email: email} = person) when not is_nil(email), do: {:account, id, person}
   defp account(id, _unread), do: {:account, id, nil}
 
-  defp with_masters(calls, viewer) do
-    masters = People.masters(for %{acts_as: {:account, id, nil}} <- calls, uniq: true, do: id)
+  defp with_names(calls, viewer) do
+    accounts = People.accounts(for %{acts_as: {:account, id, nil}} <- calls, do: id)
 
     Enum.map(calls, fn
       %{acts_as: {:account, id, person}} = call ->
-        %{call | acts_as: {:person, People.name(person, id, viewer, masters)}}
+        %{call | acts_as: {:person, People.name(person, id, viewer, accounts)}}
 
       call ->
         call

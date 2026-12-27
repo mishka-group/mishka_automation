@@ -90,14 +90,14 @@ defmodule MishkaAutomation.WorkflowDraft do
         end
 
         preload do
-          always [:made_by]
+          always [:made_by_text]
         end
       end
 
       columns do
         column :name do
           static true
-          requires [:id, :name, :updated_at, :made_by]
+          requires [:id, :name, :updated_at, :made_by_text]
           label fn -> dgettext("mishka_gervaz", "Draft") end
           render &DraftsTab.name_cell/1
 
@@ -398,6 +398,14 @@ defmodule MishkaAutomation.WorkflowDraft do
       read_action :related
       sortable? false
       description "Who wrote it last."
+    end
+  end
+
+  calculations do
+    calculate :made_by_text,
+              :string,
+              {MishkaAutomation.Resources.Calculations.PersonName, by: :made_by_id} do
+      description "Who wrote it last, as the reader may read them; nil when the account is gone."
     end
   end
 

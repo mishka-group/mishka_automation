@@ -752,26 +752,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp person_id(_named), do: nil
 
-  defp names([], _actor), do: []
-
+  # Each person once, in the order the steps name them; an account that is gone is left out.
   defp names(ids, actor) do
-    people =
-      MishkaCmsCore.Accounts.User
-      |> Ash.Query.filter(id in ^ids)
-      |> Ash.Query.select([:id, :email, :name, :site_id])
-      |> Ash.read!(authorize?: false, tenant: nil)
-      |> Map.new(&{&1.id, &1})
-
-    masters =
-      for {id, %{site_id: nil, email: email, name: name}} <- people,
-          into: %{},
-          do: {id, %{email: to_string(email), name: name}}
-
-    for id <- ids, Map.has_key?(people, id) do
-      person = people[id]
-      shown = if person.site_id, do: person, else: nil
-      %{id: id, name: MishkaAutomation.People.name(shown, id, actor, masters)}
-    end
+    people = MishkaAutomation.People.by_id(ids, actor)
+    for id <- ids, person = people[id], do: person
   end
 
   @doc "What a step of `type` does, in its step type's own sentence."

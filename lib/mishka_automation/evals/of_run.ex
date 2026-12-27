@@ -104,10 +104,8 @@ defmodule MishkaAutomation.Evals.OfRun do
     # A master has no site, so the run's own relationships find none of them.
     masters =
       [run.started_by_id | Enum.map(run.waits, & &1.answered_by_id)]
-      |> Enum.reject(&is_nil/1)
-      |> Enum.uniq()
       |> Kernel.--(Enum.map(seen, & &1.id))
-      |> People.masters()
+      |> People.accounts()
       |> Map.values()
 
     people =

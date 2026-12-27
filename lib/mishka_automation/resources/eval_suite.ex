@@ -194,7 +194,7 @@ defmodule MishkaAutomation.EvalSuite do
       get? true
       argument :subject, :string, allow_nil?: false
       filter expr(subject == ^arg(:subject) and kind == :part)
-      prepare build(load: [:reader, :cases_count, :current_run, last_run: [:by]])
+      prepare build(load: [:reader_text, :cases_count, :current_run, :last_run])
     end
 
     read :everywhere do
@@ -220,7 +220,7 @@ defmodule MishkaAutomation.EvalSuite do
                 limit: 1,
                 load: [
                   :site,
-                  :reader,
+                  :reader_text,
                   :shown_name,
                   :unready,
                   :could_not,
@@ -228,7 +228,7 @@ defmodule MishkaAutomation.EvalSuite do
                   :worn_count,
                   :current_run,
                   :alone_run,
-                  last_run: [:by]
+                  :last_run
                 ]
               )
     end
@@ -808,6 +808,12 @@ defmodule MishkaAutomation.EvalSuite do
   end
 
   calculations do
+    calculate :reader_text,
+              :string,
+              {MishkaAutomation.Resources.Calculations.PersonName, by: :reader_id} do
+      description "The person it reads as, as the one who looks may read them; nil for nobody."
+    end
+
     calculate :shown_name,
               :string,
               expr(if kind == :workflow, do: workflow.name, else: name) do

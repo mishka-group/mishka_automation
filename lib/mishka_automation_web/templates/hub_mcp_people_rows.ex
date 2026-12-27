@@ -5,7 +5,8 @@
 defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
   @moduledoc """
   The rows of One MCP's People tab (#188, design board MCP, People), the template of
-  `MishkaAutomation.HubMcpPerson`'s `:hub_mcp_people` table: each person on the MCP's list, with
+  `MishkaAutomation.HubMcpPerson`'s `:hub_mcp_people` table: each person on the MCP's list, named as
+  the reader may see them (`MishkaAutomation.Resources.Calculations.PersonShown`), with
   their live keys and sign-ins on it ("no key yet" with none), when one was last used, their
   calls on it today (`MishkaAutomation.Resources.Calculations.HubMcpPersonNumbers`), when they
   were added, and Take off the list (the page's `hub_mcp_person_off`, for the hub's manage area).
@@ -15,7 +16,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
   ## Test ids
 
   `hub-mcp-people-table`, `hub-mcp-person` (with `data-user`), `hub-mcp-person-name` (a link to
-  the person's Agent access tab),
+  the person's Agent access tab), `hub-mcp-person-address` (none for a master a site admin may not name),
   `hub-mcp-person-keys`, `hub-mcp-person-used`, `hub-mcp-person-calls` (`data-calls`),
   `hub-mcp-person-off`, `hub-mcp-people-empty`.
   """
@@ -26,7 +27,6 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
     features [:paginate]
   end
 
-  alias MishkaAutomation.People
   alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Hub.McpWindow
   alias MishkaAutomationWeb.Routes
@@ -144,7 +144,13 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
         >
           {@who.name}
         </.link>
-        <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">{@who.email}</span>
+        <span
+          :if={@who.address}
+          class="block truncate text-[11.5px] font-medium text-[#6f6d68]"
+          data-testid="hub-mcp-person-address"
+        >
+          {@who.address}
+        </span>
       </span>
       <span data-testid="hub-mcp-person-keys" data-keys={@numbers.keys}>
         <span
@@ -187,10 +193,9 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
     """
   end
 
-  defp who(%{user: %{email: _read} = user}),
-    do: %{name: People.display(user), email: People.address(user)}
-
-  defp who(_person), do: %{name: gettext("A person no longer here"), email: ""}
+  # The person as the read's `person` names them for the reader; none for an account that is gone.
+  defp who(%{person: %{name: _name} = person}), do: person
+  defp who(_row), do: %{name: gettext("A person no longer here"), address: nil}
 
   @impl true
   def render_loading(assigns) do

@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
   alias MishkaAutomation.Hub.{Call, Caller}
   alias MishkaAutomation.Hub.Page.McpPage
   alias MishkaAutomation.Hub.Protocol.Full
-  alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, Tools}
+  alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, People, Tools}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hub
   alias MishkaAutomationWeb.Hub.McpTabs
@@ -61,6 +61,18 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
     |> LazyHTML.query("[data-testid^=hub-mcp-head-]")
     |> LazyHTML.attribute("data-testid")
     |> Enum.map(&String.replace_prefix(&1, "hub-mcp-head-", ""))
+  end
+
+  # The name and the address the People tab shows for `person`.
+  defp listed(view, person) do
+    row =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=hub-mcp-person][data-user='#{person.id}']")
+
+    text = &(row |> LazyHTML.query("[data-testid=#{&1}]") |> LazyHTML.text() |> String.trim())
+    {text.("hub-mcp-person-name"), text.("hub-mcp-person-address")}
   end
 
   # The full-list budget for one test: the CMS's derived tools put `dev` over the window, so a
@@ -386,6 +398,35 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       end)
 
       refute has_element?(view, "[data-testid=hub-mcp-person]")
+    end
+
+    test "a site admin without the user area reads who is on the list, their own row included",
+         ctx do
+      mcp = mcp!(ctx, access: :people)
+      here = person!(ctx)
+
+      for person <- [here, ctx.site_admin],
+          do: Hub.hub_mcp_person!(mcp, person, actor: ctx.site_admin)
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "people")
+
+      for person <- [here, ctx.site_admin] do
+        assert listed(view, person) == {People.display(person.email), to_string(person.email)}
+      end
+    end
+
+    test "a master on the list is \"A master\" to a site admin, by name to a master", ctx do
+      mcp = mcp!(ctx, access: :people)
+
+      Ash.Seed.seed!(HubMcpPerson, %{mcp_id: mcp.id, user_id: ctx.master.id, site_id: ctx.site.id})
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "people")
+      assert listed(view, ctx.master) == {"A master", ""}
+
+      {:ok, view, _html} = open_hub(ctx.master_conn, :mcp, mcp, tab: "people")
+
+      assert listed(view, ctx.master) ==
+               {People.display(ctx.master.email), to_string(ctx.master.email)}
     end
 
     test "an MCP for staff shows who uses it instead of a list", ctx do
