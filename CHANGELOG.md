@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- "New task" on Coding agents asks for a role in its project that may start runs, as starting a workflow there does. The
+  window offers only those projects. A site's owner and a master make a task in any project, as before.
 - "Discard your changes?" is asked for the browser's Back and Forward too, and for a link or a tab pressed right after the
   last key, wherever a page of Automation asks. It now also asks before you leave a typed answer in Decisions, a
   capture in Knowledge, a chat account's keys, a workflow's memory cap and limits, and the settings of Knowledge, memory

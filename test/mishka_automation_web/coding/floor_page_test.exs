@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
   use MishkaAutomation.Test.KnowledgePageCase
 
   import MishkaAutomation.Dev.Generator,
-    only: [generate: 1, coding_machine: 1, coding_task: 1]
+    only: [generate: 1, coding_machine: 1, coding_task: 1, project_member: 1]
 
   import MishkaAutomation.Test.Case, only: [queries: 1]
   import MishkaAutomation.Test.Factory, only: [create_project!: 2]
@@ -55,6 +55,13 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       |> Keyword.merge(opts)
       |> coding_task()
       |> generate()
+
+  defp member!(ctx, project, role, permissions) do
+    user = create_user_with_permissions!(permissions, site_id: ctx.site.id)
+    opts = [project_id: project.id, user_id: user.id, role: role]
+    _member = generate(project_member(opts ++ [actor: ctx.admin, tenant: ctx.site.id]))
+    user
+  end
 
   defp claimed!(ctx, machine, opts \\ []) do
     {:ok, task} = Tasks.claim(machine, task!(ctx, opts).id)
@@ -604,11 +611,20 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       connection = CodeShelf.connection!(actor: ctx.admin, tenant: ctx.site.id)
       CodeShelf.silent!()
       reader = create_user_with_permissions!([@agents], site_id: ctx.site.id)
+      runner = member!(ctx, ctx.project, :runner, [@agents])
+      viewer = member!(ctx, ctx.project, :viewer, [@agents, @agents <> ":write"])
+      blog = create_project!([name: "Blog"], actor: ctx.admin, tenant: ctx.site.id)
+      elsewhere = member!(ctx, blog, :publisher, [@agents, @agents <> ":write"])
       other = MishkaCmsCore.Test.Factory.create_site!()
-      theirs = create_user_with_permissions!([@agents <> ":*"], site_id: other.id)
+      theirs = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
 
       refusal = fn person, work ->
-        attrs = %{project_id: ctx.project.id, connection_id: connection.id}
+        attrs = %{
+          project_id: ctx.project.id,
+          connection_id: connection.id,
+          checks: TaskChoices.usual_checks()
+        }
+
         params = Map.merge(attrs, Map.put(work, :repository, CodeShelf.key()))
 
         assert {:error, error} =
@@ -622,11 +638,57 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       words = %{from: :text, title: "The feed", body: "Open it."}
       link = %{from: :link, link: "https://github.com/#{CodeShelf.key()}/issues/12"}
 
-      for person <- [reader, theirs], work <- [%{from: :issue, issue: "12"}, link] do
-        assert refusal.(person, work) == refusal.(person, words)
+      for person <- [reader, viewer, elsewhere, theirs],
+          work <- [%{from: :issue, issue: "12"}, link, words] do
+        assert {_invalid, [{_attribute, :project_id}]} = refusal.(person, work)
       end
 
+      # The role is there, the permission to make tasks is not.
+      for work <- [%{from: :issue, issue: "12"}, link, words],
+          do: assert({Ash.Error.Forbidden, _policies} = refusal.(runner, work))
+
       assert tasks(ctx) == []
+    end
+
+    test "is made by who may start work in its project, and offers only those projects", ctx do
+      blog = create_project!([name: "Blog"], actor: ctx.admin, tenant: ctx.site.id)
+      runner = member!(ctx, ctx.project, :runner, [@agents, @agents <> ":write"])
+      master = create_user_with_permissions!(["*"])
+
+      params = %{project_id: ctx.project.id, from: :plain, title: "The feed", wanted: "A line."}
+
+      for person <- [runner, ctx.admin, master] do
+        params = if person == master, do: Map.put(params, :site_id, ctx.site.id), else: params
+
+        assert %{task: %{project_id: project_id}} =
+                 TaskForm
+                 |> Ash.Changeset.for_create(:save, params, actor: person)
+                 |> Ash.create!()
+
+        assert project_id == ctx.project.id
+      end
+
+      # The rule is the task's own, whoever calls it.
+      assert {:error, %Ash.Error.Forbidden{}} =
+               CodingTask
+               |> Ash.Changeset.for_create(:add, %{project_id: blog.id, title: "The feed"},
+                 actor: runner,
+                 tenant: ctx.site.id
+               )
+               |> Ash.create()
+
+      offered = fn person ->
+        state = %{current_user: person, defaults: %{site_id: ctx.site.id}}
+
+        MishkaAutomation.Project
+        |> Ash.Query.new()
+        |> TaskChoices.own_projects(state)
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+        |> Enum.map(& &1.id)
+      end
+
+      assert offered.(runner) == [ctx.project.id]
+      assert blog.id in offered.(ctx.admin) and blog.id in offered.(master)
     end
 
     test "is not a reader's to make", ctx do

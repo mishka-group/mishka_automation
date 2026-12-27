@@ -199,13 +199,16 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           search_field :name
           mode :search
           load_action :pick
-          load &Choices.projects/2
+          load &Choices.own_projects/2
           depends_on :site_id
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Project") end
             placeholder fn -> dgettext("mishka_gervaz", "Search the projects by name") end
-            empty_text fn -> dgettext("mishka_gervaz", "No project of this site matches") end
+
+            empty_text fn ->
+              dgettext("mishka_gervaz", "No project you may start work in matches")
+            end
 
             description &Choices.project_text/1
           end
@@ -716,6 +719,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
   alias MishkaAutomation.Coding.Step.Job
   alias MishkaAutomation.{CodingMachine, CodingTask, Run, Scope, Workflow}
   alias MishkaAutomationWeb.Coding.TaskChoices
+  alias MishkaAutomationWeb.Pickers
 
   @kept [:project_id, :repository, :connection_id, :level, :rounds, :budget]
   # A link to an issue or a pull request.
@@ -800,9 +804,23 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
       |> Map.merge(worker(form))
       |> Map.merge(work(form))
 
-    with {:ok, params} <- read(params, form, actor, site_id),
+    with :ok <- runs_there(form.project_id, actor, site_id),
+         {:ok, params} <- read(params, form, actor, site_id),
          {:ok, task} <- Scope.create(CodingTask, :add, params, actor, site_id),
          do: {:ok, %{form | task: task}}
+  end
+
+  # As `CodingTask :add` asks, said on the field.
+  defp runs_there(project_id, actor, site_id) do
+    if is_nil(project_id) or Pickers.runs_in?(actor, site_id, project_id),
+      do: :ok,
+      else:
+        refused(
+          :project_id,
+          gettext(
+            "You may not start work in this project. Pick another, or ask for a role in it."
+          )
+        )
   end
 
   # The task with the words of its issue, read with the site's connection only for a person who may make

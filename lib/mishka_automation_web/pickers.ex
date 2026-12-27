@@ -373,6 +373,34 @@ defmodule MishkaAutomationWeb.Pickers do
   end
 
   @doc """
+  A picker of the form's site's projects the person may start work in, as `Run :start` asks: all of them
+  for a master or a holder of all of Automation, else those where their role holds `run`
+  (`MishkaAutomation.Settings.Roles`); by name.
+  """
+  @spec run_projects(Ash.Query.t(), map()) :: Ash.Query.t()
+  def run_projects(query, state) do
+    case site_id(state) do
+      nil ->
+        Ash.Query.filter(query, false)
+
+      site_id ->
+        query
+        |> Ash.Query.filter(site_id == ^site_id)
+        |> mine(state.current_user, ProjectRole.at_least(:runner, site_id))
+        |> Ash.Query.sort(name: :asc, id: :asc)
+    end
+  end
+
+  @doc "Whether `project_id` is one of `run_projects/2` for `user` on the site `site_id`. At most two queries."
+  @spec runs_in?(map(), String.t(), String.t()) :: boolean()
+  def runs_in?(user, site_id, project_id) do
+    MishkaAutomation.Project
+    |> Ash.Query.filter(id == ^project_id)
+    |> run_projects(%{current_user: user, defaults: %{site_id: site_id}})
+    |> Ash.exists?(tenant: site_id, authorize?: false)
+  end
+
+  @doc """
   A picker of every project of the form's site, by name: the projects a connection of that site
   may be kept for. The person already holds the site's Automation settings.
   """
@@ -434,17 +462,19 @@ defmodule MishkaAutomationWeb.Pickers do
   The project of the site `site_id` a new workflow of `user` starts in: the one named as a new
   site's first project is (`MishkaAutomation.Project.default_name/0`, "General") when `user` may
   make a workflow in it, else the first of `projects/2` by name; `nil` when there is none. `among` keeps it to
-  these ids.
+  these ids, and `offered` is the picker it is the first of when that is another one (`run_projects/2`).
   """
-  @spec default_project(map(), String.t(), [String.t()] | :all) :: struct() | nil
-  def default_project(user, site_id, among \\ :all) do
+  @spec default_project(map(), String.t(), [String.t()] | :all, (Ash.Query.t(), map() ->
+                                                                   Ash.Query.t())) ::
+          struct() | nil
+  def default_project(user, site_id, among \\ :all, offered \\ &projects/2) do
     general = MishkaAutomation.Project.default_name()
 
     mine =
       MishkaAutomation.Project
       |> Ash.Query.new()
       |> among(among)
-      |> projects(%{current_user: user, defaults: %{site_id: site_id}})
+      |> offered.(%{current_user: user, defaults: %{site_id: site_id}})
       |> Ash.Query.limit(1)
 
     named = Ash.Query.filter(mine, name == ^general)

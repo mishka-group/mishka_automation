@@ -48,7 +48,7 @@ defmodule MishkaAutomationWeb.Coding.NewTask do
 
   defp defaults(%{site_id: site_id} = user) do
     works = Open.projects(site_id)
-    project = Pickers.default_project(user, site_id, works)
+    project = Pickers.default_project(user, site_id, works, &Pickers.run_projects/2)
 
     %{
       site_id: site_id,

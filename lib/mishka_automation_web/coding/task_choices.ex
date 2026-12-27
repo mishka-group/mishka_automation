@@ -259,9 +259,13 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
   (`MishkaAutomation.Coding.Machines.Open.projects/1`), for `project_label/2`. One read more.
   """
   @spec projects(Ash.Query.t(), map()) :: Ash.Query.t()
-  def projects(query, state) do
-    offered = Pickers.site_projects(query, state)
+  def projects(query, state), do: query |> Pickers.site_projects(state) |> with_taken(state)
 
+  @doc "Those of `projects/2` this person may start work in (`MishkaAutomationWeb.Pickers.run_projects/2`)."
+  @spec own_projects(Ash.Query.t(), map()) :: Ash.Query.t()
+  def own_projects(query, state), do: query |> Pickers.run_projects(state) |> with_taken(state)
+
+  defp with_taken(offered, state) do
     case Pickers.site_id(state) do
       nil ->
         offered

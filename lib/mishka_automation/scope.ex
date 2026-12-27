@@ -83,7 +83,8 @@ defmodule MishkaAutomation.Scope do
   @doc """
   What `create/5` would refuse `params` with, before anything is written: `:ok`, or the error of its
   checks and policies for `actor`. For what must not happen first for somebody who is refused, such as
-  a call to another service with the site's key.
+  a call to another service with the site's key. A policy only the new row can answer (a role in its
+  project) is not asked here, so ask that one yourself.
   """
   @spec allowed(Ash.Resource.t(), atom(), map(), map() | nil, String.t() | nil) ::
           :ok | {:error, Exception.t()}
@@ -91,7 +92,7 @@ defmodule MishkaAutomation.Scope do
     changeset = made(resource, action, params, actor, site_id, [])
 
     with %{valid?: true} <- changeset,
-         {:ok, true} <- Ash.can(changeset, actor, return_forbidden_error?: true, maybe_is: false) do
+         {:ok, true} <- Ash.can(changeset, actor, return_forbidden_error?: true, maybe_is: true) do
       :ok
     else
       %{errors: errors} -> {:error, Ash.Error.to_error_class(errors)}

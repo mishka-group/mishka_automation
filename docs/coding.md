@@ -111,6 +111,10 @@ makes one task, and nothing follows its checks. The site reads the issue, with i
 (`Coding.Repositories.work/2`), or the issue or pull request its link leads to. One it cannot read makes no task.
 A site with no connection to the code host leaves the reading to the agent, as it does with any other link.
 
+Both ways ask the same of a person: beside `automation:agents:write`, a role in the project that holds `run`, or all
+of Automation. The window offers only those projects (`Pickers.run_projects/2`). Everybody who may open Coding
+agents still reads every task of the site.
+
 **Whose words.** `github.issue` says with `outside` whether a stranger wrote the issue or a comment of it. The
 step's setting `outside` takes that, and the task then waits for a machine with a strict sandbox. So does a
 task "New task" made from such an issue, and the

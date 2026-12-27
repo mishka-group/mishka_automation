@@ -45,8 +45,9 @@ defmodule MishkaAutomation.CodingTask do
 
   ## Who
 
-  `automation:agents` reads the tasks of a site, `automation:agents:write` makes and changes them. A
-  master works on any site. What an agent does goes through `MishkaAutomation.Coding.Tasks` alone:
+  `automation:agents` reads the tasks of a site, `automation:agents:write` makes and changes them. To make one
+  (`:add`) a person's role in its project also holds `run`, as for a run of a workflow there; a holder of all of
+  Automation needs no role. A master works on any site. What an agent does goes through `MishkaAutomation.Coding.Tasks` alone:
   no person runs those actions.
 
   ## Keeping
@@ -71,10 +72,12 @@ defmodule MishkaAutomation.CodingTask do
   alias MishkaAutomation.CodingMachine
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaAutomation.Resources.Changes.TellLog
+  alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
 
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
   @working [:claimed, :planning, :writing]
   @held @working ++ [:checking, :waiting, :opening]
   @ended [:done, :failed, :stopped]
@@ -741,6 +744,13 @@ defmodule MishkaAutomation.CodingTask do
              :check_again
            ]) do
       authorize_if {AccessPermissions, permissions: CodingMachine.writers()}
+    end
+
+    # As a run of a workflow of that project asks (`MishkaAutomation.Run`).
+    policy action([:add, :master_add]) do
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :runner}
     end
 
     policy action_type([:read, :create, :update]) do
