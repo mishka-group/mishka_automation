@@ -89,6 +89,34 @@ defmodule MishkaAutomation.Receipts.FarStagesTest do
     refute inspect(MishkaAutomation.Receipts.public(row)) =~ seen_on
   end
 
+  test "a page of this node that saw the change reaches it too, a job's news is told once", ctx do
+    name = writer!()
+    spec = %{kind: :ui_observed, name: :ui_observed, layer: :ui, key: "table"}
+    receipt = Fixture.receipt(ctx.site.id, node: :one@host, required: [:ui_observed])
+    stages = receipt.stages ++ [Stage.new(spec, {:unverified, :pending})]
+    status = MishkaCmsCore.Agent.Receipt.status(stages, receipt.required)
+    public = MishkaCmsCore.Agent.Receipt.to_public(%{receipt | stages: stages, status: status})
+    Writer.hand_over(public, name)
+    Writer.flush(name)
+
+    # As the core sends it on a node that does not keep the receipt.
+    tell = fn stage ->
+      :telemetry.execute(
+        [:mishka_cms, :agent, :receipt, :late_elsewhere],
+        %{system_time: System.system_time()},
+        %{id: public["id"], node: node(), stage: Stage.to_public(stage)}
+      )
+    end
+
+    tell.(Stage.new(%{spec | kind: :job_done, name: :job_done}, {:error, :discard, %{}}))
+    tell.(Stage.new(spec, {:ok, %{view: "Table"}}))
+    assert %{saved: 1} = Writer.flush(name)
+    row = saved!(public)
+    assert row.status == :verified
+    assert %{"status" => "verified"} = Enum.find(row.stages, &(&1["kind"] == "ui_observed"))
+    refute feed(row)
+  end
+
   test "an attempt that is tried again says nothing, a cancelled job fails the stage", ctx do
     name = writer!()
     public = waiting(ctx.site)
