@@ -119,6 +119,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     MishkaAutomation.AnswerChange,
     MishkaAutomation.StartCount,
     MishkaAutomation.GatheredEvent,
+    MishkaAutomation.Arrival,
     MishkaAutomation.HubClaim,
     MishkaAutomation.SpendHold
   ]
@@ -317,6 +318,13 @@ defmodule MishkaAutomation.CrossSiteTest do
       tenant: site.id,
       authorize?: false
     )
+
+    {:ok, _counted} =
+      MishkaAutomation.Arrivals.count(
+        %{site_id: site.id, workflow_id: workflow.id, run_id: run.id, step_id: "look"},
+        %{door: "github", place: "octo-org/site", writer: "ada", thing: "12"},
+        %{writer: 5, place: 30}
+      )
 
     Ash.create!(
       MishkaAutomation.StartCount,
@@ -1037,6 +1045,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     trigger_types: ["manual"],
     every: true,
     only_mine: false,
+    only_urgent: false,
     q: "Every",
     per_state: 5,
     workflow_level: 1,
@@ -2324,6 +2333,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.RefusedStreak, :refused},
     {MishkaAutomation.AnswerChange, :began},
     {MishkaAutomation.StartCount, :add},
+    {MishkaAutomation.Arrival, :count},
+    {MishkaAutomation.Arrival, :take},
     {MishkaAutomation.StartCount, :told},
     {MishkaAutomation.GatheredEvent, :hear},
     {MishkaAutomation.GatheredEvent, :gathered},

@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
     * `title`: the card's title;
     * `asked`: who may answer, as the step named them (`user:<id>`, `role:<role>`,
       `permission:<name>`);
+    * `urgent`: whether the step that asks is set to Urgent (`MishkaAutomation.StepType.Human`);
     * `answer_kind` (`approved`, `changes`, `rejected`, `answered`), `reason_kind` (`wrong`,
       `not_now`, `should_not`, `other`), `answered_where` (`admin`), `waited_seconds` and
       `then_text`: how it was answered;
@@ -54,7 +55,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
   Their arguments narrow the deck (#124): `site_id` and `workflow_id`, the master's site and
   workflow picks (`MishkaAutomation.Resources.Preparations.DeckPicks`; a site user's `site_id` for
-  another site reads nothing), and `only_mine`, "Assigned to me" for someone who reads more than
+  another site reads nothing), `only_urgent`, the cards marked Urgent, and `only_mine`, "Assigned to me" for someone who reads more than
   the cards that name them (`MayAnswer.reads_all?/1`): only those cards.
 
   ## Who may answer
@@ -144,6 +145,11 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
         default: false,
         description: "Only the cards that name the actor, for someone who reads more."
 
+      argument :only_urgent, :boolean,
+        allow_nil?: false,
+        default: false,
+        description: "Only the cards marked Urgent."
+
       description "The cards waiting for an answer that the actor may answer, in the deck's order (`MishkaAutomation.Resources.Preparations.DeckOrder`)."
       filter expr(kind == :decision and state == :open)
       prepare MishkaAutomation.Resources.Preparations.MayAnswer
@@ -182,6 +188,11 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
         default: false,
         description: "Only the cards that name the actor, for someone who reads more."
 
+      argument :only_urgent, :boolean,
+        allow_nil?: false,
+        default: false,
+        description: "Only the cards marked Urgent."
+
       description "The answered cards the actor may answer, newest answer first."
       filter expr(kind == :decision and state == :answered)
       prepare MishkaAutomation.Resources.Preparations.MayAnswer
@@ -202,6 +213,11 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
         allow_nil?: false,
         default: false,
         description: "Only the cards that name the actor, for someone who reads more."
+
+      argument :only_urgent, :boolean,
+        allow_nil?: false,
+        default: false,
+        description: "Only the cards marked Urgent."
 
       description "The cards that ended with no answer (nobody gave one in time, the agent that asked took its question back, or its call can't happen any more, or the extension that asked needs none), that the actor may answer, newest first."
 
@@ -261,6 +277,15 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       description "Writes what a plugin did with a card's answer into its line of what followed (`MishkaAutomation.Decisions.Answered`)."
       accept [:then_text]
       validate attribute_equals(:state, :answered)
+    end
+
+    update :count_waiting do
+      description "One more thing waits for the answer of this open card, which says how many do now (`MishkaAutomation.Arrivals`)."
+      require_atomic? false
+      argument :waiting, :integer, allow_nil?: false, constraints: [min: 1]
+      change get_and_lock_for_update()
+      validate attribute_equals(:state, :open), before_action?: true
+      change MishkaAutomation.Resources.Changes.CountWaiting
     end
 
     update :remind do
@@ -325,6 +350,14 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       default []
 
       description "Who may answer, as the step named them: `user:<id>`, `role:<role>`, `permission:<name>`."
+    end
+
+    attribute :urgent, :boolean do
+      public? true
+      allow_nil? false
+      default false
+
+      description "Whether the step that asks is set to Urgent: the card is marked, and stands before the others in the deck."
     end
 
     attribute :answer_kind, :atom do

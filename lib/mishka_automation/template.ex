@@ -187,6 +187,11 @@ defmodule MishkaAutomation.Template do
         "The keys of its questions form, given `%{site_id:, actor:}`; a key with `more: true` sits under \"More options\".",
       optional: true
 
+    callback :first_answers, [context :: map()], map(),
+      doc:
+        "Answers its questions start with on the site, by their names as text, given `%{site_id:, actor:}`: what only the site knows, such as a workflow it has. The defaults of the questions stay for the others.",
+      optional: true
+
     callback :budgets, [answers :: struct() | nil], [map()],
       doc:
         "The budgets of the workflow made from it: `%{period: :month | :day, cap: dollars}` each; none when left out.",
@@ -451,12 +456,25 @@ defmodule MishkaAutomation.Template do
   @doc """
   `default_answers/1` on the site and for the person of `context`: a template that works with a code
   host starts with the site's own connection to it, whatever its name (`Questions.first_connection/2`).
-  One query for such a template.
+  One query for such a template. A template's own `c:first_answers/1` comes last.
   """
   @spec default_answers(Entry.t(), map()) :: map()
   def default_answers(entry, context) do
-    answers = default_answers(entry)
+    entry
+    |> default_answers()
+    |> with_connection(entry, context)
+    |> Map.merge(first_answers(entry, context))
+  end
 
+  defp first_answers(%Entry{origin: {:module, module}}, context) do
+    if Code.ensure_loaded?(module) and function_exported?(module, :first_answers, 1),
+      do: module.first_answers(context),
+      else: %{}
+  end
+
+  defp first_answers(_saved, _context), do: %{}
+
+  defp with_connection(answers, entry, context) do
     with %{"connection" => default} <- answers,
          %{connection_kind: kind} <- Enum.find(entry.needs, &to_host?/1) do
       names = for {name, _value} <- Repositories.connections(context, [kind]), do: name

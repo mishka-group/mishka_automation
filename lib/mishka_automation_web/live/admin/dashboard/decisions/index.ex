@@ -13,7 +13,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   of every site. A master sees each card's site, and narrows the deck by site (on All sites only)
   and by workflow (`MishkaAutomation.Decisions.DeckForm`, `?site=&workflow=`); someone who reads
   more than the cards that name them switches between "Everything I can see" and "Assigned to me"
-  (`?mine=1`), and the tab counts follow it (#124). A deck so narrowed to nothing says what
+  (`?mine=1`), and the tab counts follow it (#124). Anyone narrows it to the cards marked Urgent
+  (`?urgent=1`), which carry that word in the list and on the card. A deck so narrowed to nothing says what
   narrowed it ("Nothing assigned to you", "No card matches this site and workflow"), never that
   nothing waits, and "See every card" opens the same tab with no pick. An MCP hub card whose call
   acts as someone with more rights than the reader, such as a master's card on a site admin's
@@ -275,7 +276,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp arrived(_arrived, _card_id, _tab), do: nil
 
   # The deck's picks in the address, as the page keeps them: `site` for a master on All sites,
-  # `workflow` for a master, `mine` for someone who reads more than the cards that name them.
+  # `workflow` for a master, `mine` for someone who reads more than the cards that name them, and
+  # `urgent` for anyone.
   # Anything else, or an id that is not one, is dropped.
   defp picks(assigns, params) do
     %{current_user: user, master?: master?, reads_all?: reads_all?} = assigns
@@ -283,7 +285,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     %{
       "site" => is_nil(user.site_id) && Helpers.uuid(params["site"]),
       "workflow" => master? && Helpers.uuid(params["workflow"]),
-      "mine" => reads_all? && params["mine"] == "1" && "1"
+      "mine" => reads_all? && params["mine"] == "1" && "1",
+      "urgent" => params["urgent"] == "1" && "1"
     }
     |> Map.reject(fn {_key, value} -> value in [nil, false] end)
   end
@@ -388,7 +391,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     %{
       site_id: picks["site"],
       workflow_id: picks["workflow"],
-      only_mine: picks["mine"] == "1"
+      only_mine: picks["mine"] == "1",
+      only_urgent: picks["urgent"] == "1"
     }
   end
 
@@ -1527,6 +1531,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # that nothing waits anywhere: cards outside the picks may well wait.
   defp narrowed?(picks), do: map_size(picks) > 0
 
+  defp narrowed_title(%{"urgent" => "1"}), do: gettext("No urgent card here")
   defp narrowed_title(%{"mine" => "1"}), do: gettext("Nothing assigned to you")
 
   defp narrowed_title(%{"site" => _site, "workflow" => _workflow}),
@@ -1534,6 +1539,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp narrowed_title(%{"workflow" => _workflow}), do: gettext("No card matches this workflow")
   defp narrowed_title(_picks), do: gettext("No card matches this site")
+
+  defp pick_class(on?) do
+    [
+      "inline-flex min-h-7 items-center whitespace-nowrap border-0 border-b-2 border-solid px-0.5 text-[11.5px] font-bold leading-[normal] no-underline pointer-coarse:min-h-11",
+      if(on?,
+        do: "border-[#5b57d6] text-[#17161a]",
+        else: "border-transparent text-[#6f6d68] hover:text-[#17161a]"
+      )
+    ]
+  end
 
   defp narrowed_text, do: gettext("Only the cards that match what you picked show here.")
 
@@ -2225,6 +2240,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           <ToolKey.line decision={@card.decision} />
           <div class="mt-0.5 text-[12px] font-medium text-[#6f6d68]">{Parts.from(@card)}</div>
         </div>
+        <Parts.urgent card={@card} testid="chosen-urgent" />
         <Parts.tag entry={Parts.state_entry(@card)} />
       </div>
       <div class="px-5 py-4">
@@ -2420,6 +2436,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             {gettext("Site: {$site}", site: @site)}
           </div>
         </div>
+        <Parts.urgent card={@card} testid="chosen-urgent" />
         <Components.action_button
           :if={@card.run_id}
           class="h-8!"
@@ -3149,9 +3166,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   @doc false
   def address(picks, params), do: address(Map.merge(picks, params))
 
-  # The address of the deck with "Assigned to me" on (`true`) or off.
-  defp mine_address(picks, tab, mine?) do
-    picks = if mine?, do: Map.put(picks, "mine", "1"), else: Map.delete(picks, "mine")
+  # The address of the deck with a pick that is on or off, "Assigned to me" (`mine`) or "Urgent".
+  defp switch_address(picks, tab, pick, on?) do
+    picks = if on?, do: Map.put(picks, pick, "1"), else: Map.delete(picks, pick)
     address(picks, %{"tab" => tab && tab.key})
   end
 

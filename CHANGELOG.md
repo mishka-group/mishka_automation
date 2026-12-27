@@ -3,6 +3,13 @@
 ## 0.0.1
 
 - Initial version
+- A new template, "Check new issues first": a site looks at each new or edited issue and pull request of a GitHub
+  repository before a coding agent hears of it. Each person and the whole repository have so many checks a day, one small
+  model call sorts the rest, and a person says yes before an agent gets one or before one is closed with the admin's
+  own sentence.
+- An approval or a question can be urgent, in its step's Setup. Its card stands before the others you may answer, the
+  card, the list, the bell and the email say "Urgent", and Decisions shows the urgent ones alone.
+- The Audit says no more that a signal starts its own workflow for ever when a person's yes stands before it.
 - The Assistant tab of the page editor and of the workflow editor has the look of its design: who answers and with which
   model, how many revisions the talk made, "Advanced settings" that name the model and lead who may to where it is set,
   your words in a violet bubble with the element or the step they are about, and each answer in a card with its revision,

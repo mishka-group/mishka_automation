@@ -380,5 +380,25 @@ defmodule MishkaAutomation.Triggers.LoopGuardTest do
       assert [%{message: message}] = loops(start, [send])
       assert message =~ "until the site's limit of signals in a row"
     end
+
+    test "is quiet for such a signal behind a person's yes, not behind one that silence gives" do
+      start = %{"type" => "signal", "settings" => %{"name" => "again"}}
+      send = %{"type" => "signal", "settings" => %{"name" => "again"}}
+
+      ask = fn more ->
+        %{
+          "type" => "approval",
+          "settings" =>
+            Map.merge(%{"prompt" => "Again?", "answered_by" => ["role:publisher"]}, more)
+        }
+      end
+
+      assert loops(start, [ask.(%{}), send]) == []
+
+      assert [_warning] =
+               loops(start, [ask.(%{"timeout_hours" => 1, "on_timeout" => "approve"}), send])
+
+      assert [_warning] = loops(start, [send, ask.(%{})])
+    end
   end
 end

@@ -76,6 +76,9 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "github.issue" => {"settings", {"issue", "14"}},
     "github.flaky_tests" => {"settings", {"hours", "48"}},
     "github.pull_news" => {"settings", {"event", "{{input.call}}"}},
+    "github.new_issue" => {"settings", {"each_day", "12"}},
+    # Its one setting stands both ways in the template.
+    "github.held_issues" => :nothing,
     "for_each" => {"settings", {"items", "input.others"}},
     "join" => {"settings", {"max_items", "70"}},
     "data.transform" => :nothing
@@ -105,6 +108,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "review_pull" => %{},
     "post_deploy" => %{"expect_status" => "200, 204", "contains" => "fine"},
     "dedupe" => %{},
+    "check_issues" => %{},
     "issue_to_pr" => %{"budget" => 7, "day_limit" => 3, "voice" => "Tests matter most."},
     "cve_watch" => %{},
     "flaky_tests" => %{"report" => "issue", "voice" => "Short."},

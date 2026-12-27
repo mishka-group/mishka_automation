@@ -7,7 +7,9 @@ defmodule MishkaAutomation.Resources.Actions.TrimSignals do
   The `:trim` action of `MishkaAutomation.Signal` (`MishkaAutomation.Resources.Fragments.SignalTrim`):
   for the action's site, deletes every signal older than the site's `signal_days`
   (`MishkaAutomation.Triggers.Defaults`), in one statement and one count before it, and the counts
-  of its triggers' minutes as old (`MishkaAutomation.StartCount`) in one more.
+  of its triggers' minutes as old (`MishkaAutomation.StartCount`) and what came to its workflows' doors
+  (`MishkaAutomation.Arrival`) in one more each. What waits there for a person stays 30 days more, the
+  longest its card may wait.
 
   ## Telemetry
 
@@ -36,6 +38,18 @@ defmodule MishkaAutomation.Resources.Actions.TrimSignals do
     %Ash.BulkResult{status: :success} =
       MishkaAutomation.StartCount
       |> Ash.Query.filter(minute < ^before)
+      |> Ash.bulk_destroy(:trimmed, %{},
+        tenant: site_id,
+        authorize?: false,
+        strategy: [:atomic, :stream],
+        return_errors?: true
+      )
+
+    %Ash.BulkResult{status: :success} =
+      MishkaAutomation.Arrival
+      |> Ash.Query.filter(
+        inserted_at < ^before and (state != :held or inserted_at < ^waited(before))
+      )
       |> Ash.bulk_destroy(:trimmed, %{},
         tenant: site_id,
         authorize?: false,
@@ -77,4 +91,7 @@ defmodule MishkaAutomation.Resources.Actions.TrimSignals do
   end
 
   defp trimmed(%Ash.BulkResult{errors: errors}, _count, _site_id, _days), do: {:error, errors}
+
+  # A card waits 720 hours at most (`MishkaAutomation.StepType.Human`).
+  defp waited(before), do: DateTime.add(before, -30, :day)
 end

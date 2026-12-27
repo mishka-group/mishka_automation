@@ -76,37 +76,44 @@ SPDX-License-Identifier: Apache-2.0
               site_id: @picks["site"],
               workflow_id: @picks["workflow"],
               tab: @tab && @tab.key,
-              mine: @picks["mine"] == "1"
+              mine: @picks["mine"] == "1",
+              urgent: @picks["urgent"] == "1"
             }
           }
         />
       </div>
 
-      <div
-        :if={@reads_all?}
-        role="group"
-        aria-label={gettext("Whose cards")}
-        class="mb-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 px-1"
-        data-testid="deck-mine"
-      >
-        <.link
-          :for={
-            {mine?, label, key} <- [
-              {false, gettext("Everything I can see"), "all"},
-              {true, gettext("Assigned to me"), "mine"}
-            ]
-          }
-          patch={mine_address(@picks, @tab, mine?)}
-          aria-current={to_string(@picks["mine"] == "1" == mine?)}
-          data-testid={"deck-mine-" <> key}
-          class={[
-            "inline-flex min-h-7 items-center whitespace-nowrap border-0 border-b-2 border-solid px-0.5 text-[11.5px] font-bold leading-[normal] no-underline pointer-coarse:min-h-11",
-            @picks["mine"] == "1" == mine? && "border-[#5b57d6] text-[#17161a]",
-            @picks["mine"] == "1" != mine? &&
-              "border-transparent text-[#6f6d68] hover:text-[#17161a]"
-          ]}
+      <div class="mb-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 px-1">
+        <div
+          :if={@reads_all?}
+          role="group"
+          aria-label={gettext("Whose cards")}
+          class="flex flex-wrap items-center gap-x-4 gap-y-1"
+          data-testid="deck-mine"
         >
-          {label}
+          <.link
+            :for={
+              {mine?, label, key} <- [
+                {false, gettext("Everything I can see"), "all"},
+                {true, gettext("Assigned to me"), "mine"}
+              ]
+            }
+            patch={switch_address(@picks, @tab, "mine", mine?)}
+            aria-current={to_string(@picks["mine"] == "1" == mine?)}
+            data-testid={"deck-mine-" <> key}
+            class={pick_class(@picks["mine"] == "1" == mine?)}
+          >
+            {label}
+          </.link>
+        </div>
+        <.link
+          patch={switch_address(@picks, @tab, "urgent", @picks["urgent"] != "1")}
+          aria-current={to_string(@picks["urgent"] == "1")}
+          title={gettext("Only the cards marked Urgent; press again for every card")}
+          data-testid="deck-urgent"
+          class={[pick_class(@picks["urgent"] == "1"), "ms-auto"]}
+        >
+          {gettext("Urgent")}
         </.link>
       </div>
 
@@ -170,7 +177,7 @@ SPDX-License-Identifier: Apache-2.0
               data-testid="deck-order"
             >
               {gettext(
-                "Yours first, then what somebody waits for, then what ends soonest, then the oldest. What you can only end or read comes last."
+                "Yours first, then what is urgent, then what somebody waits for, then what ends soonest, then the oldest. What you can only end or read comes last."
               )}
             </p>
             <Parts.deck_card

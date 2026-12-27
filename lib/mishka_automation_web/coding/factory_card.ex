@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomationWeb.Coding.FactoryCard do
   @moduledoc """
-  "Factory templates" of the page Coding agents (#40): the five workflows of the factory
+  "Factory templates" of the page Coding agents (#40): the workflows of the factory
   (`MishkaAutomation.Coding.Factory`). A card opens Templates with that template chosen; one nobody can
   use yet is pale with its reason, and counts no run.
 
@@ -41,7 +41,7 @@ defmodule MishkaAutomationWeb.Coding.FactoryCard do
       more_navigate={Routes.templates_path()}
       testid="agents-factory"
     >
-      <div class="grid grid-cols-5 gap-3 max-[1180px]:grid-cols-3 max-[760px]:grid-cols-2 max-[480px]:grid-cols-1">
+      <div class="grid grid-cols-3 gap-3 max-[760px]:grid-cols-2 max-[480px]:grid-cols-1">
         <.link
           :for={%{why: nil} = card <- @cards}
           navigate={Routes.templates_path(card.key)}
@@ -66,7 +66,7 @@ defmodule MishkaAutomationWeb.Coding.FactoryCard do
     """
   end
 
-  # The five keep the design's order whichever of them may be used.
+  # They keep the design's order whichever of them may be used.
   defp place(cards, %{key: key}), do: Enum.find_index(cards, &(&1.key == key))
 
   attr(:card, :map, required: true)

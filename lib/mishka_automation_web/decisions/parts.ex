@@ -437,7 +437,10 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
           <span class={["text-[12.5px] font-extrabold", @tone.fg]}>{@tone.label}</span>
         </span>
         <span :if={!@settled} class="flex items-center justify-between gap-2">
-          <.tag entry={card_tag(@card)} testid="card-kind" />
+          <span class="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+            <.urgent card={@card} testid="card-urgent" />
+            <.tag entry={card_tag(@card)} testid="card-kind" />
+          </span>
           <.time_left
             :if={@card.state == :open && @card.until}
             id={"card-left-" <> @card.id}
@@ -777,6 +780,16 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     >
       {@entry.label}
     </span>
+    """
+  end
+
+  @doc "The mark of a card whose step is set to Urgent; nothing for any other."
+  attr(:card, :map, required: true)
+  attr(:testid, :string, required: true)
+
+  def urgent(assigns) do
+    ~H"""
+    <.tag :if={@card.urgent} entry={entry(:bad, "bolt", gettext("Urgent"))} testid={@testid} />
     """
   end
 

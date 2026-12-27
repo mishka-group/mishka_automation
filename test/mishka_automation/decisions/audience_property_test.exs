@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
     %{sites: [create_site!(), create_site!()]}
   end
 
-  defp last_groups(group), do: if(group in [5, 6], do: group)
+  defp last_groups(group), do: if(group in [7, 8], do: group)
 
   defp each_pair(world, fun) do
     for card <- world.cards, person <- world.people, do: fun.(card, person)

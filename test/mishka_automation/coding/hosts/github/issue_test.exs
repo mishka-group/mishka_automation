@@ -66,7 +66,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.IssueTest do
           "settings" => %{
             "connection" => "Code",
             "repository" => key(),
-            "issue" => "{{input.issue}}"
+            "issue" => "{{input.issue}}",
+            "seen" => if(is_map_key(input, "seen"), do: "{{input.seen}}")
           }
         }
       ]
@@ -132,6 +133,31 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.IssueTest do
 
       step = read!(ctx, %{"issue" => base() <> "/octo-org/other/issues/12"})
       assert step.state == :failed
+    end
+
+    test "with the seal its words had, hands it on only while they are the same and it is open",
+         ctx do
+      open = issue(%{"state" => "open"})
+      stand!(%{@issue => open})
+
+      seal =
+        :sha256 |> :crypto.hash([open["title"], 0, open["body"]]) |> Base.encode16(case: :lower)
+
+      assert %{outcome: "ok", output: %{"title" => "The cart loses its lines"}} =
+               read!(ctx, %{"issue" => "12", "seen" => seal})
+
+      for {now, seen, why} <- [
+            {%{"body" => "Other words."}, seal, "Its words changed"},
+            {%{"title" => "Another title"}, seal, "Its words changed"},
+            {%{"state" => "closed"}, seal, "closed already"},
+            # A run that holds no seal does nothing on it.
+            {%{}, "", "Its words changed"}
+          ] do
+        stand!(%{@issue => Map.merge(open, now)})
+        step = read!(ctx, %{"issue" => "12", "seen" => seen})
+        assert {step.outcome, step.output["why"] =~ why} == {"changed", true}
+        refute step.output["body"]
+      end
     end
 
     test "keeps the newest comments of a long talk", ctx do

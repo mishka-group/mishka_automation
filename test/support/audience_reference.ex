@@ -149,12 +149,12 @@ defmodule MishkaAutomation.Test.AudienceReference do
       (card.decision || %{})["not_by"] == person.id or
         (card.purpose == :hub and lock(card, person, world) in [:rights, :master_only])
 
-  @doc "The last groups of the deck: 6 for a card `person` can only read, 5 for one they can only end, else nil."
-  @spec stands_last(map(), map(), map()) :: 5 | 6 | nil
+  @doc "The last groups of the deck: 8 for a card `person` can only read, 7 for one they can only end, else nil."
+  @spec stands_last(map(), map(), map()) :: 7 | 8 | nil
   def stands_last(card, person, world) do
     cond do
-      only_reads?(card, person, world) -> 6
-      lock(card, person, world) in [:own, :gone] -> 5
+      only_reads?(card, person, world) -> 8
+      lock(card, person, world) in [:own, :gone] -> 7
       true -> nil
     end
   end

@@ -362,6 +362,55 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Repository do
   ## The work of an issue
 
   @doc """
+  An issue or a pull request as whoever wrote it left it, with no comment: its words, who wrote it and
+  whether that is a person, whether it is open and whether it is a pull request. `seal` names its whole
+  title and text, so other words have another one.
+  """
+  @spec opened(Api.client(), String.t(), pos_integer()) ::
+          {:ok,
+           %{
+             number: pos_integer(),
+             title: String.t(),
+             body: String.t(),
+             url: String.t(),
+             by: String.t(),
+             person?: boolean(),
+             open?: boolean(),
+             pull?: boolean(),
+             seal: String.t()
+           }}
+          | {:error, Api.failure()}
+  def opened(client, key, number) do
+    with {:ok, path} <- path(key),
+         {:ok, %{body: %{"title" => title, "html_url" => url, "state" => state} = issue}} <-
+           Api.get(client, "#{path}/issues/#{number}", numbered(key, number)) do
+      body = issue["body"] || ""
+
+      {:ok,
+       %{
+         number: number,
+         title: title,
+         body: body,
+         url: url,
+         by: by(issue),
+         person?: get_in(issue, ["user", "type"]) != "Bot",
+         open?: state == "open",
+         pull?: is_map(issue["pull_request"]),
+         seal: :sha256 |> :crypto.hash([title, 0, body]) |> Base.encode16(case: :lower)
+       }}
+    else
+      other -> unread(other)
+    end
+  end
+
+  defp numbered(key, number),
+    do:
+      plain("default", gettext_noop("issue {$number} of {$repository}"),
+        number: "##{number}",
+        repository: key
+      )
+
+  @doc """
   What an issue or a pull request asks for: `reference` is its number (`12`, `#12`) or its address
   on GitHub, which must be of this repository. It holds the newest 200 comments. `outside?` when
   somebody who does not belong to the repository wrote it or a comment of it.
@@ -370,11 +419,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Repository do
   def work(client, key, reference) do
     with {:ok, path} <- path(key),
          {:ok, number} <- number(client.connection, key, reference),
-         what =
-           plain("default", gettext_noop("issue {$number} of {$repository}"),
-             number: "#" <> number,
-             repository: key
-           ),
+         what = numbered(key, number),
          {:ok, %{body: %{"title" => title, "html_url" => url} = issue}} <-
            Api.get(client, path <> "/issues/" <> number, what),
          {:ok, comments} <-

@@ -79,12 +79,13 @@ test is a real one of a public repository.
 
 ## The factory templates
 
-`MishkaAutomation.Hooks.CodingTemplates` adds them to the gallery, and `Coding.Factory` reads the five cards of
+`MishkaAutomation.Hooks.CodingTemplates` adds them to the gallery, and `Coding.Factory` reads the cards of
 the page Coding agents: a card counts the runs of the last seven days of the workflows made from it.
 
 | Template | Starts on | Ends in |
 |---|---|---|
 | De-duplicate first (`dedupe`) | GitHub's webhook, an issue that opens | a notice of the open work it is like, or a line |
+| Check new issues first (`check_issues`) | GitHub's webhook, an issue or a pull request that opens, or whose words are edited | the site's "Issue to pull request" after a yes, one that is closed after a yes, or a line |
 | Post-deploy check (`post_deploy`) | the address the deploy calls | the signal `deploy.failed` and a notice, or a line |
 | CVE watch (`cve_watch`) | a schedule | a draft pull request for GitHub's own Dependabot alerts, or a line |
 | Find flaky tests (`flaky_tests`) | a schedule | a notice with the list, or an issue after a yes, or a line |
@@ -98,6 +99,28 @@ push and the draft pull request. "CVE watch" ends the same way.
 "Find flaky tests" asks a model only which of them to look at first; the list under its words is the step's own, so
 a model that refuses keeps nothing back. It opens no issue while one of its own is open. That needs a token that
 may write Issues.
+
+"Check new issues first" keeps spam and harmful issues from spending the site's model calls and from a coding
+agent, in this order:
+
+1. **What costs nothing** (`github.new_issue`). Only an issue or a pull request of the picked repository that opened,
+   or whose title or text was edited, is looked at. Its words are read again from GitHub. Who may write to the
+   repository needs no check. One person has so many checks a day, and the whole repository too, since many accounts
+   get around the first limit (`MishkaAutomation.Arrivals`). Over a limit no model is asked: one card for all that
+   waits, whose "Approve" checks them all the same and whose "Reject" leaves them alone. The repository's card is
+   urgent, and while it is open no card for one person opens.
+2. **One small model call** (`ai.classify`), the words between fences, with a cap on its cost: fine, spam, harmful or
+   unsure. A refusal, no answer, or more letters than the model read counts as unsure, never as fine.
+3. **A person.** Nothing goes to an agent or to GitHub without one. A fine issue asks "Give this issue to a coding
+   agent?", and a yes starts the workflow picked in the setup, whose task counts as work from outside. Spam and
+   harmful ones ask with an urgent card, and a yes puts the admin's own sentence under it, as the card shows it, and
+   closes it. No model writes a word there. An unsure one asks what it is.
+4. **After the yes** the issue is read once more (`github.issue` with `seen`). When its words changed or it was closed
+   meanwhile, nothing is done and the run says so. The edit has its own check.
+
+A fine pull request ends on a line: a person reads it, and no agent gets it. The webhook sends the events "Issues" and
+"Pull requests", and the token may write Issues and Pull requests. A card shows a stranger's words as plain text, and its
+title, which goes to the bell and into emails, holds none of them.
 
 "Pull request babysitter" looks at what a webhook tells of (`github.pull_news`): GitHub is asked again for every
 word, and only a comment of somebody who may write to the repository, and a failed workflow of the last commit,

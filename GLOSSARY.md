@@ -606,6 +606,18 @@ _Avoid_: approval step, manual step
 What a person sees and answers for a human step; it survives restarts and can expire.
 _Avoid_: task card, approval request, ticket
 
+**Urgent card**:
+A decision card whose step has the setting "Urgent" (`MishkaAutomation.StepType.Human`). In the deck it stands after what
+is yours to answer already and before the others you may answer, and the card, the list, the bell and the email's
+subject say "Urgent". Only who builds the workflow sets it, never what a run or a model says.
+_Avoid_: high priority, important, emergency
+
+**Arrival**:
+One thing somebody outside sent to a door of a workflow, such as an issue on GitHub, as the day's limits count it: the
+door, the place, the writer's name there, the number and the day, and no word of it (`MishkaAutomation.Arrivals`). It is
+checked, held over a limit for a person's one answer, let go, or left alone.
+_Avoid_: request, submission, ticket
+
 **Covered write**:
 A change an approval's card says under "This yes also lets through": its yes counts for the tool's own
 "Ask first" too, for those values, that record and that run (`MishkaAutomation.Engine.CoveredWrites`,

@@ -71,6 +71,9 @@ defmodule MishkaAutomation.Decisions.Card do
       caller or an agent started it, and no "Answer the caller" step of it is done yet
       (`MishkaAutomation.Run.Answer`). The deck puts it before the cards nobody waits for
       (`MishkaAutomation.Resources.Calculations.DeckGroup`);
+    * `urgent`: true when the step that asks is set to Urgent
+      (`MishkaAutomation.StepType.Human`), kept as the wait's own column too. An input's or a model's
+      `"card"` never says it;
     * `sandbox_for`: on a card a sandbox try opened because its starter asked to answer people's
       steps themselves (`MishkaAutomation.StepType.Human.decision/4`), that person's id: the deck
       shows it to them alone and only they answer it.
@@ -288,6 +291,10 @@ defmodule MishkaAutomation.Decisions.Card do
     field :caller, boolean(),
       derives: "validate(optional=[boolean])",
       doc: "Whether who called the run still waits for its answer."
+
+    field :urgent, boolean(),
+      derives: "validate(optional=[boolean])",
+      doc: "Whether its step says that it is urgent."
 
     field :sandbox_for, String.t(),
       derives: "validate(optional=[string, max_len=40])",
@@ -1168,11 +1175,22 @@ defmodule MishkaAutomation.Decisions.Card do
 
   @doc """
   What changed since `card` was asked, for whoever decides it now: the line it was drawn again with
-  (`MishkaAutomation.Hub.AskedCard.look_again/1`). Nil for a card that is as it was asked, and once
-  it ended.
+  (`MishkaAutomation.Hub.AskedCard.look_again/1`), or how many things wait for its one answer by now
+  (`MishkaAutomation.Arrivals`). Nil for a card that is as it was asked, and once it ended.
   """
   @spec since(map() | nil) :: String.t() | nil
   def since(%{state: :open, decision: %{"since" => "" <> since}}), do: since
+
+  def since(%{state: :open, decision: %{"waiting" => count}}) when is_integer(count),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{{$count} waits for this answer now.}}\n* {{{$count} wait for this answer now.}}"
+        ),
+        count: count
+      )
+
   def since(_as_asked_or_ended), do: nil
 
   @doc """

@@ -472,6 +472,7 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.RefusedStreak
     resource MishkaAutomation.StartCount
+    resource MishkaAutomation.Arrival
     resource MishkaAutomation.AnswerChange
 
     resource MishkaAutomation.PromptShadow do
