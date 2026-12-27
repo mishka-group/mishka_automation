@@ -43,8 +43,7 @@ defmodule MishkaAutomation.Test.Leaving do
   Back to `to` over a window whose form holds changes asks the window's own question: Keep editing
   keeps the form `typed` finds, and Discard takes the held step.
   """
-  @spec assert_window_held(struct(), String.t(), String.t(), keyword()) ::
-          :ok
+  @spec assert_window_held(struct(), String.t(), String.t(), keyword()) :: :ok
   def assert_window_held(view, to, typed, how \\ []) do
     step = Keyword.put(how, :step, true)
 

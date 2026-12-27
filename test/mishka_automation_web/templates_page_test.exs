@@ -305,7 +305,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     refute Leaving.armed?(view)
 
     view
-    |> form("#template-use-window form")
+    |> form("#template-use-window form[id^=template-use-]")
     |> render_change(%{"form" => %{"name" => "Half typed"}})
 
     typed = "#template-use-window input[value='Half typed']"
