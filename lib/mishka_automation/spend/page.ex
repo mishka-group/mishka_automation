@@ -277,7 +277,7 @@ defmodule MishkaAutomation.Spend.Page do
   those its price list prices only in part or not at all, the tool calls its agent made, the
   tokens it was asked (`tokens_in`, the cached ones too) and those of them read from a cache, the
   tokens it wrote, its cost, and its first calls (`calls`, oldest first, `more?` when there are
-  others).
+  others) without those of a coding agent, whose rows each stand for several.
   """
   @type step :: %{
           model_calls: non_neg_integer(),
@@ -308,7 +308,7 @@ defmodule MishkaAutomation.Spend.Page do
       )
 
     with {:ok, sums} <- Ash.aggregate(query, step_sums(), Spend.as_system(site_id, actor)),
-         {:ok, calls} <- first_calls(query, limit),
+         {:ok, calls} <- query |> Ash.Query.filter(kind != :agent) |> first_calls(limit),
          {:ok, tool_calls} <- agent_calls(type, run_id, step_id, site_id, actor) do
       {:ok,
        sums

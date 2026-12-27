@@ -1314,10 +1314,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
             </span>
             <span
               class={["text-right text-[11.5px] text-[#3a382f]", Components.mono_font()]}
-              title={Costs.title(row)}
+              title={Costs.row_title(row, @names[row.step_id])}
               data-testid="run-step-cost"
             >
-              {row_cost(row)}
+              {row_cost(row, @names[row.step_id])}
             </span>
             <span
               class={[
@@ -1354,9 +1354,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
   end
 
   # What a try that ended cost; one that still works or waits, once it called a model.
-  defp row_cost(%{state: state} = row) when state in [:succeeded, :failed], do: Costs.text(row)
+  defp row_cost(%{state: state} = row, step) when state in [:succeeded, :failed],
+    do: Costs.row_text(row, step)
 
-  defp row_cost(row) do
+  defp row_cost(row, _step) do
     case {Decimal.gt?(row.cost, 0), row.unpriced_calls} do
       {false, 0} -> ""
       _spent -> Costs.text(row)

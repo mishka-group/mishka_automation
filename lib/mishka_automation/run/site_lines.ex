@@ -32,7 +32,8 @@ defmodule MishkaAutomation.Run.SiteLines do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Connection, ConnectionCall, LevelChange, Plugins, StepRun}
+  alias MishkaAutomation.Coding.Step.Job
+  alias MishkaAutomation.{Connection, ConnectionCall, LevelChange, Plugins}
   alias MishkaAutomation.Engine.{Journal, Lines}
   alias MishkaAutomation.Spend.Words
   alias MishkaCmsCore.Runtime.States.RateLimitState
@@ -198,7 +199,7 @@ defmodule MishkaAutomation.Run.SiteLines do
     agent = agent(task.agent || task.machine.agent)
 
     write(task, session_kind(task.state),
-      step_run: step_run(task),
+      step_run: Job.step_run(task),
       message: session_said(task, agent),
       about: %{project_id: task.project_id},
       meta: %{
@@ -292,18 +293,6 @@ defmodule MishkaAutomation.Run.SiteLines do
     do: max(DateTime.diff(to, from, :millisecond), 0)
 
   defp worked(_task), do: nil
-
-  defp step_run(%{run_id: run_id, step_id: step_id, visit: visit} = task)
-       when is_binary(run_id) and is_binary(step_id) do
-    StepRun
-    |> Ash.Query.filter(run_id == ^run_id and step_id == ^step_id and visit == ^(visit || 1))
-    |> Ash.Query.sort(attempt: :desc)
-    |> Ash.Query.limit(1)
-    |> Ash.Query.select([:id])
-    |> Ash.read_one!(tenant: task.site_id, authorize?: false)
-  end
-
-  defp step_run(_task), do: nil
 
   # A line of the run it names, else one of the site.
   defp write(%{run_id: run_id, site_id: site_id}, kind, opts) when is_binary(run_id),

@@ -19,12 +19,24 @@ defmodule MishkaAutomation.Coding.Step.Job do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import Ash.Expr, only: [expr: 1]
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Query
 
   alias Ash.Changeset
-  alias MishkaAutomation.{Coding, CodingMachine, CodingTask, Connection, Run, Spend, Workflow}
+
+  alias MishkaAutomation.{
+    Coding,
+    CodingMachine,
+    CodingTask,
+    Connection,
+    Run,
+    Spend,
+    StepRun,
+    Workflow
+  }
+
   alias MishkaAutomation.Coding.{Checks, Clean, Repositories, Tasks}
   alias MishkaAutomation.Coding.Checks.Found
   alias MishkaAutomation.Coding.Machines.{Named, Open}
@@ -261,6 +273,28 @@ defmodule MishkaAutomation.Coding.Step.Job do
   end
 
   defp hint(_nobody), do: nil
+
+  @doc """
+  The step run the task works for, with the id of its workflow (`calculations.workflow_id`): of the last try
+  of its step in this round the one that asked for it, not the one that went on once it was over. nil
+  for a task of no step. One query.
+  """
+  @spec step_run(CodingTask.t()) :: StepRun.t() | nil
+  def step_run(%{run_id: run_id, step_key: key, visit: visit} = task)
+      when is_binary(run_id) and is_binary(key) do
+    # The key of a second task of the same round ends in its number (`open/3`).
+    keys = for key <- [key, String.replace(key, ~r/:\d+\z/, "")], do: "#{key}:#{visit}"
+
+    StepRun
+    |> Ash.Query.filter(run_id == ^run_id and step_id == ^task.step_id and key in ^keys)
+    |> Ash.Query.sort(attempt: :desc, inserted_at: :asc)
+    |> Ash.Query.limit(1)
+    |> Ash.Query.select([:id])
+    |> Ash.Query.calculate(:workflow_id, :uuid, expr(run.workflow_id))
+    |> Ash.read_one!(tenant: task.site_id, authorize?: false)
+  end
+
+  def step_run(_task), do: nil
 
   defp said({:ok, task}), do: {:ok, Ash.load!(task, :machine, authorize?: false)}
   defp said({:error, error}), do: {:error, final(Exception.message(error))}

@@ -975,6 +975,9 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
   the AI steps list their calls under it (`MishkaAutomationWeb.AI.Run.Calls`, a `:panel` part of the
   area `cost`): a row for each candidate and the judge of `ai.compare` (told apart by the usage
   row's `job`), for each turn of `ai.agent`, and for each call of the others, twenty at a time.
+- **What a coding agent told** (`MishkaAutomation.Coding.Dispatch.Told`) is a usage row of the kind `:agent`, of the
+  step run that asked for its task and of the run's workflow, so the step's row, the run and the budgets count it
+  once. When a task told no cost, its step says "not told" and not $0.00.
 - **No known price is said, never shown as free** (`MishkaAutomation.Spend.Words`, on every page
   that prints a model's cost, and in a step's output, Log and card): "no price" when none of the
   calls has one, "$0.03+" when some have none (`cost_from` `:none`, `:partial`). The usage of such a

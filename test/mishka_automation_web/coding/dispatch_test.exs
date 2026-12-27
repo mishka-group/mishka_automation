@@ -16,16 +16,19 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
   import MishkaAutomation.Dev.Generator,
     only: [generate: 1, coding_machine: 1, coding_task: 1]
 
-  import MishkaAutomation.Test.Factory, only: [create_project!: 2]
+  import MishkaAutomation.Test.Factory,
+    only: [create_project!: 2, published_workflow!: 2, start_run!: 2]
+
   import MishkaAutomation.Test.Hub
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Coding.Dispatch
   alias MishkaAutomation.Coding.Dispatch.{Ready, Tried}
   alias MishkaAutomation.Coding.Machines.Price
-  alias MishkaAutomation.{CodingLine, CodingMachine, CodingTask, HubClient, Usage}
+  alias MishkaAutomation.{CodingLine, CodingMachine, CodingTask, HubClient, Run, Spend, Usage}
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Test.{CodeShelf, HandedIn}
+  alias MishkaAutomationWeb.Run.Costs
   alias MishkaCmsCore.Install.Extensions
 
   require Ash.Query
@@ -648,6 +651,99 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
     assert %{push: :failed, push_why: "No login for this repository."} = read(task)
 
     assert ctx |> door("report", Map.delete(said, "why"), ctx.runner.key) |> json_response(400)
+  end
+
+  describe "a step's task" do
+    # A run whose step "Fix it" asks an agent, and the runner has its task.
+    defp step!(ctx) do
+      draft = %{
+        "meta" => %{"name" => "Fixes"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => [
+          %{
+            "id" => "fix",
+            "type" => "agent.session",
+            "name" => "Fix it",
+            "group" => "main",
+            "settings" => %{"task" => "Fix the page"}
+          }
+        ]
+      }
+
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+      workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts)
+      run = start_run!(%{workflow_id: workflow.id}, opts)
+      drain()
+      {[work], []} = poll(ctx, ctx.runner)
+      %{run: run, work: work}
+    end
+
+    defp handed_in!(work) do
+      {200, %{"structuredContent" => _taken}} = tool(work, "tasks.submit", %{"summary" => "Done"})
+      drain()
+    end
+
+    defp run_page(ctx, run) do
+      path = "/admin/dashboard/automation/runs/#{run.id}?step=fix&tab=cost"
+      {:ok, view, _html} = build_conn_for_host() |> log_in(ctx.admin) |> live(path)
+      render_async(view)
+      view
+    end
+
+    defp shown(view, testid) do
+      view
+      |> render()
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("[data-testid=#{testid}]")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.split() |> Enum.join(" ")))
+    end
+
+    test "costs what its agent told, once: on its row, in the run and in its workflow", ctx do
+      %{run: run, work: work} = step!(ctx)
+
+      report(ctx, ctx.runner, work, %{"turn" => 1, "tokens" => tokens(10)})
+      handed_in!(work)
+      more = tokens(12, %{"in" => 1_500_000, "out" => 100_000})
+      report(ctx, ctx.runner, work, %{"turn" => 2, "tokens" => more, "ended" => "done"})
+
+      cost = read(%{id: work["task"], site_id: ctx.site.id}).cost
+      assert Decimal.gt?(cost, 0)
+
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+      run = Ash.get!(Run, run.id, [load: [:cost, step_runs: [:cost]]] ++ opts)
+      assert run.state == :succeeded
+      assert Decimal.equal?(run.cost, cost)
+
+      # Its first line asked and waited, the second went on: the cost is on one of them.
+      assert [first, second] = Enum.sort_by(run.step_runs, & &1.inserted_at, DateTime)
+      assert Decimal.equal?(first.cost, cost)
+      assert Decimal.equal?(second.cost, 0)
+
+      assert Decimal.equal?(
+               Spend.spent(ctx.site.id, {:workflow, run.workflow_id}, :day),
+               cost
+             )
+
+      view = run_page(ctx, run)
+      assert [told, "$0.00"] = shown(view, "run-step-cost")
+      assert told == Costs.text(%{cost: cost, unpriced_calls: 0})
+
+      in_three = Costs.text(%{cost: cost, unpriced_calls: 0}, 3)
+      assert [tile] = shown(view, "run-cost-cost")
+      assert tile == "Cost #{in_three} of #{in_three} for the run"
+      assert [calls] = shown(view, "run-cost-model")
+      assert calls =~ "by its agent: 1,500,000 in"
+    end
+
+    test "says that its agent told no cost, and not $0.00", ctx do
+      %{run: run, work: work} = step!(ctx)
+      handed_in!(work)
+
+      view = run_page(ctx, run)
+      assert shown(view, "run-step-cost") == ["", "not told"]
+      assert shown(view, "run-cost-cost") == ["Cost cost not told its agent told no cost"]
+    end
   end
 
   test "tasks.submit answers what it did not take as an error", ctx do

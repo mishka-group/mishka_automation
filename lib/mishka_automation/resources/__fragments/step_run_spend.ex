@@ -19,6 +19,20 @@ defmodule MishkaAutomation.Resources.Fragments.StepRunSpend do
     end
   end
 
+  calculations do
+    calculate :agent_told_no_cost?,
+              :boolean,
+              expr(
+                exists(
+                  MishkaAutomation.CodingTask,
+                  run_id == parent(run_id) and step_id == parent(step_id) and
+                    not is_nil(claimed_at) and cost == 0
+                )
+              ) do
+      description "A coding agent worked for it and told no cost, which is not the same as none."
+    end
+  end
+
   aggregates do
     sum :cost, :usages, :cost do
       default Decimal.new(0)
