@@ -420,6 +420,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Hub.Page.ScopeForm, "HubClient :change_scope"},
     {MishkaAutomation.Hub.Page.ServerKeyForm, "HubServer :rotate_key"},
     {MishkaAutomation.Hub.Page.ServerLimitsForm, "HubServer :limits"},
+    {MishkaAutomation.Hub.Page.TakeOffForm, "HubMcpPerson :remove"},
     {MishkaAutomation.Hub.Page.LongResultsForm, "Settings.LimitsForm :save, which a person does"},
     {MishkaAutomation.Knowledge.Page.NoteEditForm, "KnowledgeNote :edit"},
     {MishkaAutomation.Knowledge.Page.NoteMoveForm, "KnowledgeNote :move"},

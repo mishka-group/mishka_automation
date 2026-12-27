@@ -1138,7 +1138,7 @@ ends with `Template.Parts`. The model never acts: what it writes reaches a fixed
 |---|---|---|---|
 | Comment moderation (`moderate_comments`) | a new Blog comment that is pending | sorts it: fine, spam, needs a person | the tools' own cards; one it is not sure of tells the person |
 | Weekly newsletter draft (`newsletter_draft`) | a schedule | writes the posts since the last issue it sent as an email | Approve, Ask for changes, Reject, then the email |
-| Refresh an old post (`refresh_post`) | a schedule | writes the oldest post again, with what it changed and what to check | the card of the blog's tool, with the new text on it |
+| Refresh an old post (`refresh_post`) | a schedule | writes the oldest post again, with what it changed and what to check | the card of the blog's tool, with the new text on it. After a no the post is left out until somebody changes it |
 | Translate new docs pages (`translate_docs`) | a published docs section | translates the title, then the page | saved as a draft |
 | Weekly site audit (`site_audit`) | a schedule | puts what the checks found in order | nobody: it only sends the report |
 | Tag new tickets (`tag_tickets`) | the help desk's webhook | picks a topic of the words given, the language, the urgency | "not sure" writes no tag and tells the person |

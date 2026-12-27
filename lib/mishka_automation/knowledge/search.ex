@@ -119,7 +119,8 @@ defmodule MishkaAutomation.Knowledge.Search do
   node (the budget gate's queries and its usage row's then, `MishkaAutomation.AI.OnProvider`,
   and the read of its provider); the space's centre is read once a
   space and an hour on the node (`MishkaAutomation.Knowledge.Spaces.centre/1`, one more read
-  then, none for a space of fewer than 20 vectors). The arms run in one transaction of search's settings
+  then, none for a space of fewer than 20 vectors, whose first question on a node makes one more call to
+  its embedder instead). The arms run in one transaction of search's settings
   (`MishkaAutomation.Knowledge.Retriever.planned/2`: its start, one `set_config`, its end), so
   each query is planned for its own site and vector. `search_test.exs` and `hybrid_test.exs`
   hold the counts, `plans_test.exs` the plans, `search_bench_test.exs` the speed on 10,000

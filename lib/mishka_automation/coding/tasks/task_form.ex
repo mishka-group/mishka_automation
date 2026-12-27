@@ -11,8 +11,11 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
       (`MishkaAutomation.Coding.Template.IssueToPr`), a run of it starts: the answer's `run`. The
       project, the repository, the connection, the level and the checks are the workflow's own, so the
       form does not ask for them.
-    * With none, one task is made and nothing follows it: the answer's `task`. The site reads neither its
-      issue nor its link: the agent does, so the task says which one it is.
+    * With none, one task is made and nothing follows it: the answer's `task`. The site reads its issue, or
+      the issue or pull request its link leads to, with the comments, as a run of the workflow does
+      (`MishkaAutomation.Coding.Repositories.work/2`), and it is work from outside when a stranger wrote some
+      of it. An issue that cannot be read makes no task, and the form says why. On a site with no connection
+      to the code host, and behind any other link, the agent reads, so the task says which one it is.
     * With no repository (`from: :plain`) it is always one task: what is wanted, the values its agent works
       with and the fields of the answer, which the site checks when the agent hands it in; files come back
       with it.
@@ -279,7 +282,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Its number in the repository. The agent reads the issue and its comments."
+                "Its number in the repository. The issue and its comments are read for the agent. A site with no connection to the repository leaves that to the agent."
               )
             end
           end
@@ -709,12 +712,14 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
   require Ash.Query
 
   alias MishkaAutomation.Builder.Rows
+  alias MishkaAutomation.Coding.{Repositories, Tasks, WorkRows}
   alias MishkaAutomation.Coding.Step.Job
-  alias MishkaAutomation.Coding.{Tasks, WorkRows}
   alias MishkaAutomation.{CodingMachine, CodingTask, Run, Scope, Workflow}
   alias MishkaAutomationWeb.Coding.TaskChoices
 
   @kept [:project_id, :repository, :connection_id, :level, :rounds, :budget]
+  # A link to an issue or a pull request.
+  @asks ~r{/(?:issues|pull)/[1-9][0-9]*(?:[/?#].*)?\z}
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
@@ -770,7 +775,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
   defp asked(%{from: :issue, issue: issue}), do: %{"issue" => issue}
 
   defp asked(%{from: :link, link: link}) do
-    case Regex.match?(~r{/(?:issues|pull)/[1-9][0-9]*(?:[/?#].*)?\z}, link) do
+    case Regex.match?(@asks, link) do
       true -> %{"issue" => link}
       false -> %{"title" => gettext("Work from {$link}", link: link), "text" => link}
     end
@@ -786,17 +791,53 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
   end
 
   defp add(form, actor) do
-    params =
-      form
-      |> Map.take(@kept)
-      |> Map.put(:checks, TaskChoices.only(form.checks))
-      |> Map.merge(worker(form))
-      |> Map.merge(work(form))
+    site_id = actor.site_id || form.site_id
 
-    with {:ok, task} <-
-           Scope.create(CodingTask, :add, params, actor, actor.site_id || form.site_id),
+    with {:ok, work} <- form |> work() |> read(form, site_id),
+         params =
+           form
+           |> Map.take(@kept)
+           |> Map.put(:checks, TaskChoices.only(form.checks))
+           |> Map.merge(worker(form))
+           |> Map.merge(work),
+         {:ok, task} <- Scope.create(CodingTask, :add, params, actor, site_id),
          do: {:ok, %{form | task: task}}
   end
+
+  # The work with the words of its issue. A link may lead anywhere, so one the site cannot read stays the
+  # agent's to read.
+  defp read(work, %{from: :issue, issue: issue} = form, site_id) do
+    case form |> placed(site_id) |> Repositories.work(issue) do
+      {:ok, words} -> {:ok, Map.merge(work, said(words, form))}
+      {:error, why} -> refused(:issue, why)
+      :unread -> {:ok, work}
+    end
+  end
+
+  defp read(work, %{from: :link, link: link} = form, site_id) do
+    with true <- Regex.match?(@asks, link),
+         {:ok, words} <- form |> placed(site_id) |> Repositories.work(link) do
+      {:ok, Map.merge(work, said(words, form))}
+    else
+      _no_issue_or_unread -> {:ok, work}
+    end
+  end
+
+  defp read(work, _form, _site_id), do: {:ok, work}
+
+  defp placed(form, site_id),
+    do: form |> Map.take([:project_id, :connection_id, :repository]) |> Map.put(:site_id, site_id)
+
+  defp said(words, form) do
+    %{
+      title: String.slice(words.title, 0, 200),
+      body: body(words),
+      outside: words.outside? or (form.from == :link and form.outside)
+    }
+  end
+
+  defp body(%{comments: ""} = words), do: words.body
+  defp body(words), do: words.body <> "\n\n" <> gettext("Comments:") <> "\n\n" <> words.comments
 
   # The machine of an agent that is not picked any more is none.
   defp worker(%{agent: agent, machine_id: machine_id}) do

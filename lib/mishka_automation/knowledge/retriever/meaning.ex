@@ -40,7 +40,14 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
   space, `(similarity - background) / (1 - background)`, times 2.5 and at most 1. The background
   is the question's similarity to the space's centre (`MishkaAutomation.Knowledge.Spaces.centre/1`),
   which is the mean of its similarities to every piece: one dot product, no query once the
-  centre is kept. A space of fewer than 20 vectors has no centre, and its background is 0.
+  centre is kept.
+
+  A space of fewer than 20 vectors has no centre worth the name. Its background is 0, and the
+  question first loses what any text has (`apart/2`): the mean of a few everyday sentences' vectors,
+  embedded once a space on a node (`MishkaAutomation.Knowledge.Spaces.plain/1`), is taken out of the
+  question's before the pieces are ranked by it. So on a model whose similarities start high a question
+  nothing answers finds nothing, and where every note answers, each is found. When the sentences could
+  not be embedded the question stays as it is, and more is found than answers.
 
   A piece whose strength is below the site's "Closest a meaning hit must be"
   (`MishkaAutomation.Settings.SiteLimits.knowledge_meaning_floor/1`, 35% unless set) is not a
@@ -64,6 +71,7 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
 
   @exact_up_to 20_000
   @gain 2.5
+  @nothing_left 1.0e-6
 
   alias MishkaAutomation.Knowledge.{Embedder, Reader, Retriever, Spaces}
   alias MishkaAutomation.KnowledgeVector
@@ -78,7 +86,8 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
   def retrieve(base, question, %{limit: limit, reader: reader} = options) do
     with %{} = space <- options[:space] || Spaces.live(reader.site_id),
          {:ok, vector} <- options[:vector] || vector(space, question.text, Reader.who(reader)),
-         {:ok, ranked} <- found(base, space, vector, reader, limit, options[:widest] || :site) do
+         own = apart(vector, Spaces.plain(space)),
+         {:ok, ranked} <- found(base, space, own, reader, limit, options[:widest] || :site) do
       background = background(vector, Spaces.centre(space))
       floor = SiteLimits.knowledge_meaning_floor(reader.site_id)
 
@@ -134,7 +143,7 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
 
   @doc """
   The similarity of a question's `vector` to the space's `centre`, its similarity to an average
-  piece: 0 when the space has no centre (`MishkaAutomation.Knowledge.Spaces.centre/1`).
+  piece: 0 when none is kept (`MishkaAutomation.Knowledge.Spaces.centre/1`).
   """
   @spec background([float()], [float()] | nil) :: float()
   def background(_vector, nil), do: 0.0
@@ -146,6 +155,26 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
       |> Enum.reduce({0.0, 0.0}, fn {q, c}, {dot, norm} -> {dot + q * c, norm + q * q} end)
 
     if norm > 0, do: dot / :math.sqrt(norm), else: 0.0
+  end
+
+  @doc """
+  The question's `vector` without what it shares with everyday text, `plain`
+  (`MishkaAutomation.Knowledge.Spaces.plain/1`): as it is when none is kept, and when nothing would be
+  left of it.
+
+      iex> MishkaAutomation.Knowledge.Retriever.Meaning.apart([3.0, 4.0], [0.6, 0.0])
+      [0.0, 0.8]
+      iex> MishkaAutomation.Knowledge.Retriever.Meaning.apart([3.0, 4.0], nil)
+      [3.0, 4.0]
+      iex> MishkaAutomation.Knowledge.Retriever.Meaning.apart([0.0, 1.0], [0.0, 1.0])
+      [0.0, 1.0]
+  """
+  @spec apart([float()], [float()] | nil) :: [float()]
+  def apart(vector, nil), do: vector
+
+  def apart(vector, plain) do
+    own = vector |> Spaces.unit() |> Enum.zip_with(plain, &-/2)
+    if Enum.any?(own, &(abs(&1) > @nothing_left)), do: own, else: vector
   end
 
   @doc "The most vectors a space has for its search to be an exact sort for every reader."
@@ -215,20 +244,32 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
   text on this node (`MishkaAutomation.Knowledge.Spaces.question/3`), so a memory system a plugin
   added is handed the same one the meaning arm ranks with; or `{:error, sentence}`, why there is
   none: a budget held the call, or the provider did not answer it. `who` is who and what it is
-  for (`MishkaAutomation.Knowledge.Reader.who/1`), for its usage row.
+  for (`MishkaAutomation.Knowledge.Reader.who/1`), for its usage row. The first question of a small
+  space on this node also embeds what the space is measured against, as pieces are embedded
+  (`MishkaAutomation.Knowledge.Spaces.keep_plain/2`): one more call.
   """
   @spec vector(map(), String.t(), map()) :: {:ok, [float()]} | {:error, String.t()}
   def vector(space, text, who \\ %{}) do
-    Spaces.question(space, text, fn ->
-      with {:ok, embedder} <- Embedder.fetch(space.embedder),
-           {:ok, %{vectors: [vector]}} <-
-             Embedder.embed(embedder, [text], :query, space, nil, who) do
-        {:ok, vector}
-      else
-        :error -> {:error, gettext("Its embedder is not installed now.")}
-        {:snooze, _seconds} -> {:error, gettext("The provider asked to slow down.")}
-        {_held_or_failed, sentence} -> {:error, sentence}
-      end
-    end)
+    with {:ok, vector} <- Spaces.question(space, text, fn -> asked(space, text, who) end) do
+      # Like a batch of pieces, it is no person's.
+      Spaces.keep_plain(space, &embedded(space, &1, :document, %{}))
+      {:ok, vector}
+    end
+  end
+
+  defp asked(space, text, who) do
+    with {:ok, [vector]} <- embedded(space, [text], :query, who), do: {:ok, vector}
+  end
+
+  defp embedded(space, texts, purpose, who) do
+    with {:ok, embedder} <- Embedder.fetch(space.embedder),
+         {:ok, %{vectors: vectors}} <-
+           Embedder.embed(embedder, texts, purpose, space, nil, who) do
+      {:ok, vectors}
+    else
+      :error -> {:error, gettext("Its embedder is not installed now.")}
+      {:snooze, _seconds} -> {:error, gettext("The provider asked to slow down.")}
+      {_held_or_failed, sentence} -> {:error, sentence}
+    end
   end
 end

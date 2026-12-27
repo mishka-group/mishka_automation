@@ -318,7 +318,12 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       CodeShelf.connection!(actor: ctx.admin, tenant: ctx.site.id)
 
       CodeShelf.stand!(%{
-        "GET /user/repos" => [CodeShelf.repository("octo-org/shop"), CodeShelf.repository()]
+        "GET /user/repos" => [CodeShelf.repository("octo-org/shop"), CodeShelf.repository()],
+        "GET /repos/octo-org/shop/issues/7" => %{
+          "title" => "The cart is empty",
+          "html_url" => "https://github.com/octo-org/shop/issues/7",
+          "comments" => 0
+        }
       })
 
       view = open(ctx.conn)
@@ -341,6 +346,79 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
 
       _read = render_async(view)
       assert [%{repository: "octo-org/shop", number: 7}] = tasks(ctx)
+    end
+
+    defp stranger_says(number, association \\ "NONE") do
+      path = "GET /repos/#{CodeShelf.key()}/issues/#{number}"
+
+      %{
+        path => %{
+          "title" => "The feed has no language",
+          "body" => "Open /feed and look.",
+          "html_url" => "https://github.com/#{CodeShelf.key()}/issues/#{number}",
+          "comments" => 1,
+          "author_association" => "MEMBER"
+        },
+        (path <> "/comments") => [
+          %{
+            "user" => %{"login" => "ana"},
+            "body" => "Only in Firefox.",
+            "author_association" => association
+          }
+        ]
+      }
+    end
+
+    test "holds the words of its issue, read with the site's connection", ctx do
+      Req.Test.set_req_test_to_shared(ctx)
+      CodeShelf.connection!(actor: ctx.admin, tenant: ctx.site.id)
+      CodeShelf.stand!(Map.merge(stranger_says(12, "MEMBER"), stranger_says(13)))
+      work = %{"repository" => CodeShelf.key()}
+
+      _html = fill(open(ctx.conn), Map.put(work, "issue", "#12"))
+      assert [%{number: 12, outside: false} = task] = tasks(ctx)
+      assert task.title == "The feed has no language"
+      assert task.body == "Open /feed and look.\n\nComments:\n\nana:\nOnly in Firefox."
+
+      _html = fill(open(ctx.conn), Map.put(work, "issue", "13"))
+      assert [%{outside: true}] = Enum.filter(tasks(ctx), &(&1.number == 13))
+
+      view = open(ctx.conn)
+      assert fill(view, Map.put(work, "issue", "14")) =~ "14"
+      assert has_element?(view, "#coding-task-window")
+      assert length(tasks(ctx)) == 2
+    end
+
+    test "holds the words its link leads to, and leaves any other link to its agent", ctx do
+      Req.Test.set_req_test_to_shared(ctx)
+      connection = CodeShelf.connection!(actor: ctx.admin, tenant: ctx.site.id)
+      CodeShelf.stand!(stranger_says(12, "MEMBER"))
+      issue = "https://93.184.215.14/#{CodeShelf.key()}/issues/12"
+      page = "https://advisories.example/12"
+
+      for link <- [issue, page] do
+        view = open(ctx.conn)
+        press(view, "agents-new-task")
+        form = "#coding-task-window form"
+        view |> form(form, %{"form" => %{"from" => "link"}}) |> render_change()
+
+        values = %{
+          "repository" => CodeShelf.key(),
+          "connection_id" => connection.id,
+          "link" => link,
+          "outside" => "false"
+        }
+
+        _html = view |> element(form) |> render_submit(%{"form" => values})
+        _read = render_async(view)
+      end
+
+      assert %{
+               issue => {"The feed has no language", false},
+               page => {"Work from " <> page, false}
+             } == Map.new(tasks(ctx), &{&1.source, {unmarked(&1.title), &1.outside}})
+
+      assert Enum.find(tasks(ctx), &(&1.source == issue)).body =~ "Only in Firefox."
     end
 
     test "says why it has no repositories to pick from", ctx do
@@ -406,17 +484,20 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
     end
 
     test "keeps the connection that was picked", ctx do
+      Req.Test.set_req_test_to_shared(ctx)
       connection = CodeShelf.connection!(actor: ctx.admin, tenant: ctx.site.id)
+      CodeShelf.stand!(stranger_says(4))
       view = open(ctx.conn)
       press(view, "agents-new-task")
 
       values = %{
-        "repository" => "mishka-group/shop",
+        "repository" => CodeShelf.key(),
         "issue" => "4",
         "connection_id" => connection.id
       }
 
       _html = view |> element("#coding-task-window form") |> render_submit(%{"form" => values})
+      _read = render_async(view)
       assert [%{connection_id: id}] = tasks(ctx)
       assert id == connection.id
     end

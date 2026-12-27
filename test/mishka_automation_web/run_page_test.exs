@@ -146,7 +146,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
             {"each__loop", "for_each"},
             {"both__join", "join"},
             {"route", "condition"},
-            {"tool_post", "condition"},
+            {"tool_post", "http"},
             {"sign", "approval"}
           ],
           do: %{"id" => id, "type" => type, "name" => id}
@@ -157,7 +157,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     seed.("each__loop", "for_each", %{})
     seed.("both__join", "join", %{})
     seed.("route", "condition", %{})
-    seed.("tool_post", "condition", %{})
+    seed.("tool_post", "http", %{})
     seed.("sign", "approval", %{recorded: true, outcome: "approved"})
 
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)

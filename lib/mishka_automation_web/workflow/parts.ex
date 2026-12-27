@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   alias MishkaAutomationWeb.StepType.Parts, as: StepTypeParts
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.UIAdapter
-  alias MishkaAutomationWeb.Workflow.{Actions, Page, Sample, StepChecks}
+  alias MishkaAutomationWeb.Workflow.{Actions, Page, StepChecks, Uses}
   alias MishkaCmsCoreWeb.Live.Admin.{RecordPage, Windows}
   alias MishkaGervaz.UIAdapters.Tailwind
   alias Phoenix.LiveView.JS
@@ -1263,17 +1263,17 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         <section>
           <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">{gettext("What it does")}</h3>
           <p class="mt-1 mb-0 text-[13px] font-medium text-[#3a382f]" data-testid="step-drawer-does">
-            {Sample.does(@it)}
+            {Page.step_summary(@it.type)}
           </p>
           <pre
-            :if={Sample.prompt(@workflow, @it)}
+            :if={Uses.prompt(@it)}
             class={[
               Components.dark_block_class(),
               "mt-2 mb-0 whitespace-pre-wrap rounded-xl px-3 py-2.5 text-[11.5px] leading-[1.6] text-[#e8e6f0]",
               Components.mono_font()
             ]}
             data-testid="step-drawer-prompt"
-          >{Sample.prompt(@workflow, @it)}</pre>
+          >{Uses.prompt(@it)}</pre>
           <StepTypeParts.type_link
             :if={@it.type}
             key={@it.type}

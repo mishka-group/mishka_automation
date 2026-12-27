@@ -43,7 +43,7 @@ make them a key, or make an MCP for them.
 
 - The person's tab reads more: their permissions once, then the table's page of MCPs with two
   reads for its numbers. New key reads the person and their MCPs again for its choices.
-- Take off asks first and has Undo, but has no tick to revoke their keys on it too: neither
-  gervaz's question window nor core's `Ask` has a tick. Their key on it stops on its next call
-  anyway; a tick waits on an upstream question field.
+- Take off asks first and has Undo. Its window is a small form (`Hub.Page.TakeOffForm`), the same
+  on the person's page and the MCP's: with a live key of theirs on it, a tick revokes it too.
+  Undo brings back their place on the list, never a revoked key.
 - A master is never on a list: their page has New key only, for themselves.

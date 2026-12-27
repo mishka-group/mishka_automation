@@ -19,8 +19,11 @@ defmodule MishkaAutomation.Knowledge.Spaces do
       at most 2,000 of them), read in one query the first time a search of the space asks for
       it, and again after an hour or once the space holds a tenth more vectors. A question's similarity to it is its similarity
       to an average piece, what the meaning arm measures a hit against
-      (`MishkaAutomation.Knowledge.Retriever.Meaning`). A space of fewer than 20 vectors has none:
-      its mean says too little.
+      (`MishkaAutomation.Knowledge.Retriever.Meaning`). A space of fewer than 20
+      vectors has none: in a space of five notes the answer itself would be a fifth of it.
+    * `plain/1` answers what a small space is measured against instead: the mean of a few everyday
+      sentences' vectors, what its model puts into any text. `keep_plain/2` embeds them once a space
+      on this node, in a call of its own after the first question.
 
   The process only owns the two tables and hears the other nodes; every read and write is the
   caller's own (`read_concurrency`), so a search never waits on it.
@@ -45,6 +48,16 @@ defmodule MishkaAutomation.Knowledge.Spaces do
   @centre_ms 3_600_000
   @centre_sample 2_000
   @centre_least 20
+  @sentences [
+    "The river runs past the old mill and under two bridges.",
+    "She plays the violin every evening after dinner.",
+    "A triangle has three sides and three angles.",
+    "The train to the coast was late because of the snow.",
+    "Bees leave the hive as soon as the morning is warm.",
+    "He painted the kitchen door green last summer.",
+    "The moon was full, and the dog barked half the night.",
+    "Their team lost the match in the last minute."
+  ]
   @cached [:mishka_cms, :automation_knowledge, :question, :cached]
 
   @doc false
@@ -128,6 +141,55 @@ defmodule MishkaAutomation.Knowledge.Spaces do
         embed.() |> kept(key)
     end
   end
+
+  @doc "The everyday sentences a small space is measured against (`plain/1`), each about something else."
+  @spec sentences() :: [String.t()]
+  def sentences, do: @sentences
+
+  @doc """
+  The mean of `sentences/0` as `space`'s model embeds them, each of length one, for a space of fewer
+  than 20 vectors; nil for a larger one, and while this node keeps none (`keep_plain/2`).
+  """
+  @spec plain(map()) :: [float()] | nil
+  def plain(space) do
+    with true <- small?(space),
+         [{_key, mean}] <- :ets.lookup(@questions, {:plain, space.id}) do
+      mean
+    else
+      _large_or_none -> nil
+    end
+  end
+
+  @doc """
+  Sees to it that this node keeps `plain/1` for a small `space`: `embed` answers the vectors of
+  `sentences/0` as `{:ok, vectors}`, and is asked only when none is kept yet. Any other answer keeps
+  nothing, and the next question asks again.
+  """
+  @spec keep_plain(map(), ([String.t()] -> {:ok, [[float()]]} | term())) :: :ok
+  def keep_plain(space, embed) do
+    with true <- small?(space),
+         [] <- :ets.lookup(@questions, {:plain, space.id}),
+         {:ok, [_first | _others] = vectors} <- embed.(@sentences) do
+      :ets.insert(@questions, {{:plain, space.id}, mean(vectors)})
+    end
+
+    :ok
+  end
+
+  defp mean(vectors) do
+    vectors
+    |> Enum.map(&unit/1)
+    |> Enum.zip_with(&(Enum.sum(&1) / length(&1)))
+  end
+
+  @doc "`vector` made of length one; one of zeros stays as it is."
+  @spec unit([float()]) :: [float()]
+  def unit(vector) do
+    norm = vector |> Enum.sum_by(&(&1 * &1)) |> :math.sqrt()
+    if norm > 0, do: Enum.map(vector, &(&1 / norm)), else: vector
+  end
+
+  defp small?(space), do: (Map.get(space, :embedded) || 0) < @centre_least
 
   @doc """
   The centre of `space` (see the moduledoc): a list of floats, or nil for a space of fewer than

@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
       the hub's manage area on the person's site (a master on any), **Add to an MCP** opens the
       list form of `MishkaAutomation.HubMcpPerson` with the person handed and read only, and a
       row they are listed on has **Take off**, which asks first and has Undo
-      (`MishkaAutomationWeb.Hub.Actions.person_off/3`). A master is never listed: their page
+      (`MishkaAutomationWeb.Hub.TakeOffWindow`). A master is never listed: their page
       has no buttons. **New key** (`keys?/2`: the same reader, or the person themselves with the
       keys area) opens the "New access key" window for them
       (`MishkaAutomationWeb.Hub.KeyWindow.for_person/3`): it acts as them, read only, on an MCP
@@ -55,9 +55,10 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
 
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hub.Auth
+  alias MishkaAutomation.Hub.Page.TakeOffForm
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, HubSignIn}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Actions, KeyWindow, McpWindow}
+  alias MishkaAutomationWeb.Hub.{Actions, KeyWindow, McpWindow, TakeOffWindow}
   alias MishkaAutomationWeb.Templates.PersonMcpRows
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
@@ -92,6 +93,7 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
       |> assign_new(:round, fn -> 0 end)
       |> assign_new(:key_defaults, fn -> nil end)
       |> assign_new(:new_key, fn -> nil end)
+      |> assign_new(:taking_off, fn -> nil end)
       |> assign(:lists?, lists?(assigns.context.actor, assigns.record))
       |> assign(:keys?, keys?(assigns.context.actor, assigns.record))
       |> buttons()
@@ -109,6 +111,18 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
 
   def handle_event("new_key", params, %{assigns: %{keys?: true}} = socket),
     do: {:noreply, new_key(socket, params["id"])}
+
+  def handle_event("take_off", %{"id" => id}, %{assigns: %{lists?: true}} = socket)
+      when is_binary(id) do
+    case TakeOffWindow.open(socket.assigns.context.actor, id) do
+      {:ok, taking_off} ->
+        {:noreply, socket |> assign(:taking_off, taking_off) |> open(:off)}
+
+      :error ->
+        Toast.send_toast(:error, gettext("They could not be taken off the list."))
+        {:noreply, socket}
+    end
+  end
 
   # Escape reaches every window of the page, the hidden ones too: a drawer with no key closes nothing.
   def handle_event("hub_key_done", _params, %{assigns: %{new_key: nil}} = socket),
@@ -150,6 +164,7 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
 
   defp window_id(:key), do: KeyWindow.id()
   defp window_id(:mcp), do: McpWindow.id()
+  defp window_id(:off), do: TakeOffWindow.id()
   defp window_id(_add), do: @window
 
   defp heard(socket, {:form_saved, :create, %HubMcpPerson{}}) do
@@ -175,6 +190,14 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
   end
 
   defp heard(socket, {:form_cancelled, HubMcp}), do: close(socket)
+
+  defp heard(socket, {:form_saved, :create, %TakeOffForm{} = form}) do
+    {text, opts} = TakeOffWindow.saved(form)
+    Toast.send_toast(:ok, text, opts)
+    close(socket)
+  end
+
+  defp heard(socket, {:form_cancelled, TakeOffForm}), do: close(socket)
 
   defp heard(socket, {:toast_undo, {:hub_mcp_person_back, back}}) do
     {tone, text} = Actions.person_back(socket.assigns.context.actor, back)
@@ -325,7 +348,7 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
     <Components.action_button
       :if={@off?}
       variant={:secondary}
-      phx-click={JS.push("part_" <> part(), value: %{do: "ask_off", id: @on.listed_id})}
+      phx-click={JS.push("take_off", target: @root, value: %{id: @on.listed_id})}
       class="h-8 flex-none px-3 text-xs max-[640px]:h-11"
       data-testid="person-mcp-off"
     >
@@ -342,8 +365,6 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
     </.link>
     """
   end
-
-  defp part, do: @part
 
   attr(:action, :map, required: true)
   attr(:myself, :any, required: true)
@@ -523,6 +544,12 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
         round={@round}
         user={@context.actor}
         person={@record}
+      />
+      <TakeOffWindow.window
+        :if={@window == :off}
+        taking_off={@taking_off}
+        round={@round}
+        reader={@context.actor}
       />
       <.add_window
         :if={@window == :add}

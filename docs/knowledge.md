@@ -600,7 +600,11 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
    - **Meaning strength** is closeness against the question's background: `(similarity -
      background) / (1 - background) × 2.5`, at most 1, the background being the question's cosine
      to the space's centre (the mean of up to 2,000 of its vectors made of length one, kept an
-     hour on the node): the mean of its similarities to every piece, one dot product. A model's
+     hour on the node): the mean of its similarities to every piece, one dot product. In a
+     space of fewer than 20 vectors the answer itself would be a fifth of that mean, so there the
+     background is 0 and the question says only what is its own: the mean of eight everyday
+     sentences' vectors, embedded once a node after its first question (`Knowledge.Spaces.plain/1`),
+     is taken out of it before the pieces are ranked. A model's
      own scale (Gemini puts an unrelated piece at 0.55, a good one at 0.72) drops out. A piece
      under the site's "Closest a meaning hit must be" (35% unless set) is not a hit.
    - **Weights**: meaning 1, words the site's "How much exact words count" (50%

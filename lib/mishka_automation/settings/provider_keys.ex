@@ -14,10 +14,15 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
       whether runs that start by themselves may use it, seal the key, add the model named at the
       address, list the models its plugin offers when it has none yet, and start its conformance
       test (`MishkaAutomation.Settings.Providers.test/2`).
+      A key the site already holds for the same host may be picked instead of pasting one
+      (`held/2`, `held_for/2`): the provider is linked to that connection, and one new key then
+      serves both.
     * **Replace the key** seals the new key into the provider's first key, with why in the
       connection's history, and tests it again. A key is only sent to the host it was typed for
       (`MishkaAutomation.AI.Auth.key/3`), so an address on another host asks for the key again. A provider whose first key was refused at its
-      test is given a new key the same way, never a second connection.
+      test is given a new key the same way, never a second connection. Moved to another host, a
+      provider whose key another one uses too gets a connection of its own, so the other keeps its
+      address and key.
     * **Add a second key** seals a key of its own name and links it after the others, with what
       it is used for (`spare`, `unattended`, `attended`).
 
@@ -73,6 +78,8 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
     do: {:error, [{:key, gettext("A provider is one site's. Pick a site first.")}]}
 
   def save(actor, site_id, %{provider: id} = typed) do
+    typed = with_held(typed, actor, site_id)
+
     with %{} = provider <- Providers.find(site_id, id) || {:error, :refused},
          [] <- refusals(typed, provider, site_id),
          :ok <- key_checked(site_id, provider, typed) do
@@ -83,11 +90,48 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
     end
   end
 
+  @doc """
+  The connections of `site_id` a provider's key may be, as `actor` reads them, sorted by name: an API
+  key or a token everyone on the site may use, that is not paused and has not ended. One query.
+  """
+  @spec held(map(), String.t() | nil) :: [Connection.t()]
+  def held(_actor, nil), do: []
+
+  def held(actor, site_id) do
+    Connection
+    |> Ash.Query.filter(kind in ["api_key", "bearer"] and who == :site)
+    |> Ash.Query.filter(health not in [:paused, :ended])
+    |> Ash.Query.select([:id, :name, :base_url, :site_id])
+    |> Ash.Query.sort(name: :asc)
+    |> Ash.read!(actor: actor, tenant: site_id, page: false)
+  end
+
+  @doc "Those of `held` (`held/2`) whose key may be sent to `address`: the ones of its host."
+  @spec held_for([Connection.t()], String.t() | nil) :: [Connection.t()]
+  def held_for(held, address) do
+    case is_binary(address) and address?(address) do
+      true -> Enum.reject(held, &match?({:error, :other_host, _}, Sign.address_of(&1, address)))
+      false -> []
+    end
+  end
+
+  # The connection picked in the window, read as the person: nil when none was, `:gone` when it may
+  # not be used any more.
+  defp with_held(%{face: "address", held_key: id} = typed, actor, site_id)
+       when is_binary(id) and id not in ["", "new"] do
+    found =
+      actor |> held(site_id) |> held_for(blank(typed[:address])) |> Enum.find(&(&1.id == id))
+
+    Map.put(typed, :held, found || :gone)
+  end
+
+  defp with_held(typed, _actor, _site_id), do: Map.put(typed, :held, nil)
+
   ## What was typed
 
   defp refusals(typed, provider, site_id) do
     [
-      key_refusal(typed, provider),
+      held_refusal(typed) || key_refusal(typed, provider),
       address_refusal(typed, provider),
       model_refusal(typed),
       why_refusal(typed),
@@ -95,6 +139,15 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
     ]
     |> Enum.filter(&is_tuple/1)
   end
+
+  defp held_refusal(%{held: :gone}),
+    do:
+      {:held_key,
+       gettext("This key can't be used for this address now. Pick another, or paste one.")}
+
+  defp held_refusal(_typed), do: nil
+
+  defp key_refusal(%{held: %Connection{}}, _provider), do: nil
 
   defp key_refusal(%{face: face} = typed, provider) do
     field = key_field(provider, face)
@@ -215,7 +268,7 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
       wire: Map.get(own, :wire, Map.get(row, :wire)),
       base_url: base_url,
       headers: Map.get(own, :headers, Map.get(row, :headers)) || %{},
-      key: typed_key(typed, provider) || kept_key(site_id, provider, base_url),
+      key: key_to_check(typed, site_id, provider, base_url),
       checked: nil
     }
 
@@ -228,15 +281,24 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
     end
   end
 
+  defp key_to_check(%{held: %Connection{} = held}, site_id, _provider, base_url),
+    do: opened(site_id, held.name, base_url)
+
+  defp key_to_check(typed, site_id, provider, base_url),
+    do: typed_key(typed, provider) || kept_key(site_id, provider, base_url)
+
   # The key a provider keeps when its address is typed again on the same host: one read.
-  defp kept_key(site_id, %{keys: [%{connection: %Connection{name: name}} | _rest]}, base_url) do
+  defp kept_key(site_id, %{keys: [%{connection: %Connection{name: name}} | _rest]}, base_url),
+    do: opened(site_id, name, base_url)
+
+  defp kept_key(_site_id, _provider, _base_url), do: nil
+
+  defp opened(site_id, name, base_url) do
     case Sign.for_model(site_id, to_string(name), base_url, Address.itself()) do
       {:ok, %{secret: secret}} -> secret
       {:error, _why, _sentence} -> nil
     end
   end
-
-  defp kept_key(_site_id, _provider, _base_url), do: nil
 
   ## The writes
 
@@ -339,12 +401,22 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
 
   # The key sealed: into the provider's first key when it has one (a replaced key, or a new one
   # after the test refused the first), else as a new connection linked to it. No key typed (an
-  # address that needs none) seals nothing.
+  # address that needs none) seals nothing, and a key the site holds is linked as it is.
+  defp sealed(actor, site_id, _provider, row, _key, %{held: %Connection{} = held}) do
+    with {:ok, _link} <- link(actor, site_id, row, held, :everything),
+         do: {:ok, to_string(held.name)}
+  end
+
   defp sealed(_actor, _site_id, _provider, _row, nil, _typed), do: {:ok, nil}
 
   defp sealed(actor, site_id, provider, row, key, typed) do
-    case provider.keys do
-      [%{connection: %Connection{} = connection} | _rest] ->
+    case own_key(provider, row, site_id) do
+      {:moved, first} ->
+        with {:ok, name} <- new_key(actor, site_id, provider, row, key),
+             :ok <- Scope.destroy(first, :remove, actor),
+             do: {:ok, name}
+
+      %Connection{} = connection ->
         params = %{
           secret: key,
           base_url: row.base_url || provider.base_url,
@@ -359,15 +431,41 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
           error -> error
         end
 
-      _none ->
-        name = Providers.key_name(site_id, %{name: row.name})
-
-        with {:ok, connection} <-
-               connection(actor, site_id, row.base_url || provider.base_url, name, key),
-             {:ok, _link} <- link(actor, site_id, row, connection, :everything) do
-          {:ok, to_string(connection.name)}
-        end
+      nil ->
+        new_key(actor, site_id, provider, row, key)
     end
+  end
+
+  defp new_key(actor, site_id, provider, row, key) do
+    name = Providers.key_name(site_id, %{name: row.name})
+
+    with {:ok, connection} <-
+           connection(actor, site_id, row.base_url || provider.base_url, name, key),
+         {:ok, _link} <- link(actor, site_id, row, connection, :everything) do
+      {:ok, to_string(connection.name)}
+    end
+  end
+
+  # The connection a new key of the provider goes into, nil when it has none. `{:moved, link}` when it
+  # is on another host now and another provider sends that connection's key to the old one.
+  defp own_key(%{keys: [%{connection: %Connection{} = connection} = first | _rest]}, row, site_id) do
+    case moved?(connection, row.base_url) and shared?(connection, row, site_id) do
+      true -> {:moved, first}
+      false -> connection
+    end
+  end
+
+  defp own_key(_provider, _row, _site_id), do: nil
+
+  defp moved?(_connection, nil), do: false
+
+  defp moved?(connection, address),
+    do: match?({:error, :other_host, _sentence}, Sign.address_of(connection, address))
+
+  defp shared?(connection, row, site_id) do
+    ModelProviderKey
+    |> Ash.Query.filter(connection_id == ^connection.id and provider_id != ^row.id)
+    |> Ash.exists?(authorize?: false, tenant: site_id)
   end
 
   # The key's connection sends to the provider's address: the row's own (just made, for an
