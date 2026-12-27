@@ -67,10 +67,13 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(view, watch, "Starts on a schedule")
     assert has_element?(view, watch, "Needs nothing more")
 
-    assert has_element?(view, "[data-testid=templates-chip-all]", "26")
-    assert has_element?(view, ~s|[data-testid="templates-chip-Second brain"]|, "3")
-    assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "4")
-    assert has_element?(view, "[data-testid=templates-chip-Engineering]", "8")
+    chips = %{actor: ctx.admin, site_id: ctx.site.id} |> Template.list() |> Template.groups()
+    groups = Enum.map(chips, & &1.value)
+    assert ["all", "Content", "Monitoring", "Engineering", "Second brain"] -- groups == []
+
+    for %{value: group, count: count} <- chips,
+        do: assert(has_element?(view, ~s|[data-testid="templates-chip-#{group}"]|, "#{count}"))
+
     refute has_element?(view, "[data-testid=template-card-review_pull]")
     view |> element("[data-testid=templates-more]") |> render_click()
     assert has_element?(view, "[data-testid=template-card-review_pull]")

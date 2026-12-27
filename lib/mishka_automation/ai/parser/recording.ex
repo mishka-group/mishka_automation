@@ -80,19 +80,13 @@ defmodule MishkaAutomation.AI.Parser.Recording do
   end
 
   @impl true
-  def parse(bytes, %{site_id: site_id} = options) when is_binary(site_id) do
-    case VoiceModel.site(site_id) do
-      nil -> {:error, VoiceModel.none()}
-      picked -> written_out(bytes, picked, options)
-    end
+  def takes(%{size: size, site_id: site_id}) do
+    with {:ok, _picked, _found} <- model_for(size, site_id), do: :ok
   end
 
-  def parse(_bytes, _no_site), do: {:error, VoiceModel.none()}
-
-  defp written_out(bytes, picked, %{site_id: site_id} = options) do
-    with {:ok, found} <-
-           OnProvider.find(site_id, picked.settings["provider"], picked.model, :transcribes),
-         :ok <- fits(bytes, found.model),
+  @impl true
+  def parse(bytes, options) do
+    with {:ok, picked, found} <- model_for(byte_size(bytes), options[:site_id]),
          {:ok, %{result: result}, %{seconds: seconds}} <- asked(bytes, found, picked, options) do
       blocks(result, seconds)
     else
@@ -101,7 +95,22 @@ defmodule MishkaAutomation.AI.Parser.Recording do
     end
   end
 
-  defp fits(bytes, %{max_bytes: most} = model) when byte_size(bytes) > most do
+  # The site's model for voice notes, when it takes a recording of `size` bytes.
+  defp model_for(size, site_id) when is_binary(site_id) do
+    with %{} = picked <- VoiceModel.site(site_id),
+         {:ok, found} <-
+           OnProvider.find(site_id, picked.settings["provider"], picked.model, :transcribes),
+         :ok <- fits(size, found.model) do
+      {:ok, picked, found}
+    else
+      nil -> {:error, VoiceModel.none()}
+      {:error, _sentence} = refused -> refused
+    end
+  end
+
+  defp model_for(_size, _no_site), do: {:error, VoiceModel.none()}
+
+  defp fits(size, %{max_bytes: most} = model) when size > most do
     {:error,
      gettext("{$model} takes a recording of {$size} MB at most. Keep a shorter one.",
        model: model.name,
@@ -109,7 +118,7 @@ defmodule MishkaAutomation.AI.Parser.Recording do
      )}
   end
 
-  defp fits(_bytes, _model), do: :ok
+  defp fits(_size, _model), do: :ok
 
   defp asked(bytes, found, picked, %{site_id: site_id} = options) do
     type = Map.get(@named, options[:media_type], options[:media_type] || "audio/mpeg")

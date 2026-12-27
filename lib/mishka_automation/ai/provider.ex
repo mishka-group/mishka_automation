@@ -64,6 +64,7 @@ defmodule MishkaAutomation.AI.Provider do
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
   alias MishkaAutomation.Connection.Address
+  alias MishkaAutomation.ModelProvider
   alias MishkaAutomation.Spend.Prices
   alias ReqLLM.ModelHelpers
 
@@ -74,6 +75,7 @@ defmodule MishkaAutomation.AI.Provider do
           optional(:thinking) => boolean(),
           optional(:prompt_cache) => boolean(),
           optional(:tool_search) => boolean(),
+          optional(:pictures) => boolean(),
           optional(:refusal_probe) => boolean()
         }
 
@@ -118,7 +120,7 @@ defmodule MishkaAutomation.AI.Provider do
           optional(:max_bytes) => pos_integer()
         }
 
-  @abilities [:tools, :typed_output, :thinking, :prompt_cache, :tool_search]
+  @abilities [:tools, :typed_output, :thinking, :prompt_cache, :tool_search, :pictures]
 
   guardedstruct do
     field :wire, atom(),
@@ -218,7 +220,8 @@ defmodule MishkaAutomation.AI.Provider do
   What the model `id` of the provider row `provider` can do: what the row's plugin `module`
   answers (`abilities/1` of the plugin), every ability of `ability_names/0` named, and any other
   it answers (a check's own, `refusal_probe`) kept. A row whose plugin does not say whether the
-  model thinks (models added by hand) thinks when `llm_db` lists the model as one whose thinking
+  model thinks or reads pictures (models added by hand) has it from `llm_db`: it reads pictures when
+  they are among what the model takes in there, and thinks when `llm_db` lists the model as one whose thinking
   is set by effort at the provider of the row's address: the one at the same host whose address
   shares the most of the row's path (OpenCode Go's `https://opencode.ai/inference/go/openai/v1`,
   for both of its wires), as OpenCode Go's `deepseek-v4.1-flash` is. Its calls then send the
@@ -229,7 +232,7 @@ defmodule MishkaAutomation.AI.Provider do
   """
   @spec model_abilities(module(), map(), String.t()) :: %{atom() => boolean()}
   def model_abilities(module, provider, id) do
-    own = id |> module.abilities() |> catalog_thinking(provider, id)
+    own = id |> module.abilities() |> catalog_says(provider, id)
 
     own
     |> Map.merge(abilities(own))
@@ -248,16 +251,42 @@ defmodule MishkaAutomation.AI.Provider do
 
   defp thinking_budget(own, _module, _provider, _id), do: own
 
-  defp catalog_thinking(%{thinking: _said} = own, _provider, _id), do: own
+  # What the row's plugin says of the model stands; the catalog fills in the rest.
+  defp catalog_says(%{thinking: _said, pictures: _said_too} = own, _provider, _id), do: own
 
-  defp catalog_thinking(own, %{base_url: url}, id) when is_binary(url) do
+  defp catalog_says(own, %{base_url: url}, id) when is_binary(url) do
     case listed_at(url) do
-      nil -> own
-      catalog -> Map.put(own, :thinking, catalog |> LLMDB.model(id) |> thinks?())
+      nil ->
+        own
+
+      catalog ->
+        found = LLMDB.model(catalog, id)
+        Map.merge(%{thinking: thinks?(found), pictures: pictures?(found)}, own)
     end
   end
 
-  defp catalog_thinking(own, _provider, _id), do: own
+  defp catalog_says(own, _provider, _id), do: own
+
+  defp pictures?({:ok, found}), do: takes_pictures?(found)
+  defp pictures?(_unknown), do: false
+
+  defp takes_pictures?(%{modalities: %{input: [_one | _more] = taken}}), do: :image in taken
+  defp takes_pictures?(_model), do: false
+
+  @doc """
+  Whether the model row `model` reads pictures at the provider row `provider`
+  (`model_abilities/3`): the ones a step that looks at a picture may ask.
+  """
+  @spec reads_pictures?(map(), map()) :: boolean()
+  def reads_pictures?(provider, model) do
+    case fetch(provider.kind) do
+      {:ok, module} ->
+        model_abilities(module, ModelProvider.as_map(provider), model.model_id).pictures
+
+      :error ->
+        false
+    end
+  end
 
   # The provider `llm_db` lists at the same host whose address shares the most of the row's path:
   # OpenCode Go's Anthropic wire (`/inference/go/anthropic`) is the provider listed at its OpenAI
@@ -593,7 +622,7 @@ defmodule MishkaAutomation.AI.Provider do
   @doc """
   What the model `id` of the ReqLLM provider `provider` can do, from `llm_db`'s capabilities:
   tool calls, typed output (a JSON schema), thinking set by effort, the prompt cache (it prices
-  cache reads) and tool search (an Anthropic model with tool calls). Nothing for a model `llm_db`
+  cache reads), tool search (an Anthropic model with tool calls) and pictures among what it takes in. Nothing for a model `llm_db`
   does not know.
   """
   @spec catalog_abilities(atom(), String.t()) :: abilities()
@@ -625,7 +654,7 @@ defmodule MishkaAutomation.AI.Provider do
     }
   end
 
-  defp found_abilities(%{capabilities: capabilities, cost: cost, provider: provider}) do
+  defp found_abilities(%{capabilities: capabilities, cost: cost, provider: provider} = found) do
     capabilities = capabilities || %{}
     tools? = match?(%{enabled: true}, capabilities[:tools])
 
@@ -634,7 +663,8 @@ defmodule MishkaAutomation.AI.Provider do
       typed_output: typed?(capabilities[:json]),
       thinking: match?(%{effort: %{supported: true}}, capabilities[:reasoning]),
       prompt_cache: is_map(cost) and is_number(cost[:cache_read]),
-      tool_search: tools? and provider == :anthropic
+      tool_search: tools? and provider == :anthropic,
+      pictures: takes_pictures?(found)
     }
   end
 

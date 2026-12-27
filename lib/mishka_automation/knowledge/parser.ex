@@ -35,6 +35,9 @@ defmodule MishkaAutomation.Knowledge.Parser do
   can run with `ready/0`: `:ok`, or `{:error, sentence}` naming what to install. Settings,
   Knowledge lists every parser and shows that sentence for one that is not ready (`unready/0`).
 
+  `takes/1` says the same of one file from its type and size alone, for a site, so Capture refuses a
+  new file before it is stored in the media library (`takes/3`).
+
   A parser that works with a model of the site's own providers (the AI part's `recording`) says
   which it can use with `offers/1` and `model/2`, as an embedder does
   (`MishkaAutomation.Knowledge.Embedder`); the one that reads `audio/mpeg` is what "Model for voice
@@ -45,6 +48,7 @@ defmodule MishkaAutomation.Knowledge.Parser do
   """
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
 
@@ -76,6 +80,13 @@ defmodule MishkaAutomation.Knowledge.Parser do
       doc:
         "Whether this server can run it: `:ok`, or the sentence a person reads in Settings, naming what to install.",
       optional: true
+
+    callback :takes,
+             [facts :: %{media_type: String.t(), size: non_neg_integer(), site_id: String.t()}],
+             :ok | {:error, String.t()},
+             doc:
+               "Whether it can read a file of this type and size for this site now, asked before a new file is stored.",
+             optional: true
 
     callback :offers, [site_id :: String.t()], [MishkaAutomation.Knowledge.Embedder.offer()],
       doc: "The site's model providers it can read with, and their models.",
@@ -112,6 +123,32 @@ defmodule MishkaAutomation.Knowledge.Parser do
       _ready -> nil
     end
   end
+
+  @doc """
+  Whether a file of `media_type` and `size` bytes can be read for `site_id` now, or the sentence its
+  capture would end with: what its parser says with `ready/0` and `takes/1`. No bytes are read.
+  """
+  @spec takes(String.t(), non_neg_integer(), String.t()) :: :ok | {:error, String.t()}
+  def takes(media_type, size, site_id) do
+    case {naming(media_type), media_type} do
+      {nil, "audio/" <> _format} -> no_recordings()
+      {nil, _read_as_text} -> :ok
+      {parser, _type} -> taken(parser, %{media_type: media_type, size: size, site_id: site_id})
+    end
+  end
+
+  defp taken(parser, facts) do
+    case {sentence(parser), function_exported?(parser, :takes, 1)} do
+      {nil, true} -> parser.takes(facts)
+      {nil, false} -> :ok
+      {sentence, _takes?} -> {:error, sentence}
+    end
+  end
+
+  @doc "The refusal of a recording while no installed parser reads one: it is never read as a text."
+  @spec no_recordings() :: {:error, String.t()}
+  def no_recordings,
+    do: {:error, gettext("A recording cannot be kept yet. Paste what is said in it as a text.")}
 
   @doc """
   The parser of `media_type` (its part before any `;`), after the kind's plugins had their say:

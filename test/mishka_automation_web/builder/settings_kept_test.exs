@@ -96,6 +96,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "url_to_draft" => %{"voice" => "Warm and plain."},
     "moderate_comments" => %{"voice" => "We sell mugs."},
     "translate_docs" => %{"language" => "fr"},
+    "describe_images" => %{"language" => "de", "voice" => "Name the color."},
     "newsletter_draft" => %{},
     "refresh_post" => %{},
     "site_audit" => %{},

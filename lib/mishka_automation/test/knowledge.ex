@@ -342,15 +342,16 @@ defmodule MishkaAutomation.Test.Knowledge do
   @doc """
   A file named `name` (its extension is its format) with `bytes` in it, in `site`'s media library
   and in the place the site keeps its files, for a capture of a file; it is deleted with the test.
-  Answers its `MishkaCmsCore.Runtime.Media` row.
+  Answers its `MishkaCmsCore.Runtime.Media` row; `fields` are its other fields (`type:`,
+  `description:`), made up where none are given.
 
       file = media_file!(site, "planning.m4a", recording(30))
       capture!("file", %{media_id: file.id}, person)
   """
-  @spec media_file!(map(), String.t(), binary()) :: Ash.Resource.Record.t()
+  @spec media_file!(map(), String.t(), binary(), keyword()) :: Ash.Resource.Record.t()
   # The test kit: the path is the one the core answers for a file the test names.
   # sobelow_skip ["Traversal.FileModule"]
-  def media_file!(site, name, bytes) do
+  def media_file!(site, name, bytes, fields \\ []) do
     "." <> format = Path.extname(name)
     relative = "/uploads/#{site.id}/media/#{System.unique_integer([:positive])}-#{name}"
     {:ok, %{active: path}} = MishkaCmsCore.Runtime.Media.storage_paths(relative, site.id)
@@ -358,13 +359,15 @@ defmodule MishkaAutomation.Test.Knowledge do
     File.write!(path, bytes)
     ExUnit.Callbacks.on_exit(fn -> File.rm(path) end)
 
-    MishkaCmsCore.Test.Factory.create_media!(
+    [
       site_id: site.id,
       name: name,
       format: format,
       size: byte_size(bytes),
       relative_path: relative
-    )
+    ]
+    |> Keyword.merge(fields)
+    |> MishkaCmsCore.Test.Factory.create_media!()
   end
 
   defp put_reranker(site, value), do: put(MishkaAutomation.Knowledge.Reranker.key(), site, value)

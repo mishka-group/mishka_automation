@@ -34,7 +34,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
     failures: ["refused"],
     settings: MishkaAutomation.AI.StepType.Classify.Settings
 
-  alias MishkaAutomation.AI.{Call, Prompt, Step}
+  alias MishkaAutomation.AI.{Call, Picture, Prompt, Step}
 
   @impl MishkaAutomation.StepType
   @doc "Other names people know it by."
@@ -52,6 +52,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
       fragments: [
         MishkaAutomation.AI.StepType.CallFields,
         MishkaAutomation.AI.StepType.OwnAgentFields,
+        MishkaAutomation.AI.StepType.PictureFields,
         MishkaAutomation.AI.StepType.PromptFields
       ]
 
@@ -209,7 +210,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
         {:error, gettext("A label may not be named {$names}.", names: Enum.join(@own, ", "))}
 
       true ->
-        :ok
+        Picture.check(settings)
     end
   end
 
@@ -306,9 +307,10 @@ defmodule MishkaAutomation.AI.StepType.Classify do
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
-    with :call <- Step.sandbox(__MODULE__, settings, data, context, first(settings)) do
-      request = Step.request(settings, data, context, system(settings), schema: schema(settings))
-
+    with :call <- Step.sandbox(__MODULE__, settings, data, context, first(settings)),
+         request =
+           Step.request(settings, data, context, system(settings), schema: schema(settings)),
+         {:ok, request} <- Picture.put(request, settings, data, context) do
       kept = Step.kept(context)
 
       request

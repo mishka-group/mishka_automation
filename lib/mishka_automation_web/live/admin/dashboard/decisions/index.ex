@@ -122,6 +122,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Media.Derivatives
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.{Errors, Toast}
@@ -2443,6 +2444,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               data-testid="chosen-body"
               phx-no-format
             >{@d["body"]}</div>
+            <img
+              :if={@d["picture"]}
+              src={Derivatives.url(@d["picture"], :medium)}
+              alt={gettext("The picture this card asks about")}
+              loading="lazy"
+              class="mt-2.5 block h-auto max-h-[260px] max-w-full rounded-xl border border-[#ecebe6]"
+              data-testid="chosen-picture"
+            />
             <Parts.veiled card={@card} class="mt-2" />
             <Parts.handed_on card={@card} class="mt-3">
               <:all><.look_button card={@card} /></:all>

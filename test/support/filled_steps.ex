@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Test.FilledSteps do
     "body" => "Written today",
     "look_text" => "{{input.text}}",
     "look_code" => "{}",
+    "picture" => "{{input.relative_path}}",
     "answered_by" => ["role:editor", "permission:admin:dashboard:automation:*"],
     "timeout_hours" => 12,
     "on_timeout" => "fail"
@@ -58,6 +59,7 @@ defmodule MishkaAutomation.Test.FilledSteps do
       }),
     "ai.classify" =>
       Map.merge(@call, %{
+        "picture" => "{{input.id}}",
         "labels" => [
           %{"key" => "refund", "means" => "Money back"},
           %{"key" => "question", "means" => "Something else"}
