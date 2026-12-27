@@ -2493,6 +2493,90 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert_patch_kind(view, address("waiting", same_flow_id), :replace)
     end
 
+    test "the next card is the one of the same run before another of its workflow", ctx do
+      run = run!(ctx, "Two asks", two_asks(), two_pipes())
+      start_run!(%{workflow_id: run.workflow_id}, ctx.opts)
+      drain()
+
+      view = open(ctx.conn)
+      first_id = card_of(view, run)
+      view = open(ctx.conn, address("waiting", first_id))
+      answer_without_settling(view)
+      drain_and_see(view)
+      send(view.pid, {:settle, first_id})
+
+      assert_patch_kind(view, address("waiting", card_of(view, run)), :replace)
+    end
+
+    test "a run that asks again a moment later gets its place back", ctx do
+      {view, run, _other_id} = moved_on_too_early(ctx)
+      drain_and_see(view)
+
+      second_id = card_of(view, run)
+      assert_patch_kind(view, address("waiting", second_id), :replace)
+      render_async(view)
+      assert has_element?(view, "[data-testid=arrived-note][data-card='#{second_id}']")
+      assert has_element?(view, "[data-testid=chosen-approve][disabled]")
+    end
+
+    test "a run that asks again leaves alone who pressed something meanwhile", ctx do
+      {view, _run, other_id} = moved_on_too_early(ctx)
+      view |> element("#card-#{other_id}") |> render_click()
+      render_async(view)
+      drain_and_see(view)
+
+      assert has_element?(view, "[data-testid=chosen-title]", "Approve another flow")
+    end
+
+    test "a run that asks again much later stays in the list", ctx do
+      {view, _run, other_id} = moved_on_too_early(ctx)
+      send(view.pid, {:let_run_go, other_id})
+      drain_and_see(view)
+
+      assert has_element?(view, "[data-testid=chosen-title]", "Approve another flow")
+      assert length(deck_ids(view)) == 2
+    end
+
+    defp two_asks,
+      do: [ask("one", "Approve the first step"), ask("two", "Approve the second step")]
+
+    defp two_pipes, do: [%{"from" => "one", "to" => "two", "on" => "approved"}]
+
+    # The first step of a run answered, and the page on another workflow's card before the run asks
+    # for its second.
+    defp moved_on_too_early(ctx) do
+      run = run!(ctx, "Two asks", two_asks(), two_pipes())
+      run!(ctx, "Other flow", [ask("ask", "Approve another flow")])
+
+      view = open(ctx.conn)
+      [first_id, other_id] = deck_ids(view)
+      answer_without_settling(view)
+      send(view.pid, {:settle, first_id})
+      send(view.pid, {:folded, first_id})
+      assert_patch_kind(view, address("waiting", other_id), :replace)
+      render_async(view)
+
+      {view, run, other_id}
+    end
+
+    defp drain_and_see(view) do
+      ref = watch_telemetry([LivePage.settled_event()])
+      drain()
+      assert_receive {_event, ^ref, _measurements, %{page: Index}}
+      render(view)
+      render_async(view)
+    end
+
+    defp card_of(view, run) do
+      open_ids =
+        MishkaAutomation.Wait
+        |> Ash.Query.filter(run_id == ^run.id and state == :open)
+        |> Ash.read!(authorize?: false, tenant: run.site_id)
+        |> Enum.map(& &1.id)
+
+      Enum.find(deck_ids(view), &(&1 in open_ids))
+    end
+
     test "a master reads the next card's site, and a card of the same site comes before another site's",
          ctx do
       master =

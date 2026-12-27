@@ -50,9 +50,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   answered card stays in the list for a moment (`@settle_ms`) in the answer's colour, green for
   Approved and rose for Rejected, with a check and the word; the card's side says the same in a
   short success state. Then the card fades and folds out of the list (`phx-remove`, in the
-  browser) and the page opens the next waiting card, the one of the same site and workflow first,
-  then the same site, then any, under a label that says it is another card ("Next waiting card ·
-  1 of 672", and its site on All sites). With no card left it says "Nothing waiting". An answer
+  browser) and the page opens the next waiting card, the one of the same run first, then of the same
+  site and workflow, then the same site, then any, under a label that says it is another card ("Next
+  waiting card · 1 of 672", and its site on All sites). A run often asks again a moment later: its
+  card then takes the place of the one the page opened by itself, for `@run_asks_ms` and only while
+  the person has pressed and typed nothing. With no card left it says "Nothing waiting". An answer
   that fails leaves the page on its card with the error in a toast. A card answered by someone
   else shows the same state and goes the same way (live, below). Under `prefers-reduced-motion`
   the state shows and the page moves on with no motion.
@@ -141,6 +143,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   @open_page 50
   @answered_event [:mishka_cms, :automation_card, :answered]
   @settle_ms 700
+  @run_asks_ms 5_000
   @pubsub MishkaCmsCore.PubSub
 
   @impl true
@@ -166,6 +169,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> MishkaAutomationWeb.Live.follow(&topics/1)
       |> assign(:followed_run, nil)
       |> attach_hook(:decisions_run, :after_render, &follow_run/1)
+      |> attach_hook(:decisions_run_asks, :after_render, &run_asks/1)
+      |> attach_hook(:decisions_pressed, :handle_event, fn _event, _params, socket ->
+        {:cont, let_run_go(socket)}
+      end)
 
     {:ok, new_socket}
   end
@@ -187,6 +194,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         assign(socket, :followed_run, run_id)
     end
   end
+
+  # The run of the answer asked again (`open_run_card/2`), told once: the page is drawn again and again
+  # while the card waits.
+  defp run_asks(
+         %{assigns: %{arrived: %{run_id: run_id}, deck: %{ok?: true, loading: nil}}} = socket
+       ) do
+    case Enum.find(socket.assigns.deck.result.cards, &asks_for?(&1, run_id)) do
+      nil ->
+        socket
+
+      card ->
+        send(self(), {:run_asks, socket.assigns.arrived.id, card.id})
+        let_run_go(socket)
+    end
+  end
+
+  defp run_asks(socket), do: socket
+
+  defp asks_for?(%{state: :open, run_id: run_id}, run_id), do: true
+  defp asks_for?(_card, _run_id), do: false
+
+  defp let_run_go(%{assigns: %{arrived: %{run_id: _run_id} = arrived}} = socket),
+    do: assign(socket, :arrived, Map.delete(arrived, :run_id))
+
+  defp let_run_go(socket), do: socket
 
   defp run_topics(nil), do: []
   defp run_topics(run_id), do: Topics.run_row(run_id)
@@ -828,6 +860,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   def handle_info({:card_guard_over, id}, socket), do: {:noreply, Press.over(socket, id)}
 
+  def handle_info({:run_asks, open_id, id}, socket),
+    do: {:noreply, open_run_card(socket, open_id, id)}
+
+  def handle_info({:let_run_go, id}, %{assigns: %{arrived: %{id: id}}} = socket),
+    do: {:noreply, let_run_go(socket)}
+
   def handle_info({:folded, id}, socket) do
     case Map.fetch(socket.assigns.settling, id) do
       {:ok, %{phase: :leaving} = entry} -> {:noreply, fold_away(socket, id, entry)}
@@ -1197,13 +1235,39 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     arrived = %{id: next.id, same_site?: next.site_id == answered.site_id}
 
     socket
-    |> assign(:arrived, arrived)
+    |> assign(:arrived, Map.merge(arrived, awaited_run(answered, next)))
     |> Press.guard(next.id)
     |> push_patch(
       to: address(socket.assigns.picks, %{"tab" => "waiting", "card" => next.id}),
       replace: true
     )
   end
+
+  # The run whose next card the page still waits for: the answered card's, when what opens is not of it.
+  defp awaited_run(%{run_id: run_id}, %{run_id: run_id}), do: %{}
+
+  defp awaited_run(%{run_id: run_id}, %{id: id}) when is_binary(run_id) do
+    Process.send_after(self(), {:let_run_go, id}, run_asks_ms())
+    %{run_id: run_id}
+  end
+
+  defp awaited_run(_answered, _next), do: %{}
+
+  defp run_asks_ms,
+    do: Application.get_env(:mishka_automation, :decision_run_asks_ms, @run_asks_ms)
+
+  # The answered run's next card in the place of `open_id`, which the page opened by itself. What the
+  # person has begun there, or opened since, stays.
+  defp open_run_card(%{assigns: %{arrived: %{id: open_id}}} = socket, open_id, id) do
+    with false <- answer_typed?(socket.assigns),
+         %{} = card <- Enum.find(shown_cards(socket), &(&1.id == id and &1.state == :open)) do
+      open_next(socket, card, card)
+    else
+      _begun_or_gone -> socket
+    end
+  end
+
+  defp open_run_card(socket, _open_id, _id), do: socket
 
   # The deck without a card the page has let go, so it does not come back for the moment before
   # the deck's own read follows the answer.
@@ -1294,21 +1358,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp error_text(_error), do: gettext("This card could not be answered.")
 
-  # The waiting card to open after `answered`: the one of the same site and workflow first, then
-  # of the same site, then the first of any. A card still showing its own answer is not one.
+  # The waiting card to open after `answered`: the one of the same run first, then of the same site
+  # and workflow, then of the same site, then the first of any. A card still showing its own answer
+  # is not one.
   defp next_card(socket, answered, answered_id) do
     case socket.assigns.deck do
       %{ok?: true, result: %{cards: cards}} ->
         waiting = Enum.filter(cards, &(&1.state == :open and &1.id != answered_id))
         waiting = Enum.reject(waiting, &Map.has_key?(socket.assigns.settling, &1.id))
 
-        Enum.find(waiting, &(same_site?(&1, answered) and same_workflow?(&1, answered))) ||
+        Enum.find(waiting, &same_run?(&1, answered)) ||
+          Enum.find(waiting, &(same_site?(&1, answered) and same_workflow?(&1, answered))) ||
           Enum.find(waiting, &same_site?(&1, answered)) || List.first(waiting)
 
       _unread ->
         nil
     end
   end
+
+  defp same_run?(%{run_id: run_id}, %{run_id: run_id}) when is_binary(run_id), do: true
+  defp same_run?(_card, _answered), do: false
 
   defp same_site?(%{site_id: site}, %{site_id: site}), do: true
   defp same_site?(_card, _answered), do: false
