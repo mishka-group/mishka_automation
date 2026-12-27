@@ -25,18 +25,18 @@ defmodule MishkaAutomation.Test.Leaving do
   @guard "#automation-leave-guard"
 
   @doc "A link to `to` was pressed; with `step: true` it is a held Back, with `patch: true` a patch."
-  @spec leave(Phoenix.LiveViewTest.View.t(), String.t(), keyword()) :: String.t()
+  @spec leave(struct(), String.t(), keyword()) :: String.t()
   def leave(view, to, how \\ []) do
     params = Map.new(how, fn {key, value} -> {Atom.to_string(key), value} end)
     view |> element(@guard) |> render_hook("leaving", Map.put(params, "to", to))
   end
 
   @doc "Whether the guard holds the page: a form of it holds changes and no question is open."
-  @spec armed?(Phoenix.LiveViewTest.View.t()) :: boolean()
+  @spec armed?(struct()) :: boolean()
   def armed?(view), do: has_element?(view, @guard <> "[data-armed=true]")
 
   @doc "Whether the page asks \"Discard your changes?\"."
-  @spec asks?(Phoenix.LiveViewTest.View.t()) :: boolean()
+  @spec asks?(struct()) :: boolean()
   def asks?(view), do: has_element?(view, "[data-role=gervaz-question]", "Discard your changes?")
 
   @doc """

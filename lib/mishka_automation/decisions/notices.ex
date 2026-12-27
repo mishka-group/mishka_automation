@@ -74,6 +74,7 @@ defmodule MishkaAutomation.Decisions.Notices do
   alias MishkaAutomation.Decisions.Settings
   alias MishkaAutomation.Helpers.Email
   alias MishkaAutomation.Hub.Asked
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Knowledge.OwnCall
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Wait
@@ -279,13 +280,19 @@ defmodule MishkaAutomation.Decisions.Notices do
 
       rows
       |> Enum.group_by(&still(cards[&1.user_id]))
-      |> Enum.each(fn {said, rows} -> say(said, rows, site_id) end)
+      |> Enum.find_value(:ok, fn {said, rows} -> refused(say(said, rows, site_id)) end)
     end)
     |> case do
-      {:ok, :ok} -> :ok
-      {:error, reason} -> Logger.warning("[Decisions] reminders not settled: #{inspect(reason)}")
+      {:ok, :ok} ->
+        :ok
+
+      {:error, reason} ->
+        Logger.warning("The unread reminders could not be settled: #{Raised.kinds(reason)}")
     end
   end
+
+  defp refused(:ok), do: nil
+  defp refused({:error, reason}), do: {:error, reason}
 
   defp unread_reminders(site_id) do
     Notification
@@ -323,15 +330,7 @@ defmodule MishkaAutomation.Decisions.Notices do
   end
 
   # The released core has neither function yet, so the compiler must not look for them.
-  defp core(name, args) do
-    case Notify |> Function.capture(name, length(args)) |> apply(args) do
-      :ok ->
-        :ok
-
-      {:error, reason} ->
-        Logger.warning("[Decisions] #{name} of a reminder failed: #{inspect(reason)}")
-    end
-  end
+  defp core(name, args), do: Notify |> Function.capture(name, length(args)) |> apply(args)
 
   # Of `people`, those more than `wait` waits for, by their id, as `cards_of/3` reads them.
   defp oldest_of_more(people, %{id: wait_id, site_id: site_id}),

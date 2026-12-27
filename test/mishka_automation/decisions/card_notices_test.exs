@@ -291,6 +291,20 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
     defp said(ctx, person),
       do: for(row <- reminder(ctx, person), do: {row.title, unmarked(row.body), row.link})
 
+    # The database refuses each change of a row, and quotes the row's words and its person.
+    defp quoting_refusal! do
+      repo = Application.fetch_env!(:mishka_cms_core, :repo)
+
+      for sql <- [
+            """
+            CREATE FUNCTION refuse_notice() RETURNS trigger LANGUAGE plpgsql AS
+            $$ BEGIN RAISE EXCEPTION 'no % for %', NEW.body, NEW.user_id; END $$
+            """,
+            "CREATE TRIGGER refuse_notice BEFORE UPDATE ON cms_notifications FOR EACH ROW EXECUTE FUNCTION refuse_notice()"
+          ],
+          do: Ecto.Adapters.SQL.query!(repo, sql)
+    end
+
     defp answer!(ctx, card) do
       {:ok, _answered} =
         MishkaAutomation.Scope.update(
@@ -340,6 +354,19 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
 
       assert [%{title: "A decision still waits for you", body: "First"}] =
                reminder(ctx, ctx.named)
+    end
+
+    @tag skip: @no_kept_row
+    test "a refusal is one line in the log, without a card's title", ctx do
+      remind!(ctx, ctx.first, ctx.now)
+      quoting_refusal!()
+      log = ExUnit.CaptureLog.capture_log(fn -> answer!(ctx, ctx.first) end)
+
+      assert [_before, line] = String.split(log, "The unread reminders could not be settled: ")
+      assert line =~ "Postgrex.Error raise_exception"
+      refute log =~ "Second"
+      refute log =~ ctx.named.id
+      assert [{"2 decisions wait for you", "First and others", _deck}] = said(ctx, ctx.named)
     end
 
     @tag skip: @no_kept_row
