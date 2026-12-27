@@ -46,6 +46,11 @@ in the words arm's ranking (computed once there, read again for the 50 answered 
 ranking query 9.4 to 9.7 ms against 9.3 to 10.2 ms before. `ts_delete` over the question's words,
 tried first, copied each match's `tsvector` and cost a quarter of that query.
 
+**2026-12-27:** a space of fewer than 20 vectors is measured too. Its question loses the mean of eight
+everyday sentences' vectors before it is compared (`Knowledge.Spaces.plain/1`), one more call to the
+embedder a space on a node, so a model whose similarities start high no longer finds every note of a
+small site for any question.
+
 ## Left out
 
 - **Inverse document frequency** in the words arm (a word in 40 pieces weighs less than one in
