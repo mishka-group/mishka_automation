@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Scenarios.EvalsSkillPageTest do
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.Scope
+  alias MishkaAutomation.Test.Leaving
   alias MishkaAutomationWeb.Routes
 
   setup :set_req_test_to_shared
@@ -121,6 +122,14 @@ defmodule MishkaAutomation.Scenarios.EvalsSkillPageTest do
     assert has_element?(view, "[data-testid=skill-live-go][disabled]")
 
     press(view, "skill-examples-anyway")
+    reason = "[data-testid=skill-examples-reason] form"
+    refute Leaving.armed?(view)
+    view |> form(reason) |> render_change(%{"form" => %{"reason" => "The rule is"}})
+    Leaving.assert_close_asks(view, "skill-live-drawer")
+    Leaving.leave(view, Routes.overview_path(), step: true)
+    assert Leaving.asks?(view)
+    render_click(view, "question_cancel", %{})
+    assert has_element?(view, reason)
 
     view
     |> form("[data-testid=skill-examples-reason] form", %{
@@ -129,6 +138,7 @@ defmodule MishkaAutomation.Scenarios.EvalsSkillPageTest do
     |> render_submit()
 
     assert text(view, "skill-examples-choice") =~ "The rule is 80 letters now."
+    refute Leaving.armed?(view)
     press(view, "skill-live-go")
     settled(view)
 

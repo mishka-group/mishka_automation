@@ -24,8 +24,9 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
   require Ash.Query
 
   alias MishkaAutomation.Scope
-  alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Test.{AI, Leaving}
   alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.Workflow.Parts, as: WorkflowParts
 
   setup :set_req_test_to_shared
 
@@ -329,6 +330,39 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
     assert has_element?(view, "[data-testid=publish-examples][data-said=open]")
     press(view, "publish-go")
     assert unmarked(render(view)) =~ "is live as version 1."
+  end
+
+  test "Escape and Back ask over a typed reason in the drawer, and a given one asks nothing",
+       ctx do
+    {workflow, suite} = workflow!(ctx)
+    MishkaAutomation.save_draft!(workflow, titles("Write freely"), opts(ctx))
+    {:ok, view, _html} = live(ctx.conn, Routes.workflow_path(workflow.id))
+    press(view, "workflow-publish")
+    answers!(ctx, 12)
+    press(view, "publish-examples-try")
+    tried!(suite)
+    render_async(view)
+
+    reason = "[data-testid=publish-examples-reason] form"
+    given = %{"form" => %{"reason" => "The rule is 30 letters now."}}
+
+    type = fn ->
+      press(view, "publish-examples-anyway")
+      refute Leaving.armed?(view)
+      view |> form(reason) |> render_change(given)
+    end
+
+    type.()
+    Leaving.assert_close_asks(view, WorkflowParts.publish_drawer_id())
+    Leaving.assert_window_held(view, Routes.overview_path(), reason)
+
+    press(view, "workflow-publish")
+    render_async(view)
+    refute has_element?(view, reason)
+    type.()
+    view |> form(reason, given) |> render_submit()
+    assert text(view, "publish-examples-choice") =~ "The rule is 30 letters now."
+    refute Leaving.armed?(view)
   end
 
   test "a model that did not pass Safety shows in the publish window, with no way around it",

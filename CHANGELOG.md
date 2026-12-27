@@ -6,6 +6,9 @@
 - "Discard your changes?" is asked for the browser's Back and Forward, for a link and for closing the tab over an open
   window or drawer whose form holds changes too, as the window's Escape and close button ask it. Discard closes the window
   and takes the step, Keep editing leaves it open as it was.
+- Five smaller forms ask "Discard your changes?" too when what was typed would be lost: the prices of a model, a check
+  made from a wrong run, a run's mark with its note, the reason for going live anyway on the page of a workflow and of a
+  skill, and "Lower the level" of several workflows.
 - A site has one clock, its own time zone in the CMS' settings: every "today", the day and the month of a budget, the
   bars of a day and every time on the pages are told on it, two sites on two clocks at once. A master on All sites reads
   the zone set for all sites. With a CMS that keeps no time zone for a site yet, the zone of "Defaults for triggers" is it.

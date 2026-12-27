@@ -1149,6 +1149,28 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       refute has_element?(view, "[data-testid=bulk-form]")
     end
 
+    test "Cancel, Escape and Back ask over a typed reason to lower the level", ctx do
+      tick_and_open = fn view, workflow ->
+        tick(view, workflow)
+        view |> element("[data-testid=workflows-bulk-lower_level]") |> render_click()
+      end
+
+      workflow = workflow(ctx, "Lane 1")
+      view = open(ctx.conn)
+      tick_and_open.(view, workflow)
+      refute Leaving.armed?(view)
+
+      bulk_form(view) |> render_change(%{"form" => %{"reason" => "Too many wrong answers"}})
+      view |> element("[data-testid=bulk-cancel]") |> render_click()
+      assert Leaving.asks?(view)
+      render_click(view, "question_cancel", %{})
+      Leaving.assert_close_asks(view, Index.window_ids().bulk)
+
+      Leaving.assert_window_held(view, Routes.overview_path(), "[data-testid=bulk-form]")
+      refute has_element?(view, "[data-testid=bulk-form]")
+      assert [%{level: 2}] = Ash.read!(Workflow, opts(ctx))
+    end
+
     test "Move picks the project in a combobox of the site's projects, then moves them", ctx do
       ops = create_project!(%{name: "Ops"}, opts(ctx))
       workflows = for n <- 1..2, do: workflow(ctx, "Lane #{n}")

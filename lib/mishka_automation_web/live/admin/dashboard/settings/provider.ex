@@ -2277,6 +2277,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               resource={ProviderModelForm}
               current_user={@current_user}
               submit={:external}
+              notify_dirty
               defaults={price_defaults(@provider, @model)}
             />
             <div class="mt-2 flex justify-end">

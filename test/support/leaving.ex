@@ -39,6 +39,16 @@ defmodule MishkaAutomation.Test.Leaving do
   @spec asks?(struct()) :: boolean()
   def asks?(view), do: has_element?(view, "[data-role=gervaz-question]", "Discard your changes?")
 
+  @doc "Escape and the close button of the window `id` ask, and Keep editing takes the question away."
+  @spec assert_close_asks(struct(), String.t()) :: :ok
+  def assert_close_asks(view, id) do
+    render_click(view, "close_window", %{"id" => id})
+    assert asks?(view)
+    render_click(view, "question_cancel", %{})
+    refute asks?(view)
+    :ok
+  end
+
   @doc """
   Back to `to` over a window whose form holds changes asks the window's own question: Keep editing
   keeps the form `typed` finds, and Discard takes the held step.
