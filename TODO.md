@@ -106,8 +106,8 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 - [ ] **A machine whose model has no known price gets no work from the site,** such as a local model. Every task has a limit in dollars, its own or the site's, and without a price it could not be kept; the page of the machine says so. A person can start that agent by hand. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/dispatch/prices.ex`
 - [ ] **The runner cannot be downloaded yet:** the files, their checksums and the steps on the page are ready, and nothing is released, so the page says so. It takes the tag `runner-v<version>` and then `runner_release` in `mix.exs` (`docs/coding.md`, "A release of the runner"). Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/machines/download.ex`
 - [ ] **Claude Code and Codex have only met a stand-in model in the runner:** OpenCode did real tasks with a real model, up to a pull request on a stand-in for GitHub. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/test/mishka_runner/real_agents_test.exs`
-- [ ] **A runner on macOS does no work that needs a host:** its box has no way out there, so checks that list hosts have no result and no agent runs. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/`, `docs/coding.md`
-- [ ] **The sandboxes gVisor and microVM can be picked and wait for a runner that has them,** so work from outside waits until a person gives it to one machine. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/box/`
+- [ ] **A runner on macOS does no work that needs a host:** its box has no way out there, so checks that list hosts have no result and no agent runs. Issue: [#383](https://github.com/mishka-group/mishka_automation/issues/383). `runner/`, `docs/coding.md`
+- [ ] **The sandboxes gVisor and microVM can be picked and wait for a runner that has them,** so work from outside waits until a person gives it to one machine. Issue: [#383](https://github.com/mishka-group/mishka_automation/issues/383). `coding/box/`
 - [ ] **No real repository has sent a webhook yet:** "Pull request babysitter" and "De-duplicate first" were tried with answers written from GitHub's docs. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/hosts/github/`
 
 ## Library
@@ -174,7 +174,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## The model call
 
-- [ ] **Anthropic's server-side fallback on a stream:** text and typed output send `fallbacks: "default"` (`ai/call/wire.ex`); a stream and an agent's turn fall back on the job's fallback only, until ReqLLM can send the field and keeps `usage.iterations` and the `fallback` block of a stream. No recorded Opus answer yet, on purpose (no real call). (#270)
+- [ ] **Anthropic's server-side fallback on a stream:** text and typed output send `fallbacks: "default"` (`ai/call/wire.ex`); a stream and an agent's turn fall back on the job's fallback only, until ReqLLM can send the field and keeps `usage.iterations` and the `fallback` block of a stream. No recorded Opus answer yet, on purpose (no real call). Issue: [#384](https://github.com/mishka-group/mishka_automation/issues/384).
 
 ## The AI steps
 
