@@ -441,6 +441,11 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       search.("draft of a workflow")
       assert "workflows.draft" in rows.()
 
+      # What a tool is called finds it before what another is said to do.
+      search.("draft")
+      assert hd(rows.()) == "workflows.draft"
+      assert Enum.all?(rows.(), &(&1 =~ "draft"))
+
       search.("")
       view |> element("[data-testid=tools-pick-reads]") |> render_click()
       reads = for %{risk: :read, name: name} <- Catalog.tools(), into: MapSet.new(), do: name

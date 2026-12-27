@@ -782,6 +782,27 @@ defmodule MishkaAutomation.Hub.Catalog do
     %{tools: tools |> scored(words(text), close) |> best(caller, key), by: by}
   end
 
+  @doc """
+  `tools`, the hub's or the Library's, the best for `text` first, for a person who reads the list: by how
+  many of its words are in a tool's name, then the name with the fewest others, so "draft" is
+  `workflows.draft` before `runtime:layout_draft:create`, then by how many are in what the tool is said to
+  do. Words match as in `find/3`. None is left out, and with no word in `text` they keep their order. No
+  query.
+  """
+  @spec ranked([Tool.t() | Tools.t()], String.t()) :: [Tool.t() | Tools.t()]
+  def ranked(tools, text) do
+    case words(text) do
+      [] ->
+        tools
+
+      words ->
+        Enum.sort_by(tools, fn tool ->
+          {named, told} = score(tool, words)
+          {-named, MapSet.size(words_of(tool).named), -told, tool.name}
+        end)
+    end
+  end
+
   @doc "The tool `name` of the group `key`, when `caller` may find it."
   @spec describe(Caller.t(), String.t(), String.t()) :: {:ok, Tool.t()} | {:error, :not_found}
   def describe(%Caller{} = caller, key, name) do
@@ -1065,7 +1086,8 @@ defmodule MishkaAutomation.Hub.Catalog do
 
     tools
     |> Enum.map(fn tool ->
-      by_words = score(tool, words) / most
+      {named, told} = score(tool, words)
+      by_words = (2 * named + told) / most
       {1 - (1 - by_words) * (1 - Map.get(close, tool.name, 0.0)), tool}
     end)
     |> Enum.filter(fn {score, _tool} -> score > 0 end)
@@ -1073,11 +1095,12 @@ defmodule MishkaAutomation.Hub.Catalog do
     |> Enum.map(&elem(&1, 1))
   end
 
+  # How many of `words` the tool's name holds, and how many its summary.
   defp score(tool, words) do
     %{named: named, told: told} = words_of(tool)
 
-    Enum.reduce(words, 0, fn word, score ->
-      score + 2 * matches(named, word) + matches(told, word)
+    Enum.reduce(words, {0, 0}, fn word, {in_name, in_told} ->
+      {in_name + matches(named, word), in_told + matches(told, word)}
     end)
   end
 

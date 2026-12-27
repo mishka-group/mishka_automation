@@ -461,16 +461,26 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
 
   @doc """
   The tools of `offer` that `text` finds (every word in the name or in what it does), of `source`
-  when given, only the reads when `reads?`: the list the picker pages through. No query.
+  when given, only the reads when `reads?`: the list the picker pages through, those `text` finds by
+  their name first (`MishkaAutomation.Hub.Catalog.ranked/2`), a pattern's by name. No query.
   """
   @spec found([Tools.t()], String.t(), String.t() | nil, boolean()) :: [Tools.t()]
   def found(offer, text, source, reads?) do
     match = matcher(text)
 
-    Enum.filter(offer, fn tool ->
+    offer
+    |> Enum.filter(fn tool ->
       (is_nil(source) or tool.source == source) and (not reads? or tool.risk == :read) and
         match.(tool)
     end)
+    |> best_first(text)
+  end
+
+  defp best_first(tools, text) do
+    case Rule.pattern(text) do
+      {:ok, _pattern} -> tools
+      :error -> Catalog.ranked(tools, text)
+    end
   end
 
   # A pattern (`blog:*`) finds the tools it covers; other text, every word in a tool's name or in
