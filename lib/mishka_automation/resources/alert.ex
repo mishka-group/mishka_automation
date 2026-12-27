@@ -225,6 +225,7 @@ defmodule MishkaAutomation.Alert do
         field :source, :select do
           default ""
           options &MishkaAutomation.Alert.source_options/0
+          marks_dirty false
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Source") end

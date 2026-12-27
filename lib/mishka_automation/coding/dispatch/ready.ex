@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Coding.Dispatch.Ready do
   alias MishkaAutomation.Hub.Auth
   alias MishkaAutomation.Hub.Page.Facts
 
-  @least_runner "0.3.0"
+  @least_runner "0.0.1"
   @group "dev"
   @here ~w(localhost 127.0.0.1)
 

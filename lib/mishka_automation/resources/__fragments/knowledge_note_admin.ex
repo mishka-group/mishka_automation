@@ -140,6 +140,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
         field :kind, :segmented do
           default "article"
           options &NoteForm.kind_options/0
+          marks_dirty false
 
           ui do
             span 2

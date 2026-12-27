@@ -135,6 +135,7 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
         field :subject, :choice_cards do
           required true
           options &SuiteForm.subject_options/1
+          marks_dirty false
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Which part does it test?") end
@@ -168,6 +169,7 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
         field :from, :choice_cards do
           default "empty"
           options &SuiteForm.from_options/0
+          marks_dirty false
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Where do the first cases come from?") end

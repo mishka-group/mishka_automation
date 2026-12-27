@@ -119,8 +119,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
   def handle_event("state", %{"state" => state}, socket) when state in @states,
     do: {:noreply, go(socket, %{"state" => state})}
 
-  def handle_event("clear", _params, socket),
-    do: {:noreply, push_patch(socket, to: Routes.bots_path())}
+  # Words that were typed stay in a gervaz form when its defaults change, so the empty value is put
+  # into the box (`MishkaGervaz.Form.Web.Live.put_values/2`).
+  def handle_event("clear", _params, socket) do
+    MishkaGervaz.Form.Web.Live.put_values("bots-search-form", %{q: nil})
+    {:noreply, push_patch(socket, to: Routes.bots_path())}
+  end
 
   def handle_event("retry", _params, socket) do
     send_update(Table, id: "bots-table", gervaz_refresh: true)

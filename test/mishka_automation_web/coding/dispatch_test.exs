@@ -67,7 +67,7 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
   defp hello(more \\ %{}) do
     Map.merge(
       %{
-        "version" => "0.3.0",
+        "version" => "0.0.1",
         "agents" => ["claude_code"],
         "boxes" => ["container"],
         "reach" => [%{"box" => "container", "to" => "listed"}],
@@ -232,7 +232,7 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
 
       # Each lack has its own sentence on the machine's page.
       for {more, words} <- [
-            {%{"version" => "0.0.1"}, "Its runner is older"},
+            {%{"version" => "0.0.1-dev"}, "Its runner is older"},
             {%{"boxes" => [], "reach" => []}, "It has no sandbox to start"},
             {%{"reach" => [%{"box" => "container", "to" => "nothing"}]}, "has no way out"},
             {%{"programs" => []}, "Claude Code"},

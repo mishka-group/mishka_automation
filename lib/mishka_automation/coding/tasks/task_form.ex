@@ -259,6 +259,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         field :from, :choice_cards do
           default "issue"
           options &Choices.sources/0
+          marks_dirty false
 
           ui do
             span 2
