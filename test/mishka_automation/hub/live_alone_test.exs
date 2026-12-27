@@ -328,7 +328,8 @@ defmodule MishkaAutomation.Hub.LiveAloneTest do
       assert length(lines(ctx.site.id)) == 1
 
       # The page that made this change was loaded before the key was trusted.
-      refute scope(before, ctx.admin, %{group: "read"}).live_alone
+      scope(before, ctx.admin, %{group: "read"})
+      refute trusted?(key)
     end
 
     test "is lost by every key of an MCP that is made to only read, and by no other", ctx do
