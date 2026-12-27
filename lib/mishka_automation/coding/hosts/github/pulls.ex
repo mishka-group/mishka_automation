@@ -134,7 +134,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Pulls do
   def writer?(client, key, login) do
     with {:ok, path} <- Repository.path(key),
          address = "#{path}/collaborators/#{URI.encode_www_form(login)}/permission",
-         {:ok, %{body: %{"permission" => right}}} <- Api.get(client, address, key) do
+         {:ok, %{body: %{"permission" => right}}} <-
+           client |> Api.may_miss() |> Api.get(address, key) do
       {:ok, right in ["admin", "write"]}
     else
       {:error, %{status: 404}} -> {:ok, false}

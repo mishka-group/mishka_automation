@@ -230,7 +230,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Repository do
   @spec pushed?(Api.client(), String.t(), String.t(), String.t()) ::
           {:ok, boolean()} | {:error, Api.failure()}
   def pushed?(client, key, name, tree) do
-    case branch(client, key, name) do
+    case client |> Api.may_miss() |> branch(key, name) do
       {:ok, %{tree: pushed}} ->
         {:ok, pushed == String.downcase(tree)}
 

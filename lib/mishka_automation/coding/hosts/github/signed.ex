@@ -188,7 +188,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Signed do
 
   # Every call is a line on the connection's page.
   defp heard(call, answer, signed, context) do
-    Calls.record(signed.connection, answer, taken(answer), %{
+    Calls.record(signed.connection, answer, taken(answer, call), %{
       run_id: context[:run_id],
       workflow_id: signed[:workflow_id],
       step_id: context[:step_id],
@@ -198,9 +198,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Signed do
     })
   end
 
-  defp taken({:ok, %{status: status}}) when status in 200..299, do: {:ok, %{}}
-  defp taken({:ok, %{status: status}}), do: {:error, %{message: to_string(status)}}
-  defp taken({_refused_or_error, sentence}), do: {:error, %{message: sentence}}
+  defp taken({:ok, %{status: status}}, _call) when status in 200..299, do: {:ok, %{}}
+  defp taken({:ok, %{status: 404}}, %{may_miss?: true}), do: {:ok, %{}}
+  defp taken({:ok, %{status: status}}, _call), do: {:error, %{message: to_string(status)}}
+  defp taken({_refused_or_error, sentence}, _call), do: {:error, %{message: sentence}}
 
   # Whether GitHub took the token, once for the step: a 403 that asks to wait says nothing of it.
   defp used(result, %{connection: connection} = signed, context) do

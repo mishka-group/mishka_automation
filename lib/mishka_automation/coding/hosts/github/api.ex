@@ -31,8 +31,13 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
   @typedoc "Why a call has no answer to use."
   @type failure :: %{message: String.t(), status: pos_integer() | nil, retryable: boolean()}
 
-  @typedoc "A call that was made, for `heard`."
-  @type call :: %{method: String.t(), url: String.t(), ms: non_neg_integer()}
+  @typedoc "A call that was made, for `heard`: `may_miss?` says that a 404 is one of its good answers (`may_miss/1`)."
+  @type call :: %{
+          method: String.t(),
+          url: String.t(),
+          ms: non_neg_integer(),
+          may_miss?: boolean()
+        }
 
   @typedoc "What `heard` is told a call was answered with."
   @type answer :: {:ok, Req.Response.t()} | {:refused | :error, String.t()}
@@ -41,7 +46,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
   @type client :: %{
           connection: Connection.t(),
           attach: (Req.Request.t() -> Req.Request.t()),
-          heard: (call(), answer() -> any())
+          heard: (call(), answer() -> any()),
+          may_miss?: boolean()
         }
 
   @doc "The client of `connection`, or why it may not be used now."
@@ -67,7 +73,14 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
   @doc "The client of a connection already opened; `heard` is told of every call."
   @spec client(Connection.t(), function(), (call(), answer() -> any())) :: client()
   def client(connection, attach, heard \\ fn _call, _answer -> :ok end),
-    do: %{connection: connection, attach: attach, heard: heard}
+    do: %{connection: connection, attach: attach, heard: heard, may_miss?: false}
+
+  @doc """
+  The client for a question whose answer may be "not there", such as whether a branch was pushed yet:
+  its 404 is still a failure to who asks, and `heard` learns that it is no fault of the connection.
+  """
+  @spec may_miss(client()) :: client()
+  def may_miss(client), do: %{client | may_miss?: true}
 
   @doc "Asks for `path` with `params`; `what` names the thing in the sentence of a failure."
   @spec get(client(), String.t(), String.t(), keyword()) ::
@@ -119,7 +132,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
           |> Net.request()
 
         ms = System.monotonic_time(:millisecond) - started
-        client.heard.(%{method: method, url: url, ms: ms}, answer)
+        call = %{method: method, url: url, ms: ms, may_miss?: client.may_miss?}
+        client.heard.(call, answer)
         read(answer, what, connection.site_id, more[:raw] == true)
 
       {:error, _why, sentence} ->

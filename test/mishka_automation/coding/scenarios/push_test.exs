@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Coding.Scenarios.PushTest do
   alias MishkaAutomation.Coding.{Dispatch, Opening, Order, Push}
   alias MishkaAutomation.Coding.Dispatch.Pushes
   alias MishkaAutomation.Coding.Machines.{Code, Hello}
-  alias MishkaAutomation.{CodingTask, Wait}
+  alias MishkaAutomation.{CodingTask, ConnectionCall, RunEvent, Wait}
   alias MishkaAutomation.Test.{CodeShelf, HandedIn}
 
   @moduletag :tmp_dir
@@ -213,6 +213,34 @@ defmodule MishkaAutomation.Coding.Scenarios.PushTest do
     assert %{result: "pushed"} = submit!(ctx, id)
     drain()
     assert run_of(ctx, run).state == :succeeded
+  end
+
+  test "a branch that is not pushed yet is no fault of the connection; a repository it can't read is",
+       ctx do
+    %{run: run, branch: branch} = approved!(ctx)
+
+    assert [%{outcome: :answered, status: 404}] =
+             ctx
+             |> calls()
+             |> Enum.filter(&String.ends_with?(&1.path, URI.encode_www_form(branch)))
+
+    assert Enum.all?(calls(ctx), &(&1.outcome == :answered))
+    assert failed_lines(ctx) == []
+
+    # The repository is gone meanwhile: that one is said.
+    CodeShelf.stand!(%{})
+    looks!(ctx, run)
+    assert %{outcome: :failed, status: 404} = Enum.find(calls(ctx), &(&1.outcome == :failed))
+    assert [line] = failed_lines(ctx)
+    assert unmarked(line.message) =~ "gave no good answer: 404"
+  end
+
+  defp calls(ctx), do: Ash.read!(ConnectionCall, tenant: ctx.site.id, authorize?: false)
+
+  defp failed_lines(ctx) do
+    RunEvent
+    |> Ash.Query.filter(kind == "connection_failed")
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
   end
 
   test "a person who refuses stops the task, and nothing is pushed", ctx do
