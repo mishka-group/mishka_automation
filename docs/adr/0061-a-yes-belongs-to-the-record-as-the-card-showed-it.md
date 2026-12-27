@@ -48,7 +48,8 @@ query on the id, with no way to add a condition), and `after_transaction` hooks 
    no record and no agent.
    A workflow's card stays its run's, for whom its project lets read the run (ADR 0045). An ended
    card is what was asked and what was answered: it is never compared with the record again, and what changed
-   since is told only while it is open (`Decisions.Card.since/1`).
+   since is told only while it is open (`Decisions.Card.since/1`). A card that asks to share a note
+   follows the same preparation and lock, by its own rule (ADR 0099).
 8. **A card is held to the rights its person had when it asked** (2026-12-26), whatever they are given
    or give up since. `Wait` keeps the names of those permissions in a column of its own
    (`acts_with`), not public and selected by no read, which the lock compares inside the database. A

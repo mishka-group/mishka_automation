@@ -35,6 +35,18 @@ defmodule MishkaAutomation.Decisions.Audience do
   Wait), whatever they hold since. A card that kept none (one older than the list) is held to what
   they hold now, and to `:rights` for anyone but a master when that is nothing.
 
+  Asking to share a note lets the people who decide read it on its card, until they have decided.
+  So a card that asks it (`purpose: :share`, `MishkaAutomation.Knowledge.ShareCard`) has a lock
+  too (`hub_lock/1` again):
+
+    * `:none`: they may answer it, or the note is their own;
+    * `:not_yours`: somebody else answers it;
+    * `:owner_first`: the note is one person's own and that person has not asked by their own hand
+      (`owner_asked` of `MishkaAutomation.KnowledgeShareRequest`), so nobody else reads or approves it;
+    * `:gone`: its note is archived or gone, so it can only be closed;
+    * `:kept`: it was decided or ended, and they may not read the note itself
+      (`MishkaAutomation.Resources.Checks.KnowledgeReach`'s rule for a page).
+
   ## The person
 
   Every block takes the person as `person/2` (a known id and site, nil for a master, as
@@ -63,7 +75,7 @@ defmodule MishkaAutomation.Decisions.Audience do
 
   require Ash.Query
 
-  alias MishkaAutomation.{ProjectMember, Wait}
+  alias MishkaAutomation.{KnowledgeNote, KnowledgeShareRequest, ProjectMember, Wait}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.{Permission, UserPermission}
 
@@ -487,18 +499,105 @@ defmodule MishkaAutomation.Decisions.Audience do
   def may?(_wait, _nobody), do: false
 
   @doc """
-  What locks the MCP hub card for `person` (`:none`, `:rights`, `:master_only`), see the moduledoc.
-  `:none` for any other card.
+  What locks the card for `person`: of an MCP hub card `:none`, `:rights` or `:master_only`, of a
+  card that asks to share a note `:none`, `:not_yours`, `:owner_first`, `:gone` or `:kept`, see the
+  moduledoc. `:none` for any other card.
   """
   @spec hub_lock(person()) :: Ash.Expr.t()
   def hub_lock(person) do
     expr(
       cond do
+        purpose == :share -> ^share_lock(person)
         purpose != :hub -> :none
         ^free(person) -> :none
         ^person.master or ^acting_here() -> :rights
         true -> :master_only
       end
+    )
+  end
+
+  # Every reader of a share card is one of these, the first that is true.
+  defp share_lock(person) do
+    expr(
+      cond do
+        state != :open and ^reads_note(person) -> :none
+        state != :open -> :kept
+        ^asks_own(person) -> :none
+        not (^named_share(person)) -> :not_yours
+        not (^asks_here(expr(true))) -> :gone
+        ^share_readable() -> :none
+        true -> :owner_first
+      end
+    )
+  end
+
+  @doc """
+  Whether the people who decide the open share card may read its note: it is nobody's own (a
+  project's, a workflow's, a run's, a lesson), or its owner asked by their own hand.
+  """
+  @spec share_readable() :: Ash.Expr.t()
+  def share_readable, do: asks_here(expr(scope != :personal or parent(owner_asked) == true))
+
+  # The open request of the card, about a note that is still there and true to `rule`, whose
+  # `parent` is the request.
+  defp asks_here(rule) do
+    expr(
+      exists(
+        KnowledgeShareRequest,
+        card_id == parent(id) and state == :open and
+          exists(note, is_nil(archived_at) and ^rule)
+      )
+    )
+  end
+
+  # The note the card asks about is the person's own.
+  defp asks_own(person),
+    do: asks_here(expr(scope == :personal and owner_id == ^person.deep))
+
+  @doc "Whether `person` may approve the open share card or keep its note narrow, now."
+  @spec decides_share(person()) :: Ash.Expr.t()
+  def decides_share(person), do: expr(^named_share(person) and ^share_readable())
+
+  @doc """
+  Whether `person` may read the note of the share card: on the card while they may
+  (`hub_lock/1`), or because the note itself is theirs to read.
+  """
+  @spec reads_share(person()) :: Ash.Expr.t()
+  def reads_share(person), do: expr(^share_lock(person) == :none or ^reads_note(person))
+
+  # A share card names a person or a permission, never a role.
+  defp named_share(person) do
+    expr(
+      ^person.same_site and
+        (^reads_all(person) or ^named_user(person) or ^named_permission(person))
+    )
+  end
+
+  # Whether the person reads the note of the card in Knowledge, wherever it is now. Every read of the
+  # cards asks it, so a member is looked up by the note's project, without the projects.
+  defp reads_note(person) do
+    expr(
+      ^person.same_site and
+        (^its_note(
+           expr(
+             scope == :site or (scope == :personal and owner_id == ^person.in) or
+               (scope != :personal and
+                  exists(
+                    ProjectMember,
+                    project_id == parent(project_id) and user_id == ^person.deep
+                  ))
+           )
+         ) or (^reads_all(person) and ^its_note(expr(scope != :personal))))
+    )
+  end
+
+  defp its_note(rule) do
+    expr(
+      exists(
+        KnowledgeNote,
+        id == ^uuid_of(expr(parent(decision)), "note_id") and site_id == parent(site_id) and
+          is_nil(archived_at) and ^rule
+      )
     )
   end
 
@@ -567,13 +666,18 @@ defmodule MishkaAutomation.Decisions.Audience do
     )
   end
 
-  defp acting_id(decision) do
+  defp acting_id(decision), do: uuid_of(decision, "acts_as")
+
+  # The id a card's `decision` keeps under `key`, nil for anything that is none.
+  defp uuid_of(decision, key) do
     expr(
       type(
         fragment(
-          "CASE WHEN (? ->> 'acts_as') ~ '^[0-9a-fA-F-]{36}$' THEN (? ->> 'acts_as') END",
+          "CASE WHEN (? ->> ?::text) ~ '^[0-9a-fA-F-]{36}$' THEN (? ->> ?::text) END",
           ^decision,
-          ^decision
+          ^key,
+          ^decision,
+          ^key
         ),
         :uuid
       )

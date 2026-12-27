@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Resources.Changes.ShareAnswered do
       place, the note for the log (`"note"`) and when to look at it again (`"again"`: `"never"`,
       `"90"` (the default) or `"365"`; never for a held note of a notebook, kept its owner's);
     * rejected, "Keep narrow": the note stays where the request found it (back there when its
-      look-again date brought an approved one back), and the request keeps the reason.
+      look-again date brought an approved one back), and the request keeps the reason. Of a note
+      that is not there any more it closes the card, and its request when one is still open.
 
   Either way the person who asked hears it in the bell, with the reason of a Keep narrow
   (`automation:knowledge:share_answered`, a switch on Settings, `MishkaAutomation.Hooks.NoticeSettings`),
@@ -29,6 +30,8 @@ defmodule MishkaAutomation.Resources.Changes.ShareAnswered do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
@@ -53,9 +56,19 @@ defmodule MishkaAutomation.Resources.Changes.ShareAnswered do
   def change(changeset, _opts, _context), do: changeset
 
   defp decide(%{answer_kind: kind} = wait, actor) when kind in [:approved, :rejected] do
-    with {:ok, request} <- request(wait),
-         {:ok, note} <- note(request),
-         {:ok, decided} <- answered(kind, request, note, wait.answer || %{}, actor) do
+    case asked(wait) do
+      {:ok, request, note} -> decide(kind, wait, request, note, actor)
+      {:gone, request} when kind == :rejected -> closed(wait, request)
+      {:gone, _request} -> Helpers.refuse_answer(gettext("Its note is not here any more."))
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp decide(_wait, _actor),
+    do: Helpers.refuse_answer(gettext("A share request is approved or kept narrow."))
+
+  defp decide(kind, wait, request, note, actor) do
+    with {:ok, decided} <- answered(kind, request, note, wait.answer || %{}, actor) do
       answer = if kind == :approved, do: :approved, else: :kept_narrow
       tell(decided, note, answer, actor)
       Share.decided(decided, answer)
@@ -63,23 +76,38 @@ defmodule MishkaAutomation.Resources.Changes.ShareAnswered do
     end
   end
 
-  defp decide(_wait, _actor),
-    do: Helpers.refuse_answer(gettext("A share request is approved or kept narrow."))
+  # The open request of the card with its note. A note deleted for good took its request along.
+  defp asked(%{id: card_id, site_id: site_id}) do
+    KnowledgeShareRequest
+    |> Ash.Query.filter(card_id == ^card_id)
+    |> Ash.read_one(tenant: site_id, authorize?: false)
+    |> case do
+      {:ok, %{state: :open} = request} ->
+        case Ash.get(KnowledgeNote, request.note_id, tenant: site_id, authorize?: false) do
+          {:ok, note} -> {:ok, request, note}
+          _gone -> {:gone, request}
+        end
 
-  defp request(wait) do
-    case Ash.get(KnowledgeShareRequest, (wait.decision || %{})["request_id"],
-           tenant: wait.site_id,
-           authorize?: false
-         ) do
-      {:ok, %{state: :open} = request} -> {:ok, request}
-      _decided -> Helpers.refuse_answer(gettext("This request was decided already."))
+      {:ok, nil} ->
+        {:gone, nil}
+
+      {:ok, _decided} ->
+        Helpers.refuse_answer(gettext("This request was decided already."))
+
+      {:error, error} ->
+        {:error, error}
     end
   end
 
-  defp note(request) do
-    case Ash.get(KnowledgeNote, request.note_id, tenant: request.site_id, authorize?: false) do
-      {:ok, note} -> {:ok, note}
-      _gone -> Helpers.refuse_answer(gettext("Its note is not here any more."))
+  defp closed(wait, nil), do: {:ok, wait}
+
+  defp closed(wait, request) do
+    request
+    |> Ash.Changeset.for_update(:close, %{}, tenant: request.site_id, authorize?: false)
+    |> Ash.update()
+    |> case do
+      {:ok, _closed} -> {:ok, wait}
+      {:error, error} -> {:error, error}
     end
   end
 

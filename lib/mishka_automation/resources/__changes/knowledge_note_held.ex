@@ -6,11 +6,13 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteHeld do
   @moduledoc """
   Keeps a held `MishkaAutomation.KnowledgeNote` and its open
   `MishkaAutomation.KnowledgeShareRequest` together, on every create and update of the resource and
-  in the action's own transaction, so no way in leaves a note that waits with nobody asked:
+  in the action's own transaction, so no way in leaves a note that waits with nobody told:
 
     * a note that waits for a person (`:needs_approval`) once the action is written has an open
       request: the one the action asks for (`share_asked` in its context: a lesson, a note kept
       narrow), else one for the place the note is in, with its `held_reason`;
+    * a held note that is one person's own opens none: nobody decides about it but its owner, who
+      is told once unless they held it by their own hand (`KnowledgeNoteSave.open_for/3`);
     * a held note that went to another place asks for that place: its old request ends;
     * a held note its owner or a person who may share notes lets be found by hand (`:approve`,
       `:keep_mine`, `:place`) has its request ended, as nobody has to decide any more.
@@ -48,7 +50,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteHeld do
 
   defp settled(changeset, %{state: :needs_approval} = note, actor) do
     with {:ok, note} <- if(went?(changeset, note), do: close(note), else: {:ok, note}),
-         do: opened(note, held(note), actor)
+         do: opened(note, Map.put(held(note), :seen, seen?(changeset, note, actor)), actor)
   end
 
   defp settled(%{data: %{state: :needs_approval}} = changeset, %{state: :fresh} = note, _actor) do
@@ -59,6 +61,11 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteHeld do
   end
 
   defp settled(_changeset, note, _actor), do: {:ok, note}
+
+  defp seen?(changeset, %{owner_id: owner_id}, %{id: owner_id}),
+    do: KnowledgeNoteSave.by_hand?(changeset)
+
+  defp seen?(_changeset, _note, _actor), do: false
 
   defp went?(%{action_type: :update, data: data}, note),
     do: {data.memory_id, data.scope} != {note.memory_id, note.scope}

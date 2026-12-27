@@ -174,6 +174,10 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
            |> LazyHTML.text()
            |> String.trim() == "Main"
 
+    scrolls = "[data-testid=builder-remove-start-body].overflow-y-auto"
+    assert has_element?(view, scrolls <> " [data-testid=builder-remove-start-line]")
+    refute has_element?(view, scrolls <> " button"), "its buttons always show"
+
     view |> element("[data-testid=builder-remove-start-keep]") |> render_click()
     refute has_element?(view, "[data-testid=builder-remove-start]")
     assert part(workflow, "trigger_2")

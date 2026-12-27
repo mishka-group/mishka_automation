@@ -217,9 +217,14 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
         when: Words.day_at(at, DateTime.utc_now(), RunList.zone(site_id))
       )
 
-  @doc "What keeps a ready task from every machine (`MishkaAutomation.Coding.Machines.Open.held/2`), nil when nothing does."
-  @spec held({:closed, tuple()} | {:nobody, Open.nobody()} | nil, String.t()) :: String.t() | nil
+  @doc """
+  What keeps a ready task from every machine (`MishkaAutomation.Coding.Machines.Open.held/2`, and the `:waits` of
+  its `next/2`), nil when nothing does.
+  """
+  @spec held(Open.next(), String.t()) :: String.t() | nil
   def held(nil, _site_id), do: nil
+  def held({:runner, _machine}, _site_id), do: nil
+  def held({:waits, machine}, _site_id), do: waits(machine)
   def held({:closed, opens}, site_id), do: opens(opens, site_id)
   def held({:nobody, why}, _site_id), do: nobody(why)
 
@@ -255,12 +260,19 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
       )
 
   @doc """
-  Where a person changes what `held/2` says, with the words of the link: the settings of the one machine that
-  lacks only the project, else the list of machines. Nil when no machine has to change. It is for whoever may
-  change machines (`permissions`).
+  Where a person changes what `held/2` says, with the words of the link: the page of a machine that cannot
+  work now, the settings of the one machine that lacks only the project, else the list of machines. Nil when no
+  machine has to change. It is for whoever may change machines (`permissions`).
   """
   @spec fix({atom(), term()} | nil) ::
           %{path: String.t(), label: String.t(), permissions: [String.t()]} | nil
+  def fix({:waits, machine}),
+    do:
+      fixed(
+        Routes.machine_path(machine.id),
+        gettext("Open the machine {$name}", name: name(machine))
+      )
+
   def fix({:nobody, %{why: :project, machines: [machine]}}),
     do:
       fixed(

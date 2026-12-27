@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
   import MishkaAutomation.Test.CodeShelf, only: [connection!: 2]
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
   import MishkaAutomation.Test.StandInAgent, only: [hour!: 2]
+  import MishkaAutomation.Test.StandInRunner, only: [ready_machine!: 2]
 
   alias MishkaAutomation.Coding.{Job, Machines, Opening, Tasks}
   alias MishkaAutomation.Coding.Tasks.Ask
@@ -119,6 +120,26 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
   end
 
   describe "a task nobody has" do
+    test "is taken by a runner itself, or says why the runner cannot", ctx do
+      Ash.Seed.update!(ctx.desk, %{unpaired_at: DateTime.utc_now()})
+      box = ready_machine!(ctx, name: "Linuxbox")
+      task = task!(ctx, title: "The feed shows drafts")
+
+      view = open(ctx.conn, task)
+      assert says?(view, one("job-banner"), "Linuxbox takes it by itself in a few seconds.")
+      refute says?(view, one("job-banner"), "through the hub")
+
+      Ash.Seed.update!(box, %{programs: []})
+      view = open(ctx.conn, task)
+      assert says?(view, one("job-banner"), "The machine Linuxbox is not ready.")
+
+      assert has_element?(
+               view,
+               one("job-banner") <> " a[href='#{Routes.machine_path(box.id)}']",
+               "Open the machine"
+             )
+    end
+
     test "is given to one agent on one machine, and no other may take it", ctx do
       task = task!(ctx, title: "The feed shows drafts")
       other = desk!(ctx, name: "Laptop")

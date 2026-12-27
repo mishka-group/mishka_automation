@@ -38,9 +38,20 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
   Take it back (`:take_back`) is the asker's or a decider's; Undo (`:undo`) is the decider's, for
   ten minutes after the answer.
 
+  ## Who reads the note
+
+  Asking to share a note lets the people who decide read it on its card, until they have decided
+  (`MishkaAutomation.Decisions.Audience.hub_lock/1`). So a note that is one person's own asks only
+  by that person's own hand: they asked on its page, kept it for the whole site or moved it to a wider
+  memory (`owner_asked`). An agent's or a workflow's wish for one opens no request: the note stays
+  theirs and they are told how to ask (`MishkaAutomation.Knowledge.KeptNotice`). A request of such a
+  note with no such ask is one nobody else may answer, and the owner's own ask takes its place.
+
   ## Reading
 
-  A decider reads every request of the site; anyone else the ones they asked. Changes are
+  A decider reads every request of the site; anyone else the ones they asked. `note_title` is the
+  title for who reads the note or its card, and nil for anyone else; `decidable` says whether the
+  reader may decide it now. Changes are
   broadcast on `automation:knowledge_share:<site_id>:changed`.
   """
 
@@ -54,6 +65,7 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
     fragments: [MishkaAutomation.Resources.Fragments.KnowledgeShareAdmin]
 
   alias MishkaAutomation.Knowledge.Share
+  alias MishkaAutomation.Resources.Calculations.KnowledgeShareRead
   alias MishkaAutomation.Resources.Changes.{KnowledgeShareOpen, KnowledgeShareUndo}
   alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -198,7 +210,8 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
         :to_memory_id,
         :why,
         :asked_by_id,
-        :asked_through
+        :asked_through,
+        :owner_asked
       ]
 
       change KnowledgeShareOpen
@@ -268,6 +281,8 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
       description "Brings an approved request back once its look-again date came: open with a new card, the note still shared, so a person keeps it or keeps it narrow again. The trigger's own."
       require_atomic? false
       accept []
+      # Its owner's ask was for the time it was asked: a note that is their own again asks anew.
+      change set_attribute(:owner_asked, false)
       change {KnowledgeShareUndo, step: :again}
     end
   end
@@ -373,6 +388,14 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
       constraints one_of: [:person, :agent, :workflow]
     end
 
+    attribute :owner_asked, :boolean do
+      allow_nil? false
+      public? false
+      default false
+
+      description "The owner of a note that is one person's own asked by their own hand, so whoever decides may read it on the card."
+    end
+
     attribute :decided_scope, :atom do
       public? true
       constraints one_of: [:personal, :step, :run, :workflow, :project, :site]
@@ -448,6 +471,16 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
   end
 
   calculations do
+    calculate :note_title, :string, {KnowledgeShareRead, says: :title} do
+      public? true
+      description "The title of its note, for who may read it; nil for anyone else."
+    end
+
+    calculate :decidable, :boolean, {KnowledgeShareRead, says: :decidable} do
+      public? true
+      description "Whether the reader may approve it or keep it narrow now."
+    end
+
     calculate :asked_by_text,
               :string,
               {MishkaAutomation.Resources.Calculations.PersonText, relationship: :asked_by} do
@@ -467,11 +500,10 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
     end
   end
 
-  # A person who may share notes decides a note they may not read (one kept for its writer
-  # alone): what the request shows of it is read whoever looks, and nothing else of it.
+  # What a request shows of its note is read whoever looks, but its title (`note_title`).
   aggregates do
-    first :note_title, :note, :title do
-      public? true
+    first :title_of_note, :note, :title do
+      public? false
       authorize? false
     end
 

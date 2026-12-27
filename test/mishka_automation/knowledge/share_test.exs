@@ -115,7 +115,7 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
 
       for person <- [ctx.someone, reader(create_site!())] do
         assert %{"rows" => [], "title" => title} = on_card(ctx.card, person)
-        assert title =~ "You may not read this note"
+        assert title =~ "The note can no longer be read here"
       end
 
       answered = %{ctx.card | state: :answered}
@@ -433,7 +433,7 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
       ctx.someone |> search("a bot learned", site_id: ctx.site.id) |> assert_found(note)
     end
 
-    test "an agent's note in a personal notebook offers only that notebook, and approving it keeps it its owner's",
+    test "an agent's note in a personal notebook asks nobody: it stays held for its owner",
          ctx do
       {:ok, %{bot_notes_wait: true} = notebook} = Knowledge.notebook(ctx.writer)
 
@@ -449,18 +449,11 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
         |> Ash.create()
 
       assert %{state: :needs_approval, scope: :personal, run_id: nil} = note
-      assert %{origin: :held, to_scope: :personal} = request = share_request(note)
+      assert share_request(note) == nil
 
-      assert [[label: "Only its owner", value: "personal", description: _line]] =
-               ShareForms.approve_options(request, note)
+      assert {:ok, %{state: :fresh, scope: :personal, held_reason: nil} = kept} =
+               MishkaAutomation.Scope.update(note, :keep_mine, %{}, ctx.writer)
 
-      card = Ash.get!(Wait, request.card_id, tenant: ctx.site.id, authorize?: false)
-      assert card.decision["prompt"] == ~s(May "From the hub" be shared with only its owner?)
-
-      assert {:ok, %{state: :approved, decided_scope: :personal}} =
-               decide_share(request, "approved", ctx.admin)
-
-      assert %{state: :fresh, scope: :personal, held_reason: nil} = kept = reload(note)
       assert kept.owner_id == ctx.writer.id
       assert kept.memory_id == notebook.id
     end

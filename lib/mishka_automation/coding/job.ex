@@ -33,8 +33,8 @@ defmodule MishkaAutomation.Coding.Job do
   `cards`: the card in Decisions of each request the reader may answer, by the request. `push`: how the
   branch of a task that is `:opening` gets to its code host (`MishkaAutomation.Coding.Opening.command/2`),
   `pusher` who does it (`MishkaAutomation.Coding.Dispatch.Pushes.by/2`).
-  `held`: what keeps a ready task from every machine, nil when one may take it now
-  (`MishkaAutomation.Coding.Machines.Open.held/2`).
+  `held`: what becomes of a ready task next: what keeps it from every machine, or the runner that takes it by
+  itself (`MishkaAutomation.Coding.Machines.Open.next/2`).
   """
   @type t :: %{
           lines: [CodingLine.t()],
@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Coding.Job do
           cards: %{String.t() => String.t()},
           push: {:ok | :error, String.t()} | nil,
           pusher: :agent | :runner | :not_named | :person | nil,
-          held: {:closed, {DateTime.t(), CodingMachine.t()}} | {:nobody, Open.nobody()} | nil,
+          held: Open.next(),
           more?: boolean()
         }
 
@@ -140,9 +140,7 @@ defmodule MishkaAutomation.Coding.Job do
 
   defp pushing(_task), do: %{push: nil, pusher: nil}
 
-  defp held(%{state: :ready} = task, user),
-    do: [task] |> Open.held(reader: user) |> Map.get(task.id)
-
+  defp held(%{state: :ready} = task, user), do: Open.next(task, reader: user)
   defp held(_task, _user), do: nil
 
   # The oldest request the reader may answer, or else the oldest.

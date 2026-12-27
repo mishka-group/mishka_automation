@@ -433,15 +433,17 @@ defmodule MishkaAutomationWeb.Pickers do
   @doc """
   The project of the site `site_id` a new workflow of `user` starts in: the one named as a new
   site's first project is (`MishkaAutomation.Project.default_name/0`, "General") when `user` may
-  make a workflow in it, else the first of `projects/2` by name; `nil` when there is none.
+  make a workflow in it, else the first of `projects/2` by name; `nil` when there is none. `among` keeps it to
+  these ids.
   """
-  @spec default_project(map(), String.t()) :: struct() | nil
-  def default_project(user, site_id) do
+  @spec default_project(map(), String.t(), [String.t()] | :all) :: struct() | nil
+  def default_project(user, site_id, among \\ :all) do
     general = MishkaAutomation.Project.default_name()
 
     mine =
       MishkaAutomation.Project
       |> Ash.Query.new()
+      |> among(among)
       |> projects(%{current_user: user, defaults: %{site_id: site_id}})
       |> Ash.Query.limit(1)
 
@@ -450,6 +452,9 @@ defmodule MishkaAutomationWeb.Pickers do
     Ash.read_one!(named, tenant: site_id, authorize?: false) ||
       Ash.read_one!(mine, tenant: site_id, authorize?: false)
   end
+
+  defp among(query, :all), do: query
+  defp among(query, ids), do: Ash.Query.filter(query, id in ^ids)
 
   @doc """
   A picker of workflows for the Decisions page's workflow pick: a master's on the site picked in

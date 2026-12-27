@@ -10,13 +10,16 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareOpen do
       person (its own policy decides they may see it), keeps where it is now (`from`), and takes
       only a place wider than that which the note can reach
       (`MishkaAutomation.Knowledge.Share.targets/3`); a person picked to decide must be of the
-      note's site and may share notes;
+      note's site and may share notes. Asking lets the people who decide read the note, so one that
+      is the person's own is asked by their own hand, on its page, and by no agent or run
+      (`owner_asked`);
     * on `:open_for`, the note's own (kept narrow, held, a capture for the whole site, a move):
       given its place by the caller, with the note in the context (`note`), so it reads nothing;
     * then, either way, opens its decision card (`MishkaAutomation.Knowledge.ShareCard`) and tells
       `"knowledge:share:asked"` (`MishkaAutomation.Knowledge.Share.asked/2`).
 
-  A note with an open request refuses another ("It already asks to be shared."). Queries on
+  A note with an open request refuses another ("It already asks to be shared."), but one its
+  owner had not asked for by hand, which nobody else reads: their own ask closes it. Queries on
   `:ask`: the note, its memory, the site's memory and the person picked, then the card.
   """
 
@@ -28,6 +31,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareOpen do
   alias Ash.Changeset
   alias MishkaAutomation.Knowledge.{Share, ShareCard}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, KnowledgeShareRequest}
+  alias MishkaAutomation.Resources.Changes.KnowledgeNoteSave
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @impl true
@@ -49,6 +53,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareOpen do
     note_id = Changeset.get_attribute(changeset, :note_id)
 
     with {:ok, note} <- note(note_id, actor, tenant),
+         :ok <- by_owner(changeset, note, actor),
          {:ok, memory} <- memory(note, tenant),
          {:ok, target} <- target(changeset, note, memory, tenant),
          :ok <- decider(changeset, tenant) do
@@ -57,8 +62,10 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareOpen do
         from: Share.place(note),
         to_memory_id: target.memory_id,
         asked_by_id: actor && Map.get(actor, :id),
-        asked_through: :person
+        asked_through: :person,
+        owner_asked: Share.own?(note)
       })
+      |> unasked_closed(note)
       |> one_open()
       |> card(note)
     else
@@ -81,6 +88,42 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareOpen do
 
       _none ->
         {:error, :note_id, gettext("This note is not here.")}
+    end
+  end
+
+  defp by_owner(changeset, %{owner_id: owner_id} = note, actor) do
+    case Share.own?(note) do
+      false ->
+        :ok
+
+      true ->
+        if match?(%{id: ^owner_id}, actor) and KnowledgeNoteSave.by_hand?(changeset),
+          do: :ok,
+          else:
+            {:error, :note_id,
+             gettext(
+               "This note is one person's own. Only they ask to share it, by hand on its page: the people who decide will read it."
+             )}
+    end
+  end
+
+  # The owner's own ask takes the place of a request that waited for it.
+  defp unasked_closed(changeset, %{id: note_id} = note) do
+    case Share.own?(note) do
+      false ->
+        changeset
+
+      true ->
+        KnowledgeShareRequest
+        |> Ash.Query.filter(note_id == ^note_id and state == :open and owner_asked == false)
+        |> Ash.bulk_update!(:close, %{},
+          tenant: note.site_id,
+          authorize?: false,
+          strategy: [:stream],
+          return_errors?: true
+        )
+
+        changeset
     end
   end
 

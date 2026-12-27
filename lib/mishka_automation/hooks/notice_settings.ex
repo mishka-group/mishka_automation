@@ -37,6 +37,8 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       one the site let run alone and a live workflow uses it (`MishkaAutomation.Hub.Servers.Alone`);
     * `automation:knowledge:share_answered`, what the person who asked to share a note wider
       hears when it is approved or kept narrow (`MishkaAutomation.Resources.Changes.ShareAnswered`);
+    * `automation:knowledge:kept`, what the owner of a note hears when an agent, a workflow or a check
+      wanted it to go wider and it stayed theirs (`MishkaAutomation.Knowledge.KeptNotice`);
     * `automation:bot:answered`, what whoever wrote to a bot hears when it answered or could not,
       and `automation:bot:capped`, what a bot's owner hears once a day when it used its wakes
       (`MishkaAutomation.Bots.Wakes`).
@@ -301,6 +303,17 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
           "When a request to share a note wider is approved or kept narrow, with the reason."
         ),
       own: gettext_noop("Answers to my requests to share notes")
+    },
+    %{
+      type: "automation:knowledge:kept",
+      who: @knowledge_people,
+      permission: @share,
+      label: gettext_noop("Tell a person when a note of theirs was kept to themselves"),
+      description:
+        gettext_noop(
+          "Once for each note an agent, a workflow or a check wanted to go wider, with the way to ask to share it."
+        ),
+      own: gettext_noop("Notes of mine that were kept to myself")
     },
     %{
       type: "automation:bot:answered",

@@ -126,7 +126,8 @@ with, each one writing its own permission check.
 A personal note that is held, because its text looks private, is let go by its owner's own choice,
 "Only me": by point 11 nobody else finds it and no run reads it, so there is nothing for another
 person to decide. Anything wider waits for a person who may share notes, and a held note's request
-is made in the transaction that holds it.
+is made in the transaction that holds it. A personal one opens none until its owner asks by hand
+(ADR 0099).
 
 ## Amended (whichever way a run reads, 2026-12-23)
 
