@@ -10,6 +10,14 @@
   the site" moves at once when the site names another zone, and so does a knowledge source that captures by itself.
 - On the day the clock changes, "Today" of the budgets counts all 23 or 25 hours. Before, the last hour of the long day
   was left out, and a zone whose clock skips midnight had no "Today" that day.
+- The number of waiting cards beside a person's name on People and the list "Has to answer" on their page hold what they
+  can answer or end. A line under the list says how many more they can only read. The tile "Cards waiting" counts every
+  open card of the site, and says so.
+- The Sharing tab of a note says who did each step, "Only me" too, and a move is a line of its own that names both
+  memories to whoever may read them, also when a yes to a share request moved the note.
+- A tool of the hub that answers a note's text says it is data, as `knowledge.search` does. A note that waits for a
+  person is told by its title and state, without its text. `automation:knowledge_item:list` with `include: ["pieces"]`
+  answers instead of failing.
 - An agent keeps a note in its own person's notebook without asking, as long as only the tool's own default would ask:
   a rule of the site, of the MCP or of the key still asks, and so does a shared memory. The note names the agent and its
   key, and waits for one look of its person: no search finds it before. A note they said yes to on its card is kept at
@@ -24,8 +32,9 @@
   came, each Undo, and who took a request back. Before, an Undo wiped the answer and its reason.
 - The card of an agent's call says under its title who asks: the key or the sign-in it came with and the person it acts
   as, on Decisions, the Overview, a person's page and in the drawers, with a link to the key for who may open it. The title
-  alone names the agent by its own word, which any agent may choose. The bell and the emails say it in their first words,
-  "Claude Code (access key prices) wants to …", and name no agent to who may not read the card; nobody gets two for one card.
+  alone names the agent by its own word, which any agent may choose, short and in quotes. The bell and the emails begin
+  with the key, "Key prices (“Claude Code”) wants to …", and name no agent to who may not read the card; nobody gets two
+  for one card.
 - A card names the app of the agent that asked, where several agents share a key: before, one that named none was called by
   the name another had given. One that names none is said by its key alone.
 - The Publish window of the builder names what its button waits for. The question before a task without a repository is
@@ -291,8 +300,7 @@
   the site too. Who may add projects and has none on a site is offered one named after them, not a second "General".
 - "New task" and "Give it to an agent" empty the picked machine when another agent is picked.
 - The window "Connect" of a template's setup stands over the whole page: its top lay under the admin's top bar.
-- An agent that a runner started hands its commits in through the runner, so its sandbox needs no way to the site. The
-  site gives tasks to runner 0.3.0 and later.
+- An agent that a runner started hands its commits in through the runner, so its sandbox needs no way to the site.
 - A coding task that names no checks must pass Format, Compile and Tests. Credo and Dialyzer are ticked for a repository
   that has them, and a round without a result names the check that said nothing and why.
 - A machine without Docker or without its image says that it has no sandbox to start.
@@ -537,7 +545,7 @@
   by name, and the task says who did and when.
 - Generate, Extract, Classify and Answer from notes can be done by your own coding agent instead of a model
   with the site's key, which answers when no machine took the step in time.
-- The runner of the coding agents (0.2.0) pushes what passed its checks to a new branch, after a person's yes. It
+- The runner of the coding agents pushes what passed its checks to a new branch, after a person's yes. It
   goes only to the repositories the machine's owner names on that machine, `MISHKA_RUNNER_PUSHES_TO`, and with
   their own git login.
 - A coding agent hears with its claim what keeps its work from passing, such as a repository the site cannot

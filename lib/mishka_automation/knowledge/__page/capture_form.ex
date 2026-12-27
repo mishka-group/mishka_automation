@@ -75,6 +75,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
         field :source, :segmented do
           default "link"
           options &CaptureForm.source_options/0
+          marks_dirty false
 
           ui do
             label fn -> dgettext("mishka_gervaz", "What do you have?") end

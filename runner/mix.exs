@@ -5,7 +5,7 @@
 defmodule MishkaRunner.MixProject do
   use Mix.Project
 
-  @version "0.3.0"
+  @version "0.0.1"
 
   def project do
     [
@@ -59,7 +59,10 @@ defmodule MishkaRunner.MixProject do
     release
   end
 
+  # What is no package brings no text along: Erlang with what is built into it, Elixir and the runner itself.
   defp put_licenses(release) do
+    File.cp_r!("rel/licenses", Path.join(release.path, "licenses"))
+
     for {app, path} <- Mix.Project.deps_paths(),
         Map.has_key?(release.applications, app),
         text <- Path.wildcard(Path.join(path, "{LICENSE,LICENCE,NOTICE,COPYING}*")) do

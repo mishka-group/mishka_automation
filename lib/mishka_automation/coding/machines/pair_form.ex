@@ -162,6 +162,7 @@ defmodule MishkaAutomation.Coding.Machines.PairForm do
           default "mcp"
           options &Choices.kinds/0
           visible &Choices.kind_asked?/1
+          marks_dirty false
 
           ui do
             span 2

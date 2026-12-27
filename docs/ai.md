@@ -897,8 +897,8 @@ another extension's step type may name one too):
   the line over the list and a press say why. The Library has one search for its three tabs, kept
   by the builder. `AI.Hooks.Library` adds the tabs on `"builder:components"`; the step's own chips
   are the other way.
-- The fields of `ai.extract` and the labels of `ai.classify` go up and down a place with
-  mishka_gervaz 0.0.17 (`Builder.RowsMove`, #289).
+- The fields of `ai.extract` and the labels of `ai.classify` go up and down a place
+  (`movable true` in the form) and are saved in the order they stand.
 - A cap that caps nothing is refused by the type's settings struct (`max_cost` is more than 0, the
   other caps start at 1): what is typed stays in the draft, the Audit says it on the field, and a
   publish stops.
@@ -1392,6 +1392,5 @@ config :mishka_automation, MishkaAutomation.AI.Enricher.CapturedNote, timeout: 3
 
 Each has its line in `TODO.md` too.
 
-- **A package to release:** rows that move wait for mishka_gervaz 0.0.17 (#289).
 - **A stream and an agent's turn** do not ask Anthropic's own fallback, only the job's (#270).
 - **A team's budget** is refused until teams of bots have rows (#58).

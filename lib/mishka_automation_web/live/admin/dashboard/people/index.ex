@@ -221,8 +221,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     {:noreply, socket}
   end
 
-  def handle_event("clear", _params, socket),
-    do: {:noreply, push_patch(socket, to: Routes.people_path())}
+  # What was typed or picked stays in a gervaz form when its defaults change, so the search box and
+  # the project are put back (`MishkaGervaz.Form.Web.Live.put_values/2`).
+  def handle_event("clear", _params, socket) do
+    MishkaGervaz.Form.Web.Live.put_values("people-search-form", %{q: nil})
+    MishkaGervaz.Form.Web.Live.put_values("people-project-form", %{project: "all"})
+    {:noreply, push_patch(socket, to: Routes.people_path())}
+  end
 
   def handle_event("give", _params, %{assigns: %{top: top}} = socket) when not is_nil(top) do
     new_socket =

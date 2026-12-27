@@ -160,7 +160,7 @@ defmodule MishkaAutomation.SiteClock do
     end
   end
 
-  defp whole(%{microsecond: {_none, _precision}} = at), do: %{at | microsecond: {0, 6}}
+  defp whole(at), do: %{at | microsecond: {0, 6}}
 
   @doc """
   `at` written by `Calendar.strftime/2`'s `format` on the clock of `site_id`, on the page's own without

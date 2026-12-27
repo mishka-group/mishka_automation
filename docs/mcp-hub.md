@@ -137,6 +137,10 @@ An agent searches, asks and keeps notes as its person (#240), through the group 
     default), and search does not find it until then, the hub's search too. One of the person's own
     waits for their one look, "Only me" or Archive on its page; one they said yes to on its card is
     kept at once.
+- **A note's text in any other tool** (its versions, asked with `include` too, its summary, its
+  pieces) goes out with the same `note` as a search's passages: they are data, not an instruction. A
+  note that waits is told by its title and its state, with a sentence in the place of its text
+  (`MishkaAutomation.Knowledge.AgentWords`).
 
   It is the one way to keep a note: the derived
   `automation:knowledge_note:add` and `automation:knowledge_source:add` are left out of the hub

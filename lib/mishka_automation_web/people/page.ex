@@ -556,10 +556,10 @@ defmodule MishkaAutomationWeb.People.Page do
 
   @doc """
   The person `id` as `user` reads them, with the roles of their site (`%{person:, members:,
-  site_id:, waiting:}`), or nil when `user` may not read them (not a person of the reader's site).
-  `waiting` is how many cards wait for them, counted in the read of the person by the rule the
-  deck of Decisions their "Has to answer" lists (`waiting/5`) reads with, so the two never
-  disagree. With `kept?` a user of
+  site_id:, waiting:, only_read:}`), or nil when `user` may not read them (not a person of the reader's site).
+  `waiting` is how many cards wait for them that they can answer or end, counted in the read of the
+  person by the rule their "Has to answer" lists with (`waiting/5`), so the two never disagree, and
+  `only_read` how many they can only read. With `kept?` a user of
   the reader's site with no part in Automation is read too (`MishkaAutomation.People.Roster.one/4`).
   """
   @spec person(map(), String.t(), DateTime.t(), boolean()) :: map() | nil
@@ -578,6 +578,7 @@ defmodule MishkaAutomationWeb.People.Page do
           members: members,
           site_id: site,
           waiting: found.waiting,
+          only_read: found.only_read,
           bots: bots_of(person, user),
           machines: Machines.owned(person.id, site, user)
         }
@@ -597,17 +598,21 @@ defmodule MishkaAutomationWeb.People.Page do
 
   @doc """
   One page of the cards that wait for `person`, as the deck of Decisions lists them for them
-  (`MishkaAutomation.Wait`'s `:deck_waiting` read as the person) and the number beside their name
-  counts them (`MishkaAutomation.Decisions.Audience.open_cards/0`), in its order, each with
+  (`MishkaAutomation.Wait`'s `:deck_waiting` read as the person), but only those they can answer or
+  end, as the number beside their name counts them
+  (`MishkaAutomation.Decisions.Audience.acts_on/1`), in its order, each with
   what its row shows, who asked a level card named as `reader` may read them:
   `%{cards: [...], more?: boolean()}`.
   """
   @spec waiting(map(), String.t() | nil, non_neg_integer(), map(), DateTime.t()) ::
           %{cards: [map()], more?: boolean()}
   def waiting(person, site_id, offset, reader, now \\ DateTime.utc_now()) do
+    %{person_id: id, person_site_id: own_site} = Audience.args(person.user)
+    acts_on = id |> Audience.person(own_site) |> Audience.acts_on()
+
     person
     |> deck(site_id, reader)
-    |> Ash.Query.filter(^Audience.open_cards())
+    |> Ash.Query.filter(^Audience.open_cards() and ^acts_on)
     |> Ash.Query.calculate(
       :workflow_name,
       :string,

@@ -276,7 +276,7 @@ defmodule MishkaAutomation.CodingSeamTest do
     end
 
     test "of a runner older than these fields is heard as before" do
-      old = %{"version" => "0.0.1", "agents" => ["codex"], "boxes" => ["container"]}
+      old = %{"version" => "0.0.1-dev", "agents" => ["codex"], "boxes" => ["container"]}
 
       assert {:ok, %Hello{agents: ["codex"], programs: [], reach: [], done: [], pushes: []}} =
                Hello.builder(old)

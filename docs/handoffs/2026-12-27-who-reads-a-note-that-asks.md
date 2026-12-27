@@ -15,6 +15,9 @@
   `waited_by/2`, so out of every deck but the owner's, and `Audience.open_cards/0` out of every number of waiting
   cards, the owner's too. A read of one card by its address starts from
   `Preparations.MayAnswer.by_address/0`, which finds it and says why it waits.
+- **Beside a person's name** on People, and in their "Has to answer", stand only the cards they can answer or end
+  (`Audience.acts_on/1`); the ones they can only read (`Audience.only_reads/1`) are a line under the list. The menu, the
+  Overview, the Control room and the tile of People count the site's.
 - **A request's title** is `note_title`, nil for whoever may not read it; `decidable` says whether the reader may decide now.
 - **A host** needs `mix ash.codegen` and `mix ash.migrate` for `owner_asked`. Its default is false: a request about a
   person's own note is answerable once its owner asked by hand.

@@ -31,8 +31,8 @@ defmodule MishkaAutomation.Knowledge.NotePage do
   alias MishkaAutomation.Knowledge.{Capture, Reader, Search, Spaces}
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.Knowledge.System.Filter
-  alias MishkaAutomation.{KnowledgeCapture, KnowledgeItem, KnowledgeNote, KnowledgeNoteVersion}
-  alias MishkaAutomation.{KnowledgePiece, KnowledgeRead, People}
+  alias MishkaAutomation.{KnowledgeCapture, KnowledgeItem, KnowledgeMemory, KnowledgeNote}
+  alias MishkaAutomation.{KnowledgeNoteVersion, KnowledgePiece, KnowledgeRead, People}
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaAutomation.Resources.Checks.KnowledgeReach
   alias MishkaAutomation.Spend.Page, as: SpendPage
@@ -95,13 +95,17 @@ defmodule MishkaAutomation.Knowledge.NotePage do
   def open_share(_note, _actor), do: nil
 
   @doc """
-  Sharing's two blocks: "Who can find it" (`who/2`) and the note's share requests, newest first,
+  Sharing's blocks: "Who can find it" (`who/2`) and the note's share requests, newest first,
   at most 20, with who asked, who decides, who answered and what became of them before (`past`,
   each line with its person as `by`). The requests are read whoever looks:
   the history of who may read a note is the note's own. The names are as `actor` may see them,
   their own by name (a master's too).
+
+  `history` is the note's own, each line with its person as `by` and, for a move, the memories as
+  `from_name` and `to_name`: only those `actor` may read, one read when it was ever moved.
   """
-  @spec sharing(KnowledgeNote.t(), map()) :: {:ok, %{who: list(), requests: list()}}
+  @spec sharing(KnowledgeNote.t(), map()) ::
+          {:ok, %{who: list(), requests: list(), history: [map()]}}
   def sharing(note, actor) do
     {:ok, who} = who(note, actor)
 
@@ -118,16 +122,43 @@ defmodule MishkaAutomation.Knowledge.NotePage do
       ])
       |> Ash.read!(actor: actor, tenant: note.site_id, authorize?: false)
 
-    {:ok, %{who: who, requests: named(requests, actor)}}
+    people =
+      requests
+      |> Enum.flat_map(& &1.past)
+      |> Enum.concat(note.history)
+      |> Enum.map(& &1["by_id"])
+      |> People.by_id(actor)
+
+    memories = memory_names(note, actor)
+
+    history =
+      for line <- by(note.history, people),
+          do:
+            Map.merge(line, %{
+              "from_name" => memories[line["from"]],
+              "to_name" => memories[line["to"]]
+            })
+
+    requests = Enum.map(requests, &%{&1 | past: by(&1.past, people)})
+    {:ok, %{who: who, requests: requests, history: history}}
   end
 
-  # Who each line of a request's `past` is of, as `by`: one read, only when there is one.
-  defp named(requests, actor) do
-    names = requests |> Enum.flat_map(& &1.past) |> Enum.map(& &1["by_id"]) |> People.by_id(actor)
+  # Who each line is of, as `by`.
+  defp by(lines, people),
+    do: Enum.map(lines, &Map.put(&1, "by", people[&1["by_id"]][:name]))
 
-    Enum.map(requests, fn request ->
-      %{request | past: Enum.map(request.past, &Map.put(&1, "by", names[&1["by_id"]][:name]))}
-    end)
+  defp memory_names(note, actor) do
+    case for line <- note.history, id <- [line["from"], line["to"]], id, uniq: true, do: id do
+      [] ->
+        %{}
+
+      ids ->
+        KnowledgeMemory
+        |> Ash.Query.filter(id in ^ids)
+        |> Ash.Query.select([:id, :name])
+        |> Ash.read!(actor: actor, tenant: note.site_id)
+        |> Map.new(&{&1.id, &1.name})
+    end
   end
 
   @doc """

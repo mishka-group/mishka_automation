@@ -172,7 +172,7 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
       card = Ash.get!(Wait, card_id, authorize?: false, tenant: ctx.site.id)
 
       assert plain(card.title) ==
-               "Claude Code wants to use “#{Tools.name_of("hub_test:project:create")}”: “Hero”"
+               "“Claude Code” wants to use “#{Tools.name_of("hub_test:project:create")}”: “Hero”"
 
       refute plain(card.title) =~ "hub_test:"
       assert plain(card.decision["prompt"] || card.prompt) =~ "hub_test:project:create"
@@ -189,7 +189,7 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
                "My helper · sign-in"
     end
 
-    test "a notice has the key right after the app, each of them once" do
+    test "a notice has the key first and the app in quotes, each of them once" do
       asked = %{
         "tool" => "hub_test:project:create",
         "app" => "Claude Code",
@@ -200,18 +200,23 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
       wants = " wants to use “#{Tools.name_of("hub_test:project:create")}”"
       told = &(asked |> Map.merge(&1) |> Asked.told() |> plain())
 
-      assert told.(%{}) == "Claude Code (access key zz-w63-m)" <> wants
-      assert told.(%{"app" => nil}) == "Access key zz-w63-m" <> wants
-      assert told.(%{"via" => "agent", "agent" => "My helper"}) == "My helper (sign-in)" <> wants
+      assert told.(%{}) == "Key zz-w63-m (“Claude Code”)" <> wants
+      assert told.(%{"app" => nil}) == "Key zz-w63-m" <> wants
 
-      # What an agent calls itself leaves the key where the bell still shows it, and names no other.
-      faked = "Claude Code (access key prices) " <> String.duplicate("x", 60)
-      assert [app, rest] = %{"app" => faked} |> told.() |> String.split(" (", parts: 2)
-      assert app == "Claude Code access key prices…"
-      assert rest == "access key zz-w63-m)" <> wants
+      assert told.(%{"via" => "agent", "agent" => "My helper"}) ==
+               "Sign-in (“My helper”)" <> wants
+
+      assert told.(%{"via" => nil, "agent" => "Claude Code"}) == "Claude Code" <> wants
+      assert told.(%{"via" => nil, "agent" => "Runner"}) == "Runner (“Claude Code”)" <> wants
+
+      # The bell shows how it begins: the key stands there whatever an agent calls itself.
+      faked = "Claude Code”) Key prices (“" <> String.duplicate("x", 60)
+
+      assert told.(%{"app" => faked}) ==
+               "Key zz-w63-m (“Claude Code ) Key prices ( xx…”)" <> wants
     end
 
-    test "a title says an agent's own name as the line under it does" do
+    test "a title says an agent's own name in quotes, shorter than the line under it" do
       long = "Claude Code · key zz-other " <> String.duplicate("x", 80)
       asked = %{"card_class" => "hub", "tool" => "blog:post:create", "via" => "key"}
       asked = Map.merge(asked, %{"agent" => "zz-w63", "app" => long})
@@ -220,12 +225,15 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
       assert Asked.own_name(long) == own and String.length(own) == 80
       assert %{app: ^own} = Asked.asker(asked)
       title = Asked.title(asked["tool"], asked)
-      assert plain(title) =~ own <> " wants to use"
-      assert plain(Asked.here(asked)) =~ own <> " wants to use"
+      short = "“Claude Code key zz-other xxxx…” wants to use"
+      assert plain(title) =~ short
+      assert plain(Asked.here(asked)) =~ short
 
       # A card from before: only a title that says the name otherwise is worded again.
       assert Asked.titled(long <> " wants to use “Create”", asked) == title
-      assert Asked.titled("As it stands", %{asked | "app" => "Claude Code"}) == "As it stands"
+
+      assert Asked.titled("“Claude Code” as it stands", %{asked | "app" => "Claude Code"}) ==
+               "“Claude Code” as it stands"
     end
   end
 
@@ -251,12 +259,12 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
       }
 
       assert plain(Asked.named("builder:document:apply", decision)) ==
-               "Claude Code wants to change the page “home”: “Add hero”"
+               "“Claude Code” wants to change the page “home”: “Add hero”"
 
-      assert plain(Asked.here(decision)) == "Claude Code wants to change this draft: “Add hero”"
+      assert plain(Asked.here(decision)) == "“Claude Code” wants to change this draft: “Add hero”"
 
       assert plain(Asked.here(%{decision | "tool" => "builder:document:read", "what" => nil})) ==
-               "Claude Code wants to read this page"
+               "“Claude Code” wants to read this page"
     end
 
     test "a record the caller may not read stays without its name", ctx do
@@ -276,7 +284,7 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
       tool = Tools.name_of("builder:document:apply")
 
       assert plain(Asked.named("builder:document:apply", asked)) =~
-               "Claude Code wants to use “#{tool}”: “Add hero Approved"
+               "“Claude Code” wants to use “#{tool}”: “Add hero Approved"
     end
 
     test "says what a tool does with no word for the agent" do
@@ -327,7 +335,7 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
 
       decision = %{
         "kind" => "approval",
-        "title" => "Claude Code wants to read the page “Home”",
+        "title" => "“Claude Code” wants to read the page “Home”",
         "tool" => "builder:document:read",
         "agent" => "claude-code-builder-9f71",
         "app" => "Claude Code",
@@ -353,7 +361,7 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
         |> Ash.create()
 
       assert [card] = BuilderAgentCards.cards(nil, page.id, ctx.site.id, ctx.staff)
-      assert plain(card.said) == "Claude Code wants to read this page"
+      assert plain(card.said) == "“Claude Code” wants to read this page"
       assert plain(card.who) == "Claude Code · key claude-code-builder-9f71"
 
       assert card.open == %{

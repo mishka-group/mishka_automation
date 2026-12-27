@@ -638,6 +638,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           default "template"
 
           options &WorkflowParts.start_options/1
+          marks_dirty false
 
           ui do
             label fn -> dgettext("mishka_gervaz", "How do you want to start?") end
@@ -792,6 +793,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           virtual true
           default "manual"
           options &WorkflowParts.trigger_options/0
+          marks_dirty false
 
           ui do
             span 2
@@ -804,6 +806,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           default "day"
           options &WorkflowParts.how_often_options/0
           visible fn state -> FormState.value(state, :trigger_type, "manual") == "schedule" end
+          marks_dirty false
 
           ui do
             label fn -> dgettext("mishka_gervaz", "How often") end

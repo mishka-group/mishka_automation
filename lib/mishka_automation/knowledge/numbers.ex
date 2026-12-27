@@ -16,9 +16,9 @@ defmodule MishkaAutomation.Knowledge.Numbers do
       site's spaces when the node does not keep them (`Knowledge.Spaces`);
     * `size/3`: the bytes the built-in system keeps, its pieces' text and their vectors, for the
       drawer; one query;
-    * `searches/2`: today's searches (UTC), how many found something, and their usual time (the
+    * `searches/2`: the searches of the site's day, how many found something, and their usual time (the
       average of the timed ones); one query;
-    * `reads/2`: the notes runs read today (UTC), "Read by runs today"'s count; one query;
+    * `reads/2`: the notes runs read on the site's day, "Read by runs today"'s count; one query;
     * `kinds/3`: the notes of each kind filter word, for the Notes cards' segments, kept to the
       memory, scope, person and run the page filters by; one query.
 

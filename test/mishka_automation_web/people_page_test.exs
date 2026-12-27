@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.{People, ProjectMember, Removal, Wait}
   alias MishkaAutomation.People.AccessForm
   alias MishkaAutomation.Test.{HubPageCase, Knowledge}
@@ -400,6 +401,27 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert_patch(view, @path)
     end
 
+    test "Show everyone empties the search box and the project that were picked", ctx do
+      view = open(as(ctx.admin))
+      search = "[data-testid=people-search]"
+      project = "[data-testid=people-project] input[name='form[project]']"
+
+      view
+      |> form("[data-testid=people-project] form")
+      |> render_change(%{"form" => %{"project" => ctx.project_id}})
+
+      view |> form(search <> " form") |> render_change(%{"form" => %{"q" => "nobody-like-this"}})
+      render_async(view)
+      render_async(view)
+      assert has_element?(view, search <> " input[name='form[q]'][value='nobody-like-this']")
+      assert has_element?(view, project <> "[value='#{ctx.project_id}']")
+
+      view |> element("[data-testid=people-clear]") |> render_click()
+      assert_patch(view, @path)
+      refute has_element?(view, search <> " input[name='form[q]'][value^=nobody]")
+      assert has_element?(view, project <> "[value=all]")
+    end
+
     test "is read a page at a time", ctx do
       for _ <- 1..11, do: person!(ctx)
 
@@ -607,6 +629,67 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert has_element?(view, "[data-testid=person-stat-answered]", "1 names them")
       refute has_element?(view, "[data-testid=person-stat-answered]", "cannot answer")
       assert has_element?(view, "[data-testid=person-card]", "Send the newsletter")
+    end
+
+    test "a person's number and their Has to answer leave out what they can only read, and say how many",
+         ctx do
+      runner = person!(ctx, :runner, true)
+      master = create_user_with_permissions!(["*"])
+      card = card!(ctx, ["role:runner"])
+
+      # What a master did on the site puts them among its people.
+      {:ok, _run} =
+        MishkaAutomation.Scope.create(
+          MishkaAutomation.Run,
+          :start,
+          %{workflow_id: ctx.workflow.id},
+          master,
+          ctx.site.id
+        )
+
+      agents = %{"tool" => "blog:post:update", "acts_as" => master.id}
+      own_ask = Map.put(card.decision, "not_by", ctx.admin.id)
+
+      for changes <- [
+            %{purpose: :hub, decision: agents, acts_with: ["*"]},
+            %{decision: own_ask}
+          ] do
+        fresh = %{id: Ash.UUIDv7.generate(), key: Ash.UUIDv7.generate()}
+
+        card
+        |> Map.merge(Map.put(fresh, :asked, ["user:" <> ctx.admin.id]))
+        |> Generator.past_card(changes)
+        |> List.wrap()
+        |> Generator.seed_all()
+      end
+
+      seen = fn person, reader ->
+        AdminSite.keep(reader, ctx.site.id)
+        view = open(as(reader), @path <> "/" <> person.id)
+
+        {texts(view, "[data-testid=person-card]"), texts(view, "[data-testid=person-only-read]"),
+         Page.person(reader, person.id)}
+      end
+
+      # A site's admin: two of the three they can only read.
+      assert {[answers], ["2 more you can only read"], %{waiting: 1, only_read: 2}} =
+               seen.(ctx.admin, ctx.admin)
+
+      assert answers =~ "Send the newsletter"
+
+      assert {[_one], ["2 more they can only read"], %{waiting: 1}} = seen.(ctx.admin, master)
+
+      # A master answers what is theirs and what the admin asked; one a role reaches has their one card.
+      assert {[_, _, _], [], %{waiting: 3, only_read: 0}} = seen.(master, master)
+      assert {[_one], [], %{waiting: 1, only_read: 0}} = seen.(runner, ctx.admin)
+
+      view = open(as(ctx.admin))
+      row = view |> texts("[data-testid=people-row]") |> Enum.find(&(&1 =~ "You"))
+      assert row =~ "1 waiting"
+
+      # The tile counts the site's, and says so.
+      tile = "[data-testid=people-stat-waiting]"
+      assert has_element?(view, tile <> "[title*='card of the site'] [data-role=value]", "3")
     end
 
     test "the access tile's note counts the removed people the table lists", ctx do

@@ -160,6 +160,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
           default "workflow"
           options &__MODULE__.scope_options/0
           visible &__MODULE__.new?/1
+          marks_dirty false
 
           ui do
             span 2

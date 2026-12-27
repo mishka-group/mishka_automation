@@ -181,6 +181,51 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
     assert deck.beyond == %{before: at, next: hd(cards).id}
   end
 
+  test "a card about a master's own notebook stands with those a site's admin can only read",
+       ctx do
+    %{card: card, admin: admin} = ctx
+
+    master =
+      create_admin("master-#{System.unique_integer([:positive])}@example.com", nil, ["*"])
+
+    own = fn hours, changes ->
+      decision = %{
+        "tool" => "knowledge.save",
+        "acts_as" => master.id,
+        "own" => "true",
+        "about" => %{"id" => Ash.UUIDv7.generate()}
+      }
+
+      Map.merge(
+        %{purpose: :hub, decision: decision, acts_with: ["*"], inserted_at: ago(card, hours)},
+        changes
+      )
+    end
+
+    seed!(card, [
+      own.(300, %{until: ago(card, -5)}),
+      own.(200, %{until: nil, given_to_id: admin.id}),
+      own.(100, %{until: ago(card, -9), acts_with: nil}),
+      %{
+        decision: Map.put(card.decision, "not_by", admin.id),
+        until: ago(card, -4),
+        inserted_at: ago(card, 250)
+      }
+    ])
+
+    load = [hub_lock: Audience.args(admin), deck_group: Audience.args(admin)]
+    deck = MishkaAutomation.deck_waiting!([load: load] ++ ctx.opts)
+    assert [fourth, third, second, first | _before] = Enum.reverse(deck)
+    last = [first, second, third, fourth]
+
+    # As they came, whoever they were given to and whenever they end.
+    assert Enum.map(last, &DateTime.diff(card.inserted_at, &1.inserted_at, :hour)) ==
+             [300, 250, 200, 100]
+
+    assert Enum.map(last, & &1.deck_group) == [6, 6, 6, 6]
+    assert Enum.map(last, & &1.hub_lock) == [:master_only, :none, :master_only, :master_only]
+  end
+
   test "before and next of an open card follow the same order over pages of cards", ctx do
     %{card: card, admin: admin} = ctx
     caller = Map.put(card.decision, "caller", true)

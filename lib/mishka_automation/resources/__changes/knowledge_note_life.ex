@@ -20,7 +20,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
       run acting as them cannot make it;
     * `step: :moved`, "Move": the note goes to `memory_id` with the reason
       (`MishkaAutomation.Knowledge.NoteMove` says where it may go and fits its scope); a wider
-      memory opens a share request instead, and the history keeps nothing until it is decided;
+      memory opens a share request instead, and the history keeps nothing until its answer moves
+      the note (`KnowledgeNoteReach`);
     * `step: :placed`, Capture's "The project" or "This workflow": a captured note leaves its
       capturer's notebook for a project's memory (`MishkaAutomation.Knowledge.NoteMove.placed/2`).
 
@@ -92,19 +93,23 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
   defp back_to(%{held_reason: reason}) when is_binary(reason), do: :needs_approval
   defp back_to(_note), do: :fresh
 
-  defp logged(%{valid?: false} = changeset, _step, _actor), do: changeset
+  @doc """
+  Appends the line of `step`, done by `actor`, to the history of the note of `changeset`. A move's
+  carries the memory it left (`from`) and the one it went to (`to`).
+  """
+  @spec logged(Changeset.t(), atom(), map() | nil) :: Changeset.t()
+  def logged(%{valid?: false} = changeset, _step, _actor), do: changeset
+  def logged(%{context: %{share_move: true}} = changeset, :moved, _actor), do: changeset
 
-  defp logged(%{context: %{share_move: true}} = changeset, :moved, _actor), do: changeset
-
-  defp logged(changeset, step, actor) do
+  def logged(changeset, step, actor) do
     line =
       %{
         "what" => Atom.to_string(step),
         "why" => Changeset.get_argument(changeset, :why),
         "by_id" => actor && Map.get(actor, :id),
-        "at" => DateTime.to_iso8601(DateTime.utc_now()),
-        "from" => from(changeset, step)
+        "at" => DateTime.to_iso8601(DateTime.utc_now())
       }
+      |> Map.merge(went(changeset, step))
       |> Map.reject(fn {_key, value} -> is_nil(value) end)
 
     Changeset.force_change_attribute(
@@ -114,6 +119,11 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
     )
   end
 
-  defp from(changeset, step) when step in [:moved, :placed], do: changeset.data.memory_id
-  defp from(_changeset, _step), do: nil
+  defp went(changeset, step) when step in [:moved, :placed],
+    do: %{
+      "from" => changeset.data.memory_id,
+      "to" => Changeset.get_attribute(changeset, :memory_id)
+    }
+
+  defp went(_changeset, _step), do: %{}
 end

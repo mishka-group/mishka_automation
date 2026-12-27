@@ -107,6 +107,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           label: gettext("Cards waiting"),
           value: assigns.stats.waiting,
           note: waiting_note(assigns.stats),
+          help: gettext("Every open card of the site, whoever may answer it."),
           icon: "user",
           tone: :a
         },
@@ -132,6 +133,7 @@ defmodule MishkaAutomationWeb.People.Parts do
       <div
         :for={tile <- @tiles}
         class={[card(), "flex items-center gap-3 px-4 py-3.5"]}
+        title={tile[:help]}
         data-testid={"people-stat-#{tile.key}"}
       >
         <span class={[
@@ -908,6 +910,11 @@ defmodule MishkaAutomationWeb.People.Parts do
   attr(:person, :map, required: true)
   attr(:answer_time, :any, default: nil)
 
+  attr(:only_read, :integer,
+    default: 0,
+    doc: "the cards that reach them too, which they can neither answer nor end"
+  )
+
   def has_to_answer(assigns) do
     assigns = assign(assigns, :first, first(assigns.person))
 
@@ -982,9 +989,30 @@ defmodule MishkaAutomationWeb.People.Parts do
       >
         {gettext("Show more")}
       </button>
+      <p
+        :if={@only_read > 0}
+        class="mt-2.5 text-[11.5px] font-medium text-[#6f6d68]"
+        data-testid="person-only-read"
+      >
+        {only_read_text(@person, @only_read)}
+      </p>
     </section>
     """
   end
+
+  defp only_read_text(%{me?: true}, count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 more you can only read}}\n* {{{$count} more you can only read}}",
+        count: count
+      )
+
+  defp only_read_text(_person, count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 more they can only read}}\n* {{{$count} more they can only read}}",
+        count: count
+      )
 
   # The reader's own cards are their deck (`mine`); another person's deck is theirs alone to open,
   # so the link opens the decisions and each card above opens itself.

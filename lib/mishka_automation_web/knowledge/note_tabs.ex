@@ -879,7 +879,13 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         note: note,
         block: block,
         rows: who_rows(note, (read && read.who) || []),
-        history: history(note, (read && read.requests) || [], actor, assigns.context[:decides?]),
+        history:
+          history(
+            %{note | history: (read && read.history) || note.history},
+            (read && read.requests) || [],
+            actor,
+            assigns.context[:decides?]
+          ),
         ask?: assigns.context[:may_ask?] == true
       )
 
@@ -1184,6 +1190,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   defp by(name) when is_binary(name) and name != "", do: name
   defp by(_nobody), do: gettext("a person")
 
+  defp answered(nil, why), do: why
   defp answered(line, why) when is_binary(why) and why != "", do: line <> ": \"" <> why <> "\""
   defp answered(line, _why), do: line
 
@@ -1192,19 +1199,36 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
     %{
       kind: line["what"],
-      title: history_title(line["what"]),
-      note: line["why"],
+      title: history_title(line),
+      note: line |> history_by() |> answered(line["why"]),
       at: at,
       dot: "bg-[#cfcdc6]"
     }
   end
 
-  defp history_title("old"), do: gettext("Marked old")
-  defp history_title("fresh"), do: gettext("Marked fresh again")
-  defp history_title("archived"), do: gettext("Archived")
-  defp history_title("back"), do: gettext("Brought back")
-  defp history_title("moved"), do: gettext("Moved to another memory")
-  defp history_title(_what), do: gettext("Changed")
+  defp history_title(%{"what" => "old"}), do: gettext("Marked old")
+  defp history_title(%{"what" => "fresh"}), do: gettext("Marked fresh again")
+  defp history_title(%{"what" => "archived"}), do: gettext("Archived")
+  defp history_title(%{"what" => "back"}), do: gettext("Brought back")
+  defp history_title(%{"what" => "mine"}), do: gettext("Kept for its owner alone")
+
+  defp history_title(%{"what" => what, "from_name" => "" <> from, "to_name" => "" <> to})
+       when what in ["moved", "placed"],
+       do: gettext("Moved from {$from} to {$to}", from: from, to: to)
+
+  defp history_title(%{"what" => what, "to_name" => "" <> to}) when what in ["moved", "placed"],
+    do: gettext("Moved to {$memory}", memory: to)
+
+  defp history_title(%{"what" => what}) when what in ["moved", "placed"],
+    do: gettext("Moved to another memory")
+
+  defp history_title(_line), do: gettext("Changed")
+
+  defp history_by(%{"what" => "mine", "by" => "" <> name}),
+    do: gettext("“Only me” by {$person}", person: name)
+
+  defp history_by(%{"by" => "" <> name}), do: gettext("By {$person}", person: name)
+  defp history_by(_nobody_named), do: nil
 
   defp at(text) when is_binary(text) do
     case DateTime.from_iso8601(text) do

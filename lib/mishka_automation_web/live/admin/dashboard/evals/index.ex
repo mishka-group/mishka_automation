@@ -233,8 +233,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   def handle_event("view", %{"view" => view}, socket) when view in @views,
     do: {:noreply, go(socket, %{"filter" => view})}
 
-  def handle_event("clear", _params, socket),
-    do: {:noreply, push_patch(socket, to: Routes.evals_path())}
+  # Words that were typed stay in a gervaz form when its defaults change, so the empty value is put
+  # into the box (`MishkaGervaz.Form.Web.Live.put_values/2`).
+  def handle_event("clear", _params, socket) do
+    MishkaGervaz.Form.Web.Live.put_values("evals-search-form", %{q: nil})
+    {:noreply, push_patch(socket, to: Routes.evals_path())}
+  end
 
   def handle_event("retry", _params, %{assigns: %{failed?: true}} = socket),
     do: {:noreply, read(socket)}

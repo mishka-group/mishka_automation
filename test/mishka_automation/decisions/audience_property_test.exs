@@ -23,6 +23,8 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
     %{sites: [create_site!(), create_site!()]}
   end
 
+  defp last_groups(group), do: if(group in [5, 6], do: group)
+
   defp each_pair(world, fun) do
     for card <- world.cards, person <- world.people, do: fun.(card, person)
   end
@@ -46,8 +48,9 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
       tenant: person.site_id
     )
     |> Ash.Query.filter(id in ^ids)
+    |> Ash.Query.load(deck_group: Audience.args(person))
     |> Ash.read!(authorize?: false)
-    |> MapSet.new(& &1.id)
+    |> Map.new(&{&1.id, &1.deck_group})
   end
 
   describe "the deck, the answer and the People rows read the reference" do
@@ -83,8 +86,14 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
                   only_mine and AudienceReference.reads_all?(person)
                 )
 
-              assert MapSet.member?(read, card.id) == expected,
+              assert is_map_key(read, card.id) == expected,
                      "world #{seed}: deck #{inspect(card.asked)} #{card.purpose} for #{person.id}"
+
+              if expected do
+                assert last_groups(read[card.id]) ==
+                         AudienceReference.stands_last(card, person, world),
+                       "world #{seed}: group of #{card.purpose} for #{person.id}"
+              end
             end
           end
 
@@ -111,8 +120,15 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
                 world
               )
 
+            only_read = fn person ->
+              Enum.count(
+                asking,
+                &(waits?.(&1, person) and AudienceReference.only_reads?(&1, person.user, world))
+              )
+            end
+
             for person <- people do
-              expected = Enum.count(asking, &waits?.(&1, person))
+              expected = Enum.count(asking, &waits?.(&1, person)) - only_read.(person)
 
               assert person.waiting == expected,
                      "world #{seed}: #{person.id} on #{inspect(site_id)} waits on #{person.waiting}"
@@ -120,7 +136,9 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
 
             # `one/2` is the page's read for one person: someone with cards and someone with none.
             for person <- both_sides(people, &(&1.waiting > 0)) do
-              assert Roster.one(site_id, person.id).waiting == person.waiting,
+              one = Roster.one(site_id, person.id)
+
+              assert {one.waiting, one.only_read} == {person.waiting, only_read.(person)},
                      "world #{seed}: #{person.id} alone on #{inspect(site_id)}"
             end
 

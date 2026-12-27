@@ -126,7 +126,7 @@ shows the same commands. There is none yet, so build it, as below. The download 
 Elixir. It is for a system as new as Ubuntu 22.04 or Debian 12, with glibc, so not for Alpine:
 
 ```sh
-VERSION=0.3.0
+VERSION=0.0.1
 FILES=https://github.com/mishka-group/mishka_automation/releases/download/runner-v$VERSION
 cd ~
 curl -fLO $FILES/mishka-runner-$VERSION-linux-$(uname -m).tar.gz
@@ -152,9 +152,9 @@ git clone https://github.com/mishka-group/mishka_automation
 cd mishka_automation/runner
 mix local.hex --force && mix local.rebar --force
 MIX_ENV=prod mix deps.get --only prod
-MIX_ENV=prod mix release --path ~/mishka-runner-0.3.0
+MIX_ENV=prod mix release --path ~/mishka-runner-0.0.1
 mkdir -p ~/.local/bin
-ln -sfn ~/mishka-runner-0.3.0/bin/mishka-runner ~/.local/bin/mishka-runner
+ln -sfn ~/mishka-runner-0.0.1/bin/mishka-runner ~/.local/bin/mishka-runner
 export PATH="$HOME/.local/bin:$PATH"
 mishka-runner status
 ```
@@ -165,8 +165,8 @@ Either way it says "This machine is not paired yet."
 adds Elixir; for another language write one like it. Both together take about 2 GB of the disk:
 
 ```sh
-docker build --tag my-runner ~/mishka-runner-0.3.0/image
-docker build --tag my-elixir --file ~/mishka-runner-0.3.0/image/elixir.Dockerfile ~/mishka-runner-0.3.0/image
+docker build --tag my-runner ~/mishka-runner-0.0.1/image
+docker build --tag my-elixir --file ~/mishka-runner-0.0.1/image/elixir.Dockerfile ~/mishka-runner-0.0.1/image
 ```
 
 **3. Write the settings into a file** only you can read, with the image, the model and its key. The key is one made
@@ -362,6 +362,10 @@ what is pushed.
 its own Erlang, so a computer needs neither Elixir nor Erlang for it; an escript would need Erlang. It is built in one
 fixed image on the oldest system it is for (`runner/rel/Dockerfile`), and the same commit gives the same bytes, so
 anybody can build it again and compare. Every file is started on plain systems before it is kept.
+
+Everything in the file has its licence in `licenses/`: a package brings its own text, and `runner/rel/licenses` holds those of
+Erlang, of what is built into it, of Elixir and of the runner. `rel/try.sh` fails when one is missing. With another version
+of Erlang, compare that folder with the `vendor.info` files in Erlang's source.
 
 1. Set the version in `runner/mix.exs`, commit it and wait until CI is green.
 2. Start the workflow by hand. It makes and tries the files, keeps them as an artifact and releases nothing.

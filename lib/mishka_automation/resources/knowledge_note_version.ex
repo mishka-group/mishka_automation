@@ -68,6 +68,21 @@ defmodule MishkaAutomation.KnowledgeNoteVersion do
                  required?: false
     end
 
+    read :of_waiting do
+      description "Which versions, named by themselves or by their note, are of a note that waits for a person, on any site: asked before an agent is handed their text."
+      multitenancy :bypass
+      argument :ids, {:array, :uuid}, allow_nil?: false
+      argument :note_ids, {:array, :uuid}, allow_nil?: false
+
+      filter expr(
+               (id in ^arg(:ids) or note_id in ^arg(:note_ids)) and
+                 (note.state == :needs_approval or
+                    (note.state in [:old, :archived] and not is_nil(note.held_reason)))
+             )
+
+      prepare build(select: [:id, :note_id])
+    end
+
     create :write do
       description "A note's new version, written only by the note's own add and edit."
       accept [:number, :text, :summary, :what_changed, :by_id]
