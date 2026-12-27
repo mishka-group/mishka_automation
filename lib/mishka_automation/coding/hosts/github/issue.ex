@@ -11,7 +11,12 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
   | Outcome | When |
   |---|---|
   | `ok` | it was read |
+  | `changed` | it is closed, or its words are not those of `seen` any more; `why` says which |
   | `none` | the run names no issue, so GitHub is not asked |
+
+  `seen` is the seal an earlier step read its title and text under
+  (`MishkaAutomation.Coding.Hosts.GitHub.NewIssue`). With it, a step after a person's yes acts only on the
+  words the person saw. It costs one call more.
 
   What it hands on is what anyone may have written. `outside` says whether somebody who does not belong to
   the repository wrote the issue or a comment of it: a Coding agent step takes that as its "words from
@@ -61,6 +66,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
         enforce: true,
         derives: "sanitize(trim) validate(string, not_empty, max_len=300)",
         doc: "Its number, such as `12`, or its address on GitHub."
+
+      field :seen, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=300])",
+        doc: "The seal its words had when they were looked at. Empty reads it as it is."
     end
   end
 
@@ -85,12 +94,22 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
       field :outside, boolean(),
         derives: "validate(optional=[boolean])",
         doc: "Whether somebody who does not belong to the repository wrote some of it."
+
+      field :why, String.t(),
+        derives: "validate(optional=[string])",
+        doc: "On `changed`: what changed."
     end
   end
 
   @impl StepType
   @doc "The issue."
   def output, do: Output
+
+  @impl StepType
+  @doc "`changed` is an outcome only of a step that names the words it saw (`seen`)."
+  def outcomes_of(%{seen: seen}) when seen not in [nil, ""], do: ["ok", "changed", "none"]
+  def outcomes_of(%{"seen" => seen}) when seen not in [nil, ""], do: ["ok", "changed", "none"]
+  def outcomes_of(_settings), do: ["ok", "none"]
 
   @impl StepType
   def asked_by, do: "GitHub, issue, ticket, bug report, comments, pull request text"
@@ -101,7 +120,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
     do: %{
       connection: gettext("Connection"),
       repository: gettext("Repository"),
-      issue: gettext("Issue")
+      issue: gettext("Issue"),
+      seen: gettext("Only while its words are")
     }
 
   @impl StepType
@@ -118,7 +138,9 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
 
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do
-    issue = settings.issue |> Helpers.written(Map.get(params, :input) || %{}) |> String.trim()
+    data = Map.get(params, :input) || %{}
+    issue = settings.issue |> Helpers.written(data) |> String.trim()
+    seen = seen(settings.seen, data)
 
     cond do
       issue == "" ->
@@ -128,9 +150,13 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
         {:ok, sampled(settings)}
 
       true ->
-        read(settings, issue, context)
+        read(settings, issue, seen, context)
     end
   end
+
+  # A seal the run does not hold is none that fits, so nothing is done on it.
+  defp seen(seen, _data) when seen in [nil, ""], do: nil
+  defp seen(seen, data), do: seen |> Helpers.written(data) |> String.trim()
 
   defp sampled(%{connection: name, repository: repository}) do
     said =
@@ -153,28 +179,48 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
     }
   end
 
-  defp read(settings, issue, context) do
-    with {:ok, {number, work}} <- Signed.ask(settings, context, &asked(&1, settings, issue)) do
-      words = Repositories.words(work)
+  defp read(settings, issue, seen, context) do
+    with {:ok, answer} <- Signed.ask(settings, context, &asked(&1, settings, issue, seen)),
+         do: {:ok, said(answer)}
+  end
 
-      {:ok,
-       %{
-         outcome: "ok",
-         output: %{
-           "number" => String.to_integer(number),
-           "title" => words.title,
-           "body" => words.body,
-           "comments" => words.comments,
-           "url" => words.url,
-           "outside" => words.outside?
-         }
-       }}
+  defp said({:changed, why}), do: %{outcome: "changed", output: %{"why" => why}}
+
+  defp said({number, work}) do
+    words = Repositories.words(work)
+
+    %{
+      outcome: "ok",
+      output: %{
+        "number" => String.to_integer(number),
+        "title" => words.title,
+        "body" => words.body,
+        "comments" => words.comments,
+        "url" => words.url,
+        "outside" => words.outside?
+      }
+    }
+  end
+
+  defp asked(client, %{repository: repository}, issue, seen) do
+    with {:ok, number} <- Repository.number(client.connection, repository, issue),
+         :same <- same(client, repository, number, seen),
+         {:ok, work} <- Repository.work(client, repository, number) do
+      {:ok, {number, work}}
+    else
+      {:changed, _why} = changed -> {:ok, changed}
+      {:error, failure} -> {:error, failure}
     end
   end
 
-  defp asked(client, %{repository: repository}, issue) do
-    with {:ok, number} <- Repository.number(client.connection, repository, issue),
-         {:ok, work} <- Repository.work(client, repository, number),
-         do: {:ok, {number, work}}
+  defp same(_client, _repository, _number, nil), do: :same
+
+  defp same(client, repository, number, seen) do
+    case Repository.opened(client, repository, String.to_integer(number)) do
+      {:ok, %{open?: false}} -> {:changed, gettext("It is closed already.")}
+      {:ok, %{seal: ^seen}} -> :same
+      {:ok, _other_words} -> {:changed, gettext("Its words changed since they were looked at.")}
+      {:error, failure} -> {:error, failure}
+    end
   end
 end

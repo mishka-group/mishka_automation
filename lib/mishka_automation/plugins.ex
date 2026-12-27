@@ -179,6 +179,8 @@ defmodule MishkaAutomation.Plugins do
         GitHub.PullRequest,
         GitHub.OpenWork,
         GitHub.Issue,
+        GitHub.NewIssue,
+        GitHub.HeldIssues,
         GitHub.PullNews,
         GitHub.FlakyTests
       ]

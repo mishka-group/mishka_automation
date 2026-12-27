@@ -279,6 +279,15 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       validate attribute_equals(:state, :answered)
     end
 
+    update :count_waiting do
+      description "One more thing waits for the answer of this open card, which says how many do now (`MishkaAutomation.Arrivals`)."
+      require_atomic? false
+      argument :waiting, :integer, allow_nil?: false, constraints: [min: 1]
+      change get_and_lock_for_update()
+      validate attribute_equals(:state, :open), before_action?: true
+      change MishkaAutomation.Resources.Changes.CountWaiting
+    end
+
     update :remind do
       description "Its reminder came: the people are told again, unless the quiet hours hold it."
       require_atomic? false
@@ -343,6 +352,14 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       description "Who may answer, as the step named them: `user:<id>`, `role:<role>`, `permission:<name>`."
     end
 
+    attribute :urgent, :boolean do
+      public? true
+      allow_nil? false
+      default false
+
+      description "Whether the step that asks is set to Urgent: the card is marked, and stands before the others in the deck."
+    end
+
     attribute :answer_kind, :atom do
       public? true
       constraints one_of: [:approved, :changes, :rejected, :answered]
@@ -352,14 +369,6 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       public? true
       constraints one_of: [:wrong, :not_now, :should_not, :other]
     end
-    attribute :urgent, :boolean do
-      public? true
-      allow_nil? false
-      default false
-
-      description "Whether the step that asks is set to Urgent: the card is marked, and stands before the others in the deck."
-    end
-
 
     attribute :answered_where, :atom do
       public? true

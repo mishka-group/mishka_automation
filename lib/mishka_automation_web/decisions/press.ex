@@ -84,10 +84,14 @@ defmodule MishkaAutomationWeb.Decisions.Press do
 
   @doc """
   What a person reads of `card` before they answer, as one number: the card's state and its
-  decision. A reminder or a card given to someone else does not change it. A page that draws
+  decision. A reminder, a card given to someone else or one more thing that waits for the same answer
+  (`MishkaAutomation.Decisions.Card.since/1`) does not change it. A page that draws
   something read for the person on the decision compares the press with a card that has it too.
   """
   @spec version(map()) :: non_neg_integer()
+  def version(%{state: state, decision: %{"waiting" => _count} = decision}),
+    do: version(%{state: state, decision: Map.delete(decision, "waiting")})
+
   def version(%{state: state, decision: decision}), do: :erlang.phash2({state, decision})
 
   @doc "Whether the `version` an event sent is the one `card` has now."

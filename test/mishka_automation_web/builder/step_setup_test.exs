@@ -186,7 +186,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
-  for type <- ~w(github.pull_news github.pull_request) do
+  for type <- ~w(github.pull_news github.pull_request github.new_issue) do
     test "a #{type} step says under its fields which connection the site has instead", ctx do
       type = unquote(type)
       "github." <> id = type

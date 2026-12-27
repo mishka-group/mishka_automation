@@ -1175,11 +1175,22 @@ defmodule MishkaAutomation.Decisions.Card do
 
   @doc """
   What changed since `card` was asked, for whoever decides it now: the line it was drawn again with
-  (`MishkaAutomation.Hub.AskedCard.look_again/1`). Nil for a card that is as it was asked, and once
-  it ended.
+  (`MishkaAutomation.Hub.AskedCard.look_again/1`), or how many things wait for its one answer by now
+  (`MishkaAutomation.Arrivals`). Nil for a card that is as it was asked, and once it ended.
   """
   @spec since(map() | nil) :: String.t() | nil
   def since(%{state: :open, decision: %{"since" => "" <> since}}), do: since
+
+  def since(%{state: :open, decision: %{"waiting" => count}}) when is_integer(count),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{{$count} waits for this answer now.}}\n* {{{$count} wait for this answer now.}}"
+        ),
+        count: count
+      )
+
   def since(_as_asked_or_ended), do: nil
 
   @doc """

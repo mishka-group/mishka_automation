@@ -224,6 +224,15 @@ defmodule MishkaAutomation.Test.FilledSteps do
       "repository" => "octo-org/site",
       "hours" => 24
     },
+    "github.new_issue" => %{
+      "connection" => "Gone service",
+      "repository" => "octo-org/site",
+      "event" => "{{input}}",
+      "each_writer" => 5,
+      "each_day" => 30,
+      "letters" => 4000
+    },
+    "github.held_issues" => %{"answer" => "check"},
     "github.pull_news" => %{
       "connection" => "Gone service",
       "repository" => "octo-org/site",
