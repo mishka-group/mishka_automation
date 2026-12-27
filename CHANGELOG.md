@@ -61,6 +61,8 @@
   and say yes. Anyone else who could answer it reads that an agent wants to, and may end it.
 - A card about a person's own note that they have not asked to share is on nobody else's list and in no number of
   theirs: only its owner can do something with it.
+- In Decisions, the cards a person can only end stand after all the others. The card of an agent's call about a person's
+  own notebook names that person alone under "Who may answer". "Cards waiting" on People counts what the menu counts.
 - An Undo of an approval, and a No, leave a note where a person moved it since, so neither lets more people read it.
   The card of a note says how long an answer can be taken back, and who would read the note: "everyone on this site".
 - A card that asks to share a note says to each reader what they may read: whoever decides reads its title and text on

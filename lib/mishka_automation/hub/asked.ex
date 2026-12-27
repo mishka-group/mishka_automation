@@ -146,13 +146,21 @@ defmodule MishkaAutomation.Hub.Asked do
   """
   @spec title_for_anyone(map() | nil) :: String.t()
   def title_for_anyone(%{"own" => true, "own_of" => "" <> person, "tool" => tool}),
-    do: plain("default", own_sentence(tool), person: person)
+    do: plain("default", own_sentence(tool), person: person_within(person))
 
   def title_for_anyone(%{"tool" => "" <> tool} = decision),
     do: title(tool, %{"tool" => tool, "about" => kind_only(decision["about"])})
 
   def title_for_anyone(_decision),
     do: plain("default", gettext_noop("An agent asks to use a tool"), [])
+
+  # "A master" (`MishkaAutomation.People.kept/1`) is no name, so it is written as a word of the sentence.
+  defp person_within(person) do
+    case person in ["A master", MishkaAutomation.People.a_master()] do
+      true -> plain("default", gettext_noop("a master"), [])
+      false -> person
+    end
+  end
 
   defp own_sentence("knowledge.save"),
     do: gettext_noop("An agent wants to keep a note in {$person}'s own notebook")

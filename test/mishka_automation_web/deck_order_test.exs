@@ -195,7 +195,7 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
     assert has_element?(
              view,
              "[data-testid=deck-order]",
-             "Yours first, then what somebody waits for, then what ends soonest, then the oldest."
+             "Yours first, then what somebody waits for, then what ends soonest, then the oldest. What you can only end comes last."
            )
 
     {:ok, view, _html} = live(ctx.conn, @path <> "?tab=answered")

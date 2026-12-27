@@ -16,8 +16,8 @@ defmodule MishkaAutomationWeb.OwnNoteCardTest do
   require Ash.Query
 
   alias MishkaAutomation.Decisions.Card
-  alias MishkaAutomation.Hub.Call
-  alias MishkaAutomation.{KnowledgeNote, Scope, Wait}
+  alias MishkaAutomation.Hub.{Asked, Call}
+  alias MishkaAutomation.{KnowledgeNote, People, Scope, Wait}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
   alias MishkaCmsCore.Install.Extensions
@@ -89,6 +89,12 @@ defmodule MishkaAutomationWeb.OwnNoteCardTest do
     |> Ash.Query.filter(id == ^id)
     |> Ash.read_one!()
   end
+
+  defp deck(person),
+    do:
+      [actor: person, tenant: person.site_id]
+      |> MishkaAutomation.deck_waiting!()
+      |> Enum.map(& &1.id)
 
   defp answer(card, person, answer),
     do: Scope.update(card, :answer, %{answer: %{"answer" => answer, "note" => "No."}}, person)
@@ -171,6 +177,43 @@ defmodule MishkaAutomationWeb.OwnNoteCardTest do
         assert {:refused, _ended} = Call.status(hub, call)
         assert notes(ctx) == []
       end
+    end
+
+    test "stands after every card a person can answer, for who may only end it", ctx do
+      %{card: theirs} = asked!(ctx)
+      %{card: mine} = asked!(%{ctx | owner: ctx.chief})
+      Ash.Seed.update!(theirs, %{until: DateTime.add(DateTime.utc_now(), 60)})
+
+      assert deck(ctx.chief) == [mine.id, theirs.id]
+      assert deck(ctx.owner) == [theirs.id]
+    end
+
+    test "names its person alone under who may answer, a new card and an older one", ctx do
+      %{card: card} = asked!(ctx)
+      name = card.decision["own_of"]
+
+      for card <- [card, older!(card)], person <- [ctx.owner | others(ctx)] do
+        view = open(person, card.id)
+        assert view |> element("[data-testid=chosen-who]") |> render() =~ name
+        refute has_element?(view, "[data-testid=chosen-who]", "Anyone who")
+
+        assert has_element?(
+                 view,
+                 "[data-testid=chosen-others]",
+                 "Others who answer such cards can only end it."
+               )
+      end
+    end
+
+    test "a master is a word of its sentence, not a name" do
+      sentence =
+        Asked.title_for_anyone(%{
+          "own" => true,
+          "own_of" => People.a_master(),
+          "tool" => @save
+        })
+
+      assert unmarked(sentence) == "An agent wants to keep a note in a master's own notebook"
     end
 
     test "says no word of it to another person's agent", ctx do

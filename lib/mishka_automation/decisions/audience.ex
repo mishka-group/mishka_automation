@@ -652,6 +652,19 @@ defmodule MishkaAutomation.Decisions.Audience do
   defp asks_own(person),
     do: asks_here(expr(scope == :personal and owner_id == ^person.deep))
 
+  @doc """
+  Whether `person`, whom the open card waits for, can only end it: it is about something only the
+  person it acts as may read, or asks to share a note that is gone (`hub_lock/1`, `:own` and
+  `:gone`). The parts that tell a card apart, not the whole lock, so a list may sort by it.
+  """
+  @spec ends_only(person()) :: Ash.Expr.t()
+  def ends_only(person) do
+    expr(
+      (purpose == :hub and not (^acts(person)) and ^own_card()) or
+        (purpose == :share and state == :open and not (^asks_here(expr(true))))
+    )
+  end
+
   @doc "Whether `person` may approve the open share card or keep its note narrow, now."
   @spec decides_share(person()) :: Ash.Expr.t()
   def decides_share(person), do: expr(^named_share(person) and ^share_readable())
