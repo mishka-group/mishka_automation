@@ -359,8 +359,13 @@ provider whose cap stops its steps, a plugin that failed, a sandbox run (`Mishka
 among them), and a call that may cost more than the whole cap ("Stopped: this call could cost
 $10.24, more than the site's budget of the month holds in all ($1.00). …"). Such a step is not tried
 again, whatever its retry policy says: the call answers `t:MishkaAutomation.AI.Call.final/0` beside its
-sentence, so it holds for a site of any language. One run links the
-budget or the provider's Limits that refused it, for a person who may read them.
+sentence, so it holds for a site of any language. The row of the step keeps what stopped its call
+(`StepRun.call_stopped_by`, `t:MishkaAutomation.Spend.Gate.call_stopped_by/0`): a budget's or a provider's id,
+with the limit of a run it reached, or the group's key. By it One run and the assistant link the budget, the
+provider's Limits or the group, for a person who may read them, and a trial of an example says that a budget
+stopped it instead of calling the example wrong. A row from before it was kept is read by its sentence, which
+only a site in English wrote so. A plugin that stops a call may name what did it, `call_stopped_by` beside
+`stop`; without it the row keeps an empty map.
 
 A waiting run takes one of its workflow's runs at once, as one that waits for a person does. It ends
 when a person stops it, or when its group's own time limit passes. One run names what holds it and

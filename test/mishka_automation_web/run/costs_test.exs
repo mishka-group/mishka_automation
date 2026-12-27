@@ -201,6 +201,11 @@ defmodule MishkaAutomationWeb.Run.CostsTest do
              Calls.none(none, %{step_run: %{error: "Stopped: one run may spend $1."}})
 
     assert unmarked(stopped) =~ "one run may spend $1."
+
+    # A row that keeps what stopped its call says so in any language.
+    kept = %{error: "Angehalten: das Budget ist verbraucht.", call_stopped_by: %{"id" => "b"}}
+    assert %{key: "held", text: text} = Calls.none(none, %{step_run: kept})
+    assert unmarked(text) =~ "cost nothing. Angehalten: das Budget ist verbraucht."
     assert %{key: "sandbox"} = Calls.none(none, %{step_run: %{error: nil, recorded: true}})
     assert %{key: "none"} = Calls.none(none, %{step_run: nil})
     assert Calls.none(%{model_calls: 1}, %{step_run: nil}) == nil

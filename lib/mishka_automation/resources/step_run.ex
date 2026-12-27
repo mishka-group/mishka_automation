@@ -368,6 +368,7 @@ defmodule MishkaAutomation.StepRun do
         :output,
         :error,
         :final,
+        :call_stopped_by,
         :finished_at,
         :recorded,
         :level_gate,
@@ -390,6 +391,7 @@ defmodule MishkaAutomation.StepRun do
         :output,
         :error,
         :final,
+        :call_stopped_by,
         :finished_at,
         :recorded,
         :level_gate,
@@ -548,6 +550,10 @@ defmodule MishkaAutomation.StepRun do
       public? true
 
       description "A failed step's: whether the same try would only fail again, as the step itself said (its question was empty, its provider turned the request down), so nothing was tried again. An eval counts such a step as failed work, and any other whose model never answered as no result. Nil for a step that did not fail."
+    end
+
+    attribute :call_stopped_by, :map do
+      description "What stopped a failed step's model call before it was sent (`t:MishkaAutomation.Spend.Gate.call_stopped_by/0`): the budget or the provider's cap, or a limit of its own run. Nil for a step that was not stopped so."
     end
 
     attribute :finished_at, :utc_datetime_usec, public?: true
