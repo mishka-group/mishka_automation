@@ -43,6 +43,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.Signals
+  alias MishkaAutomation.Resources.Changes.CloseShares
   alias MishkaAutomation.Resources.Checks.{KnowledgeReach, ProjectRole}
   alias MishkaAutomation.Resources.Validations.{KnowledgeMemoryName, KnowledgeMemorySystem}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -216,6 +217,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
       require_atomic? false
       validate {TenantContext, require_master: false}
       validate attribute_equals(:origin, :made)
+      change {CloseShares, of: :memory}
     end
 
     destroy :master_destroy do
@@ -224,6 +226,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       validate attribute_equals(:origin, :made)
+      change {CloseShares, of: :memory}
       change TenantFromSite
     end
   end

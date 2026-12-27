@@ -11,7 +11,10 @@ defmodule MishkaAutomation.Project do
   The person who makes a project is its first publisher, written in the same transaction through
   the `:members` relationship. Managing projects needs the project area
   (`admin:dashboard:automation:project`); changing one also needs to be its publisher. A project
-  with workflows cannot be deleted: move them first. A site has one project of a name, letters big or
+  with workflows cannot be deleted: move them first. Nor can one with a coding task at work or
+  waiting for a person: a person ends it first
+  (`MishkaAutomation.Resources.Validations.NoTaskAtWork`). What goes with a deleted one is counted and
+  said before (`MishkaAutomation.Project.Losses`). A site has one project of a name, letters big or
   small alike (`MishkaAutomation.Resources.Validations.ProjectName`).
 
   A site has no project until Automation is first used there: its first workflow makes one, the
@@ -32,9 +35,9 @@ defmodule MishkaAutomation.Project do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [MishkaAutomation.Resources.Fragments.ProjectAdmin]
 
-  alias MishkaAutomation.Resources.Changes.StillAsOpened
+  alias MishkaAutomation.Resources.Changes.{CloseShares, StillAsOpened}
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
-  alias MishkaAutomation.Resources.Validations.ProjectName
+  alias MishkaAutomation.Resources.Validations.{NoTaskAtWork, NoWorkflows, ProjectName}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -132,20 +135,24 @@ defmodule MishkaAutomation.Project do
     end
 
     destroy :destroy do
-      description "Deletes a project of the person's own site that has no workflows."
+      description "Deletes a project of the person's own site that has no workflows and no coding task at work; its other tasks, notes and saved templates go with it."
       primary? true
       require_atomic? false
       validate {TenantContext, require_master: false}
-      validate {MishkaAutomation.Resources.Validations.NoWorkflows, []}
+      validate NoWorkflows
+      validate NoTaskAtWork
+      change {CloseShares, of: :project}
     end
 
     destroy :master_destroy do
-      description "Deletes a project of any site that has no workflows: a master."
+      description "Deletes a project of any site that has no workflows and no coding task at work; its other tasks, notes and saved templates go with it: a master."
       require_atomic? false
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
-      validate {MishkaAutomation.Resources.Validations.NoWorkflows, []}
+      validate NoWorkflows
+      validate NoTaskAtWork
+      change {CloseShares, of: :project}
     end
   end
 
@@ -222,6 +229,35 @@ defmodule MishkaAutomation.Project do
 
     has_many :members, MishkaAutomation.ProjectMember, public?: true
     has_many :workflows, MishkaAutomation.Workflow, public?: true
+
+    # What goes with it when it is deleted (`MishkaAutomation.Project.Losses`).
+    has_many :coding_tasks, MishkaAutomation.CodingTask
+    has_many :saved_templates, MishkaAutomation.SavedTemplate
+    has_many :memories, MishkaAutomation.KnowledgeMemory
+
+    has_many :log_lines, MishkaAutomation.RunEvent do
+      destination_attribute :about_project_id
+    end
+
+    has_many :notes, MishkaAutomation.KnowledgeNote do
+      no_attributes? true
+      read_action :engine_read
+      filter expr(project_id == parent(id) or memory.project_id == parent(id))
+    end
+
+    has_many :sources, MishkaAutomation.KnowledgeSource do
+      no_attributes? true
+      filter expr(memory.project_id == parent(id))
+    end
+
+    has_many :share_requests, MishkaAutomation.KnowledgeShareRequest do
+      no_attributes? true
+
+      filter expr(
+               to_memory.project_id == parent(id) or note.project_id == parent(id) or
+                 note.memory.project_id == parent(id)
+             )
+    end
   end
 
   aggregates do
@@ -265,6 +301,37 @@ defmodule MishkaAutomation.Project do
       authorize? false
 
       description "Its workflows that fail or wait for a person: the Control room's map draws the projects with the most first."
+    end
+
+    count :coding_task_count, :coding_tasks, authorize?: false
+    count :saved_template_count, :saved_templates, authorize?: false
+    count :log_line_count, :log_lines, authorize?: false
+
+    count :made_memory_count, :memories do
+      filter expr(origin == :made)
+      authorize? false
+    end
+
+    count :note_count, :notes do
+      read_action :engine_read
+      filter expr(is_nil(archived_at))
+      authorize? false
+    end
+
+    count :archived_note_count, :notes do
+      read_action :engine_read
+      filter expr(not is_nil(archived_at))
+      authorize? false
+    end
+
+    count :open_share_count, :share_requests do
+      filter expr(state == :open)
+      authorize? false
+    end
+
+    count :source_count, :sources do
+      filter expr(is_nil(archived_at))
+      authorize? false
     end
   end
 

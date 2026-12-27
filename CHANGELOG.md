@@ -3,6 +3,12 @@
 ## 0.0.1
 
 - Initial version
+- "Delete" of a project says what goes with it for good: its coding tasks, notes, archived notes, memories made for it,
+  sources that capture by themselves, saved templates and lines of the log, each only where there is one. Before, they
+  went without a word. A project with a coding task at work, or one that waits for a person, is not deleted: the refusal
+  names the task, and a person stops it first.
+- A deleted project or memory closes the cards of the open share requests that go with it. Before, they stayed in
+  Decisions with nothing behind them.
 - An AI step whose request the provider turned down, or that a budget stopped for good, is not tried again on a site of
   any language. Before, only a site in English knew it: every other one tried the step again.
 - A server of your own that writes out speech and has no chat is added without a sentence that reads as a failure: the
