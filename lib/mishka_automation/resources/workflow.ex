@@ -1154,6 +1154,11 @@ defmodule MishkaAutomation.Workflow do
   end
 
   calculations do
+    calculate :runs_today, :integer, {MishkaAutomation.Resources.Calculations.Today, of: :runs} do
+      public? true
+      description "Its runs outside the sandbox today, on its site's clock."
+    end
+
     calculate :shown_state,
               :atom,
               expr(
@@ -1333,13 +1338,6 @@ defmodule MishkaAutomation.Workflow do
     count :well_run_count, :live_runs do
       public? true
       filter expr(state == :succeeded and not warned)
-      multitenancy :bypass
-      authorize? false
-    end
-
-    count :runs_today, :live_runs do
-      public? true
-      filter expr(inserted_at >= fragment("date_trunc('day', timezone('UTC', now()))"))
       multitenancy :bypass
       authorize? false
     end

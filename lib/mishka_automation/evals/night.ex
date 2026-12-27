@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Evals.Night do
   """
 
   alias MishkaAutomation.Settings.Store
-  alias MishkaAutomation.Triggers.Defaults
+  alias MishkaAutomation.SiteClock
 
   @key "automation.evals.night"
   @hours 0..23
@@ -89,7 +89,7 @@ defmodule MishkaAutomation.Evals.Night do
 
   @doc "The time zone the hour is said in: the site's own."
   @spec zone(String.t() | nil) :: String.t()
-  def zone(site_id), do: Defaults.get("timezone", site_id)
+  def zone(site_id), do: SiteClock.zone(site_id)
 
   @doc "Whether the night run of `site_id` starts in the hour of `now`."
   @spec due?(String.t(), DateTime.t()) :: boolean()
@@ -102,14 +102,7 @@ defmodule MishkaAutomation.Evals.Night do
 
   @doc "The hour it is on `site_id` at `now`, in its own time zone."
   @spec hour(String.t() | nil, DateTime.t()) :: 0..23
-  def hour(site_id, now), do: local(now, zone(site_id)).hour
-
-  defp local(now, zone) do
-    case DateTime.shift_zone(now, zone) do
-      {:ok, local} -> local
-      {:error, _unknown} -> now
-    end
-  end
+  def hour(site_id, now), do: SiteClock.local(now, site_id).hour
 
   @doc """
   An hour as the page says it.

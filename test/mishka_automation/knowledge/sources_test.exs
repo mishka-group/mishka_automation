@@ -98,11 +98,6 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
       assert Sources.next_run(:week, nil, from) == ~U[2026-12-21 03:00:00Z]
       assert Sources.next_run(:week, nil, ~U[2026-12-21 04:00:00Z]) == ~U[2026-12-28 03:00:00Z]
     end
-
-    test "a day starts at midnight of the zone" do
-      assert Sources.day_start(~U[2026-12-20 10:15:00Z], "Etc/UTC") == ~U[2026-12-20 00:00:00Z]
-      assert Sources.day_start(~U[2026-12-20 10:15:00Z], "Etc/UTC", 1) == ~U[2026-12-21 00:00:00Z]
-    end
   end
 
   describe "a crawl" do

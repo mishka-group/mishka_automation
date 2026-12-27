@@ -57,6 +57,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   require Ash.Query
 
   alias MishkaAutomation.Helpers.SiteField
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Triggers.HowOften
   alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaAutomationWeb.Design
@@ -574,7 +575,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         notice :next_starts do
           position {:after_group, :trigger}
           type :neutral
-          content fn state -> state |> HowOften.chosen("day") |> HowOften.note() end
+          content &HowOften.note(HowOften.chosen(&1, "day"), FormState.site_id(&1))
           show_when fn state -> FormState.value(state, :trigger_type, "manual") == "schedule" end
         end
 
@@ -838,8 +839,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         field :timezone, :select do
           virtual true
           mode :search
-          default "Etc/UTC"
-          options &WorkflowParts.timezone_options/0
+          default "site"
+          options &SiteClock.options(FormState.site_id(&1))
           visible fn state -> FormState.value(state, :trigger_type, "manual") == "schedule" end
 
           ui do

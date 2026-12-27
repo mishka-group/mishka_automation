@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   alias MishkaAutomation.{ModelJob, Scope}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Workflow.Unreadable
   alias MishkaAutomationWeb.{Design, FormState, Needs, Pickers, Routes}
   alias MishkaAutomationWeb.Run.{Costs, Words}
@@ -444,7 +445,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
       seconds when seconds < 90 -> gettext("{$n} s ago", n: seconds)
       seconds when seconds < 5400 -> gettext("{$n} min ago", n: div(seconds, 60))
       seconds when seconds < 86_400 -> gettext("{$n} h ago", n: div(seconds, 3600))
-      _days -> gettext("on {$day}", day: Calendar.strftime(at, "%-d %b"))
+      _days -> gettext("on {$day}", day: SiteClock.text(at, "%-d %b"))
     end
   end
 
@@ -579,23 +580,6 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
       {gettext("Every week"), "week"},
       {gettext("A cron line"), "cron"}
     ]
-  end
-
-  @doc """
-  The time zones the form offers: every IANA zone CLDR names
-  (`Localize.DateTime.Timezone.known_timezones/0`) that the server's time zone database knows (the
-  core's `tz`), UTC first, then by name.
-  """
-  @spec timezone_options() :: [String.t()]
-  def timezone_options do
-    known =
-      Localize.DateTime.Timezone.known_timezones()
-      |> Enum.filter(&match?({:ok, _now}, DateTime.now(&1)))
-      |> Enum.reject(&(&1 == "Etc/UTC"))
-      |> Enum.sort()
-      |> Enum.dedup()
-
-    ["Etc/UTC" | known]
   end
 
   @doc "How a webhook's call is checked."

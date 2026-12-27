@@ -106,10 +106,7 @@ defmodule MishkaAutomationWeb.HubServerTabsTest do
     end
 
     test "says a call's time in the site's zone, with the day of an earlier one", ctx do
-      {:ok, _saved} =
-        MishkaCmsCore.Settings.put("automation.triggers.timezone", "Asia/Tokyo",
-          site_id: ctx.site.id
-        )
+      site_zone!(ctx, "Asia/Tokyo")
 
       server = server!(ctx)
       tool = "outside:" <> server.prefix <> ":list"

@@ -112,7 +112,7 @@ defmodule MishkaAutomation.AI.Template.NewsletterDraft do
       Questions.approver_key(context)
     ] ++
       Parts.budget_keys() ++
-      Questions.schedule_keys() ++
+      Questions.schedule_keys(context) ++
       [Parts.voice_key(gettext("Such as: warm and short, we write to people who bake at home"))] ++
       Questions.card_keys()
   end

@@ -57,6 +57,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
 
   alias MishkaAutomation.Knowledge.{NoteForm, NotePage, Share}
   alias MishkaAutomation.Knowledge.Page.{NoteEditForm, NoteMoveForm}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter}
   alias MishkaAutomationWeb.Knowledge.{NoteActions, NoteTabs, ShareActions, Words}
@@ -399,7 +400,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
         <:sub>
           {gettext("{$source} · kept {$day} by {$person}",
             source: Words.source(@note),
-            day: Calendar.strftime(@note.inserted_at, "%-d %b"),
+            day: SiteClock.text(@note.inserted_at, "%-d %b", @note),
             person: Words.kept_by(@note)
           )}
         </:sub>

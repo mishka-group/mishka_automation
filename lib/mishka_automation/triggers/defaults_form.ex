@@ -13,9 +13,9 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Meanwhile
-  alias MishkaAutomation.Triggers.Defaults
-  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomation.{Meanwhile, SiteClock}
+  alias MishkaAutomation.Triggers.{Defaults, DefaultsForm}
+  alias MishkaAutomationWeb.FormState
 
   mishka_gervaz do
     form do
@@ -59,10 +59,18 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
         field :site_id, :hidden
 
         field :timezone, :select do
-          options &WorkflowParts.timezone_options/0
+          mode :search
+          options &DefaultsForm.zones/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Time zone of schedules") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "What a new schedule starts with. Each schedule can name its own."
+              )
+            end
           end
         end
 
@@ -209,6 +217,18 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
     |> Map.merge(%{site_id: site_id, opened: Meanwhile.opened(values)})
   end
 
+  @doc """
+  The time zones the form of `state` offers: "Same as the site" first, once a site has one of its own
+  (`MishkaAutomation.SiteClock.of_core?/0`).
+  """
+  @spec zones(map()) :: [{String.t(), String.t()}]
+  def zones(state) do
+    case SiteClock.of_core?() do
+      true -> SiteClock.options(FormState.site_id(state))
+      false -> SiteClock.zones()
+    end
+  end
+
   @doc "A default as the form's box holds it."
   @spec shown(term()) :: term()
   def shown(value) when is_integer(value), do: to_string(value)
@@ -227,6 +247,7 @@ defmodule MishkaAutomation.Triggers.DefaultsForm.Save do
   alias MishkaAutomation.Helpers.{FormSite, Value}
   alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Triggers.{Defaults, DefaultsForm}
+  alias MishkaAutomationWeb.FormState
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do

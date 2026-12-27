@@ -17,8 +17,7 @@ defmodule MishkaAutomation.Coding.Machines.Work do
   import Ash.Expr
 
   alias MishkaAutomation.{CodingMachine, CodingSubmit, CodingTask}
-  alias MishkaAutomation.Knowledge.Sources, as: Clock
-  alias MishkaAutomation.Run.List, as: Runs
+  alias MishkaAutomation.SiteClock
 
   @rows 4
   @moving [:claimed, :planning, :writing, :checking, :opening]
@@ -67,7 +66,7 @@ defmodule MishkaAutomation.Coding.Machines.Work do
   end
 
   defp numbers(machine) do
-    since = Clock.day_start(DateTime.utc_now(), Runs.zone(machine.site_id))
+    since = SiteClock.day_start(machine.site_id)
     today = expr(last_call_at >= ^since)
 
     [

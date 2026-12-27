@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Resources.Changes.Tick do
   use Ash.Resource.Change
 
   alias Ash.Changeset
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{Plugins, SiteClock}
 
   @engine %{private: %{ash_oban?: true}}
   @late 90
@@ -66,7 +66,10 @@ defmodule MishkaAutomation.Resources.Changes.Tick do
       end
 
     changeset
-    |> Changeset.force_change_attribute(:next_at, module.next_at(trigger.settings, from))
+    |> Changeset.force_change_attribute(
+      :next_at,
+      module.next_at(SiteClock.settled(trigger.settings, trigger.site_id), from)
+    )
     |> last(fired, now)
   end
 

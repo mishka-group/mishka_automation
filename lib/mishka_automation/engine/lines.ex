@@ -58,6 +58,7 @@ defmodule MishkaAutomation.Engine.Lines do
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{People, PipeKind, StepType}
   alias MishkaAutomation.Run.SiteLines
+  alias MishkaAutomation.SiteClock
 
   import MishkaAutomation.Engine.Helpers, only: [step_name: 1]
 
@@ -521,7 +522,7 @@ defmodule MishkaAutomation.Engine.Lines do
     message =
       plain("default", gettext_noop("{$step}: waits until {$time}"),
         step: step_name(step),
-        time: Calendar.strftime(wait.until, "%H:%M:%S")
+        time: SiteClock.text(wait.until, "%H:%M:%S", run)
       )
 
     meta = Map.put(at(step_run), "until", wait.until)
@@ -748,7 +749,7 @@ defmodule MishkaAutomation.Engine.Lines do
         gettext_noop("Nobody answered \"{$card}\" in time: it went to {$who}, until {$time}"),
         card: wait.title || wait.step_id,
         who: who,
-        time: Calendar.strftime(wait.until, "%Y-%m-%d %H:%M")
+        time: SiteClock.text(wait.until, "%Y-%m-%d %H:%M", wait)
       )
 
     meta = %{

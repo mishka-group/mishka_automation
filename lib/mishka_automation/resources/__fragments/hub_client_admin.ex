@@ -140,17 +140,14 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
     end
   end
 
-  aggregates do
-    count :calls_today, :calls do
-      public? true
-      read_action :engine_read
-      authorize? false
-      filter expr(inserted_at >= fragment("date_trunc('day', timezone('utc', now()))"))
-      description "How many calls it made through the hub since midnight UTC."
-    end
-  end
-
   calculations do
+    calculate :calls_today,
+              :integer,
+              {MishkaAutomation.Resources.Calculations.Today, of: :calls} do
+      public? true
+      description "How many calls it made through the hub today."
+    end
+
     calculate :user_text, :string, {PersonText, relationship: :user} do
       public? true
       description "Whom it acts as, as the reader may see them."

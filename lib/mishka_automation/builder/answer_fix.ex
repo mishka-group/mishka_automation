@@ -42,6 +42,7 @@ defmodule MishkaAutomation.Builder.AnswerFix do
   alias MishkaAutomation.Engine.{ChangedAnswers, Data}
   alias MishkaAutomation.Evals.AnswerShape
   alias MishkaAutomation.Evals.Check.AnswerShape, as: Rule
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Builder.WorkflowKind
 
   # The letters of one list in the message.
@@ -147,7 +148,7 @@ defmodule MishkaAutomation.Builder.AnswerFix do
   defp wish(step, name, answer) do
     shape = ChangedAnswers.shape(step)
     %{differences: found, new: new} = AnswerShape.differences(shape, answer)
-    %{"paths" => paths} = AnswerShape.remember(nil, answer, Date.utc_today())
+    %{"paths" => paths} = AnswerShape.remember(nil, answer, SiteClock.page_today())
     new_first = Enum.sort_by(paths, &(&1["path"] not in new))
 
     gettext(

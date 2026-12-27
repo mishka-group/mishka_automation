@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Resources.Calculations.HubMcpPersonNumbers do
   @moduledoc """
   What One MCP's People tab (#188) draws for each person on its list: their live keys and
   sign-ins on the MCP (not revoked, not ended), when one was last used and their calls on it
-  today (the UTC day, `MishkaAutomation.Hub.Numbers.calls_today/5`), as
+  today (`MishkaAutomation.Hub.Numbers.calls_today/5`), as
   `%{keys: n, last_used_at: datetime | nil, calls: n}`. Three reads for every site of the rows,
   whatever their count: the keys of their MCPs, then `MishkaAutomation.Hub.Numbers.person_on/3`'s
   two (the live clients, and one aggregate of the calls). Each reads in the site's own tenant,

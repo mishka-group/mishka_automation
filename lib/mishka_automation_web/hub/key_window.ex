@@ -46,6 +46,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubClient, HubMcp}
   alias MishkaAutomation.Resources.Validations.{HubGroup, HubWrites}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, FormState, Pickers, UIAdapter}
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCoreWeb.Live.Admin.Windows
@@ -554,7 +555,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
             {gettext("MCP"), Facts.group_label(@new_key.group)},
             {gettext("May"),
              (@new_key.read_only && gettext("read only")) || gettext("change things")},
-            {gettext("Ends"), Calendar.strftime(@new_key.ends_at, "%-d %b %Y")}
+            {gettext("Ends"), SiteClock.text(@new_key.ends_at, "%-d %b %Y")}
           ]} />
         </Components.drawer_section>
       </div>

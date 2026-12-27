@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.{Card, Settings}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.{AnswerFixPanel, Asker, Draft, ToolKey}
   alias MishkaAutomationWeb.Design
@@ -335,7 +336,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         )
 
       _older ->
-        Calendar.strftime(at, "%-d %b")
+        SiteClock.text(at, "%-d %b")
     end
   end
 

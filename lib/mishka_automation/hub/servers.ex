@@ -76,6 +76,7 @@ defmodule MishkaAutomation.Hub.Servers do
   alias MishkaAutomation.Hub.Page.ToolInputs
   alias MishkaAutomation.Hub.Servers.{Definition, ReadClaim}
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Tools.Handed
   alias MishkaCmsCore.Runtime.Idna
   alias MishkaCmsCore.Runtime.States.RateLimitState
@@ -996,14 +997,14 @@ defmodule MishkaAutomation.Hub.Servers do
   def sentence(:paused, _server),
     do: gettext("This server is paused, so the hub did not call it.")
 
-  def sentence({:off, at}, _server),
+  def sentence({:off, at}, server),
     do:
       plain(
         "default",
         gettext_noop(
-          "This server is off: it stopped answering, so the hub does not call it until {$time} UTC."
+          "This server is off: it stopped answering, so the hub does not call it until {$time}."
         ),
-        time: Calendar.strftime(at, "%H:%M:%S")
+        time: SiteClock.full(at, server)
       )
 
   def sentence(:other_tool, _server),

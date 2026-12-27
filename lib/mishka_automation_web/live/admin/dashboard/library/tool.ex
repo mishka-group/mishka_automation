@@ -91,6 +91,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     People,
     PlainWords,
     Run,
+    SiteClock,
     Tools,
     Topics,
     Wait
@@ -1265,7 +1266,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       gettext(
         "\"{$name}\" is unreachable since {$time}, so every call fails. The hub tries again by itself.",
         name: name,
-        time: Calendar.strftime(since, "%-d %b %Y, %H:%M UTC")
+        time: SiteClock.full(since)
       )
 
   defp down_text(%{server: name}),
@@ -1735,7 +1736,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   end
 
   defp clock(at) do
-    case DateTime.to_date(at) == Date.utc_today() do
+    at = SiteClock.local(at)
+
+    case DateTime.to_date(at) == SiteClock.page_today() do
       true -> Calendar.strftime(at, "%H:%M:%S")
       false -> Calendar.strftime(at, "%-d %b, %H:%M:%S")
     end
@@ -2358,7 +2361,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   defp confirmed_at(at) do
     {:ok, at, _offset} = DateTime.from_iso8601(at)
-    Calendar.strftime(at, "%-d %b %Y, %H:%M UTC")
+    SiteClock.full(at)
   end
 
   attr(:title, :string, required: true)

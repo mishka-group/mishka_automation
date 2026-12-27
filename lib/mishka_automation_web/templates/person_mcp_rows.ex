@@ -71,7 +71,7 @@ defmodule MishkaAutomationWeb.Templates.PersonMcpRows do
         <span>{gettext("How")}</span>
         <span class="text-right">{gettext("Keys")}</span>
         <span class="text-right">{gettext("Agents")}</span>
-        <span class="text-right" title={gettext("Calls since midnight, UTC")}>
+        <span class="text-right" title={gettext("Calls since midnight, on the site's clock")}>
           {gettext("Calls today")}
         </span>
         <span>{gettext("Last used")}</span>

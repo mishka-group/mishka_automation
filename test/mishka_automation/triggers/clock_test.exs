@@ -9,8 +9,8 @@ defmodule MishkaAutomation.Triggers.ClockTest do
   """
   use ExUnit.Case, async: true
 
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Triggers.Clock
-  alias MishkaAutomationWeb.Templates.WorkflowParts
 
   test "a cron line fires at its hour in its own zone, answered in UTC" do
     from = ~U[2026-12-02 06:00:00Z]
@@ -27,12 +27,12 @@ defmodule MishkaAutomation.Triggers.ClockTest do
   end
 
   test "the forms offer every zone the server knows, UTC first" do
-    [first | rest] = WorkflowParts.timezone_options()
+    [first | rest] = SiteClock.zones() |> Enum.map(&elem(&1, 1))
 
     assert first == "Etc/UTC"
     assert "Europe/Berlin" in rest and "Asia/Tokyo" in rest and "America/New_York" in rest
     assert length(rest) > 300
-    assert rest == Enum.sort(rest)
+    assert rest == Enum.uniq(rest)
     assert Enum.all?(rest, &match?({:ok, _now}, DateTime.now(&1)))
   end
 end

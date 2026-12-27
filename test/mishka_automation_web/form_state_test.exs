@@ -34,4 +34,18 @@ defmodule MishkaAutomationWeb.FormStateTest do
     assert FormState.value(%{form: nil, field_values: %{who: "server"}}, :who, "") == "server"
     assert FormState.value(%{form: nil}, :who, "group") == "group"
   end
+
+  test "the site a form saves for: the one picked, else the one it opened with, else the person's own" do
+    state =
+      struct(MishkaGervaz.Form.Web.State, field_values: %{}, current_user: %{site_id: "own"})
+
+    master = %{state | current_user: %{site_id: nil}}
+
+    assert FormState.site_id(state) == "own"
+    assert FormState.site_id(master) == nil
+    assert FormState.site_id(%{master | defaults: %{site_id: "opened"}}) == "opened"
+
+    picked = %{master | defaults: %{site_id: "opened"}, field_values: %{site_id: "picked"}}
+    assert FormState.site_id(picked) == "picked"
+  end
 end

@@ -76,7 +76,7 @@ defmodule MishkaAutomation.TriggerType do
 
     callback :next_at, [settings :: map(), from :: DateTime.t()], DateTime.t() | nil,
       doc:
-        "When a trigger of this type fires next after `from`, in UTC; nil when it fires by itself.",
+        "When a trigger of this type fires next after `from`, in UTC; nil when it fires by itself. `settings` name their `timezone`, the site's where they follow it (`MishkaAutomation.SiteClock.settled/2`).",
       optional: true
 
     callback :gives, [], [%{name: String.t(), doc: String.t()}],

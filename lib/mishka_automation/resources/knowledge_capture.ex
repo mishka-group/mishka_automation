@@ -111,8 +111,9 @@ defmodule MishkaAutomation.KnowledgeCapture do
     end
 
     read :today do
-      description "The person's own captures of today (UTC), the last first, a page at a time: Captured today. A source's captures are its own (`MishkaAutomation.KnowledgeSource`)."
-      filter expr(inserted_at >= start_of_day(now(), "Etc/UTC") and is_nil(knowledge_source_id))
+      description "The person's own captures of today, on the site's clock, the last first, a page at a time: Captured today. A source's captures are its own (`MishkaAutomation.KnowledgeSource`)."
+      filter expr(is_nil(knowledge_source_id))
+      prepare MishkaAutomation.Resources.Preparations.OfToday
       prepare build(sort: [inserted_at: :desc, id: :desc], load: [:progress])
 
       pagination offset?: true,

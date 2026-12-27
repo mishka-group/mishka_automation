@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Coding.Machines.OpenTest do
 
   alias MishkaAutomation.Coding.Machines.Open
   alias MishkaAutomation.{CodingMachine, CodingTask}
-  alias MishkaAutomation.Triggers.Defaults
+  alias MishkaAutomation.SiteClock
 
   doctest Open
 
@@ -31,8 +31,8 @@ defmodule MishkaAutomation.Coding.Machines.OpenTest do
   end
 
   defp zone!(ctx, zone) do
-    MishkaCmsCore.Settings.put(Defaults.key("timezone"), zone, site_id: ctx.site.id)
-    assert Defaults.get("timezone", ctx.site.id) == zone
+    site_zone!(ctx, zone)
+    assert SiteClock.zone(ctx.site.id) == zone
   end
 
   defp hours(ctx, hours), do: %CodingMachine{hours: hours, site_id: ctx.site.id}

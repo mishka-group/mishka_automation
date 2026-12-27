@@ -30,6 +30,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionRemind do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
+  alias MishkaAutomation.SiteClock
 
   @reminded [:mishka_cms, :automation_connection, :reminded]
   @soon_days 7
@@ -113,7 +114,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionRemind do
 
   defp deliver(connection, now) do
     name = to_string(connection.name)
-    day = Calendar.strftime(connection.ends_at, "%-d %b %Y")
+    day = SiteClock.text(connection.ends_at, "%-d %b %Y", connection)
 
     body =
       case DateTime.after?(connection.ends_at, now) do

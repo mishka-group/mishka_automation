@@ -169,7 +169,7 @@ defmodule MishkaAutomationWeb.HubPageNumbersTest do
       assert has_element?(
                view,
                "[data-testid=hub-server-next-check]",
-               words("The hub asks it again at 14:32 UTC")
+               words("The hub asks it again at 14:32")
              )
 
       assert has_element?(

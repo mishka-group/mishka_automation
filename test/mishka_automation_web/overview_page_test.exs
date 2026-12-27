@@ -776,10 +776,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
 
     test "says when the failing began in the site's time zone, and the day when not today",
          ctx do
-      {:ok, _values} =
-        MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
-          "timezone" => "Asia/Kolkata"
-        })
+      site_zone!(ctx, "Asia/Kolkata")
 
       now = ~U[2026-12-08 10:00:00Z]
 

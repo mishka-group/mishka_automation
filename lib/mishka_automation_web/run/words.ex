@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.Run.Words do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Design
 
   @doc ~s(The run's number as the pages print it: "#48,214".)
@@ -98,7 +99,7 @@ defmodule MishkaAutomationWeb.Run.Words do
 
     case Date.diff(DateTime.to_date(now), DateTime.to_date(at)) do
       0 -> Calendar.strftime(at, "%H:%M")
-      _older -> day_at(at, now)
+      _older -> day_at(at, now, zone)
     end
   end
 
@@ -114,7 +115,7 @@ defmodule MishkaAutomationWeb.Run.Words do
 
   `zone` is the time zone the words are said in (the site's, `MishkaAutomation.Run.List.zone/1`);
   both `at` and `now` move into it, so "today" is the site's today. Without it, `at` and `now` are
-  said in the zone they carry.
+  said on the clock of the page (`MishkaAutomation.SiteClock`), or in another zone they already carry.
   """
   @spec day_at(DateTime.t(), DateTime.t(), String.t() | nil) :: String.t()
   def day_at(%DateTime{} = at, now \\ DateTime.utc_now(), zone \\ nil) do
@@ -129,20 +130,16 @@ defmodule MishkaAutomationWeb.Run.Words do
     end
   end
 
-  @doc ~s(`at` in `zone`, or `at` as it is when no zone is given or the zone is unknown.)
+  @doc "`at` in `zone`, or on the clock of the page when no zone is given (`MishkaAutomation.SiteClock`)."
   @spec local(DateTime.t(), String.t() | nil) :: DateTime.t()
-  def local(%DateTime{} = at, nil), do: at
-
-  def local(%DateTime{} = at, zone) do
-    case DateTime.shift_zone(at, zone) do
-      {:ok, local} -> local
-      {:error, _zone} -> at
-    end
-  end
+  def local(%DateTime{} = at, nil), do: SiteClock.local(at)
+  def local(%DateTime{} = at, zone), do: SiteClock.shift(at, zone)
 
   @doc ~s(A day as a short history says it: "today 09:41", "yesterday 18:02", "21 Oct".)
   @spec day(DateTime.t(), DateTime.t()) :: String.t()
   def day(%DateTime{} = at, now \\ DateTime.utc_now()) do
+    at = SiteClock.local(at)
+    now = SiteClock.local(now)
     time = Calendar.strftime(at, "%H:%M")
 
     case Date.diff(DateTime.to_date(now), DateTime.to_date(at)) do

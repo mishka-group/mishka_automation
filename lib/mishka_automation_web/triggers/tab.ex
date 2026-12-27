@@ -49,6 +49,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   alias MishkaAutomation.Resources.Changes.SyncTriggers
   alias MishkaAutomation.Resources.Fragments.WorkflowStarts
   alias MishkaAutomation.{Scope, Topics, Trigger}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Triggers.{TriggerForm, Unstarted}
   alias MishkaAutomation.TriggerType.Webhook
   alias MishkaAutomation.Workflow.{Draft, Readable, States}
@@ -68,7 +69,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
        triggers: nil,
        unstarted: %{},
        starts: nil,
-       today: Date.utc_today(),
+       today: nil,
        editing: nil,
        removing: nil,
        renewing: nil,
@@ -124,7 +125,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           triggers: triggers,
           unstarted: Unstarted.by_trigger(triggers, workflow.site_id),
           starts: starts(workflow, context.actor),
-          today: Date.utc_today(),
+          today: SiteClock.today(workflow.site_id),
           host: Words.host(workflow.site_id),
           may?: may?(workflow, context.actor),
           error?: false
@@ -134,7 +135,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
         assign(socket,
           triggers: [],
           unstarted: %{},
-          today: Date.utc_today(),
+          today: SiteClock.today(workflow.site_id),
           host: nil,
           may?: false,
           error?: true

@@ -43,6 +43,7 @@ defmodule MishkaAutomationWeb.People.Page do
   alias MishkaAutomation.{LevelChange, People, Run, Version, Wait, Workflow}
   alias MishkaAutomation.People.Roster
   alias MishkaAutomation.Resources.Preparations.{MayAnswer, Veiled}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomation.StepType.Page.Numbers.Median
@@ -877,7 +878,7 @@ defmodule MishkaAutomationWeb.People.Page do
 
   defp bars(nil), do: List.duplicate(2, 14)
 
-  defp first_day(%{first: first}), do: Calendar.strftime(first, "%-d %b")
+  defp first_day(%{first: first}), do: SiteClock.text(first, "%-d %b")
   defp first_day(nil), do: gettext("14 days ago")
 
   defp seconds(%{usual: nil}), do: nil
@@ -1085,9 +1086,9 @@ defmodule MishkaAutomationWeb.People.Page do
   defp run_tone(_other), do: :mute
 
   defp when_text(at, now) do
-    case Date.compare(DateTime.to_date(at), DateTime.to_date(now)) do
-      :eq -> Calendar.strftime(at, "%H:%M")
-      _other -> DecisionParts.ago(at, now)
+    case at |> SiteClock.local() |> DateTime.to_date() == SiteClock.page_today(now) do
+      true -> SiteClock.text(at, "%H:%M")
+      false -> DecisionParts.ago(at, now)
     end
   end
 

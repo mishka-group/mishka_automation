@@ -58,6 +58,12 @@ that fires the event. Automation's own live in `lib/mishka_automation/hooks/`; t
 in `MishkaAutomation.Events`.
 _Avoid_: plugin (for a hook), callback, listener (unless it is a trigger's)
 
+**Site clock**:
+The time zone of a site, one for its schedules, its days and the times on its pages
+(`MishkaAutomation.SiteClock`); the Global one for a master on All sites. A schedule on "Same as
+the site" follows it, one that names a zone does not.
+_Avoid_: server time, UTC day, trigger time zone
+
 ## Building
 
 **Workflow**:

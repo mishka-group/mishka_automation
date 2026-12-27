@@ -729,7 +729,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-client-bars] [data-calls='1']:nth-child(23)")
       assert has_element?(view, "[data-testid=hub-client-bars]", "now")
 
-      # The number is the calls of today, UTC: in the day's first hour the one an hour ago is
+      # The number is the calls of today: in the day's first hour the one an hour ago is
       # yesterday's.
       today =
         Enum.count(

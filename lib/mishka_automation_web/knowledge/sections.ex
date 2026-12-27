@@ -49,6 +49,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.{NoteForm, Numbers, Systems}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Knowledge.Words
 
@@ -772,7 +773,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   defp trail_line(note, _index),
     do: gettext("Added {$day} · replaced by a newer note", day: day(note.inserted_at))
 
-  defp day(%DateTime{} = at), do: Calendar.strftime(at, "%-d %b")
+  defp day(%DateTime{} = at), do: SiteClock.text(at, "%-d %b")
 
   ## Notes
 

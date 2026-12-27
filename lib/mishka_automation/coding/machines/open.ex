@@ -26,7 +26,7 @@ defmodule MishkaAutomation.Coding.Machines.Open do
   alias MishkaAutomation.Coding.Dispatch.Ready
   alias MishkaAutomation.Coding.Tasks
   alias MishkaAutomation.{CodingMachine, CodingTask, Project}
-  alias MishkaAutomation.Triggers.Defaults
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Coding.MachineWords
 
   @hours %{day: {8, 18}, night: {20, 6}}
@@ -52,12 +52,12 @@ defmodule MishkaAutomation.Coding.Machines.Open do
   @doc "Whether `machine` may work at `now` on the clock of its site."
   @spec now?(CodingMachine.t(), DateTime.t()) :: boolean()
   def now?(machine, now \\ DateTime.utc_now()),
-    do: in_hours?(machine.hours, local(now, machine.site_id).hour)
+    do: in_hours?(machine.hours, SiteClock.local(now, machine.site_id).hour)
 
   @doc "When `machine` may work from `now` on: `now` itself inside its hours, else when they begin."
   @spec opens(CodingMachine.t(), DateTime.t()) :: DateTime.t()
   def opens(machine, now \\ DateTime.utc_now()) do
-    local = local(now, machine.site_id)
+    local = SiteClock.local(now, machine.site_id)
 
     case in_hours?(machine.hours, local.hour) do
       true ->
@@ -76,13 +76,6 @@ defmodule MishkaAutomation.Coding.Machines.Open do
       {:ok, at} -> at
       {:ambiguous, first, _second} -> first
       {:gap, _before, just_after} -> just_after
-    end
-  end
-
-  defp local(at, site_id) do
-    case DateTime.shift_zone(at, Defaults.get("timezone", site_id)) do
-      {:ok, local} -> local
-      {:error, _unknown} -> at
     end
   end
 

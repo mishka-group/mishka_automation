@@ -13,8 +13,7 @@ defmodule MishkaAutomation.Bots.Page do
   alias Ash.Query.Aggregate
   alias MishkaAutomation.{Bot, BotItem, Model, Scope, Wait}
   alias MishkaAutomation.Bots.Tools
-  alias MishkaAutomation.Knowledge.Sources, as: Clock
-  alias MishkaAutomation.Run.List, as: Runs
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Design
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -84,11 +83,11 @@ defmodule MishkaAutomation.Bots.Page do
   @doc """
   The bots of `query` with the most wakes today first, the newest first among as many. Today is the
   day of `site_id`'s time zone, of the global one for nil (every site), as
-  `MishkaAutomation.Run.List.zone/1` says.
+  `MishkaAutomation.SiteClock.zone/1` says.
   """
   @spec by_wakes(Ash.Query.t(), String.t() | nil) :: Ash.Query.t()
   def by_wakes(query, site_id) do
-    today = Clock.day_start(DateTime.utc_now(), Runs.zone(site_id))
+    today = SiteClock.day_start(site_id)
 
     # An item is counted under its own bot, so every site's bots are counted without a tenant.
     wakes =
@@ -128,7 +127,7 @@ defmodule MishkaAutomation.Bots.Page do
       |> Ash.Query.filter(state in [:waiting, :taken])
       |> Ash.count!(opts)
 
-    today = Clock.day_start(DateTime.utc_now(), Runs.zone(site_id))
+    today = SiteClock.day_start(site_id)
 
     asked =
       Wait

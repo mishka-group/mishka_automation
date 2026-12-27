@@ -60,6 +60,7 @@ defmodule MishkaAutomation.Run.Export do
   alias MishkaAutomation.{People, Project, Run, Workflow}
   alias MishkaAutomation.Resources.Calculations.StartedByText
   alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Run.Words
 
   @event MishkaAutomation.Events.export_columns()
@@ -108,7 +109,7 @@ defmodule MishkaAutomation.Run.Export do
           {:ok, %{body: binary(), filename: String.t(), content_type: String.t()}} | :error
   def file(%MishkaAutomation.RunExport{state: :ready, body: body} = export)
       when is_binary(body) do
-    day = export.inserted_at |> DateTime.to_date() |> Date.to_iso8601()
+    day = SiteClock.text(export.inserted_at, "%Y-%m-%d", export.site_id)
 
     {:ok,
      %{
