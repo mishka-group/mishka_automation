@@ -428,6 +428,10 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       description "The state of the run the card belongs to, `warned` for one that finished with a warning, read with the card; nil for a card of no run."
     end
 
+    calculate :run_of_bot, :boolean, expr(run.started_by_kind == :bot) do
+      description "Whether the card's run is a wake of a bot, which was asked something."
+    end
+
     calculate :workflow_archived, :boolean, expr(run.workflow.state == :archived) do
       description "Whether the card's run belongs to an archived workflow, so it can't be answered."
     end

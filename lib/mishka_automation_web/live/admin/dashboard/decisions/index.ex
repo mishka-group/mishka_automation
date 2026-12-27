@@ -114,7 +114,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Wait
   alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Decisions.{Asker, Draft, Parts, Press, RejectWindow, ToolKey}
+
+  alias MishkaAutomationWeb.Decisions.{
+    Asker,
+    BotAsked,
+    Draft,
+    Parts,
+    Press,
+    RejectWindow,
+    ToolKey
+  }
+
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
@@ -292,7 +302,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     named = named(cards ++ lately, opts[:actor])
     cards = Enum.map(cards, named)
     everywhere = everywhere(opts)
-    chosen = tab |> chosen(cards, card_id, everywhere) |> as_now(everywhere) |> Asker.linked(user)
+
+    chosen =
+      tab
+      |> chosen(cards, card_id, everywhere)
+      |> as_now(everywhere)
+      |> Asker.linked(user)
+      |> BotAsked.told(everywhere[:actor])
 
     %{
       counts: counts,
@@ -2464,6 +2480,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             </div>
           </div>
 
+          <BotAsked.words card={@card} class="mt-3.5" />
           <Parts.added_lines card={@card} class="mt-3.5" />
 
           <div :if={@question && @open && @options} class="mt-3.5" data-testid="chosen-options">
@@ -2778,7 +2795,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Who may answer")}</div>
             <div
               :if={@people != []}
-              class="mt-[7px] flex items-center gap-1"
+              class="mt-[7px] flex flex-wrap items-center gap-1"
               data-testid="chosen-people"
             >
               <.face :for={person <- @people} person={person} />

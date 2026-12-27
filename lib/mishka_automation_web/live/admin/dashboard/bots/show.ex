@@ -529,7 +529,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
   defp note(assigns), do: ~H""
 
-  defp level(1), do: gettext("asks before each wake")
+  defp level(1), do: gettext("asks before each wake and tool")
   defp level(_two), do: gettext("reads alone")
 
   defp of_budget(nil), do: gettext("what its wakes cost")

@@ -844,6 +844,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   def run_loads,
     do: [
       :run_state,
+      :run_of_bot,
       :workflow_archived,
       :run_ended_on,
       :run_ended_at,

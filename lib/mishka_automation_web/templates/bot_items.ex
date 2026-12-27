@@ -155,7 +155,7 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
   defp empty_title(:mail, _result), do: gettext("Nothing in its mailbox")
 
   defp empty_text(:wakes, "asked"),
-    do: gettext("At level 1 it asks before each wake, at level 2 it reads alone.")
+    do: gettext("At level 1 it asks before each wake and each tool, at level 2 it reads alone.")
 
   defp empty_text(:wakes, "stopped"), do: gettext("Every wake here ended with an answer.")
   defp empty_text(:wakes, _all), do: gettext("It wakes when something reaches it.")
@@ -293,7 +293,7 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
           </.link>
         </div>
         <p
-          :if={@record.sources == []}
+          :if={@record.kind == :question and @record.sources == []}
           class="mt-2 mb-0 text-[11.5px] font-medium text-[#8a5a00]"
           data-testid="bot-item-unsourced"
         >

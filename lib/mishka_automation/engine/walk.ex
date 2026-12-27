@@ -746,6 +746,14 @@ defmodule MishkaAutomation.Engine.Walk do
         step: step_name(step)
       )
 
+  defp asked_why(_review, step, :bot),
+    do:
+      plain(
+        "default",
+        gettext_noop("At its level, \"{$step}\" waits for a person before it wakes."),
+        step: step_name(step)
+      )
+
   defp asked_why(_review, step, _started_by),
     do:
       plain(

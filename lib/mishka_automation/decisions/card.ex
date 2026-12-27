@@ -281,7 +281,7 @@ defmodule MishkaAutomation.Decisions.Card do
       |> Map.put("job_path", job_path(definition, step_id, near))
       |> Map.update!("next", &Enum.take(first ++ later(&1, finish), @max_next))
       |> Map.put("then", then_words(finish, after_steps))
-      |> Map.merge(wants(given, step, run.site_id))
+      |> Map.merge(wants(given, step, run))
       |> Map.put("why", given["held_why"] || why(gate?, class, run))
       |> Map.merge(
         ends(definition, step, step_id, {gate?, given["review"], is_binary(given["handed"])})
@@ -470,23 +470,28 @@ defmodule MishkaAutomation.Decisions.Card do
 
   # What a card says it wants to do, under "What it wants to do". A step's own card whose title
   # names what it uses already says the step here, as its author named it.
-  defp wants(%{"handed" => mark, "title" => title, "prompt" => prompt}, %{name: name}, _site_id)
+  defp wants(%{"handed" => mark, "title" => title, "prompt" => prompt}, %{name: name}, _run)
        when is_binary(mark) and is_binary(name) do
     if String.contains?(to_string(title), to_string(prompt)),
       do: %{"subject" => name},
       else: %{"subject" => prompt}
   end
 
+  # The page says what the bot was asked (`MishkaAutomationWeb.Decisions.BotAsked`).
+  defp wants(%{"level_gate" => true}, %{name: name}, %{started_by_kind: :bot})
+       when is_binary(name),
+       do: %{"subject" => name}
+
   # A card before a step that says nothing of its own says which step it is and what its type does;
   # that the step waits, and why, is said beside it.
-  defp wants(%{"level_gate" => true}, %{name: name} = step, site_id) when is_binary(name) do
-    case info(step, site_id) do
+  defp wants(%{"level_gate" => true}, %{name: name} = step, run) when is_binary(name) do
+    case info(step, run.site_id) do
       %{summary: summary} -> %{"subject" => name, "body" => summary}
       nil -> %{"subject" => name}
     end
   end
 
-  defp wants(given, _step, _site_id), do: %{"subject" => given["prompt"]}
+  defp wants(given, _step, _run), do: %{"subject" => given["prompt"]}
 
   # What `step` is and does on `site_id`, as its type and what it calls say it.
   defp info(nil, _site_id), do: nil
@@ -603,6 +608,16 @@ defmodule MishkaAutomation.Decisions.Card do
         "A chat message started this run, so a person looks at every step that changes something, but for an answer in the same chat."
       )
 
+  defp why(true, _class, %{started_by_kind: :bot} = run) do
+    plain(
+      "default",
+      gettext_noop(
+        "This bot is at level {$level}, and at this level a person looks at each thing it was asked before it wakes."
+      ),
+      level: run.level_at_start || 2
+    )
+  end
+
   defp why(true, _class, run) do
     plain(
       "default",
@@ -612,6 +627,9 @@ defmodule MishkaAutomation.Decisions.Card do
       level: run.level_at_start || 2
     )
   end
+
+  defp why(false, "tool_review", %{started_by_kind: :bot}),
+    do: gettext("The bot asks before it uses this.")
 
   defp why(false, class, _run),
     do: gettext("The workflow asks a person at this step.") <> " " <> reason(class)

@@ -50,7 +50,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
 
     %{
       kind: "approval",
-      prompt: prompt(tools),
+      prompt: prompt(tools, context[:started_by_kind]),
       title: title(tools),
       body: body(pending, facts),
       chips: chips(tools),
@@ -107,13 +107,23 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   defp name(id, facts),
     do: (facts[id][:name] || Tools.readable(id, nil)) |> Handed.clean() |> String.slice(0, 80)
 
-  defp prompt([tool]),
+  # A bot acts under its own account (`MishkaAutomation.Bots.Account`), whoever wrote to it.
+  defp prompt([tool], :bot),
+    do: plain("default", gettext_noop("{$tool}, with the bot's own rights."), tool: times(tool))
+
+  defp prompt(tools, :bot),
+    do:
+      plain("default", gettext_noop("{$count} different tools, with the bot's own rights."),
+        count: length(tools)
+      )
+
+  defp prompt([tool], _started_by),
     do:
       plain("default", gettext_noop("{$tool}, as the person who started the run."),
         tool: times(tool)
       )
 
-  defp prompt(tools),
+  defp prompt(tools, _started_by),
     do:
       plain(
         "default",
