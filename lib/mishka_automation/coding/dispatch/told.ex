@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Coding.Dispatch.Told do
   the site passed is. A report counts for the attempt it names, on the machine that has it. One that comes twice
   adds nothing: a line has its number, and the tokens are sums.
 
-  The site prices the tokens again by its own list, for its spend (`MishkaAutomation.Spend`) and for the page.
+  The site prices the tokens again by its own list, or by the price a person typed for the model of the machine, for
+  its spend (`MishkaAutomation.Spend`) and for the page.
   Against the limit of the task counts whichever is more, that or what the runner counted. The spend gets
   a row every 10 calls and at the end. What a machine did not tell before its task went to another one is
   in neither.
@@ -32,7 +33,7 @@ defmodule MishkaAutomation.Coding.Dispatch.Told do
   require Ash.Query
 
   alias MishkaAutomation.Coding.{Clean, Dispatch, Report, Tasks}
-  alias MishkaAutomation.Coding.Dispatch.{Ready, Tried}
+  alias MishkaAutomation.Coding.Dispatch.{Prices, Ready, Tried}
   alias MishkaAutomation.{CodingMachine, CodingTask, Shapes, Spend}
 
   @working [:claimed, :planning, :writing]
@@ -134,7 +135,12 @@ defmodule MishkaAutomation.Coding.Dispatch.Told do
     }
 
     if one.model == model["name"],
-      do: Map.merge(given, %{provider: model["provider"], model: model["id"]}),
+      do:
+        Map.merge(given, %{
+          provider: model["provider"],
+          model: model["id"],
+          prices: Prices.listing(model)
+        }),
       else: given
   end
 

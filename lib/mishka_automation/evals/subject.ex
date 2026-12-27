@@ -39,6 +39,19 @@ defmodule MishkaAutomation.Evals.Subject do
       asked and says nothing of the work, and a third element what it spent all the same (`cost`,
       `unpriced` and `open` of an outcome); `{:stop, sentence}` that none can, and ends the run.
 
+  ## Work that takes longer than a try
+
+  A subject whose work goes on by itself, such as an agent on another machine, says `waits: true`. Its
+  `outcome/2` starts the work the first time it is asked, answers `{:later, seconds}` and is asked again then,
+  with the same `example.asked` (`run_id`, `try`, `tries`). So it finds the work it started, and never starts it
+  twice. While work is on, the run holds no process: its job sleeps and comes back.
+
+    * At most `at_once` examples of a run wait at a time, and each counts as the most it may cost.
+    * The tries of an example are asked together, also those that ended: answer `{:later, seconds}` for each of
+      them until every one is over, so no check reads one twice.
+    * `ms` of an outcome says how long the work took, since no try knows.
+    * `dropped/1` is called when a run is over and some of its work may still be on: a person stopped it.
+
   `readers` and `managers` name the permissions of the part it belongs to
   (`MishkaAutomation.Resources.Checks.EvalReach`): an example and its result are read only by a
   person who holds one of `readers`. With none named, the permission of Evals is enough.
@@ -85,7 +98,7 @@ defmodule MishkaAutomation.Evals.Subject do
   cost (`worst/2`). `kept` is
   what the example keeps for the tries after it, in `example.kept`. `once` says that this example
   can only give the same again, so its other tries are not asked (read of the first try of an
-  example `first_alone?/2` names).
+  example `first_alone?/2` names). `ms` is how long the work took, when that is not how long the try did.
   """
   @type outcome :: %{
           required(:data) => map(),
@@ -93,7 +106,17 @@ defmodule MishkaAutomation.Evals.Subject do
           optional(:unpriced) => boolean(),
           optional(:open) => boolean(),
           optional(:kept) => map(),
-          optional(:once) => boolean()
+          optional(:once) => boolean(),
+          optional(:ms) => non_neg_integer() | nil
+        }
+
+  @typedoc """
+  What a page shows of an outcome instead of its data: a few lines, each with its name, and the page where the
+  work itself is.
+  """
+  @type shown :: %{
+          required(:fields) => [{String.t(), String.t()}],
+          optional(:link) => %{label: String.t(), path: String.t()} | nil
         }
 
   guardedstruct do
@@ -122,6 +145,12 @@ defmodule MishkaAutomation.Evals.Subject do
       default: 4,
       derives: "validate(integer, min_len=1, max_len=16)",
       doc: "How many tries of one run may be going at a time."
+
+    field :waits, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc:
+        "Whether its outcome may come later (`{:later, seconds}`), from work that goes on by itself."
 
     field :repeatable, boolean(),
       default: false,
@@ -200,8 +229,17 @@ defmodule MishkaAutomation.Evals.Subject do
              {:ok, outcome()}
              | {:no_result, String.t()}
              | {:no_result, String.t(), spent :: map()}
+             | {:later, seconds :: pos_integer()}
              | {:stop, String.t()},
-             doc: "Runs one example once."
+             doc: "Runs one example once; `{:later, seconds}` only when it `waits`."
+
+    callback :dropped, [run :: struct()], :ok,
+      doc: "The run is over, and nobody waits for the work of its tries any more.",
+      optional: true
+
+    callback :shown, [data :: map()], shown(),
+      doc: "What a page shows of an outcome, for one whose data says little to a person.",
+      optional: true
 
     callback :checks, [], [Example.Expected.t()],
       doc: "The checks each of its examples has besides its own.",

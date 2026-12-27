@@ -342,7 +342,7 @@ MISHKA_RUNNER_OPENCODE_KEY=MAKER_API_KEY
 ```
 
 `…_KEY` is the name of the variable that holds the key. Give the runner a key of its own, with a limit at the
-provider. The site needs a price for the model.
+provider. The site needs a price for the model: one it does not know is typed on the page of the machine.
 
 An address with `http://` is for a model on the machine's own network; one out in the world needs `https://`.
 
@@ -489,6 +489,10 @@ freed or given, and when a machine's limits or pause change.
   place and may take the task. It is claimed for it as `tasks.claim` does.
 - **What:** signed work with the model and its price (`Dispatch.Prices`), what is left of the limit of the task,
   the hosts the agent may reach, and words that name the task by its id (`Dispatch.Prompt`).
+- **A model without a known price** (`Machines.Price`): a person types it in the settings of the machine, in dollars for
+  a million tokens, or says that the model costs nothing, as a local one does. The price is for that model by its name:
+  once the machine runs another, it gets no work until someone says what that one costs. The limit is kept with the
+  typed price, and the page says who typed it and when. A typed price goes before the site's list.
 - **The token** (`Dispatch.Token`) stands beside the work. It opens the five `tasks.` tools of that one task and
   ends with the attempt. The machine has one hub client for it, of the kind `runner`, which a person can revoke.
 - **Again:** while the machine holds the task and nothing works on it, as the next attempt, in the same
@@ -499,6 +503,23 @@ freed or given, and when a machine's limits or pause change.
   the server runner, which runs the checks of any code. The site opens the pull request when the code host shows that
   tree on the branch, whatever the machine says. When it could not push, the page of the task says why, and a person pushes or presses "Let it push again".
 - **The report** (`Dispatch.Told`) adds the lines of the agent, its turns and its cost. It never finishes a task.
+
+### The suite on Evals
+
+`MishkaAutomation.Coding.Eval.Subject` (`automation.coding`) tries an agent on small tasks, by hand only:
+
+- **A case** is a task on a repository: its words, the commit it starts from, the checks that must pass, what the agent
+  may change, and the most one try may take in fix rounds, minutes and dollars. Without checks the usual ones run.
+- **A try** is a task like any other, of the kind `eval`: signed work for the machine, its sandbox, the server runner's
+  checks. Its branch is pushed nowhere, nobody is asked, and it stands on the page of its machine and not on the floor.
+- **The machine** is one whose runner starts its agent by itself (`Eval.Machine`): one that called lately before others,
+  then one that works for more of the projects, then by name. With none, the suite says so and leads to Coding agents.
+- **What it says:** `coding.solved`, the site's checks passed; `coding.only_in`, it changed only what it may. A task that
+  was cut off at its limit is not solved. Checks without a result, a machine that was away and a person who stopped it
+  say nothing of the agent, so such a case has no result.
+- **The money:** a try holds its most while it runs, so the cap of a run holds. A model that costs nothing holds nothing.
+
+A run on another agent, version or model is another version of the suite, so its numbers are never mixed.
 
 ## Tasks
 

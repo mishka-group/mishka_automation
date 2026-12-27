@@ -112,10 +112,10 @@ defmodule MishkaAutomationWeb.Templates.CodingMachineTasks do
     """
   end
 
-  defp empty_title(kind) when kind in ~w(factory step), do: gettext("Nothing of this kind")
+  defp empty_title(kind) when kind in ~w(factory step eval), do: gettext("Nothing of this kind")
   defp empty_title(_all), do: gettext("It took no task yet")
 
-  defp empty_text(kind) when kind in ~w(factory step),
+  defp empty_text(kind) when kind in ~w(factory step eval),
     do: gettext("It took other kinds of work. Choose \"All\".")
 
   defp empty_text(_all),

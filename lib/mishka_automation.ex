@@ -656,6 +656,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Knowledge.Page.NoteMoveForm
     resource MishkaAutomation.Knowledge.Page.CaptureForm
     resource MishkaAutomation.Knowledge.Page.CapturePlaceForm
+    resource MishkaAutomation.Coding.Eval.TaskCaseForm
     resource MishkaAutomation.Knowledge.Eval.CaseForm
     resource MishkaAutomation.Evals.Page.SettingsForm
     resource MishkaAutomation.Evals.Page.SuiteForm
