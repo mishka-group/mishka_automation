@@ -1039,8 +1039,8 @@ A note that is gone cannot be approved, only its card closed. A person's own not
 an agent or a workflow of theirs wants it to go wider: it stays theirs, and the bell tells them once
 (`Knowledge.KeptNotice`, `automation:knowledge:kept`). Their own press opens the card: "Ask to share it wider",
 "The whole site" of a capture, or a move by hand (`owner_asked` of the request). An open card of such a note
-without that press says to the people who decide that its owner has not asked, and has no button; the owner's
-own ask takes its place. A person who adds a source to a shared memory asks with it for each page it finds, but
+without that press is in no deck and no number but its owner's, and says at its address that its owner has not
+asked, with no button; the owner's own ask takes its place. A person who adds a source to a shared memory asks with it for each page it finds, but
 not for one that looks private.
 
 **A held note always has somebody to let it go.** Whichever action leaves a note

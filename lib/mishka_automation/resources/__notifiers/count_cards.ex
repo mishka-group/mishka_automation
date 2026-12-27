@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Resources.Notifiers.CountCards do
   @moduledoc """
   Keeps the number beside "Decisions" in the admin menu (#30): after a decision card is made or
-  changes, its site's open cards are counted once, after the commit, and put in the core's
+  changes, its site's open cards (those that wait for their note's owner alone apart,
+  `MishkaAutomation.Decisions.Audience.unasked/0`) are counted once, after the commit, and put in the core's
   `MishkaCmsCore.Sidebar.Counts` (`automation.decisions`, amber above zero). A new card also tells
   the people who may answer it (`MishkaAutomation.Decisions.Notices.new_card/1`).
 
@@ -36,10 +37,12 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
 
   use Ash.Notifier
 
+  import Ash.Expr, only: [expr: 1]
+
   require Ash.Query
 
   alias Ash.Notifier.Notification
-  alias MishkaAutomation.Decisions.Notices
+  alias MishkaAutomation.Decisions.{Audience, Notices}
   alias MishkaAutomation.Events
   alias MishkaInstaller.Event.Hook
 
@@ -92,7 +95,7 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
   def count_all do
     numbers =
       MishkaAutomation.Wait
-      |> Ash.Query.filter(kind == :decision and state == :open)
+      |> Ash.Query.filter(^waiting())
       |> Ash.Query.select([:site_id])
       |> Ash.read!(action: :engine_read, authorize?: false)
       |> Enum.frequencies_by(& &1.site_id)
@@ -106,11 +109,15 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
   def count(site_id) do
     waiting =
       MishkaAutomation.Wait
-      |> Ash.Query.filter(kind == :decision and state == :open)
+      |> Ash.Query.filter(^waiting())
       |> Ash.count!(tenant: site_id, authorize?: false)
 
     put(site_id, waiting)
   end
+
+  # The open cards that wait for somebody who answers cards.
+  defp waiting,
+    do: expr(kind == :decision and state == :open and not (^Audience.unasked()))
 
   defp put(site_id, waiting) do
     tone = if waiting > 0, do: :attention, else: :plain

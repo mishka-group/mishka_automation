@@ -47,7 +47,8 @@ defmodule MishkaAutomation.Decisions.Audience do
     * `:none`: they may answer it, or the note is their own;
     * `:not_yours`: somebody else answers it;
     * `:owner_first`: the note is one person's own and that person has not asked by their own hand
-      (`owner_asked` of `MishkaAutomation.KnowledgeShareRequest`), so nobody else reads or approves it;
+      (`owner_asked` of `MishkaAutomation.KnowledgeShareRequest`), so nobody else reads or approves it.
+      Such a card waits for its owner alone (`unasked/0`): it stands in no other deck and no number;
     * `:gone`: its note is archived or gone, so it can only be closed;
     * `:kept`: it was decided or ended, and they may not read the note itself
       (`MishkaAutomation.Resources.Checks.KnowledgeReach`'s rule for a page).
@@ -146,15 +147,22 @@ defmodule MishkaAutomation.Decisions.Audience do
   (`exists(Wait, ...)` in a filter of `MishkaCmsCore.Accounts.User`).
   """
   @spec parent_person() :: person()
-  def parent_person do
+  def parent_person, do: person_above(1)
+
+  # The user row `levels` above the card.
+  defp person_above(levels) do
+    site = above(expr(site_id), levels)
+
     %{
-      at: expr(parent(id)),
-      in: expr(parent(parent(id))),
-      deep: expr(parent(parent(parent(id)))),
-      master: expr(is_nil(parent(site_id))),
-      same_site: expr(is_nil(parent(site_id)) or parent(site_id) == site_id)
+      at: above(expr(id), levels),
+      in: above(expr(id), levels + 1),
+      deep: above(expr(id), levels + 2),
+      master: expr(is_nil(^site)),
+      same_site: expr(is_nil(^site) or ^site == site_id)
     }
   end
+
+  defp above(ref, levels), do: Enum.reduce(1..levels, ref, fn _level, up -> expr(parent(^up)) end)
 
   @doc """
   The user row a read of accounts stands on, seen from that row itself: for `reads_all/1` and
@@ -332,6 +340,7 @@ defmodule MishkaAutomation.Decisions.Audience do
   def waits_for(person, only_named, sites) do
     expr(
       ^person.same_site and
+        (not (^unasked()) or ^asks_own(person)) and
         if is_nil(^sandbox()) do
           ^choose(person, only_named, sites)
         else
@@ -368,11 +377,31 @@ defmodule MishkaAutomation.Decisions.Audience do
   """
   @spec waited_by(Ash.Expr.t(), sites()) :: Ash.Expr.t()
   def waited_by(cards, sites) do
-    plain = expr(^cards and is_nil(^sandbox()))
+    asking = expr(^cards and not (^unasked()))
+    plain = expr(^asking and is_nil(^sandbox()))
 
     expr(
-      (is_nil(site_id) and ^master_waited(cards, plain)) or
-        (not is_nil(site_id) and ^site_waited(cards, plain, sites))
+      (is_nil(site_id) and ^master_waited(asking, plain)) or
+        (not is_nil(site_id) and ^site_waited(asking, plain, sites)) or
+        ^owner_waited(cards, sites)
+    )
+  end
+
+  # The owner of a note, by an open card about it that they have not asked for by their own hand.
+  defp owner_waited(cards, sites) do
+    expr(
+      exists(
+        KnowledgeNote,
+        owner_id == parent(id) and scope == :personal and
+          exists(
+            KnowledgeShareRequest,
+            note_id == parent(id) and state == :open and owner_asked == false and
+              exists(
+                Wait,
+                id == parent(card_id) and ^cards and ^waits_for(person_above(3), false, sites)
+              )
+          )
+      )
     )
   end
 
@@ -551,6 +580,19 @@ defmodule MishkaAutomation.Decisions.Audience do
         ^share_readable() -> :none
         true -> :owner_first
       end
+    )
+  end
+
+  @doc """
+  Whether the card asks to share a note that is one person's own and that person has not asked by their
+  own hand: it waits for nobody but them, so it stands in no deck but theirs and is counted for nobody
+  else.
+  """
+  @spec unasked() :: Ash.Expr.t()
+  def unasked do
+    expr(
+      purpose == :share and state == :open and
+        ^asks_here(expr(scope == :personal and parent(owner_asked) == false))
     )
   end
 

@@ -109,7 +109,11 @@ defmodule MishkaAutomation.Decisions.Notices do
     deliver(
       wait,
       "automation:card:given",
-      of_card(wait, gettext_noop("A card was given to you"), whole_title(wait)),
+      of_card(
+        wait,
+        gettext_noop("A card was given to you"),
+        title_for(wait, {:users, [wait.given_to_id]})
+      ),
       [users: [wait.given_to_id]],
       giver
     )
