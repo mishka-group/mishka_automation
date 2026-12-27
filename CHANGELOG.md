@@ -3,6 +3,7 @@
 ## 0.0.1
 
 - Initial version
+- A template's card, its panel and its trigger say when it starts in the same words: "Every night", "Every Monday".
 - A decision card says a text with HTML in words, without its tags, each link's and picture's address behind its words,
   and names the record by its title. Its id and the text as it is written are in the details. A text with a script, a
   style or a tag that is not known is said as it is written, so a yes hides nothing.

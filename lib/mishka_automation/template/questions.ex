@@ -43,6 +43,7 @@ defmodule MishkaAutomation.Template.Questions do
   alias MishkaAutomation.StepType.Net
   alias MishkaAutomation.StepType.Page.Fields
   alias MishkaAutomation.Triggers.HowOften
+  alias MishkaAutomation.TriggerType.Schedule
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
   require Ash.Query
@@ -150,26 +151,23 @@ defmodule MishkaAutomation.Template.Questions do
   @spec schedule(map()) :: map()
   def schedule(answers) do
     %{
-      "cron" => HowOften.cron(%{how_often: answers.how_often, cron: answers.cron}),
+      "cron" => cron(answers),
       "timezone" => answers.timezone,
       "missed" => answers.missed
     }
   end
 
+  defp cron(answers), do: answers |> Map.take([:how_often, :cron]) |> HowOften.cron()
+
   @doc """
-  How often a scheduled template starts, in words: the label of its choice, or the cron line
-  given ("On the cron line 0 9 * * 1").
+  When a scheduled template starts, in the words its trigger has on every page
+  (`MishkaAutomation.TriggerType.Schedule.words/1`): "Every night at 02:00", or the cron line no such
+  words say ("On the cron line 0 9-17 * * *"). A template's card begins with the words of its usual answers.
   """
   @spec schedule_words(map()) :: String.t()
-  def schedule_words(%{how_often: "cron", cron: cron}) when is_binary(cron) and cron != "",
-    do: gettext("On the cron line {$cron}", cron: cron)
-
-  def schedule_words(%{how_often: how_often}) do
-    Enum.find_value(
-      WorkflowParts.how_often_options(),
-      gettext("Every day"),
-      fn {label, value} -> value == how_often && label end
-    )
+  def schedule_words(answers) do
+    cron = cron(answers)
+    Schedule.words(cron) || gettext("On the cron line {$cron}", cron: cron)
   end
 
   @doc """
