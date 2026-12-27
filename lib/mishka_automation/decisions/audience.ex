@@ -573,14 +573,19 @@ defmodule MishkaAutomation.Decisions.Audience do
     )
   end
 
-  # Whether the person reads the note of the card in Knowledge, wherever it is now.
+  # Whether the person reads the note of the card in Knowledge, wherever it is now. Every read of the
+  # cards asks it, so a member is looked up by the note's project, without the projects.
   defp reads_note(person) do
     expr(
       ^person.same_site and
         (^its_note(
            expr(
              scope == :site or (scope == :personal and owner_id == ^person.in) or
-               (scope != :personal and exists(project.members, user_id == ^person.deep))
+               (scope != :personal and
+                  exists(
+                    ProjectMember,
+                    project_id == parent(project_id) and user_id == ^person.deep
+                  ))
            )
          ) or (^reads_all(person) and ^its_note(expr(scope != :personal))))
     )
