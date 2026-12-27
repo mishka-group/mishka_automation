@@ -283,7 +283,10 @@ Three more things are needed, and the page says which one is missing:
   ```
 
 - **The leave to push,** in the settings of the first machine, and a git login of its user that may push there. The
-  command `git ls-remote` with the address must answer without a question:
+  command `git ls-remote` with the address must answer without a question. The login must be one for https, such as
+  a token in git's credential helper: this version of the runner takes no ssh address, and no setting of git that turns
+  an https address into one (`insteadOf`). A runner that finds one for a repository named here says so when it is
+  paired or started, and takes no work:
 
   ```sh
   MISHKA_RUNNER_PUSHES_TO=https://github.com/acme/shop

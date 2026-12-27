@@ -100,6 +100,7 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 ## Coding agents
 
 - [ ] **Claude Code and Codex have only met a stand-in model in the runner:** OpenCode did real tasks with a real model, up to a pull request on a stand-in for GitHub. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/test/mishka_runner/real_agents_test.exs`
+- [ ] **The runner reaches a repository over https only:** an ssh key for one repository (a deploy key) cannot be its login. Real once `MishkaRunner.Git` takes ssh with the host's key checked. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/lib/mishka_runner/git.ex`, `docs/coding.md`
 - [ ] **A runner on macOS does no work that needs a host:** its box has no way out there, so checks that list hosts have no result and no agent runs. Issue: [#383](https://github.com/mishka-group/mishka_automation/issues/383). `runner/`, `docs/coding.md`
 - [ ] **The sandboxes gVisor and microVM can be picked and wait for a runner that has them,** so work from outside waits until a person gives it to one machine. Issue: [#383](https://github.com/mishka-group/mishka_automation/issues/383). `coding/box/`
 - [ ] **No real repository has sent a webhook yet:** "Pull request babysitter" and "De-duplicate first" were tried with answers written from GitHub's docs. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/hosts/github/`

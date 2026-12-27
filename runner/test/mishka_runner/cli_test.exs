@@ -121,6 +121,57 @@ defmodule MishkaRunner.CLITest do
     assert {1, "Others can read the key" <> _rest} = run(site, ["run"])
   end
 
+  describe "a repository that is not reached over https" do
+    setup %{tmp_dir: tmp_dir, site: site, home: home} do
+      settings = Path.join(tmp_dir, "gitconfig")
+      File.write!(settings, "")
+
+      before =
+        Map.new(["GIT_CONFIG_GLOBAL", "MISHKA_RUNNER_PUSHES_TO"], &{&1, System.get_env(&1)})
+
+      on_exit(fn -> System.put_env(before) end)
+      System.put_env("GIT_CONFIG_GLOBAL", settings)
+      Pairing.keep(site.pairing, home)
+      %{settings: settings}
+    end
+
+    test "takes no work when git turns its address into one of ssh", context do
+      %{site: site, settings: settings} = context
+      System.put_env("MISHKA_RUNNER_PUSHES_TO", "https://code.test/acme/shop")
+
+      for turns <- ["insteadOf", "pushInsteadOf"] do
+        File.write!(settings, ~s([url "git@code.test:"]\n\t#{turns} = https://code.test/\n))
+        assert {1, "https://code.test/acme/shop: " <> said} = run(site, ["run"])
+        assert said =~ "over https only"
+      end
+
+      refute_received {"poll", _asked, _conn}
+    end
+
+    test "takes no work and no code when its owner names it by ssh", %{site: site, home: home} do
+      System.put_env("MISHKA_RUNNER_PUSHES_TO", "git@code.test:acme/shop")
+      assert {1, said} = run(site, ["run"])
+      assert said =~ "Write its address with https://"
+
+      Pairing.forget(home)
+      assert {1, ^said} = pair(site)
+      refute_received {"pair", _asked, _conn}
+      assert Pairing.read(home) == :none
+    end
+
+    test "is another one than those git reaches over https", context do
+      %{site: site, settings: settings} = context
+      File.write!(settings, ~s([url "git@other.test:"]\n\tinsteadOf = https://other.test/\n))
+      System.put_env("MISHKA_RUNNER_PUSHES_TO", "https://code.test/acme/shop")
+      StandInSite.answers(site, "poll", 401, %{error: "not_valid"})
+
+      capture_log(fn ->
+        {_code, said} = fn -> run(site, ["run"]) end |> Task.async() |> Task.await()
+        assert said =~ "It may push to: https://code.test/acme/shop."
+      end)
+    end
+  end
+
   test "it says its version, paired or not", %{site: site} do
     assert run(site, ["version"]) == {0, MishkaRunner.version() <> "\n"}
   end
