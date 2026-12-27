@@ -3,6 +3,13 @@
 ## 0.0.1
 
 - Initial version
+- A new template, "Check new issues first": a site looks at each new or edited issue and pull request of a GitHub
+  repository before a coding agent hears of it. Each person and the whole repository have so many checks a day, one small
+  model call sorts the rest, and a person says yes before an agent gets one or before one is closed with the admin's
+  own sentence.
+- An approval or a question can be urgent, in its step's Setup. Its card stands before the others you may answer, the
+  card, the list, the bell and the email say "Urgent", and Decisions shows the urgent ones alone.
+- The Audit says no more that a signal starts its own workflow for ever when a person's yes stands before it.
 - A captured spreadsheet whose cell holds several lines stays one table: the lines of such a cell stand on one. Before,
   the row broke off there and the rest of the table was read as text.
 - A table of a note keeps a cell with a pipe in it as one cell: `\|` is read as `|`, also inside code, and a table that

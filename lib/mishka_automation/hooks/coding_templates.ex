@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Hooks.CodingTemplates do
     Template.CveWatch,
     Template.PostDeploy,
     Template.Dedupe,
+    Template.CheckIssues,
     Template.FlakyTests
   ]
 

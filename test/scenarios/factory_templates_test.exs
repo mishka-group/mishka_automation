@@ -60,7 +60,7 @@ defmodule MishkaAutomation.Scenarios.FactoryTemplatesTest do
     read = %{site_id: ctx.site.id, actor: ctx.admin}
     refused = Map.new(Template.list(read), &{&1.key, &1.refused})
 
-    for key <- ~w(issue_to_pr pr_babysitter cve_watch post_deploy dedupe flaky_tests) do
+    for key <- ~w(issue_to_pr pr_babysitter cve_watch post_deploy dedupe check_issues flaky_tests) do
       assert {key, Map.fetch!(refused, key)} == {key, nil}
       workflow = MishkaAutomation.create_from_template!(key, %{}, opts(ctx))
       assert {key, workflow.draft_problems} == {key, []}

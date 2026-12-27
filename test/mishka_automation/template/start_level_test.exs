@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Template.StartLevelTest do
   alias MishkaAutomation.Workflow.Draft
 
   @asks_first ~w(watch_site call_after_approval share_post check_receipts url_to_draft describe_images
-                 newsletter_draft release_notes)
+                 newsletter_draft release_notes check_issues)
 
   describe "the templates of the gallery" do
     setup do

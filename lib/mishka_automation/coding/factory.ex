@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Coding.Factory do
   @moduledoc """
-  The five workflows of the software factory as the page Coding agents shows them (#40), in the order
+  The workflows of the software factory as the page Coding agents shows them (#40), in the order
   the design has them: those that are a template of the gallery
   (`MishkaAutomation.Hooks.CodingTemplates`) with how often the workflows made from them ran in the last
   seven days, and those this site has no template of, which say so.
@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Coding.Factory do
         }
 
   # In the board's order.
-  @keys [:issue_to_pr, :pr_babysitter, :cve_watch, :post_deploy, :dedupe]
+  @keys [:issue_to_pr, :pr_babysitter, :cve_watch, :post_deploy, :dedupe, :check_issues]
 
   @doc "The cards for `user`'s site, or for every site to a master on All sites."
   @spec read(map()) :: [card()]
@@ -105,6 +105,12 @@ defmodule MishkaAutomation.Coding.Factory do
       {gettext("De-duplicate first"),
        gettext("Looks for an open task or pull request before anyone builds it twice."), "copy",
        :peach}
+
+  defp about("check_issues"),
+    do:
+      {gettext("Check new issues first"),
+       gettext("Sorts out spam and harmful issues before a coding agent hears of them."),
+       "shield", :green}
 
   defp counts([], _user), do: %{}
 
