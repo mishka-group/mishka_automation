@@ -379,6 +379,27 @@ defmodule MishkaAutomationWeb.ShareCardReaderTest do
     end
   end
 
+  describe "a request that comes back on its look-again date" do
+    test "opens a shared note to who decides, and one that is a person's own again to nobody",
+         ctx do
+      for {place, lock} <- [
+            {%{}, :none},
+            {%{scope: :personal, owner_id: ctx.owner.id}, :owner_first}
+          ] do
+        %{note: note, request: request} = asked!(ctx)
+        {:ok, approved} = decide_share(request, "approved", ctx.decider)
+        note |> reload() |> Ash.Seed.update!(place)
+
+        again =
+          approved
+          |> Ash.Changeset.for_update(:look_again, %{}, authorize?: false, tenant: ctx.site.id)
+          |> Ash.update!()
+
+        assert %{hub_lock: ^lock} = card_for(ctx.decider, again.card_id)
+      end
+    end
+  end
+
   describe "what a search, a list and an agent tell" do
     test "a filter or a sort by a card's words finds only the cards read whole", ctx do
       find = fn ->

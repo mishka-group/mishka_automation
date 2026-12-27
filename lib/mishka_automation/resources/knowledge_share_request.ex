@@ -281,6 +281,8 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
       description "Brings an approved request back once its look-again date came: open with a new card, the note still shared, so a person keeps it or keeps it narrow again. The trigger's own."
       require_atomic? false
       accept []
+      # Its owner's ask was for the time it was asked: a note that is their own again asks anew.
+      change set_attribute(:owner_asked, false)
       change {KnowledgeShareUndo, step: :again}
     end
   end
