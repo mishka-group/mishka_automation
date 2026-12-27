@@ -153,7 +153,7 @@ defmodule MishkaAutomationWeb.Run.Page do
       tries = Map.get(attempts, step["id"], [])
       last = List.last(tries) || Map.get(gates, step["group"])
       at = at(last, step, run)
-      kind = MishkaAutomationWeb.Workflow.Sample.kind(step)
+      kind = MishkaAutomationWeb.Workflow.Page.step_kind(step["type"])
       answer = answer(last)
       state = run |> state(step, at) |> after_answer(answer)
 

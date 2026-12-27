@@ -53,17 +53,35 @@ rule), five questions in other words ("can I send my shoes back?") and one that 
   before is on the node and makes no call.
 - The cost is the tokens at the price the provider's own list names; its answers name the same
   (`list_cost`).
-- `test/mishka_automation/ai/embeddings_recorded_test.exs` replays the first model with no key and
-  records it again.
-- With `qwen3-embedding-8b` every note passed the floor: its similarities start higher, and a space of
-  fewer than 20 vectors has no centre to measure them against (`Knowledge.Retriever.Meaning`). See
-  TODO.md.
+- `test/mishka_automation/ai/embeddings_recorded_test.exs` replays both models with no key and
+  records what is missing (`qwen3-embedding-8b` at 1,024 numbers there).
+
+**A small space (2026-12-27).** With `qwen3-embedding-8b` every note passed the floor: its similarities
+start high, and a space of fewer than 20 vectors has no centre to measure them against. The question of
+such a space now loses the mean of eight everyday sentences before it is compared
+(`Knowledge.Retriever.Meaning.apart/2`, `Knowledge.Spaces.plain/1`). The strengths on the recorded
+answers, against the floor of 0.35:
+
+| | `text-embedding-3-small` | `qwen3-embedding-8b` |
+|---|---|---|
+| English: the weakest right note, of five | 0.56 | 0.51 |
+| English: the closest note to the question nothing answers | under 0 | 0.16 |
+| German: the right note, and the closest to nothing | 0.93 and 0.33 | 0.66 and 0.16 |
+| Arabic: the right note, and the closest to nothing | 0.72 and 0.24 | 0.77 and 0.01 |
+
+- The sentences are English and serve the two other languages as they are. German on
+  `text-embedding-3-small` has the least room: a floor set under 33% shows a note there.
+- Tried on the same answers and dropped: the sentences' mean similarity as the background hid two of
+  the five right notes; the notes' own mean, each note left out of its own, hides them where every
+  note answers the question.
+- The model's own limit: for "are you there at the weekend?" `qwen3-embedding-8b` puts the holiday
+  rule above the opening hours. Both are shown.
 
 ## Open
 
-- **#236 stays open** for one hand check: a local model (Ollama or LM Studio), with its numbers here.
-  To do it: connect the server in Settings, Models and providers, pick its model in Settings,
-  Knowledge, then read the space's `embedded`, `tokens` and `cost`.
+- Nobody has tried a local model (Ollama or LM Studio) by hand. It speaks the same wire as the provider
+  above: connect the server in Settings, Models and providers, pick its model in Settings, Knowledge,
+  then read the space's `embedded`, `tokens` and `cost`.
 - Settings has no board for the embedding part; the memory form's model needs per-memory
   spaces; the eval gate before a swap is #242; a large site's HNSW scan under a strict filter
   (iterative scans) is #245. All in TODO.md.

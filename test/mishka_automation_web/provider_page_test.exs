@@ -445,6 +445,48 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
                |> Ash.read!(authorize?: false, tenant: ctx.site.id)
     end
 
+    test "Add an address offers the key the site has for that host, and asks for none then",
+         ctx do
+      typed = %{
+        provider: "local",
+        face: "address",
+        address: "http://localhost:4998/v1",
+        model: "our-model-1",
+        address_key: "lk-test-not-a-real-key-07",
+        unattended: true
+      }
+
+      {:ok, %{connection_name: name}} =
+        MishkaAutomation.Settings.ProviderKeys.save(ctx.opts[:actor], ctx.site.id, typed)
+
+      %{id: id} =
+        MishkaAutomation.Connection
+        |> Ash.Query.filter(name == ^name)
+        |> Ash.read_one!(authorize?: false, tenant: ctx.site.id)
+
+      view = open(ctx.site_conn, "openai_compatible")
+      view |> element("[data-testid=provider-add]") |> render_click()
+      form = form(view, "#provider-key-form-1-form")
+      refute render(view) =~ ~s(name="form[held_key]")
+
+      typed = %{
+        "address" => "http://localhost:4998/gateway",
+        "model" => "our-model-2",
+        "name" => "Our gateway"
+      }
+
+      html = render_change(form, %{"form" => typed})
+      assert html =~ ~s(name="form[held_key]")
+      assert html =~ ~s(name="form[key]")
+      assert unmarked(html) =~ name
+
+      typed = Map.put(typed, "held_key", id)
+      refute render_change(form, %{"form" => typed}) =~ ~s(name="form[key]")
+      render_submit(form, %{"form" => typed})
+      settled(view)
+      assert %{keys: [%{connection: %{id: ^id}}]} = Providers.find(ctx.site.id, "our-gateway")
+    end
+
     test "an error of a field under More opens it", ctx do
       view = open(ctx.site_conn, "local")
       view |> element("[data-testid=provider-add]") |> render_click()

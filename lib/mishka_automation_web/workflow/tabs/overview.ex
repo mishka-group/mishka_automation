@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
-  alias MishkaAutomationWeb.Workflow.{Page, Proof, Sample, StepChecks}
+  alias MishkaAutomationWeb.Workflow.{Page, Proof, StepChecks, Uses}
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel}
 
   @impl true
@@ -48,7 +48,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
       |> assign(:knowledge_reads, {workflow.updated_at, reads})
       |> assign(:models, {workflow.updated_at, models})
       |> assign(
-        uses: Sample.uses(lane, reads, models),
+        uses: Uses.uses(lane, reads, models),
         check_count: StepChecks.count(workflow)
       )
       |> answerers(workflow)

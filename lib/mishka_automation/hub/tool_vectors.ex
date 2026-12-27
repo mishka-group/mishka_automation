@@ -74,7 +74,7 @@ defmodule MishkaAutomation.Hub.ToolVectors do
          space = Spaces.live(site_id),
          [_one | _rest] = kept <- kept(space, tools),
          {:ok, question} <- Meaning.vector(space, text, who(caller)) do
-      {:ok, strong(kept, unit(question), SiteLimits.knowledge_meaning_floor(site_id))}
+      {:ok, strong(kept, Spaces.unit(question), SiteLimits.knowledge_meaning_floor(site_id))}
     else
       _by_words -> :words
     end
@@ -117,14 +117,9 @@ defmodule MishkaAutomation.Hub.ToolVectors do
         do: {name, strength}
   end
 
-  # A short list has no average tool worth the name, as a small space has no centre.
+  # A short list has no average tool worth the name.
   defp average(close) when length(close) < @average_of, do: 0.0
   defp average(close), do: Enum.sum_by(close, &elem(&1, 1)) / length(close)
-
-  defp unit(vector) do
-    norm = vector |> Enum.sum_by(&(&1 * &1)) |> :math.sqrt()
-    if norm > 0, do: Enum.map(vector, &(&1 / norm)), else: vector
-  end
 
   # A kept vector is one binary of 32-bit floats: a read of it copies nothing.
   defp dot(<<a::float-32-native, rest::binary>>, [b | others], sum),
@@ -208,5 +203,5 @@ defmodule MishkaAutomation.Hub.ToolVectors do
     end
   end
 
-  defp packed(vector), do: for(n <- unit(vector), into: <<>>, do: <<n::float-32-native>>)
+  defp packed(vector), do: for(n <- Spaces.unit(vector), into: <<>>, do: <<n::float-32-native>>)
 end

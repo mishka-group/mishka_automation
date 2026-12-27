@@ -15,7 +15,8 @@ defmodule MishkaAutomation.AI.Template.RefreshPost do
       look up, instead of guessing.
     * No post old enough ends on a log line and asks no model.
     * A refreshed post is no longer the oldest, so the next run takes the next one. One that was
-      turned down stays the oldest until somebody saves it.
+      turned down is left out until somebody changes it, or for as long as the workflow keeps that
+      run, and the next run takes the next one too.
     * A post whose new text would be longer than 20,000 letters is not written: the step says so.
   """
 
@@ -157,6 +158,7 @@ defmodule MishkaAutomation.AI.Template.RefreshPost do
           "args" => %{},
           "by" => "updated_at",
           "older_than_days" => answers.days,
+          "leave_refused" => "save",
           "order" => "oldest",
           "limit" => 1
         }
@@ -181,7 +183,10 @@ defmodule MishkaAutomation.AI.Template.RefreshPost do
         "settings" => %{
           "level" => "info",
           "message" =>
-            gettext("Every published post was changed in the last days:") <> " #{answers.days}"
+            gettext(
+              "No post to refresh: each one was changed in the last {$days} days, or somebody said no to it.",
+              days: to_string(answers.days)
+            )
         }
       }
     ]

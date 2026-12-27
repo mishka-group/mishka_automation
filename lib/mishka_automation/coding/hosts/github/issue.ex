@@ -36,13 +36,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Coding.Hosts.GitHub.{Repository, Signed}
+  alias MishkaAutomation.Coding.Repositories
   alias MishkaAutomation.Connection.Missing
-  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.Helpers
-
-  # The letters that go on: a value of a Coding agent step holds 20 000.
-  @most 20_000
 
   defmodule Settings do
     @moduledoc "The connection, the repository and the issue."
@@ -158,16 +155,18 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
 
   defp read(settings, issue, context) do
     with {:ok, {number, work}} <- Signed.ask(settings, context, &asked(&1, settings, issue)) do
+      words = Repositories.words(work)
+
       {:ok,
        %{
          outcome: "ok",
          output: %{
            "number" => String.to_integer(number),
-           "title" => work.title |> Lines.received_text() |> String.slice(0, 300),
-           "body" => cut(work.body),
-           "comments" => comments(work.comments),
-           "url" => work.url,
-           "outside" => work.outside?
+           "title" => words.title,
+           "body" => words.body,
+           "comments" => words.comments,
+           "url" => words.url,
+           "outside" => words.outside?
          }
        }}
     end
@@ -178,14 +177,4 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
          {:ok, work} <- Repository.work(client, repository, number),
          do: {:ok, {number, work}}
   end
-
-  # The newest ones stay when there are more letters than go on.
-  defp comments(comments) do
-    comments
-    |> Enum.map_join("\n\n", &"#{&1.by}:\n#{&1.text}")
-    |> Lines.received_text()
-    |> String.slice(-@most..-1//1)
-  end
-
-  defp cut(text), do: text |> Lines.received_text() |> String.slice(0, @most)
 end

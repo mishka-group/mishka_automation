@@ -189,6 +189,9 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
     assert keys(view) == ["shop"]
   end
 
+  defp take_off(view, values \\ %{}),
+    do: view |> form("[id^=hub-take-off-form] form", %{"form" => values}) |> render_submit()
+
   describe "Add to an MCP" do
     @picker "[id^=search-select-person-mcp-add-form][id$=-mcp_id]"
 
@@ -256,13 +259,14 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
       view |> element(row("shop") <> " [data-testid=person-mcp-off]") |> render_click()
 
       assert view
-             |> element("[role=alertdialog]")
+             |> element("#hub-take-off-window")
              |> render()
              |> LazyHTML.from_fragment()
              |> LazyHTML.text()
              |> MishkaCmsCore.Test.Text.unmarked() =~ ~s(Take them off "Shop"?)
 
-      read_again([view, mcp_page], fn -> render_click(view, "question_confirm", %{}) end)
+      refute has_element?(view, "#hub-take-off-window", "Revoke their keys on it too")
+      read_again([view, mcp_page], fn -> take_off(view) end)
 
       assert listed(ctx) == []
       refute has_element?(view, row("shop") <> "[data-how=listed]")
@@ -276,6 +280,28 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
       assert user_id == ctx.staff.id
     end
 
+    test "the tick revokes their keys on it, and Undo brings back the place alone", ctx do
+      hub_mcp_person!(ctx.mcps["shop"], ctx.staff, actor: ctx.site_admin)
+      theirs = hub_key!(ctx, group: "shop", user_id: ctx.staff.id)
+      elsewhere = hub_key!(ctx, group: "read", user_id: ctx.staff.id)
+      revoked? = &(Ash.reload!(&1, tenant: ctx.site.id, authorize?: false).revoked_at != nil)
+
+      view = open_tab(ctx.site_admin_conn, ctx.staff)
+      view |> element(row("shop") <> " [data-testid=person-mcp-off]") |> render_click()
+      assert has_element?(view, "#hub-take-off-window", "Revoke their keys on it too")
+      read_again([view], fn -> take_off(view) end)
+      refute revoked?.(theirs)
+
+      read_again([view], fn ->
+        view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      end)
+
+      view |> element(row("shop") <> " [data-testid=person-mcp-off]") |> render_click()
+      read_again([view], fn -> take_off(view, %{"revoke" => "true"}) end)
+      assert {listed(ctx), revoked?.(theirs), revoked?.(elsewhere)} == {[], true, false}
+      assert has_element?(view, "[data-role=gervaz-toast]", "their key on it is revoked")
+    end
+
     test "a site user taken off their only MCP stays on the page until Undo puts them back",
          ctx do
       listed_only = create_user_with_permissions!([], site_id: ctx.site.id)
@@ -283,7 +309,7 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
       view = open_tab(ctx.site_admin_conn, listed_only)
 
       view |> element(row("shop") <> " [data-testid=person-mcp-off]") |> render_click()
-      read_again([view], fn -> render_click(view, "question_confirm", %{}) end)
+      read_again([view], fn -> take_off(view) end)
       assert keys(view) == []
       render_async(view)
       assert has_element?(view, "[data-testid=person-mcp-empty]")

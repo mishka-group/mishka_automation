@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomationWeb.Run.{StepWords, Words}
   alias MishkaAutomationWeb.Templates.{RunRows, WorkflowChrome, WorkflowParts}
   alias MishkaAutomationWeb.Trust.When
-  alias MishkaAutomationWeb.Workflow.{Proof, Sample, StepChecks}
+  alias MishkaAutomationWeb.Workflow.{Proof, StepChecks, Uses}
 
   @doc """
   The workflow `id` as `actor` reads it, with everything the head, the banner and the lane draw,
@@ -96,7 +96,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   # two more reads, only for such a draft. The budget is a yes or no, so it is read for everyone who
   # may open the draft.
   defp budgeted(%{shown_state: :draft} = workflow, actor) do
-    case workflow |> lane() |> Sample.ai?() do
+    case workflow |> lane() |> Uses.ai?() do
       true ->
         budget? =
           Budget
@@ -500,7 +500,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         index: index,
         name: step["name"] || step["id"],
         type: step["type"],
-        kind: Sample.kind(step),
+        kind: step_kind(step["type"]),
         tool: tool_of(step),
         ai: ai_of(step),
         agent: agent_of(step),

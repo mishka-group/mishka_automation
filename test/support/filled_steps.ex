@@ -176,6 +176,7 @@ defmodule MishkaAutomation.Test.FilledSteps do
       "answered_by" => ["role:editor"],
       "about" => "The new {{input.title}}",
       "since" => "{{input.since}}",
+      "leave_refused" => "ask",
       "by" => "published_at",
       "older_than_days" => 30,
       "order" => "oldest",

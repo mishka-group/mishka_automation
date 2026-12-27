@@ -226,6 +226,25 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
       assert names.(%{"older_than_days" => 30}) == []
     end
 
+    test "a record left out is read again once it changed after that moment", ctx do
+      opts = opts(ctx)
+      [one | rest] = Ash.read!(Project, opts)
+      tool = Tools.of(@read)
+
+      ids = fn at ->
+        {:ok, {:read, records, count}} =
+          Tools.Run.call(tool, %{}, opts, %{without: [%{id: one.id, at: at}]})
+
+        assert count == length(records)
+        records |> Enum.map(& &1.id) |> Enum.sort()
+      end
+
+      assert ids.(DateTime.add(one.updated_at, 1, :hour)) ==
+               rest |> Enum.map(& &1.id) |> Enum.sort()
+
+      assert one.id in ids.(DateTime.add(one.updated_at, -1, :hour))
+    end
+
     @tag :capture_log
     test "a time its records do not keep, or may not be read, fails the step", ctx do
       for by <- ["gone_at", "name"] do
