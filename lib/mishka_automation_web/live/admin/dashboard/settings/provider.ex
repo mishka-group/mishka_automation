@@ -1541,6 +1541,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
             {gettext("Turn it on")}
           </Components.action_button>
           <Components.action_button
+            :if={@provider.row && @provider.needs == :address}
+            icon="plus"
+            navigate={Routes.provider_path(@provider.kind)}
+            class="h-10"
+            data-testid="provider-another"
+          >
+            {gettext("Add another server")}
+          </Components.action_button>
+          <Components.action_button
             :if={Providers.removable?(@provider)}
             icon="trash"
             phx-click="remove"
@@ -1567,6 +1576,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         off?={@off?}
         test={@test}
         new?={@new?}
+        second?={@second?}
         lines={@streams.test_lines}
         models={length(@provider.models)}
       />
@@ -2413,6 +2423,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   attr(:off?, :boolean, required: true)
   attr(:test, :map, default: nil)
   attr(:new?, :boolean, default: false)
+  attr(:second?, :boolean, default: false, doc: "the site has a provider of this kind already")
   attr(:lines, :any, required: true)
   attr(:models, :integer, default: 0)
 
@@ -2460,20 +2471,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}
           data-testid="provider-band-title"
         >
-          {(needs_address?(@provider) && gettext("No address yet")) || gettext("No key yet")}
+          {first_title(@provider, @second?)}
         </div>
         <div
           class="mt-[3px] text-[12.5px] leading-[1.55] font-medium text-[#5c5a54]"
           data-testid="provider-band-text"
         >
-          {(needs_address?(@provider) &&
-              gettext(
-                "Give the address of a model you host. It must speak the OpenAI API. Then it can be chosen for a job like any other model."
-              )) ||
-            gettext(
-              "Add an API key of {$provider}. Its models are listed and tested, and then a job can use them.",
-              provider: @provider.name
-            )}
+          {first_text(@provider, @second?)}
         </div>
       </div>
       <Components.action_button
@@ -2703,6 +2707,44 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       gettext(
         "Not connected yet. A model provider of this site: its models, its keys and its limits."
       )
+
+  # The band of a provider that is not connected: what is missing, or that this is one more of its kind.
+  defp first_title(%{needs: :address}, true), do: gettext("Another server of your own")
+  defp first_title(_provider, true), do: gettext("One more provider at an address of its own")
+
+  defp first_title(provider, _first) do
+    case needs_address?(provider) do
+      true -> gettext("No address yet")
+      false -> gettext("No key yet")
+    end
+  end
+
+  defp first_text(%{needs: :address}, true),
+    do:
+      gettext(
+        "The servers you added before stay as they are. Give the address of the next one. It must speak the OpenAI API, and it gets a page of its own."
+      )
+
+  defp first_text(_provider, true),
+    do:
+      gettext(
+        "The providers you added before stay as they are. Give the address and the key of the next one, and it gets a page of its own."
+      )
+
+  defp first_text(provider, _first) do
+    case needs_address?(provider) do
+      true ->
+        gettext(
+          "Give the address of a model you host. It must speak the OpenAI API. Then it can be chosen for a job like any other model."
+        )
+
+      false ->
+        gettext(
+          "Add an API key of {$provider}. Its models are listed and tested, and then a job can use them.",
+          provider: provider.name
+        )
+    end
+  end
 
   defp add_text(provider) do
     case needs_address?(provider) do

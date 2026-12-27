@@ -882,9 +882,17 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
                  ~s([data-testid=settings-provider-drawer] a[href$="/local"])
                )
 
+        # The first server's page leads there too, and the page says that this is one more.
+        one = open(ctx.conn, first)
+        one |> element("a[data-testid=provider-another]") |> render_click()
+        assert_redirect(one, Routes.provider_path("local"))
+
         view = open(ctx.conn, "local")
         assert text(view, "[data-testid=provider-state]") == "Not connected"
+        assert text(view, "[data-testid=provider-band-title]") == "Another server of your own"
+        refute text(view, "[data-testid=provider-band-text]") =~ "a model you host"
         refute has_element?(view, "[data-testid=provider-remove]")
+        refute has_element?(view, "[data-testid=provider-another]")
         view |> element("[data-testid=provider-add]") |> render_click()
 
         # The name follows the address, until the person types one.

@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- "Add an address" on a site that has a server of its own says "Another server of your own", and that server's page has
+  "Add another server".
 - A file that Capture refused is taken off the form, its reason stays under the field, and leaving the page asks nothing
   about it.
 - The line of a schedule's cron says its time zone by the name people call it by.
