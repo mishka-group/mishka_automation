@@ -10,16 +10,19 @@ defmodule MishkaAutomation.Resources.Preparations.Veiled do
   The words of an MCP hub card (`purpose: :hub`) are those of the record its call is about, written
   as the person it acts as reads it. Someone its `hub_lock` calculation lets answer it
   (`MishkaAutomation.Decisions.Audience.hub_lock/1`) could open that record themselves, and reads
-  the whole card. Anyone else who reads the card, open or ended, learns that it waits, which agent
-  asks, for whom, with which tool and who answers it:
+  the whole card. Anyone else who reads the card, open or ended, learns that an agent's card waits,
+  for whom, with which tool and who answers it:
 
-    * `title` is the sentence with no record in it
+    * `title` is the sentence with no record and no agent's name in it
       (`MishkaAutomation.Hub.Asked.title_for_anyone/1`);
     * `decision` keeps only what is no record's (`kept/0`), the kind of record among them, and says
       `"veiled" => true`, which the pages draw as
       `MishkaAutomation.Decisions.Card.veiled_text/1`;
     * `answer` keeps the answer without its words, `then_text` what follows such an answer, and
       `given_note` is left out.
+
+  A card about something only the person it acts as may read, such as a note in their own notebook
+  (`MishkaAutomation.Knowledge.OwnCall`), is read whole by that person alone.
 
   A card that asks to share a note (`purpose: :share`) is read whole by the people who decide it
   while it waits, and by the note's owner. For anyone else, and for the deciders once it was
@@ -50,7 +53,7 @@ defmodule MishkaAutomation.Resources.Preparations.Veiled do
   @words [:title, :decision, :answer, :then_text, :given_note]
 
   @kept ~w(kind card_class prompt tool subject agent app via chips acts_as answered_by expires_at
-    next back_to may_send_back tried_on window_closed gone drawn)
+    next back_to may_send_back tried_on window_closed gone drawn own own_of)
 
   # The question and the subject of a share card hold the title of its note.
   @kept_of_share (@kept -- ~w(prompt subject)) ++ ~w(to why)

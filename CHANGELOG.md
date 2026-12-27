@@ -7,6 +7,12 @@
   in it makes it. When a saved note asks to be shared wider, the message says so, where to, and who decides.
 - The Sharing tab of a note tells every answer with who, when and why: one that was undone, one whose look-again date
   came, each Undo, and who took a request back. Before, an Undo wiped the answer and its reason.
+- The card of an agent's call says under its title who asks: the key or the sign-in it came with and the person it acts
+  as, on Decisions, the Overview, a person's page and in the drawers, with a link to the key for who may open it. The title
+  alone names the agent by its own word, which any agent may choose. The bell and the emails say the same, and name no agent
+  to who may not read the card; nobody gets two for one card.
+- A card that ended with no answer shows itself and its reason when it is opened, or ends while it is open, on a wide
+  screen as on a phone; in the list of ended cards each says its own reason.
 - A waiting question ends with the key or the sign-in that asked it, when that is revoked, and says
   so on the card: only the client that asked can fetch the answer, so a yes would have run nothing.
   One whose key ran out by its date ends when a person opens it or says yes. An answer given before
@@ -37,8 +43,10 @@
 - The windows of the builder, "Publish" first, always show their buttons: what does not fit scrolls between the head and
   the foot, on a small screen and a phone too.
 - The card of an agent's call says to each reader what they may open: whoever could answer it reads all of it, anyone else
-  that it waits, which agent asks, for whom, with which tool and who answers, on every page, by the hub's tools, in the
+  that an agent's card waits, for whom, with which tool and who answers, on every page, by the hub's tools, in the
   bell and by email. What changed since it was asked is told while it is open, and not on an ended card.
+- The card of an agent that wants to keep or change a note in its person's own notebook is that person's: they read it
+  and say yes. Anyone else who could answer it reads that an agent wants to, and may end it.
 - A card that asks to share a note says to each reader what they may read: whoever decides reads its title and text on
   the card until they have decided, anyone else that a note asks and where to. A person's own note asks by that person's
   own hand alone: when an agent or a workflow wants it to go wider it stays theirs, and the bell tells them once how to

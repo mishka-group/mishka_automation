@@ -439,7 +439,7 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
       end
     end
 
-    test "with no memory it asks first as any save does, and the card's yes keeps it in the notebook",
+    test "with no memory it asks first as any save does, and its person's yes keeps it in the notebook",
          ctx do
       caller = hub(ctx.admin, ctx.site.id, read_only: false)
 
@@ -461,7 +461,7 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
         |> MishkaAutomation.Scope.update(
           :answer,
           %{answer: %{"answer" => "approved"}},
-          ctx.master
+          ctx.admin
         )
 
       assert {:ok, %{"memory_name" => "My notebook", "scope" => "personal"}} =

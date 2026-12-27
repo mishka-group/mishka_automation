@@ -35,6 +35,11 @@ defmodule MishkaAutomation.Decisions.Audience do
   Wait), whatever they hold since. A card that kept none (one older than the list) is held to what
   they hold now, and to `:rights` for anyone but a master when that is nothing.
 
+  A card about something only the person it acts as may read, such as a note in their own notebook, is
+  that person's alone, whatever rights another holds: `:own` for whoever could answer it otherwise, who
+  may only end it. The call says so when it asks (`MishkaAutomation.Knowledge.OwnCall`); one of
+  Knowledge's that kept no answer, and one about a note that became one person's own since, count as such.
+
   Asking to share a note lets the people who decide read it on its card, until they have decided.
   So a card that asks it (`purpose: :share`, `MishkaAutomation.Knowledge.ShareCard`) has a lock
   too (`hub_lock/1` again):
@@ -75,7 +80,15 @@ defmodule MishkaAutomation.Decisions.Audience do
 
   require Ash.Query
 
-  alias MishkaAutomation.{KnowledgeNote, KnowledgeShareRequest, ProjectMember, Wait}
+  alias MishkaAutomation.{
+    KnowledgeItem,
+    KnowledgeNote,
+    KnowledgeShareRequest,
+    ProjectMember,
+    Wait
+  }
+
+  alias MishkaAutomation.Knowledge.OwnCall
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.{Permission, UserPermission}
 
@@ -499,7 +512,7 @@ defmodule MishkaAutomation.Decisions.Audience do
   def may?(_wait, _nobody), do: false
 
   @doc """
-  What locks the card for `person`: of an MCP hub card `:none`, `:rights` or `:master_only`, of a
+  What locks the card for `person`: of an MCP hub card `:none`, `:rights`, `:master_only` or `:own`, of a
   card that asks to share a note `:none`, `:not_yours`, `:owner_first`, `:gone` or `:kept`, see the
   moduledoc. `:none` for any other card.
   """
@@ -508,7 +521,17 @@ defmodule MishkaAutomation.Decisions.Audience do
     expr(
       cond do
         purpose == :share -> ^share_lock(person)
-        purpose != :hub -> :none
+        purpose == :hub -> ^call_lock(person)
+        true -> :none
+      end
+    )
+  end
+
+  defp call_lock(person) do
+    expr(
+      cond do
+        ^acts(person) -> :none
+        ^own_card() and ^free(person) -> :own
         ^free(person) -> :none
         ^person.master or ^acting_here() -> :rights
         true -> :master_only
@@ -601,12 +624,31 @@ defmodule MishkaAutomation.Decisions.Audience do
     )
   end
 
-  # The person the card acts as answers it; anyone else who reaches them and holds their rights.
+  # The person the card acts as answers it.
+  defp acts(person),
+    do: expr(fragment("(? ->> 'acts_as')", decision) == fragment("?::text", ^person.at))
+
+  # So does anyone else who reaches them and holds their rights.
   defp free(person) do
     expr(
-      fragment("(? ->> 'acts_as')", decision) == fragment("?::text", ^person.at) or
-        ((^person.master or (^person.same_site and ^acting_here())) and
-           not (^uncovered(person)))
+      (^person.master or (^person.same_site and ^acting_here())) and
+        not (^uncovered(person))
+    )
+  end
+
+  # The card is about something only the person it acts as may read, as its call says or as it is now.
+  defp own_card do
+    record = uuid_of(expr(fragment("(? -> 'about')", parent(decision))), "id")
+
+    expr(
+      fragment(
+        "COALESCE(? ->> 'own', CASE WHEN (? ->> 'tool') ~ ? THEN 'true' END, 'false') = 'true'",
+        decision,
+        decision,
+        ^OwnCall.tools()
+      ) or
+        exists(KnowledgeNote, id == ^record and scope == :personal) or
+        exists(KnowledgeItem, id == ^record and scope == :personal)
     )
   end
 

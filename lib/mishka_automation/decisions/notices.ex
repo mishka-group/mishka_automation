@@ -16,8 +16,10 @@ defmodule MishkaAutomation.Decisions.Notices do
       too long, see below.
 
   The words of an MCP hub card are those of a record, so the person it acts as and the one it was
-  given to, who may open it, read its title; whoever only a permission reaches reads the title for
-  anyone (`MishkaAutomation.Hub.Asked.title_for_anyone/1`), in the bell and by email.
+  given to, who may open it, read its title and who asks (`MishkaAutomation.Hub.Asked.who/1`), since the
+  title names the agent by its own word; whoever only a permission reaches reads the title for
+  anyone, which names no agent (`MishkaAutomation.Hub.Asked.title_for_anyone/1`), in the bell and by
+  email.
 
   Each waits for the person it tells, so each is a `:warn` notice, amber in the bell.
 
@@ -58,6 +60,7 @@ defmodule MishkaAutomation.Decisions.Notices do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   import Ecto.Query, only: [from: 2]
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Expr
   require Ash.Query
@@ -66,6 +69,7 @@ defmodule MishkaAutomation.Decisions.Notices do
   alias MishkaAutomation.Decisions.Settings
   alias MishkaAutomation.Helpers.Email
   alias MishkaAutomation.Hub.Asked
+  alias MishkaAutomation.Knowledge.OwnCall
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Wait
   alias MishkaCmsCore.Accounts.User
@@ -98,7 +102,7 @@ defmodule MishkaAutomation.Decisions.Notices do
     deliver(
       wait,
       "automation:card:given",
-      of_card(wait, gettext_noop("A card was given to you"), wait.title),
+      of_card(wait, gettext_noop("A card was given to you"), whole_title(wait)),
       [users: [wait.given_to_id]],
       giver
     )
@@ -109,11 +113,15 @@ defmodule MishkaAutomation.Decisions.Notices do
   def new_card(wait) do
     title = gettext_noop("A decision waits for you")
 
-    wait
-    |> card_audience()
+    audience = card_audience(wait)
+    named = Keyword.get(audience, :users, [])
+
+    audience
     |> Enum.group_by(&title_for(wait, &1))
-    |> Enum.each(fn {body, audience} ->
-      deliver(wait, "automation:card:new", of_card(wait, title, body), audience, nil)
+    |> Enum.each(fn {body, part} ->
+      # Whom the card names reads its words for them, never those for whoever a permission reaches too.
+      except = if Keyword.has_key?(part, :users), do: [], else: named
+      deliver(wait, "automation:card:new", of_card(wait, title, body), part, nil, except)
     end)
   end
 
@@ -206,7 +214,10 @@ defmodule MishkaAutomation.Decisions.Notices do
     people
     |> Enum.group_by(fn %{id: id} ->
       own = title_for(wait, {:users, [id]})
-      if is_map_key(oldest, id), do: {:more, oldest[id] || own}, else: {:one, own}
+
+      if is_map_key(oldest, id),
+        do: {:more, (oldest[id] && whole_title(oldest[id])) || own},
+        else: {:one, own}
     end)
     |> Enum.map(fn
       {{:one, title}, people} ->
@@ -234,24 +245,25 @@ defmodule MishkaAutomation.Decisions.Notices do
       id in ^ids and ^Audience.waited_by(Ash.Expr.expr(^open and id != ^wait_id), site)
     )
     |> Ash.Query.select([:id])
-    |> Ash.Query.calculate(
-      :oldest,
-      :string,
-      Ash.Expr.expr(
-        first(Wait,
-          field: :title,
-          tenant: ^site_id,
-          query: [
-            filter:
-              ^open and ^Audience.waits_for(Audience.parent_person(), false, site) and
-                ^Audience.hub_lock(Audience.parent_person()) == :none,
-            sort: [inserted_at: :asc]
-          ]
-        )
+    |> Ash.Query.calculate(:title, :string, oldest(:title, open, site))
+    |> Ash.Query.calculate(:decision, :map, oldest(:decision, open, site))
+    |> Ash.read!(tenant: nil, authorize?: false)
+    |> Map.new(&{&1.id, &1.calculations.title && &1.calculations})
+  end
+
+  defp oldest(field, open, {:site, site_id} = site) do
+    Ash.Expr.expr(
+      first(Wait,
+        field: ^field,
+        tenant: ^site_id,
+        query: [
+          filter:
+            ^open and ^Audience.waits_for(Audience.parent_person(), false, site) and
+              ^Audience.hub_lock(Audience.parent_person()) == :none,
+          sort: [inserted_at: :asc]
+        ]
       )
     )
-    |> Ash.read!(tenant: nil, authorize?: false)
-    |> Map.new(&{&1.id, &1.calculations.oldest})
   end
 
   defp of_card(wait, title, body),
@@ -265,25 +277,40 @@ defmodule MishkaAutomation.Decisions.Notices do
   # The title of `wait` for a part of its audience: whole for people named one by one that it acts
   # as or was given to, and for everyone when it is no MCP hub card.
   defp title_for(%{purpose: :hub, decision: decision} = wait, {kind, ids}) do
-    whole = [decision["acts_as"], wait.given_to_id]
+    given = if(OwnCall.own_card?(decision), do: [], else: [wait.given_to_id])
+    whole = [decision["acts_as"] | given]
 
     case kind == :users and Enum.all?(ids, &(&1 in whole)) do
-      true -> wait.title
+      true -> whole_title(wait)
       false -> Asked.title_for_anyone(decision)
     end
   end
 
   defp title_for(wait, _audience), do: wait.title
 
-  defp deliver(_wait, _type, _said, [], _actor), do: :ok
+  # The title of an agent's card names the agent by its own word, so what it came with stands beside it.
+  defp whole_title(%{title: title, decision: %{"card_class" => "hub"} = decision}) do
+    case Asked.who_kept(decision) do
+      nil -> title
+      who -> plain("default", gettext_noop("{$title} (asked by {$who})"), title: title, who: who)
+    end
+  end
 
-  defp deliver(wait, type, said, audience, actor) do
-    bell(wait, type, said, audience, actor)
-    if email?(wait), do: email(wait, type, said, recipients(wait, type, audience))
+  defp whole_title(%{title: title}), do: title
+
+  defp deliver(wait, type, said, audience, actor, except \\ [])
+  defp deliver(_wait, _type, _said, [], _actor, _except), do: :ok
+
+  defp deliver(wait, type, said, audience, actor, except) do
+    bell(wait, type, said, audience, actor, except)
+
+    if email?(wait),
+      do: email(wait, type, said, wait |> recipients(type, audience) |> but(except))
+
     :ok
   end
 
-  defp bell(wait, type, said, audience, actor) do
+  defp bell(wait, type, said, audience, actor, except \\ []) do
     Notify.deliver(
       %{
         type: type,
@@ -295,7 +322,7 @@ defmodule MishkaAutomation.Decisions.Notices do
         source: @source,
         metadata: %{"wait_id" => wait.id, "run_id" => wait.run_id}
       },
-      audience ++ [site_id: wait.site_id, actor: actor]
+      audience ++ [site_id: wait.site_id, actor: actor, except: except]
     )
   end
 
