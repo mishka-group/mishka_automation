@@ -57,7 +57,7 @@ defmodule MishkaAutomationWeb.Hub.Calls do
   @drawer "hub-call-drawer"
   # The lines of one script the drawer lists.
   @inner 50
-  @client [:id, :site_id, :name, :kind, :prefix, :read_only]
+  @client [:id, :site_id, :name, :kind, :prefix, :read_only, :live_alone]
 
   @doc "The id of the call drawer."
   @spec id() :: String.t()

@@ -3,6 +3,11 @@
 ## 0.0.1
 
 - Initial version
+- An agent you trust may change what is live without asking first: one switch on the Rules tab of its key, "May change
+  what is live without asking", off until staff of the site turn it on with why. A badge on the key and a line in
+  Activity show it. Publishing, deleting and every rule of the site still ask.
+- What an extension's rule asks for is said apart for what a call sets and for what the record is: marking a comment as
+  spam asks first, the words of what is spam already do not. Pages, cards and the Audit say both.
 - Needs ash 3.43.0 and ash_json_api 1.9.0, with their safety fixes. A caller without an account is refused a person's own
   rows and a project's, as before.
 - A note that a workflow keeps and that waits for a person says so: in the step's output (`waits`, `said`, `note_id`), on

@@ -30,8 +30,9 @@ the action, its inputs, its type, whether it has a master twin, its policies.
    (`strategy :context`, `global? true`) so its tool is the site's too (amended 2026-12-18, #203).
 4. **The map's rule is a default.** `rule` (`:ask`, `:person`, `:never`) joins the rules as one of
    the plugin's (`Hub.Rules`, source `:plugin`): the site may make it stricter, never looser
-   (ADR 0023). `rule_when` (the field values the rule is about) holds only when the call's input
-   matches (ADR 0030 point 3).
+   (ADR 0023), but for a key its staff trust with what is live (ADR 0098). `rule_when` (the field
+   values the rule is about) holds only when the call's input matches, and `rule_on` (the values of
+   the record) only when the record it changes has one (ADR 0030 point 3).
 5. **Built once, kept until a plugin changes.** The catalogue builds every tool once and keeps
    them in `:persistent_term` with a stamp of the modules and plugins of the events it reads;
    each read compares the stamp, so a plugin started or stopped changes the hub at once, with no

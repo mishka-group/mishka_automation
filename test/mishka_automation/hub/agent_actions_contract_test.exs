@@ -29,7 +29,8 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
   end
 
   test "the hub's own security waits for a person: keys, MCPs, their people, servers and rules" do
-    for name <- ~w(hub_client:issue hub_client:rotate hub_client:revoke hub_client:change_scope
+    for name <-
+          ~w(hub_client:issue hub_client:rotate hub_client:revoke hub_client:change_scope hub_client:trust_live
                    hub_mcp:add hub_mcp:edit hub_mcp:resume hub_mcp:remove
                    hub_mcp_person:add hub_mcp_person:remove
                    hub_server:add hub_server:edit hub_server:limits hub_server:rotate_key

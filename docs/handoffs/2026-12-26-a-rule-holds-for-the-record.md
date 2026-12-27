@@ -25,7 +25,11 @@ SPDX-License-Identifier: Apache-2.0
 - What visitors see asks first, what they do not see yet runs alone: the core declares it for its
   pages, layouts, components, error pages, hooks, stylesheets and redirects from its next release on.
   `hub/live_page_rule_test.exs` brings the same rules itself until that core is in `mix.lock`.
-- Only a rule an extension declares (`rule_when`) looks at the record. A plugin's rule on
+- `rule_on` beside `rule_when` (ADR 0098): the record's own values. An extension that names none is
+  about the record by its `rule_when`. `Rule.about/1` is the one place that says so.
+- A key with `live_alone` is not asked for the record on its own site (`Rules.called/6`, `trusted?/2`);
+  its switch is `MishkaAutomationWeb.Hub.RowRules`, its line `ToolChange :client_live`.
+- Only a rule an extension declares looks at the record. A plugin's rule on
   `"hub:rules"` with `when` is about the input alone, and no page makes one.
 - A call that asks for a record reads it once more than before; a tool with no such rule, a create
   and a call whose input already matches read nothing for it.

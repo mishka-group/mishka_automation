@@ -260,7 +260,19 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
     end
   end
 
-  @row [:name, :summary, :source, :risk, :default, :claim, :resource, :action, :rule, :rule_when]
+  @row [
+    :name,
+    :summary,
+    :source,
+    :risk,
+    :default,
+    :claim,
+    :resource,
+    :action,
+    :rule,
+    :rule_when,
+    :rule_on
+  ]
 
   defp here(tool),
     do: tool |> Map.take(@row) |> Map.merge(%{needs: tool.needs || [], here?: true})

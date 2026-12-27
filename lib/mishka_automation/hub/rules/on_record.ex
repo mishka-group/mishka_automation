@@ -4,9 +4,10 @@
 
 defmodule MishkaAutomation.Hub.Rules.OnRecord do
   @moduledoc """
-  Whether a tool's own rule about some input (its `rule_when`) holds for the record a call changes,
-  as that record is now: a published post's update asks first though the call says nothing of
-  `status` (`MishkaAutomation.Hub.Rules.called/6`).
+  Whether a tool's own rule holds for the record a call changes, as that record is now: a published
+  post's update asks first though the call says nothing of `status`
+  (`MishkaAutomation.Hub.Rules.called/6`). Its `rule_on` says which values those are; the rule of an
+  extension that names none yet is about the record by its `rule_when`, as before.
 
   One read of the attributes the rule names and no others, through the read the call itself finds its
   record with (`MishkaAutomation.Hub.Tool.read_action/1`), with the call's person and site. What the
@@ -51,16 +52,15 @@ defmodule MishkaAutomation.Hub.Rules.OnRecord do
   no record. No query.
   """
   @spec names(Rule.t(), map()) :: [atom()]
-  def names(%Rule{when: %{} = wanted}, %{resource: resource, action: action})
+  def names(%Rule{} = rule, %{resource: resource, action: action})
       when is_atom(resource) and not is_nil(resource) and is_atom(action) and not is_nil(action) do
-    case Info.action(resource, action) do
-      %{type: type} when type in [:update, :destroy] ->
-        for %{name: name} <- Info.attributes(resource),
-            is_map_key(wanted, Atom.to_string(name)),
-            do: name
-
-      _changes_no_record ->
-        []
+    with %{} = values <- Rule.about(rule),
+         %{type: type} when type in [:update, :destroy] <- Info.action(resource, action) do
+      for %{name: name} <- Info.attributes(resource),
+          is_map_key(values, Atom.to_string(name)),
+          do: name
+    else
+      _changes_no_record -> []
     end
   end
 
@@ -85,7 +85,7 @@ defmodule MishkaAutomation.Hub.Rules.OnRecord do
 
   defp held({:ok, record}, rule, names, _tool) do
     now = Map.new(names, &{&1, Map.fetch!(record, &1)})
-    Enum.any?(now, &hidden?/1) or Rule.holds_for?(rule, now)
+    Enum.any?(now, &hidden?/1) or Rule.holds_on?(rule, now)
   end
 
   defp held({:error, %Ash.Error.Forbidden{}}, _rule, _names, _tool), do: false

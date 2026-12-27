@@ -548,8 +548,8 @@ defmodule MishkaAutomation.Hub.Catalog do
         ),
         fn _name, own, declared -> Map.merge(own, declared) end
       )
-      |> Map.merge(Map.new(shadowed, &{&1.name, Map.take(&1, [:rule, :rule_when])}), fn
-        _name, own, rules -> Map.merge(own, rules)
+      |> Map.merge(Map.new(shadowed, &{&1.name, said(&1)}), fn _name, own, said ->
+        Map.merge(own, said)
       end)
 
     {built, dropped} =
@@ -563,8 +563,7 @@ defmodule MishkaAutomation.Hub.Catalog do
     offered =
       built
       |> Enum.map(fn {tool, hub} ->
-        {%{tool | rule: hub.rule, rule_when: hub.rule_when, risk: hub.risk, default: hub.default},
-         hub}
+        {Map.merge(tool, Map.take(hub, [:rule, :rule_when, :rule_on, :risk, :default])), hub}
       end)
       |> Enum.uniq_by(&elem(&1, 1).name)
       |> Enum.sort_by(&elem(&1, 1).name)
@@ -602,6 +601,7 @@ defmodule MishkaAutomation.Hub.Catalog do
       map
       |> derived_reach()
       |> Map.merge(generic_facts(map))
+      |> Map.merge(alone(map))
 
   # A generic action its extension declares a read (`reads`) or a plain change (`changes`, its
   # map's type `:update`) is that, and runs alone, never scored by its name as permanent.
@@ -615,6 +615,14 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   defp generic_facts(_map), do: %{}
 
+  # A change its extension declares to run alone (`alone`), though nothing takes it back: a draft's
+  # words, which no visitor sees. A site may still ask first.
+  defp alone(%{alone: true}), do: %{default: :alone}
+  defp alone(_map), do: %{}
+
+  # What the action's own extension says of when it asks holds for a tool written by hand over it too.
+  defp said(map), do: map |> Map.take([:rule, :rule_when, :rule_on]) |> Map.merge(alone(map))
+
   defp derived_reach(map),
     do: %{
       action: map.action,
@@ -623,6 +631,7 @@ defmodule MishkaAutomation.Hub.Catalog do
       open_to: map.open_to,
       rule: map.rule,
       rule_when: map.rule_when,
+      rule_on: Map.get(map, :rule_on),
       derived: true,
       reach:
         for(
@@ -1175,12 +1184,15 @@ defmodule MishkaAutomation.Hub.Catalog do
     end
   end
 
-  # A rule that asks about some input says when the action asks (ADR 0030 point 3): the class's
-  # own Ask first yields to it, so a call it does not match runs as the site sets the tool, and
-  # one it matches still asks, whatever the site chose.
-  defp said_when(%{rule: :ask, rule_when: %{} = wanted, default: :ask} = fields)
-       when map_size(wanted) > 0,
-       do: %{fields | default: :alone}
+  # A rule that asks about some input or some record says when the action asks (ADR 0030 point 3):
+  # the class's own Ask first yields to it, so a call it does not match runs as the site sets the
+  # tool, and one it matches still asks, whatever the site chose.
+  defp said_when(%{rule: :ask, default: :ask} = fields) do
+    case Enum.any?([fields[:rule_when], fields[:rule_on]], &(is_map(&1) and &1 != %{})) do
+      true -> %{fields | default: :alone}
+      false -> fields
+    end
+  end
 
   defp said_when(fields), do: fields
 
