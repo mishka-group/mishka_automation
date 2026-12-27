@@ -322,6 +322,9 @@ a shell and the agents, named in `MISHKA_RUNNER_IMAGE`. `runner/priv/image/Docke
 Docker's usual seccomp profile is on. There is no user namespace of its own, and `/tmp` may hold programs,
 since builds need that; work from outside therefore waits for a strict sandbox.
 
+At each start of Claude Code its log says once `The box asked the site: 400`. That is no fault: the client first asks
+`server/discover` of the MCP revision 2026-07-28, which the hub refuses, and goes on with `initialize`.
+
 **The way out** (`MishkaRunner.Door`) is for the setup, the checks and the agents, to the hosts the signed work
 lists and to nothing else: whole names, port 443, no address of the machine's own network. A tunnel carries TLS
 for the name it was asked for: the door reads the name in the first words of TLS and closes for another one, for
