@@ -61,6 +61,7 @@ defmodule MishkaAutomation.Coding.Job do
       :vouched_by_text,
       :vouched_machine,
       :stopped_by_text,
+      :run_stopped?,
       :files,
       :said_count,
       :asked_count,

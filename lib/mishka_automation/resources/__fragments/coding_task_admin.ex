@@ -95,6 +95,7 @@ defmodule MishkaAutomation.Resources.Fragments.CodingTaskAdmin do
             :number,
             :source,
             :state,
+            :run_stopped?,
             :stage,
             :fix_round,
             :last_call_at,

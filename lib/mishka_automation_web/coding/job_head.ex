@@ -534,6 +534,14 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       event: "job_free"
     }
 
+  defp says(%{state: :done, run_stopped?: true} = task),
+    do:
+      Map.merge(stopped(task), %{
+        title: gettext("Stopped by its workflow"),
+        text:
+          gettext("Its agent was done, and then the run was stopped, so nothing goes on with it.")
+      })
+
   defp says(%{state: :done} = task),
     do: %{
       box: "border-[#cfe9dc] bg-[#f3f8f4]",

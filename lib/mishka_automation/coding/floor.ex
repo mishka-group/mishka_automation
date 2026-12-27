@@ -105,7 +105,11 @@ defmodule MishkaAutomation.Coding.Floor do
     |> Ash.Query.select(@fields)
     |> Ash.Query.sort(id: :desc)
     |> Ash.Query.limit(@most + 1)
-    |> Ash.Query.load(machine: Ash.Query.select(CodingMachine, @machine), site: [:name])
+    |> Ash.Query.load([
+      :run_stopped?,
+      machine: Ash.Query.select(CodingMachine, @machine),
+      site: [:name]
+    ])
     |> Ash.read!()
   end
 

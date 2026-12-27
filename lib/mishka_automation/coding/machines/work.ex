@@ -75,9 +75,9 @@ defmodule MishkaAutomation.Coding.Machines.Work do
       {:eval, :count, only(expr(kind == :eval))},
       {:on_it, :count, only(on_it(machine))},
       {:today, :count, only(today)},
-      {:done, :count, only(expr(^today and state == :done))},
+      {:done, :count, only(expr(^today and state == :done and not run_stopped?))},
       {:failed, :count, only(expr(^today and state == :failed))},
-      {:stopped, :count, only(expr(^today and state == :stopped))}
+      {:stopped, :count, only(expr(^today and (state == :stopped or run_stopped?)))}
     ]
   end
 

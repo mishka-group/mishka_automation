@@ -364,6 +364,42 @@ defmodule MishkaAutomation.Coding.Step.SessionTest do
       assert reload(ctx, run).state == :cancelled
     end
 
+    test "of the run after the task was done says that nothing goes on with it", ctx do
+      card = %{
+        "id" => "card",
+        "type" => "approval",
+        "name" => "May it go out?",
+        "group" => "main",
+        "settings" => %{"prompt" => "Send it?", "answered_by" => ["role:publisher"]}
+      }
+
+      run = start!(ctx, [ask(), card])
+      hand_in!(ctx.agent, take!(ctx.agent).task_id)
+      drain()
+      assert %{state: :waiting, current_step_id: "card"} = reload(ctx, run)
+      assert [%{run_stopped?: false}] = ctx |> tasks() |> Ash.load!(:run_stopped?, opts(ctx))
+
+      run
+      |> reload_plain(ctx)
+      |> Ash.Changeset.for_update(:cancel, %{}, opts(ctx))
+      |> Ash.update!()
+
+      drain()
+
+      # The state stays: a run started again from a later step goes on with the same task.
+      assert [%{state: :done, run_stopped?: true} = task] =
+               ctx |> tasks() |> Ash.load!(:run_stopped?, opts(ctx))
+
+      assert %{tag: :stopped, text: "Its run was stopped, so nothing goes on with it"} =
+               MishkaAutomation.CodingLine
+               |> Ash.Query.filter(task_id == ^task.id)
+               |> Ash.Query.sort(number: :desc)
+               |> Ash.Query.limit(1)
+               |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    end
+
+    defp reload_plain(run, ctx), do: MishkaAutomation.get_run!(run.id, opts(ctx))
+
     @tag :capture_log
     test "of the task ends the step with the reason, and is not undone", ctx do
       run = start!(ctx, [ask()])

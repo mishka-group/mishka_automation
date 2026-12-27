@@ -95,6 +95,9 @@ defmodule MishkaAutomation.Coding.Tasks.Log do
   defp said(:dropped, changeset),
     do: gettext("It was stopped: {$why}", why: Changeset.get_argument(changeset, :why))
 
+  defp said(:run_stopped, _changeset),
+    do: gettext("Its run was stopped, so nothing goes on with it")
+
   defp said(:undone, _changeset), do: gettext("The stop was undone")
   defp said(:again, _changeset), do: gettext("It starts again on the same branch")
 

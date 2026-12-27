@@ -108,7 +108,17 @@ defmodule MishkaAutomation.CodingTask do
   @agents_own [:claim, :progress, :ask, :answered, :hear, :hand_in, :wrong, :let_go, :give_back]
   @runners_own [:sent, :told, :push_told]
   @checks_own [:start_from, :warn, :check, :judge]
-  @steps_own [:for_step, :for_eval, :next_round, :drop, :given, :tell_step, :look_again]
+  @steps_own [
+    :for_step,
+    :for_eval,
+    :next_round,
+    :drop,
+    :given,
+    :tell_step,
+    :look_again,
+    :done_of_run,
+    :run_stopped
+  ]
   @openings_own [:open, :opened, :not_opened, :refuse]
   @system @agents_own ++
             @runners_own ++
@@ -564,6 +574,21 @@ defmodule MishkaAutomation.CodingTask do
       change {TellLog, line: :session}
     end
 
+    read :done_of_run do
+      description "The tasks of a run that are done and have no pull request, the ones `:run_cancelled` cuts off."
+      argument :run_id, :uuid, allow_nil?: false
+      filter expr(run_id == ^arg(:run_id) and state == :done and is_nil(pull_request))
+      pagination keyset?: true, required?: false
+    end
+
+    update :run_stopped do
+      description "Its run was stopped after the task was done (`:run_cancelled`): its log says so, and the pages read it as stopped (`run_stopped?`)."
+      require_atomic? false
+      accept []
+      change {Log, tag: :stopped, say: :run_stopped}
+      change {TellLog, line: :session}
+    end
+
     update :given do
       description "Notes that the step knows how its task ended."
       accept []
@@ -717,6 +742,13 @@ defmodule MishkaAutomation.CodingTask do
   end
 
   policies do
+    bypass [
+      action([:done_of_run, :run_stopped]),
+      signal_in(MishkaAutomation.Engine.Signals, :run_cancelled)
+    ] do
+      authorize_if always()
+    end
+
     bypass [
       action([:quiet, :tell_step, :look_again, :trim, :trimmed, :engine_read]),
       AshOban.Checks.AshObanInteraction
@@ -1098,7 +1130,24 @@ defmodule MishkaAutomation.CodingTask do
     end
   end
 
+  signals_in do
+    from MishkaAutomation.Engine.Signals do
+      on :run_cancelled, :run_stopped, read_action: :done_of_run, args: [:run_id]
+    end
+  end
+
   calculations do
+    calculate :run_stopped?,
+              :boolean,
+              expr(
+                state == :done and is_nil(pull_request) and not is_nil(run_id) and
+                  run.state == :cancelled
+              ) do
+      public? true
+
+      description "It was done, and its run was stopped before a pull request was open: nothing goes on with it. The state stays, since a run started again from a later step goes on with the same task."
+    end
+
     calculate :workflow_id, :uuid, expr(run.workflow_id),
       public?: true,
       description: "The workflow whose step this task is, or nil."

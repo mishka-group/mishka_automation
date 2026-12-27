@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.Coding.TaskWords do
   @moduledoc """
   What the pages say of a coding task (`MishkaAutomation.CodingTask`, #40, #70): its state as a pill,
   its column on the factory floor, who has it, its stages and the lines of its log. It reads
-  what the page loaded, no row.
+  what the page loaded, no row. A task that was done when its run was stopped (`run_stopped?`) is said to be
+  stopped.
 
   A task with a repository has the six stages of `MishkaAutomation.Coding.Tasks.Stage`. One without has
   two, the work and handing it in, since nothing of it is checked, reviewed or merged.
@@ -30,6 +31,8 @@ defmodule MishkaAutomationWeb.Coding.TaskWords do
 
   @doc "The pill of its state."
   @spec state(CodingTask.t()) :: map()
+  def state(%{run_stopped?: true}), do: entry(:stopped)
+
   def state(%{repository: nil, state: :planning}),
     do: entry(:info, gettext("Planning"), "mk-pulse-i")
 
@@ -157,6 +160,7 @@ defmodule MishkaAutomationWeb.Coding.TaskWords do
   def who(%{state: :waiting}, false), do: gettext("Asks a person")
   def who(%{state: :failed}, _mine?), do: gettext("Needs a person")
   def who(%{state: :stopped}, _mine?), do: gettext("Stopped")
+  def who(%{run_stopped?: true}, _mine?), do: gettext("Stopped")
   def who(%{state: :done, pull_request: nil}, _mine?), do: gettext("Done")
   def who(%{state: :done}, _mine?), do: gettext("Pull request open")
 
@@ -183,6 +187,7 @@ defmodule MishkaAutomationWeb.Coding.TaskWords do
   def mark(%{state: :failed}), do: {"user", :bad}
   def mark(%{state: :checking}), do: {"server", :ok}
   def mark(%{state: state}) when state in [:ready, :stopped], do: {"dots", :mute}
+  def mark(%{run_stopped?: true}), do: {"dots", :mute}
   def mark(%{state: :done}), do: {"check", :ok}
   def mark(_working), do: {"code", :info}
 
