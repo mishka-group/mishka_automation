@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Resources.Preparations.DeckPicks do
       their own site (`MishkaAutomation.Resources.Preparations.MayAnswer`), so another site's id
       reads nothing;
     * `workflow_id`: only the cards of that workflow, a run's (through its run) or a level card's
-      (its own `workflow_id`).
+      (its own `workflow_id`);
+    * `only_urgent`: only the cards marked Urgent.
 
   An argument left `nil` keeps every card.
   """
@@ -25,6 +26,7 @@ defmodule MishkaAutomation.Resources.Preparations.DeckPicks do
     query
     |> site(Ash.Query.get_argument(query, :site_id))
     |> workflow(Ash.Query.get_argument(query, :workflow_id))
+    |> urgent(Ash.Query.get_argument(query, :only_urgent))
   end
 
   defp site(query, nil), do: query
@@ -38,4 +40,7 @@ defmodule MishkaAutomation.Resources.Preparations.DeckPicks do
       workflow_id == ^workflow_id or exists(run, workflow_id == ^workflow_id)
     )
   end
+
+  defp urgent(query, true), do: Ash.Query.filter(query, urgent == true)
+  defp urgent(query, _every_card), do: query
 end

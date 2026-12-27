@@ -59,7 +59,7 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
         "permission:admin:dashboard:automation:decision"
       ])
 
-  defp card!(ctx, asked, name \\ "Ask") do
+  defp card!(ctx, asked, name \\ "Ask", more \\ %{}) do
     draft = %{
       "meta" => %{"name" => "Notices"},
       "triggers" => [%{"type" => "manual"}],
@@ -70,7 +70,7 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
           "group" => "main",
           "type" => "approval",
           "name" => name,
-          "settings" => %{"prompt" => "Go?", "answered_by" => asked}
+          "settings" => Map.merge(%{"prompt" => "Go?", "answered_by" => asked}, more)
         }
       ]
     }
@@ -109,6 +109,22 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
   end
 
   defp ids(people), do: MapSet.new(people, & &1.id)
+
+  test "each notice of an urgent card begins with that word", ctx do
+    card = card!(ctx, ["user:" <> ctx.named.id], "Ask", %{"urgent" => true})
+    :ok = Notices.given(%{card | given_to_id: ctx.named.id}, ctx.admin)
+    remind!(ctx, card)
+
+    assert Notification
+           |> Ash.Query.filter(user_id == ^ctx.named.id)
+           |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+           |> Enum.map(& &1.title)
+           |> Enum.sort() == [
+             "Urgent: a card was given to you",
+             "Urgent: a decision still waits for you",
+             "Urgent: a decision waits for you"
+           ]
+  end
 
   test "a new card and its reminder tell every person it names, and nobody else, in amber",
        ctx do

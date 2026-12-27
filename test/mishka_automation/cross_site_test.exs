@@ -1045,6 +1045,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     slugs: ["house-style"],
     subject: "knowledge.search",
     subjects: ["knowledge.search"],
+    only_urgent: false,
     document_kind: "automation.workflow"
   }
 

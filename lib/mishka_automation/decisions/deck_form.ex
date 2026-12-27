@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Decisions.DeckForm do
   It is never saved. A pick is handed to the page as `{:deck_pick, field, id}` (`picked/2`, the
   form's `on_validate` hook, run in the page's process), the id `nil` for All; the page writes it
   into its address (`?site=&workflow=`). The page opens it with its picks in `defaults`, and the
-  open tab and "Assigned to me" there too (`tab`, `mine`).
+  open tab, "Assigned to me" and "Urgent" there too (`tab`, `mine`, `urgent`).
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -133,7 +133,11 @@ defmodule MishkaAutomation.Decisions.DeckForm do
     action = Map.get(@reads, given[:tab], :deck_waiting)
 
     Wait
-    |> Ash.Query.for_read(action, %{only_mine: given[:mine] == true}, actor: actor)
+    |> Ash.Query.for_read(
+      action,
+      %{only_mine: given[:mine] == true, only_urgent: given[:urgent] == true},
+      actor: actor
+    )
     |> Map.fetch!(:filter)
     |> Map.fetch!(:expression)
   end

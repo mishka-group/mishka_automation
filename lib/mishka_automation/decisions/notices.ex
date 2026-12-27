@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Decisions.Notices do
   anyone, which names no agent (`MishkaAutomation.Hub.Asked.title_for_anyone/1`), in the bell and by
   email.
 
-  Each waits for the person it tells, so each is a `:warn` notice, amber in the bell.
+  Each waits for the person it tells, so each is a `:warn` notice, amber in the bell. One about a
+  card marked Urgent begins with that word, in the bell and in the email's subject.
 
   Each is a switch on the CMS's Settings page, for the site and for each person
   (`MishkaAutomation.Hooks.NoticeSettings`). Each links to the card on the Decisions page. The audience is read with no actor: who may
@@ -107,12 +108,17 @@ defmodule MishkaAutomation.Decisions.Notices do
   def given(%{given_to_id: nil}, _giver), do: :ok
 
   def given(wait, giver) do
+    title =
+      if urgent?(wait),
+        do: gettext_noop("Urgent: a card was given to you"),
+        else: gettext_noop("A card was given to you")
+
     deliver(
       wait,
       "automation:card:given",
       of_card(
         wait,
-        gettext_noop("A card was given to you"),
+        title,
         title_for(wait, {:users, [wait.given_to_id]})
       ),
       [users: [wait.given_to_id]],
@@ -123,7 +129,10 @@ defmodule MishkaAutomation.Decisions.Notices do
   @doc "Tells the people who may answer `wait` that it waits for them."
   @spec new_card(map()) :: :ok
   def new_card(wait) do
-    title = gettext_noop("A decision waits for you")
+    title =
+      if urgent?(wait),
+        do: gettext_noop("Urgent: a decision waits for you"),
+        else: gettext_noop("A decision waits for you")
 
     audience = card_audience(wait)
     named = Keyword.get(audience, :users, [])
@@ -239,8 +248,17 @@ defmodule MishkaAutomation.Decisions.Notices do
     end)
   end
 
-  defp of_the_one(card, title),
-    do: of_card(card, gettext_noop("A decision still waits for you"), title)
+  defp of_the_one(card, title) do
+    still =
+      if urgent?(card),
+        do: gettext_noop("Urgent: a decision still waits for you"),
+        else: gettext_noop("A decision still waits for you")
+
+    of_card(card, still, title)
+  end
+
+  defp urgent?(%{decision: %{"urgent" => true}}), do: true
+  defp urgent?(_card), do: false
 
   defp of_many(waiting, title) do
     %{

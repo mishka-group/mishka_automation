@@ -71,6 +71,9 @@ defmodule MishkaAutomation.Decisions.Card do
       caller or an agent started it, and no "Answer the caller" step of it is done yet
       (`MishkaAutomation.Run.Answer`). The deck puts it before the cards nobody waits for
       (`MishkaAutomation.Resources.Calculations.DeckGroup`);
+    * `urgent`: true when the step that asks is set to Urgent
+      (`MishkaAutomation.StepType.Human`), kept as the wait's own column too. An input's or a model's
+      `"card"` never says it;
     * `sandbox_for`: on a card a sandbox try opened because its starter asked to answer people's
       steps themselves (`MishkaAutomation.StepType.Human.decision/4`), that person's id: the deck
       shows it to them alone and only they answer it.
@@ -288,6 +291,10 @@ defmodule MishkaAutomation.Decisions.Card do
     field :caller, boolean(),
       derives: "validate(optional=[boolean])",
       doc: "Whether who called the run still waits for its answer."
+
+    field :urgent, boolean(),
+      derives: "validate(optional=[boolean])",
+      doc: "Whether its step says that it is urgent."
 
     field :sandbox_for, String.t(),
       derives: "validate(optional=[string, max_len=40])",

@@ -26,6 +26,11 @@ defmodule MishkaAutomation.StepType.Human do
   says so: the person who answers sees that what should back the request is not there. When no word names
   a value of the run, the card shows what the step before it handed on (`shows_run?/1`,
   `c:MishkaAutomation.StepType.card_values/1`), so nobody says yes to what they did not see.
+
+  `urgent` is for a card that should not wait behind the others: it carries a mark, stands before those
+  the person was not given (`MishkaAutomation.Resources.Calculations.DeckGroup`), and its notice and
+  email say so. Only the step's author sets it: it is read from these settings alone, never from the
+  run, an input or what a model wrote.
   """
 
   use GuardedStruct
@@ -105,6 +110,12 @@ defmodule MishkaAutomation.StepType.Human do
       doc:
         "What an approval does when nobody answers in time. A question times out as `timed_out`, or fails with `fail`."
 
+    field :urgent, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc:
+        "Whether its card is marked Urgent and stands before the others a person may answer. It is what the step says, never what the run holds."
+
     field :form, struct(),
       struct: Schema,
       doc:
@@ -127,7 +138,8 @@ defmodule MishkaAutomation.StepType.Human do
       look_code: gettext("Look at it: code or data"),
       picture: gettext("A picture to show"),
       evidence: gettext("Evidence"),
-      risk: gettext("What a yes leads to")
+      risk: gettext("What a yes leads to"),
+      urgent: gettext("Urgent")
     }
 
   @doc """
@@ -152,6 +164,7 @@ defmodule MishkaAutomation.StepType.Human do
     }
     |> Map.merge(words(settings, data))
     |> with_picture(filled(Map.get(settings, :picture), data, 1000), context[:site_id])
+    |> urgent(Map.get(settings, :urgent))
     |> asking(context)
   end
 
@@ -208,6 +221,9 @@ defmodule MishkaAutomation.StepType.Human do
   end
 
   defp with_picture(decision, _none, _site_id), do: decision
+
+  defp urgent(decision, true), do: Map.put(decision, :urgent, true)
+  defp urgent(decision, _as_the_others), do: decision
 
   defp with_look(words, nil), do: words
   defp with_look(words, look), do: Map.put(words, :look, look)
