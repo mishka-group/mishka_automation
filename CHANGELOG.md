@@ -5,6 +5,8 @@
 - Initial version
 - "New task" on Coding agents asks for a role in its project that may start runs, as starting a workflow there does. The
   window offers only those projects. A site's owner and a master make a task in any project, as before.
+- The same role is asked to give a task to an agent, to run it again, to run its checks again and to let its machine push
+  again. Who has no such role does not see those buttons. Stopping a task, freeing it and taking it over ask for no role.
 - "Discard your changes?" is asked for the browser's Back and Forward, for a link and for closing the tab over an open
   window or drawer whose form holds changes too, as the window's Escape and close button ask it. Discard closes the window
   and takes the step, Keep editing leaves it open as it was.

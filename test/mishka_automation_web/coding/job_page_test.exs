@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
   use MishkaAutomation.Test.KnowledgePageCase
 
   import MishkaAutomation.Dev.Generator,
-    only: [generate: 1, coding_machine: 1, coding_message: 1, coding_task: 1]
+    only: [generate: 1, coding_machine: 1, coding_message: 1, coding_task: 1, project_member: 1]
 
   import MishkaAutomation.Test.Case, only: [queries: 1]
   import MishkaAutomation.Test.Factory, only: [create_project!: 2]
@@ -64,6 +64,13 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
       |> Keyword.merge(opts)
       |> coding_task()
       |> generate()
+
+  defp member!(ctx, project, role, permissions) do
+    user = create_user_with_permissions!(permissions, site_id: ctx.site.id)
+    opts = [project_id: project.id, user_id: user.id, role: role]
+    _member = generate(project_member(opts ++ [actor: ctx.admin, tenant: ctx.site.id]))
+    user
+  end
 
   defp claimed!(ctx, opts \\ []) do
     {:ok, task} = Tasks.claim(ctx.desk, task!(ctx, opts).id)
@@ -766,6 +773,91 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
 
     refute has_element?(view, "#job-form-window")
     assert %{state: :claimed} = now(task)
+  end
+
+  describe "who may have an agent or a machine work" do
+    @writes [@agents, @agents <> ":write"]
+
+    setup ctx do
+      blog = create_project!([name: "Blog"], actor: ctx.admin, tenant: ctx.site.id)
+
+      %{
+        runner: member!(ctx, ctx.project, :runner, @writes),
+        viewer: member!(ctx, ctx.project, :viewer, @writes),
+        stranger: member!(ctx, blog, :publisher, @writes)
+      }
+    end
+
+    test "is a person whose role in its project may start work", ctx do
+      opening = %{state: :opening, push: :failed, push_why: "No key."}
+
+      for {action, params, task} <- [
+            {:give, %{machine_id: ctx.desk.id}, task!(ctx)},
+            {:again, %{}, failed!(ctx)},
+            {:check_again, %{}, failed!(ctx)},
+            {:push_again, %{}, ctx |> claimed!() |> Ash.Seed.update!(opening)}
+          ] do
+        for person <- [ctx.viewer, ctx.stranger],
+            do:
+              assert(
+                {:error, %Ash.Error.Forbidden{}} = CodingTask.change(task, action, params, person)
+              )
+
+        assert now(task).state == task.state
+        assert {:ok, _changed} = CodingTask.change(task, action, params, ctx.runner)
+      end
+
+      add = fn person ->
+        CodingTask
+        |> Ash.Changeset.for_create(:add, %{project_id: ctx.project.id, title: "The feed"},
+          actor: person,
+          tenant: ctx.site.id
+        )
+        |> Ash.create()
+      end
+
+      for person <- [ctx.viewer, ctx.stranger],
+          do: assert({:error, %Ash.Error.Forbidden{}} = add.(person))
+
+      assert {:ok, _made} = add.(ctx.runner)
+    end
+
+    test "is nobody more than who may stop it: that asks for no role", ctx do
+      for person <- [ctx.viewer, ctx.stranger] do
+        assert {:ok, %{state: :ready}} = CodingTask.change(claimed!(ctx), :free, %{}, person)
+
+        assert {:ok, %{state: :stopped}} =
+                 CodingTask.change(claimed!(ctx), :take_over, %{}, person)
+
+        assert {:ok, stopped} = CodingTask.change(task!(ctx), :stop, %{why: "Not now"}, person)
+        assert {:ok, %{state: :ready}} = CodingTask.change(stopped, :undo_stop, %{}, person)
+      end
+    end
+
+    test "sees the buttons, and another person only those that stop it", ctx do
+      ready = task!(ctx)
+      failed = failed!(ctx, repository: "acme/shop")
+      runner = log_in(build_conn_for_host(), ctx.runner)
+      viewer = log_in(build_conn_for_host(), ctx.viewer)
+
+      assert runner |> open(ready) |> buttons() == ["job-give", "job-stop"]
+      assert runner |> open(failed) |> has_element?(one("job-banner-act"))
+      assert runner |> open(failed, "checks") |> has_element?(one("job-checks-again"))
+
+      view = open(viewer, ready)
+      assert buttons(view) == ["job-stop"]
+      refute has_element?(view, one("job-banner-act"))
+
+      for part <- ~w(give hint again), do: render_click(view, "job_open", %{"part" => part})
+      refute has_element?(view, "#job-form-window")
+
+      view = open(viewer, failed, "checks")
+      assert buttons(view) == ["job-take"]
+      refute has_element?(view, one("job-banner-act"))
+      refute has_element?(view, one("job-checks-again"))
+      _html = render_click(view, "job_checks_again", %{})
+      assert now(failed).state == :failed
+    end
   end
 
   test "a press nobody knows changes nothing", ctx do

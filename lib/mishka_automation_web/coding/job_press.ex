@@ -54,6 +54,11 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
 
   def press("ask_" <> _what = event, params, socket), do: AsksCard.press(event, params, socket)
 
+  # What has an agent or a machine work asks for a role in the project too (`CodingTask`'s policies).
+  def press(event, _params, %{assigns: %{may_run?: false}})
+      when event in ~w(job_open job_push_again),
+      do: nil
+
   def press(event, params, %{assigns: %{may_write?: true, task: task}} = socket),
     do: change(event, params, task, socket)
 
@@ -96,10 +101,10 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
     Ask.ask(socket, confirm, task, "job_freed")
   end
 
+  # The Undo gives it to an agent again, which asks for the role.
   defp change("job_freed", _params, task, socket) do
-    did(socket, task, :free, %{}, :ok, gettext("The task is ready again."),
-      undo: {:job_give_back, task.machine_id}
-    )
+    undo = if socket.assigns.may_run?, do: [undo: {:job_give_back, task.machine_id}], else: []
+    did(socket, task, :free, %{}, :ok, gettext("The task is ready again."), undo)
   end
 
   defp change("job_take", _params, task, socket) do

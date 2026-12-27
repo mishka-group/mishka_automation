@@ -56,6 +56,7 @@ defmodule MishkaAutomation.Coding.Job do
   @spec loads() :: list()
   def loads do
     [
+      :actor_role,
       :made_by_text,
       :vouched_by_text,
       :vouched_machine,

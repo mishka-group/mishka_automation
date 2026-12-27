@@ -45,9 +45,10 @@ defmodule MishkaAutomation.CodingTask do
 
   ## Who
 
-  `automation:agents` reads the tasks of a site, `automation:agents:write` makes and changes them. To make one
-  (`:add`) a person's role in its project also holds `run`, as for a run of a workflow there; a holder of all of
-  Automation needs no role. A master works on any site. What an agent does goes through `MishkaAutomation.Coding.Tasks` alone:
+  `automation:agents` reads the tasks of a site, `automation:agents:write` makes and changes them. What
+  has an agent or a machine work or sends its work out (`:add`, `:give`, `:again`, `:check_again`, `:push_again`)
+  also asks for a role in its project that holds `run`, as a run of a workflow there does; a holder of all of
+  Automation needs none. A master works on any site. What an agent does goes through `MishkaAutomation.Coding.Tasks` alone:
   no person runs those actions.
 
   ## Keeping
@@ -746,8 +747,9 @@ defmodule MishkaAutomation.CodingTask do
       authorize_if {AccessPermissions, permissions: CodingMachine.writers()}
     end
 
-    # As a run of a workflow of that project asks (`MishkaAutomation.Run`).
-    policy action([:add, :master_add]) do
+    # As a run of a workflow of that project asks (`MishkaAutomation.Run`): what has an agent or a machine work, or
+    # sends its work out. Stopping asks for no role, so it is never harder than starting.
+    policy action([:add, :master_add, :again, :give, :push_again, :check_again]) do
       authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :runner}
@@ -1107,6 +1109,13 @@ defmodule MishkaAutomation.CodingTask do
   end
 
   aggregates do
+    first :actor_role, [:project, :members], :role do
+      multitenancy :bypass
+      authorize? false
+      filter expr(user_id == ^actor(:id))
+      description "The role the reader holds in its project, `nil` for none."
+    end
+
     count :said_count, :messages do
       multitenancy :bypass
       public? true

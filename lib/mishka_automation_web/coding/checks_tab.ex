@@ -41,7 +41,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTab do
   def tab(%{record: %{repository: nil}} = assigns), do: Parts.no_repository(assigns)
 
   def tab(assigns) do
-    %{round: round, may_write?: may_write?, place?: place?} = assigns.context
+    %{round: round, may_run?: may_run?, place?: place?} = assigns.context
     rows = ChecksWords.rows(assigns.record, round)
 
     assigns =
@@ -50,7 +50,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTab do
         rows: rows,
         shown: ChecksWords.shown(rows),
         running?: ChecksWords.running?(round),
-        may_write?: may_write?,
+        may_run?: may_run?,
         place?: place?
       )
 
@@ -73,7 +73,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTab do
           >
             <:actions>
               <Components.action_button
-                :if={@may_write? and not went_on?(@record)}
+                :if={@may_run? and not went_on?(@record)}
                 icon="refresh"
                 class={@running? && "opacity-60"}
                 phx-click="job_checks_again"

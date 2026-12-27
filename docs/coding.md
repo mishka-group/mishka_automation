@@ -115,6 +115,10 @@ Both ways ask the same of a person: beside `automation:agents:write`, a role in 
 of Automation. The window offers only those projects (`Pickers.run_projects/2`). Everybody who may open Coding
 agents still reads every task of the site.
 
+**Who may do what with a task.** Whatever has an agent or a machine work, or sends its work out (make, give, run
+again, check again, push again), asks for that role in the task's project. What stops it (stop, free, take over)
+asks only for `automation:agents:write`, so stopping is never harder than starting.
+
 **Whose words.** `github.issue` says with `outside` whether a stranger wrote the issue or a comment of it. The
 step's setting `outside` takes that, and the task then waits for a machine with a strict sandbox. So does a
 task "New task" made from such an issue, and the

@@ -30,6 +30,11 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   attr(:ask, :map, default: nil, doc: "`MishkaAutomation.Coding.Job`'s")
   attr(:may_write?, :boolean, required: true)
 
+  attr(:may_run?, :boolean,
+    required: true,
+    doc: "whether their role in its project may start work"
+  )
+
   @doc "The buttons of the page's head."
   def actions(assigns) do
     ~H"""
@@ -64,7 +69,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       {gettext("Approve once")}
     </Components.action_button>
     <Components.action_button
-      :if={@may_write? and @task.state == :ready}
+      :if={@may_run? and @task.state == :ready}
       variant={:primary}
       icon="bot"
       phx-click="job_open"
@@ -83,7 +88,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       {gettext("Take it over")}
     </Components.action_button>
     <Components.action_button
-      :if={@may_write? and @task.state == :stopped and @task.kind == :factory}
+      :if={@may_run? and @task.state == :stopped and @task.kind == :factory}
       icon="refresh"
       class="h-10!"
       phx-click="job_open"
@@ -153,6 +158,11 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   attr(:push, :any, default: nil, doc: "`MishkaAutomation.Coding.Job`'s")
   attr(:pusher, :atom, default: nil, doc: "`MishkaAutomation.Coding.Job`'s")
   attr(:may_write?, :boolean, required: true)
+
+  attr(:may_run?, :boolean,
+    required: true,
+    doc: "whether their role in its project may start work"
+  )
 
   @doc "What happens now, in a strip under the head."
   def banner(%{task: %{state: state}} = assigns) when state in @moving do
@@ -231,7 +241,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
           <div class={text()} data-testid="job-pusher">{to_push(@task, @pusher)}</div>
         </div>
         <Components.action_button
-          :if={@may_write? and @pusher == :runner and @task.push != nil}
+          :if={@may_run? and @pusher == :runner and @task.push != nil}
           phx-click="job_push_again"
           data-testid="job-push-again"
         >
@@ -312,7 +322,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
           </div>
         </div>
         <Components.action_button
-          :if={@may_write? and @task.kind == :factory}
+          :if={@may_run? and @task.kind == :factory}
           class="border-[#f0d5dc]!"
           phx-click="job_open"
           phx-value-part="hint"
@@ -369,7 +379,10 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
         </div>
       </div>
       <Components.action_button
-        :if={@may_write? && @says[:act]}
+        :if={
+          @says[:act] &&
+            ((@says.event == "job_open" && @may_run?) || (@says.event != "job_open" && @may_write?))
+        }
         phx-click={@says.event}
         phx-value-part={@says[:part]}
         data-testid="job-banner-act"
