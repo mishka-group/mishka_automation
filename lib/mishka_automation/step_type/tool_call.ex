@@ -77,6 +77,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
   records keep no such time fails the step with a sentence. An empty `since` reads them all.
   `since_done` names a later step: it reads on from when this step last read in a run in which that
   step did its work, and `since` counts only until then (`MishkaAutomation.StepType.Since`).
+  `leave_refused` names a later step that asks: a record a person turned down there is left out until
+  somebody changes it (`MishkaAutomation.StepType.TurnedDown`).
   `by` names another time of its records to go by, such as `published_at`; `older_than_days`
   reads only the ones older than that; `order` hands on the newest or the oldest first.
 
@@ -123,7 +125,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   alias MishkaAutomation.Hub.Tool, as: HubTool
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Shapes
-  alias MishkaAutomation.StepType.{DryCheck, Helpers, Human, Made, Since}
+  alias MishkaAutomation.StepType.{DryCheck, Helpers, Human, Made, Since, TurnedDown}
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.{Handed, Run}
   alias MishkaAutomation.Triggers.Events
@@ -166,6 +168,11 @@ defmodule MishkaAutomation.StepType.ToolCall do
         doc:
           "A read: the id of a later step, such as the one that sends; only records made since that step last did its work."
 
+      field :leave_refused, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=80])",
+        doc:
+          "A read: the id of a later step that asks a person; a record turned down there is left out until somebody changes it."
+
       field :by, String.t(),
         derives:
           "sanitize(trim) validate(optional=[string, max_len=80, regex=^[a-z][a-z0-9_]*$])",
@@ -198,6 +205,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
       about: gettext("What its card says first"),
       since: gettext("Only records made since (a read)"),
       since_done: gettext("Only records since this step last did its work (a read)"),
+      leave_refused: gettext("Leave out records this step was refused (a read)"),
       by: gettext("The time it goes by (a read)"),
       older_than_days: gettext("Only records older than days (a read)"),
       order: gettext("Newest or oldest first (a read)"),
@@ -878,8 +886,18 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp bounds(settings, data, context) do
     settings
     |> Map.take([:by, :older_than_days, :order])
-    |> Map.merge(%{since: since(settings, data, context), limit: settings.limit || 50})
+    |> Map.merge(%{
+      since: since(settings, data, context),
+      without: refused_before(settings, context),
+      limit: settings.limit || 50
+    })
   end
+
+  defp refused_before(%{leave_refused: asks}, %{run_id: run_id, site_id: site_id} = context)
+       when is_binary(asks) and asks != "" and is_binary(run_id),
+       do: TurnedDown.of(run_id, context[:step_id], asks, site_id)
+
+  defp refused_before(_settings, _context), do: []
 
   defp since(%{since_done: done} = settings, data, %{run_id: run_id, site_id: site_id} = context)
        when is_binary(done) and done != "" and is_binary(run_id) do
