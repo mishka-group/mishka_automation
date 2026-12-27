@@ -2509,7 +2509,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     end
 
     test "a run that asks again a moment later gets its place back", ctx do
-      {view, run, _other_id} = moved_on_too_early(ctx)
+      {view, run, other_id} = moved_on_too_early(ctx)
       drain_and_see(view)
 
       second_id = card_of(view, run)
@@ -2517,6 +2517,13 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       render_async(view)
       assert has_element?(view, "[data-testid=arrived-note][data-card='#{second_id}']")
       assert has_element?(view, "[data-testid=chosen-approve][disabled]")
+
+      # A second press is no yes to it, and a press meant for the card that left is one to that card.
+      yes = &%{"card" => &1, "version" => Press.version(card!(ctx, &1))}
+      render_click(view, "approve", yes.(second_id))
+      assert card!(ctx, second_id).state == :open
+      render_click(view, "approve", yes.(other_id))
+      assert {card!(ctx, other_id).state, card!(ctx, second_id).state} == {:answered, :open}
     end
 
     test "a run that asks again leaves alone who pressed something meanwhile", ctx do
