@@ -77,9 +77,9 @@
 - The card for keeping or sharing a note shows the note: its text, its memory and who will find it, as the person who
   decides may read it. A yes is for the text it showed: when the note changed meanwhile, the card shows the new text and
   asks again.
-- The runner of the coding agents can be made as a download for Linux on x86_64 and arm64 that needs no Elixir, with
-  checksums. Once one is released, "Pair a machine" shows how to download, check, pair and start it, and the page of a machine
-  with an older runner how to get the new one. `mishka-runner version` says which one it is, and the runner names the
+- The runner of the coding agents, 0.0.1, is a download for Linux on x86_64 and arm64 that needs no Elixir, with
+  checksums. "Pair a machine" shows how to download, check, pair and start it, and the page of a machine with an older
+  runner how to get the new one. `mishka-runner version` says which one it is, and the runner names the
   package when the computer lacks OpenSSL or certificates.
 - A machine gets no task on a site where Automation is not set up or is turned off, and its page says so: its agent would
   find no tools there and only spend money. The guide "A machine from nothing" says what the site needs first and how to

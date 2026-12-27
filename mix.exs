@@ -170,7 +170,7 @@ defmodule MishkaAutomation.MixProject do
           knowledge_eval: 2
         ],
         postgres_extensions: [MishkaAutomation.Knowledge.Pgvector],
-        runner_release: nil
+        runner_release: "0.0.1"
       ]
     ]
   end

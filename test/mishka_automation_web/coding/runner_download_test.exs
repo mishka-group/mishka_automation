@@ -68,6 +68,8 @@ defmodule MishkaAutomationWeb.Coding.RunnerDownloadTest do
     do: drawer |> LazyHTML.query("##{id}") |> LazyHTML.attribute("data-copy") |> List.first()
 
   test "without a release the window says so and shows only how to pair", ctx do
+    released!(nil)
+
     for {conn, kind} <- Enum.zip(ctx.people, [:runner, :server]) do
       view = open(conn, waiting!(ctx, kind))
       press(view, "machine-pair")
@@ -111,6 +113,7 @@ defmodule MishkaAutomationWeb.Coding.RunnerDownloadTest do
   end
 
   test "an old runner has the way to the new one once there is a release", ctx do
+    released!(nil)
     machine = ctx |> ready_machine!(name: "Rack") |> Ash.Seed.update!(%{version: "0.0.1-dev"})
 
     for conn <- ctx.people do

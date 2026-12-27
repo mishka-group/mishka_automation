@@ -144,10 +144,10 @@ one container of `runner/test/rig/Dockerfile`.
 **The site** has Automation set up: until then its Overview offers "Set up", and the page of a machine says so. It
 also needs a project, made on the page Projects, since a machine works for the projects it is given.
 
-**1. Get the runner.** Once a release `runner-v…` is on the
-[releases page](https://github.com/mishka-group/mishka_automation/releases), download it; the window "Pair a machine" then
-shows the same commands. There is none yet, so build it, as below. The download brings its own Erlang and needs no
-Elixir. It is for a system as new as Ubuntu 22.04 or Debian 12, with glibc, so not for Alpine:
+**1. Get the runner.** Download it from the
+[releases page](https://github.com/mishka-group/mishka_automation/releases), where it is called `runner-v…`; the window
+"Pair a machine" shows the same commands. It brings its own Erlang and needs no Elixir. It is for a system as new as
+Ubuntu 22.04 or Debian 12, with glibc, so not for Alpine:
 
 ```sh
 VERSION=0.0.1

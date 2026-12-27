@@ -15,5 +15,7 @@ how a subject waits.
 - **A price a person typed** is for a model by its name (`Machines.Price`), and goes before the lists
   (`Dispatch.Prices.typed/2`). Whoever reads the price of a machine's model asks `Dispatch.Ready.model/1`.
 - **A host** needs `mix ash.codegen` and `mix ash.migrate` for `price`, `priced_at` and `priced_by_id` of the machines.
+- **Tried with a real model:** OpenCode with deepseek-v4.1-flash solved a small case in one round, 59 seconds and
+  $0.027 at a price typed for the machine. The runner, its sandbox and the checks were real, GitHub's API a stand-in.
 - Tests: `test/mishka_automation/coding/eval/suite_test.exs`, `test/mishka_automation_web/coding/eval_suite_page_test.exs`,
   "work that takes longer than a try" in `test/mishka_automation/evals/runner_test.exs`.
