@@ -11,13 +11,14 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureSubmit do
   A file still on its way, or one the browser's check refused, stays: that save did not look at it yet.
   """
 
-  use MishkaGervaz.Form.Web.Events.SubmitHandler
-
   alias AshPhoenix.Form
-  alias MishkaGervaz.Form.Web.Events.UploadHandler
+  alias MishkaGervaz.Form.Web.Events.{SubmitHandler, UploadHandler}
   alias MishkaGervaz.Form.Web.{State, UploadHelpers}
 
-  def submit(state, params, socket), do: state |> super(params, socket) |> let_go()
+  @doc "gervaz's own save, then a refused file is let go."
+  @spec submit(State.t(), map(), Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def submit(state, params, socket),
+    do: state |> SubmitHandler.Default.submit(params, socket) |> let_go()
 
   defp let_go(%{assigns: %{form_state: %{errors: %{upload: [_reason | _more]}} = state}} = socket) do
     name = UploadHelpers.namespaced_upload_name(:upload, state.static.id)
