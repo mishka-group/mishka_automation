@@ -943,8 +943,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     {:noreply, give_back(socket, removal)}
   end
 
+  # A person whose access a window changes stays on the page when it was their only part in Automation,
+  # so its Undo stays on hand.
   def handle_info({:person_window, :open, id}, socket) when is_binary(id),
-    do: {:noreply, Windows.open(socket, id)}
+    do: {:noreply, socket |> assign(:kept?, true) |> Windows.open(id)}
 
   def handle_info({:person_window, :open, id, :drawer}, socket) when is_binary(id),
     do: {:noreply, Windows.open(socket, id, :drawer)}

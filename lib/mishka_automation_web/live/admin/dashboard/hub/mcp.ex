@@ -26,7 +26,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
     * New key opens the access key form with this MCP picked; once made, the key is shown once with
       each agent's setup (`MishkaAutomationWeb.Hub.KeyWindow.drawer/1`).
     * Add people (an MCP of listed people) opens a form of one person of its site; Take off the
-      list takes them off at once, with Undo.
+      list asks first (`MishkaAutomationWeb.Hub.TakeOffWindow`), can revoke their keys on it too, and
+      has Undo.
     * A line of the Calls tab opens the call's drawer (`MishkaAutomationWeb.Hub.Calls`), as the
       hub page and One client do.
 
@@ -57,7 +58,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Hub.{Open, RuleForm}
-  alias MishkaAutomation.Hub.Page.{Facts, McpPage}
+  alias MishkaAutomation.Hub.Page.{Facts, McpPage, TakeOffForm}
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
 
@@ -69,7 +70,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
     McpTools,
     McpWindow,
     RowRules,
-    RuleWindow
+    RuleWindow,
+    TakeOffWindow
   }
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -88,6 +90,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
       |> assign(page_title: gettext("MCP"), key: key, site: texts(params)["site"], params: %{})
       |> assign(reader: user, origin: nil, tab: nil)
       |> assign(mcp_form: nil, making_key?: false, adding_people?: false, form_round: 0)
+      |> assign(:taking_off, nil)
       |> assign(rule_target: nil, rule_edit: nil)
       |> assign(new_key: nil, call: nil)
       |> assign(registration?: MishkaAutomation.Hub.Settings.registration?(user.site_id))
@@ -224,7 +227,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  defp take_off(socket, id), do: Actions.person_off(socket, socket.assigns.reader, id)
+  defp take_off(%{assigns: %{reader: reader}} = socket, id) do
+    case TakeOffWindow.open(reader, id) do
+      {:ok, taking_off} ->
+        socket
+        |> assign(:taking_off, taking_off)
+        |> update(:form_round, &(&1 + 1))
+        |> Windows.open(TakeOffWindow.id())
+
+      :error ->
+        Toast.push(socket, :error, gettext("They could not be taken off the list."))
+    end
+  end
+
+  defp taken_off(socket) do
+    socket
+    |> Windows.close(TakeOffWindow.id())
+    |> assign(:taking_off, nil)
+  end
 
   defp put_back(%{assigns: %{reader: user}} = socket, back) do
     {tone, text} = Actions.person_back(user, back)
@@ -304,6 +324,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
 
     {:noreply, new_socket}
   end
+
+  def handle_info({:form_saved, :create, %TakeOffForm{} = form}, socket) do
+    {text, opts} = TakeOffWindow.saved(form)
+    {:noreply, socket |> taken_off() |> load() |> Toast.push(:ok, text, opts)}
+  end
+
+  def handle_info({:form_cancelled, TakeOffForm}, socket), do: {:noreply, taken_off(socket)}
 
   def handle_info({:toast_undo, {:hub_mcp_resume, id}}, socket),
     do: {:noreply, Actions.resume_mcp(socket, %{"id" => id})}
@@ -492,6 +519,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
       <KeyWindow.drawer new_key={@new_key} registration?={@registration?} />
       <Calls.drawer call={@call} />
 
+      <TakeOffWindow.window
+        :if={@taking_off}
+        taking_off={@taking_off}
+        round={@form_round}
+        reader={@reader}
+      />
       <.people_window
         :if={@adding_people? and @mcp}
         round={@form_round}

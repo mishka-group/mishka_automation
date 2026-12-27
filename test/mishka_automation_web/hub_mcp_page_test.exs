@@ -361,6 +361,8 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       assert has_element?(view, "[data-testid=hub-mcp-person]")
 
       view |> element("[data-testid=hub-mcp-person-off]") |> render_click()
+      view |> form("[id^=hub-take-off-form] form") |> render_submit(%{})
+      render_async(view)
       assert Ash.read!(HubMcpPerson, tenant: ctx.site.id, authorize?: false) == []
 
       view |> element("[data-role=gervaz-toast-undo]") |> render_click()

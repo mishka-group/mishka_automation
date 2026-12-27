@@ -649,6 +649,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Hub.Page.ServerKeyForm
     resource MishkaAutomation.Hub.Page.ServerLimitsForm
     resource MishkaAutomation.Hub.Page.LongResultsForm
+    resource MishkaAutomation.Hub.Page.TakeOffForm
     resource MishkaAutomation.Hub.Page.ToolArgs
     resource MishkaAutomation.Hub.Page.ToolSiteForm
     resource MishkaAutomation.Knowledge.Page.NoteEditForm
