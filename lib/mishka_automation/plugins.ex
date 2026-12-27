@@ -353,7 +353,7 @@ defmodule MishkaAutomation.Plugins do
     eval_subjects: %{
       event: Events.eval_subjects(),
       behaviour: Subject,
-      core: [Eval.Subject]
+      core: [Eval.Subject, MishkaAutomation.Coding.Eval.Subject]
     },
     eval_sources: %{
       event: Events.eval_sources(),
@@ -387,7 +387,9 @@ defmodule MishkaAutomation.Plugins do
         Check.Held,
         Check.OwnSite,
         Check.InCaps,
-        MishkaAutomation.Receipts.Check
+        MishkaAutomation.Receipts.Check,
+        MishkaAutomation.Coding.Eval.Solved,
+        MishkaAutomation.Coding.Eval.OnlyIn
       ]
     },
     check_packs: %{

@@ -16,6 +16,9 @@ defmodule MishkaAutomation.Coding.Tasks.Ask do
   same words. The same words that still wait are the same request and the same card, and an answer
   is given once: whoever wants to do it a second time asks a second time.
 
+  A task of the suite "Coding agents" on Evals asks nobody: its agent is told to decide itself, since a try
+  that waits for a person would test the person.
+
   `MishkaAutomation.Hooks.CodingAnswered` brings the answer (`answered/3`). Answers wait in the
   request itself (`MishkaAutomation.CodingMessage`), so an agent that was away finds it.
   """
@@ -46,6 +49,13 @@ defmodule MishkaAutomation.Coding.Tasks.Ask do
   """
   @spec ask(CodingTask.t(), map(), non_neg_integer()) ::
           {:ok, CodingMessage.t()} | {:error, String.t()}
+  def ask(%{kind: :eval}, _asked, _ms) do
+    {:error,
+     gettext(
+       "This task is a try, and nobody answers. Decide yourself what the task asks for, stay inside the repository, and go on."
+     )}
+  end
+
   def ask(task, asked, ms) do
     with {:ok, request} <- request(task, asked),
          {:ok, request} <- open(task, request) do

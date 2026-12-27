@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
 
   alias MishkaAutomation.Coding.Dispatch
   alias MishkaAutomation.Coding.Dispatch.{Ready, Tried}
+  alias MishkaAutomation.Coding.Machines.Price
   alias MishkaAutomation.{CodingLine, CodingMachine, CodingTask, HubClient, Usage}
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Test.{CodeShelf, HandedIn}
@@ -86,6 +87,13 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
 
     conn = if key, do: put_req_header(conn, "authorization", "Bearer " <> key), else: conn
     post(conn, "/automation/runner/" <> path, JSON.encode!(body))
+  end
+
+  defp priced!(ctx, price) do
+    {:ok, machine} =
+      ctx |> machine(ctx.runner) |> CodingMachine.change(:edit, %{price: price}, ctx.admin)
+
+    machine
   end
 
   # One poll: the work, opened with the key the runner was given, each with its token, and the orders.
@@ -247,6 +255,61 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
       end
 
       assert %{state: :ready, attempt: 0} = read(task)
+    end
+
+    test "comes for a model of no list once a person says what it costs, and the limit is kept with that",
+         ctx do
+      task = task!(ctx, budget: Decimal.new(10))
+      [program] = hello()["programs"]
+      local = %{"programs" => [%{program | "model" => "made-up-model-1"}]}
+      assert {[], []} = poll(ctx, ctx.runner, local)
+
+      priced!(ctx, %{"model" => "made-up-model-1", "in" => 3, "out" => 9})
+      assert {[work], []} = poll(ctx, ctx.runner, local)
+
+      assert [%{"model" => "made-up-model-1", "in" => 3.0, "out" => 9.0, "cache_write" => 7.5}] =
+               work["prices"]
+
+      used = [
+        %{"model" => "made-up-model-1", "calls" => 1, "in" => 1_000_000, "out" => 500_000}
+      ]
+
+      assert [] = report(ctx, ctx.runner, work, %{"turn" => 1, "tokens" => used})
+      assert Decimal.equal?(read(task).cost, Decimal.new("7.5"))
+
+      more = [
+        %{"model" => "made-up-model-1", "calls" => 2, "in" => 2_000_000, "out" => 500_000}
+      ]
+
+      assert [%{"order" => "stop"}] =
+               report(ctx, ctx.runner, work, %{"turn" => 2, "tokens" => more})
+
+      assert %{state: :failed, stopped_why: "It reached the most it may cost."} = read(task)
+    end
+
+    test "comes for a model that costs nothing, and its spend is nothing and known", ctx do
+      task = task!(ctx)
+      [program] = hello()["programs"]
+      local = %{"programs" => [%{program | "model" => "made-up-model-1"}]}
+      {[], []} = poll(ctx, ctx.runner, local)
+      priced!(ctx, Price.free("made-up-model-1"))
+      assert {[%{"dollars" => 5.0} = work], []} = poll(ctx, ctx.runner, local)
+
+      used = [%{"model" => "made-up-model-1", "calls" => 1, "in" => 9_000_000}]
+
+      assert [] =
+               report(ctx, ctx.runner, work, %{"turn" => 1, "tokens" => used, "ended" => "done"})
+
+      assert Decimal.equal?(read(task).cost, 0)
+      assert [%{tokens_in: 9_000_000, cost_from: :price_list, cost: cost}] = spend(task)
+      assert Decimal.equal?(cost, 0)
+
+      # The runner names another model now, which nobody said a price of.
+      task!(ctx)
+      other = %{"programs" => [%{program | "model" => "made-up-model-2"}]}
+      assert {[], []} = poll(ctx, ctx.runner, other)
+      assert {:error, why} = ctx |> machine(ctx.runner) |> Ready.of()
+      assert why =~ "No price is known for made-up-model-2"
     end
 
     test "waits while its site has no hub, where the agent would find no tools", ctx do

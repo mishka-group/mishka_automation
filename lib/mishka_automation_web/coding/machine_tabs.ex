@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
 
   `machine-facts`, `machine-owner`, `machine-hub`, `machine-add-runner`, `machine-rules`,
   `machine-now`, `machine-now-task` (with `data-task`), `machine-now-none`, `machine-tasks`,
-  `machine-tasks-kind-all|factory|step`, `machine-steps`,
+  `machine-tasks-kind-all|factory|step|eval`, `machine-steps`,
   `machine-step` (with `data-step`, `data-state`), `machine-step-workflow`, `machine-step-off`,
   `machine-step-model`, `machine-step-here`, `machine-steps-more`, `machine-steps-none`, `machine-activity`,
   `machine-log-all`, `machine-log-refused`, `machine-no-log`, `machine-settings`,
@@ -28,7 +28,8 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.Machines.EditForm
+  alias MishkaAutomation.Coding.Dispatch.Ready
+  alias MishkaAutomation.Coding.Machines.{EditForm, Price}
   alias MishkaAutomation.{CodingTask, HubCall, Meanwhile}
   alias MishkaAutomationWeb.Coding.{MachineChoices, MachineWords, TaskWords}
   alias MishkaAutomationWeb.{Components, Design, Routes}
@@ -213,6 +214,7 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
           {"all", gettext("All"), work.all},
           {"factory", gettext("Factory tasks"), work.factory},
           {"step", gettext("Workflow steps"), work.step}
+          | if(work.eval > 0, do: [{"eval", gettext("Eval cases"), work.eval}], else: [])
         ]
       )
 
@@ -566,10 +568,17 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
   @doc "The values `MishkaAutomation.Coding.Machines.EditForm` opens with, for its `part`."
   @spec form_values(map(), String.t()) :: map()
   def form_values(machine, part) do
+    price = EditForm.Save.shown(machine)
+
     machine
     |> Map.take([:owner_id, :at_once, :wait_hours, :project_ids])
+    |> Map.merge(price)
     |> Map.merge(%{
-      opened: machine |> Map.take(@edited) |> Meanwhile.opened(),
+      opened: machine |> Map.take(@edited) |> Map.merge(price) |> Meanwhile.opened(),
+      price_from: to_string(price.price_from),
+      price_model: Price.model(machine),
+      price_listed:
+        machine |> Map.put(:price, nil) |> Ready.model() |> MachineChoices.listed_text(),
       machine_id: machine.id,
       site_id: machine.site_id,
       part: part,

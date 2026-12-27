@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Evals.Stop do
 
   require Ash.Query
 
-  alias MishkaAutomation.{EvalRun, EvalSuite}
+  alias MishkaAutomation.{EvalRun, Evals, EvalSuite}
   alias MishkaAutomation.Evals.{FullRuns, Gates, Tally}
 
   @impl true
@@ -29,6 +29,7 @@ defmodule MishkaAutomation.Evals.Stop do
     |> Ash.Changeset.after_transaction(fn
       changeset, {:ok, run} ->
         Gates.settle(run, changeset.context[:eval_subject])
+        :ok = Evals.dropped(run, changeset.context[:eval_subject])
         FullRuns.next(run.full_run_id, run.site_id)
         {:ok, run}
 

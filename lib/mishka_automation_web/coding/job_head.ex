@@ -555,6 +555,10 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
           )
       })
 
+  defp says(%{state: :stopped, kind: :eval, stopped_by_id: nil} = task),
+    do:
+      Map.merge(stopped(task), %{title: gettext("Stopped by its suite"), text: task.stopped_why})
+
   defp says(%{state: :stopped} = task),
     do:
       Map.merge(stopped(task), %{
@@ -640,6 +644,12 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
     do:
       gettext(
         "The checks of the server passed, and its workflow goes on with the branch. Nothing is pushed yet."
+      )
+
+  defp done_text(%{kind: :eval}),
+    do:
+      gettext(
+        "The checks of the server passed. It was a try for Evals, so its branch goes nowhere."
       )
 
   defp done_text(_task),
