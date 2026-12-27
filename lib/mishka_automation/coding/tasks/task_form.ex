@@ -793,37 +793,35 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
   defp add(form, actor) do
     site_id = actor.site_id || form.site_id
 
-    with {:ok, work} <- form |> work() |> read(form, site_id),
-         params =
-           form
-           |> Map.take(@kept)
-           |> Map.put(:checks, TaskChoices.only(form.checks))
-           |> Map.merge(worker(form))
-           |> Map.merge(work),
+    params =
+      form
+      |> Map.take(@kept)
+      |> Map.put(:checks, TaskChoices.only(form.checks))
+      |> Map.merge(worker(form))
+      |> Map.merge(work(form))
+
+    with {:ok, params} <- read(params, form, actor, site_id),
          {:ok, task} <- Scope.create(CodingTask, :add, params, actor, site_id),
          do: {:ok, %{form | task: task}}
   end
 
-  # The work with the words of its issue. A link may lead anywhere, so one the site cannot read stays the
-  # agent's to read.
-  defp read(work, %{from: :issue, issue: issue} = form, site_id) do
-    case form |> placed(site_id) |> Repositories.work(issue) do
-      {:ok, words} -> {:ok, Map.merge(work, said(words, form))}
-      {:error, why} -> refused(:issue, why)
-      :unread -> {:ok, work}
-    end
-  end
-
-  defp read(work, %{from: :link, link: link} = form, site_id) do
-    with true <- Regex.match?(@asks, link),
-         {:ok, words} <- form |> placed(site_id) |> Repositories.work(link) do
-      {:ok, Map.merge(work, said(words, form))}
+  # The task with the words of its issue, read with the site's connection only for a person who may make
+  # this task. A link may lead anywhere, so one the site cannot read stays the agent's to read.
+  defp read(params, form, actor, site_id) do
+    with reference when is_binary(reference) <- reference(form),
+         :ok <- Scope.allowed(CodingTask, :add, params, actor, site_id),
+         {:ok, words} <- form |> placed(site_id) |> Repositories.work(reference) do
+      {:ok, Map.merge(params, said(words, form))}
     else
-      _no_issue_or_unread -> {:ok, work}
+      {:error, why} when is_binary(why) and form.from == :issue -> refused(:issue, why)
+      {:error, %{__exception__: true} = refusal} -> {:error, refusal}
+      _none_or_unread -> {:ok, params}
     end
   end
 
-  defp read(work, _form, _site_id), do: {:ok, work}
+  defp reference(%{from: :issue, issue: issue}), do: issue
+  defp reference(%{from: :link, link: link}), do: if(Regex.match?(@asks, link), do: link)
+  defp reference(_words), do: nil
 
   defp placed(form, site_id),
     do: form |> Map.take([:project_id, :connection_id, :repository]) |> Map.put(:site_id, site_id)

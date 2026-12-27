@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
   import MishkaAutomation.Test.StandInRunner, only: [ready_machine!: 2, runner!: 1]
 
   alias MishkaAutomation.Coding.{Floor, Machines, Tasks}
-  alias MishkaAutomation.Coding.Tasks.Ask
+  alias MishkaAutomation.Coding.Tasks.{Ask, TaskForm}
   alias MishkaAutomation.{CodingTask, Run}
   alias MishkaAutomation.Test.CodeShelf
   alias MishkaAutomationWeb.Coding.TaskChoices
@@ -598,6 +598,35 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       _read = render_async(view)
       assert [%{repository: nil, title: "Sort the list"}] = tasks(ctx)
       assert Ash.read!(Run, tenant: ctx.site.id, authorize?: false) == []
+    end
+
+    test "is checked for its person before its issue is read", ctx do
+      connection = CodeShelf.connection!(actor: ctx.admin, tenant: ctx.site.id)
+      CodeShelf.silent!()
+      reader = create_user_with_permissions!([@agents], site_id: ctx.site.id)
+      other = MishkaCmsCore.Test.Factory.create_site!()
+      theirs = create_user_with_permissions!([@agents <> ":*"], site_id: other.id)
+
+      refusal = fn person, work ->
+        attrs = %{project_id: ctx.project.id, connection_id: connection.id}
+        params = Map.merge(attrs, Map.put(work, :repository, CodeShelf.key()))
+
+        assert {:error, error} =
+                 TaskForm
+                 |> Ash.Changeset.for_create(:save, params, actor: person)
+                 |> Ash.create()
+
+        {error.__struct__, Enum.map(error.errors, &{&1.__struct__, Map.get(&1, :field)})}
+      end
+
+      words = %{from: :text, title: "The feed", body: "Open it."}
+      link = %{from: :link, link: "https://github.com/#{CodeShelf.key()}/issues/12"}
+
+      for person <- [reader, theirs], work <- [%{from: :issue, issue: "12"}, link] do
+        assert refusal.(person, work) == refusal.(person, words)
+      end
+
+      assert tasks(ctx) == []
     end
 
     test "is not a reader's to make", ctx do

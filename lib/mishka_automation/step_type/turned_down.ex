@@ -10,7 +10,8 @@ defmodule MishkaAutomation.StepType.TurnedDown do
 
   It is read from the workflow's own runs, so nothing more is kept: the newest 100 cards of that
   step in real runs that a person answered with a no name the runs, and each record the read handed on
-  there is left out, with the moment it was read. A record changed since then is offered again
+  there is left out, with the moment it was read, the newest 200 of them: each is a condition of the
+  read's query. A record changed since then is offered again
   (`MishkaAutomation.Tools.Run`), and so is one whose run the workflow does not keep any more ("Keep
   run records for"). A card that ran out with no answer refuses nothing.
   """
@@ -20,6 +21,7 @@ defmodule MishkaAutomation.StepType.TurnedDown do
   alias MishkaAutomation.{Run, StepRun, Wait}
 
   @most 100
+  @most_records 200
 
   @type refused :: %{id: String.t(), at: DateTime.t()}
 
@@ -71,5 +73,9 @@ defmodule MishkaAutomation.StepType.TurnedDown do
 
   # One no a record, the newest.
   defp newest(refused),
-    do: refused |> Enum.sort_by(& &1.at, {:desc, DateTime}) |> Enum.uniq_by(& &1.id)
+    do:
+      refused
+      |> Enum.sort_by(& &1.at, {:desc, DateTime})
+      |> Enum.uniq_by(& &1.id)
+      |> Enum.take(@most_records)
 end

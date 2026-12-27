@@ -77,12 +77,38 @@ defmodule MishkaAutomation.Scope do
   """
   @spec create(Ash.Resource.t(), atom(), map(), map() | nil, String.t() | nil, keyword()) ::
           {:ok, Ash.Resource.Record.t()} | {:error, term()}
-  def create(resource, action, params, actor, site_id, opts \\ []) do
+  def create(resource, action, params, actor, site_id, opts \\ []),
+    do: resource |> made(action, params, actor, site_id, opts) |> Ash.create()
+
+  @doc """
+  What `create/5` would refuse `params` with, before anything is written: `:ok`, or the error of its
+  checks and policies for `actor`. For what must not happen first for somebody who is refused, such as
+  a call to another service with the site's key.
+  """
+  @spec allowed(Ash.Resource.t(), atom(), map(), map() | nil, String.t() | nil) ::
+          :ok | {:error, Exception.t()}
+  def allowed(resource, action, params, actor, site_id) do
+    changeset = made(resource, action, params, actor, site_id, [])
+
+    with %{valid?: true} <- changeset,
+         {:ok, true} <- Ash.can(changeset, actor, return_forbidden_error?: true, maybe_is: false) do
+      :ok
+    else
+      %{errors: errors} -> {:error, Ash.Error.to_error_class(errors)}
+      {:ok, false, refusal} -> {:error, Ash.Error.to_error_class(refusal)}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp made(resource, action, params, actor, site_id, opts) do
     params = if master?(actor), do: Map.put(params, :site_id, site_id), else: params
 
-    resource
-    |> Ash.Changeset.for_create(action(actor, action), params, opts(actor, site_id) ++ opts)
-    |> Ash.create()
+    Ash.Changeset.for_create(
+      resource,
+      action(actor, action),
+      params,
+      opts(actor, site_id) ++ opts
+    )
   end
 
   @doc """
