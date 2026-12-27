@@ -106,10 +106,18 @@ defmodule MishkaAutomationWeb.Run.Page do
   def read(id, actor) do
     with {:ok, %Run{site_id: site_id}} <- one_run(id, select: [:site_id], actor: actor),
          {:ok, %Run{} = run} <- one_run(id, load: loads(), actor: actor, tenant: site_id) do
-      {:ok, %{run | waits: Enum.map(run.waits, &CoveredWrites.as_read_by(&1, actor))}}
+      {:ok, with_card_read(run, card(run), actor)}
     else
       _not_here -> {:error, :not_found}
     end
+  end
+
+  # The one card the page draws says all its reader may read; a run of many items may have many waiting.
+  defp with_card_read(run, nil, _actor), do: run
+
+  defp with_card_read(%{waits: waits} = run, %{id: id} = card, actor) do
+    read = CoveredWrites.as_read_by(card, actor)
+    %{run | waits: Enum.map(waits, &if(&1.id == id, do: read, else: &1))}
   end
 
   defp one_run(id, opts) do

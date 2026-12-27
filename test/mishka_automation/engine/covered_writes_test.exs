@@ -294,6 +294,14 @@ defmodule MishkaAutomation.Engine.CoveredWritesTest do
       asks_itself!(ctx, run)
     end
 
+    test "an answer with no person behind it carries no mark", ctx do
+      run = run!(ctx, [approval(), save()])
+      [card] = cards(ctx, run)
+
+      assert %{"save" => _mark} = CoveredWrites.let_by(card, ctx.admin)
+      assert CoveredWrites.let_by(card, nil) == %{}
+    end
+
     test "a master, who could answer the tool's own card on any site, lets it run", ctx do
       master = create_user_with_permissions!(["*"])
       run = run!(ctx, [approval(), save()])
