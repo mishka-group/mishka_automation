@@ -248,6 +248,7 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
       refute html =~ ~s(data-testid="publish-warning")
       assert unmarked(html) =~ "Never tried in the sandbox"
       assert unmarked(html) =~ "A publish waits for one run in the sandbox"
+      assert unmarked(html) =~ "Not yet. Never tried in the sandbox."
 
       [button] =
         html
@@ -289,12 +290,22 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
         Publishing.publish(%{}, %{"note" => "x"}, %{id: workflow.id, actor: ctx.admin})
       end
 
+      # In what the publish waits for; the foot says again which one is first.
+      once? = fn html ->
+        waits = html |> LazyHTML.from_fragment() |> LazyHTML.query("[data-testid=publish-waits]")
+
+        waits |> LazyHTML.text() |> String.split("Its tool knowledge.save is set to") |> length() ==
+          2
+      end
+
       {:error, reason} = press.()
       html = ctx |> publish_window(saves(tool), %{refused: reason}) |> unmarked()
 
+      assert html =~ "One more thing above waits too."
       assert html =~ "Not published yet. These 2 things come first:"
       assert html =~ "Never tried in the sandbox"
-      assert [_before, _once] = String.split(html, "Its tool knowledge.save is set to Never")
+      assert once?.(html)
+      assert html =~ "Not yet. Its tool knowledge.save is set to Never"
 
       {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(tool), :ask)
       tried(ctx)
@@ -303,7 +314,8 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
       html = ctx |> publish_window(saves(tool), %{refused: reason}) |> unmarked()
 
       assert html =~ "Not published yet. This comes first:"
-      assert [_before, _once] = String.split(html, "Its tool knowledge.save is set to Never")
+      assert once?.(html)
+      assert html =~ "Not yet. Its tool knowledge.save is set to Never"
     end
 
     test "a refusal the list does not hold keeps its own words", ctx do

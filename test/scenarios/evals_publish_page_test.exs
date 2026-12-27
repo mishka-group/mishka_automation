@@ -360,7 +360,7 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
 
     render(view)
     assert has_element?(view, @publish <> "[disabled]")
-    assert text(view, "builder-publish-window") =~ "Not yet: something above comes first."
+    assert text(view, "builder-publish-window") =~ "Not yet. A model did not pass Safety."
 
     for way <- ~w(try anyway unchecked),
         do: refute(has_element?(view, "[data-testid=publish-examples-#{way}]"))

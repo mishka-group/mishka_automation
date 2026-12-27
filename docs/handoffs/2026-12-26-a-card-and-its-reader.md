@@ -36,6 +36,11 @@
   `Hub.Asked.asker/1`. A new list that draws a card adds `Asker.acts_as/1` to the ids it names people with, then
   `Asker.named/2`; a row that is itself a link takes `Asker.text/1`. A veiled card has no such line, and its title
   names no agent. `decision["client_id"]` is what the link is made of; a card older than it has the line without one.
+- **A notice** says who asks in its first words, since the bell shows one line: `Hub.Asked.told/1`, "Claude Code
+  (access key prices) wants to …". An agent's own name goes through `Hub.Asked.own_name/1` wherever it is said, and a
+  title from before that is worded again as it is read (`Hub.Asked.titled/2`, in `Preparations.Veiled`).
+- **The app of a call** is that of its session: `Hub.ClientApp.named/3`, from the signed session id of
+  `ClientApp.session/1`. Tests: "the app a card names" in `test/mishka_automation_web/hub_strict_door_test.exs`.
 - **A card that ended** is drawn by `ended_card/1` of the Decisions page at every width.
 - Tests: `test/mishka_automation_web/card_reader_test.exs`. The deck makes 14 queries with an open card and 7 on
   Answered, a run page 14, as before; one

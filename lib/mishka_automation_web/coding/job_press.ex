@@ -126,6 +126,12 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
     )
   end
 
+  defp stop(%{repository: nil}) do
+    gettext(
+      "The agent hears it at its next call. Its log is kept, so a person or a new attempt can go on from there."
+    )
+  end
+
   defp stop(_task) do
     gettext(
       "The agent hears it at its next call. Its branch and its log are kept, so a person or a new attempt can go on from there."

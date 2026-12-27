@@ -60,7 +60,6 @@ defmodule MishkaAutomation.Decisions.Notices do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   import Ecto.Query, only: [from: 2]
-  import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Expr
   require Ash.Query
@@ -293,12 +292,8 @@ defmodule MishkaAutomation.Decisions.Notices do
   defp title_for(wait, _audience), do: wait.title
 
   # The title of an agent's card names the agent by its own word, so what it came with stands beside it.
-  defp whole_title(%{title: title, decision: %{"card_class" => "hub"} = decision}) do
-    case Asked.who_kept(decision) do
-      nil -> title
-      who -> plain("default", gettext_noop("{$title} (asked by {$who})"), title: title, who: who)
-    end
-  end
+  defp whole_title(%{decision: %{"card_class" => "hub", "tool" => "" <> _tool} = decision}),
+    do: Asked.told(decision)
 
   defp whole_title(%{title: title}), do: title
 

@@ -103,7 +103,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         header_parts: [],
         banners: [],
         params: %{},
-        publish: %{ready?: true},
+        publish: %{missing: nil},
         tell?: true,
         form_round: 0,
         run_sandbox: false,
@@ -568,7 +568,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     opts = Actions.opts(socket, workflow)
 
     choice =
-      socket.assigns.publish |> Map.delete(:ready?) |> Map.put(:tell, socket.assigns.tell?)
+      socket.assigns.publish |> Map.delete(:missing) |> Map.put(:tell, socket.assigns.tell?)
 
     case Scope.update(workflow, :go_live, choice, opts[:actor]) do
       {:ok, live} ->
@@ -894,7 +894,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         workflow={@workflow}
         may={@may}
         user={@current_user}
-        ready?={@publish.ready?}
+        ready?={@publish.missing == nil}
         tell?={@tell?}
       />
       <Parts.lower_window

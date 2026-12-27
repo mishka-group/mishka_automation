@@ -18,8 +18,8 @@ defmodule MishkaAutomation.Hub.Caller do
       which a tool's action reads as `context.shared.hub.client_name` (the builder's History);
       `client_kind` whether it is a key (`:key`), an agent's browser sign-in (`:agent`) or an agent a
       runner started (`:runner`, whose one task is `coding_task`), and
-      `client_app` the app it last said it is (`MishkaAutomation.Hub.ClientApp`), nil until it
-      says;
+      `client_app` the app the call's session said it is (`MishkaAutomation.Hub.ClientApp.named/3`),
+      nil when it said none;
     * `group`: the key of the group the client may use, and `tool_group` the
       `MishkaAutomation.Hub.Group` itself when the door already read it, so the catalogue does
       not read a made MCP again for every look of one request (`MishkaAutomation.Hub.Catalog`);

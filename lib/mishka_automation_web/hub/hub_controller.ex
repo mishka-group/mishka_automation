@@ -151,15 +151,17 @@ defmodule MishkaAutomationWeb.Hub.HubController do
 
   # The messages of this request are counted for its key or sign-in first, then the body is JSON of at
   # most `Message.biggest/0` and a message the hub takes, before any
-  # protocol reads it (see "The message" in the moduledoc); the app it names is kept on the key
-  # (`MishkaAutomation.Hub.ClientApp`).
+  # protocol reads it (see "The message" in the moduledoc); the app it names is kept on the key, and
+  # the call has the app of its own session (`MishkaAutomation.Hub.ClientApp`).
   defp checked(conn, caller, group) do
     with :ok <- Call.message_room(caller, asked(conn.body_params), messages(conn.body_params)),
          :ok <- read(conn),
          true <- Message.fits?(conn, Message.biggest()) || :too_big,
          :ok <- Message.check(conn.body_params, version(conn)),
          :ok <- ClientApp.note(caller, conn.body_params) do
-      Protocol.for(caller.tool_group).handle(conn, caller, caller.tool_group)
+      session = conn |> get_req_header("mcp-session-id") |> List.first()
+      named = ClientApp.named(caller, conn.body_params, session)
+      Protocol.for(named.tool_group).handle(conn, named, named.tool_group)
     else
       :too_big ->
         Strict.warn("MCP message", "too big", %{site_id: caller.site_id, group: group.key})
