@@ -739,6 +739,61 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     refute has_element?(view, "[data-testid=template-needs-warning]")
   end
 
+  describe "a template that works with a code host" do
+    @needed "[data-testid=template-needs-warning]"
+    @asked "select[name*='[connection]']"
+
+    test "takes the site's one connection to it, whatever its name", ctx do
+      {view, _html} = open(ctx, "?template=issue_to_pr&step=2")
+      assert has_element?(view, @needed)
+
+      # One of another kind is none of it.
+      connect!(ctx, "Something else", "bearer")
+      connect!(ctx, "Our code", "github")
+      for _broadcast_then_read <- 1..2, do: render(view)
+      assert has_element?(view, "[data-testid='template-need-Our code']", "Connected")
+      refute has_element?(view, @needed)
+
+      {view, _html} = open(ctx, "?template=issue_to_pr&step=3")
+      assert has_element?(view, @asked <> " option[selected][value='Our code']")
+      refute has_element?(view, @asked <> " option[value='GitHub']")
+
+      {view, _html} = open(ctx, "?template=issue_to_pr&use=1")
+      refute has_element?(view, "[data-testid=template-use-need]", "GitHub")
+      assert has_element?(view, @asked <> " option[selected][value='Our code']")
+    end
+
+    test "has a person pick when there are several, and takes its own name first", ctx do
+      connect!(ctx, "Our code", "github")
+      connect!(ctx, "Their code", "github")
+
+      {view, _html} = open(ctx, "?template=issue_to_pr&step=2")
+      refute has_element?(view, "[data-testid='template-need-GitHub']", "Missing")
+      refute has_element?(view, @needed)
+
+      {view, _html} = open(ctx, "?template=issue_to_pr&step=3")
+      refute has_element?(view, @asked <> " option[selected][value*=code]")
+      assert has_element?(view, @asked <> " option[value='Their code']")
+
+      connect!(ctx, "GitHub", "github")
+      {view, _html} = open(ctx, "?template=issue_to_pr&step=3")
+      assert has_element?(view, @asked <> " option[selected][value='GitHub']")
+    end
+
+    defp connect!(ctx, name, kind) do
+      MishkaAutomation.create_connection!(
+        %{
+          name: name,
+          kind: kind,
+          base_url: "https://api.example.com",
+          secret: "a-long-enough-secret"
+        },
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+    end
+  end
+
   test "a template that sends an email says when the site has no mail provider", ctx do
     need = ~s([data-testid="template-need-A mail provider"])
 

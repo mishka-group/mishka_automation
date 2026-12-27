@@ -101,6 +101,10 @@ defmodule MishkaAutomation.Coding.Repositories do
 
   defp hosts, do: Map.new(Plugins.all(:coding_hosts), &{&1.info().connection_kind, &1})
 
+  @doc "Whether connections of `kind` lead to a code host."
+  @spec host_kind?(String.t()) :: boolean()
+  def host_kind?(kind), do: Map.has_key?(hosts(), kind)
+
   @doc """
   The connections to a code host that a person may pick, `{name, name}`. The person is the `:actor` of
   `context`, on its `:site_id`; `kinds` narrows them to some hosts. One query, none without a site.

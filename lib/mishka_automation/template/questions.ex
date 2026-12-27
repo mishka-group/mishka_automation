@@ -437,22 +437,54 @@ defmodule MishkaAutomation.Template.Questions do
   The `:key_map` key of "Which connection does it call with?" for `context`, under "More
   options": `default`, the connection the template names (connected now or not), then the site's
   other connections that may be sent (one read; none on All sites). `kinds` narrows them to some
-  kinds, for a template whose steps take no other.
+  kinds, for a template whose steps take no other. A site that has such a connection and none called
+  `default` is asked for it in the open, with `first_connection/2` picked.
   """
   @spec service_key(map(), String.t(), [String.t()] | nil) :: keyword()
   def service_key(context, default, kinds \\ nil) do
-    others =
-      context
-      |> site_connections(kinds)
-      |> Enum.reject(fn {name, _value} -> name == default end)
+    connections = site_connections(context, kinds)
+    others = Enum.reject(connections, fn {name, _value} -> name == default end)
+    first = if kinds, do: first_connection(default, Enum.map(connections, &elem(&1, 0)))
 
-    [
+    key = [
       name: :connection,
       type: :select,
-      options: [{default, default} | others],
-      label: gettext("Which connection does it call with?"),
-      more: true
+      label: gettext("Which connection does it call with?")
     ]
+
+    case first do
+      "" ->
+        key ++ [options: [{gettext("Pick a connection"), ""} | others], required: true]
+
+      name when name in [nil, default] ->
+        key ++ [options: [{default, default} | others], more: true]
+
+      _the_only_one ->
+        key ++ [options: others, required: true]
+    end
+  end
+
+  @doc """
+  The connection a template that names `default` starts with, of the `names` the site has: `default` when it
+  is one of them or there are none, else the only one, or `""` when a person must pick.
+
+      iex> alias MishkaAutomation.Template.Questions
+      iex> Questions.first_connection("GitHub", ["Our code", "github"])
+      "GitHub"
+      iex> Questions.first_connection("GitHub", ["Our code"])
+      "Our code"
+      iex> Questions.first_connection("GitHub", ["Our code", "Their code"])
+      ""
+  """
+  @spec first_connection(String.t(), [String.t()]) :: String.t()
+  def first_connection(default, names) do
+    named? = Enum.any?(names, &(String.downcase(&1) == String.downcase(default)))
+
+    case names do
+      names when named? or names == [] -> default
+      [only] -> only
+      _several -> ""
+    end
   end
 
   defp site_connections(context, kinds \\ nil)

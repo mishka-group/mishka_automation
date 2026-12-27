@@ -18,6 +18,8 @@ defmodule MishkaAutomation.Template.Page.Kept do
 
   use GenServer
 
+  alias MishkaAutomation.Template
+
   @table __MODULE__
   @ttl_ms to_timeout(hour: 1)
   @most 5_000
@@ -37,12 +39,23 @@ defmodule MishkaAutomation.Template.Page.Kept do
     {:ok, %{}}
   end
 
-  @doc "The answers of `entry` as `typed` leaves them, over the template's own; nil when none was typed."
-  @spec answers(typed(), MishkaAutomation.Template.Page.Entry.t()) :: map() | nil
-  def answers(%{answers: answers}, _entry) when answers == %{}, do: nil
+  @doc """
+  What was typed over `first`, the answers the template starts with on its site
+  (`MishkaAutomation.Template.default_answers/2`). A connection nobody picked follows the site: the template's own
+  name of it, or none, is no pick.
+  """
+  @spec answers(typed(), MishkaAutomation.Template.Page.Entry.t(), map()) :: map()
+  def answers(%{answers: typed}, entry, first) do
+    own = Template.default_answers(entry)["connection"]
+    Map.merge(first, Map.reject(typed, &(&1 in [{"connection", ""}, {"connection", own}])))
+  end
 
-  def answers(%{answers: answers}, entry),
-    do: entry |> MishkaAutomation.Template.default_answers() |> Map.merge(answers)
+  @doc "`answers` once the site or its connections changed: a connection that is still the one of `was` is now that of `first`."
+  @spec moved(map(), map(), map()) :: map()
+  def moved(%{"connection" => name} = answers, %{"connection" => name}, first),
+    do: Map.merge(answers, Map.take(first, ["connection"]))
+
+  def moved(answers, _was, _first), do: answers
 
   @doc "What `user_id` typed in the questions of `template`, empty when nothing is kept."
   @spec get(String.t(), String.t()) :: typed()

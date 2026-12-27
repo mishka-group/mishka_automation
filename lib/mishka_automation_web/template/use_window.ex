@@ -31,7 +31,6 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Need
   alias MishkaAutomation.Template.Page.UseForm
   alias MishkaAutomationWeb.{Components, UIAdapter}
@@ -67,6 +66,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
     doc: "what was typed before a reload (`MishkaAutomation.Template.Page.Kept`)"
   )
 
+  attr(:answers, :map, required: true, doc: "the answers its form opens with")
   attr(:round, :integer, required: true, doc: "starts the form over when it changes")
   attr(:featured, :boolean, default: false, doc: "whether the site features it")
   attr(:may_feature, :boolean, default: false, doc: "whether the person may change that")
@@ -150,7 +150,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
               asks?: not is_nil(@entry.questions),
               instead: @instead,
               instead_keys: Need.keys(@needs),
-              answers: @entry |> Template.default_answers() |> Map.merge(@typed.answers)
+              answers: @answers
             }
           }
           notify_dirty

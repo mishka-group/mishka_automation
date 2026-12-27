@@ -129,6 +129,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         use_featured: false,
         may_feature: false,
         use_answers: %{},
+        use_first: %{},
         use_level: 1,
         use_instead: %{},
         use_typed: Kept.nothing(),
@@ -194,7 +195,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     case connected?(socket) and not Windows.open?(socket.assigns, UseWindow.window()) do
       true ->
         typed = Kept.get(context.actor.id, entry.key)
-        answers = Kept.answers(typed, entry)
+        answers = Kept.answers(typed, entry, Template.default_answers(entry, context))
         needs = Template.needs(entry, context[:site_id], context.actor, answers)
 
         socket
@@ -202,8 +203,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         |> assign(
           used: true,
           use_typed: typed,
-          use_answers: answers || %{},
-          use_level: Template.start_level(entry, answers || %{}, context[:site_id]),
+          use_answers: answers,
+          use_first: answers,
+          use_level: Template.start_level(entry, answers, context[:site_id]),
           use_instead: Need.picked(needs, typed.meta["instead"]),
           use_needs: needs,
           use_lacking: Template.lacking(entry, context[:site_id], context.actor)
@@ -239,7 +241,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     case entry != nil and site_id != was.site_id and
            Windows.open?(socket.assigns, UseWindow.window()) do
       true ->
-        needs = Template.needs(entry, site_id, context.actor, socket.assigns.use_answers)
+        first = Template.default_answers(entry, context)
+        answers = Kept.moved(socket.assigns.use_answers, socket.assigns.use_first, first)
+        needs = Template.needs(entry, site_id, context.actor, answers)
         instead = Need.picked(needs, %{})
 
         # A form that holds changes keeps what it has, so what is picked already is put in it.
@@ -249,6 +253,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
         new_socket
         |> assign(
+          use_answers: answers,
+          use_first: answers,
           use_instead: instead,
           use_needs: needs,
           use_lacking: Template.lacking(entry, site_id, context.actor)
@@ -792,6 +798,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         usual={@usual}
         context={@use_context}
         typed={@use_typed}
+        answers={@use_first}
         featured={@use_featured}
         may_feature={@may_feature}
         round={@form_round}

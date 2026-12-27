@@ -218,6 +218,7 @@ defmodule MishkaAutomation.Template do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Coding.Repositories
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{Plugins, SavedTemplate}
   alias MishkaAutomation.Template.Page.Entry
@@ -447,6 +448,27 @@ defmodule MishkaAutomation.Template do
     end
   end
 
+  @doc """
+  `default_answers/1` on the site and for the person of `context`: a template that works with a code
+  host starts with the site's own connection to it, whatever its name (`Questions.first_connection/2`).
+  One query for such a template.
+  """
+  @spec default_answers(Entry.t(), map()) :: map()
+  def default_answers(entry, context) do
+    answers = default_answers(entry)
+
+    with %{"connection" => default} <- answers,
+         %{connection_kind: kind} <- Enum.find(entry.needs, &to_host?/1) do
+      names = for {name, _value} <- Repositories.connections(context, [kind]), do: name
+      %{answers | "connection" => Questions.first_connection(default, names)}
+    else
+      _no_host -> answers
+    end
+  end
+
+  defp to_host?(%{kind: :connection, connection_kind: kind}), do: Repositories.host_kind?(kind)
+  defp to_host?(_need), do: false
+
   defp example?(value),
     do: is_binary(value) and value =~ ~r/[@\/]example\.com(\/|$)|^example[\/-]/
 
@@ -545,7 +567,8 @@ defmodule MishkaAutomation.Template do
 
   `answers` are the answers to its questions so far (text or atom keys, or nil). A saved template
   that asks which connection its steps use needs the one answered instead of the one named in its
-  saved draft (`wanted/2`); an empty answer keeps the saved one.
+  saved draft (`wanted/2`); an empty answer keeps the saved one. A template that works with a code host and has
+  the person pick one of several connections to it is connected.
   """
   @spec needs(Entry.t(), String.t() | nil, map() | nil, map() | nil) :: [map()]
   def needs(entry, site_id, actor, answers \\ nil) do
@@ -596,6 +619,9 @@ defmodule MishkaAutomation.Template do
           need -> need
         end)
 
+      "" ->
+        Enum.map(needs, &if(to_host?(&1), do: Map.put(&1, :any_of_kind?, true), else: &1))
+
       _unanswered ->
         needs
     end
@@ -608,55 +634,60 @@ defmodule MishkaAutomation.Template do
   defp connected([], _site_id, _actor), do: []
 
   defp connected(needs, site_id, actor) do
-    names = connection_names(needs, site_id, actor)
-    Enum.map(needs, &looked(&1, names, site_id))
+    found = connections_found(needs, site_id, actor)
+    Enum.map(needs, &looked(&1, found, site_id))
   end
 
-  defp connection_names(needs, site_id, actor) when is_binary(site_id) do
+  # What the site has of them, by name and, for a need any of its kind answers, by kind.
+  defp connections_found(needs, site_id, actor) when is_binary(site_id) do
     wanted = for %{kind: :connection, name: name} <- needs, do: String.downcase(name)
+    kinds = for %{any_of_kind?: true, connection_kind: kind} <- needs, do: kind
 
     case wanted do
       [] -> []
-      names -> site_connections(site_id, actor, names)
+      names -> site_connections(site_id, actor, names, kinds)
     end
   end
 
-  defp connection_names(_needs, _site_id, _actor), do: []
+  defp connections_found(_needs, _site_id, _actor), do: []
 
-  defp site_connections(site_id, actor, names) do
+  defp site_connections(site_id, actor, names, kinds) do
     MishkaAutomation.Connection
-    |> Ash.Query.filter(fragment("lower(?::text)", name) in ^names)
-    |> Ash.Query.select([:name])
+    |> Ash.Query.filter(fragment("lower(?::text)", name) in ^names or kind in ^kinds)
+    |> Ash.Query.select([:name, :kind])
     |> Ash.read(tenant: site_id, actor: actor)
     |> case do
-      {:ok, rows} -> Enum.map(rows, &String.downcase(to_string(&1.name)))
+      {:ok, rows} -> Enum.map(rows, &{String.downcase(to_string(&1.name)), &1.kind})
       {:error, _error} -> []
     end
   end
 
-  defp looked(%{kind: :setup, check: check, steps: [_one | _more] = steps} = need, names, site_id)
+  defp looked(%{kind: :setup, check: check, steps: [_one | _more] = steps} = need, found, site_id)
        when is_binary(site_id) do
     case function_exported?(check, :missing, 2) do
       true -> missing(need, check.missing(site_id, steps))
-      false -> Map.put(need, :connected?, connected?(need, names, site_id))
+      false -> Map.put(need, :connected?, connected?(need, found, site_id))
     end
   end
 
-  defp looked(need, names, site_id),
-    do: Map.put(need, :connected?, connected?(need, names, site_id))
+  defp looked(need, found, site_id),
+    do: Map.put(need, :connected?, connected?(need, found, site_id))
 
   defp missing(need, nil), do: Map.put(need, :connected?, true)
   defp missing(need, missing), do: need |> Map.merge(missing) |> Map.put(:connected?, false)
 
-  defp connected?(%{kind: :connection, name: name}, names, _site_id),
-    do: String.downcase(name) in names
+  defp connected?(%{any_of_kind?: true, connection_kind: kind}, found, _site_id),
+    do: List.keymember?(found, kind, 1)
 
-  defp connected?(%{kind: :extension, app: app}, _names, _site_id), do: installed?(app)
+  defp connected?(%{kind: :connection, name: name}, found, _site_id),
+    do: List.keymember?(found, String.downcase(name), 0)
 
-  defp connected?(%{kind: :setup, check: check}, _names, site_id) when is_binary(site_id),
+  defp connected?(%{kind: :extension, app: app}, _found, _site_id), do: installed?(app)
+
+  defp connected?(%{kind: :setup, check: check}, _found, site_id) when is_binary(site_id),
     do: check.connected?(site_id)
 
-  defp connected?(_need, _names, _site_id), do: false
+  defp connected?(_need, _found, _site_id), do: false
 
   @doc "Whether the extension whose OTP application is `app` is installed."
   @spec installed?(atom()) :: boolean()
