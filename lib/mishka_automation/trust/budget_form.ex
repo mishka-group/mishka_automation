@@ -47,6 +47,8 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  import MishkaAutomationWeb.NextGervaz, only: [only_opens: 0]
+
   require Ash.Expr
   require Ash.Query
 
@@ -160,6 +162,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
           default "workflow"
           options &__MODULE__.scope_options/0
           visible &__MODULE__.new?/1
+          only_opens()
 
           ui do
             span 2

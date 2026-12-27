@@ -54,6 +54,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  import MishkaAutomationWeb.NextGervaz, only: [only_opens: 0]
+
   require Ash.Query
 
   alias MishkaAutomation.Helpers.SiteField
@@ -637,6 +639,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           default "template"
 
           options &WorkflowParts.start_options/1
+          only_opens()
 
           ui do
             label fn -> dgettext("mishka_gervaz", "How do you want to start?") end
@@ -791,6 +794,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           virtual true
           default "manual"
           options &WorkflowParts.trigger_options/0
+          only_opens()
 
           ui do
             span 2
@@ -803,6 +807,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           default "day"
           options &WorkflowParts.how_often_options/0
           visible fn state -> FormState.value(state, :trigger_type, "manual") == "schedule" end
+          only_opens()
 
           ui do
             label fn -> dgettext("mishka_gervaz", "How often") end

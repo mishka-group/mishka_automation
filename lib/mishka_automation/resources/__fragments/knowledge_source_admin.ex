@@ -35,6 +35,8 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeSourceAdmin do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  import MishkaAutomationWeb.NextGervaz, only: [only_opens: 0]
+
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Knowledge.SourceForm
 
@@ -89,6 +91,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeSourceAdmin do
           default "feed"
           options &SourceForm.kind_options/0
           show_on :create
+          only_opens()
 
           ui do
             span 2

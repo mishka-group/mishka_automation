@@ -57,6 +57,8 @@ defmodule MishkaAutomation.LogExport do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  import MishkaAutomationWeb.NextGervaz, only: [only_opens: 0]
+
   @levels [:debug, :info, :warn, :error]
 
   postgres do
@@ -133,6 +135,7 @@ defmodule MishkaAutomation.LogExport do
           default "runs"
           options &MishkaAutomation.LogExport.holds_options/0
           visible &MishkaAutomation.LogExport.offers_receipts?/1
+          only_opens()
 
           ui do
             label fn -> dgettext("mishka_gervaz", "What the file holds") end

@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
 
   @behaviour MishkaAutomation.Builder.SetupForm
 
-  import MishkaAutomation.Builder.RowsMove, only: [movable_rows: 0]
+  import MishkaAutomationWeb.NextGervaz, only: [movable_rows: 0]
   import MishkaAutomation.Coding.WorkRows, only: [answer_rows: 0, value_rows: 1]
 
   alias MishkaAutomation.Builder.{AskSetup, Rows, SetupForm, Typed}

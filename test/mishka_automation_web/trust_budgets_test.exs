@@ -28,6 +28,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
   alias MishkaAutomation.Spend.Prices
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Trust.BudgetForm
+  alias MishkaAutomationWeb.NextGervaz
   alias MishkaAutomationWeb.Trust.Budgets.{Form, Parts}
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -613,6 +614,24 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       assert toast(view) =~ "A budget of $35.00 a month is set for #{ctx.workflow.name}."
       settle(view)
       assert text(view, "[data-testid=trust-budget-amount]") == "$0.00 / $35"
+    end
+
+    if NextGervaz.opens?() do
+      test "what the budget is for is no change alone; an amount is, and closing asks first",
+           ctx do
+        view = open(ctx.admin)
+        view |> element("[data-testid=trust-budget-new]") |> render_click()
+        form = form(view, "[id^=trust-budget-form] form")
+
+        render_change(form, %{"form" => %{"scope" => "site"}})
+        render_click(view, "close_window", %{"id" => "trust-budget-window"})
+        refute has_element?(view, "[data-role=gervaz-question]")
+
+        view |> element("[data-testid=trust-budget-new]") |> render_click()
+        render_change(form, %{"form" => %{"scope" => "site", "amount" => "40"}})
+        render_click(view, "close_window", %{"id" => "trust-budget-window"})
+        assert has_element?(view, "[data-role=gervaz-question]", "Discard your changes?")
+      end
     end
 
     test "asks before it replaces a budget somebody set, each time that one is another", ctx do

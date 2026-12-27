@@ -15,7 +15,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   path.
 
   The fields of `ai.extract` and the labels of `ai.classify` go up and down a place where the
-  installed mishka_gervaz moves rows (`MishkaAutomation.Builder.RowsMove`), and are saved in the
+  installed mishka_gervaz moves rows (`MishkaAutomationWeb.NextGervaz`), and are saved in the
   order they stand.
 
   It is saved as it is typed (`MishkaAutomation.Builder.Typed`, `MishkaAutomation.Builder.SetupForm`),
@@ -30,7 +30,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
   @behaviour MishkaAutomation.Builder.SetupForm
 
-  import MishkaAutomation.Builder.RowsMove, only: [movable_rows: 0]
+  import MishkaAutomationWeb.NextGervaz, only: [movable_rows: 0]
 
   alias MishkaAutomation.AI.Builder.{Offers, PromptSetup, RowsFit}
   alias MishkaAutomation.Builder.{AskSetup, Rows, SetupForm, Typed}

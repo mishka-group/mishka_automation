@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Templates.EventLog do
 
   use MishkaCmsCoreWeb.TableTemplate
 
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, NextGervaz}
   alias MishkaGervaz.Table.Templates.Shared
   alias MishkaGervaz.Table.Types.Filter.Relation
 
@@ -116,6 +116,7 @@ defmodule MishkaAutomationWeb.Templates.EventLog do
         data-testid="control-event-site"
       >
         {Relation.render_input(@site_filter, @site, @static.ui_adapter)}
+        <NextGervaz.late_picks state={@state} />
       </div>
     </form>
     """

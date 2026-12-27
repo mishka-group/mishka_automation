@@ -25,7 +25,6 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   import MishkaCmsCore.Test.Text
 
   alias MishkaAutomation.AI.Builder.{Offers, Shelf}
-  alias MishkaAutomation.Builder.RowsMove
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.Repo
   alias MishkaAutomation.Settings.SiteLimits
@@ -34,6 +33,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   alias MishkaAutomation.Workflow.Definition
   alias MishkaAutomationWeb.AI.StepInspector
   alias MishkaAutomationWeb.Builder.{Document, Live, WorkflowKind}
+  alias MishkaAutomationWeb.NextGervaz
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilder.States.EditorSessionState
@@ -794,7 +794,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
                settings(view, workflow)["fields"]
     end
 
-    if RowsMove.moves?() do
+    if NextGervaz.moves?() do
       test "the labels and the fields go up and down a place and are saved so, for both", ctx do
         for_each_person(ctx, fn conn ->
           workflow = workflow!(ctx, "ai.classify")

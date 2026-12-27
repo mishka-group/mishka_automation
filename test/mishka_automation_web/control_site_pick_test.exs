@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.ControlSitePickTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomationWeb.Control.SitePick
+  alias MishkaAutomationWeb.NextGervaz
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
 
@@ -166,6 +167,33 @@ defmodule MishkaAutomationWeb.ControlSitePickTest do
 
       render_click(bar, "relation_clear", %{"filter" => "site"})
       assert_patch(view, @path <> "?level=debug")
+    end
+
+    if NextGervaz.keeps_late_picks?() do
+      test "a site picked just before a word is typed in the search stays", ctx do
+        [first, other | _more] = ctx.sites
+        view = open(ctx.master, @path <> "?level=debug&site=#{first.id}")
+        bar = with_target(view, "#control-log-filters")
+        assert has_element?(view, ~s(#control-filters input[name="site"][value="#{first.id}"]))
+        assert has_element?(view, ~s(#control-filters input[name="_gervaz_picks"][value="0"]))
+
+        render_click(bar, "relation_select", %{
+          "filter" => "site",
+          "id" => other.id,
+          "label" => other.name
+        })
+
+        assert_patch(view, @path <> "?level=debug&site=#{other.id}")
+
+        render_change(bar, "filter", %{
+          "_gervaz_picks" => "0",
+          "_target" => ["q"],
+          "site" => first.id,
+          "q" => "disk"
+        })
+
+        assert_patch(view, @path <> "?level=debug&q=disk&site=#{other.id}")
+      end
     end
 
     test "a site given in the address is drawn with its name", ctx do

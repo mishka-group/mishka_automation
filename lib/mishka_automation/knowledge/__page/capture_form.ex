@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaAutomationWeb.NextGervaz, only: [only_opens: 0]
+
   require Ash.Query
 
   alias MishkaAutomation.Knowledge.Page.CaptureForm
@@ -75,6 +77,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
         field :source, :segmented do
           default "link"
           options &CaptureForm.source_options/0
+          only_opens()
 
           ui do
             label fn -> dgettext("mishka_gervaz", "What do you have?") end

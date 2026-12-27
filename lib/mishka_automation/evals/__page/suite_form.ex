@@ -20,6 +20,8 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  import MishkaAutomationWeb.NextGervaz, only: [only_opens: 0]
+
   require Ash.Query
 
   alias MishkaAutomation.Evals.Page.{SettingsForm, SuiteForm}
@@ -135,6 +137,7 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
         field :subject, :choice_cards do
           required true
           options &SuiteForm.subject_options/1
+          only_opens()
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Which part does it test?") end
@@ -168,6 +171,7 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
         field :from, :choice_cards do
           default "empty"
           options &SuiteForm.from_options/0
+          only_opens()
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Where do the first cases come from?") end

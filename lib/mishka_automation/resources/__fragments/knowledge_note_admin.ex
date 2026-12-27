@@ -36,6 +36,8 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  import MishkaAutomationWeb.NextGervaz, only: [only_opens: 0]
+
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Knowledge.NoteForm
 
@@ -140,6 +142,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
         field :kind, :segmented do
           default "article"
           options &NoteForm.kind_options/0
+          only_opens()
 
           ui do
             span 2

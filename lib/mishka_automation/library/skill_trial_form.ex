@@ -15,6 +15,8 @@ defmodule MishkaAutomation.Library.SkillTrialForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  import MishkaAutomationWeb.NextGervaz, only: [only_opens: 0]
+
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomationWeb.FormState
 
@@ -82,6 +84,7 @@ defmodule MishkaAutomation.Library.SkillTrialForm do
           end
 
           visible fn state -> (state.defaults[:offers] || %{steps: []}).steps != [] end
+          only_opens()
 
           ui do
             span 2

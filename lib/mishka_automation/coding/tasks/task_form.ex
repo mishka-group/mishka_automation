@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   import MishkaAutomation.Coding.WorkRows, only: [answer_rows: 0, value_rows: 1]
+  import MishkaAutomationWeb.NextGervaz, only: [only_opens: 0]
 
   alias MishkaAutomation.Coding.{RepositoryPicker, RepositoryPickerHandler}
   alias MishkaAutomation.Coding.Tasks.TaskForm.{Save, Shaped}
@@ -259,6 +260,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         field :from, :choice_cards do
           default "issue"
           options &Choices.sources/0
+          only_opens()
 
           ui do
             span 2
