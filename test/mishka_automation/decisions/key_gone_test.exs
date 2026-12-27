@@ -13,17 +13,20 @@ defmodule MishkaAutomation.Decisions.KeyGoneTest do
   use MishkaAutomation.Test.HubToolCase
 
   import MishkaAutomation.Dev.Generator, only: [coding_machine: 1]
+  import MishkaAutomation.Test.Factory, only: [create_project!: 2]
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Hub.{AskedCard, Call}
   alias MishkaAutomation.{HubCall, HubClient, Scope, Wait}
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hooks.HubLedgerActions
-  alias MishkaAutomation.Test.HubLedger.Entry
+  alias MishkaAutomation.Tools
   alias MishkaCmsCore.Agent.Actions
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @moduletag :capture_log
-  @archive "hub_ledger:entry:archive"
+  @entries "hub_ledger:entry:read"
   @path "/admin/dashboard/automation/decisions"
 
   setup :serve_localhost!
@@ -33,6 +36,7 @@ defmodule MishkaAutomation.Decisions.KeyGoneTest do
     :ok = MishkaCmsCore.Install.Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
 
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    {:ok, _policy} = StandIns.set_tool_policy(admin, site.id, Tools.of(@entries), :ask)
     ctx = %{site: site, admin: admin}
     Map.put(ctx, :key, key!(ctx, "prices"))
   end
@@ -64,15 +68,7 @@ defmodule MishkaAutomation.Decisions.KeyGoneTest do
       )
 
   defp asked!(ctx, client) do
-    entry =
-      Entry
-      |> Ash.Changeset.for_create(:create, %{title: "Old", status: "draft"},
-        tenant: ctx.site.id,
-        authorize?: false
-      )
-      |> Ash.create!()
-
-    assert {:asked, asked} = ctx |> hub(client) |> call_tool(@archive, %{"id" => entry.id})
+    assert {:asked, asked} = ctx |> hub(client) |> call_tool(@entries)
     asked
   end
 
@@ -90,8 +86,20 @@ defmodule MishkaAutomation.Decisions.KeyGoneTest do
 
   defp open(ctx, id) do
     {:ok, view, _html} =
-      live(log_in(build_conn_for_host(), ctx.admin), @path <> "?card=" <> id)
+      live(
+        log_in(build_conn_for_host(), ctx.admin),
+        if(id, do: @path <> "?card=" <> id, else: @path)
+      )
 
+    render_async(view)
+    view
+  end
+
+  # Opens the page on a card that ends as it is read: the page hears that and reads once more.
+  defp open_ending(ctx, id) do
+    ref = watch_telemetry([LivePage.settled_event()])
+    view = open(ctx, id)
+    assert_receive {_event, ^ref, _measurements, _metadata}
     render_async(view)
     view
   end
@@ -141,12 +149,19 @@ defmodule MishkaAutomation.Decisions.KeyGoneTest do
     run_out!(ctx.key)
     assert %{state: :open} = card(ctx, asked)
 
-    view = open(ctx, asked.card)
+    view = open_ending(ctx, asked.card)
     assert has_element?(view, "[data-testid=drawer-gone]", "The key this agent used has ended")
     assert %{state: :cancelled} = card(ctx, asked)
 
     # A new key for the same client reads why.
     assert {:refused, :client_gone} = ctx |> hub(ctx.key) |> Call.status(asked.call)
+
+    # Without a card in the address the page chooses one, and meets the ended key the same way.
+    chosen = key!(ctx, "chosen")
+    asked = asked!(ctx, chosen)
+    run_out!(chosen)
+    refute ctx |> open_ending(nil) |> has_element?("[data-testid=chosen-approve]")
+    assert %{state: :cancelled} = card(ctx, asked)
 
     late = key!(ctx, "late")
     asked = asked!(ctx, late)
@@ -161,7 +176,10 @@ defmodule MishkaAutomation.Decisions.KeyGoneTest do
     asked = asked!(ctx, ctx.key)
     ended = run_out!(ctx.key)
 
-    [kind: :runner, actor: ctx.admin, tenant: ctx.site.id]
+    who = [actor: ctx.admin, tenant: ctx.site.id]
+    project = create_project!(%{name: "Shop"}, who)
+
+    ([kind: :runner, project_ids: [project.id]] ++ who)
     |> coding_machine()
     |> Ash.Generator.generate()
     |> Ash.Seed.update!(%{hub_client_id: ended.id, client_ended_from: ctx.key.ends_at})
