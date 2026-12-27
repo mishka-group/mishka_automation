@@ -38,6 +38,8 @@ defmodule MishkaAutomationWeb.Hub.Cells do
 
   def state(client, now), do: live_state(client, now)
 
+  defp live_state(%{off_list: true}, _now), do: :off_list
+
   defp live_state(%{last_used_at: %DateTime{} = at}, now) do
     case DateTime.diff(now, at) <= HubClientAdmin.connected_minutes() * 60 do
       true -> :connected
@@ -51,6 +53,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   @spec state_text(atom()) :: String.t()
   def state_text(:revoked), do: gettext("Revoked")
   def state_text(:ended), do: gettext("Ended")
+  def state_text(:off_list), do: gettext("Not on the list any more: it can't call this MCP")
   def state_text(:connected), do: gettext("Connected now")
   def state_text(:idle), do: gettext("Not connected")
 
@@ -77,16 +80,16 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def active_seconds, do: Application.get_env(:mishka_automation, :hub_active_seconds, 120)
 
   @doc """
-  A client's live status on its own page, from `last_call` (its newest call, or nil): `:revoked`
-  and `:ended` as `state/2` says, `:active` within `active_seconds/0` of the last call,
+  A client's live status on its own page, from `last_call` (its newest call, or nil): `:revoked`,
+  `:ended` and `:off_list` as `state/2` says, `:active` within `active_seconds/0` of the last call,
   `{:last, at}` after it, `:never` when it never called. The newer of `last_call` and its
   `last_used_at` counts, as the sign-in notes a use at most once a minute.
   """
   @spec status(map(), DateTime.t() | nil, DateTime.t()) ::
-          :revoked | :ended | :active | :never | {:last, DateTime.t()}
+          :revoked | :ended | :off_list | :active | :never | {:last, DateTime.t()}
   def status(client, last_call, now \\ DateTime.utc_now()) do
     case {state(client, now), newest(client.last_used_at, last_call)} do
-      {ended, _at} when ended in [:revoked, :ended] -> ended
+      {stopped, _at} when stopped in [:revoked, :ended, :off_list] -> stopped
       {_live, nil} -> :never
       {_live, at} -> if left_ms(at, now) > 0, do: :active, else: {:last, at}
     end
@@ -109,13 +112,13 @@ defmodule MishkaAutomationWeb.Hub.Cells do
 
   @doc """
   The words of `status/3` for `client`: "Active now", "Last call 12 min ago", "Never called", and
-  how one that no longer works ended (`state_text/2`).
+  why one that no longer works does not (`state_text/2`).
   """
   @spec status_text(atom() | {:last, DateTime.t()}, map()) :: String.t()
   def status_text(:active, _client), do: gettext("Active now")
   def status_text(:never, _client), do: gettext("Never called")
   def status_text({:last, at}, _client), do: gettext("Last call {$ago}", ago: Parts.ago(at))
-  def status_text(ended, client), do: state_text(ended, client)
+  def status_text(stopped, client), do: state_text(stopped, client)
 
   @doc "The states the Clients list is kept to, each as `{label, value}`: the choices of its State filter."
   @spec state_options() :: [{String.t(), String.t()}]

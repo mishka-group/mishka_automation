@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Resources.Preparations.HubClientRows do
   those whose name or person every word of it finds, `first` reading only that many: the ones
   that still work first (not revoked, not ended), then the rest, each the most recently used
   first (the hub's Clients card), and what a row
-  draws: whether it is connected now, how many calls it made today and whom it acts as, in one site as the reader may
+  draws: whether it is connected now, whether its person is not on its MCP's list (`off_list`), how
+  many calls it made today and whom it acts as, in one site as the reader may
   see them (`user_text`), on All sites (a master, no tenant) the account itself, since
   `user_text` reads in the site's tenant, which All sites has not.
   """
@@ -31,7 +32,11 @@ defmodule MishkaAutomation.Resources.Preparations.HubClientRows do
     |> person(Ash.Query.get_argument(query, :person))
     |> search(Ash.Query.get_argument(query, :q))
     |> newest(Ash.Query.get_argument(query, :first))
-    |> Ash.Query.load([:connected_now, :calls_today | who(query.tenant, context.actor)])
+    |> Ash.Query.load([
+      :connected_now,
+      :off_list,
+      :calls_today | who(query.tenant, context.actor)
+    ])
   end
 
   @doc """

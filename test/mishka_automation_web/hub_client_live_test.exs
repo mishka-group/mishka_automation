@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.HubClientLiveTest do
   use MishkaAutomation.Test.HubPageCase
 
   alias MishkaAutomation.HubCall
+  alias MishkaAutomation.Test.Hub
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Test.Factory
 
@@ -48,6 +49,29 @@ defmodule MishkaAutomationWeb.HubClientLiveTest do
     fresh = hub_key!(ctx, name: "fresh-caller")
     call!(ctx, fresh, 30)
     {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, fresh)
+    assert status?(view, "active", "Active now")
+  end
+
+  test "a client whose person is off its MCP's list says it can't call it, until they are back",
+       ctx do
+    mcp = Hub.hub_mcp!(key: "shop", access: :people, actor: ctx.site_admin, tenant: ctx.site.id)
+
+    person =
+      create_user_with_permissions!(["admin:dashboard:automation:hub:keys"], site_id: ctx.site.id)
+
+    listed = Hub.hub_mcp_person!(mcp, person, actor: ctx.site_admin)
+    key = hub_key!(ctx, name: "theirs", group: "shop", user_id: person.id)
+    call!(ctx, key, 30)
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, key)
+    assert status?(view, "active", "Active now")
+
+    settled(view, fn ->
+      Ash.destroy!(listed, action: :remove, actor: ctx.site_admin, tenant: ctx.site.id)
+    end)
+
+    assert status?(view, "off_list", "Not on the list any more: it can't call this MCP")
+    settled(view, fn -> Hub.hub_mcp_person!(mcp, person, actor: ctx.site_admin) end)
     assert status?(view, "active", "Active now")
   end
 
