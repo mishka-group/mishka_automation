@@ -95,6 +95,9 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
   def speaker(%CodingMessage{person_id: id}, _task, %{id: id}),
     do: speaker(gettext("You"), :person, "user", "bg-[#5b57d6] text-white")
 
+  def speaker(%CodingMessage{from: :workflow}, _task, _user),
+    do: speaker(gettext("The workflow"), :site, "flow", "bg-[#e9f6ef] text-[#177a53]")
+
   def speaker(%CodingMessage{person_text: name}, _task, _user),
     do: speaker(name || gettext("A person"), :person, "user", "bg-[#eeedfb] text-[#4f4bcc]")
 

@@ -408,11 +408,11 @@ defmodule MishkaAutomation.Coding.Tasks do
     end
   end
 
-  @doc "What people wrote to the agent of `task` that it did not read yet, the oldest first; read from now on. One statement."
+  @doc "What people and its workflow wrote to the agent of `task` that it did not read yet, the oldest first; read from now on. One statement."
   @spec unread(CodingTask.t()) :: [String.t()]
   def unread(task) do
     CodingMessage
-    |> Ash.Query.filter(task_id == ^task.id and from == :person and is_nil(read_at))
+    |> Ash.Query.filter(task_id == ^task.id and from != :agent and is_nil(read_at))
     |> Ash.bulk_update!(:told, %{},
       tenant: task.site_id,
       authorize?: false,

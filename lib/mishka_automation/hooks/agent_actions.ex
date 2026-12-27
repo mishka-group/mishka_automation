@@ -817,7 +817,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {CodingLine, [:read], @primary},
           {CodingLine, [:write], @line},
           {CodingMessage, [:read], @primary},
-          {CodingMessage, [:hint, :ask, :answer, :told, :close], @engine},
+          {CodingMessage, [:hint, :sent_back, :ask, :answer, :told, :close], @engine},
           {CodingSubmit, [:read], @primary},
           {CodingSubmit,
            [

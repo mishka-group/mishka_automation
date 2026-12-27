@@ -87,7 +87,7 @@ defmodule MishkaAutomation.Coding.Job do
 
     said =
       CodingMessage
-      |> Ash.Query.filter(task_id == ^task.id and from == :person)
+      |> Ash.Query.filter(task_id == ^task.id and from != :agent)
       |> newest(most + 1)
       |> Ash.Query.load(:person_text)
       |> of(task, user)

@@ -559,7 +559,7 @@ defmodule MishkaAutomation.CodingTask do
       change Branch
       change LetGo
       change {Log, tag: :ready, say: :next_round}
-      change MishkaAutomation.Coding.Tasks.Hint
+      change {MishkaAutomation.Coding.Tasks.Hint, from: :workflow}
     end
 
     update :drop do
@@ -1168,7 +1168,7 @@ defmodule MishkaAutomation.CodingTask do
     count :said_count, :messages do
       multitenancy :bypass
       public? true
-      filter expr(from == :person)
+      filter expr(from != :agent)
     end
 
     count :asked_count, :messages do

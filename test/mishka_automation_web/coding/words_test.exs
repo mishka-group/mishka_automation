@@ -83,6 +83,14 @@ defmodule MishkaAutomationWeb.Coding.WordsTest do
     end
   end
 
+  test "who wrote to an agent: a person, or its workflow when a step sent the work back" do
+    who =
+      &JobWords.speaker(%CodingMessage{from: &1, person_text: nil}, %CodingTask{}, %{id: "me"})
+
+    assert %{who: "A person", side: :person} = who.(:person)
+    assert %{who: "The workflow", side: :site} = who.(:workflow)
+  end
+
   test "a line of a log" do
     for tag <- values(CodingLine, :tag) do
       line = %CodingLine{tag: tag, turn: 0, inserted_at: @now}
