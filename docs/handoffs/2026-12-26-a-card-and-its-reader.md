@@ -28,5 +28,12 @@
   `HubClient :revoke` (`Resources.Changes.HubEndCards`), the one action every way of ending a client goes through.
   One that ran out by its date is met by `key_over?/1`, when its card is opened or said yes to. A yes that was given
   before stands, though nobody fetches it. Tests: `test/mishka_automation/decisions/key_gone_test.exs`.
+- **Who asks** is the line under an agent's title: `MishkaAutomationWeb.Decisions.Asker`, from
+  `Hub.Asked.asker/1`. A new list that draws a card adds `Asker.acts_as/1` to the ids it names people with, then
+  `Asker.named/2`; a row that is itself a link takes `Asker.text/1`. A veiled card has no such line, and its title
+  names no agent. `decision["client_id"]` is what the link is made of; a card older than it has the line without one.
+- **A card that ended** is drawn by `ended_card/1` of the Decisions page at every width.
 - Tests: `test/mishka_automation_web/card_reader_test.exs`. The deck makes 14 queries with an open card and 7 on
-  Answered, a run page 14, as before.
+  Answered, a run page 14, as before; one
+  more when the open card is an agent's and its reader may open the hub's clients (the link). Who asks:
+  `test/mishka_automation_web/decisions_asker_test.exs`.

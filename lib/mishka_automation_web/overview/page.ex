@@ -51,11 +51,12 @@ defmodule MishkaAutomationWeb.Overview.Page do
   require Ash.Query
 
   alias MishkaAutomation.Helpers.Reads
-  alias MishkaAutomation.{LevelChange, Run, Scope, Wait, Workflow}
+  alias MishkaAutomation.{LevelChange, People, Run, Scope, Wait, Workflow}
   alias MishkaAutomation.Resources.Fragments.WorkflowNeeds
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Workflow.Page.Lanes
+  alias MishkaAutomationWeb.Decisions.Asker
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.SidebarMenu
@@ -486,7 +487,8 @@ defmodule MishkaAutomationWeb.Overview.Page do
   and the soonest end of the ones that have one, of every card waiting and not only the three
   shown (`MishkaAutomation.Run.List.cards/3` on the deck, as the Runs page's tile reads it), and
   where they come from (`:runs` and `:outside` of that read):
-  `%{count:, soonest_until:, runs:, outside:, cards: [%{id:, title:, from:, until:}]}`. Two queries.
+  `%{count:, soonest_until:, runs:, outside:, cards: [%{id:, title:, from:, until:}]}`. Two queries, and
+  one for the people when an agent's card is among the three (`MishkaAutomationWeb.Decisions.Asker`).
   """
   @spec waiting(map()) ::
           {:ok,
@@ -507,7 +509,9 @@ defmodule MishkaAutomationWeb.Overview.Page do
     |> Ash.read(opts ++ [page: [limit: @waiting]])
     |> case do
       {:ok, %{results: cards}} ->
-        {:ok, Map.merge(deck, %{count: count, cards: Enum.map(cards, &card/1)})}
+        people = cards |> Enum.map(&Asker.acts_as/1) |> People.by_id(user)
+        shown = Enum.map(cards, &(&1 |> Asker.named(people) |> card()))
+        {:ok, Map.merge(deck, %{count: count, cards: shown})}
 
       {:error, error} ->
         {:error, error}
@@ -520,7 +524,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
     %{
       id: card.id,
       title: card.title || gettext("A decision"),
-      from: from(decision),
+      from: Asker.text(card) || from(decision),
       until: card.until
     }
   end

@@ -141,6 +141,9 @@ The owner read the editor's cards as raw arguments. Now:
   the newer `_meta` `io.modelcontextprotocol/clientInfo`) at the hub's door and keeps it on
   `HubClient.app`, written only when it changed, so a call costs no write. The connect guides'
   agent names label a known client.
+  An agent may say any name, so (2026-12-27) every page that draws the card says under the title what
+  the call came with: the key or the sign-in, and the person it acts as, named for the one who reads
+  (`MishkaAutomationWeb.Decisions.Asker`). The agent's own word is cleaned, cut and can't write that part.
 - **Each side links the other.** A builder card opens its page on Decisions in a new tab; the
   Decisions page opens the document's editor from the stored address, a local "/" path only.
 - **The activity row asks the hub through an event.** The builder fires `builder:agent:about` for

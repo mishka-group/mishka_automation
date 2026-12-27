@@ -113,7 +113,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Wait
   alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Decisions.{Draft, Parts, Press, RejectWindow, ToolKey}
+  alias MishkaAutomationWeb.Decisions.{Asker, Draft, Parts, Press, RejectWindow, ToolKey}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
@@ -291,7 +291,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     named = named(cards ++ lately, opts[:actor])
     cards = Enum.map(cards, named)
     everywhere = everywhere(opts)
-    chosen = tab |> chosen(cards, card_id, everywhere) |> as_now(everywhere)
+    chosen = tab |> chosen(cards, card_id, everywhere) |> as_now(everywhere) |> Asker.linked(user)
 
     %{
       counts: counts,
@@ -596,7 +596,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     people =
       cards
       |> Enum.flat_map(
-        &[&1.given_to_id, &1.given_by_id, &1.answered_by_id | People.named_ids(&1)]
+        &[
+          Asker.acts_as(&1),
+          &1.given_to_id,
+          &1.given_by_id,
+          &1.answered_by_id
+          | People.named_ids(&1)
+        ]
       )
       |> MishkaAutomation.People.by_id(actor)
 
@@ -610,6 +616,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         },
         people
       )
+      |> Asker.named(people)
       |> ToolKey.titled()
     end
   end
@@ -1465,6 +1472,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     end
   end
 
+  # Where the button of an empty side leads, and its words. A card that is not here may have ended, so
+  # its button opens the ended ones; the words are the same whether it is gone or not the reader's.
+  defp none_switch(%{key: key}, %{ended: nil}, card_id)
+       when is_binary(card_id) and key != "expired",
+       do: {"expired", gettext("See what expired")}
+
+  defp none_switch(%{key: "waiting"}, _deck, _card_id),
+    do: {"answered", gettext("See what was answered")}
+
+  defp none_switch(_tab, _deck, _card_id), do: {"waiting", gettext("See what waits")}
+
   defp none_text(tab, deck, picks, card_id, user) do
     cond do
       deck.ended -> ended_text(deck.ended, user)
@@ -1608,7 +1626,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp lately_entry(card), do: Parts.answer_entry(card.answer_kind)
 
-  defp via(%{state: state} = card) when state in [:expired, :taken_back, :cancelled],
+  # Why a cancelled card ended stands beside it, under "Then".
+  defp via(%{state: :cancelled}), do: nil
+
+  defp via(%{state: state} = card) when state in [:expired, :taken_back],
     do: Parts.unanswered_text(card)
 
   defp via(%{card_class: "risk"}), do: gettext("in the admin, a risky action")
@@ -1661,7 +1682,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp drawer_chips(_drawer), do: []
 
   defp drawer_sub({:look, card} = drawer, _me),
-    do: if(drawer_title(drawer) == card.title, do: made_by(card), else: card.title)
+    do: if(drawer_title(drawer) == card.title, do: made_by(card), else: said_by(card))
 
   defp drawer_sub({:card, %{state: :answered, answered_by_id: me} = card}, me),
     do: gettext("Answered by you {$ago}", ago: Parts.ago(card.answered_at))
@@ -1671,8 +1692,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp made_by(card) do
     d = card.decision || %{}
-    [d["workflow_name"], d["project_name"]] |> Enum.reject(&is_nil/1) |> Enum.join(" · ")
+
+    [Asker.text(card), d["workflow_name"], d["project_name"]]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" · ")
   end
+
+  defp said_by(card),
+    do: [card.title, Asker.text(card)] |> Enum.reject(&is_nil/1) |> Enum.join(" · ")
 
   attr(:card, :map, required: true)
   attr(:class, :any, default: nil)
@@ -2046,12 +2073,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   attr(:card, :map, required: true)
 
-  # An ended card opened from the list below 900px: what the drawer says of it from 900px up.
-  defp phone_expired(assigns) do
+  # A card that ended with no answer in the place of an open one, opened by its address, from the list
+  # below 900px, or ended while it was open: what the drawer says of it.
+  defp ended_card(assigns) do
     ~H"""
     <section
-      class="hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)] [animation:mk-fade_.2s] max-[900px]:block"
-      data-testid="phone-expired"
+      class="rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)] [animation:mk-fade_.2s]"
+      data-testid="ended-card"
     >
       <div class="flex flex-wrap items-center gap-3 border-b border-[#f0efea] px-5 py-4">
         <Parts.state_square entry={Parts.state_entry(@card)} />
@@ -2059,6 +2087,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           <h2 class={["m-0 text-[17px] font-semibold text-[#17161a]", Components.space_font()]}>
             {@card.title}
           </h2>
+          <Asker.line card={@card} />
           <ToolKey.line decision={@card.decision} />
           <div class="mt-0.5 text-[12px] font-medium text-[#6f6d68]">{Parts.from(@card)}</div>
         </div>
@@ -2246,6 +2275,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           >
             {@card.title}
           </h2>
+          <Asker.line card={@card} />
           <ToolKey.line decision={@card.decision} />
           <div class="mt-0.5 text-[12px] font-medium text-[#6f6d68]">{Parts.from(@card)}</div>
           <div

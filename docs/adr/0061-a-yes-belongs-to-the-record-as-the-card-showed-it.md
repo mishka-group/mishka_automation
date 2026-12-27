@@ -39,12 +39,13 @@ query on the id, with no way to add a condition), and `after_transaction` hooks 
 
 7. **A card says to each reader what they may open** (2026-12-26). Its words are the record's, so
    whoever could answer it (`Decisions.Audience.hub_lock/1` is `:none`) reads all of it. Everyone
-   else who reads the card, open or ended, learns that it waits, which agent asks, for whom, with
-   which tool, what kind of record it is about and who answers. One preparation of `Wait` says so to
+   else who reads the card, open or ended, learns that an agent's card waits, for whom, with which
+   tool, what kind of record it is about and who answers. One preparation of `Wait` says so to
    every read that has a reader (`Resources.Preparations.Veiled`), from the lock the read loads with
    the card: no query more. A filter or a sort by those words finds only the cards read whole, and the
    hub answers no aggregate of them. The bell and the emails follow it: the person the card acts as,
-   or was given to, reads its title, and whoever a permission reaches reads one that names no record.
+   or was given to, reads its title and who asks, and whoever a permission reaches reads one that names
+   no record and no agent.
    A workflow's card stays its run's, for whom its project lets read the run (ADR 0045). An ended
    card is what was asked and what was answered: it is never compared with the record again, and what changed
    since is told only while it is open (`Decisions.Card.since/1`).

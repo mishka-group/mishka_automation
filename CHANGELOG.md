@@ -3,6 +3,12 @@
 ## 0.0.1
 
 - Initial version
+- The card of an agent's call says under its title who asks: the key or the sign-in it came with and the person it acts
+  as, on Decisions, the Overview, a person's page and in the drawers, with a link to the key for who may open it. The title
+  alone names the agent by its own word, which any agent may choose. The bell and the emails say the same, and name no agent
+  to who may not read the card; nobody gets two for one card.
+- A card that ended with no answer shows itself and its reason when it is opened, or ends while it is open, on a wide
+  screen as on a phone; in the list of ended cards each says its own reason.
 - A waiting question ends with the key or the sign-in that asked it, when that is revoked, and says
   so on the card: only the client that asked can fetch the answer, so a yes would have run nothing.
   One whose key ran out by its date ends when a person opens it or says yes. An answer given before
@@ -28,7 +34,7 @@
   find no tools there and only spend money. The guide "A machine from nothing" says what the site needs first and how to
   keep the runner running after a restart of the computer.
 - The card of an agent's call says to each reader what they may open: whoever could answer it reads all of it, anyone else
-  that it waits, which agent asks, for whom, with which tool and who answers, on every page, by the hub's tools, in the
+  that an agent's card waits, for whom, with which tool and who answers, on every page, by the hub's tools, in the
   bell and by email. What changed since it was asked is told while it is open, and not on an ended card.
 - Decisions puts the card that ends soonest first among those that end by themselves, before and next follow the same
   order, and a line above the list says it.
