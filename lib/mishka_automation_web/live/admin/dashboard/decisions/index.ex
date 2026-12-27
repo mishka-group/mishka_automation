@@ -115,8 +115,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.{Asker, Draft, Parts, Press, RejectWindow, ToolKey}
+  alias MishkaAutomationWeb.{Leave, Routes}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
-  alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
   alias MishkaAutomationWeb.UIAdapter
@@ -156,7 +156,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> assign(window_card: nil, answerers: [], rules: nil, round: 0)
       |> assign(settling: %{}, shown_answer: MapSet.new(), held: nil, arrived: nil)
       |> Press.guard(nil)
-      |> Windows.attach(start_over: :round)
+      |> Windows.attach(start_over: :round, inline: ["question-"])
+      |> Leave.attach(typed?: &answer_typed?/1)
       |> Press.attach(&opened_for(&1.window_card))
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&topics/1)
@@ -635,12 +636,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   @impl true
   def handle_event("tab", %{"tab" => tab}, socket),
-    do: {:noreply, push_patch(socket, to: address(socket.assigns.picks, %{"tab" => tab}))}
+    do: {:noreply, Leave.open(socket, address(socket.assigns.picks, %{"tab" => tab}))}
 
   def handle_event("pick", %{"id" => id}, socket) do
     tab = socket.assigns.tab && socket.assigns.tab.key
     to = address(socket.assigns.picks, %{"tab" => tab, "card" => id})
-    {:noreply, push_patch(socket, to: to)}
+
+    case chosen_open(socket.assigns) do
+      ^id -> {:noreply, push_patch(socket, to: to)}
+      _another -> {:noreply, Leave.open(socket, to)}
+    end
   end
 
   def handle_event("choose", %{"option" => value}, socket),
@@ -826,7 +831,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     tab = socket.assigns.tab && socket.assigns.tab.key
     picks = Map.put(socket.assigns.picks, pick, id)
     picks = if pick == "site", do: Map.delete(picks, "workflow"), else: picks
-    {:noreply, push_patch(socket, to: address(picks, %{"tab" => tab}))}
+    {:noreply, Leave.open(socket, address(picks, %{"tab" => tab}))}
   end
 
   def handle_info({:form_saved, :create, %AnswerForm{card_id: id, answer: form}}, socket),
@@ -1166,6 +1171,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     do: card.run_state
 
   defp chosen_run_state(_socket), do: nil
+
+  # An answer typed for a card that was answered or ended meanwhile is no longer drawn.
+  defp answer_typed?(%{dirty_inline: dirty} = assigns),
+    do: MapSet.member?(dirty, "question-#{chosen_open(assigns)}")
+
+  defp chosen_open(%{deck: %{ok?: true, result: %{chosen: %{state: :open, id: id}}}}), do: id
+  defp chosen_open(_assigns), do: nil
 
   defp open_next(socket, _answered, nil) do
     socket
@@ -2563,6 +2575,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             resource={AnswerForm}
             current_user={@context.actor}
             submit={:external}
+            notify_dirty
             defaults={%{card_id: @card.id, fields: @fields}}
           />
 

@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- "Discard your changes?" is asked for the browser's Back and Forward too, and for a link or a tab pressed right after the
+  last key, wherever a page of Automation asks. It now also asks before you leave a typed answer in Decisions, a
+  capture in Knowledge, a chat account's keys, a workflow's memory cap and limits, and the settings of Knowledge, memory
+  runs and MCPs without sign-in. Back is held with a mishka_cms_builder that knows `data-forms`.
 - The number of waiting cards beside a person's name on People and the list "Has to answer" on their page hold what they
   can answer or end. A line under the list says how many more they can only read. The tile "Cards waiting" counts every
   open card of the site, and says so.

@@ -44,7 +44,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
   alias MishkaAutomation.Channels.Platform.Guide
   alias MishkaAutomation.Resources.Changes.ChannelAccountStep
   alias MishkaAutomationWeb.Channels.{ConnectParts, Parts}
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.Socket.Broadcast
@@ -59,7 +59,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
       |> assign(page_title: gettext("Connect a platform"), account: nil, busy: nil, refused: nil)
       |> stream_configure(:rooms, dom_id: &"connect-room-#{&1.id}")
       |> stream(:rooms, [])
-      |> Windows.attach()
+      |> Windows.attach(inline: ["connect-keys"])
+      |> Leave.attach()
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&Topics.bots/1)
 
@@ -126,9 +127,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
     guide = Accounts.guide(account, module, host)
 
     socket
+    |> keep_typed(account)
     |> assign(account: account, guide: guide, way: Guide.way(guide, account.way))
     |> listing()
   end
+
+  # Another account or step draws another form: what was typed in the one before is gone.
+  defp keep_typed(%{assigns: %{account: %{id: id, step: step}}} = socket, %{id: id, step: step}),
+    do: socket
+
+  defp keep_typed(socket, _moved), do: assign(socket, :dirty_inline, MapSet.new())
 
   # The rooms are read when their step opens: a stream keeps no row while its list is not drawn.
   defp listing(%{assigns: %{account: account, guide: guide} = assigns} = socket) do
@@ -388,6 +396,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
 
       <Parts.pick_site :if={@all_sites} />
       <.steps :if={@account} {assigns} />
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -466,6 +475,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
                 resource={KeysForm}
                 current_user={@current_user}
                 submit={:external}
+                notify_dirty
                 defaults={%{account_id: @account.id, keys: keys(step, @info)}}
               />
             </:form>

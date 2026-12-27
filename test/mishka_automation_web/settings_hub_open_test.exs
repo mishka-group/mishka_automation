@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.SettingsHubOpenTest do
 
   alias MishkaAutomation.Hub.{Open, OpenLimits}
   alias MishkaAutomation.Settings.{OpenLimitsForm, SitesForm}
+  alias MishkaAutomation.Test.Leaving
   alias MishkaAutomation.ToolChange
 
   @path "/admin/dashboard/automation/settings?section=hub_open"
@@ -106,6 +107,14 @@ defmodule MishkaAutomationWeb.SettingsHubOpenTest do
     view = open(ctx.conn)
 
     view
+    |> form("[data-testid=settings-hub-open-limits] form", %{"form" => %{"each_most" => "30"}})
+    |> render_change()
+
+    Leaving.leave(view, "/admin/dashboard/automation")
+    assert Leaving.asks?(view)
+    render_click(view, "question_cancel", %{})
+
+    view
     |> form("[data-testid=settings-hub-open-limits] form", %{
       "form" => %{"each_most" => "30", "reason" => "Less"}
     })
@@ -113,6 +122,7 @@ defmodule MishkaAutomationWeb.SettingsHubOpenTest do
 
     settled(view)
     assert OpenLimits.ceilings(ctx.site.id).each_most == 30
+    refute Leaving.armed?(view)
 
     site_view = open(ctx.site_conn)
     refute has_element?(site_view, "[data-testid=settings-hub-open-limits] form")

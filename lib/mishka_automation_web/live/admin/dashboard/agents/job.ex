@@ -300,7 +300,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
         card_id={@asked && @job.cards[@asked.id]}
         task={@task}
       />
-      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

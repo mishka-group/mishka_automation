@@ -129,7 +129,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
           "script-sites",
           "memory-sites",
           "hub-open-sites",
-          "settings-pipeline"
+          "settings-pipeline",
+          "memory-node-cap",
+          "hub-open-limits",
+          "knowledge-embedding",
+          "knowledge-reranker",
+          "knowledge-voice"
         ]
       )
       |> Leave.attach()
@@ -685,7 +690,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
         </div>
       </div>
 
-      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

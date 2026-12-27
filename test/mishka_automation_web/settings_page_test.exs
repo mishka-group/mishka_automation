@@ -48,7 +48,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
   alias MishkaAutomation.Settings.SiteLimits
 
   alias MishkaAutomation.Settings.Switch
-  alias MishkaAutomation.Test.Hub
+  alias MishkaAutomation.Test.{Hub, Leaving}
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
@@ -1265,9 +1265,20 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       |> form("[data-testid=settings-memory-node-cap] form", %{
         "form" => %{"node_at_once" => "2000"}
       })
+      |> render_change()
+
+      Leaving.leave(view, "/admin/dashboard/automation")
+      assert Leaving.asks?(view)
+      render_click(view, "question_cancel", %{})
+
+      view
+      |> form("[data-testid=settings-memory-node-cap] form", %{
+        "form" => %{"node_at_once" => "2000"}
+      })
       |> render_submit()
 
       settled(view)
+      refute Leaving.armed?(view)
       assert MishkaCmsCore.Settings.get(key, nil) == 2000
       assert unmarked(render(view)) =~ "Each server holds at most 2,000 memory runs at once."
 
