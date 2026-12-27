@@ -695,7 +695,7 @@ outside the run ([ADR 0063](adr/0063-a-step-waits-for-work-done-outside.md)), an
   `failed` (it did not fit, or a check failed, after the last round), `stopped` (a person stopped it). A pipe may follow each,
   such as from `late` to a step with a model of the site.
 - **One task for a step of a run**, whatever runs the step twice. A later round of a loop is the same task,
-  ready again on the same branch, with what sent it back as a message. Each item of a For each has a task of
+  ready again on the same branch, with what sent it back as a message of the workflow: the `note` of the step that did, or its values by name. Each item of a For each has a task of
   its own, and so has each of two steps side by side: never two agents on one branch.
 - **With a repository** the step names the connection that reaches it and, when it wants fewer than all, its
   checks. The step fails at once when its run may not use the connection or the site has no server runner. The
