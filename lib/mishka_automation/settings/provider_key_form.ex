@@ -403,30 +403,45 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
 
   @doc """
   The form's `on_validate`: the name of a provider added at an address follows the address's host
-  (`MishkaAutomation.Settings.Providers.host/1`) while the person has typed none of their own.
+  (`MishkaAutomation.Settings.Providers.host/1`) while the person has typed none of their own, and is
+  empty while that is no whole address.
+
+  A browser that sends one key after another sends the name as it stood before the last answer came, so
+  a change of another field takes the name the form holds, not the one sent with it.
   """
   @spec named(map(), map()) :: map()
-  def named(%{"form" => %{"name" => name, "address" => typed} = form} = params, state) do
-    before = state |> FormState.value(:address, "") |> named_after()
+  def named(%{"_target" => ["form", "name"]} = params, _state), do: params
 
+  def named(%{"form" => %{"name" => sent, "address" => typed} = form} = params, state) do
+    before = state |> FormState.value(:address, "") |> named_after()
     host = named_after(typed)
 
-    case is_binary(host) and host != before and follows?(name, before, host) do
-      true -> %{params | "form" => %{form | "name" => host}}
-      false -> params
-    end
+    name =
+      case held_name(params, sent, state) do
+        "" -> host || ""
+        ^before -> host || ""
+        own -> own
+      end
+
+    %{params | "form" => %{form | "name" => name}}
   end
 
   def named(params, _state), do: params
 
-  # `http://localhost:` is no address, so the port typed next finds the host alone as the name.
-  defp follows?(name, before, host),
-    do: name in ["", before] or String.starts_with?(host, name <> ":")
+  # A form that heard no change yet, a reconnected page's too, holds nothing newer than what was sent.
+  defp held_name(%{"_target" => _field}, _sent, %{form: %{params: held}} = state)
+       when held != %{},
+       do: FormState.value(state, :name, "")
 
-  # The name of a provider at `address`, nil while that is not a whole address yet.
+  defp held_name(_params, sent, _state), do: sent
+
+  # The name of a provider at `address`, nil while that is not a whole address; one that still waits for
+  # its port is.
   defp named_after(address) do
-    case ProviderKeys.address?(String.trim(address)) do
-      true -> address |> String.trim() |> Providers.host() |> String.slice(0, 40)
+    address = address |> String.trim() |> String.trim_trailing(":")
+
+    case ProviderKeys.address?(address) do
+      true -> address |> Providers.host() |> String.slice(0, 40)
       false -> nil
     end
   end

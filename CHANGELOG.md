@@ -3,6 +3,7 @@
 ## 0.0.1
 
 - Initial version
+- The search in an MCP's list of tools shows the tools called by the typed words before those that only mention them.
 - A default, a help text or an example with braces, such as `{}` or `{{input.email}}`, is drawn as it is in a form, and
   the log has no warning about it. Before, the braces were lost or each draw wrote a warning.
 - What a step received leaves out what is empty inside a value too, such as the help and the choices nobody gave a field
