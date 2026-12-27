@@ -72,14 +72,6 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
     end
   end
 
-  @doc "Where the work comes from, under \"The work\"."
-  @spec from(CodingTask.t()) :: String.t()
-  def from(task) do
-    [task.source, task.repository]
-    |> Enum.reject(&is_nil/1)
-    |> Enum.join(" · ")
-  end
-
   @doc "What the question before \"Take it over\" says."
   @spec taken_over(CodingTask.t()) :: String.t()
   def taken_over(%{kind: :step}) do

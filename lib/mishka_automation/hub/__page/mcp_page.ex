@@ -271,7 +271,8 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
     :action,
     :rule,
     :rule_when,
-    :rule_on
+    :rule_on,
+    :alone_when
   ]
 
   defp here(tool),

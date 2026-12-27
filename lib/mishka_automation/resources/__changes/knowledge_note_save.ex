@@ -28,7 +28,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   A write through the MCP hub (the shared context's `hub`) is an agent's, one from a run (its
   `automation_origin`, `MishkaAutomation.Engine.Origin`, as Keep a note, a script step's
   `knowledge.save` and "Use a CMS tool" through the hub's door write) a workflow's, with the run
-  kept (`added_in_run_id`); any other is a person's (`added_through`).
+  kept (`added_in_run_id`); any other is a person's (`added_through`). A hub write keeps the names of
+  its agent and its key or sign-in too (`added_by_agent`).
 
   Nothing reaches wider until a person says so (#235, `MishkaAutomation.Knowledge.Share`): a new
   note that asks for the whole site of a shared memory, from someone who may not share notes, is
@@ -64,6 +65,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
 
   alias Ash.Changeset
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Hub.Asked
   alias MishkaAutomation.Knowledge.{BeforeSave, KeptNotice, NoteScope, Share, Systems}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeShareRequest, ProjectMember, Run, Workflow}
   alias MishkaAutomation.Resources.Checks.KnowledgeReach
@@ -170,6 +172,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
 
     changeset
     |> Changeset.force_change_attribute(:added_through, through)
+    |> Changeset.force_change_attribute(:added_by_agent, agent(changeset))
     |> Changeset.force_change_attribute(:added_by_id, actor && Map.get(actor, :id))
     |> in_run()
     |> memory(actor)
@@ -507,12 +510,15 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   defp check(%{valid?: false} = changeset, _memory, _actor), do: changeset
 
   defp check(changeset, memory, actor) do
+    changeset = own_first(changeset, memory, actor)
+
     %{
       note: Map.new(@fields, &{&1, Changeset.get_attribute(changeset, &1)}),
       text: Changeset.get_argument(changeset, :text),
       memory: memory,
       writer: actor,
-      through: Changeset.get_attribute(changeset, :added_through)
+      through: Changeset.get_attribute(changeset, :added_through),
+      agreed: agreed?(changeset)
     }
     |> BeforeSave.check()
     |> case do
@@ -521,6 +527,25 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
       {:refuse, sentence} -> Changeset.add_error(changeset, field: :text, message: sentence)
     end
   end
+
+  # An agent's wish for the whole site, from somebody who may not share, is kept to themselves
+  # whether its memory lets it wait or not: only their own hand asks to share it (ADR 0099).
+  defp own_first(changeset, memory, actor) do
+    case {through(changeset), origin(changeset)} do
+      {:agent, none} when none == %{} -> narrowed(changeset, memory, actor)
+      _by_hand_or_in_a_run -> changeset
+    end
+  end
+
+  # Its person read a note of their own on the call's card and said yes: nobody else may.
+  defp agreed?(
+         %{action_type: :create, context: %{shared: %{hub: %{approved: true}}}} = changeset
+       ),
+       do:
+         through(changeset) == :agent and
+           Changeset.get_attribute(changeset, :scope) == :personal
+
+  defp agreed?(_changeset), do: false
 
   defp passed(%{context: %{lesson: true}} = changeset, memory, _actor),
     do: held(changeset, gettext("A lesson waits for a person."), memory)
@@ -643,6 +668,18 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   # A lesson with no writer is the night's proposal (`MishkaAutomation.Learning.Proposals`).
   defp written_through(%{context: %{lesson: true}}, nil), do: :workflow
   defp written_through(changeset, _actor), do: through(changeset)
+
+  # The agent of a hub call and the key or sign-in it came with, by their names of now.
+  defp agent(%{context: %{shared: %{hub: %{caller: %{client_name: name} = caller}}}}) do
+    Asked.came_as(%{
+      "agent" => name,
+      "app" => caller.client_app,
+      "via" => caller.client_kind && Atom.to_string(caller.client_kind)
+    })
+    |> then(&(&1 && String.slice(&1, 0, 300)))
+  end
+
+  defp agent(_by_hand_or_a_run), do: nil
 
   defp through(%{context: %{shared: %{hub: %{tool_step: true}, automation_origin: %{}}}}),
     do: :workflow

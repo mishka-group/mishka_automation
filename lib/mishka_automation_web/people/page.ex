@@ -39,7 +39,7 @@ defmodule MishkaAutomationWeb.People.Page do
 
   alias MishkaAutomation.Bots.Page, as: Bots
   alias MishkaAutomation.Coding.Machines
-  alias MishkaAutomation.Decisions.Card
+  alias MishkaAutomation.Decisions.{Audience, Card}
   alias MishkaAutomation.{LevelChange, People, Run, Version, Wait, Workflow}
   alias MishkaAutomation.People.Roster
   alias MishkaAutomation.Resources.Preparations.{MayAnswer, Veiled}
@@ -596,7 +596,8 @@ defmodule MishkaAutomationWeb.People.Page do
 
   @doc """
   One page of the cards that wait for `person`, as the deck of Decisions lists them for them
-  (`MishkaAutomation.Wait`'s `:deck_waiting` read as the person), in its order, each with
+  (`MishkaAutomation.Wait`'s `:deck_waiting` read as the person) and the number beside their name
+  counts them (`MishkaAutomation.Decisions.Audience.open_cards/0`), in its order, each with
   what its row shows, who asked a level card named as `reader` may read them:
   `%{cards: [...], more?: boolean()}`.
   """
@@ -605,6 +606,7 @@ defmodule MishkaAutomationWeb.People.Page do
   def waiting(person, site_id, offset, reader, now \\ DateTime.utc_now()) do
     person
     |> deck(site_id, reader)
+    |> Ash.Query.filter(^Audience.open_cards())
     |> Ash.Query.calculate(
       :workflow_name,
       :string,

@@ -238,9 +238,9 @@ A card arrives in two ways ([ADR 0096](adr/0096-a-card-reaches-a-person-in-their
 **What it says** (`Channels.CardWords`): what is asked, what runs after a yes, and how its text begins, as plain words. A
 piece with a key, an email address, a phone number or a link that leaves the site is left out, and the card says that the
 rest is in the admin. The card of a call through the MCP hub says its record's words only in the own chat of the person it
-acts as, or was given to, with the key or sign-in that asks under its title; any other chat reads that an agent asks, and
-about what kind of record. One about something only that person may read, such as a note in their own notebook, is in no
-other chat at all.
+acts as, or was given to, and its title names the key or sign-in that asks, as the bell does; any other chat reads that
+an agent asks, and about what kind of record. One about something only that person may read, such as a note in their own
+notebook, is in no other chat at all.
 
 **Reject, Ask for changes and Answer want words** (`Channels.CardPress`). Discord opens a form. Elsewhere the bot asks, and
 the person answers that very message, or in Slack the thread of the card, within an hour. In a channel of Slack they name
@@ -351,7 +351,7 @@ requests and calls the site's own address, so everything meets the same door. A 
 |---|---|---|
 | `/bots` | Bots (#38) | `automation:bots` or `automation:channels` |
 | `/bots/:id` | One bot (#59) | `automation:bots` |
-| `/bots/teams`, `/bots/teams/:id` | One team (#58), not begun | `automation:bots` |
+| `/bots/teams`, `/bots/teams/:id` | One team (#58) | `automation:bots` |
 | `/bots/channels/:platform` | One chat platform (#60) | `automation:channels` |
 | `/bots/channels/:platform/connect` | Connect it (#61) | `automation:channels:write` |
 | `/bots/channels/practice/chat` | The practice chat, in development | `automation:channels:write` |

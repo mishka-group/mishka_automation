@@ -35,7 +35,6 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   alias MishkaAutomation.Hub.ToolVectors
   alias MishkaAutomation.People
   alias MishkaAutomation.Tools
-  alias MishkaAutomation.Tools.AsksWhen
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Library.Page
@@ -221,7 +220,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
               {policy_text(policy(tool, @policies))}
             </span>
             <span
-              :if={asks_when = policy(tool, @policies) == :alone && AsksWhen.text(tool)}
+              :if={asks_when = beside(tool, @policies)}
               class="mt-1 block text-[11px] font-medium leading-[1.35] text-[#8a5a00]"
               data-testid="hub-mcp-tool-asks-when"
             >
@@ -416,6 +415,10 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp policy(%{here?: false}, _policies), do: :gone
 
   defp policy(tool, {choices, group}), do: Facts.tool_standing(tool, choices, group)
+
+  defp beside(%{open?: false}, _policies), do: nil
+  defp beside(%{here?: false}, _policies), do: nil
+  defp beside(tool, {choices, group}), do: Facts.tool_beside(tool, choices, group)
 
   defp policy_text(:alone), do: gettext("Runs alone")
   defp policy_text(:ask), do: gettext("Asks first")

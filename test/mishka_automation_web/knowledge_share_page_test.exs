@@ -120,7 +120,7 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
 
       assert toast?(
                view,
-               ~s("Tenancy rule" is shared with the whole site. Runs can read it from now on.)
+               ~s("Tenancy rule" is shared with everyone on this site. Runs can read it from now on.)
              )
 
       assert %{scope: :site, state: :fresh} = reload(note)
@@ -201,7 +201,9 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
         |> render_submit(%{"form" => %{"to_scope" => "site", "again" => "90", "why" => ""}})
         |> unmarked()
 
-      assert html =~ "Someone already answered this request. It is shared with the whole site."
+      assert html =~
+               "Someone already answered this request. It is shared with everyone on this site."
+
       refute html =~ "This card is not here any more."
       assert %{scope: :site} = reload(note)
     end
@@ -385,14 +387,62 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
                {"share_taken_back", taken_back}
              ] = history(view)
 
-      today = Calendar.strftime(DateTime.utc_now(), "%-d %b %Y")
       assert narrow =~ ~s(Kept narrow by #{admin}: "Too narrow a case")
-      assert narrow =~ today
+      for line <- [narrow, undone, approved, taken_back], do: assert(line =~ ~r/today \d\d:\d\d/)
       assert undone =~ "Undone by #{admin}. It asks again."
-      assert approved =~ "Shared with the whole site"
+      assert approved =~ "Shared with everyone on this site"
       assert approved =~ ~s(Approved by #{admin}: "Now it is general")
       assert taken_back =~ "Taken back by #{writer}"
       refute has_element?(view, "[data-testid=knowledge-note-share-undo]")
+    end
+
+    test "every line of a request says who asked and why, to whoever asked and who decides",
+         ctx do
+      note = note!(ctx, title: "Mine", text: "Mine.", scope: :personal, actor: ctx.writer)
+
+      ask = fn why ->
+        MishkaAutomation.KnowledgeShareRequest
+        |> Ash.Changeset.for_create(:ask, %{note_id: note.id, to_scope: :site, why: why},
+          actor: ctx.writer,
+          tenant: ctx.site.id
+        )
+        |> Ash.create!()
+      end
+
+      {:ok, _narrow} =
+        "The desk asks daily"
+        |> ask.()
+        |> decide_share("rejected", ctx.site_admin, note: "Not yet")
+
+      {:ok, _back} =
+        MishkaAutomation.Scope.update(ask.("Asked too early"), :take_back, %{}, ctx.writer)
+
+      ask.("It is ready now.")
+      writer = MishkaAutomation.People.display(ctx.writer)
+
+      {:ok, view, _html} = open_knowledge(ctx.writer_conn, :note, note, tab: "sharing")
+      render_async(view)
+
+      assert [
+               {"kept", _saved},
+               {"share_narrow", narrow},
+               {"share_taken_back", back},
+               {"share_open", open}
+             ] = history(view)
+
+      assert narrow =~ ~s(Asked by #{writer}: "The desk asks daily". Kept narrow by)
+      assert back =~ ~s(Asked by #{writer}: "Asked too early". Taken back by #{writer})
+      assert open =~ ~r/since today \d\d:\d\d/
+      assert open =~ ~s(Asked by #{writer}: "It is ready now." Whoever may share notes)
+
+      request = share_request(note)
+      {:ok, _shared} = decide_share(request, "approved", ctx.site_admin, note: "Yes")
+      other = log_in(build_conn_for_host(), reader(ctx.site, permissions: @writer))
+      {:ok, view, _html} = open_knowledge(other, :note, note, tab: "sharing")
+      render_async(view)
+      assert {"share_approved", shared} = List.last(history(view))
+      assert shared =~ "Approved by"
+      refute render(view) =~ "It is ready now"
     end
 
     test "a master in an undone answer is \"A master\" to the site, and an outsider reads no history",

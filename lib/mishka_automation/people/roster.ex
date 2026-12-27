@@ -252,7 +252,7 @@ defmodule MishkaAutomation.People.Roster do
         query,
         :waiting,
         Wait,
-        expr(kind == :decision and state == :open and ^waits_for(site_id)),
+        open_cards_of(site_id),
         site_id
       )
 
@@ -397,10 +397,10 @@ defmodule MishkaAutomation.People.Roster do
   end
 
   defp waited_for(_site_id, []), do: expr(false)
-  defp waited_for(nil, card_ids), do: Audience.waited_by(expr(id in ^card_ids), :all)
+  defp waited_for(nil, card_ids), do: Audience.counted_by(expr(id in ^card_ids), :all)
 
   defp waited_for(site_id, card_ids),
-    do: Audience.waited_by(expr(id in ^card_ids and site_id == ^site_id), {:site, site_id})
+    do: Audience.counted_by(expr(id in ^card_ids and site_id == ^site_id), {:site, site_id})
 
   @doc """
   The person `id` of `site_id` with their numbers, nil when they are not a person of it (another
@@ -659,16 +659,16 @@ defmodule MishkaAutomation.People.Roster do
   @doc """
   A filter of the accounts: an open decision card of `site_id` (nil: of any site) waits for the
   user, by the one rule of `MishkaAutomation.Decisions.Audience` asked person first
-  (`MishkaAutomation.Decisions.Audience.waited_by/2`), so the database matches the people in
+  (`MishkaAutomation.Decisions.Audience.counted_by/2`), so the database matches the people in
   one pass instead of walking the cards for each of them.
   """
   @spec waited_expr(String.t() | nil) :: Ash.Expr.t()
   def waited_expr(nil),
-    do: Audience.waited_by(expr(kind == :decision and state == :open), :all)
+    do: Audience.counted_by(expr(kind == :decision and state == :open), :all)
 
   def waited_expr(site_id),
     do:
-      Audience.waited_by(
+      Audience.counted_by(
         expr(kind == :decision and state == :open and site_id == ^site_id),
         {:site, site_id}
       )
@@ -703,10 +703,10 @@ defmodule MishkaAutomation.People.Roster do
 
   # The cards that wait for the person of the row, by the one rule (`Decisions.Audience`); the
   # roles that answer are those of `site_id`'s table, or of each card's own site on All sites.
-  defp waits_for(nil), do: Audience.waits_for(Audience.parent_person(), false, :all)
+  defp open_cards_of(nil), do: Audience.open_cards_of(Audience.parent_person(), :all)
 
-  defp waits_for(site_id),
-    do: Audience.waits_for(Audience.parent_person(), false, {:site, site_id})
+  defp open_cards_of(site_id),
+    do: Audience.open_cards_of(Audience.parent_person(), {:site, site_id})
 
   # An unrelated `exists` held to the site (when one is given): the filter of its target gets
   # `site_id == ^site_id` beside its own.

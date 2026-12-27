@@ -116,9 +116,30 @@ defmodule MishkaAutomationWeb.Coding.TaskWords do
   @spec meta(CodingTask.t()) :: String.t()
   def meta(task) do
     [task.repository, task.source, task.branch && gettext("branch {$name}", name: task.branch)]
+    |> joined(task)
+  end
+
+  @doc "Where the work comes from, then its repository, as a line of its own."
+  @spec from(CodingTask.t()) :: String.t()
+  def from(task), do: joined([task.source, task.repository], task)
+
+  defp joined(parts, task) do
+    parts
     |> Enum.reject(&is_nil/1)
     |> Enum.join(" · ")
+    |> begun(task, Enum.find(parts, & &1))
   end
+
+  # The line starts as a sentence does, unless it starts with a name: a repository, an address, or the
+  # workflow a step belongs to.
+  defp begun(line, %{kind: kind, source: "" <> source}, source) when kind != :step do
+    if String.contains?(source, "/"),
+      do: line,
+      else:
+        line |> String.slice(0, 1) |> String.upcase() |> Kernel.<>(String.slice(line, 1..-1//1))
+  end
+
+  defp begun(line, _task, _first), do: line
 
   @doc "Who has it, or whom it waits for. `mine?` is whether the reader may answer what it asks."
   @spec who(CodingTask.t(), boolean()) :: String.t()

@@ -16,12 +16,13 @@ defmodule MishkaAutomation.Resources.Calculations.KnowledgeNoteSaid do
   alias MishkaAutomation.Knowledge.BeforeSave
 
   @impl true
-  def load(_query, _opts, _context), do: [:state]
+  def load(_query, _opts, _context), do: [:state, :scope]
 
   @impl true
-  def calculate(notes, _opts, _context), do: Enum.map(notes, &said(&1.state))
+  def calculate(notes, _opts, _context), do: Enum.map(notes, &said/1)
 
-  defp said(:needs_approval), do: BeforeSave.said(true)
-  defp said(:fresh), do: BeforeSave.said(false)
+  defp said(%{state: :needs_approval, scope: :personal}), do: BeforeSave.said_own()
+  defp said(%{state: :needs_approval}), do: BeforeSave.said(true)
+  defp said(%{state: :fresh}), do: BeforeSave.said(false)
   defp said(_old_or_archived), do: nil
 end

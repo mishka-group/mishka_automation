@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Knowledge.BeforeSave do
   the action's transaction, once the memory is read:
 
     1. **The memory**: a note an agent or a workflow writes waits for a person while the memory
-       says so (`bot_notes_wait`).
+       says so (`bot_notes_wait`). One its own person read on its card and said yes to (`agreed`)
+       waits for nobody more.
     2. **Plugins**, on the mishka_installer event `"knowledge:note:before_save"`, in priority
        order, with `%{note:, text:, memory:, writer:, through:, site_id:, hold: false, refuse: nil,
        reason: nil}`. `note` is the note's fields as they will be kept (title, kind, scope, its
@@ -70,15 +71,24 @@ defmodule MishkaAutomation.Knowledge.BeforeSave do
 
   def said(false), do: gettext("Kept. Search finds it.")
 
+  @doc "`said/1` of a note that waits and is one person's own: only they let it be found."
+  @spec said_own() :: String.t()
+  def said_own,
+    do:
+      gettext(
+        "Kept for your person alone, and it waits for one look of theirs: on the note's page they pick Only me, or archive it. Until then search does not find it, so tell them."
+      )
+
   @doc """
   What becomes of a note about to be kept: `data` is `%{note:, text:, memory:, writer:,
-  through:}`.
+  through:, agreed:}`, `agreed` true for an agent's note its own person said yes to.
   """
   @spec check(map()) :: answer()
   def check(%{memory: memory, through: through} = data) do
+    {agreed?, data} = Map.pop(data, :agreed, false)
     data = Map.merge(data, %{site_id: memory.site_id, hold: false, refuse: nil, reason: nil})
 
-    case {through, memory.bot_notes_wait} do
+    case {through, memory.bot_notes_wait and not agreed?} do
       {:agent, true} ->
         held(memory, :bot_notes_wait, gettext("A note from an agent waits for a person."))
 

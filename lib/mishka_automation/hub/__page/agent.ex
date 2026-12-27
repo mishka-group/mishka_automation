@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Hub.Page.Agent do
   verdict puts it (`MishkaAutomation.Hub.Rules.box/2`), so the card says what the door does:
 
     * `see`: tools that only read, `change`: the rest an agent may call, each with `asks?` when a
-      person answers a card first;
+      person answers a card first and `asks_when`, what it does otherwise with some input
+      (`MishkaAutomation.Hub.AloneWhen.beside/2`);
     * `person`: what only a person does, a line each with the rule's source: the lines the Ash
       actions declare (`MishkaAutomation.Hub.Rules.person_lines/1`) and every tool kept for a
       person by a rule;
@@ -23,10 +24,9 @@ defmodule MishkaAutomation.Hub.Page.Agent do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Rule, Rules}
+  alias MishkaAutomation.Hub.{AloneWhen, Rule, Rules}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomation.Tools.AsksWhen
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Sidebar
 
@@ -70,7 +70,7 @@ defmodule MishkaAutomation.Hub.Page.Agent do
       summary: tool.summary,
       source: source(tool),
       asks?: verdict.cap == :ask,
-      asks_when: if(verdict.cap == :alone, do: AsksWhen.text(tool))
+      asks_when: AloneWhen.beside(tool, verdict)
     }
 
   defp person(site_id, kept) do

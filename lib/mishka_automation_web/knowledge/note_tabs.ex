@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   alias MishkaAutomation.Spend.Words, as: CostWords
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Knowledge.{Sections, Words}
+  alias MishkaAutomationWeb.Trust.When
   alias Phoenix.LiveView.{AsyncResult, JS}
 
   @h2 "m-0 text-[15px] font-semibold tracking-[-0.01em] text-[#17161a]"
@@ -936,10 +937,13 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
               <span class="block text-[12.5px] font-bold text-[#17161a]">{line.title}</span>
               <span :if={line.note} class={["block text-[11.5px]", sub()]}>{line.note}</span>
             </span>
-            <span class={[
-              "mt-0.5 whitespace-nowrap text-[10.5px] text-[#6f6d68]",
-              Components.mono_font()
-            ]}>
+            <span
+              class={[
+                "mt-0.5 whitespace-nowrap text-[10.5px] text-[#6f6d68]",
+                Components.mono_font()
+              ]}
+              title={When.title(line.at, @note.site_id)}
+            >
               {line.when}
             </span>
             <button
@@ -1017,31 +1021,65 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
       kind: "kept",
       title: gettext("Kept: {$source}", source: Words.source(note)),
       note: gettext("Saved by {$person}", person: Words.kept_by(note)),
-      when: day(note.inserted_at),
       at: note.inserted_at,
       dot: "bg-[#1f9d6b]"
     }
 
-    asks = Enum.flat_map(requests, &[share_line(&1, actor, decides?) | past_lines(&1)])
+    asks = Enum.flat_map(requests, &asks(&1, actor, decides?))
     lines = Enum.map(note.history || [], &history_line/1)
 
-    [kept | Enum.sort_by(lines ++ asks, &(&1.at || note.inserted_at), DateTime)]
+    for line <- [kept | Enum.sort_by(lines ++ asks, &(&1.at || note.inserted_at), DateTime)],
+        do: Map.put_new(line, :when, When.text(line.at, note.site_id))
   end
+
+  # The lines of one request. Who asked and why stand on each that names what was asked, for who may
+  # read the request itself: whoever asked, and a person who may share notes.
+  defp asks(request, actor, decides?) do
+    said = if decides? == true or asker?(request, actor), do: asked(request)
+
+    for line <- [share_line(request, actor, decides?) | past_lines(request)],
+        do: if(line[:ask?], do: %{line | note: sentences([said, line.note])}, else: line)
+  end
+
+  defp asker?(%{asked_by_id: id}, %{id: id}), do: true
+  defp asker?(_request, _actor), do: false
+
+  # A request nobody made by hand (a held note's, a lesson's) says only why.
+  defp asked(%{origin: origin} = request) when origin in [:asked, :moved],
+    do: answered(gettext("Asked by {$person}", person: by(request.asked_by_text)), request.why)
+
+  defp asked(%{why: "" <> _some = why}), do: why
+  defp asked(_nobody_said), do: nil
+
+  defp sentences(said) do
+    said
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.map_join(" ", &if(ended?(&1), do: &1, else: &1 <> "."))
+  end
+
+  # A quote that ends its own sentence, inside its quotation and isolate marks, ends this one too.
+  defp ended?(text),
+    do:
+      text
+      |> String.trim_trailing("\"")
+      |> String.trim_trailing("\u2069")
+      |> String.ends_with?([".", "!", "?"])
 
   defp share_line(%{state: :open} = request, actor, decides?) do
     %{
       kind: "share_open",
       title:
-        gettext("Asks to be shared with {$place} since {$time}",
-          place: share_place(request),
-          time: day(request.inserted_at)
+        gettext("Asks to be {$shared} since {$time}",
+          shared: Words.share_asked(request),
+          time: When.text(request.inserted_at, request.site_id)
         ),
       note: Words.share_readers(request) || gettext("Nobody else reads it until you ask."),
       when: gettext("open"),
       at: request.inserted_at,
       dot: "bg-[#d9a21b]",
       pulse: true,
-      take_back: (decides? == true or request.asked_by_id == (actor && actor.id)) && request.id
+      ask?: true,
+      take_back: (decides? == true or asker?(request, actor)) && request.id
     }
   end
 
@@ -1060,9 +1098,9 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   defp share_line(request, _actor, _decides?) do
     %{
       kind: "share_taken_back",
-      title: gettext("Asked to be shared with {$place}", place: share_place(request)),
+      title: gettext("Asked to be {$shared}", shared: Words.share_asked(request)),
       note: taken_back(Enum.find(request.past, &(&1["what"] == "taken_back"))),
-      when: day(request.updated_at),
+      ask?: true,
       at: request.updated_at,
       dot: "bg-[#cfcdc6]"
     }
@@ -1076,20 +1114,25 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   defp approved(scope, person, why, at) do
     %{
       kind: "share_approved",
-      title: gettext("Shared with {$place}", place: Share.shared_with(scope)),
+      title: approved_title(scope),
       note: answered(gettext("Approved by {$person}", person: by(person)), why),
-      when: day(at),
+      ask?: true,
       at: at,
       dot: "bg-[#1f9d6b]"
     }
   end
 
+  defp approved_title(:personal), do: gettext("Kept for its owner alone")
+
+  defp approved_title(scope),
+    do: gettext("Shared with {$place}", place: Share.shared_with(scope))
+
   defp narrow(request, person, why, at) do
     %{
       kind: "share_narrow",
-      title: gettext("Asked to be shared with {$place}", place: share_place(request)),
+      title: gettext("Asked to be {$shared}", shared: Words.share_asked(request)),
       note: answered(gettext("Kept narrow by {$person}", person: by(person)), why),
-      when: day(at),
+      ask?: true,
       at: at,
       dot: "bg-[#cfcdc6]"
     }
@@ -1128,7 +1171,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   end
 
   defp past(kind, title, note, at),
-    do: %{kind: kind, title: title, note: note, when: day(at), at: at, dot: "bg-[#cfcdc6]"}
+    do: %{kind: kind, title: title, note: note, at: at, dot: "bg-[#cfcdc6]"}
 
   # Undo of an answer, for the person who gave it while it may still be taken back
   # (`MishkaAutomation.Resources.Changes.KnowledgeShareUndo.undoable?/2`): the request's id.
@@ -1136,8 +1179,6 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     if MishkaAutomation.Resources.Changes.KnowledgeShareUndo.undoable?(request, actor),
       do: request.id
   end
-
-  defp share_place(request), do: request |> Words.share_want() |> String.downcase()
 
   defp by(name) when is_binary(name) and name != "", do: name
   defp by(_nobody), do: gettext("a person")
@@ -1152,7 +1193,6 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
       kind: line["what"],
       title: history_title(line["what"]),
       note: line["why"],
-      when: day(at),
       at: at,
       dot: "bg-[#cfcdc6]"
     }

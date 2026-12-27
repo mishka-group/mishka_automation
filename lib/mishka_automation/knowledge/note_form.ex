@@ -138,9 +138,10 @@ defmodule MishkaAutomation.Knowledge.NoteForm do
   end
 
   @doc """
-  The choices of "Add a note": `memory_options/1`, and "My notebook" for a person who has none
-  yet. It goes by the person's own id until the first note saved in it makes it
-  (`MishkaAutomation.Resources.Changes.KnowledgeNoteInput`).
+  The choices of "Add a note" and of "Move the note": `memory_options/1`, and "My notebook" for a person who has none
+  yet. It goes by the person's own id until the first note saved in it or moved to it makes it
+  (`MishkaAutomation.Resources.Changes.KnowledgeNoteInput`,
+  `MishkaAutomation.Knowledge.Page.NoteMoveForm`).
   """
   @spec add_options(map()) :: [keyword()]
   def add_options(%{current_user: %{id: person_id}} = state) do

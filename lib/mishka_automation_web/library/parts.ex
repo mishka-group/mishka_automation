@@ -17,11 +17,11 @@ defmodule MishkaAutomationWeb.Library.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Catalog, Rules}
+  alias MishkaAutomation.Hub.{AloneWhen, Catalog, Rules}
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.PlainWords
   alias MishkaAutomation.Tools
-  alias MishkaAutomation.Tools.{AsksWhen, Use}
+  alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Library.{Page, Shelves, ToolChanges}
   alias Phoenix.LiveView.JS
@@ -895,7 +895,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
           {ToolChanges.alone_text()}
         </span>
         <span
-          :if={asks_when = effective(@tool) == :alone && AsksWhen.text(@tool)}
+          :if={asks_when = beside(@tool)}
           class="mt-1 block text-[11px] font-medium leading-[1.35] text-[#8a5a00]"
           data-testid="library-tool-asks-when"
         >
@@ -981,6 +981,14 @@ defmodule MishkaAutomationWeb.Library.Parts do
     do: if(Rules.looser?(policy, rule), do: cap, else: policy)
 
   def effective(tool), do: tool.policy
+
+  # What stands beside the row's choice (`AloneWhen.beside/2`). A rule or the Library's own choice
+  # that asks leaves nothing alone.
+  defp beside(tool) do
+    default? = not tool.chosen? and not match?(%{cap: cap} when cap != :alone, tool.cap)
+    source = if default?, do: :default, else: :policy
+    AloneWhen.beside(tool, %{cap: effective(tool), source: source})
+  end
 
   @doc """
   The three choices of a tool's row, one control: each with whether it is what the tool does

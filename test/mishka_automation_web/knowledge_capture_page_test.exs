@@ -390,7 +390,7 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     |> element("[data-testid=knowledge-capture-place][data-place=site]")
     |> render_click()
 
-    assert unmarked(render(view)) =~ "It asks to be shared with the site."
+    assert unmarked(render(view)) =~ "It asks to be shared with everyone on this site."
 
     assert has_element?(
              view,
@@ -435,7 +435,7 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     assert {:ok, %{state: :approved}} = decide_share(request, "approved", ctx.master, to: "site")
 
     render_async(view)
-    assert unmarked(render(view)) =~ "Shared with the whole site"
+    assert unmarked(render(view)) =~ "Shared with everyone on this site"
   end
 
   test "Captured today says Archived once its note is, and Saved again when it is back", ctx do

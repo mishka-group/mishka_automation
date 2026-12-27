@@ -314,6 +314,17 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
       assert %{state: :claimed, stopped_why: nil} = now(task)
     end
 
+    test "without a repository is stopped with no word of a branch", ctx do
+      for {repository, kept} <- [
+            {nil, "Its log is kept"},
+            {"mishka-group/shop", "Its branch and its log are kept"}
+          ] do
+        view = open(ctx.conn, claimed!(ctx, repository: repository))
+        press(view, "job-stop")
+        assert view |> element("[data-role=admin-question]") |> render() |> plain() =~ kept
+      end
+    end
+
     test "that is stopped starts again on the same branch", ctx do
       task = claimed!(ctx)
       {:ok, _task} = CodingTask.change(task, :stop, %{why: "Not now"}, ctx.admin)

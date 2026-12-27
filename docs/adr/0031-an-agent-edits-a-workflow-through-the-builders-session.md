@@ -144,6 +144,10 @@ The owner read the editor's cards as raw arguments. Now:
   An agent may say any name, so (2026-12-27) every page that draws the card says under the title what
   the call came with: the key or the sign-in, and the person it acts as, named for the one who reads
   (`MishkaAutomationWeb.Decisions.Asker`). The agent's own word is cleaned, cut and can't write that part.
+  Several agents may share a key, so a card names the app of its own call's session (2026-12-27). The hub still
+  keeps no session: the `mcp-session-id` it gives with the answer to `initialize` holds the app, signed for that key,
+  and comes back with every later request. A call whose session named no app, or that has no session, is taken all
+  the same, and its card names the key alone. `HubClient.app` is the last app the key heard of, for the key's page.
 - **Each side links the other.** A builder card opens its page on Decisions in a new tab; the
   Decisions page opens the document's editor from the stored address, a local "/" path only.
 - **The activity row asks the hub through an event.** The builder fires `builder:agent:about` for

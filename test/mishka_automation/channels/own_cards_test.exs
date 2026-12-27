@@ -262,7 +262,7 @@ defmodule MishkaAutomation.Channels.OwnCardsTest do
       hub_card!(ctx, ctx.admin)
       drain()
       assert %{text: text} = line = card_line(ctx)
-      assert text =~ "Asked by Claude Code · key claude-code."
+      assert "**Claude Code (access key claude-code) wants to change " <> _the_page = text
       assert text =~ "Blue mugs"
       assert text =~ "answered in the admin only"
       assert labels(line) -- ["Open it in the admin"] == []
@@ -369,7 +369,7 @@ defmodule MishkaAutomation.Channels.OwnCardsTest do
         }
       })
 
-    assert told.title == "A note asks to be shared with the whole site"
+    assert told.title == "A note asks to be shared with everyone on this site"
     refute inspect(told.decision) =~ ~r/refund|note_id/i
   end
 

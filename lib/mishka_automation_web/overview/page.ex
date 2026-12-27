@@ -53,6 +53,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   require Ash.Query
 
+  alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{LevelChange, People, Run, Scope, Wait, Workflow}
   alias MishkaAutomation.Resources.Fragments.WorkflowNeeds
@@ -491,7 +492,8 @@ defmodule MishkaAutomationWeb.Overview.Page do
   ## The cards waiting
 
   @doc """
-  The first three cards of the reader's deck on Decisions, in its order, how many wait in all
+  The first three cards of the reader's deck on Decisions that every number of waiting cards counts
+  (`MishkaAutomation.Decisions.Audience.open_cards/0`), in its order, how many wait in all
   and the soonest end of the ones that have one, of every card waiting and not only the three
   shown (`MishkaAutomation.Run.List.cards/3` on the deck, as the Runs page's tile reads it), and
   where they come from (`:runs` and `:outside` of that read):
@@ -514,6 +516,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
     Wait
     |> Ash.Query.for_read(:deck_waiting, %{}, opts)
+    |> Ash.Query.filter(^Audience.open_cards())
     |> Ash.read(opts ++ [page: [limit: @waiting]])
     |> case do
       {:ok, %{results: cards}} ->

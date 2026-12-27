@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Bots.ToolsTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{BotItem, BotTool, Scope, Wait}
+  alias MishkaAutomation.{BotItem, BotTool, KnowledgeNote, Scope, Wait}
   alias MishkaAutomation.Bots.{Body, Mail, Page, Tools}
   alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.Knowledge.Source
@@ -239,6 +239,27 @@ defmodule MishkaAutomation.Bots.ToolsTest do
       assert %{state: :taken} = now(item)
       assert card(item)
       assert [] = redirects(ctx.site)
+    end
+
+    test "that keeps a note in a notebook asks by the bot's own policy, though an agent from outside keeps it alone",
+         ctx do
+      note = %{"input" => %{"title" => "Glaze order", "text" => "Ordered by Friday."}}
+
+      for hear <- [
+            &say!(&1, ctx.admin, %{text: "Keep it.", kind: :work}),
+            &hear!(&1, %{guest: nil, guest_name: nil, from_id: ctx.admin.id, kind: :work})
+          ] do
+        bot = ctx |> bot!() |> raised!(ctx.admin)
+        give!(bot, "knowledge.save", ctx.admin)
+        AI.expect_call(ctx.stand_in, {:tool_call, "knowledge-save", note})
+        item = hear.(bot)
+        drain()
+        assert %{state: :taken} = now(item)
+        assert card(item)
+      end
+
+      notes = Ash.read!(KnowledgeNote, tenant: ctx.site.id, authorize?: false)
+      refute Enum.any?(notes, &(&1.title == "Glaze order"))
     end
   end
 

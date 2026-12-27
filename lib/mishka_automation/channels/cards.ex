@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Channels.Cards do
 
   The card of a call through the MCP hub is about a record, so only the own chat of the person it acts as, or was
   given to, says the record's words (`MishkaAutomation.Decisions.Notices.whole_for?/2`) and which key or sign-in asks
-  (`MishkaAutomation.Hub.Asked.who/1`). Any other chat says that an agent asks, and about what kind of record
+  (`MishkaAutomation.Decisions.Notices.whole_title/1`). Any other chat says that an agent asks, and about what kind of record
   (`MishkaAutomation.Resources.Preparations.Veiled.for_anyone/1`). One about something only the person it acts as
   may read, such as a note in their own notebook, is in no other chat at all
   (`MishkaAutomation.Decisions.Audience.own?/1`).

@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareUndo do
     * `step: :undo`, Undo of the newest answer about a note, for the person who gave it and for
       `undo_seconds/0` after (an answer the note was asked about again since stays as it is,
       `asked_since` of the request): an approved note goes back where the request found it
-      (`MishkaAutomation.Resources.Changes.ShareAnswered.back/3`), and the request and its card
+      (`MishkaAutomation.Resources.Changes.ShareAnswered.back/3`), unless a person moved it since, so an
+      Undo lets nobody read more than now, and the request and its card
       are open again (`MishkaAutomation.Knowledge.ShareCard.reopen/2`), so Decisions no longer
       lists the answer, as a level card's Undo leaves it; a card no longer there gets a new one;
     * `step: :again`, its look-again date came: an approved request is open again with a new
@@ -130,10 +131,19 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareUndo do
   end
 
   defp undone(changeset, %{state: :approved} = request, actor) do
+    given = %{scope: request.decided_scope, memory_id: request.decided_memory_id}
+
     with {:ok, note} <- note(request),
+         {:there, true} <- {:there, Share.there?(note, given)},
          {:ok, _back} <- ShareAnswered.back(note, Share.restore(request.from), actor) do
       reopened(changeset, request, note)
     else
+      {:there, false} ->
+        Changeset.add_error(changeset,
+          field: :state,
+          message: gettext("This note was moved since, so nothing was undone.")
+        )
+
       _failed ->
         Changeset.add_error(changeset,
           field: :state,

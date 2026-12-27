@@ -81,14 +81,26 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- An agent keeps a note in its own person's notebook without asking, as long as only the tool's own default would ask:
+  a rule of the site, of the MCP or of the key still asks, and so does a shared memory. The note names the agent and its
+  key, and waits for one look of its person: no search finds it before. A note they said yes to on its card is kept at
+  once, with no second question.
+- When such a note has to be asked about and its person cannot open Decisions, no card opens that nobody could answer:
+  the agent is told so, and what an admin can change.
+- The Sharing tab of a note says who asked and why beside each answer, and every line has its time. "Move" offers "My
+  notebook" to a person who has none yet.
 - "Add a note" always offers "My notebook": a person who had none yet could only pick a shared place. The first note saved
   in it makes it. When a saved note asks to be shared wider, the message says so, where to, and who decides.
 - The Sharing tab of a note tells every answer with who, when and why: one that was undone, one whose look-again date
   came, each Undo, and who took a request back. Before, an Undo wiped the answer and its reason.
 - The card of an agent's call says under its title who asks: the key or the sign-in it came with and the person it acts
   as, on Decisions, the Overview, a person's page and in the drawers, with a link to the key for who may open it. The title
-  alone names the agent by its own word, which any agent may choose. The bell and the emails say the same, and name no agent
-  to who may not read the card; nobody gets two for one card.
+  alone names the agent by its own word, which any agent may choose. The bell and the emails say it in their first words,
+  "Claude Code (access key prices) wants to …", and name no agent to who may not read the card; nobody gets two for one card.
+- A card names the app of the agent that asked, where several agents share a key: before, one that named none was called by
+  the name another had given. One that names none is said by its key alone.
+- The Publish window of the builder names what its button waits for. The question before a task without a repository is
+  stopped speaks of no branch.
 - A card that ended with no answer shows itself and its reason when it is opened, or ends while it is open, on a wide
   screen as on a phone; in the list of ended cards each says its own reason.
 - A waiting question ends with the key or the sign-in that asked it, when that is revoked, and says
@@ -127,6 +139,11 @@
   and say yes. Anyone else who could answer it reads that an agent wants to, and may end it.
 - A card about a person's own note that they have not asked to share is on nobody else's list and in no number of
   theirs: only its owner can do something with it.
+- In Decisions, the cards a person can only end stand after all the others. The card of an agent's call about a person's
+  own notebook names that person alone under "Who may answer". Those they can only read, such as the call of a master's
+  agent, come after them. The menu, Overview, the Control room and People count the waiting cards alike.
+- An Undo of an approval, and a No, leave a note where a person moved it since, so neither lets more people read it.
+  The card of a note says how long an answer can be taken back, and who would read the note: "everyone on this site".
 - A card that asks to share a note says to each reader what they may read: whoever decides reads its title and text on
   the card until they have decided, anyone else that a note asks and where to. A person's own note asks by that person's
   own hand alone: when an agent or a workflow wants it to go wider it stays theirs, and the bell tells them once how to

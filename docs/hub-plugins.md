@@ -52,6 +52,11 @@ defmodule MyShop.Hub.Tools do
 end
 ```
 
+A tool that asks first by its own default may leave some of its calls alone: name a module of
+`MishkaAutomation.Hub.AloneWhen` in its `alone_when`. It answers whether a call runs alone
+(`alone?/3`) and says it in one sentence (`said/0`), which the Library and the hub's pages show
+beside "Asks first". Every choice, rule and check of the site still wins.
+
 Prove the contract and who may call it with `MishkaAutomation.Test.HubToolCase`: one `use` line
 checks the maps, and `people!/2`, `caller/3`, `call_tool/3`, `assert_allowed/1` and
 `assert_denied/1` call it through the real door as a site admin, a master and another site's user.

@@ -52,7 +52,9 @@ defmodule MishkaAutomation.Tools do
       `:person`, `:never`, or nil; ADR 0026), the input and the record it is about (both nil for
       every call),
       copied from the hub's tool so the Library counts what a site offers as the hub does
-      (`MishkaAutomation.Hub.Rules`).
+      (`MishkaAutomation.Hub.Rules`);
+    * `alone_when`, which of its calls run alone though its default asks first, copied the same way
+      (`MishkaAutomation.Hub.AloneWhen`).
 
   A name no extension declares is still a tool (`of/1`), `missing?: true`, so a link to it never
   breaks.
@@ -89,6 +91,7 @@ defmodule MishkaAutomation.Tools do
     :rule,
     :rule_when,
     :rule_on,
+    :alone_when,
     missing?: false,
     locked?: false,
     takes: [],

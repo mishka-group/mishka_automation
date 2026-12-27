@@ -184,6 +184,18 @@ defmodule MishkaAutomationWeb.DecisionsAskerTest do
     end
   end
 
+  test "an older card's title is drawn with the agent's name as the line under it has it", ctx do
+    %{id: id} = card = card!(ctx, said(ctx, %{"app" => "Claude Code · key zz-other"}))
+    # As titles were kept before.
+    Ash.Seed.update!(card, %{title: "Claude Code · key zz-other wants to use “Create”"})
+
+    view = open(ctx.admin, @path <> "?card=" <> id)
+    html = view |> render() |> unmarked()
+    assert html =~ "Claude Code key zz-other wants to use"
+    refute html =~ "· key zz-other"
+    assert words(view, "#row-#{id} " <> @asker) =~ "Claude Code key zz-other · key zz-w60"
+  end
+
   test "who may only know of the card reads no line, no key and no name an agent gave itself",
        ctx do
     %{id: id} = card!(ctx, said(ctx), ctx.master, ["*"])
@@ -247,15 +259,15 @@ defmodule MishkaAutomationWeb.DecisionsAskerTest do
 
     # One each: the person the card names holds the asked permission too.
     assert [mine] = bells(ctx.lena)
-    assert mine =~ "Claude Code wants to"
-    assert mine =~ "(asked by Claude Code · key zz-w60)"
+    assert mine =~ ~r/^Claude Code \(access key zz-w60\) wants to use/
+    assert mine |> String.split("Claude Code") |> length() == 2
     assert [other] = bells(ctx.colleague)
     assert other =~ "An agent wants to"
     refute other =~ "Claude Code"
 
     emails = for %{to: [{_name, to}], text_body: text} <- mailbox(), do: {to, unmarked(text)}
     assert [mine] = for({to, text} <- emails, to == to_string(ctx.lena.email), do: text)
-    assert mine =~ "(asked by Claude Code · key zz-w60)"
+    assert mine =~ "Claude Code (access key zz-w60) wants to use"
     assert [other] = for({to, text} <- emails, to == to_string(ctx.colleague.email), do: text)
     assert other =~ "An agent wants to"
     refute other =~ "Claude Code"
@@ -264,7 +276,7 @@ defmodule MishkaAutomationWeb.DecisionsAskerTest do
     [{%{body: body}, _people} | _more] =
       Notices.reminder(card!(ctx, said(ctx)), 30, DateTime.utc_now())
 
-    assert unmarked(body) =~ "(asked by Claude Code · key zz-w60) and others"
+    assert unmarked(body) =~ ~r/^Claude Code \(access key zz-w60\) wants to use .* and others$/
   end
 
   # The emails sent to this process so far.

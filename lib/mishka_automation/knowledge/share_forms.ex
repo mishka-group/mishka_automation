@@ -106,7 +106,7 @@ defmodule MishkaAutomation.Knowledge.ShareForms do
   `"rejected"`, and `"to"`, `"again"`, `"note"`), through the card's own `:answer` (its master
   twin for a master), whose audience decides who may. Answers the request as it is after. A
   request answered meanwhile is refused with what was decided: "Someone already answered this
-  request. It is shared with the whole site."
+  request. It is shared with everyone on this site."
   """
   @spec answer(map(), map(), map()) :: {:ok, map()} | {:error, term()}
   def answer(%{state: state} = request, _answer, _actor) when state != :open,
@@ -125,8 +125,8 @@ defmodule MishkaAutomation.Knowledge.ShareForms do
   defp answered(%{state: :approved} = request),
     do:
       refusal(
-        gettext("Someone already answered this request. It is shared with {$place}.",
-          place: Share.shared_with(request.decided_scope)
+        gettext("Someone already answered this request. It is {$shared}.",
+          shared: Share.shared(request.decided_scope)
         )
       )
 

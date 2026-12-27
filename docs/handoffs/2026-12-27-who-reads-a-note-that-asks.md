@@ -12,7 +12,8 @@
   the owner did by hand and was told of on the page (`Knowledge.Words.share_reads/0`); anything else leaves a
   person's own note with them and sends `Knowledge.KeptNotice` once.
 - **A card whose owner has not asked** is their business alone: `Audience.unasked/0` keeps it out of `waits_for/3` and
-  `waited_by/2`, so out of every deck and count but the owner's. A read of one card by its address starts from
+  `waited_by/2`, so out of every deck but the owner's, and `Audience.open_cards/0` out of every number of waiting
+  cards, the owner's too. A read of one card by its address starts from
   `Preparations.MayAnswer.by_address/0`, which finds it and says why it waits.
 - **A request's title** is `note_title`, nil for whoever may not read it; `decidable` says whether the reader may decide now.
 - **A host** needs `mix ash.codegen` and `mix ash.migrate` for `owner_asked`. Its default is false: a request about a

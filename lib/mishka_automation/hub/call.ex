@@ -76,8 +76,10 @@ defmodule MishkaAutomation.Hub.Call do
        now (one read, `MishkaAutomation.Hub.Rules.OnRecord`): a Blog post's update that publishes
        asks first and so does any change of a published one, one that fixes a typo in a draft
        runs alone. It only makes the verdict stricter, and one that keeps the tool for a
-       person or says Never refuses as step 2 does. A dry run names the rule that holds
-       (`"rule"`, `rule_shown/1`).
+       person or says Never refuses as step 2 does. While nothing but the tool's own default asks,
+       its `alone_when` lets some calls of an agent outside a run go alone
+       (`MishkaAutomation.Hub.AloneWhen`): a note in the person's own notebook. A dry run names the
+       rule that holds (`"rule"`, `rule_shown/1`).
     5. **The checks** (`"hub:checks"`): each plugin is handed `%{caller:, tool:, args:, rule:,
        ask:, refused: nil}`, `rule` the verdict so far and `ask` whether it asks first, and may set
        `refused` to a sentence (`{:refused, {:check, sentence}}`) or `ask` to `true`. A check adds,
@@ -1010,6 +1012,7 @@ defmodule MishkaAutomation.Hub.Call do
     asking = asking(caller, tool, verdict)
     writes = DryRun.writes(tool, args, built, actor: actor(caller, site_id), tenant: site_id)
     there = on_site(caller, site_id)
+    own = OwnCall.mark(tool, built, there.user, there.site_id)
 
     pending = %{
       args: args,
@@ -1018,10 +1021,11 @@ defmodule MishkaAutomation.Hub.Call do
       asked_on: caller.site_id
     }
 
-    with :ok <- room_for_card(caller, tool.name),
+    with :ok <- somebody(there, tool, own, verdict),
+         :ok <- room_for_card(caller, tool.name),
          {:ok, said} <- card_said(caller, tool, args, {site_id, writes}),
          {:ok, card} <-
-           card(there, tool, args, {writes, said, built}, {why(asking, verdict), opts[:tried_on]}),
+           card(there, tool, args, {writes, said, own}, {why(asking, verdict), opts[:tried_on]}),
          {:ok, call} <-
            log(there, tool.name, :asked, %{
              args: args,
@@ -1041,6 +1045,32 @@ defmodule MishkaAutomation.Hub.Call do
         {:failed, gettext("The decision card could not be opened.")}
     end
   end
+
+  # Only its person may say yes to a call about what they alone read (`OwnCall`). When they cannot
+  # open Decisions, nobody can: no card is opened, no bell leads to a page they may not see, and
+  # the agent is told what an admin can change.
+  defp somebody(caller, tool, %{"own" => true}, verdict) do
+    case opens_decisions?(caller.user) do
+      true -> :ok
+      false -> {:refused, {:check, nobody_says_yes(tool, verdict)}}
+    end
+  end
+
+  defp somebody(_caller, _tool, _others_may, _verdict), do: :ok
+
+  defp nobody_says_yes(tool, verdict),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "{$who} asks first for {$tool}. This call is about what only your person reads, so only they may say yes, and they cannot open Decisions: nobody was asked and nothing ran. Tell them an admin can let them open Decisions, or change what asks first for this tool."
+        ),
+        who: who_asks(verdict),
+        tool: tool.name
+      )
+
+  defp who_asks(%{cap: :ask, source: source}), do: whose(source)
+  defp who_asks(_a_check), do: plain("default", gettext_noop("A check of the hub"), [])
 
   # What a yes to the call holds to (`MishkaAutomation.Hub.Seen`): the record as its action read it
   # for the card, or the outside server and the tool as it described it.
@@ -1066,14 +1096,17 @@ defmodule MishkaAutomation.Hub.Call do
 
   # Whom an Ask-first card asks: the caller's person, and when they cannot open Decisions, the
   # site's people who can (`permission:<name>`, read and answered as `Wait`'s `MayAnswer` says).
-  defp asked(%{site_id: nil, id: id}), do: ["user:" <> id]
-
   defp asked(%{id: id} = user) do
-    case AccessPermissions.match?(user, %{}, permissions: @deciders) do
+    case opens_decisions?(user) do
       true -> ["user:" <> id]
       false -> ["user:" <> id | Enum.map(@deciders, &("permission:" <> &1))]
     end
   end
+
+  defp opens_decisions?(%{site_id: nil}), do: true
+
+  defp opens_decisions?(user),
+    do: AccessPermissions.match?(user, %{}, permissions: @deciders)
 
   # What made a call ask first, as its row names it: a hub check (`"hub:checks"`) when the verdict
   # alone runs, the tool's Library default, the Library choice of this site or of All sites, or a
@@ -1161,7 +1194,7 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp handed, do: gettext("What it hands the tool")
 
-  defp card(caller, tool, args, {writes, said, built}, {why, tried_on}) do
+  defp card(caller, tool, args, {writes, said, own}, {why, tried_on}) do
     now = DateTime.utc_now()
     defaults = Cards.get(caller.site_id)
     until = DateTime.add(now, defaults.ends_after * 3600, :second)
@@ -1199,7 +1232,7 @@ defmodule MishkaAutomation.Hub.Call do
       }
       |> Map.merge(shown(writes, said))
       |> Map.merge(asked)
-      |> Map.merge(OwnCall.mark(tool, built, caller.user, caller.site_id))
+      |> Map.merge(own)
 
     MishkaAutomation.Wait
     |> Ash.Changeset.for_create(
@@ -1642,7 +1675,7 @@ defmodule MishkaAutomation.Hub.Call do
 
     case Rules.called(verdict, tool, args["input"], caller, [caller.site_id, site_id], record) do
       ^verdict ->
-        {:ok, verdict}
+        {:ok, alone_when(verdict, caller, tool, args, site_id)}
 
       %{cap: cap} = rule when cap in [:alone, :ask] ->
         {:ok, rule}
@@ -1654,6 +1687,25 @@ defmodule MishkaAutomation.Hub.Call do
         capped_refusal(caller, tool, never(caller, tool, rule), rule)
     end
   end
+
+  # While nothing but the tool's own default asks, its `alone_when` says which calls run alone
+  # (`MishkaAutomation.Hub.AloneWhen`). A run keeps what its level says, and nobody has nothing of
+  # their own.
+  defp alone_when(
+         %{cap: :ask, source: :default} = verdict,
+         %Caller{origin: nil, open: false} = caller,
+         %Tool{alone_when: module},
+         args,
+         site_id
+       )
+       when is_atom(module) and not is_nil(module) and is_binary(site_id) do
+    case module.alone?(args["input"] || %{}, actor(caller, site_id), site_id) do
+      true -> %{verdict | cap: :alone}
+      false -> verdict
+    end
+  end
+
+  defp alone_when(verdict, _caller, _tool, _args, _site_id), do: verdict
 
   defp capped_refusal(caller, tool, reason, rule) do
     capped(caller, tool.name, rule)

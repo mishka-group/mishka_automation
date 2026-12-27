@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Knowledge.Share
   alias MishkaCmsCore.Runtime.States.SiteState
 
   @kinds %{
@@ -200,7 +201,8 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
 
   @doc """
   Who kept a note: the workflow whose run kept it (loaded as `added_in_run.workflow`), an agent
-  as its person, with the workflow when it ran in one, or the person.
+  as its person, with the workflow when it ran in one, or the person. A note that is its person's own
+  names the agent and its key or sign-in too (`added_by_agent`): nobody else reads that note.
   """
   @spec kept_by(map()) :: String.t()
   def kept_by(%{added_through: :workflow} = note) do
@@ -224,6 +226,13 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
         gettext("an agent in a workflow's run, as {$person}", person: person)
     end
   end
+
+  def kept_by(%{added_through: :agent, scope: :personal, added_by_agent: "" <> agent} = note),
+    do:
+      gettext("{$agent} as {$person}",
+        agent: agent,
+        person: person(note.added_by_text)
+      )
 
   def kept_by(%{added_through: :agent} = note),
     do: gettext("an agent as {$person}", person: person(note.added_by_text))
@@ -345,6 +354,19 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
     do: scope_name(request.to_scope) <> " · " <> name
 
   def share_want(request), do: scope_name(request.to_scope)
+
+  @doc """
+  What an open or answered request asks for its note, in a sentence: "shared with the project", "kept
+  for its owner alone", "moved to Team memory", "shared with all Orders workflows".
+  """
+  @spec share_asked(map()) :: String.t()
+  def share_asked(%{origin: :lesson, note_project_name: name}) when is_binary(name),
+    do: gettext("shared with all {$project} workflows", project: name)
+
+  def share_asked(%{origin: :moved, to_memory_name: name}) when is_binary(name),
+    do: gettext("moved to {$memory}", memory: name)
+
+  def share_asked(request), do: Share.shared(request.to_scope)
 
   defp translate(text), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", text)
 end

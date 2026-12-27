@@ -881,7 +881,7 @@ them, hand-written tools keep the names the design uses, all through `Hub.Call.r
 |---|---|---|
 | `knowledge.search` | hits with citations, for the caller's person | runs alone |
 | `knowledge.ask` | the best passages as numbered sources, for the agent to write its answer from | runs alone |
-| `knowledge.save` | keeps a note, in the person's notebook when it names no memory; an agent's note waits for a person when the memory says so | asks first, a change |
+| `knowledge.save` | keeps a note, in the person's notebook when it names no memory; an agent's note waits for a person when the memory says so | asks first, a change; alone for a note in the person's own notebook |
 | `knowledge.add_source` | adds a capturing source to a memory | asks first |
 
 A Lua script calls the same tools in code mode, and a workflow's script step gets
@@ -891,7 +891,8 @@ As built (#240): `knowledge.search` and `knowledge.ask` are the two generic acti
 `MishkaAutomation.Knowledge.Agent` (`:read_hits`, `:read_answer`; named `read_` so the Library
 counts them as reads), which make the reader from the call's person and site with
 `caller: :hub` and call the one door; `knowledge.save` is `KnowledgeNote :add` itself (a
-master's `:master_add`), so its risk scoring asks first until a site sets it to run alone, and a
+master's `:master_add`), so its risk scoring asks first until a site sets it to run alone, or it
+keeps a note only its person reads (`alone_when`, `MishkaAutomation.Knowledge.OwnCall`, #381), and a
 note through the hub is `added_through: :agent` (`:workflow` from a "Use a CMS tool" step) and waits
 while `bot_notes_wait`. With no
 `memory_id` an agent's note goes to its person's notebook and the answer names the memory
@@ -1017,7 +1018,7 @@ from the note page (`asked`). A note that is one person's own asks by that perso
 "Who reads a note that asks". `Knowledge.Share.options/4` offers every place up to the one asked,
 never wider; approving restamps the note's item and pieces in the answer's transaction, so search
 follows with no index job. Keep narrow asks for a reason the asker hears
-(`automation:knowledge:share_answered`); Undo (10 minutes, the person who answered, and only of the newest answer about the note) puts the note
+(`automation:knowledge:share_answered`); Undo (10 minutes, the person who answered, only of the newest answer about the note, and never of a note a person moved since) puts the note
 back and opens the request with a new card; `look_again_at` opens an approved one again by an
 AshOban trigger. The answer an Undo or that date clears stays in the request's `past`, with who, when and why
 (`Changes.KnowledgeShareLog`), so the note's Sharing tab lists every answer, Undo and take-back for whoever reads the note. A person who may share answers from Knowledge without the Decisions area

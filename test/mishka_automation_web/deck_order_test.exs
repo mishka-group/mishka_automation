@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
 
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
   alias MishkaAutomationWeb.Overview
@@ -134,6 +135,52 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
              ["Called", "Coding", "Ends sooner", "Ends soon", card.title, "Given"]
   end
 
+  test "a card the person can only read comes last, one of a master's agent for a site's admin",
+       ctx do
+    %{card: card, admin: admin} = ctx
+
+    master =
+      create_admin("master-#{System.unique_integer([:positive])}@example.com", nil, ["*"])
+
+    acts = fn person, held ->
+      %{
+        purpose: :hub,
+        decision: %{"tool" => "blog:post:update", "acts_as" => person.id},
+        acts_with: held,
+        until: ago(card, -5),
+        inserted_at: ago(card, 500)
+      }
+    end
+
+    seed!(card, [
+      acts.(master, ["*"]),
+      acts.(admin, []),
+      %{
+        decision: Map.put(card.decision, "not_by", admin.id),
+        until: ago(card, -4),
+        inserted_at: ago(card, 400)
+      }
+    ])
+
+    cards =
+      MishkaAutomation.deck_waiting!(
+        [load: [hub_lock: Audience.args(admin), deck_group: Audience.args(admin)]] ++ ctx.opts
+      )
+
+    assert %{purpose: :hub, hub_lock: :none, deck_group: 2} = hd(cards)
+
+    assert [last, %{hub_lock: :master_only, deck_group: 6} | _before] = Enum.reverse(cards)
+    assert %{deck_group: 6, decision: %{"not_by" => _id}} = last
+
+    # The master can answer both agents' cards, so neither is last for them.
+    for_master = MishkaAutomation.deck_waiting!(actor: master, tenant: ctx.site.id)
+    assert [%{purpose: :hub}, %{purpose: :hub} | _rest] = for_master
+
+    at = length(cards) - 1
+    deck = Index.deck(admin, card.site_id, "waiting", last.id, 0)
+    assert deck.beyond == %{before: at, next: hd(cards).id}
+  end
+
   test "before and next of an open card follow the same order over pages of cards", ctx do
     %{card: card, admin: admin} = ctx
     caller = Map.put(card.decision, "caller", true)
@@ -158,7 +205,7 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
     )
 
     cards =
-      MishkaAutomation.deck_waiting!([load: [deck_group: %{person_id: admin.id}]] ++ ctx.opts)
+      MishkaAutomation.deck_waiting!([load: [deck_group: Audience.args(admin)]] ++ ctx.opts)
 
     groups = Enum.map(cards, & &1.deck_group)
     assert groups == Enum.sort(groups)
@@ -195,7 +242,7 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
     assert has_element?(
              view,
              "[data-testid=deck-order]",
-             "Yours first, then what somebody waits for, then what ends soonest, then the oldest."
+             "Yours first, then what somebody waits for, then what ends soonest, then the oldest. What you can only end or read comes last."
            )
 
     {:ok, view, _html} = live(ctx.conn, @path <> "?tab=answered")

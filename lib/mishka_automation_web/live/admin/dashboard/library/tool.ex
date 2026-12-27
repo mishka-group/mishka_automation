@@ -97,6 +97,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   }
 
   alias MishkaAutomation.Engine.Needs.Waiters
+  alias MishkaAutomation.Hub.AloneWhen
   alias MishkaAutomation.Hub.Numbers
   alias MishkaAutomation.Hub.Page.{Agent, Facts, ToolArgs, ToolSiteForm}
   alias MishkaAutomation.Hub.Rules
@@ -2416,9 +2417,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         source: Agent.source_text(verdict.source, site_name)
       )
 
-    case verdict.cap == :alone && AsksWhen.text(tool) do
-      asks_when when is_binary(asks_when) -> said <> " " <> asks_when <> "."
-      _always_the_same -> said
+    case AloneWhen.beside(tool, verdict) do
+      beside when is_binary(beside) -> said <> " " <> beside <> "."
+      nil -> said
     end
   end
 

@@ -102,6 +102,8 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
             people = Roster.page(site_id, %{}, 0, 500).people
             cards = Enum.filter(world.cards, &(is_nil(site_id) or &1.site_id == site_id))
 
+            asking = Enum.filter(cards, &AudienceReference.asks?/1)
+
             waits? =
               &AudienceReference.waits?(
                 &1,
@@ -110,7 +112,7 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
               )
 
             for person <- people do
-              expected = Enum.count(cards, &waits?.(&1, person))
+              expected = Enum.count(asking, &waits?.(&1, person))
 
               assert person.waiting == expected,
                      "world #{seed}: #{person.id} on #{inspect(site_id)} waits on #{person.waiting}"
@@ -123,13 +125,13 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
             end
 
             numbers = Tiles.compute(site_id)
-            assert numbers.waiting == length(cards)
+            assert numbers.waiting == length(asking)
             assert numbers.all == length(people)
 
             assert numbers.on ==
                      Enum.count(
                        people,
-                       &(not &1.owner? and Enum.any?(cards, fn card -> waits?.(card, &1) end))
+                       &(not &1.owner? and Enum.any?(asking, fn card -> waits?.(card, &1) end))
                      ),
                    "world #{seed}: on #{inspect(site_id)}"
 

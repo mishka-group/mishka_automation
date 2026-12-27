@@ -119,11 +119,26 @@ An agent searches, asks and keeps notes as its person (#240), through the group 
   writes one.
 - **`knowledge.save`**: keeps a note. With no `memory_id` it goes to the person's own notebook;
   a shared memory's `memory_id` comes from `automation:knowledge_memory:read`. The answer names
-  the memory (`memory_name`). A change: never on a read-only key, and it asks a person first
-  until the site lets it run alone; an input the add refuses (a memory not on the site, no text,
-  no title) is refused before any card opens. A card for a note in the person's own notebook is theirs
-  alone: anyone else who could answer it reads one plain sentence and may only end it. The note waits for a person while its memory says
-  "a note from an agent waits" (on by default). It is the one way to keep a note: the derived
+  the memory (`memory_name`) and says whether search finds the note yet (`said`). A change: never on a
+  read-only key.
+  - **Into a shared memory** it asks a person first until the site lets it run alone; an input the
+    add refuses (a memory not on the site, no text, no title) is refused before any card opens.
+  - **Into the person's own notebook** it runs alone while only the tool's own default asks: no
+    memory, a memory of their own, a note only they read, or a wish for the whole site from somebody
+    who may not share, which is kept to themselves (the bell tells them how to ask). A choice in the
+    Library, a rule of the site, of the MCP or of the key and a check of the hub still ask, "Never"
+    refuses, and a workflow's run asks as its level says. Its page names the agent and the key or
+    sign-in that kept it, and when.
+  - **When it asks** about the person's own notebook, the card is theirs alone: anyone else who could
+    answer it reads one plain sentence and may only end it. A person who cannot open Decisions has
+    nobody to say yes: no card opens, and the answer tells the agent that an admin can let them open
+    Decisions or change what asks first.
+  - **The note waits** for a person while its memory says "a note from an agent waits" (on by
+    default), and search does not find it until then, the hub's search too. One of the person's own
+    waits for their one look, "Only me" or Archive on its page; one they said yes to on its card is
+    kept at once.
+
+  It is the one way to keep a note: the derived
   `automation:knowledge_note:add` and `automation:knowledge_source:add` are left out of the hub
   (`AgentActions`' skip, with that reason).
 

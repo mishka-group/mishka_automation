@@ -48,6 +48,7 @@ defmodule MishkaAutomation.Run.List do
   require Ash.Expr
   require Ash.Query
 
+  alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{Run, Wait, Workflow}
@@ -546,7 +547,8 @@ defmodule MishkaAutomation.Run.List do
   reader may answer, the Overview's and the Control room's): `:waiting` (how many) and
   `:soonest_until` (the soonest end of the ones that have one, nil when none has), `:runs` (how
   many runs they come from) and `:outside` (how many of them no run asked, such as a call through
-  the MCP hub or a request to share a note). One aggregate read. `opts`:
+  the MCP hub or a request to share a note). Counted as every number of waiting cards is
+  (`MishkaAutomation.Decisions.Audience.open_cards/0`). One aggregate read. `opts`:
 
     * `:workflow_id` - only the cards of that workflow's runs.
   """
@@ -561,7 +563,7 @@ defmodule MishkaAutomation.Run.List do
       Wait
       |> Ash.Query.for_read(read, %{}, Reads.reader(user))
       |> Ash.Query.unset([:sort])
-      |> Ash.Query.filter(kind == :decision and state == :open)
+      |> Ash.Query.filter(^Audience.open_cards())
       |> card_workflow(opts[:workflow_id])
       |> Ash.aggregate(
         [

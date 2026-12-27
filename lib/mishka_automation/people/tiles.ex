@@ -151,7 +151,7 @@ defmodule MishkaAutomation.People.Tiles do
   end
 
   # The people the open cards wait for, a full admin apart, in a filter of its own: there the
-  # database matches them person first in one pass (`MishkaAutomation.Decisions.Audience.waited_by/2`),
+  # database matches them person first in one pass (`MishkaAutomation.Decisions.Audience.counted_by/2`),
   # which it does not inside a sum.
   defp on(site_id, people) do
     User
@@ -176,7 +176,7 @@ defmodule MishkaAutomation.People.Tiles do
 
   defp waiting(site_id) do
     Wait
-    |> Ash.Query.filter(^in_site(expr(kind == :decision and state == :open), site_id))
+    |> Ash.Query.filter(^in_site(Audience.open_cards(), site_id))
     |> Ash.count!(action: :engine_read, authorize?: false, tenant: nil)
   end
 
@@ -222,7 +222,7 @@ defmodule MishkaAutomation.People.Tiles do
   # The soonest cards to end, as the panel shows them.
   defp cards(site_id) do
     Wait
-    |> Ash.Query.filter(^in_site(expr(kind == :decision and state == :open), site_id))
+    |> Ash.Query.filter(^in_site(Audience.open_cards(), site_id))
     |> Ash.Query.select([
       :id,
       :site_id,
@@ -270,10 +270,10 @@ defmodule MishkaAutomation.People.Tiles do
     sites = if is_nil(site_id), do: :all, else: {:site, site_id}
     ids = Enum.map(cards, & &1.id)
     shown = in_site(expr(id in ^ids), site_id)
-    rule = Audience.waits_for(Audience.parent_person(), false, sites)
+    rule = Audience.open_cards_of(Audience.parent_person(), sites)
 
     User
-    |> Ash.Query.filter(^people and ^Audience.waited_by(shown, sites))
+    |> Ash.Query.filter(^people and ^Audience.counted_by(shown, sites))
     |> Ash.Query.select(@fields)
     |> Ash.Query.calculate(:owner, :boolean, Roster.owner_expr())
     |> Ash.Query.aggregate(:cards, :list, Wait,
