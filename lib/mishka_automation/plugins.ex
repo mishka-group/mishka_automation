@@ -179,7 +179,8 @@ defmodule MishkaAutomation.Plugins do
         GitHub.PullRequest,
         GitHub.OpenWork,
         GitHub.Issue,
-        GitHub.PullNews
+        GitHub.PullNews,
+        GitHub.FlakyTests
       ]
     },
     group_modes: %{

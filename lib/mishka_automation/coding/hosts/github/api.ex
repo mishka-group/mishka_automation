@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
 
   @version "2026-03-10"
   @timeout_ms 10_000
+  @text_timeout_ms 30_000
 
   @typedoc "Why a call has no answer to use."
   @type failure :: %{message: String.t(), status: pos_integer() | nil, retryable: boolean()}
@@ -77,6 +78,18 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
   def get(client, path, what, params),
     do: ask(client, "GET", path <> "?" <> URI.encode_query(params), nil, what)
 
+  @doc """
+  The text at `path`, such as the log of a job, at most `most` bytes of it. GitHub sends such a
+  question on to a store of its own, which gets no sign-in.
+  """
+  @spec text(client(), String.t(), String.t(), pos_integer()) ::
+          {:ok, String.t()} | {:error, failure()}
+  def text(client, path, what, most) do
+    more = %{raw: true, most: most, timeout_ms: @text_timeout_ms}
+
+    with {:ok, %{body: body}} <- ask(client, "GET", path, nil, what, more), do: {:ok, body}
+  end
+
   @doc "Sends `body` as JSON to `path`."
   @spec post(client(), String.t(), String.t(), map()) ::
           {:ok, Req.Response.t()} | {:error, failure()}
@@ -87,13 +100,13 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
   @spec final(String.t()) :: failure()
   def final(message), do: %{message: message, status: nil, retryable: false}
 
-  defp ask(%{connection: connection} = client, method, path, body, what) do
+  defp ask(%{connection: connection} = client, method, path, body, what, more \\ %{}) do
     case Sign.address_of(connection, path) do
       {:ok, url} ->
         started = System.monotonic_time(:millisecond)
 
         answer =
-          Net.request(%{
+          %{
             method: method,
             url: url,
             headers: headers(body),
@@ -101,11 +114,13 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
             attach: client.attach,
             timeout_ms: @timeout_ms,
             site_id: connection.site_id
-          })
+          }
+          |> Map.merge(more)
+          |> Net.request()
 
         ms = System.monotonic_time(:millisecond) - started
         client.heard.(%{method: method, url: url, ms: ms}, answer)
-        read(answer, what, connection.site_id)
+        read(answer, what, connection.site_id, more[:raw] == true)
 
       {:error, _why, sentence} ->
         {:error, final(sentence)}
@@ -122,15 +137,19 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
 
   defp headers(_body), do: nil |> headers() |> Map.put("content-type", "application/json")
 
-  defp read({:ok, %{status: status, body: body} = response}, _what, _site_id)
+  defp read({:ok, %{status: status, body: body} = response}, _what, _site_id, false)
        when status in 200..299 and (is_map(body) or is_list(body)),
        do: {:ok, response}
 
-  defp read({:ok, response}, what, site_id),
+  defp read({:ok, %{status: status, body: body} = response}, _what, _site_id, true)
+       when status in 200..299 and is_binary(body),
+       do: {:ok, response}
+
+  defp read({:ok, response}, what, site_id, _text?),
     do: {:error, Words.failure(response, what, site_id)}
 
-  defp read({:refused, sentence}, _what, _site_id), do: {:error, final(sentence)}
+  defp read({:refused, sentence}, _what, _site_id, _text?), do: {:error, final(sentence)}
 
-  defp read({:error, sentence}, _what, _site_id),
+  defp read({:error, sentence}, _what, _site_id, _text?),
     do: {:error, %{message: sentence, status: nil, retryable: true}}
 end

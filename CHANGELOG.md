@@ -758,3 +758,5 @@
 - "Describe it" fills "What it does, in one sentence" with your sentence while you typed none there. The assistant says when
   the start and your wish do not fit, and changes the start.
 - The people picker of the Email step says, when nobody of the site matches, that anyone else goes under "Or an address" below it.
+- "Find flaky tests" is a template and "Look for flaky tests" a step: every night it reads the builds of a GitHub
+  repository and tells a person which tests failed and passed on the same code, or opens an issue after their yes.
