@@ -20,6 +20,9 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
   When the person it acts as may use the hub no more, `say: :person_gone` (`:person_gone`) ends it as
   `:cancelled` with `"gone"` (`%{"person" => true}`).
 
+  When the key or sign-in that asked is no more, `say: :client_gone` (`:client_gone`) ends it as
+  `:cancelled` with `"gone"` (`%{"key" => "revoked" | "ended" | "sign_in"}`).
+
   When the window a person tried the call in was closed, `say: :closed` (`:window_closed`) ends it
   as `:taken_back` with `"window_closed"` (`MishkaAutomation.Hub.TriedCard`).
 
@@ -139,6 +142,11 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
 
   defp said(:person_gone, changeset, decision),
     do: changeset |> put(decision, "gone", %{"person" => true}) |> ended(:cancelled)
+
+  defp said(:client_gone, changeset, decision) do
+    gone = %{"key" => Changeset.get_argument(changeset, :how)}
+    changeset |> put(decision, "gone", gone) |> ended(:cancelled)
+  end
 
   defp said(:closed, changeset, decision),
     do: changeset |> put(decision, "window_closed", true) |> ended(:taken_back)

@@ -24,5 +24,9 @@
 - **A person who may use the hub no more** ends their open cards: `Hub.AskedCard.person_gone/2`, from
   `Hooks.PeoplePermissions` and the three `Hooks.AccountRemoved*`. A site that closes its hub to its users, or a person
   taken off an MCP's own list, writes no account, so those cards wait for their time; nobody can run them meanwhile.
+- **A key or sign-in that is revoked** ends the cards it asked: `Hub.AskedCard.client_gone/2`, from
+  `HubClient :revoke` (`Resources.Changes.HubEndCards`), the one action every way of ending a client goes through.
+  One that ran out by its date is met by `key_over?/1`, when its card is opened or said yes to. A yes that was given
+  before stands, though nobody fetches it. Tests: `test/mishka_automation/decisions/key_gone_test.exs`.
 - Tests: `test/mishka_automation_web/card_reader_test.exs`. The deck makes 14 queries with an open card and 7 on
   Answered, a run page 14, as before.

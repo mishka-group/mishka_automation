@@ -311,18 +311,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   # An open card that changes a record says what the record holds now: one that changed since the
-  # card was drawn is drawn again before it is shown, as a yes to it would do.
+  # card was drawn is drawn again before it is shown, as a yes to it would do. A card whose key ran out
+  # ends, and is shown as it ended.
   defp as_now(%{state: :open, purpose: :hub} = card, opts) do
-    with true <- AskedCard.changes_record?(card),
-         {:changed, _sentence} <- AskedCard.look_again(card),
-         %{} = drawn <- card_of([], card.id, [:deck_waiting], opts) do
-      drawn
+    with {:changed, _sentence} <- looked_again(card),
+         %{} = now <- card_of([], card.id, [:deck_waiting, :deck_expired], opts) do
+      now
     else
       _as_shown -> card
     end
   end
 
   defp as_now(card, opts), do: as_read(card, opts[:actor])
+
+  defp looked_again(card) do
+    case AskedCard.changes_record?(card) do
+      true -> AskedCard.look_again(card)
+      false -> AskedCard.key_over?(card) && {:changed, nil}
+    end
+  end
 
   # The card as `user` reads it: what is read for them with it, such as the note a share's card asks
   # about, stands on its decision. The deck draws it, and a press is compared with it (`Press`).

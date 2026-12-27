@@ -35,6 +35,11 @@ defmodule MishkaAutomation.Coding.Clean do
 
       iex> MishkaAutomation.Coding.Clean.text("curl https://a.test/submits/3kF9vQ2mXw8LzT5nYb7RcD1sHj6PgA0e")
       "curl https://a.test/submits/[hidden]"
+
+  So it is when the line was cut in the middle of it:
+
+      iex> MishkaAutomation.Coding.Clean.text("curl https://a.test/submits/3kF9")
+      "curl https://a.test/submits/[hidden]"
   """
   @spec text(String.t()) :: String.t()
   def text(text) do
@@ -42,6 +47,6 @@ defmodule MishkaAutomation.Coding.Clean do
     |> Regex.replace(Lines.received_text(text), fn word ->
       if SecretShapes.secret_shaped?(word), do: "[hidden]", else: word
     end)
-    |> String.replace(~r"(?<=/submits/)[A-Za-z0-9_-]{12,}", "[hidden]")
+    |> String.replace(~r"(?<=/submits/)[A-Za-z0-9_-]+", "[hidden]")
   end
 end

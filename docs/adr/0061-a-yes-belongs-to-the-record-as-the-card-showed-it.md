@@ -59,6 +59,11 @@ query on the id, with no way to add a condition), and `after_transaction` hooks 
    nothing, and nobody answers for somebody who left. No bell rings; the activity log has one line.
    The core's events of an account written or removed ask for it: one read by an index, and nothing
    more for a person whom no open card acts as.
+   **When the key or sign-in that asked is revoked**, its open cards end the same way, with
+   `"gone" => %{"key" => "revoked" | "ended" | "sign_in"}` and their calls as `client_gone`: only the
+   client that asked fetches the answer (`Hub.Call.own/2`), never another key of the same person. A key
+   that ran out may be given a new one, so its cards end once a person opens one or says yes. A machine
+   that is unpaired and may be paired again only pauses its client, and its cards wait.
 
 A call that makes a new record, and an action of its own, name no record of theirs, so they are held
 to their arguments, their hours and the checks of the door, which all run again.

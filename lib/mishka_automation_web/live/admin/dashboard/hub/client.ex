@@ -164,7 +164,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     Ash.get(HubClient, id,
       action: :master_get,
       actor: user,
-      load: [:connected_now, user: [:email, :name], made_by: [:email, :name], site: [:name]]
+      load: [
+        :connected_now,
+        :only_reads,
+        user: [:email, :name],
+        made_by: [:email, :name],
+        site: [:name]
+      ]
     )
   end
 
@@ -173,7 +179,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       Ash.get(HubClient, id,
         actor: user,
         tenant: user.site_id,
-        load: [:connected_now, :user_text, :made_by_text]
+        load: [:connected_now, :only_reads, :user_text, :made_by_text]
       )
 
   defp read_numbers(socket) do

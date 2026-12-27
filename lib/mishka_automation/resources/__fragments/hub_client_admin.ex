@@ -169,6 +169,11 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
       description "Whether it called the hub in the last #{@connected} minutes and is not revoked."
     end
 
+    calculate :only_reads, :boolean, MishkaAutomation.Resources.Calculations.HubOnlyReads do
+      public? true
+      description "Whether it only reads: its own Read only, or its MCP's."
+    end
+
     calculate :works_now, :boolean, expr(is_nil(revoked_at) and ends_at > now()) do
       public? true
       description "Whether its key or sign-in still works: not revoked and not ended."
@@ -409,6 +414,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
             :group,
             :read_only,
             :live_alone,
+            :only_reads,
             :revoked_at,
             :revoked_why,
             :last_used_at,
