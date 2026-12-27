@@ -147,8 +147,11 @@
   does, and "last used" stays after the key that was used is revoked.
 - A decision card reminds its people three times at most, each time later than before, then is quiet until it ends.
   "Remind at most" beside "Remind the people after" makes it once or 5 times. A person gets one reminder in that time,
-  by email too, however many cards wait; it then says "Decisions still wait for you" and opens the deck. A card given
-  to somebody else reminds that person too, from the start.
+  by email too, however many cards wait; it then says how many ("12 decisions wait for you") and opens the deck. A card
+  given to somebody else reminds that person too, from the start.
+- A reminder in the bell stays true: a person has one unread reminder of a site, it says how many decisions wait now, and
+  it goes once they are answered, by whomever. It needs the core release after 0.0.11-alpha.2; until then a reminder stays
+  until it is read.
 - A call of a model provider that fails is one line in the server's log: the provider, the model, the site, the status
   and the kind of failure.
 - A connected server that stays down is asked less and less often, once an hour at the longest, and its page says when
@@ -751,3 +754,5 @@
 - "Describe it" fills "What it does, in one sentence" with your sentence while you typed none there. The assistant says when
   the start and your wish do not fit, and changes the start.
 - The people picker of the Email step says, when nobody of the site matches, that anyone else goes under "Or an address" below it.
+- "Find flaky tests" is a template and "Look for flaky tests" a step: every night it reads the builds of a GitHub
+  repository and tells a person which tests failed and passed on the same code, or opens an issue after their yes.

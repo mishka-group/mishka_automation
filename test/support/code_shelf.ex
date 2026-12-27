@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Test.CodeShelf do
 
   @doc """
   Answers `routes`, `%{"GET /user/repos" => answer}`: an answer is JSON, `{status, json}`,
-  `{status, json, headers}`, or a function of the request that gives one. The test is sent
+  `{status, json, headers}`, `{:text, words}`, or a function of the request that gives one. The test is sent
   `{:asked, "GET /user/repos", request}`, its `request` with `:query`, `:body` and `:headers`.
   """
   def stand!(routes) do
@@ -67,6 +67,7 @@ defmodule MishkaAutomation.Test.CodeShelf do
   defp answered(answer, request, conn) when is_function(answer, 1),
     do: request |> answer.() |> answered(request, conn)
 
+  defp answered({:text, words}, _request, conn), do: Req.Test.text(conn, words)
   defp answered({status, json}, request, conn), do: answered({status, json, %{}}, request, conn)
 
   defp answered({status, json, headers}, _request, conn) do
