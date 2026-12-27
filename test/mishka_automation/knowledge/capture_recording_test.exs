@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Knowledge.CaptureRecordingTest do
   require Ash.Query
 
   alias MishkaAutomation.AI.Hooks.KnowledgeParsers
-  alias MishkaAutomation.Knowledge.{Capture, VoiceModel}
+  alias MishkaAutomation.Knowledge.{Capture, Source, VoiceModel}
   alias MishkaAutomation.{KnowledgeNote, KnowledgeNoteVersion, Usage}
   alias MishkaAutomation.Test.AIStandIn
 
@@ -106,6 +106,22 @@ defmodule MishkaAutomation.Knowledge.CaptureRecordingTest do
     assert capture.failure ==
              "A recording cannot be kept yet. Paste what is said in it as a text."
 
+    refute_received {:ai_stand_in, _port, _request}
+  end
+
+  test "what a file's name and size say already is said before it is stored", ctx do
+    takes = &Source.File.takes(&1, &2, ctx.site.id)
+    assert takes.("note.wav", 1_000) == {:error, @no_model}
+    voice_model!(ctx.site, ctx.provider)
+
+    assert takes.("note.wav", 1_000) == :ok
+    assert takes.("Plan.MD", 1_000) == :ok
+    assert takes.("plan.md", 20_000_001) == {:error, "A file can be at most 20 MB."}
+    assert {:error, "A file can be a PDF" <> _kinds} = takes.("plan.docx", 1_000)
+
+    {:ok, _stopped} = MishkaInstaller.Event.Event.stop(:name, KnowledgeParsers, false)
+    on_exit(fn -> MishkaInstaller.Event.Event.enable(KnowledgeParsers, false) end)
+    assert {:error, "A recording cannot be kept yet." <> _instead} = takes.("note.wav", 1_000)
     refute_received {:ai_stand_in, _port, _request}
   end
 

@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Knowledge.Source.File do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Knowledge.Parser
   alias MishkaAutomation.MediaFile
 
   @max_bytes 20_000_000
@@ -52,6 +53,18 @@ defmodule MishkaAutomation.Knowledge.Source.File do
   @doc "The most a file may be: 20 MB."
   @spec max_bytes() :: pos_integer()
   def max_bytes, do: @max_bytes
+
+  @doc """
+  Whether a new file named `name`, of `size` bytes, can be kept for `site_id` now, or the sentence
+  its capture would end with. Asked before the file is stored, so a refused one leaves nothing in
+  the media library.
+  """
+  @spec takes(String.t(), non_neg_integer(), String.t()) :: :ok | {:error, String.t()}
+  def takes(name, size, site_id) do
+    with {:ok, type} <- type(%{format: name |> Path.extname() |> String.trim_leading(".")}),
+         :ok <- size(%{size: size}),
+         do: Parser.takes(type, size, site_id)
+  end
 
   @doc "The formats (a media row's `format`) a file may have to be read."
   @spec formats() :: [String.t()]

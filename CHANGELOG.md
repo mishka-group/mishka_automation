@@ -774,3 +774,4 @@
 - An AI step (Generate, Extract, Classify) can look at a picture of the media library, with a model that reads
   pictures, and a decision card can show one. "Describe new images" is a template: it writes the alt text of every
   image uploaded without a description, and saves it once a person said yes beside the picture.
+- A recording that no model writes out is refused before it is stored: Capture left it in the media library.

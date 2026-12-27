@@ -294,8 +294,11 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
   A file uploaded on the form (`upload`, as gervaz hands it over: a staged copy and its name) is
   added to the site's media library first, through the library's own `upload` action and its
   checks (its kinds and sizes), the staged path checked as the library checks a form's upload
-  (`MishkaCmsCore.Runtime.Media.staged_upload/2`); the capture then reads that file. An upload
-  wins over a file picked from the library.
+  (`MishkaCmsCore.Runtime.Media.staged_upload/2`); the capture then reads that file. A file whose
+  name and size say already that it cannot be kept (a recording on a site with no model for voice
+  notes, a PDF on a server that reads none) is refused before the library stores it
+  (`MishkaAutomation.Knowledge.Source.File.takes/3`). An upload wins over a file picked from the
+  library.
   """
 
   use Ash.Resource.ManualCreate
@@ -303,7 +306,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
 
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
-  alias MishkaAutomation.Knowledge.Capture
+  alias MishkaAutomation.Knowledge.{Capture, Source}
   alias MishkaCmsCore.Runtime.Media
 
   @impl true
@@ -354,6 +357,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
     site_id = actor.site_id
 
     with {:ok, staged} <- staged(path, site_id),
+         :ok <- taken(staged, file[:client_name], site_id),
          {:ok, media} <- uploaded(staged, file[:client_name], actor, site_id) do
       started(changeset, "file", %{media_id: media.id}, actor)
     else
@@ -395,6 +399,14 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
 
   defp staged(_path, _site_id),
     do: {:error, gettext("The file could not be added to the media library.")}
+
+  # What its name and size say already is said before the library stores the file.
+  defp taken(path, name, site_id) do
+    case File.stat(path) do
+      {:ok, %{size: size}} -> Source.File.takes(name || Path.basename(path), size, site_id)
+      {:error, _gone} -> {:error, gettext("The file could not be added to the media library.")}
+    end
+  end
 
   defp uploaded(path, name, actor, site_id) do
     Media

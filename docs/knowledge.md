@@ -289,7 +289,9 @@ and ogg, from a file of the media library up to 20 MB (a video is read for its s
 Capture's upload takes the recordings that the media library of the running core takes: mp3, m4a, wav
 and ogg beside mp4 and webm since
 [mishka_cms_core#237](https://github.com/mishka-group/mishka_cms_core/issues/237), mp4 and webm alone
-with an older core.
+with an older core. What the name and the size of a new file say already is said on Save, before the
+library stores it (`Knowledge.Source.File.takes/3`): a recording with no model, one over the model's
+size, a PDF on a server that reads none. A refused file is not left behind.
 
 ### Chunking
 
