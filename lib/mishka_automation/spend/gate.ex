@@ -231,8 +231,11 @@ defmodule MishkaAutomation.Spend.Gate do
       iex> MishkaAutomation.Spend.Gate.stopped?(%{call_stopped_by: nil, error: "The page is gone."})
       false
   """
-  @spec stopped?(%{call_stopped_by: call_stopped_by() | nil, error: String.t() | nil}) ::
-          boolean()
+  @spec stopped?(%{
+          required(:call_stopped_by) => call_stopped_by() | nil,
+          required(:error) => String.t() | nil,
+          optional(atom()) => term()
+        }) :: boolean()
   def stopped?(%{call_stopped_by: %{}}), do: true
   def stopped?(%{error: error}), do: refusal?(error)
 
@@ -245,7 +248,10 @@ defmodule MishkaAutomation.Spend.Gate do
       iex> MishkaAutomation.Spend.Gate.holds_all?(%{call_stopped_by: %{"id" => "b1", "field" => "per_run"}})
       false
   """
-  @spec holds_all?(%{call_stopped_by: call_stopped_by() | nil}) :: boolean()
+  @spec holds_all?(%{
+          required(:call_stopped_by) => call_stopped_by() | nil,
+          optional(atom()) => term()
+        }) :: boolean()
   def holds_all?(%{call_stopped_by: %{"id" => _budget} = by}), do: by["field"] == nil
   def holds_all?(_step_run), do: false
 

@@ -88,7 +88,7 @@ defmodule MishkaAutomationWeb.Helpers do
   A `JS.push/2` is sent from `target`, and the browser keeps that element as it was until the
   answer comes: name one that holds no stream, or its rows that left meanwhile are drawn again.
   """
-  @spec exec_js(Phoenix.LiveView.Socket.t(), String.t(), JS.t()) :: Phoenix.LiveView.Socket.t()
+  @spec exec_js(Phoenix.LiveView.Socket.t(), String.t(), struct()) :: Phoenix.LiveView.Socket.t()
   def exec_js(socket, target, %JS{ops: ops}),
     do:
       LiveView.push_event(socket, "gervaz:exec-js", %{
@@ -103,7 +103,7 @@ defmodule MishkaAutomationWeb.Helpers do
   answer is drawn, and only then runs `js`. `socket` is the page's or a component's, `target` an
   element of the same one; the page writes no `handle_event` for it.
   """
-  @spec after_submit(Phoenix.LiveView.Socket.t(), String.t(), JS.t()) ::
+  @spec after_submit(Phoenix.LiveView.Socket.t(), String.t(), struct()) ::
           Phoenix.LiveView.Socket.t()
   def after_submit(socket, target, %JS{} = js) do
     to = if cid = socket.assigns[:myself], do: [target: cid], else: []

@@ -614,17 +614,17 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp comes_back?(edges, id) do
     case for(%{"from" => ^id, "to" => to, "on" => "changes"} <- edges, do: to) do
       [] -> true
-      ways -> id in ahead(ways, Enum.group_by(edges, & &1["from"], & &1["to"]), MapSet.new())
+      ways -> is_map_key(ahead(ways, Enum.group_by(edges, & &1["from"], & &1["to"]), %{}), id)
     end
   end
 
-  # Every step the run may come to from the steps `ways`, themselves too.
+  # Every step the run may come to from the steps `ways`, themselves too, as the keys of a map.
   defp ahead([], _next, seen), do: seen
 
   defp ahead([id | ways], next, seen) do
-    case MapSet.member?(seen, id) do
+    case is_map_key(seen, id) do
       true -> ahead(ways, next, seen)
-      false -> ahead(Map.get(next, id, []) ++ ways, next, MapSet.put(seen, id))
+      false -> ahead(Map.get(next, id, []) ++ ways, next, Map.put(seen, id, true))
     end
   end
 
