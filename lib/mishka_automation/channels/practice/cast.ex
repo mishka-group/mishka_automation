@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Channels.Practice.Cast do
 
   alias MishkaAutomation.Channels.Practice.World
 
-  @people [%{id: "41", name: "Lena Fischer"}, %{id: "42", name: "Omar Haddad"}]
+  @people [%{id: "41", name: "Lena Fischer"}, %{id: "42", name: "Jonas Weber"}]
   @group %{id: "g7", name: "Support chat", kind: :group}
   @rooms Enum.map(@people, &%{id: "p" <> &1.id, name: &1.name, kind: :direct}) ++ [@group]
 

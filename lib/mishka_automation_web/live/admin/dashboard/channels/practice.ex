@@ -449,64 +449,70 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
             </Components.action_button>
           </div>
 
-          <ul
-            id="practice-lines"
-            class="m-0 mt-3 flex max-h-[460px] min-h-[180px] list-none flex-col gap-2 overflow-y-auto rounded-[14px] bg-[#faf9f6] p-3"
-            aria-live="polite"
+          <%!-- Turned round, so it stands at its newest line and stays there as one is added. --%>
+          <div
+            id="practice-talk"
+            class="mt-3 flex max-h-[460px] min-h-[180px] flex-col-reverse overflow-y-auto rounded-[14px] bg-[#faf9f6]"
           >
-            <li :if={lines(@bot, @room) == []} class="m-auto text-xs font-semibold text-[#6f6d68]">
-              {gettext("Nothing was said here yet.")}
-            </li>
-            <li
-              :for={line <- lines(@bot, @room)}
-              class={[
-                "max-w-[85%] rounded-[13px] px-3 py-2 text-[12.5px] leading-[1.5]",
-                if(line.from[:bot?],
-                  do: "self-start border border-[#ecebe6] bg-white",
-                  else: "self-end bg-[#eeedfb]"
-                )
-              ]}
-              data-testid="practice-line"
+            <ul
+              id="practice-lines"
+              class="m-0 flex grow list-none flex-col gap-2 p-3"
+              aria-live="polite"
             >
-              <span class="block text-[11px] font-bold text-[#5c5a54]">{line.from.name}</span>
-              <span class="[overflow-wrap:anywhere] whitespace-pre-line text-[#17161a]" dir="auto">{line.text}</span>
-              <span :if={line.buttons != []} class="mt-2 flex flex-wrap gap-1.5">
+              <li :if={lines(@bot, @room) == []} class="m-auto text-xs font-semibold text-[#6f6d68]">
+                {gettext("Nothing was said here yet.")}
+              </li>
+              <li
+                :for={line <- lines(@bot, @room)}
+                class={[
+                  "max-w-[85%] rounded-[13px] px-3 py-2 text-[12.5px] leading-[1.5]",
+                  if(line.from[:bot?],
+                    do: "self-start border border-[#ecebe6] bg-white",
+                    else: "self-end bg-[#eeedfb]"
+                  )
+                ]}
+                data-testid="practice-line"
+              >
+                <span class="block text-[11px] font-bold text-[#5c5a54]">{line.from.name}</span>
+                <span class="[overflow-wrap:anywhere] whitespace-pre-line text-[#17161a]" dir="auto">{line.text}</span>
+                <span :if={line.buttons != []} class="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    :for={button <- line.buttons}
+                    type="button"
+                    phx-click="press"
+                    phx-value-id={line.id}
+                    phx-value-action={button["action"]}
+                    class="cursor-pointer rounded-[9px] border border-[#dcdad3] bg-white px-2.5 py-1 text-[11.5px] font-bold text-[#4f4bcc]"
+                    data-testid="practice-press"
+                  >
+                    {button["label"]}
+                  </button>
+                </span>
                 <button
-                  :for={button <- line.buttons}
+                  :if={@bot.plays != Discord and line.from[:bot?]}
                   type="button"
-                  phx-click="press"
+                  phx-click="answer"
                   phx-value-id={line.id}
-                  phx-value-action={button["action"]}
-                  class="cursor-pointer rounded-[9px] border border-[#dcdad3] bg-white px-2.5 py-1 text-[11.5px] font-bold text-[#4f4bcc]"
-                  data-testid="practice-press"
+                  class="mt-1 block cursor-pointer border-0 bg-transparent p-0 text-[11px] font-bold text-[#4f4bcc] hover:underline"
+                  data-testid="practice-answer"
                 >
-                  {button["label"]}
+                  {if @bot.plays == Slack,
+                    do: gettext("Answer in its thread"),
+                    else: gettext("Answer it")}
                 </button>
-              </span>
-              <button
-                :if={@bot.plays != Discord and line.from[:bot?]}
-                type="button"
-                phx-click="answer"
-                phx-value-id={line.id}
-                class="mt-1 block cursor-pointer border-0 bg-transparent p-0 text-[11px] font-bold text-[#4f4bcc] hover:underline"
-                data-testid="practice-answer"
-              >
-                {if @bot.plays == Slack,
-                  do: gettext("Answer in its thread"),
-                  else: gettext("Answer it")}
-              </button>
-              <button
-                :if={@bot.plays == Discord}
-                type="button"
-                phx-click="give"
-                phx-value-id={line.id}
-                class="mt-1 block cursor-pointer border-0 bg-transparent p-0 text-[11px] font-bold text-[#4f4bcc] hover:underline"
-                data-testid="practice-give"
-              >
-                {gettext("Give to the team")}
-              </button>
-            </li>
-          </ul>
+                <button
+                  :if={@bot.plays == Discord}
+                  type="button"
+                  phx-click="give"
+                  phx-value-id={line.id}
+                  class="mt-1 block cursor-pointer border-0 bg-transparent p-0 text-[11px] font-bold text-[#4f4bcc] hover:underline"
+                  data-testid="practice-give"
+                >
+                  {gettext("Give to the team")}
+                </button>
+              </li>
+            </ul>
+          </div>
 
           <p
             :if={@status}
