@@ -10,6 +10,8 @@ defmodule MishkaAutomationWeb.Coding.WordsTest do
 
   use ExUnit.Case, async: true
 
+  import MishkaCmsCore.Localized, only: [unmark: 1]
+
   alias Ash.Resource.Info
   alias MishkaAutomation.{CodingLine, CodingMachine, CodingMessage, CodingSubmit, CodingTask}
 
@@ -67,6 +69,17 @@ defmodule MishkaAutomationWeb.Coding.WordsTest do
     for kind <- values(CodingTask, :kind) do
       task = %CodingTask{kind: kind}
       assert said?(JobWords.taken_over(task)) and said?(MachineWords.work(task))
+    end
+  end
+
+  test "what a task cost, a small amount too" do
+    for {cost, words} <- [
+          {"0.0038", "<$0.01, as its machine says"},
+          {"1.234", "$1.23, as its machine says"},
+          {"0", "its agent does not say"}
+        ] do
+      task = %CodingTask{cost: Decimal.new(cost)}
+      assert task |> JobWords.cost() |> unmark() == words
     end
   end
 
