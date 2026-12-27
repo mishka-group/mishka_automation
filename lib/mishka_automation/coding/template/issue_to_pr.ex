@@ -324,7 +324,7 @@ defmodule MishkaAutomation.Coding.Template.IssueToPr do
         "name" => gettext("Fix it"),
         "settings" =>
           github(answers, %{
-            "task" => String.trim(@task),
+            "task" => @task <> "\n" <> GitHub.pull_request_text(),
             "title" => "{{steps.issue.output.title}}{{input.title}}",
             "input" => [
               %{"name" => "issue", "value" => "{{steps.issue.output.body}}"},

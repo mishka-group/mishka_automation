@@ -206,7 +206,8 @@ defmodule MishkaAutomation.Coding.Template.CveWatch do
           "repository" => answers.repo,
           "task" =>
             @title <>
-              ". The value advisories lists them, one a line. Update each package to a version its advisory calls fixed, with the smallest change, and run the tests.",
+              ". The value advisories lists them, one a line. Update each package to a version its advisory calls fixed, with the smallest change, and run the tests. " <>
+              GitHub.pull_request_text(),
           "input" => [%{"name" => "advisories", "value" => "{{steps.listed.output.lines}}"}]
         }
       },
