@@ -306,6 +306,19 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       assert names(settled(view)) == ["Knowledge search"]
     end
 
+    test "Show every suite empties the search box the words were typed in", ctx do
+      view = open(admin(ctx))
+      search = "[data-testid=evals-search]"
+
+      view |> form(search <> " form") |> render_change(%{"form" => %{"q" => "no suite has this"}})
+      settled(view)
+      assert has_element?(view, search <> " input[name='form[q]'][value='no suite has this']")
+
+      view |> element("[data-testid=evals-clear]") |> render_click()
+      assert_patch(view, Routes.evals_path())
+      refute has_element?(view, search <> " input[name='form[q]'][value^=no]")
+    end
+
     test "the strip says how the latest run ended, whatever it was", ctx do
       suite = suite!(ctx.site, "probe.search")
       played!(suite, [true])
