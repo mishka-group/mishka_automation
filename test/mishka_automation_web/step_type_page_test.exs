@@ -397,6 +397,26 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     refute has_element?(view, "[data-testid=fact-connection]")
   end
 
+  test "a default with braces is drawn as it is on its form, with no message warning", ctx do
+    # The host's backend reads every gervaz label as MessageFormat 2, as the CMS does.
+    Application.put_env(:mishka_gervaz, :gettext_backend, MishkaCmsCore.Gettext)
+    on_exit(fn -> Application.delete_env(:mishka_gervaz, :gettext_backend) end)
+
+    {html, log} =
+      ExUnit.CaptureLog.with_log([level: :warning], fn ->
+        {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=form")
+        render(view)
+      end)
+
+    assert log == ""
+
+    assert ["{}"] =
+             html
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("[name='form[settings][headers]']")
+             |> LazyHTML.attribute("placeholder")
+  end
+
   test "Try its form checks the output name and the settings, and saves nothing", ctx do
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")
     view |> element("[data-testid=step-type-header-try]") |> render_click()

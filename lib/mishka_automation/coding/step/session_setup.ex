@@ -284,7 +284,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Starts from the branch") end
-            placeholder "{{steps.news.output.branch}}"
+            placeholder fn -> "{{steps.news.output.branch}}" end
 
             description fn ->
               dgettext(
@@ -300,7 +300,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Its words come from outside") end
-            placeholder "{{steps.issue.output.outside}}"
+            placeholder fn -> "{{steps.issue.output.outside}}" end
 
             description fn ->
               dgettext(
@@ -316,7 +316,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "What the start chose") end
-            placeholder "{{input.how}}"
+            placeholder fn -> "{{input.how}}" end
 
             description fn ->
               dgettext(

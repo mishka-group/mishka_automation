@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Hub.Page.ToolInputs do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Helpers.AsIs
   alias MishkaAutomation.Hub.Tool
   alias MishkaAutomation.Shapes
 
@@ -94,10 +95,13 @@ defmodule MishkaAutomation.Hub.Page.ToolInputs do
     do: [type: :select, options: [{gettext("Yes"), "true"}, {gettext("No"), "false"}]]
 
   defp control(schema, [kind]) when kind in ["integer", "number"],
-    do: [type: :number, placeholder: said(schema)]
+    do: [type: :number, placeholder: AsIs.message(said(schema))]
 
-  defp control(schema, ["string"]), do: [type: :text, span: 2, placeholder: said(schema)]
-  defp control(schema, _kinds), do: [type: :json, span: 2, placeholder: said(schema)]
+  defp control(schema, ["string"]),
+    do: [type: :text, span: 2, placeholder: AsIs.message(said(schema))]
+
+  defp control(schema, _kinds),
+    do: [type: :json, span: 2, placeholder: AsIs.message(said(schema))]
 
   defp searched(options) do
     case Enum.drop(options, @searched) do

@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Builder.Typed do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias GuardedStruct.Derive.ValidationDerive
+  alias MishkaAutomation.Helpers.AsIs
   alias MishkaAutomation.{Plugins, Shapes}
   alias MishkaAutomation.StepType.Page.Fields
 
@@ -1071,7 +1072,9 @@ defmodule MishkaAutomation.Builder.Typed do
   so a change of another key never takes it out.
   """
   @spec setup_keys(map()) :: [keyword()]
-  def setup_keys(%{step_type: type} = defaults) when is_atom(type) and not is_nil(type) do
+  def setup_keys(defaults), do: defaults |> type_keys() |> AsIs.placeholders()
+
+  defp type_keys(%{step_type: type} = defaults) when is_atom(type) and not is_nil(type) do
     keys =
       case function_exported?(type, :setup_keys, 1) do
         true ->
@@ -1081,21 +1084,21 @@ defmodule MishkaAutomation.Builder.Typed do
           |> type.setup_keys()
 
         false ->
-          setup_keys(Map.delete(defaults, :step_type))
+          type_keys(Map.delete(defaults, :step_type))
       end
 
     keys |> Enum.map(&listed_choices/1) |> labelled(type) |> with_held(defaults)
   end
 
-  def setup_keys(%{settings_module: module} = defaults)
-      when is_atom(module) and not is_nil(module) do
+  defp type_keys(%{settings_module: module} = defaults)
+       when is_atom(module) and not is_nil(module) do
     case Code.ensure_loaded?(module) and function_exported?(module, :setup_keys, 1) do
       true -> defaults |> module.setup_keys() |> with_held(defaults)
       false -> module |> GuardedKeys.keys() |> Enum.map(&listed_choices/1) |> with_held(defaults)
     end
   end
 
-  def setup_keys(_defaults), do: []
+  defp type_keys(_defaults), do: []
 
   @doc """
   The keys the Setup form of `state` draws now: `setup_keys/1` with what the form holds as the

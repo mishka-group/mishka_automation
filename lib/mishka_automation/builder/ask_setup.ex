@@ -101,7 +101,7 @@ defmodule MishkaAutomation.Builder.AskSetup do
           nested_field :value, :text do
             ui do
               label fn -> dgettext("mishka_gervaz", "Value") end
-              placeholder "{{steps.review.output.who}}"
+              placeholder fn -> "{{steps.review.output.who}}" end
             end
           end
         end

@@ -72,7 +72,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Pushed branch") end
-            placeholder "{{steps.task.output.branch}}"
+            placeholder fn -> "{{steps.task.output.branch}}" end
           end
         end
 
@@ -82,7 +82,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Tree the checks ran on") end
-            placeholder "{{steps.task.output.tree}}"
+            placeholder fn -> "{{steps.task.output.tree}}" end
 
             description fn ->
               dgettext(
@@ -163,7 +163,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Coding task") end
-            placeholder "{{steps.task.output.task_id}}"
+            placeholder fn -> "{{steps.task.output.task_id}}" end
 
             description fn ->
               dgettext(

@@ -23,6 +23,8 @@ defmodule MishkaAutomation.Decisions.AnswerForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Helpers.AsIs
+
   mishka_gervaz do
     form do
       identity do
@@ -81,8 +83,8 @@ defmodule MishkaAutomation.Decisions.AnswerForm do
       [
         name: name,
         type: control(field["type"]),
-        label: field["label"] || name,
-        placeholder: field["help"],
+        label: AsIs.message(field["label"] || name),
+        placeholder: AsIs.message(field["help"]),
         required: field["required"] == true
       ] ++ choices(field)
     end

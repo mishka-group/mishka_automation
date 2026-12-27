@@ -80,7 +80,7 @@ defmodule MishkaAutomation.Builder.EmailSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Or an address") end
-            placeholder "{{input.email}}"
+            placeholder fn -> "{{input.email}}" end
 
             description fn ->
               dgettext(

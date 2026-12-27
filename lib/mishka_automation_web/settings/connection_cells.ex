@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.AsIs
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.Channels
@@ -200,7 +201,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
          settings when not is_nil(settings) <- module.info().settings do
       labels = said(module, :labels, %{})
 
-      for key <- MishkaCmsCoreWeb.Forms.GuardedKeys.keys(settings),
+      for key <- settings |> MishkaCmsCoreWeb.Forms.GuardedKeys.keys() |> AsIs.placeholders(),
           do: Keyword.update!(key, :label, &Map.get(labels, key[:name], &1))
     else
       _none -> []

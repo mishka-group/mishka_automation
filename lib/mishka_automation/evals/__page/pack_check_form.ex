@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm do
   alias MishkaAutomation.Builder.StepChecks
   alias MishkaAutomation.Evals.Page.{PackCheckForm, RuleRows}
   alias MishkaAutomation.Evals.Profile
+  alias MishkaAutomation.Helpers.AsIs
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.StepType.Condition
   alias MishkaAutomationWeb.FormState
@@ -299,7 +300,10 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm do
     with key when key != nil <- FormState.value(state, :check, nil),
          {:ok, grader} <- Plugins.fetch(:checks, key),
          %{settings: module} when module != nil <- Plugins.values(grader) do
-      Enum.reject(GuardedKeys.keys(module), &(to_string(&1[:name]) in ["path", "step"]))
+      module
+      |> GuardedKeys.keys()
+      |> Enum.reject(&(to_string(&1[:name]) in ["path", "step"]))
+      |> AsIs.placeholders()
     else
       _no_options -> []
     end
