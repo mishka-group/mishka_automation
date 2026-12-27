@@ -10,6 +10,8 @@ defmodule MishkaAutomation.Workflow.DraftTest do
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Workflow.{Definition, Draft}
 
+  doctest MishkaAutomation.Workflow.Draft
+
   @url "https://example.com/hook"
 
   defp http(id, group),

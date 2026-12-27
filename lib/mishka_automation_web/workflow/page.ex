@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
   alias MishkaAutomation.StepType
   alias MishkaAutomation.Workflow.{Definition, Readable, RunsOn, Trust, Unreadable}
+  alias MishkaAutomation.Workflow.Draft, as: WorkflowDraft
   alias MishkaAutomationWeb.{Design, Needs, Routes}
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
@@ -492,14 +493,14 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
     run = with_version(workflow)
 
-    for {step, index} <- Enum.with_index(steps(workflow), 1) do
+    for {step, {_place, number}} <- workflow |> steps() |> WorkflowDraft.numbered() do
       stands =
         reach(reached[step["id"]], step, run) ||
           skipped(rest, left_out[step["id"]])
 
       Map.merge(stands, %{
         id: step["id"],
-        index: index,
+        number: number,
         name: step["name"] || step["id"],
         type: step["type"],
         kind: step_kind(step["type"]),
@@ -512,6 +513,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       })
     end
   end
+
+  @doc "How many steps of `lane` a person made; the check of a loop is drawn and has no number."
+  @spec step_count([map()]) :: non_neg_integer()
+  def step_count(lane), do: Enum.count(lane, & &1.number)
 
   # The Library tool a "Use a CMS tool" step calls (`MishkaAutomation.StepType.ToolCall`).
   defp tool_of(%{"type" => "cms.tool_call", "settings" => %{"tool" => tool}})
