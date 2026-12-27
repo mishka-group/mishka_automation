@@ -608,7 +608,7 @@ defmodule MishkaAutomation.Coding.Template.CheckIssues do
       "type" => "approval",
       "name" => title,
       "settings" => %{
-        "title" => about(title),
+        "title" => title,
         "prompt" => prompt,
         "body" =>
           who <>
@@ -645,7 +645,7 @@ defmodule MishkaAutomation.Coding.Template.CheckIssues do
     """
     #{gettext("Who wrote it:")} {{steps.look.output.by}}
     #{gettext("Where:")} {{steps.look.output.url}}
-    #{gettext("What the check says:")} {{steps.sort.output.label}} {{steps.sort.output.why}}
+    #{gettext("What the check says, if there was one:")} {{steps.sort.output.label}} {{steps.sort.output.why}}
 
     #{gettext("Its title, as it was written:")}
     {{steps.look.output.title}}
@@ -655,7 +655,7 @@ defmodule MishkaAutomation.Coding.Template.CheckIssues do
     """
   end
 
-  defp about(question), do: question <> " {{steps.look.output.number}}"
+  defp about(question), do: "\#{{steps.look.output.number}}: " <> question
 
   defp read_again(id, group, answers) do
     %{

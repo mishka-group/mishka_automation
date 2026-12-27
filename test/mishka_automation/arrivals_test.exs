@@ -12,8 +12,6 @@ defmodule MishkaAutomation.ArrivalsTest do
   # The engine's jobs run in the test's own process.
   use MishkaAutomation.Test.Case, async: false
 
-  require Ash.Query
-
   alias MishkaAutomation.{Arrival, Arrivals}
   alias MishkaAutomation.Resources.Actions.TrimSignals
 

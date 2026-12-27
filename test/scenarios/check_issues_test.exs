@@ -186,7 +186,7 @@ defmodule MishkaAutomation.Scenarios.CheckIssuesTest do
     test "who may write to the repository needs no check, and is asked about all the same", ctx do
       shelf([issue(12, %{"user" => %{"login" => "ada", "type" => "User"}})])
       run = run!(ctx, made(ctx), opened(12))
-      assert card(ctx, run).title == "Give this issue to a coding agent? 12"
+      assert card(ctx, run).title == "#12: Give this issue to a coding agent?"
       assert {model_calls(), arrivals(ctx), tasks(ctx)} == {0, [], []}
     end
 
@@ -270,7 +270,7 @@ defmodule MishkaAutomation.Scenarios.CheckIssuesTest do
       shelf([issue(12, %{"body" => String.duplicate("Long. ", 100)})])
       sorted!(ctx, "fine")
       run = run!(ctx, made(ctx, %{"letters" => 200}), opened(12))
-      assert %{title: "What is this? 12", urgent: false} = card(ctx, run)
+      assert %{title: "#12: What is this?", urgent: false} = card(ctx, run)
     end
   end
 
@@ -285,7 +285,7 @@ defmodule MishkaAutomation.Scenarios.CheckIssuesTest do
 
         card = card(ctx, run)
         assert card.urgent
-        assert card.title == "Close this one? 12"
+        assert card.title == "#12: Close this one?"
         assert card.decision["body"] =~ "\n" <> @sentence <> "\n"
         assert card.decision["body"] =~ "Buy <b>now</b> https://spam.example"
         refute card.decision["body"] =~ "\u202E"
@@ -371,7 +371,7 @@ defmodule MishkaAutomation.Scenarios.CheckIssuesTest do
         end
 
         run = run!(ctx, workflow, opened(12))
-        assert {way, %{title: "What is this? 12", urgent: false}} = {way, card(ctx, run)}
+        assert {way, %{title: "#12: What is this?", urgent: false}} = {way, card(ctx, run)}
         assert model_calls() > 0
 
         # Neither answer does anything alone: each leads to the card of its way.
@@ -380,8 +380,8 @@ defmodule MishkaAutomation.Scenarios.CheckIssuesTest do
 
         title =
           if way == :unsure,
-            do: "Close this one? 12",
-            else: "Give this issue to a coding agent? 12"
+            do: "#12: Close this one?",
+            else: "#12: Give this issue to a coding agent?"
 
         assert card(ctx, run).title == title
         answer!(ctx, run, @no)
