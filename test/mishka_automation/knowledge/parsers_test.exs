@@ -110,6 +110,18 @@ defmodule MishkaAutomation.Knowledge.ParsersTest do
       assert blocks(Parser.Markdown, Capture.markdown([table])).blocks == [table]
     end
 
+    test "a cell of several lines stays one cell of the table that Capture writes" do
+      sheet = blocks(Parser.Csv, ~s(Name,Address\nMona,"Harbour 5\nDubai"\nSara,Riyadh))
+
+      assert blocks(Parser.Markdown, Capture.markdown(sheet.blocks)).blocks == [
+               %{
+                 type: :table,
+                 header: ["Name", "Address"],
+                 rows: [["Mona", "Harbour 5 Dubai"], ["Sara", "Riyadh"]]
+               }
+             ]
+    end
+
     test "a hash with no space is a paragraph, and a list after a paragraph starts its own block" do
       assert blocks(Parser.Markdown, "#hashtag here\n- one\n- two").blocks == [
                %{type: :paragraph, text: "#hashtag here"},

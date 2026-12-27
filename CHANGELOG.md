@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- A captured spreadsheet whose cell holds several lines stays one table: the lines of such a cell stand on one. Before,
+  the row broke off there and the rest of the table was read as text.
 - A table of a note keeps a cell with a pipe in it as one cell: `\|` is read as `|`, also inside code, and a table that
   Capture writes comes back with each cell as it was. Before, such a row had one cell more than its head.
 - A template's card says what it needs as a sentence: "Needs a model key", "Needs the connection "GitHub"".

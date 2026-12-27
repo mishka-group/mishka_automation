@@ -380,7 +380,11 @@ defmodule MishkaAutomation.Knowledge.Capture do
   defp block(%{text: text}), do: text
 
   # A pipe is escaped, and each backslash right before it, so `Parser.Markdown` reads the cell as it was.
-  defp cell(text), do: Regex.replace(~r/(?<!\\)(\\*)\|/, text, "\\1\\1\\|")
+  # A row is one line, so the lines of a cell become one.
+  defp cell(text) do
+    line = text |> String.split(~r/\R+/u) |> Enum.map_join(" ", &String.trim/1)
+    Regex.replace(~r/(?<!\\)(\\*)\|/, line, "\\1\\1\\|")
+  end
 
   ## The job
 
