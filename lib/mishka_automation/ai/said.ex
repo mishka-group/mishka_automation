@@ -155,21 +155,17 @@ defmodule MishkaAutomation.AI.Said do
   def turned_down?(_other), do: false
 
   @doc """
-  What the provider answered when `sentence` (`heard/2`) says that nothing answers this kind of call
-  at the address (404, 405 or 501), as `"404: Not Found"`; nil for any other failure.
+  The HTTP status of the provider's answer in `error`, nil when it did not answer.
 
-      iex> MishkaAutomation.AI.Said.nothing_there("The provider answered 404: Not Found")
-      "404: Not Found"
-      iex> MishkaAutomation.AI.Said.nothing_there("The provider answered 400: Bad input.")
+      iex> MishkaAutomation.AI.Said.status(%ReqLLM.Error.API.Request{status: 404})
+      404
+      iex> MishkaAutomation.AI.Said.status(%Finch.TransportError{reason: :timeout})
       nil
   """
-  @spec nothing_there(String.t()) :: String.t() | nil
-  def nothing_there(sentence) do
-    case Regex.run(~r/The provider answered ((?:404|405|501): .*)/s, sentence) do
-      [_all, answered] -> answered
-      nil -> nil
-    end
-  end
+  @spec status(term()) :: integer() | nil
+  def status(%API.Stream{cause: cause}) when not is_nil(cause), do: status(cause)
+  def status(%API.Request{status: status}) when is_integer(status), do: status
+  def status(_error), do: nil
 
   @doc """
   Logs that a call failed with `error`, one warning for each time it was sent. `call` names its

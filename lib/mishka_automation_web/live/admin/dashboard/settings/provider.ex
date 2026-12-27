@@ -1053,10 +1053,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   # The test's first answer says whether the key works: the window closes, or keeps the
   # provider's sentence and opens again on the provider's row, for another key.
   defp key_heard(%{assigns: %{awaiting: nil}} = socket, _state, _sentence), do: socket
-  defp key_heard(socket, :passed, _sentence), do: key_works(socket)
 
-  defp key_heard(%{assigns: %{awaiting: awaiting, provider: provider}} = socket, :no_chat, _why),
-    do: key_done(socket, added_text(awaiting, provider))
+  defp key_heard(socket, state, _sentence) when state in [:passed, :no_chat],
+    do: key_works(socket)
 
   defp key_heard(%{assigns: %{awaiting: awaiting}} = socket, state, sentence)
        when state in [:failed, :stopped],
@@ -1071,26 +1070,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           gettext("The key was replaced. Testing it now.")
 
         %{unlisted: true} ->
-          added_text(awaiting, provider)
+          gettext(
+            "{$provider} is added. It gives no list of its models, so type the id of each one you add under Models.",
+            provider: provider.name
+          )
 
         _added ->
           gettext("{$provider} is connected. Testing its models now.", provider: provider.name)
       end
 
-    key_done(socket, text)
-  end
-
-  defp added_text(%{unlisted: true}, provider),
-    do:
-      gettext(
-        "{$provider} is added. It gives no list of its models, so type the id of each one you add under Models.",
-        provider: provider.name
-      )
-
-  defp added_text(_awaiting, provider),
-    do: gettext("{$provider} is added.", provider: provider.name)
-
-  defp key_done(socket, text) do
     socket
     |> assign(:awaiting, nil)
     |> Windows.close(@key_window)

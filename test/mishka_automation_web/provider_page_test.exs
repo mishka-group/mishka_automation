@@ -83,6 +83,9 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
     {view, view |> settled() |> unmarked()}
   end
 
+  defp own_servers(ctx),
+    do: ctx.site.id |> Providers.list() |> Enum.filter(&(&1.kind == "local" and &1.on?))
+
   defp stat(view, key), do: text(view, "[data-testid=provider-stat-#{key}]")
 
   defp reread(record, site),
@@ -651,18 +654,36 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       refute has_element?(view, "[data-testid=provider-key-refused]")
       assert said =~ "is added. It gives no list of its models"
       assert said =~ "type the id of each one you add under Models"
-      assert said =~ "It answers no chat at this address (404: Not Found)."
+      assert said =~ "It answers no chat at this address (The provider answered 404: Not Found)."
       assert said =~ "pick it in Settings, Knowledge"
 
-      assert [%{on?: true, models: [%{name: "base.en"}]}] =
-               ctx.site.id |> Providers.list() |> Enum.filter(&(&1.kind == "local" and &1.on?))
+      assert [%{models: [%{name: "base.en"}]}] = own_servers(ctx)
     end
 
     test "a server with a list of models says nothing of one", ctx do
       {_view, said} = own_server!(ctx, 404, "Not here", "text/plain")
-      assert said =~ "is added."
+      assert said =~ "is connected. Testing its models now."
       refute said =~ "no list of its models"
-      assert said =~ "It answers no chat at this address (404: no reason given)."
+      assert said =~ "(The provider answered 404: no reason given)."
+    end
+
+    test "a key replaced on a server with no chat is replaced, not added", ctx do
+      AI.key_check(404)
+      {_view, _said} = own_server!(ctx, 404, ~s({"detail":"Not Found"}))
+      [%{id: slug}] = own_servers(ctx)
+
+      view = open(ctx.site_conn, slug)
+      view |> element("[data-testid=provider-key]") |> render_click()
+      typed = %{"address_key" => "lk-test-not-a-real-key-08", "why" => "It asks for one now"}
+      view |> form("#provider-key-form-1-form") |> render_submit(%{"form" => typed})
+      settled(view)
+      Oban.drain_queue(queue: :automation)
+
+      said = view |> settled() |> unmarked()
+      refute has_element?(view, "[data-testid=provider-key-refused]")
+      assert said =~ "The key was replaced. Testing it now."
+      refute said =~ "is added"
+      assert said =~ "It answers no chat at this address"
     end
 
     for {status, said} <- [

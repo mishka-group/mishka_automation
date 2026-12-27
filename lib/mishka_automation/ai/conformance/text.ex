@@ -22,36 +22,47 @@ defmodule MishkaAutomation.AI.Conformance.Text do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.AI.{Conformance, Said}
+  alias MishkaAutomation.AI.Conformance
 
   @impl true
   def applies?(_model), do: true
 
   @impl true
-  def run(ctx),
-    do:
-      ctx
-      |> Conformance.ask(:text, "Reply with the single word: ready")
-      |> Conformance.judged(&judge/1)
-      |> chatless()
+  def run(ctx) do
+    ref = make_ref()
+    me = self()
 
-  defp chatless({:failed, sentence}) do
-    case Said.nothing_there(sentence) do
-      nil -> {:failed, sentence}
-      answered -> {:no_chat, no_chat(answered)}
+    ctx
+    |> Conformance.ask(:text, "Reply with the single word: ready", %{},
+      on_failed: &send(me, {ref, &1})
+    )
+    |> Conformance.judged(&judge/1)
+    |> chatless(status(ref, nil))
+  end
+
+  # The status of the last answer that failed, nil for none. Each is here once the call ended.
+  defp status(ref, last) do
+    receive do
+      {^ref, status} -> status(ref, status)
+    after
+      0 -> last
     end
   end
 
-  defp chatless(result), do: result
+  # Nothing answers a chat there: no such path, or no such call.
+  defp chatless({:failed, why}, status) when status in [404, 405, 501],
+    do: {:no_chat, no_chat(why)}
 
-  defp no_chat(answered),
+  defp chatless(result, _status), do: result
+
+  defp no_chat(why),
     do:
       plain(
         "default",
         gettext_noop(
-          "It answers no chat at this address ({$answered}). A model that writes out speech or finds by meaning needs none: pick it in Settings, Knowledge. For a chat model, check its id and the address."
+          "It answers no chat at this address ({$why}). A model that writes out speech or finds by meaning needs none: pick it in Settings, Knowledge. For a chat model, check its id and the address."
         ),
-        answered: answered
+        why: String.trim_trailing(why, ".")
       )
 
   defp judge(%{text: text} = answer) when text != "",

@@ -443,18 +443,19 @@ defmodule MishkaAutomation.AI.Conformance do
   @doc """
   Asks the model of `ctx` `content` as one user message, through `MishkaAutomation.AI.Call`:
   `kind` `:text` or `:object` (`extra` then names the `schema`). `extra` is merged over the
-  check's request (`tools`, `system`, `effort`, `max_tokens`…). Answers what the call answers.
+  check's request (`tools`, `system`, `effort`, `max_tokens`…), `opts` are the call's. Answers what
+  the call answers.
   """
-  @spec ask(ctx(), :text | :object, String.t(), map()) :: Call.result()
-  def ask(ctx, kind, content, extra \\ %{}) do
+  @spec ask(ctx(), :text | :object, String.t(), map(), keyword()) :: Call.result()
+  def ask(ctx, kind, content, extra \\ %{}, opts \\ []) do
     request =
       ctx.request
       |> Map.put(:messages, [%{role: "user", content: content}])
       |> Map.merge(extra)
 
     case kind do
-      :text -> Call.text(request)
-      :object -> Call.object(request)
+      :text -> Call.text(request, opts)
+      :object -> Call.object(request, opts)
     end
   end
 
