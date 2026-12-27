@@ -366,9 +366,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     end
   end
 
-  defp query(action, opts) do
-    Ash.Query.for_read(Wait, action, opts[:args] || %{}, Keyword.take(opts, [:actor, :tenant]))
-  end
+  defp query(action, opts), do: query(Wait, action, opts)
+
+  defp query(cards, action, opts),
+    do:
+      Ash.Query.for_read(cards, action, opts[:args] || %{}, Keyword.take(opts, [:actor, :tenant]))
 
   # What the page draws of a card, and its group and its end, by which its place in the deck is counted.
   defp loads(opts) do
@@ -509,8 +511,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp card_of(cards, card_id, actions, opts) do
     Enum.find(cards, &(&1.id == card_id)) ||
       Enum.find_value(actions, fn action ->
-        action
-        |> query(opts)
+        MayAnswer.by_address()
+        |> query(action, opts)
         |> Ash.Query.load(loads(opts))
         |> Ash.Query.filter(id == ^card_id)
         |> Ash.read!(Keyword.take(opts, [:actor, :tenant]) ++ [page: false])
@@ -522,6 +524,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # Where a waiting card stands that the list does not show, or shows last while more wait: how
   # many wait before it and the id of the one after it, the first again after the last, nil when
   # it is the only one. Read only for such a card, and never for one of a site the deck does not show.
+  defp beyond(%{state: :open, hub_lock: :owner_first} = card, _cards, _counts, opts),
+    do: %{before: nil, next: after_id(card, opts)}
+
   defp beyond(%{state: :open, id: id} = card, cards, %{waiting: waiting}, opts) do
     at = Enum.find_index(cards, &(&1.id == id))
 
@@ -1391,7 +1396,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     opts = [actor: actor, tenant: actor.site_id]
 
     Enum.find_value([:deck_waiting, :deck_answered, :deck_expired], fn action ->
-      Wait
+      MayAnswer.by_address()
       |> Ash.Query.for_read(action, %{}, opts)
       |> Ash.Query.filter(id == ^id)
       |> Ash.read!(opts ++ [page: false])

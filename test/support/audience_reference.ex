@@ -31,8 +31,18 @@ defmodule MishkaAutomation.Test.AudienceReference do
   @doc "Whether `card` waits for `person` in `world`."
   @spec waits?(map(), map(), map(), boolean()) :: boolean()
   def waits?(card, person, world, only_named \\ false) do
-    same_site?(card, person) and decides(card, person, world, only_named)
+    named_or_all?(card, person, world, only_named) and not kept_from?(card, person)
   end
+
+  defp named_or_all?(card, person, world, only_named),
+    do: same_site?(card, person) and decides(card, person, world, only_named)
+
+  # An open card about a note of somebody else's own, which they have not asked to share.
+  defp kept_from?(%{purpose: :share, note: note} = card, person) do
+    is_nil(note.archived_at) and asked_lock(card) == :owner_first and note.owner_id != person.id
+  end
+
+  defp kept_from?(_card, _person), do: false
 
   defp same_site?(_card, %{site_id: nil}), do: true
   defp same_site?(%{site_id: site_id}, %{site_id: site_id}), do: true
@@ -116,7 +126,7 @@ defmodule MishkaAutomation.Test.AudienceReference do
 
     cond do
       there? and note.scope == :personal and note.owner_id == person.id -> :none
-      not waits?(card, person, world) -> :not_yours
+      not named_or_all?(card, person, world, false) -> :not_yours
       not there? -> :gone
       true -> asked_lock(card)
     end

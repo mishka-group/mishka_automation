@@ -18,6 +18,8 @@ defmodule MishkaAutomation.Resources.Preparations.MayAnswer do
 
   use Ash.Resource.Preparation
 
+  import Ash.Expr, only: [expr: 1]
+
   require Ash.Query
 
   alias MishkaAutomation.Decisions.Audience
@@ -30,19 +32,39 @@ defmodule MishkaAutomation.Resources.Preparations.MayAnswer do
     reads_all = reads_all?(actor)
     only = Ash.Query.get_argument(query, :only_mine) == true and reads_all
 
-    query
-    |> own_site(actor)
-    |> Ash.Query.filter(
-      waits_for(
-        person_id: ^person_id,
-        person_site_id: ^site_id,
-        only_named: ^only,
-        reads_all: ^reads_all
+    query = own_site(query, actor)
+
+    waits =
+      expr(
+        waits_for(
+          person_id: ^person_id,
+          person_site_id: ^site_id,
+          only_named: ^only,
+          reads_all: ^reads_all
+        )
       )
-    )
+
+    case query.context[:by_address] do
+      true ->
+        Ash.Query.filter(
+          query,
+          ^waits or hub_lock(person_id: ^person_id, person_site_id: ^site_id) == :owner_first
+        )
+
+      _a_deck ->
+        Ash.Query.filter(query, ^waits)
+    end
   end
 
   def prepare(query, _opts, _context), do: Ash.Query.filter(query, false)
+
+  @doc """
+  What a read of one card by its address starts from (a preparation runs in `for_read`): with the cards nobody but their note's owner can do
+  anything with (`MishkaAutomation.Decisions.Audience.unasked/0`), which stand in no deck but the
+  owner's and say so to who opens a link to one.
+  """
+  @spec by_address() :: Ash.Query.t()
+  def by_address, do: Ash.Query.set_context(MishkaAutomation.Wait, %{by_address: true})
 
   defp own_site(query, %{site_id: site_id}) when is_binary(site_id),
     do: Ash.Query.filter(query, site_id == ^site_id)

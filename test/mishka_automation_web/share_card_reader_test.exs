@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.ShareCardReaderTest do
   alias MishkaAutomation.Hooks.TopbarSearch
   alias MishkaAutomation.Knowledge.{KeptNotice, ShareCard}
   alias MishkaAutomation.{KnowledgeNote, KnowledgeShareRequest, Scope, Wait}
+  alias MishkaAutomation.Resources.Notifiers.CountCards
   alias MishkaAutomation.Resources.Preparations.Veiled
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
   alias MishkaAutomationWeb.Routes
@@ -96,6 +97,13 @@ defmodule MishkaAutomationWeb.ShareCardReaderTest do
       Wait
       |> Ash.Query.for_read(action, %{}, actor: actor, tenant: actor.site_id)
       |> Ash.read!()
+
+  # The cards under "Assigned to me".
+  defp mine(actor) do
+    Wait
+    |> Ash.Query.for_read(:deck_waiting, %{only_mine: true}, actor: actor, tenant: actor.site_id)
+    |> Ash.read!()
+  end
 
   # A read of the card `id` that has `person` for its reader, whatever lets them see the row.
   defp card_for(person, id) do
@@ -349,22 +357,31 @@ defmodule MishkaAutomationWeb.ShareCardReaderTest do
       assert %{hub_lock: :not_yours} = card_for(ctx.onlooker, card.id)
     end
 
-    test "opens to nobody by a card that waits without the owner's ask", ctx do
+    test "stands in no deck but its owner's while they have not asked, and says so at its address",
+         ctx do
       %{card: %{id: id}, note: note, request: request} = unasked!(ctx)
+      %{card: %{id: other}} = asked!(ctx)
 
       for person <- [ctx.decider, ctx.chief, ctx.master] do
-        assert [%{id: ^id, hub_lock: :owner_first} = card] = deck(person, :deck_waiting)
+        assert [%{id: ^other}] = deck(person, :deck_waiting)
+        assert [%{id: ^other}] = mine(person)
+
+        assert %{chosen: %{id: ^id, hub_lock: :owner_first} = card, counts: %{waiting: 1}} =
+                 Index.deck(person, ctx.site.id, "waiting", id, 0)
+
         assert_unsaid(card)
         assert_unsaid(on_card(card, person))
         assert Card.veiled_text(card)
         assert {:error, error} = approve(card, person)
         assert Exception.message(error) =~ "Its owner has not asked to share it"
 
-        view = open(person, Index.address(%{"tab" => "waiting"}))
+        view = open(person, Index.address(%{"tab" => "waiting", "card" => id}))
+        assert has_element?(view, "[data-testid=chosen-locked]", "Its owner has not asked")
         refute has_element?(view, "[data-testid=chosen-approve]")
-        assert_page_unsaid(view)
       end
 
+      assert CountCards.count(ctx.site.id) == 1
+      assert CountCards.count_all()[ctx.site.id] == 1
       refute ShareCard.answerable?(stored(ctx, id))
 
       ask = %{note_id: note.id, to_scope: :site, why: "All need it."}
@@ -374,8 +391,16 @@ defmodule MishkaAutomationWeb.ShareCardReaderTest do
       refute now.card_id == id
       refute stored(ctx, id).state == :open
       assert %{state: :taken_back} = Ash.reload!(request, authorize?: false, tenant: ctx.site.id)
-      assert [%{hub_lock: :none, title: title}] = deck(ctx.decider, :deck_waiting)
+      waiting = deck(ctx.decider, :deck_waiting)
+      assert %{hub_lock: :none, title: title} = Enum.find(waiting, &(&1.id == now.card_id))
       assert title =~ @title
+    end
+
+    test "is in the deck of an owner who reads the cards, and in nobody else's", ctx do
+      %{card: %{id: id}, note: note} = unasked!(ctx)
+      Ash.Seed.update!(note, %{owner_id: ctx.chief.id})
+      assert [%{id: ^id, hub_lock: :none}] = deck(ctx.chief, :deck_waiting)
+      assert deck(ctx.decider, :deck_waiting) == []
     end
   end
 

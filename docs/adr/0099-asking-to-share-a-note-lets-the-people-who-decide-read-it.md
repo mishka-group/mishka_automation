@@ -20,7 +20,8 @@ This says who reads it, where and until when.
    way to ask. Their press opens the card, and the page says before it: "The people who decide will read this
    note." The request keeps that they asked (`owner_asked`).
 3. **An open card without that press opens the note to nobody.** Whoever decides reads that its owner has
-   not asked, and has no button; nobody is reminded of it. When the owner asks, that request ends and a new one
+   not asked, and has no button; nobody is reminded of it. It stands in no deck and in no number but its
+   owner's, since nobody else can do anything with it; a link to it says why. When the owner asks, that request ends and a new one
    opens. Nothing is guessed for them, so no migration of the rows writes an answer in their name.
 
 ## How it is built
