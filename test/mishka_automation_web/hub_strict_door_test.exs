@@ -22,8 +22,8 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Hub.{Catalog, Numbers, Tool}
-  alias MishkaAutomation.{HubCall, HubClient}
-  alias MishkaAutomation.Settings.SiteLimits
+  alias MishkaAutomation.{HubCall, HubClient, Tools, Wait}
+  alias MishkaAutomation.Settings.{SiteLimits, StandIns}
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubTools}
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Install.Extensions
@@ -50,15 +50,17 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
       )
       |> Ash.create!()
 
-    %{token: key.__metadata__.token}
+    %{token: key.__metadata__.token, staff: staff}
   end
 
-  defp post_mcp(token, body, version \\ "2025-06-18") do
+  defp post_mcp(token, body, version \\ "2025-06-18", session \\ nil) do
     conn =
       build_conn_for_host()
       |> put_req_header("content-type", "application/json")
       |> put_req_header("accept", "application/json, text/event-stream")
       |> put_req_header("mcp-protocol-version", version)
+
+    conn = if session, do: put_req_header(conn, "mcp-session-id", session), else: conn
 
     conn = if token, do: put_req_header(conn, "authorization", "Bearer " <> token), else: conn
     post(conn, "/mcp/all", JSON.encode!(body))
@@ -159,6 +161,99 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
 
     assert SiteLimits.hub_messages(ctx.site.id) == 12_000
     assert SiteLimits.hub_messages(nil) == 1200
+  end
+
+  describe "the app a card names" do
+    setup ctx do
+      admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      tool = Tools.of("hub_test:project:create")
+      {:ok, _asks} = StandIns.set_tool_policy(admin, ctx.site.id, tool, :ask)
+      %{token: writer!(ctx, "claude-writes")}
+    end
+
+    defp writer!(ctx, name) do
+      HubClient
+      |> Ash.Changeset.for_create(:issue, %{name: name, group: "all", read_only: false},
+        actor: ctx.staff,
+        tenant: ctx.site.id
+      )
+      |> Ash.create!()
+      |> then(& &1.__metadata__.token)
+    end
+
+    # The id of the session an agent called `name` begins, as its client sends it back.
+    defp begun(token, name) do
+      conn =
+        post_mcp(
+          token,
+          rpc("initialize", %{
+            "protocolVersion" => "2025-06-18",
+            "capabilities" => %{},
+            "clientInfo" => %{"name" => name, "version" => "1.0.0"}
+          })
+        )
+
+      {conn.status, conn |> get_resp_header("mcp-session-id") |> List.first()}
+    end
+
+    # The app and the title of the card a call of that session raises.
+    defp asked_by(ctx, token, session, extra \\ %{}) do
+      said = "Project #{System.unique_integer([:positive])}"
+
+      input = %{
+        "name" => "hub_test:project:create",
+        "arguments" => %{"input" => %{"name" => said}}
+      }
+
+      call = Map.merge(%{"name" => "call_tool", "arguments" => %{"input" => input}}, extra)
+      conn = post_mcp(token, rpc("tools/call", call), "2025-06-18", session)
+      assert %{"status" => "asked"} = conn |> tool_text() |> JSON.decode!()
+
+      Wait
+      |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+      |> Enum.find_value(
+        &(&1.decision["what"] == said && {&1.decision["app"], unmarked(&1.title)})
+      )
+    end
+
+    test "is that of the call's own session, never of another one of the same key", ctx do
+      assert {200, cursor} = begun(ctx.token, "Cursor")
+      assert cursor =~ ~r/^[\x21-\x7E]+$/
+      assert {200, codex} = begun(ctx.token, "codex")
+
+      assert {"Codex", _title} = asked_by(ctx, ctx.token, codex)
+      assert {"Cursor", "Cursor wants to" <> _use} = asked_by(ctx, ctx.token, cursor)
+
+      # The name is that of its own key: another key's session names nobody.
+      other = writer!(ctx, "other")
+      assert {nil, _title} = asked_by(ctx, other, cursor)
+    end
+
+    test "is none for a session that named none, was refused, or never began", ctx do
+      assert {200, _cursor} = begun(ctx.token, "Cursor")
+      assert {200, unnamed} = begun(ctx.token, "")
+      assert {:ok, _id} = Ecto.UUID.cast(unnamed)
+      assert {400, nil} = begun(ctx.token, String.duplicate("x", 257))
+
+      # A call needs no session, so it passes, without a name.
+      for session <- [unnamed, nil, "not one of ours"] do
+        assert {nil, "An agent wants to" <> _use} = asked_by(ctx, ctx.token, session)
+      end
+    end
+
+    test "is the one the message itself names, where a client names itself in each", ctx do
+      assert {200, cursor} = begun(ctx.token, "Cursor")
+
+      meta = %{
+        "_meta" => %{
+          "io.modelcontextprotocol/clientInfo" => %{"name" => "my-agent", "version" => "1"}
+        }
+      }
+
+      assert {"my-agent", _title} = asked_by(ctx, ctx.token, cursor, meta)
+    end
   end
 
   describe "real clients pass" do

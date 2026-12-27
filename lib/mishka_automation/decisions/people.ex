@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Decisions.People do
   The candidates are the users of the card's site who hold the decision or the workflow area of
   Automation, and the members of the run's project the project's cards reach (`may_answer`; a
   level card has no run, so no members); the database keeps those the card's own rule lets
-  answer it (`MishkaAutomation.Decisions.Audience.answering/2`, its MCP hub lock included). Read
+  answer it (`MishkaAutomation.Decisions.Audience.answering/1`, its MCP hub lock included). Read
   with no actor: who may answer is the card's rule, not the reader's.
   """
 
@@ -51,11 +51,9 @@ defmodule MishkaAutomation.Decisions.People do
   defp ids(asked),
     do: for("user:" <> id <- asked || [], {:ok, id} <- [Ecto.UUID.cast(id)], do: id)
 
-  defp read(%{id: wait_id, site_id: site_id}, except, named) do
+  defp read(%{id: wait_id, site_id: site_id} = wait, except, named) do
     MishkaCmsCore.Accounts.User
-    |> Ash.Query.filter(
-      (site_id == ^site_id or id in ^named) and ^Audience.answering(wait_id, site_id)
-    )
+    |> Ash.Query.filter((site_id == ^site_id or id in ^named) and ^Audience.answering(wait))
     |> but(except)
     |> Ash.Query.select([:id, :email, :name, :site_id])
     |> Ash.Query.calculate(

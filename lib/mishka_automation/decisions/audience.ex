@@ -340,7 +340,7 @@ defmodule MishkaAutomation.Decisions.Audience do
   def waits_for(person, only_named, sites) do
     expr(
       ^person.same_site and
-        (not (^unasked()) or ^asks_own(person)) and
+        not (^kept_from(person)) and
         if is_nil(^sandbox()) do
           ^choose(person, only_named, sites)
         else
@@ -377,47 +377,54 @@ defmodule MishkaAutomation.Decisions.Audience do
   """
   @spec waited_by(Ash.Expr.t(), sites()) :: Ash.Expr.t()
   def waited_by(cards, sites) do
-    asking = expr(^cards and not (^unasked()))
-    plain = expr(^asking and is_nil(^sandbox()))
+    plain = expr(^cards and is_nil(^sandbox()))
+    asking = expr(^plain and not (^unasked()))
+    expr(^waited(cards, plain, asking, sites) or ^owner_waited(plain))
+  end
 
+  # `asking` is those of `plain` that wait for more than a note's owner.
+  defp waited(cards, plain, asking, sites) do
     expr(
-      (is_nil(site_id) and ^master_waited(asking, plain)) or
-        (not is_nil(site_id) and ^site_waited(asking, plain, sites)) or
-        ^owner_waited(cards, sites)
+      (is_nil(site_id) and ^master_waited(cards, asking)) or
+        (not is_nil(site_id) and ^site_waited(cards, plain, asking, sites))
     )
   end
 
   # The owner of a note, by an open card about it that they have not asked for by their own hand.
-  defp owner_waited(cards, sites) do
+  defp owner_waited(plain) do
     expr(
       exists(
         KnowledgeNote,
-        owner_id == parent(id) and scope == :personal and
-          exists(
-            KnowledgeShareRequest,
-            note_id == parent(id) and state == :open and owner_asked == false and
-              exists(
-                Wait,
-                id == parent(card_id) and ^cards and ^waits_for(person_above(3), false, sites)
-              )
-          )
+        owner_id == parent(id) and scope == :personal and is_nil(archived_at) and
+          exists(KnowledgeShareRequest, note_id == parent(id) and ^unasked_request(plain))
       )
     )
   end
 
+  # An open request nobody asked for by hand, whose card, one of `plain`, is for the user row above it.
+  defp unasked_request(plain) do
+    card =
+      expr(
+        id == parent(card_id) and ^plain and purpose == :share and ^named_share(person_above(3))
+      )
+
+    expr(state == :open and owner_asked == false and exists(Wait, ^card))
+  end
+
   # A master: every plain card, and their own sandbox tries.
-  defp master_waited(cards, plain),
+  defp master_waited(cards, asking),
     do:
       expr(
-        exists(Wait, ^plain) or
+        exists(Wait, ^asking) or
           exists(Wait, ^cards and ^sandbox() == fragment("?::text", parent(id)))
       )
 
   # A person of a site: their own sandbox tries there, and the plain cards of their site a full
   # admin reads, their roles reach, their level ceilings raise, their permissions cover or that
-  # name them, each part from what they hold.
-  defp site_waited(cards, plain, sites) do
-    own_site = expr(^plain and site_id == parent(site_id))
+  # name them, each part from what they hold. A card that asks to share a note names no role and no
+  # ceiling, so only the other parts leave out the unasked ones.
+  defp site_waited(cards, plain, asking, sites) do
+    own_site = expr(^asking and site_id == parent(site_id))
 
     expr(
       exists(
@@ -425,20 +432,20 @@ defmodule MishkaAutomation.Decisions.Audience do
         ^cards and site_id == parent(site_id) and ^sandbox() == fragment("?::text", parent(id))
       ) or
         (^holds(row_person(), @reads_all) and exists(Wait, ^own_site)) or
-        ^held_first(plain, own_site, sites)
+        ^held_first(plain, asking, own_site, sites)
     )
   end
 
-  defp held_first(plain, own_site, sites),
+  defp held_first(plain, asking, own_site, sites),
     do:
       expr(
-        ^role_first(plain, sites) or ^level_first(plain) or ^permission_first(plain, sites) or
+        ^role_first(plain, sites) or ^level_first(plain) or ^permission_first(asking, sites) or
           exists(Wait, ^own_site and purpose != :level and ^named_user(parent_person()))
       )
 
   # A permission the user holds covers one a plain card of their site asks for. On one site the
   # permissions that cover a card are found once, by name, and then the people holding one.
-  defp permission_first(plain, {:site, site_id}) do
+  defp permission_first(asking, {:site, site_id}) do
     expr(
       site_id == ^site_id and
         exists(
@@ -449,7 +456,7 @@ defmodule MishkaAutomation.Decisions.Audience do
               id == parent(permission_id) and
                 exists(
                   Wait,
-                  ^plain and purpose != :level and ^asks_permission(expr(asked)) and
+                  ^asking and purpose != :level and ^asks_permission(expr(asked)) and
                     ^asked_covered(expr(asked), expr(parent(name)))
                 )
             )
@@ -457,14 +464,14 @@ defmodule MishkaAutomation.Decisions.Audience do
     )
   end
 
-  defp permission_first(plain, :all) do
+  defp permission_first(asking, :all) do
     expr(
       exists(
         UserPermission,
         user_id == parent(id) and
           exists(
             Wait,
-            ^plain and site_id == parent(user.site_id) and purpose != :level and
+            ^asking and site_id == parent(user.site_id) and purpose != :level and
               ^asks_permission(expr(asked)) and
               ^asked_covered(expr(asked), expr(parent(permission.name)))
           )
@@ -497,7 +504,8 @@ defmodule MishkaAutomation.Decisions.Audience do
         ^reaches(level, sites) and
           exists(
             Wait,
-            ^plain and purpose != :level and run.workflow.project_id == parent(project_id) and
+            ^plain and purpose not in [:level, :share] and
+              run.workflow.project_id == parent(project_id) and
               ^asks_role(level)
           )
       )
@@ -514,27 +522,40 @@ defmodule MishkaAutomation.Decisions.Audience do
     do: expr(^waits_for(person, false, sites) and ^hub_lock(person) == :none)
 
   @doc """
-  A filter of `MishkaCmsCore.Accounts.User`: the user row may answer the card `wait_id` of
-  `site_id`: the card waits for them (`waited_by/2`) and nothing locks it (`hub_lock/1` with
-  `parent_person/0`), so a read of accounts finds who may answer a card in one query.
+  A filter of `MishkaCmsCore.Accounts.User`: the user row may answer the card `wait`: the card waits
+  for them (`waited_by/2`) and nothing locks it (`hub_lock/1` with `parent_person/0`), so a read of
+  accounts finds who may answer a card in one query. What the card is for says which parts of the
+  rule can hold for it, so the query asks no others.
   """
-  @spec answering(String.t(), String.t()) :: Ash.Expr.t()
-  def answering(wait_id, site_id),
-    do:
-      expr(
-        ^waited_by(expr(id == ^wait_id and site_id == ^site_id), {:site, site_id}) and
-          exists(Wait, id == ^wait_id and ^hub_lock(parent_person()) == :none)
-      )
+  @spec answering(map()) :: Ash.Expr.t()
+  def answering(%{id: wait_id, site_id: site_id, purpose: :share} = wait),
+    do: expr(^waited_by(one(wait), {:site, site_id}) and ^unlocked(wait_id))
+
+  def answering(%{id: wait_id, purpose: :hub} = wait),
+    do: expr(^waited_as_asked(wait) and ^unlocked(wait_id))
+
+  def answering(wait), do: waited_as_asked(wait)
+
+  # Only a card that asks to share a note is ever kept for the note's owner.
+  defp waited_as_asked(%{site_id: site_id} = wait) do
+    plain = expr(^one(wait) and is_nil(^sandbox()))
+    waited(one(wait), plain, plain, {:site, site_id})
+  end
+
+  defp one(%{id: wait_id, site_id: site_id}), do: expr(id == ^wait_id and site_id == ^site_id)
+
+  defp unlocked(wait_id),
+    do: expr(exists(Wait, id == ^wait_id and ^hub_lock(parent_person()) == :none))
 
   @doc """
   Whether the person `person_id` may answer the card `wait`, as the answer is checked: one query
-  of the person's account with the card in it (`answering/2`), so a master and a person of the
+  of the person's account with the card in it (`answering/1`), so a master and a person of the
   card's site are read alike.
   """
   @spec may?(map(), String.t() | nil) :: boolean()
-  def may?(%{id: wait_id, site_id: site_id}, person_id) when is_binary(person_id) do
+  def may?(%{id: _wait_id} = wait, person_id) when is_binary(person_id) do
     MishkaCmsCore.Accounts.User
-    |> Ash.Query.filter(id == ^person_id and ^answering(wait_id, site_id))
+    |> Ash.Query.filter(id == ^person_id and ^answering(wait))
     |> Ash.exists?(authorize?: false, tenant: nil)
   end
 
@@ -560,8 +581,7 @@ defmodule MishkaAutomation.Decisions.Audience do
     expr(
       cond do
         ^acts(person) -> :none
-        ^own_card() and ^free(person) -> :own
-        ^free(person) -> :none
+        ^free(person) -> if ^own_card(), do: :own, else: :none
         ^person.master or ^acting_here() -> :rights
         true -> :master_only
       end
@@ -593,6 +613,19 @@ defmodule MishkaAutomation.Decisions.Audience do
     expr(
       purpose == :share and state == :open and
         ^asks_here(expr(scope == :personal and parent(owner_asked) == false))
+    )
+  end
+
+  # `unasked/0`, about a note that is not `person`'s own: the card waits for its owner alone.
+  defp kept_from(person) do
+    expr(
+      purpose == :share and state == :open and
+        ^asks_here(
+          expr(
+            scope == :personal and parent(owner_asked) == false and
+              is_distinct_from(owner_id, ^person.deep)
+          )
+        )
     )
   end
 

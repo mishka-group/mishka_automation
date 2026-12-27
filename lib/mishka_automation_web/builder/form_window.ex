@@ -726,7 +726,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   def update(%{saved: record}, socket) do
     given =
       for {name, value} <- socket.assigns.choice,
-          name != :ready?,
+          name != :missing,
           into: %{},
           do: {to_string(name), value}
 
@@ -858,7 +858,23 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
         count: running
       )
 
-  defp held, do: gettext("Not yet: something above comes first.")
+  # What the button waits for, by name: the first of what stands above, and how many more do.
+  defp held(waits, choice) do
+    case Enum.map(waits, & &1.message) ++ List.wrap(choice[:missing]) do
+      [] ->
+        nil
+
+      [first] ->
+        gettext("Not yet. {$what}.", what: String.trim_trailing(first, "."))
+
+      [first | more] ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{Not yet. {$what}. One more thing above waits too.}}\n* {{Not yet. {$what}. {$count} more things above wait too.}}",
+          what: String.trim_trailing(first, "."),
+          count: length(more)
+        )
+    end
+  end
 
   @impl true
   def render(assigns) do
@@ -874,7 +890,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
         form_id={@form_id}
         button={if @stage.changed?, do: gettext("Publish v{$n}", n: @stage.next)}
         note={if @stage.changed?, do: flight(@running, @stage)}
-        held={if @waits != [] or @choice[:ready?] == false, do: held()}
+        held={held(@waits, @choice)}
         data-flight={@running}
       >
         <section

@@ -32,6 +32,9 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Workflow.Archived
 
+  # The cards that something may lock for a person.
+  @locked [:hub, :share]
+
   @impl true
   def validate(%{data: %{decision: %{"not_by" => id}}}, _opts, %{actor: %{id: id}})
       when is_binary(id),
@@ -47,7 +50,8 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
 
     changeset.data
     |> Ash.load(
-      [:workflow_archived, waits_for: Map.put(args, :reads_all, reads_all), hub_lock: args],
+      [:workflow_archived, waits_for: Map.put(args, :reads_all, reads_all)] ++
+        lock(changeset.data, args),
       tenant: changeset.tenant,
       authorize?: false
     )
@@ -56,8 +60,17 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
 
   def validate(_changeset, _opts, _context), do: refuse()
 
+  # A card of any other purpose has no lock (`MishkaAutomation.Decisions.Audience.hub_lock/1`), so its
+  # answer does not ask for one.
+  defp lock(%{purpose: purpose}, args) when purpose in @locked, do: [hub_lock: args]
+  defp lock(_card, _args), do: []
+
   defp refusal({:ok, %{workflow_archived: true}}, _actor, _closes?),
     do: {:error, field: :answer, message: Archived.lock_sentence()}
+
+  defp refusal({:ok, %{waits_for: true, purpose: purpose}}, _actor, _closes?)
+       when purpose not in @locked,
+       do: :ok
 
   defp refusal({:ok, %{waits_for: true, hub_lock: :none}}, _actor, _closes?), do: :ok
 
@@ -65,8 +78,9 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
        when lock in [:gone, :own],
        do: :ok
 
-  defp refusal({:ok, %{hub_lock: lock}}, _actor, _closes?) when lock != :none,
-    do: {:error, field: :answer, message: lock_sentence(lock)}
+  defp refusal({:ok, %{purpose: purpose, hub_lock: lock}}, _actor, _closes?)
+       when purpose in @locked and lock != :none,
+       do: {:error, field: :answer, message: lock_sentence(lock)}
 
   defp refusal({:ok, %{purpose: :level} = wait}, actor, _closes?) do
     case raising(%{data: wait}, actor) do
@@ -86,7 +100,7 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   def locks(waits, actor) do
     case for(
            %{purpose: purpose, state: :open, id: id} <- waits,
-           purpose in [:hub, :share],
+           purpose in @locked,
            do: id
          ) do
       [] ->
