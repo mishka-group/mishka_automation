@@ -218,9 +218,10 @@ defmodule MishkaAutomation.Channels.CardsTest do
 
   test "an agent's call about something only one person may read is in no room, as nothing at all",
        ctx do
+    before = lines(ctx.chat, in: group())
     hub_card!(ctx, ctx.admin, nil, %{"own" => true, "own_of" => "Lena"})
     drain()
-    assert card_line(ctx) == nil
+    assert lines(ctx.chat, in: group()) == before
   end
 
   test "who does not read every card of the site shows none in a room", ctx do

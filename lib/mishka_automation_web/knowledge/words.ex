@@ -250,6 +250,11 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
   def share_readers(_request),
     do: gettext("Whoever may share notes can read it on its card until it is decided.")
 
+  @doc "Who decides an open `request`: the person picked, else anyone who may share notes."
+  @spec share_decider(map()) :: String.t()
+  def share_decider(%{decider_text: name}) when is_binary(name) and name != "", do: name
+  def share_decider(_request), do: gettext("A person who may share notes")
+
   @doc "Why the open `request` waits with nobody who may decide it, or nil."
   @spec share_unasked(map()) :: String.t() | nil
   def share_unasked(%{owner_asked: false, note_scope: :personal}),

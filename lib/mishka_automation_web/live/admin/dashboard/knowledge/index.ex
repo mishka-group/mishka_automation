@@ -94,7 +94,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Knowledge.{Capture, Eval, NoteForm, Numbers, PageReads, Spaces, Systems}
+  alias MishkaAutomation.Knowledge.{
+    Capture,
+    Eval,
+    NoteForm,
+    NotePage,
+    Numbers,
+    PageReads,
+    Share,
+    Spaces,
+    Systems
+  }
+
   alias MishkaAutomation.Knowledge.Page.{CaptureForm, CapturePlaceForm}
 
   alias MishkaAutomation.{
@@ -642,21 +653,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   end
 
   def handle_info({:form_saved, :create, %KnowledgeNote{} = note}, socket) do
-    done =
-      case note.state do
-        :needs_approval ->
-          {:warn,
-           gettext("\"{$title}\" waits for a person before runs can read it.", title: note.title)}
-
-        _fresh ->
-          {:ok,
-           gettext("\"{$title}\" was saved. Search finds it in a moment.", title: note.title)}
-      end
+    reader = socket.assigns.current_user
+    request = note |> Ash.load!(:open_share_id, authorize?: false) |> NotePage.open_share(reader)
 
     new_socket =
       socket
       |> Windows.close(@note_window)
-      |> Toast.push(elem(done, 0), elem(done, 1))
+      |> added(note, request)
       |> patch(%{
         "mem" => nil,
         "scope" => nil,
@@ -1148,6 +1151,46 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   defp memory(%AsyncResult{ok?: true, result: %{memory: memory}}), do: memory
   defp memory(_kinds), do: nil
+
+  # What the save of "Add a note" says. One that opened a share request says so, and who decides.
+  defp added(socket, %{state: :needs_approval, title: title}, nil) do
+    Toast.push(
+      socket,
+      :warn,
+      gettext("\"{$title}\" waits for a person before runs can read it.", title: title)
+    )
+  end
+
+  defp added(socket, %{title: title}, nil) do
+    Toast.push(
+      socket,
+      :ok,
+      gettext("\"{$title}\" was saved. Search finds it in a moment.", title: title)
+    )
+  end
+
+  defp added(socket, note, request) do
+    Toast.push(socket, :warn, asks(note, request),
+      navigate: Routes.knowledge_note_path(note.id, "sharing"),
+      link_label: gettext("See it")
+    )
+  end
+
+  defp asks(%{state: :needs_approval, title: title}, request) do
+    gettext("\"{$title}\" waits for a person before runs can read it. {$person} decides.",
+      title: title,
+      person: Words.share_decider(request)
+    )
+  end
+
+  defp asks(%{title: title}, request) do
+    gettext(
+      "\"{$title}\" was saved for you alone and asks to be shared with {$place}. {$person} decides.",
+      title: title,
+      place: Share.shared_with(request.to_scope),
+      person: Words.share_decider(request)
+    )
+  end
 
   # A memory of a linked system keeps no notes: with one picked, Add a note is not offered.
   defp read_only?(%{key: "automation.knowledge.add_note"}, %{system: %{linked: true}}), do: true

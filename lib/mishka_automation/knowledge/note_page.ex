@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Knowledge.NotePage do
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.Knowledge.System.Filter
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeItem, KnowledgeNote, KnowledgeNoteVersion}
-  alias MishkaAutomation.{KnowledgePiece, KnowledgeRead}
+  alias MishkaAutomation.{KnowledgePiece, KnowledgeRead, People}
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaAutomation.Resources.Checks.KnowledgeReach
   alias MishkaAutomation.Spend.Page, as: SpendPage
@@ -96,7 +96,8 @@ defmodule MishkaAutomation.Knowledge.NotePage do
 
   @doc """
   Sharing's two blocks: "Who can find it" (`who/2`) and the note's share requests, newest first,
-  at most 20, with who asked, who decides and who answered. The requests are read whoever looks:
+  at most 20, with who asked, who decides, who answered and what became of them before (`past`,
+  each line with its person as `by`). The requests are read whoever looks:
   the history of who may read a note is the note's own. The names are as `actor` may see them,
   their own by name (a master's too).
   """
@@ -117,7 +118,16 @@ defmodule MishkaAutomation.Knowledge.NotePage do
       ])
       |> Ash.read!(actor: actor, tenant: note.site_id, authorize?: false)
 
-    {:ok, %{who: who, requests: requests}}
+    {:ok, %{who: who, requests: named(requests, actor)}}
+  end
+
+  # Who each line of a request's `past` is of, as `by`: one read, only when there is one.
+  defp named(requests, actor) do
+    names = requests |> Enum.flat_map(& &1.past) |> Enum.map(& &1["by_id"]) |> People.by_id(actor)
+
+    Enum.map(requests, fn request ->
+      %{request | past: Enum.map(request.past, &Map.put(&1, "by", names[&1["by_id"]][:name]))}
+    end)
   end
 
   @doc """

@@ -316,11 +316,12 @@ defmodule MishkaAutomation.Channels.OwnCardsTest do
 
     test "is in nobody else's chat, whom it asks or was given to", ctx do
       writer = create_user_with_permissions!([], site_id: ctx.site.id)
+      before = lines(ctx.chat)
       card = hub_card!(ctx, writer, ctx.admin, %{"own" => true, "own_of" => "Omar"})
       drain()
       Cards.to_people(%{card | given_to_id: ctx.admin.id}, :given)
       drain()
-      assert card_line(ctx) == nil
+      assert lines(ctx.chat) == before
       refute Notices.whole_for?(%{card | given_to_id: ctx.admin.id}, ctx.admin.id)
     end
 
@@ -337,7 +338,9 @@ defmodule MishkaAutomation.Channels.OwnCardsTest do
       about = %{"section" => "knowledge", "id" => note.id, "title" => "The mug"}
       card = hub_card!(ctx, writer, ctx.admin, %{"own" => false, "about" => about})
       drain()
-      assert %{id: id, text: "**An agent wants" <> _rest} = card_line(ctx)
+      refute Audience.own?(card)
+      assert said(ctx) =~ "An agent wants to change a"
+      refute said(ctx) =~ ~r/mug/i
 
       Ash.Seed.update!(note, %{scope: :personal, owner_id: writer.id})
       assert Audience.own?(card)
@@ -348,9 +351,7 @@ defmodule MishkaAutomation.Channels.OwnCardsTest do
 
       drain()
       a_second_later!()
-      {:ok, bot} = World.bot(ctx.chat.token)
-      line = Enum.find(bot.rooms[room().id].lines, &(&1.id == id))
-      assert line.text == "This card is in the admin alone now."
+      assert said(ctx) == "This card is in the admin alone now."
     end
   end
 

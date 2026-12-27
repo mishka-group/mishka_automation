@@ -185,7 +185,8 @@ The note waits in the person's notebook until they say where it belongs: the pro
 workflow (`KnowledgeNote :place`, only to a project memory they may write), only them, or the
 whole site, which keeps it theirs and waits for the share request (#235). A capture whose text
 looks private is held (`needs_approval`): no search finds it until that answer ("A held note",
-below). Add a note takes a link or a file the same way, fetched when it is saved.
+below). Add a note takes a link or a file the same way, fetched when it is saved. Its tab Where always offers My notebook
+to whoever may write: the first note saved in it makes it, and a note that asks to be shared wider says so and who decides.
 A capture that cannot be done ends `:failed` with its sentence in `failure`, and its input is
 cleared; one that failed before its source found a title is named by what the person gave: a
 link's address as the sources list writes it (`Capture.address/2`), a file's name (read as the
@@ -1018,7 +1019,8 @@ never wider; approving restamps the note's item and pieces in the answer's trans
 follows with no index job. Keep narrow asks for a reason the asker hears
 (`automation:knowledge:share_answered`); Undo (10 minutes, the person who answered, and only of the newest answer about the note) puts the note
 back and opens the request with a new card; `look_again_at` opens an approved one again by an
-AshOban trigger. A person who may share answers from Knowledge without the Decisions area
+AshOban trigger. The answer an Undo or that date clears stays in the request's `past`, with who, when and why
+(`Changes.KnowledgeShareLog`), so the note's Sharing tab lists every answer, Undo and take-back for whoever reads the note. A person who may share answers from Knowledge without the Decisions area
 (`Checks.ShareCard`); the card's audience still decides who. Hooks `knowledge:share:asked` and
 `knowledge:share:decided`, telemetry `[:mishka_cms, :automation_knowledge, :share, :asked |
 :decided]`. A held note's page says who kept it and that no search finds it yet; a run's "What it

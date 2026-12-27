@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.Test.Knowledge, only: [share_request: 1, reader: 2, index!: 1]
+  import MishkaAutomation.Test.Knowledge,
+    only: [decide_share: 4, index!: 1, reader: 2, share_request: 1]
 
   require Ash.Query
 
@@ -64,6 +65,18 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
     |> LazyHTML.from_fragment()
     |> LazyHTML.query("[data-testid=knowledge-note-title]")
     |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
+  end
+
+  defp history(view) do
+    lines =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=knowledge-note-history]")
+
+    lines
+    |> LazyHTML.attribute("data-kind")
+    |> Enum.zip(Enum.map(lines, &(&1 |> LazyHTML.text() |> unmarked())))
   end
 
   defp asked!(ctx, title) do
@@ -341,6 +354,65 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
       render_async(page)
       refute has_element?(page, undo.("share_narrow"))
       assert has_element?(page, undo.("share_approved") <> "[phx-value-id='#{approved.id}']")
+    end
+
+    test "its history keeps every answer, undo and take-back, with who, when and why",
+         ctx do
+      note = asked!(ctx, "Told in full")
+      request = share_request(note)
+      update = &MishkaAutomation.Scope.update(&1, &2, %{}, &3)
+
+      for {answer, why} <- [{"rejected", "Too narrow a case"}, {"approved", "Now it is general"}] do
+        request
+        |> decide_share(answer, ctx.site_admin, note: why)
+        |> elem(1)
+        |> update.(:undo, ctx.site_admin)
+      end
+
+      {:ok, _request} = note |> share_request() |> update.(:take_back, ctx.writer)
+      admin = MishkaAutomation.People.display(ctx.site_admin)
+      writer = MishkaAutomation.People.display(ctx.writer)
+
+      {:ok, view, _html} = open_knowledge(ctx.writer_conn, :note, note, tab: "sharing")
+      render_async(view)
+
+      assert [
+               {"kept", _saved},
+               {"share_narrow", narrow},
+               {"share_undone", undone},
+               {"share_approved", approved},
+               {"share_undone", _undone_too},
+               {"share_taken_back", taken_back}
+             ] = history(view)
+
+      today = Calendar.strftime(DateTime.utc_now(), "%-d %b %Y")
+      assert narrow =~ ~s(Kept narrow by #{admin}: "Too narrow a case")
+      assert narrow =~ today
+      assert undone =~ "Undone by #{admin}. It asks again."
+      assert approved =~ "Shared with the whole site"
+      assert approved =~ ~s(Approved by #{admin}: "Now it is general")
+      assert taken_back =~ "Taken back by #{writer}"
+      refute has_element?(view, "[data-testid=knowledge-note-share-undo]")
+    end
+
+    test "a master in an undone answer is \"A master\" to the site, and an outsider reads no history",
+         ctx do
+      note = asked!(ctx, "By a master")
+      {:ok, kept} = note |> share_request() |> decide_share("rejected", ctx.master, note: "Later")
+      {:ok, _open} = MishkaAutomation.Scope.update(kept, :undo, %{}, ctx.master)
+
+      {:ok, view, _html} = open_knowledge(ctx.writer_conn, :note, note, tab: "sharing")
+      render_async(view)
+
+      assert [{"kept", _kept}, {"share_open", _open}, {"share_narrow", narrow}, {_undone, undone}] =
+               history(view)
+
+      assert narrow =~ ~s(Kept narrow by A master: "Later")
+      assert undone =~ "Undone by A master"
+
+      other = log_in(build_conn_for_host(), reader(ctx.site, permissions: @writer))
+      {:ok, view, _html} = open_knowledge(other, :note, note, tab: "sharing")
+      refute render(view) =~ "Later"
     end
 
     test "a note already shared with the whole site offers no Ask to share it wider", ctx do

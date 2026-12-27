@@ -1006,9 +1006,10 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
   @doc """
   The lines of "Its history": the note kept, then each step of its life (`history`) and each of
-  its share `requests`, oldest first, in the board's words. An open request offers Take it back
-  to whoever asked (`actor`) and to a person who may share notes (`decides?`); an answer offers
-  Undo to the person who gave it for ten minutes, as its message did.
+  its share `requests`, with every answer undone or asked again since, oldest first, in the
+  board's words. An open request offers Take it back to whoever asked (`actor`) and to a person
+  who may share notes (`decides?`); an answer offers Undo to the person who gave it for ten
+  minutes, as its message did.
   """
   @spec history(map(), [map()], map() | nil, boolean() | nil) :: [map()]
   def history(note, requests \\ [], actor \\ nil, decides? \\ false) do
@@ -1021,7 +1022,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
       dot: "bg-[#1f9d6b]"
     }
 
-    asks = Enum.map(requests, &share_line(&1, actor, decides?))
+    asks = Enum.flat_map(requests, &[share_line(&1, actor, decides?) | past_lines(&1)])
     lines = Enum.map(note.history || [], &history_line/1)
 
     [kept | Enum.sort_by(lines ++ asks, &(&1.at || note.inserted_at), DateTime)]
@@ -1045,41 +1046,89 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   end
 
   defp share_line(%{state: :approved} = request, actor, _decides?) do
-    %{
-      kind: "share_approved",
-      title: gettext("Shared with {$place}", place: Share.shared_with(request.decided_scope)),
-      note:
-        answered(gettext("Approved by {$person}", person: by(request)), request.answer_reason),
-      when: day(request.decided_at),
-      at: request.decided_at,
-      dot: "bg-[#1f9d6b]",
-      undo: undo(request, actor)
-    }
+    request.decided_scope
+    |> approved(request.decided_by_text, request.answer_reason, request.decided_at)
+    |> Map.put(:undo, undo(request, actor))
   end
 
   defp share_line(%{state: :kept_narrow} = request, actor, _decides?) do
-    %{
-      kind: "share_narrow",
-      title: gettext("Asked to be shared with {$place}", place: share_place(request)),
-      note:
-        answered(gettext("Kept narrow by {$person}", person: by(request)), request.answer_reason),
-      when: day(request.decided_at),
-      at: request.decided_at,
-      dot: "bg-[#cfcdc6]",
-      undo: undo(request, actor)
-    }
+    request
+    |> narrow(request.decided_by_text, request.answer_reason, request.decided_at)
+    |> Map.put(:undo, undo(request, actor))
   end
 
   defp share_line(request, _actor, _decides?) do
     %{
       kind: "share_taken_back",
       title: gettext("Asked to be shared with {$place}", place: share_place(request)),
-      note: gettext("The request was taken back"),
+      note: taken_back(Enum.find(request.past, &(&1["what"] == "taken_back"))),
       when: day(request.updated_at),
       at: request.updated_at,
       dot: "bg-[#cfcdc6]"
     }
   end
+
+  defp taken_back(%{"by_id" => _id} = line),
+    do: gettext("Taken back by {$person}", person: by(line["by"]))
+
+  defp taken_back(_line), do: gettext("The request was taken back")
+
+  defp approved(scope, person, why, at) do
+    %{
+      kind: "share_approved",
+      title: gettext("Shared with {$place}", place: Share.shared_with(scope)),
+      note: answered(gettext("Approved by {$person}", person: by(person)), why),
+      when: day(at),
+      at: at,
+      dot: "bg-[#1f9d6b]"
+    }
+  end
+
+  defp narrow(request, person, why, at) do
+    %{
+      kind: "share_narrow",
+      title: gettext("Asked to be shared with {$place}", place: share_place(request)),
+      note: answered(gettext("Kept narrow by {$person}", person: by(person)), why),
+      when: day(at),
+      at: at,
+      dot: "bg-[#cfcdc6]"
+    }
+  end
+
+  # The answers of `request` that no longer stand, and what ended each
+  # (`MishkaAutomation.Resources.Changes.KnowledgeShareLog`); its own line says who took it back.
+  defp past_lines(request) do
+    for %{"what" => what} = line <- request.past, what != "taken_back" do
+      past_line(what, line, request, at(line["at"]))
+    end
+  end
+
+  defp past_line("approved", line, _request, at),
+    do: approved(String.to_existing_atom(line["scope"]), line["by"], line["why"], at)
+
+  defp past_line("kept_narrow", line, request, at),
+    do: narrow(request, line["by"], line["why"], at)
+
+  defp past_line("undone", line, _request, at) do
+    past(
+      "share_undone",
+      gettext("The answer was undone"),
+      gettext("Undone by {$person}. It asks again.", person: by(line["by"])),
+      at
+    )
+  end
+
+  defp past_line("again", _line, _request, at) do
+    past(
+      "share_again",
+      gettext("Its look-again date came"),
+      gettext("It asks again whether others still read it."),
+      at
+    )
+  end
+
+  defp past(kind, title, note, at),
+    do: %{kind: kind, title: title, note: note, when: day(at), at: at, dot: "bg-[#cfcdc6]"}
 
   # Undo of an answer, for the person who gave it while it may still be taken back
   # (`MishkaAutomation.Resources.Changes.KnowledgeShareUndo.undoable?/2`): the request's id.
@@ -1090,8 +1139,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
   defp share_place(request), do: request |> Words.share_want() |> String.downcase()
 
-  defp by(%{decided_by_text: name}) when is_binary(name) and name != "", do: name
-  defp by(_request), do: gettext("a person")
+  defp by(name) when is_binary(name) and name != "", do: name
+  defp by(_nobody), do: gettext("a person")
 
   defp answered(line, why) when is_binary(why) and why != "", do: line <> ": \"" <> why <> "\""
   defp answered(line, _why), do: line
