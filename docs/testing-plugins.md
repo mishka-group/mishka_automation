@@ -222,10 +222,11 @@ events.
 
 A type that asks by itself, as "Use a CMS tool" does for a tool that asks first, may let the yes of an
 approval before it count for that ask too (ADR 0061, point 6). It gives `covered/2`: the words and the
-mark its own card would have now, and who answers that card, or nil when it would not ask or cannot
-tell. The approval's card says them under "This yes also lets through". After a yes of somebody who
-could answer both, `run/2` sees the mark as `context.yes`: the type compares it with what it would do
-now, and asks on its own card when they differ.
+mark its own card would have now, who answers that card and the `record` it changes, or nil when it
+would not ask or cannot tell. The approval's card says them under "This yes also lets through" to who
+could answer that card and may open that record, and names the tool alone to anyone else. After a yes
+of somebody who read them, `run/2` sees the mark as `context.yes`: the type compares it with what it
+would do now, and asks on its own card when they differ.
 `test/mishka_automation/engine/covered_writes_test.exs` has every case.
 
 What a step hands on is `output/0`, and what its settings add to it `outputs_of/1` (the fields an

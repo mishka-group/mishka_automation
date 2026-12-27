@@ -602,20 +602,18 @@ defmodule MishkaAutomation.Decisions.Audience do
   def may?(_wait, _nobody), do: false
 
   @doc """
-  Whether `person`, who may answer the card `wait`, could answer a card of the same run that asks
-  `names` instead (`user:`, `permission:` and `role:` names), by the same rule. One query, none when
-  the card itself asks the same people or `names` names them.
+  Whether `person` could answer a card of the same run as `wait` that asks `names` instead (`user:`,
+  `permission:` and `role:` names), by the same rule. One query.
   """
   @spec answers_as?(map(), [String.t()], map()) :: boolean()
-  def answers_as?(%{id: wait_id, site_id: site_id, asked: asked}, names, %{id: id} = person) do
+  def answers_as?(%{id: wait_id, site_id: site_id}, names, person) do
     args = args(person)
     asked_of = args.person_id |> person(args.person_site_id) |> Map.put(:asked, names)
 
-    Enum.sort(names) == Enum.sort(asked) or "user:#{id}" in names or
-      Wait
-      |> Ash.Query.for_read(:engine_read)
-      |> Ash.Query.filter(id == ^wait_id and ^waits_for(asked_of, false, {:site, site_id}))
-      |> Ash.exists?(tenant: site_id, authorize?: false)
+    Wait
+    |> Ash.Query.for_read(:engine_read)
+    |> Ash.Query.filter(id == ^wait_id and ^waits_for(asked_of, false, {:site, site_id}))
+    |> Ash.exists?(tenant: site_id, authorize?: false)
   end
 
   @doc """

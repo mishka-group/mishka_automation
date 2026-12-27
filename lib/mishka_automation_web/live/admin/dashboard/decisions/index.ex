@@ -104,6 +104,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.{AnswerForm, Audience, ChangesForm, DeckForm, GiveForm, People}
   alias MishkaAutomation.Decisions.{Card, CardForm, NamedRecords, RejectForm, RulesForm, Settings}
+  alias MishkaAutomation.Engine.CoveredWrites
   alias MishkaAutomation.Hub.AskedCard
   alias MishkaAutomation.Knowledge.ShareCard
   alias MishkaAutomation.Resources.Changes.KnowledgeShareUndo
@@ -336,8 +337,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   # The card as `user` reads it: what is read for them with it, such as the note a share's card asks
-  # about, stands on its decision. The deck draws it, and a press is compared with it (`Press`).
-  defp as_read(card, user), do: ShareCard.with_note(card, CardForm.everywhere(user))
+  # about or what a yes also lets through, stands on its decision. The deck draws it, and a press is
+  # compared with it (`Press`).
+  defp as_read(card, user) do
+    person = CardForm.everywhere(user)
+    card |> ShareCard.with_note(person) |> CoveredWrites.as_read_by(person)
+  end
 
   # A card opened by its address is read where the person may answer it: a master's on every site,
   # whatever site they picked. The card names its site.

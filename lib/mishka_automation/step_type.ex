@@ -485,7 +485,9 @@ defmodule MishkaAutomation.StepType do
       doc: """
       What a step whose type asks a person by itself would change, for the card of an approval before
       it (`MishkaAutomation.Engine.CoveredWrites`, ADR 0061): `tool` and `name`, `lines` (the words its
-      own card says), `look` (its `label` and `rows`, the whole of them), `handed` (the mark of them) and `answered_by` (who may answer its own card). The
+      own card says), `look` (its `label` and `rows`, the whole of them), `handed` (the mark of them),
+      `record` (the id of the record it changes, nil for none, "" for one that has no id of its own) and
+      `answered_by` (who may answer its own card). Only who could answer that card and may open that record reads them. The
       yes to that card then counts for the step's own ask while the mark stays the same:
       `run/2` finds it as `context.yes`. nil for a step that changes nothing, cannot run, or whose
       change cannot be told: it asks for itself. `context` is as for `card/2`.

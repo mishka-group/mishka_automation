@@ -32,7 +32,9 @@ defmodule MishkaAutomation.Resources.Preparations.Veiled do
   keeps the place it asks for, who answers it and nothing of the note.
 
   Any other card is as it is: a run's card shows its run, to whom its project lets read that run
-  (ADR 0045).
+  (ADR 0045). Only a write an approval's card lists for the steps after it is named and no more, for
+  every reader: a page asks what of it the reader may read for the one card it shows
+  (`MishkaAutomation.Engine.CoveredWrites.as_read_by/2`).
 
   A read that filters or sorts by one of these fields finds only the cards the reader reads whole,
   so what it finds, or how many, says nothing of the others.
@@ -48,6 +50,7 @@ defmodule MishkaAutomation.Resources.Preparations.Veiled do
   require Ash.Query
 
   alias MishkaAutomation.Decisions.{Audience, Card}
+  alias MishkaAutomation.Engine.CoveredWrites
   alias MishkaAutomation.Hub.Asked
   alias MishkaAutomation.Resources.Changes.KeepAnswer
 
@@ -129,6 +132,9 @@ defmodule MishkaAutomation.Resources.Preparations.Veiled do
          %{hub_lock: :none, purpose: :hub, title: "" <> title, decision: %{} = asked} = card
        ),
        do: %{card | title: Asked.titled(title, asked)}
+
+  defp veiled(%{hub_lock: :none, decision: %{"lets" => _writes} = decision} = card),
+    do: %{card | decision: CoveredWrites.cut(decision)}
 
   defp veiled(%{hub_lock: :none} = card), do: card
   defp veiled(card), do: Enum.reduce(@words, card, &said(&2, &1, Map.fetch!(&2, &1)))

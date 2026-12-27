@@ -16,14 +16,15 @@ defmodule MishkaAutomation.Engine.CoveredWritesTest do
 
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
+  alias MishkaAutomation.{BlockRule, HubServer, Scope, Tools, Wait}
   alias MishkaAutomation.Engine.CoveredWrites
   alias MishkaAutomation.Hub.Rules
-  alias MishkaAutomation.{HubServer, Tools, Wait}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hooks.{HubLedgerActions, WorkSteps}
   alias MishkaAutomation.Test.HubLedger.Entry
   alias MishkaAutomation.Test.{OutsideServer, Work}
   alias MishkaCmsCore.Agent.Actions
+  alias MishkaCmsCore.Notify.Notification
 
   @update "hub_ledger:entry:update"
   @changed "What this step does changed since its card. It asks again."
@@ -46,13 +47,19 @@ defmodule MishkaAutomation.Engine.CoveredWritesTest do
     Work.reset()
     policy!(ctx, @update, :ask)
 
-    member =
-      create_user_with_permissions!(["admin:dashboard:automation:decision"], site_id: ctx.site.id)
+    # Both answer the project's cards; only the first may open the ledger's records.
+    [member, reader] =
+      for more <- [["admin:dashboard:automation:project"], []] do
+        may = ["admin:dashboard:automation:decision" | more]
+        person = create_user_with_permissions!(may, site_id: ctx.site.id)
 
-    MishkaAutomation.add_member!(
-      %{project_id: ctx.project.id, user_id: member.id, role: :publisher},
-      opts(ctx)
-    )
+        MishkaAutomation.add_member!(
+          %{project_id: ctx.project.id, user_id: person.id, role: :publisher},
+          opts(ctx)
+        )
+
+        person
+      end
 
     entry =
       Entry
@@ -62,7 +69,7 @@ defmodule MishkaAutomation.Engine.CoveredWritesTest do
       )
       |> Ash.create!()
 
-    %{member: member, entry: entry}
+    %{member: member, reader: reader, entry: entry}
   end
 
   defp policy!(ctx, name, policy) do
@@ -115,7 +122,7 @@ defmodule MishkaAutomation.Engine.CoveredWritesTest do
           "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"])),
           "pipes" => pipes
         },
-        Map.take(extra, ["groups"])
+        Map.take(extra, ["groups", "steps", "pipes"])
       )
 
     %{project_id: ctx.project.id, draft: draft}
@@ -135,11 +142,21 @@ defmodule MishkaAutomation.Engine.CoveredWritesTest do
   defp state(ctx, run), do: MishkaAutomation.get_run!(run.id, opts(ctx)).state
   defp title(ctx), do: Ash.get!(Entry, ctx.entry.id, opts(ctx)).title
 
-  defp cards(ctx, run) do
+  # The run's cards as a page shows them to `person`, the site's admin when none is named.
+  defp cards(ctx, run, person \\ nil) do
+    person = person || ctx.admin
+    for card <- read(ctx, run, person), do: CoveredWrites.as_read_by(card, person)
+  end
+
+  # Who may only answer cards reads them on the deck.
+  defp read(ctx, run, person) do
+    action = if person.id == ctx.admin.id, do: :read, else: :deck_waiting
+
     Wait
+    |> Ash.Query.for_read(action, %{}, opts(ctx, person))
     |> Ash.Query.filter(run_id == ^run.id and kind == :decision)
     |> Ash.Query.sort(inserted_at: :asc)
-    |> Ash.read!(opts(ctx))
+    |> Ash.read!()
   end
 
   defp yes!(ctx, card, person \\ nil, answer \\ %{}) do
@@ -260,6 +277,34 @@ defmodule MishkaAutomation.Engine.CoveredWritesTest do
       end
     end
 
+    test "one who may not open its record lets nothing through, though the tool's card names them",
+         ctx do
+      run = run!(ctx, [approval(), save(%{"answered_by" => ["role:publisher"]})])
+      [card] = cards(ctx, run, ctx.reader)
+      yes!(ctx, card, ctx.reader)
+      asks_itself!(ctx, run)
+    end
+
+    test "a card given to somebody counts as the one who answers it", ctx do
+      run = run!(ctx, [approval(), save()])
+      [card] = cards(ctx, run)
+      {:ok, _given} = Scope.update(card, :give, %{to_id: ctx.member.id}, ctx.admin)
+      [card] = cards(ctx, run, ctx.member)
+      yes!(ctx, card, ctx.member)
+      asks_itself!(ctx, run)
+    end
+
+    test "a master, who could answer the tool's own card on any site, lets it run", ctx do
+      master = create_user_with_permissions!(["*"])
+      run = run!(ctx, [approval(), save()])
+      [card] = cards(ctx, run)
+      {:ok, _answered} = Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, master)
+      drain()
+
+      assert state(ctx, run) == :succeeded
+      assert title(ctx) == "The new title"
+    end
+
     test "nobody at all, when the card ran out and its step takes that for a yes", ctx do
       run = run!(ctx, [approval(%{"on_timeout" => "approve"}), save()])
       [card] = cards(ctx, run)
@@ -271,6 +316,146 @@ defmodule MishkaAutomation.Engine.CoveredWritesTest do
       drain()
       asks_itself!(ctx, run)
     end
+  end
+
+  describe "who reads what the write says" do
+    setup ctx do
+      steps = [approval(), save(%{"answered_by" => ["user:" <> ctx.admin.id, "role:editor"]})]
+      %{run: run!(ctx, steps)}
+    end
+
+    test "every read of the card names the tool alone, whoever reads it", ctx do
+      for person <- [ctx.admin, ctx.member, ctx.reader] do
+        assert [%{decision: %{"lets" => [write]}} = card] = read(ctx, ctx.run, person)
+        assert %{"step" => "save", "tool" => @update, "veiled" => true, "name" => name} = write
+        assert map_size(write) == 4
+        assert unmarked(name) == "Update an entry"
+        refute inspect(card, limit: :infinity, printable_limit: :infinity) =~ "The old title"
+      end
+    end
+
+    test "a page shows it whole to who could answer its own card and may open its record", ctx do
+      for person <- [ctx.admin, ctx.member] do
+        assert [%{decision: %{"lets" => [write]}}] = cards(ctx, ctx.run, person)
+        assert "Title, as it is now: The old title" in lines(write)
+      end
+
+      [as_read] = read(ctx, ctx.run, ctx.reader)
+      assert cards(ctx, ctx.run, ctx.reader) == [as_read]
+    end
+
+    test "nor does the bell or an email say it", ctx do
+      told = Ash.read!(Notification, authorize?: false, tenant: nil)
+      assert Enum.any?(told, &(&1.user_id in [ctx.member.id, ctx.reader.id]))
+      refute inspect(told, limit: :infinity, printable_limit: :infinity) =~ "The old title"
+      refute inspect(told, limit: :infinity, printable_limit: :infinity) =~ "The new title"
+
+      for email <- sent(), said <- [email.subject, email.text_body, email.html_body] do
+        refute said =~ "The old title"
+        refute said =~ "The new title"
+      end
+    end
+
+    defp sent do
+      receive do
+        {:email, email} -> [email | sent()]
+        {:emails, emails} -> emails ++ sent()
+      after
+        0 -> []
+      end
+    end
+  end
+
+  describe "more than one yes" do
+    test "of two approvals in a row, only the last before the write lists it", ctx do
+      second = Map.merge(approval(), %{"id" => "ok2", "name" => "Approve it too"})
+      run = run!(ctx, [approval(), second, save()])
+
+      assert [%{step_id: "ok", decision: first} = card] = cards(ctx, run)
+      assert first["lets"] in [nil, []]
+      yes!(ctx, card)
+      assert title(ctx) == "The old title"
+
+      assert [_first, %{step_id: "ok2", decision: %{"lets" => [_write]}} = card] = cards(ctx, run)
+      yes!(ctx, card)
+      assert state(ctx, run) == :succeeded
+      assert title(ctx) == "The new title"
+    end
+
+    test "approvals side by side list nothing, and the write behind their join asks", ctx do
+      asks = for id <- ["ok", "ok2"], do: Map.merge(approval(), %{"id" => id, "group" => "ask"})
+      steps = asks ++ [Map.put(save(), "group", "save")]
+
+      groups = [
+        %{"key" => "ask", "name" => "ask", "mode" => "together"},
+        %{"key" => "save", "name" => "save"}
+      ]
+
+      pipes = [%{"from" => "ask", "to" => "save"}]
+      run = run!(ctx, steps, %{"steps" => steps, "groups" => groups, "pipes" => pipes})
+
+      for card <- cards(ctx, run) do
+        assert card.decision["lets"] in [nil, []]
+        yes!(ctx, card)
+      end
+
+      assert state(ctx, run) == :waiting
+      assert title(ctx) == "The old title"
+      assert %{step_id: "save", state: :open} = ctx |> cards(run) |> List.last()
+    end
+
+    test "a yes after a round of changes counts for what the last card showed", ctx do
+      run = run!(ctx, [work("write"), approval(), save()])
+      [card] = cards(ctx, run)
+      edit!(ctx, "By a person")
+
+      back = %{"answer" => "changes", "back_to" => "write", "note" => "Shorter."}
+      MishkaAutomation.answer_wait!(card, back, opts(ctx))
+      drain()
+
+      assert [_first, %{step_id: "ok", decision: %{"lets" => [write]}} = again] = cards(ctx, run)
+      assert "Title, as it is now: By a person" in lines(write)
+
+      yes!(ctx, again)
+      assert title(ctx) == "The new title"
+      assert [_first, _again] = cards(ctx, run)
+    end
+  end
+
+  test "a run started again from a step takes no yes of the run before with it", ctx do
+    between = Map.put(work("between"), "retry", %{"max_attempts" => 1})
+    workflow = published!(ctx, [approval(), between, save()])
+
+    input = %{"id" => ctx.entry.id, "title" => "The new title", "fail_once" => ["between"]}
+    run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
+    drain()
+    [card] = cards(ctx, run)
+    yes!(ctx, card)
+    assert state(ctx, run) == :failed
+
+    again = MishkaAutomation.start_run_from!(run.id, opts(ctx))
+    drain()
+
+    assert state(ctx, again) == :waiting
+    assert [%{step_id: "save", state: :open}] = cards(ctx, again)
+    assert title(ctx) == "The old title"
+  end
+
+  test "a version published since changes nothing of a run that waits, nor of its yes", ctx do
+    workflow = published!(ctx, [approval(), save()])
+    run = started!(workflow, ctx)
+    [card] = cards(ctx, run)
+
+    other = put_in(workflow.draft, ["steps", Access.at(1), "settings", "args", "title"], "Other")
+    {:ok, _saved} = Scope.update(workflow, :save_draft, %{draft: other}, ctx.admin)
+
+    MishkaAutomation.get_workflow!(workflow.id, opts(ctx))
+    |> MishkaAutomation.publish_workflow!(%{}, opts(ctx))
+
+    yes!(ctx, card)
+
+    assert state(ctx, run) == :succeeded
+    assert title(ctx) == "The new title"
   end
 
   describe "a write the card does not list" do
@@ -286,6 +471,21 @@ defmodule MishkaAutomation.Engine.CoveredWritesTest do
     test "one of a risk class asks for itself", ctx do
       run = not_listed!(ctx, [approval(), save(%{}, %{"risk_class" => "payments"})])
       asks_itself!(ctx, run)
+    end
+
+    test "one the site's blocklist stops is not listed, and a yes runs none a line stops since",
+         ctx do
+      workflow = published!(ctx, [approval(), save()])
+      listed = started!(workflow, ctx)
+      assert [%{decision: %{"lets" => [_write]}} = card] = cards(ctx, listed)
+
+      Ash.create!(BlockRule, %{pattern: @update, why: "Not by a workflow."}, opts(ctx))
+      yes!(ctx, card)
+      refute state(ctx, listed) == :succeeded
+
+      run = started!(workflow, ctx)
+      for card <- cards(ctx, run), do: assert(card.decision["lets"] in [nil, []])
+      assert title(ctx) == "The old title"
     end
 
     test "one whose Guard asks before it asks for itself", ctx do

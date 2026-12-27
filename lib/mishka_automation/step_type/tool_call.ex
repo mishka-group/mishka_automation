@@ -332,6 +332,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
         lines: said.body,
         look: Map.take(said.look, ["label", "rows"]),
         handed: said.handed,
+        record: changes(change),
         answered_by: answerers(settings.answered_by, context[:actor])
       }
     else
@@ -776,6 +777,10 @@ defmodule MishkaAutomation.StepType.ToolCall do
       seen: seen(change)
     }
   end
+
+  # The record a change is of, nil when it is of none; one with no id of its own is nobody's to open.
+  defp changes(%{built: {_action, _subject, %{} = _record}} = change), do: record_id(change) || ""
+  defp changes(_new_or_outside), do: nil
 
   defp record_id(%{built: {_action, _subject, %{id: id}}}) when is_binary(id), do: id
   defp record_id(_changes_no_record), do: nil

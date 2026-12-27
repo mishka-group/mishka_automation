@@ -662,7 +662,15 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
           data-testid="card-let"
         >
           <div class="text-[12.5px] font-bold text-[#17161a]">{write["name"]}</div>
+          <p
+            :if={write["veiled"]}
+            class="m-0 mt-1 text-[12.5px] font-medium text-[#6f6d68]"
+            data-testid="card-let-own"
+          >
+            {gettext("It asks on a card of its own.")}
+          </p>
           <div
+            :if={!write["veiled"]}
             class="mt-1 whitespace-pre-line text-[12.5px] font-medium leading-[1.6] text-[#3a382f]"
             data-testid="card-let-lines"
             phx-no-format
@@ -683,10 +691,11 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
           </details>
         </li>
       </ul>
-      <p :if={@card.state == :open} class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]">
-        {gettext(
-          "It asks on a card of its own when any of this changes first, or when you are not one who may answer that card."
-        )}
+      <p
+        :if={@card.state == :open and Enum.any?(@writes, &(!&1["veiled"]))}
+        class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]"
+      >
+        {gettext("It asks on a card of its own when any of this changes first.")}
       </p>
     </div>
     """

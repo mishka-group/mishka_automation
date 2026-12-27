@@ -1646,6 +1646,23 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         refute has_element?(page, "[data-testid=card-lets] script")
       end
 
+      # A publisher answers the approval, and never the card of the tool, which asks the run's person.
+      publisher =
+        create_user_with_permissions!(["admin:dashboard:automation:decision"],
+          site_id: ctx.site.id
+        )
+
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.project.id, user_id: publisher.id, role: :publisher},
+        ctx.opts
+      )
+
+      theirs = open(log_in(build_conn_for_host(), publisher))
+      assert has_element?(theirs, "[data-testid=card-let]", "Knowledge: save")
+      assert has_element?(theirs, "[data-testid=card-let-own]", "It asks on a card of its own.")
+      refute has_element?(theirs, "[data-testid=card-let-lines]")
+      refute render(theirs) =~ "Teapots"
+
       view |> element("[data-testid=chosen-approve]") |> render_click()
       render_submit(view, "question_confirm", %{})
       drain()

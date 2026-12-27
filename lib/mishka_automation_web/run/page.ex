@@ -34,7 +34,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   alias MishkaAutomation.{Budget, ModelProvider, PipeKind, Plugins, Run, StepRun, StepType, Wait}
   alias MishkaAutomation.Builder.PipeRule
   alias MishkaAutomation.Decisions.{Audience, People}
-  alias MishkaAutomation.Engine.Sandbox
+  alias MishkaAutomation.Engine.{CoveredWrites, Sandbox}
   alias MishkaAutomation.Knowledge.StepNotes
   alias MishkaAutomation.Spend.{Gate, GroupCap, ProviderCap}
   alias MishkaAutomation.Workflow.Draft
@@ -106,7 +106,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   def read(id, actor) do
     with {:ok, %Run{site_id: site_id}} <- one_run(id, select: [:site_id], actor: actor),
          {:ok, %Run{} = run} <- one_run(id, load: loads(), actor: actor, tenant: site_id) do
-      {:ok, run}
+      {:ok, %{run | waits: Enum.map(run.waits, &CoveredWrites.as_read_by(&1, actor))}}
     else
       _not_here -> {:error, :not_found}
     end

@@ -61,8 +61,9 @@ defmodule MishkaAutomation.Decisions.Card do
       answer (`MishkaAutomation.Resources.Changes.EmitWaitEnded`), so it runs only what was shown;
     * `lets`: on the card of an approval step, what its yes lets through beside the run going on: each
       step after it that would ask by itself (`step`), its `tool`, the `lines` its own card would say (`look` holds them whole),
-      their mark (`handed`) and who answers that card (`answered_by`), so that step asks no second
-      time (`MishkaAutomation.Engine.CoveredWrites`);
+      their mark (`handed`), the `record` it changes and who answers that card (`answered_by`), so that
+      step asks no second time. Only who could answer that card and may open that record reads them
+      (`MishkaAutomation.Engine.CoveredWrites`);
     * `outside`: the prefix of the outside server (`MishkaAutomation.HubServer`) whose tools a yes
       runs, when it runs no other tool: the card ends when that server is removed
       (`MishkaAutomation.Hub.AskedCard.server_removed/1`);
@@ -200,6 +201,12 @@ defmodule MishkaAutomation.Decisions.Card do
       end
 
       field :handed, String.t(), enforce: true, derives: "validate(string, max_len=130)"
+
+      field :record, String.t(),
+        derives: "validate(optional=[string, max_len=200])",
+        doc:
+          "The id of the record it changes, read before somebody is shown the write; empty when it has none of its own."
+
       field :answered_by, list(), default: []
     end
 

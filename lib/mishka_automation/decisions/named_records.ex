@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Decisions.NamedRecords do
   @doc "The names of the records `card` names by id, as `actor` may read them."
   @spec of(map() | nil, map()) :: t()
   def of(%{decision: %{} = decision, site_id: site_id}, actor) do
-    for %{"step" => step} = write <- decision["lets"] || [],
+    for %{"step" => step, "lines" => _whole} = write <- decision["lets"] || [],
         names = names_in(as_card(write), site_id, actor),
         names != %{},
         into: names_in(decision, site_id, actor),
@@ -76,10 +76,14 @@ defmodule MishkaAutomation.Decisions.NamedRecords do
 
   defp put_lets(%{"lets" => [_ | _] = writes} = decision, names) do
     writes =
-      for %{"step" => step} = write <- writes do
-        said = write |> as_card() |> put_in_words(Map.get(names, {:let, step}, %{}))
-        Map.merge(write, %{"lines" => said["body"], "look" => said["look"]})
-      end
+      Enum.map(writes, fn
+        %{"step" => step, "lines" => _whole} = write ->
+          said = write |> as_card() |> put_in_words(Map.get(names, {:let, step}, %{}))
+          %{write | "lines" => said["body"], "look" => said["look"]}
+
+        named_only ->
+          named_only
+      end)
 
     %{decision | "lets" => writes}
   end

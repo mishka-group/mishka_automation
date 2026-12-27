@@ -13,24 +13,34 @@ defmodule MishkaAutomation.Engine.CoveredWrites do
        (`c:MishkaAutomation.StepType.covered/2`, a "Use a CMS tool" step) is listed with the words its
        own card would say and their mark, under `lets` of the card. Five at most; a step that is not
        listed asks for itself.
-    2. **The yes** (`let_by/2`). The answer carries the marks of the listed steps whose own card the
-       person who said yes could answer (`MishkaAutomation.Decisions.Audience.answers_as?/3`). A no, a
-       request for changes and a card nobody answered carry none, whatever the step does then.
-    3. **The write** (`keep/3`, `mark/3`). The cursor keeps each mark for the next visit of its step.
+    2. **The reader** (`cut/1`, `as_read_by/2`). A listed write is read whole by somebody who could
+       answer the write's own card (`MishkaAutomation.Decisions.Audience.answers_as?/3`) and may open the
+       record it changes. For anyone else it names its tool and says that it asks on a card of its own.
+       Every read of a card with a reader gives the names alone
+       (`MishkaAutomation.Resources.Preparations.Veiled`), and a page asks for the card it shows.
+    3. **The yes** (`let_by/2`). The answer carries the marks of the writes the person who said yes reads
+       whole, by the same rule, asked again as they answer. A no, a request for changes and a card nobody
+       answered carry none, whatever the step does then.
+    4. **The write** (`keep/3`, `mark/3`). The cursor keeps each mark for the next visit of its step.
        The step compares it with what it would do now, the record it changes included, and asks on its
        own card, which says what changed, when they differ.
 
   Never listed, so never covered: a step of a risk class, one whose Guard asks before it, one the
   site's blocklist or its tool's rule stops, one whose tool only reads, and one whose change cannot be
-  told before the approval: a value it takes from a step that runs after it, or one its tool refuses.
-  A sandbox run lists nothing: it writes nothing.
+  told before the approval: a value it takes from the answer itself or from a step that runs after it, or
+  one its tool refuses. A sandbox run lists nothing: it writes nothing. A run started again from a step
+  is another run, and takes no yes with it.
   """
+
+  require Ash.Query
 
   alias MishkaAutomation.BlockRule
   alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Engine.{Piece, Step, Walk}
   alias MishkaAutomation.StepType.Helpers
+  alias MishkaAutomation.Tools
   alias MishkaAutomation.Trust.Gate
+  alias MishkaAutomation.Wait
 
   @most 5
 
@@ -91,25 +101,79 @@ defmodule MishkaAutomation.Engine.CoveredWrites do
     end)
   end
 
-  @doc """
-  The marks a yes of `person` to the card `wait` carries, by step: those of the listed writes whose own
-  card they could answer.
-  """
-  @spec let_by(map(), map() | nil) :: %{String.t() => String.t()}
-  def let_by(%{decision: %{"lets" => [_ | _] = writes}} = wait, %{id: _id} = person) do
-    may =
-      writes
-      |> Enum.map(& &1["answered_by"])
-      |> Enum.uniq()
-      |> Map.new(&{&1, Audience.answers_as?(wait, &1, person)})
+  @named ~w(step tool name)
 
-    for %{"step" => id, "handed" => mark, "answered_by" => names} <- writes,
-        may[names],
+  @doc "`decision` with each listed write named and nothing it says, for whoever reads the card."
+  @spec cut(map() | nil) :: map() | nil
+  def cut(%{"lets" => [_ | _] = writes} = decision),
+    do: %{decision | "lets" => Enum.map(writes, &named/1)}
+
+  def cut(decision), do: decision
+
+  defp named(write), do: write |> Map.take(@named) |> Map.put("veiled", true)
+
+  @doc """
+  The card `card` as `person` reads it: each write it lists whole when they could answer the write's own
+  card and may open its record, else its name alone. The writes are read again, since a read of the card
+  gives their names only. No query for a card that lists none.
+  """
+  @spec as_read_by(map() | nil, map()) :: map() | nil
+  def as_read_by(%{decision: %{"lets" => [_ | _]} = decision} = card, person) do
+    writes =
+      for {write, whole?} <- read_by(card, person), do: if(whole?, do: write, else: named(write))
+
+    %{card | decision: %{decision | "lets" => writes}}
+  end
+
+  def as_read_by(card, _person), do: card
+
+  @doc "The marks a yes of `person` to the card `wait` carries, by step: those of the writes they read whole."
+  @spec let_by(map(), map() | nil) :: %{String.t() => String.t()}
+  def let_by(%{decision: %{"lets" => [_ | _]}} = wait, %{id: _id} = person) do
+    for {%{"step" => id, "handed" => mark}, true} <- read_by(wait, person),
         into: %{},
         do: {id, mark}
   end
 
   def let_by(_lists_nothing, _person), do: %{}
+
+  # The card's writes as kept, each with whether the person reads it whole.
+  defp read_by(%{id: id, site_id: site_id} = wait, person) do
+    writes = kept(id, site_id)
+
+    may =
+      writes
+      |> Enum.map(& &1["answered_by"])
+      |> Enum.uniq()
+      |> Map.new(&{&1, is_list(&1) and Audience.answers_as?(wait, &1, person)})
+
+    for write <- writes,
+        do: {write, may[write["answered_by"]] and opens?(write, site_id, person)}
+  end
+
+  defp kept(id, site_id) do
+    Wait
+    |> Ash.Query.for_read(:engine_read)
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.select([:decision])
+    |> Ash.read_one(tenant: site_id, authorize?: false)
+    |> case do
+      {:ok, %{decision: %{"lets" => [_ | _] = writes}}} -> writes
+      _gone -> []
+    end
+  end
+
+  # A write that makes something new, or one of an outside server's tool, changes no record of the site.
+  defp opens?(%{"record" => "" <> id, "tool" => tool}, site_id, person) do
+    with %{resource: resource} when not is_nil(resource) <- Tools.of(tool, site_id),
+         {:ok, %{}} <- Ash.get(resource, id, actor: person, tenant: site_id, error?: false) do
+      true
+    else
+      _not_theirs -> false
+    end
+  end
+
+  defp opens?(_changes_none, _site_id, _person), do: true
 
   @doc """
   The cursor's state after the step of `piece` ended with `outcome`: a yes to its card is kept for the
