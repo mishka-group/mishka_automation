@@ -122,9 +122,10 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   def from(%{source: nil} = task), do: TaskWords.about(task)
   def from(%{source: source} = task), do: TaskWords.about(task) <> " · " <> source
 
-  @doc "What a task it took is: the factory's or a workflow's step."
+  @doc "What a task it took is: the factory's, a workflow's step, or a case on Evals."
   @spec work(MishkaAutomation.CodingTask.t()) :: String.t()
   def work(%{kind: :step}), do: gettext("Workflow step")
+  def work(%{kind: :eval}), do: gettext("Eval case")
   def work(_factory), do: gettext("Factory task")
 
   @doc "How today's tasks ended, the numbers that are not 0."
@@ -410,8 +411,8 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
     do: [
       {gettext("Runs as"), gettext("Its own release, beside the CMS")},
       {gettext("Agents"), found(machine)},
-      {gettext("Signs in with"), gettext("The API keys of the site, never a personal login")},
       {gettext("Its model"), model(machine)},
+      {gettext("Signs in with"), gettext("The API keys of the site, never a personal login")},
       {gettext("How steps reach it"), gettext("Push: the engine sends a signed task")},
       {gettext("Sandbox"), boxes(machine)},
       {gettext("Version"), version(machine)}

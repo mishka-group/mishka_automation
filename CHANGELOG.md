@@ -15,6 +15,9 @@
 - A tool of the hub that answers a note's text says it is data, as `knowledge.search` does. A note that waits for a
   person is told by its title and state, without its text. `automation:knowledge_item:list` with `include: ["pieces"]`
   answers instead of failing.
+- Coding agents have a suite on Evals: a case is a small task on a repository, tried by the agent of a paired machine in
+  its sandbox. It is solved when the site's own checks pass and the agent changed only what the case names; the result
+  shows the checks, the fix rounds, the files, the time and the cost, with a link to the task. Nothing is pushed.
 - A machine whose model has no known price gets work once a person types the price in its settings, or says that the model
   costs nothing. The limit in dollars is kept with that price, and the page says whose number it is.
 - An agent keeps a note in its own person's notebook without asking, as long as only the tool's own default would ask:

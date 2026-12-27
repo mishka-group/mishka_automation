@@ -120,7 +120,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       assign(socket,
         tab: RecordPage.tab(socket.assigns.tabs, params),
         log: Helpers.pick(params["log"], ~w(all refused), "all"),
-        kind: Helpers.pick(params["kind"], ~w(all factory step), "all"),
+        kind: Helpers.pick(params["kind"], ~w(all factory step eval), "all"),
         dirty?: false
       )
 

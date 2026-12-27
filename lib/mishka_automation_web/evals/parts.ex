@@ -642,8 +642,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   @doc """
   The parts of Automation that use a model and have no suite yet, pale under the last row, with no
   number. A part leaves this list the day a subject is installed for it
-  (`MishkaAutomation.Evals.Subject`, `part`); one that is not built at all, a bot or a coding agent,
-  is named in one line.
+  (`MishkaAutomation.Evals.Subject`, `part`); one that is not built at all, a bot, is named in one line.
   """
   def later_rows(assigns) do
     assigns = assign(assigns, parts: missing_parts(), grid: @grid)
@@ -682,9 +681,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       class="m-0 border-b border-[#f0efea] px-5 py-2.5 text-[11.5px] font-medium text-[#6f6d68] max-[980px]:px-0"
       data-testid="evals-not-built"
     >
-      {gettext(
-        "Bots get their suite the day they are here. Coding agents get theirs once this site can start one by itself."
-      )}
+      {gettext("Bots get their suite the day they are here.")}
     </p>
     """
   end
@@ -698,7 +695,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
           values.provided,
           do: values.part
 
-    (EvalSuite.parts() -- [:bots, :coding]) -- tested
+    (EvalSuite.parts() -- [:bots]) -- tested
   end
 
   defp later_text(:steps),

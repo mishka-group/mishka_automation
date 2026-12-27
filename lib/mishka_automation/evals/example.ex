@@ -43,6 +43,10 @@ defmodule MishkaAutomation.Evals.Example do
       derives: "validate(map)",
       doc:
         "What its subject had it keep of a try before (`c:MishkaAutomation.Evals.Subject.outcome/2`)."
+
+    dynamic_field :asked,
+      doc:
+        "Which try this is, set as it is asked: the `run_id`, the `try` from 1 and how many `tries` the run gives it. An outcome that comes later (`c:MishkaAutomation.Evals.Subject.outcome/2`) finds its work again by it."
   end
 
   @doc "The example of a row of `MishkaAutomation.EvalCase`."

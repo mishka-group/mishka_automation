@@ -348,6 +348,20 @@ defmodule MishkaAutomation.Evals do
   def settings_key(subject),
     do: if(function_exported?(subject, :settings_key, 0), do: subject.settings_key())
 
+  @doc """
+  Tells `subject` that `run` is over, so work of it that still goes on elsewhere is for nobody
+  (`c:MishkaAutomation.Evals.Subject.dropped/1`).
+  """
+  @spec dropped(EvalRun.t(), String.t()) :: :ok
+  def dropped(run, subject) do
+    with {:ok, module} <- Plugins.fetch(:eval_subjects, subject),
+         true <- function_exported?(module, :dropped, 1) do
+      Chain.attempt(Events.eval_subjects(), module, fn -> module.dropped(run) end, &(&1 == :ok))
+    end
+
+    :ok
+  end
+
   ## What a run says
 
   @doc """

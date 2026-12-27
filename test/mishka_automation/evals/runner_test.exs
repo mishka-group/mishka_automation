@@ -699,6 +699,91 @@ defmodule MishkaAutomation.Evals.RunnerTest do
     end
   end
 
+  describe "work that takes longer than a try" do
+    # What is done is `:persistent_term`-free: a table of this test, which every try reads.
+    setup do
+      :ok = ProbeEvals.tell(self())
+      done = :ets.new(:done, [:public])
+      test = self()
+
+      ProbeEvals.play(fn example ->
+        send(test, {:asked, example.name, example.asked})
+
+        case :ets.lookup(done, example.name) do
+          [{_name, good?, cost}] ->
+            {:ok, %{data: %{good: good?}, cost: Decimal.new(cost), ms: 90_000}}
+
+          [] ->
+            {:later, if(example.name == "example 003", do: 20, else: 45)}
+        end
+      end)
+
+      %{over: fn name, good?, cost -> :ets.insert(done, {name, good?, cost}) end}
+    end
+
+    defp turn!(suite), do: suite |> row() |> Runner.run()
+
+    defp asked_now(names \\ []) do
+      receive do
+        {:asked, name, %{try: 1, tries: 1, run_id: _id}} -> asked_now([name | names])
+      after
+        0 -> Enum.sort(names)
+      end
+    end
+
+    test "is asked again later, two at a time, and written once it is over", ctx do
+      suite = suite!(ctx.site, "probe.slow")
+      examples!(suite, 3)
+      :ok = Evals.ask("probe.slow", ctx.site.id, "hand")
+
+      assert {:waits, 20} = turn!(suite)
+      assert [first, _second] = asked_now()
+      assert [%{state: :running, done: 0, about: %{"waiting" => [_, _]}}] = runs(suite)
+
+      ctx.over.(first, true, "0.10")
+      assert {:waits, _seconds} = turn!(suite)
+
+      # The place of the one that is over goes to the third, and the second is not lost.
+      assert ["example 001", "example 002", "example 003"] = asked_now()
+      assert [%{done: 1, about: %{"waiting" => [_, _]}}] = runs(suite)
+
+      for n <- 1..3, do: ctx.over.("example 00#{n}", true, "0.10")
+
+      assert :ended = turn!(suite)
+      assert [%{id: id, state: :done, passing: 3, cost: cost}] = runs(suite)
+      assert Decimal.equal?(cost, "0.33")
+      assert_received {:dropped, ^id}
+
+      for {_name, result} <- results(last_run(suite)), do: assert(result.ms == 90_000)
+    end
+
+    test "holds the most it may cost while it goes on", ctx do
+      suite = suite!(ctx.site, "probe.slow", cap: Decimal.new(3))
+      examples!(suite, 2, %{"good" => true, "worst" => "2"})
+      :ok = Evals.ask("probe.slow", ctx.site.id, "hand")
+
+      assert {:waits, _seconds} = turn!(suite)
+      assert [one] = asked_now()
+
+      # It cost much less than it might have, so the other fits now.
+      ctx.over.(one, true, "0.20")
+      assert {:waits, _seconds} = turn!(suite)
+      assert ["example 001", "example 002"] = asked_now()
+    end
+
+    test "is dropped when a person stops the run", ctx do
+      suite = suite!(ctx.site, "probe.slow")
+      examples!(suite, 1)
+      :ok = Evals.ask("probe.slow", ctx.site.id, "hand")
+      assert {:waits, 45} = turn!(suite)
+      [%{id: id} = run] = runs(suite)
+
+      run |> Ash.Changeset.for_update(:stop, %{}, opts(ctx)) |> Ash.update!()
+      assert_received {:dropped, ^id}
+      assert :nothing = turn!(suite)
+    end
+  end
+
   setup do
     on_exit(fn -> :persistent_term.erase({__MODULE__, :once}) end)
   end

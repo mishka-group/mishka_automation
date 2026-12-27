@@ -211,7 +211,8 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       view = open(admin(ctx))
       assert has_element?(view, "[data-testid=evals-later][data-part=builder]")
 
-      assert text(view, "[data-testid=evals-not-built]") =~ "Coding agents get theirs once"
+      assert text(view, "[data-testid=evals-not-built]") =~
+               "Bots get their suite the day they are here"
 
       view = open(admin(ctx), Routes.evals_path(filter: "workflows"))
       refute has_element?(view, "[data-testid=evals-later]")

@@ -100,7 +100,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Coding agents
 
-- [ ] **Coding agents have no suite on Evals:** it comes with the mode in which a site starts a coding agent by itself (push mode), and the page says so. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `lib/mishka_automation_web/evals/parts.ex`
 - [ ] **"New task" without a workflow reads neither the issue nor the link it is given:** its agent does. A task of the workflow "Issue to pull request" has both read. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/tasks/task_form.ex`
 - [ ] **The runner cannot be downloaded yet:** the files, their checksums and the steps on the page are ready, and nothing is released, so the page says so. It takes the tag `runner-v<version>` and then `runner_release` in `mix.exs` (`docs/coding.md`, "A release of the runner"). Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/machines/download.ex`
 - [ ] **Claude Code and Codex have only met a stand-in model in the runner:** OpenCode did real tasks with a real model, up to a pull request on a stand-in for GitHub. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/test/mishka_runner/real_agents_test.exs`
