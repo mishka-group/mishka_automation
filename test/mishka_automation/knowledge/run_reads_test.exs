@@ -90,6 +90,8 @@ defmodule MishkaAutomation.Knowledge.RunReadsTest do
     # A personal note in a memory everyone reads is its owner's alone too.
     note!(ctx.shared, title: "#{@word} in Site", text: @word, scope: :personal, actor: person)
     held = note!(nil, title: "#{@word} desk", text: @phone, actor: person, hold: "It waits.")
+    ask = %{note_id: held.id, to_scope: :site, why: "All need it."}
+    {:ok, _asked} = Scope.create(KnowledgeShareRequest, :ask, ask, person, ctx.site.id)
     index!(ctx.site)
     embed!(ctx.site)
     search(person, String.downcase(@word), site_id: ctx.site.id)
