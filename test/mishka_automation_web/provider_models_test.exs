@@ -523,19 +523,11 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       view |> element("[data-testid=provider-add-model]") |> render_click()
       assert has_element?(view, "#provider-model-window-body [data-panel-focus] input[type=text]")
 
-      # A form in a panel focuses its own first field as it is drawn, or the one in its own mark:
-      # both forms below what the panel opens on hold an empty mark.
-      assert has_element?(
-               view,
-               "#provider-model-window form[id^=provider-model-] > [data-panel-focus]"
-             )
-
       view |> element("[data-testid=provider-model-open-claude-opus-5-5]") |> render_click()
       top = "#provider-model-drawer-body [data-panel-focus]"
       assert has_element?(view, top <> " [tabindex='-1']", "Tool calls")
       refute has_element?(view, top <> " input")
-      price_form = "#provider-model-drawer form[id^=provider-price-]"
-      assert has_element?(view, price_form <> " > [data-panel-focus]")
+      assert has_element?(view, "#provider-model-drawer form[id^=provider-price-]")
 
       # With no list above it, the window opens on the form.
       %{provider: provider} = stand_in!(ctx)

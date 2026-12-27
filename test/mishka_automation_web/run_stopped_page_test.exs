@@ -81,15 +81,19 @@ defmodule MishkaAutomationWeb.RunStoppedPageTest do
     |> then(&(build_conn_for_host() |> log_in(&1)))
   end
 
-  # The form is given the field the refusal names to open on, none when it names none. A focus sent
-  # beside the form's own is not kept by the browser, so none is sent.
-  # TODO: read the mark of `focus_field` in the form (`#...-field-per_run[data-panel-focus]`) once
-  # gervaz with mishka_gervaz#82 is released.
+  # The form opens on the field the refusal names, on its own first one when it names none. A focus
+  # sent beside the form's own is not kept by the browser, so none is sent.
   defp focused!(page, field) do
-    {:ok, %{assigns: %{budget_form: form}}} = Phoenix.LiveView.Debug.socket(page.pid)
-    assert form.focus == field
     refute_push_event(page, "gervaz:exec-js", %{js: _focus}, 0)
-    field && assert has_element?(page, "form[id^=trust-budget-form] input[name$='[#{field}]']")
+    marked = "form[id^=trust-budget-form] [data-panel-focus]"
+
+    case field do
+      nil ->
+        refute has_element?(page, marked)
+
+      field ->
+        assert has_element?(page, "#{marked}[id$='-field-#{field}'] input[name$='[#{field}]']")
+    end
   end
 
   for {name, attrs, advice, field} <- [

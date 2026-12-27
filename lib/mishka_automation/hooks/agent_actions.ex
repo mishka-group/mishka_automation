@@ -896,6 +896,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {KnowledgeNote, [:of_version],
            "the read a version reaches its note through, archived ones too; an agent reads the note itself"},
           {KnowledgeNoteVersion, [:read], @primary},
+          {KnowledgeNoteVersion, [:of_waiting],
+           "which notes wait for a person, asked by the hub itself before it hands on a note's words"},
           {KnowledgeNoteVersion, [:write], "a version, written only by its note's add and edit"},
           {KnowledgeItem, [:read], @primary},
           {KnowledgeItem, [:engine_read, :index, :give_up], @engine},

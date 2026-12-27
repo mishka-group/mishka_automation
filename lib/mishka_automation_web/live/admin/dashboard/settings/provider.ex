@@ -2157,9 +2157,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               @add_kept
             )
           }
-        >
-          <:body :if={@listed?}><.focus_elsewhere /></:body>
-        </.live_component>
+        />
         <:footer>
           <span class="flex-auto"></span>
           <Components.action_button phx-click={Windows.ask_close(@model_window)}>
@@ -2280,9 +2278,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               current_user={@current_user}
               submit={:external}
               defaults={price_defaults(@provider, @model)}
-            >
-              <:body><.focus_elsewhere /></:body>
-            </.live_component>
+            />
             <div class="mt-2 flex justify-end">
               <Components.action_button
                 id="provider-model-price-save"
@@ -2326,19 +2322,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         </:footer>
       </Windows.drawer>
 
-      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
-    """
-  end
-
-  # Drawn in a form below what its panel opens on. A gervaz form in a panel focuses its own first
-  # field as it is drawn, or the field in its own `data-panel-focus`: this one holds none, so the
-  # form takes no focus and the panel does not scroll down to it.
-  defp focus_elsewhere(assigns) do
-    ~H"""
-    <span hidden data-panel-focus></span>
     """
   end
 

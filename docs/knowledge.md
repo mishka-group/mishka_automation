@@ -1006,7 +1006,7 @@ follows with no index job. Keep narrow asks for a reason the asker hears
 (`automation:knowledge:share_answered`); Undo (10 minutes, the person who answered, only of the newest answer about the note, and never of a note a person moved since) puts the note
 back and opens the request with a new card; `look_again_at` opens an approved one again by an
 AshOban trigger. The answer an Undo or that date clears stays in the request's `past`, with who, when and why
-(`Changes.KnowledgeShareLog`), so the note's Sharing tab lists every answer, Undo and take-back for whoever reads the note. A person who may share answers from Knowledge without the Decisions area
+(`Changes.KnowledgeShareLog`), so the note's Sharing tab lists every answer, Undo and take-back for whoever reads the note, and each step of the note's own `history` with its person, a move with both memories (an answer that moves the note writes one too). A person who may share answers from Knowledge without the Decisions area
 (`Checks.ShareCard`); the card's audience still decides who. Hooks `knowledge:share:asked` and
 `knowledge:share:decided`, telemetry `[:mishka_cms, :automation_knowledge, :share, :asked |
 :decided]`. A held note's page says who kept it and that no search finds it yet; a run's "What it

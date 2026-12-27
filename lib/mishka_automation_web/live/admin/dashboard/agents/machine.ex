@@ -543,7 +543,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
           gettext("The hub refused this call. The tool policy of the site decides, not the machine.")
         }
       />
-      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
   use MishkaAutomation.Test.KnowledgePageCase
 
   import MishkaAutomation.Test.Knowledge,
-    only: [decide_share: 4, index!: 1, reader: 2, share_request: 1]
+    only: [memory!: 2, decide_share: 4, index!: 1, reader: 2, share_request: 1]
 
   require Ash.Query
 
@@ -443,6 +443,67 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
       assert {"share_approved", shared} = List.last(history(view))
       assert shared =~ "Approved by"
       refute render(view) =~ "It is ready now"
+    end
+
+    test "\"Only me\" says who did it, and each move is a line of its own", ctx do
+      note = note!(ctx, title: "Mine", text: "Mine.", scope: :personal, actor: ctx.writer)
+      writer = MishkaAutomation.People.display(ctx.writer)
+      other = memory!(ctx.site, kind: :shared, name: "Team notes", actor: ctx.site_admin)
+      {:ok, _kept} = MishkaAutomation.Scope.update(note, :keep_mine, %{}, ctx.writer)
+
+      {:ok, view, _html} = open_knowledge(ctx.writer_conn, :note, note, tab: "sharing")
+      render_async(view)
+      assert [{"kept", _saved}, {"mine", mine}] = history(view)
+      assert mine =~ "Kept for its owner alone"
+      assert mine =~ "“Only me” by #{writer}"
+
+      {:ok, site_memory} = MishkaAutomation.Knowledge.site_memory(ctx.site.id)
+      shared = note!(ctx, title: "Shared", text: "Shared.", scope: :site)
+
+      {:ok, _moved} =
+        MishkaAutomation.Scope.update(
+          shared,
+          :move,
+          %{memory_id: other.id, why: "The team's"},
+          ctx.site_admin
+        )
+
+      {:ok, view, _html} = open_knowledge(ctx.writer_conn, :note, shared, tab: "sharing")
+      render_async(view)
+      assert {"moved", moved} = List.last(history(view))
+      assert moved =~ "Moved from #{site_memory.name} to Team notes"
+      assert moved =~ ~s(By #{MishkaAutomation.People.display(ctx.site_admin)}: "The team's")
+    end
+
+    test "a yes that moves a note writes the move too, and names no notebook of somebody else's",
+         ctx do
+      {:ok, site_memory} = MishkaAutomation.Knowledge.site_memory(ctx.site.id)
+
+      own =
+        MishkaAutomation.Test.Knowledge.note!(nil, title: "Own", text: "Own.", actor: ctx.writer)
+
+      {:ok, _asked} =
+        MishkaAutomation.Scope.update(
+          own,
+          :move,
+          %{memory_id: site_memory.id, why: "All read it"},
+          ctx.writer
+        )
+
+      {:ok, _shared} =
+        own |> share_request() |> decide_share("approved", ctx.site_admin, note: "Useful")
+
+      admin = MishkaAutomation.People.display(ctx.site_admin)
+
+      for {conn, left} <- [{ctx.writer_conn, "Moved from "}, {ctx.site_admin_conn, "Moved to "}] do
+        {:ok, view, _html} = open_knowledge(conn, :note, own, tab: "sharing")
+        render_async(view)
+
+        assert [{"kept", _saved}, {"moved", moved}, {"share_approved", _yes}] = history(view)
+        assert moved =~ left
+        assert moved =~ site_memory.name
+        assert moved =~ "By #{admin}"
+      end
     end
 
     test "a master in an undone answer is \"A master\" to the site, and an outsider reads no history",

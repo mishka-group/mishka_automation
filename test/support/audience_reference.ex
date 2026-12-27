@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Test.AudienceReference do
       lock apart), `only_named` keeping the cards that name them;
     * `lock/3`: what locks an MCP hub card for the person, and a card that asks to share a note:
       the people who decide read the note while it waits, once its owner asked by their own hand;
-    * `answers?/3`: whether they may answer it, `waits?/4` and no lock.
+    * `answers?/3`: whether they may answer it, `waits?/4` and no lock;
+    * `only_reads?/3`: whether a card that waits for them is one they can neither answer nor end.
   """
 
   alias MishkaAutomation.Helpers.Value
@@ -140,6 +141,23 @@ defmodule MishkaAutomation.Test.AudienceReference do
 
   defp asked_lock(%{note: %{scope: :personal}, request: %{owner_asked: false}}), do: :owner_first
   defp asked_lock(_card), do: :none
+
+  @doc "Whether `person`, whom `card` waits for, can neither answer nor end it."
+  @spec only_reads?(map(), map(), map()) :: boolean()
+  def only_reads?(card, person, world),
+    do:
+      (card.decision || %{})["not_by"] == person.id or
+        (card.purpose == :hub and lock(card, person, world) in [:rights, :master_only])
+
+  @doc "The last groups of the deck: 6 for a card `person` can only read, 5 for one they can only end, else nil."
+  @spec stands_last(map(), map(), map()) :: 5 | 6 | nil
+  def stands_last(card, person, world) do
+    cond do
+      only_reads?(card, person, world) -> 6
+      lock(card, person, world) in [:own, :gone] -> 5
+      true -> nil
+    end
+  end
 
   # The rights of then, when the card kept them; an older card's are those of now, and nobody but a
   # master knows them once they are none.

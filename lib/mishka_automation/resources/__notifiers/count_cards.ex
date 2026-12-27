@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
   changes, its site's open cards (those that wait for their note's owner alone apart,
   `MishkaAutomation.Decisions.Audience.unasked/0`) are counted once, after the commit, and put in the core's
   `MishkaCmsCore.Sidebar.Counts` (`automation.decisions`, amber above zero). A new card also tells
-  the people who may answer it (`MishkaAutomation.Decisions.Notices.new_card/1`).
+  the people who may answer it (`MishkaAutomation.Decisions.Notices.new_card/1`), and after any change but
+  a reminder the unread reminders of the site say what waits now (`Notices.settle_reminders/1`).
 
   It is an Ash notifier, so it runs after the outermost transaction commits, even when the card
   changes inside another action's transaction (a cancelled run closes its open cards with
@@ -35,10 +36,11 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
   @key "automation.decisions"
 
   @impl true
-  def notify(%Notification{action: %{type: type}, data: %{kind: :decision} = wait})
+  def notify(%Notification{action: %{type: type, name: name}, data: %{kind: :decision} = wait})
       when type in [:create, :update] do
     if type == :create, do: Notices.new_card(wait)
     count(wait.site_id)
+    if name != :remind, do: Notices.settle_reminders(wait.site_id)
     :ok
   end
 

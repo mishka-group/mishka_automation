@@ -36,7 +36,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
   alias MishkaAutomation.Repo
   alias MishkaAutomation.Resources.Calculations.VersionChanges
-  alias MishkaAutomation.Test.StaleVersion
+  alias MishkaAutomation.Test.{Leaving, StaleVersion}
   alias MishkaAutomationWeb.Workflow.Page
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
@@ -1539,10 +1539,6 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view
     end
 
-    # What the browser's guard sends for a pressed link.
-    defp leave(view, to),
-      do: view |> element("#automation-leave-guard") |> render_hook("leaving", %{"to" => to})
-
     defp save_settings(view, values),
       do: view |> form("[id^=workflow-settings] form", %{"form" => values}) |> render_submit()
 
@@ -1949,14 +1945,14 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert has_element?(view, "[data-testid=settings-dirty]")
       assert has_element?(view, armed)
-      leave(view, runs)
+      Leaving.leave(view, runs)
       assert has_element?(view, "[data-role=gervaz-question]", "Discard your changes?")
       refute has_element?(view, armed)
       render_click(view, "question_cancel", %{})
       assert has_element?(view, armed)
 
       for outside <- ["https://evil.test/", "//evil.test", "/\\evil.test"] do
-        leave(view, outside)
+        Leaving.leave(view, outside)
         refute has_element?(view, "[data-role=gervaz-question]")
       end
 
@@ -1970,14 +1966,81 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       |> render_change()
 
       assert has_element?(view, armed)
-      leave(view, runs)
+      Leaving.leave(view, runs)
       render_submit(view, "question_confirm", %{})
       assert_redirect(view, runs)
       assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).keep_days == 365
 
       view = settings(ctx.conn, workflow)
-      leave(view, runs)
+      Leaving.leave(view, runs)
       assert_redirect(view, runs)
+    end
+
+    test "Back asks first while the settings hold changes, then takes the browser's own step",
+         ctx do
+      workflow = live!(ctx)
+      path = MishkaAutomationWeb.Routes.workflow_path(workflow.id)
+      view = settings(ctx.conn, workflow)
+      guard = "#automation-leave-guard[data-forms=true]"
+
+      Leaving.leave(view, path, step: true, patch: true)
+      assert_push_event(view, "pb:leave-step", %{})
+      refute Leaving.asks?(view)
+
+      view
+      |> form("[id^=workflow-settings] form", %{"form" => %{"keep_days" => "365"}})
+      |> render_change()
+
+      # The same tab at another address keeps the form, and a page load of it does not.
+      Leaving.leave(view, path <> "?tab=settings&range=week", step: true, patch: true)
+      assert_push_event(view, "pb:leave-step", %{})
+      refute Leaving.asks?(view)
+
+      Leaving.leave(view, path <> "?tab=settings", step: true, patch: false)
+      assert Leaving.asks?(view)
+      assert has_element?(view, guard <> "[data-asking=true][data-armed=false]")
+      render_click(view, "question_cancel", %{})
+      assert has_element?(view, guard <> "[data-asking=false][data-armed=true]")
+      refute_push_event(view, "pb:leave-step", %{}, 0)
+
+      Leaving.leave(view, path <> "?tab=overview", step: true, patch: true)
+      assert Leaving.asks?(view)
+      render_submit(view, "question_confirm", %{})
+      assert_push_event(view, "pb:leave-step", %{})
+      assert has_element?(view, "[data-testid=workflow-settings]")
+    end
+
+    test "a second Back over the open question goes, and the question with it", ctx do
+      workflow = live!(ctx)
+      path = MishkaAutomationWeb.Routes.workflow_path(workflow.id)
+      view = settings(ctx.conn, workflow)
+
+      view
+      |> form("[id^=workflow-settings] form", %{"form" => %{"keep_days" => "365"}})
+      |> render_change()
+
+      Leaving.leave(view, path <> "?tab=overview", step: true, patch: true)
+      assert Leaving.asks?(view)
+
+      render_patch(view, path <> "?tab=overview")
+      refute Leaving.asks?(view)
+      refute Leaving.armed?(view)
+    end
+
+    test "a tab pressed before the page heard the last key asks as the others do", ctx do
+      workflow = live!(ctx)
+      path = MishkaAutomationWeb.Routes.workflow_path(workflow.id)
+      view = settings(ctx.conn, workflow)
+
+      view
+      |> form("[id^=workflow-settings] form", %{"form" => %{"keep_days" => "365"}})
+      |> render_change()
+
+      Leaving.leave(view, path <> "?tab=overview", patch: true)
+      assert Leaving.asks?(view)
+      render_submit(view, "question_confirm", %{})
+      assert_patch(view, path <> "?tab=overview")
+      refute Leaving.armed?(view)
     end
 
     test "a new project asks first, then moves it and saves", ctx do

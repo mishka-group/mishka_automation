@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
   alias MishkaAutomation.Knowledge.Capture
   alias MishkaAutomation.Knowledge.Page.CaptureForm
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeNote}
+  alias MishkaAutomation.Test.Leaving
 
   @page """
   <html><head><title>Your app already has an MCP server</title></head>
@@ -54,6 +55,24 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     view
     |> form("[id^=knowledge-capture-form] form")
     |> render_submit(%{"form" => params})
+  end
+
+  test "a typed capture is not left without asking, and nothing is asked once it is kept", ctx do
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+    refute Leaving.armed?(view)
+
+    view
+    |> form("[id^=knowledge-capture-form] form")
+    |> render_change(%{"form" => %{"url" => @url}})
+
+    Leaving.leave(view, "/admin/dashboard/automation")
+    assert Leaving.asks?(view)
+    render_click(view, "question_cancel", %{})
+    assert Leaving.armed?(view)
+
+    save(view, %{"url" => @url})
+    refute Leaving.armed?(view)
   end
 
   test "a new file may be a recording the media library of the running core takes", ctx do

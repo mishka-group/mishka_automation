@@ -762,7 +762,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       public? true
       default []
 
-      description "What people did to it besides editing, oldest first: `what` (old, fresh, archived, back, moved), `why`, `by_id`, `at`, and for a move `from` (the memory it left)."
+      description "What people did to it besides editing, oldest first: `what` (old, fresh, archived, back, mine, moved, placed), `why`, `by_id`, `at`, and for a move `from` (the memory it left) and `to` (the one it went to)."
     end
 
     attribute :about_step_id, :string do

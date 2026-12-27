@@ -1228,6 +1228,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
             loading?={@cards_loading?}
             failed={@failed[:cards]}
             person={@person}
+            only_read={@found.only_read}
             answer_time={@answer_time}
           />
         </div>

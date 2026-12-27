@@ -59,7 +59,8 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     assert has_element?(view, "[data-testid=hub-row-rules][data-row=mcp]")
     assert has_element?(view, "[data-testid=hub-rules-fold][data-alone]")
 
-    assert has_element?(view, "#hub-row-rules-table-total", "0")
+    refute has_element?(view, "#hub-row-rules-table-total"), "it counts nothing"
+    assert has_element?(view, "[data-testid=hub-row-rules-table]", "No rule of its own yet")
 
     add(view, %{"tools" => [@draft], "cap" => "never"})
     assert_receive {:hub_rules, _site, :mcp}
@@ -68,7 +69,6 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     assert has_element?(view, row(id) <> " [data-testid=hub-rule-tool]", @draft)
     assert has_element?(view, row(id) <> " [data-testid=hub-rule-cap][data-cap=never]")
     assert has_element?(view, row(id) <> " [data-testid=hub-rule-source][data-source=own]")
-    assert has_element?(view, "#hub-row-rules-table-total", "1")
 
     {:ok, tools, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "tools")
 

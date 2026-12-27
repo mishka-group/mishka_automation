@@ -31,15 +31,16 @@ defmodule MishkaAutomation.People.Roster do
   nil when none is set; on All sites both are summed over the sites), on one person's read the
   steps their own agent did this month (`own_steps`, `MishkaAutomation.Usage`'s `own_agent`), the
   last thing they did (`last_run`, `last_answer`, `last_version`, `last_level`),
-  whether they are removed now (`removed`) and how many open decision cards wait for them
-  (`waiting`, by the one rule of `MishkaAutomation.Decisions.Audience`), and whether they may
+  whether they are removed now (`removed`) and how many open decision cards wait for them that
+  they can answer or end (`waiting`, by the one rule of `MishkaAutomation.Decisions.Audience`; on one
+  person's read the ones they can only read too, `only_read`), and whether they may
   answer a card at all (`approver_expr/1`). The database answers it in one query; their
   permissions are one more.
 
   ## Who a card waits for
 
   The rule is `MishkaAutomation.Decisions.Audience`'s, the deck's and the answer's: each row
-  counts the open cards that wait for the person in the same query (`waiting`), and the
+  counts the open cards the person can answer or end in the same query (`waiting`), and the
   filters of the People numbers (`approver_expr/1`, `owner_expr/0`, `opens_expr/0`,
   `waited_expr/1`) ask it in the database. `MishkaAutomation.People.Tiles` counts with them.
   """
@@ -82,7 +83,7 @@ defmodule MishkaAutomation.People.Roster do
   @covering ["*", "admin:*"] ++ ~w(admin:dashboard:* admin:api:*)
   @owners @covering ++ @all
   @fields [:id, :email, :name, :site_id]
-  @counts ~w(made notes bots runs answered waiting unpriced_calls own_steps)a
+  @counts ~w(made notes bots runs answered waiting only_read unpriced_calls own_steps)a
   @numbers [
     :made,
     :notes,
@@ -252,7 +253,17 @@ defmodule MishkaAutomation.People.Roster do
         query,
         :waiting,
         Wait,
-        open_cards_of(site_id),
+        open_cards_of(site_id, &Audience.acts_on/1),
+        site_id
+      )
+
+  defp number(query, :only_read, _times, site_id),
+    do:
+      count(
+        query,
+        :only_read,
+        Wait,
+        open_cards_of(site_id, &Audience.only_reads/1),
         site_id
       )
 
@@ -413,7 +424,7 @@ defmodule MishkaAutomation.People.Roster do
     case Ecto.UUID.cast(id) do
       {:ok, id} ->
         site_id
-        |> query(now, [:own_steps | @numbers])
+        |> query(now, [:own_steps, :only_read | @numbers])
         |> kept(site_id, kept?)
         |> Ash.Query.filter(id == ^id)
         |> Ash.read_one!(authorize?: false, tenant: nil)
@@ -701,12 +712,14 @@ defmodule MishkaAutomation.People.Roster do
     end
   end
 
-  # The cards that wait for the person of the row, by the one rule (`Decisions.Audience`); the
-  # roles that answer are those of `site_id`'s table, or of each card's own site on All sites.
-  defp open_cards_of(nil), do: Audience.open_cards_of(Audience.parent_person(), :all)
-
-  defp open_cards_of(site_id),
-    do: Audience.open_cards_of(Audience.parent_person(), {:site, site_id})
+  # The cards that wait for the person of the row and are true to `rule`, by the one rule
+  # (`Decisions.Audience`); the roles that answer are those of `site_id`'s table, or of each card's own
+  # site on All sites.
+  defp open_cards_of(site_id, rule) do
+    person = Audience.parent_person()
+    sites = if site_id, do: {:site, site_id}, else: :all
+    expr(^Audience.open_cards_of(person, sites) and ^rule.(person))
+  end
 
   # An unrelated `exists` held to the site (when one is given): the filter of its target gets
   # `site_id == ^site_id` beside its own.

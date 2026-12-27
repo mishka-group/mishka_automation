@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Hooks.CodingTemplates do
     Template.PrBabysitter,
     Template.CveWatch,
     Template.PostDeploy,
-    Template.Dedupe
+    Template.Dedupe,
+    Template.FlakyTests
   ]
 
   @impl true
