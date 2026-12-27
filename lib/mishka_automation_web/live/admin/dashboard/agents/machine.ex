@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       MishkaAutomationWeb.SidebarMenu.permissions("automation.agents.machine")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :machine})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Coding, CodingMachine, Topics}
@@ -42,7 +43,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   alias MishkaAutomation.Coding.Machines
   alias MishkaAutomation.Coding.Machines.{Download, EditForm, Price, Steps, UnpairForm, Work}
   alias MishkaAutomationWeb.Coding.{MachineTabs, MachineWords, Pairing, Parts}
-  alias MishkaAutomationWeb.{Components, Leave, Live, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, Live, RecordSite, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.Calls
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -443,7 +444,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       <RecordPage.not_here
         :if={@on?}
         title={gettext("This machine is not here")}
-        text={gettext("It may have been removed, or the address may be wrong.")}
+        text={
+          RecordSite.why(
+            @current_user,
+            gettext("It may have been removed, or the address may be wrong.")
+          )
+        }
         back={gettext("Back to Coding agents")}
         navigate={Routes.agents_path()}
         testid="agent-machine-not-here"

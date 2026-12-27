@@ -55,12 +55,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.hub.mcp")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :mcp})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Hub.{Open, RuleForm}
   alias MishkaAutomation.Hub.Page.{Facts, McpPage, TakeOffForm}
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, Topics}
-  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, RecordSite, Routes, UIAdapter}
 
   alias MishkaAutomationWeb.Hub.{
     Actions,
@@ -385,7 +386,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
       <RecordPage.not_here
         title={gettext("This MCP is not here")}
         text={
-          gettext("It may belong to another site, it may be removed, or the address may be wrong.")
+          RecordSite.why(
+            @current_user,
+            gettext("It may belong to another site, it may be removed, or the address may be wrong.")
+          )
         }
         back={gettext("Back to the MCP hub")}
         navigate={Routes.hub_path()}

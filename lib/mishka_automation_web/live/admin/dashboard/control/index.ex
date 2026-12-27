@@ -111,6 +111,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.control_room")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :trace})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   @read_event [:mishka_cms, :automation_control, :read]

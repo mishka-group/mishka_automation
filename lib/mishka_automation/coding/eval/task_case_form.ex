@@ -66,6 +66,15 @@ defmodule MishkaAutomation.Coding.Eval.TaskCaseForm do
         end
       end
 
+      layout do
+        notice :unconnected do
+          position {:before_group, :case}
+          type :warning
+          show_when &Choices.unconnected?/1
+          render &MishkaAutomationWeb.Coding.Parts.unconnected/2
+        end
+      end
+
       fields do
         field :opened, :hidden
 
@@ -157,18 +166,13 @@ defmodule MishkaAutomation.Coding.Eval.TaskCaseForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Connection") end
-            placeholder fn -> dgettext("mishka_gervaz", "The only one of this site") end
+            placeholder fn -> dgettext("mishka_gervaz", "Pick a connection") end
 
             empty_text fn ->
               dgettext("mishka_gervaz", "No connection for this project matches")
             end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Pick one when this site has more than one connection to the place its code is kept."
-              )
-            end
+            description &Choices.connection_text/1
           end
         end
 
@@ -184,12 +188,7 @@ defmodule MishkaAutomation.Coding.Eval.TaskCaseForm do
               dgettext("mishka_gervaz", "None by that name. Write the whole owner/name.")
             end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Those the connection reaches. The machine must be able to reach it too."
-              )
-            end
+            description &Choices.repository_text/1
           end
         end
 
@@ -430,7 +429,7 @@ defmodule MishkaAutomation.Coding.Eval.TaskCaseForm do
   @spec says() :: String.t()
   def says, do: dgettext("mishka_gervaz", "A small task, and what must hold when it is done.")
 
-  @doc "What the form starts with for the case it edits, or for a new one in the `suite`. Two reads for a new one."
+  @doc "What the form starts with for the case it edits, or for a new one in the `suite`. One read, three for a new one."
   @spec defaults(MishkaAutomation.EvalCase.t() | nil, %{suite: struct(), actor: map()}) :: map()
   def defaults(nil, %{suite: %{site_id: site_id}, actor: actor}) do
     works = Coding.Machines.Open.projects(site_id)
@@ -438,6 +437,7 @@ defmodule MishkaAutomation.Coding.Eval.TaskCaseForm do
 
     %{
       works: works,
+      connected: Choices.connected(site_id),
       project_id: project && project.id,
       checks: Choices.usual_checks(),
       rounds: Coding.settings(site_id).rounds,
@@ -449,7 +449,12 @@ defmodule MishkaAutomation.Coding.Eval.TaskCaseForm do
 
   def defaults(kase, _context) do
     kept = kept(kase)
-    Map.merge(kept, %{case_id: kase.id, opened: Meanwhile.opened(kept)})
+
+    Map.merge(kept, %{
+      case_id: kase.id,
+      opened: Meanwhile.opened(kept),
+      connected: Choices.connected(kase.site_id)
+    })
   end
 
   @doc "What `kase` has for each field the form saves."

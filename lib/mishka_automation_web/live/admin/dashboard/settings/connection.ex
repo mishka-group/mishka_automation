@@ -90,6 +90,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       MishkaAutomationWeb.SidebarMenu.permissions("automation.settings.connection")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :connection})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Connection, Scope, Workflow}
@@ -98,7 +99,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.{Channels, Providers, SecretForm}
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Leave, Meanwhile, Routes, UIAdapter, Undo}
+  alias MishkaAutomationWeb.{Components, Leave, Meanwhile, RecordSite, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
@@ -771,8 +772,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       <RecordPage.not_here
         title={gettext("This connection is not here")}
         text={
-          gettext(
-            "It may have been removed, or it belongs to another site. The connections of this site are on the Settings page."
+          RecordSite.why(
+            @current_user,
+            gettext(
+              "It may have been removed, or it belongs to another site. The connections of this site are on the Settings page."
+            )
           )
         }
         back={gettext("All connections")}

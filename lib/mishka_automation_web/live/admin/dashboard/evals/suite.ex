@@ -69,6 +69,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.eval_suite")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :suite})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   require Ash.Query
@@ -108,7 +109,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   alias MishkaAutomation.Resources.Checks.EvalReach
   alias MishkaAutomation.Settings.{Features, SiteLimits}
-  alias MishkaAutomationWeb.{Components, Design, Leave, Routes, SidebarMenu, UIAdapter}
+
+  alias MishkaAutomationWeb.{
+    Components,
+    Design,
+    Leave,
+    RecordSite,
+    Routes,
+    SidebarMenu,
+    UIAdapter
+  }
 
   alias MishkaAutomationWeb.Evals.{
     BesideLive,
@@ -1251,7 +1261,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       <RecordPage.not_here
         :if={@missing == :not_here}
         title={gettext("This suite is not here")}
-        text={gettext("It may have been deleted, or the address may be wrong.")}
+        text={
+          RecordSite.why(
+            @current_user,
+            gettext("It may have been deleted, or the address may be wrong.")
+          )
+        }
         back={(@evals? && gettext("Back to Evals")) || gettext("Back to Automation")}
         navigate={back(assigns)}
         testid="eval-suite-not-here"
