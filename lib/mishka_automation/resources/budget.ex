@@ -35,6 +35,9 @@ defmodule MishkaAutomation.Budget do
     * a project's, a team's, a person's and the site's are set and raised by the site's owner;
       a publisher of the project may lower the project's, and a person their own.
 
+  The budget of an archived workflow is neither set nor changed until the workflow is restored
+  (`MishkaAutomation.Resources.Validations.WorkflowNotArchived`); it may be removed.
+
   A refusal says so in a sentence (`MishkaAutomation.Spend.set_refused/2`,
   `MishkaAutomation.Spend.raise_refused/2`). Every one also needs the workflow area of
   Automation, and a site user writes only on their own site (`:set`, `:change`; a master names
@@ -74,6 +77,7 @@ defmodule MishkaAutomation.Budget do
 
   alias MishkaAutomation.Resources.Changes.{CloseCapCard, ReleaseBudgetHeld, TellAgain}
   alias MishkaAutomation.Resources.Checks.{BudgetRaised, Master}
+  alias MishkaAutomation.Resources.Validations.WorkflowNotArchived
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -255,6 +259,11 @@ defmodule MishkaAutomation.Budget do
       validate {TenantContext, require_master: false}
       validate MishkaAutomation.Resources.Validations.BudgetScope
       validate compare(:cap, greater_than: 0), where: [attribute_does_not_equal(:scope, :person)]
+
+      validate {WorkflowNotArchived, of: :budget},
+        where: [attribute_equals(:scope, :workflow)],
+        before_action?: true
+
       change relate_actor(:set_by, allow_nil?: true)
     end
 
@@ -266,6 +275,11 @@ defmodule MishkaAutomation.Budget do
       change TenantFromSite
       validate MishkaAutomation.Resources.Validations.BudgetScope
       validate compare(:cap, greater_than: 0), where: [attribute_does_not_equal(:scope, :person)]
+
+      validate {WorkflowNotArchived, of: :budget},
+        where: [attribute_equals(:scope, :workflow)],
+        before_action?: true
+
       change relate_actor(:set_by, allow_nil?: true)
     end
 
@@ -275,6 +289,11 @@ defmodule MishkaAutomation.Budget do
       accept @fields
       validate {TenantContext, require_master: false}
       validate compare(:cap, greater_than: 0), where: [attribute_does_not_equal(:scope, :person)]
+
+      validate {WorkflowNotArchived, of: :budget},
+        where: [attribute_equals(:scope, :workflow)],
+        before_action?: true
+
       change relate_actor(:set_by, allow_nil?: true)
       change TellAgain
       change {CloseCapCard, told: :held_told_for, key: "budget_id"}
@@ -289,6 +308,11 @@ defmodule MishkaAutomation.Budget do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       validate compare(:cap, greater_than: 0), where: [attribute_does_not_equal(:scope, :person)]
+
+      validate {WorkflowNotArchived, of: :budget},
+        where: [attribute_equals(:scope, :workflow)],
+        before_action?: true
+
       change relate_actor(:set_by, allow_nil?: true)
       change TellAgain
       change {CloseCapCard, told: :held_told_for, key: "budget_id"}

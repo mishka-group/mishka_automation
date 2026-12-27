@@ -95,7 +95,8 @@
 - The waiting cards of an agent end by themselves when the person it acts for can no longer use the hub, with one line in
   Activity, and the agent reads why. Hosts run `mix ash.codegen` and `mix ash.migrate` for a new column and index.
 - An archived workflow's page rests every button that would start or change something, with the reason on hover, and the
-  actions behind them refuse too: its triggers, settings, level and kept memory stay as they are until it is restored.
+  actions behind them refuse too: its triggers, settings, level, budget and kept memory stay as they are until it is
+  restored. A budget it has can still be deleted on Trust and budgets.
 - A decision card that waits since before titles said names is titled with its tool's name on the Decisions page.
 - Settings, Connections keeps the health in sight on a laptop: a narrower table leaves out other values
   instead of cutting it.
