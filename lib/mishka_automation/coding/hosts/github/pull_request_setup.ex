@@ -71,7 +71,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
           readonly &AskSetup.looking?/1
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Pushed branch") end
+            label fn -> dgettext("mishka_gervaz", "Branch") end
             placeholder fn -> "{{steps.task.output.branch}}" end
           end
         end
