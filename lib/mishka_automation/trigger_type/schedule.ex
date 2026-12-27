@@ -102,7 +102,7 @@ defmodule MishkaAutomation.TriggerType.Schedule do
 
   @impl true
   def code(%{"cron" => cron} = settings, context),
-    do: "#{cron} · #{SiteClock.schedule_zone(settings, site(context))}"
+    do: "#{cron} · #{settings |> SiteClock.schedule_zone(site(context)) |> SiteClock.zone_name()}"
 
   def code(_settings, _context), do: ""
 

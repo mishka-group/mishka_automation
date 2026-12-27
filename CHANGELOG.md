@@ -3,6 +3,7 @@
 ## 0.0.1
 
 - Initial version
+- The line of a schedule's cron says its time zone by the name people call it by.
 - A decision card that shows what the run or a step handed on calls a record by its title or name alone. Its id is
   behind "Show all".
 - A decision card of another site than the picked one, opened from a link, says whose it is and whose list stands beside

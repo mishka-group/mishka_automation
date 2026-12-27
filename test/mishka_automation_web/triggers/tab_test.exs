@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Signal
+  alias MishkaAutomation.{Signal, SiteClock}
   alias MishkaAutomation.Test.Leaving
   alias MishkaAutomation.Triggers.TriggerForm
   alias MishkaCmsCore.Accounts.AdminSite
@@ -140,7 +140,9 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
     assert has_element?(view, "[data-testid=record-tabs-triggers-count]", "2")
     assert has_element?(view, "[data-testid=trigger-from-builder]")
-    assert has_element?(view, "[data-testid=trigger-code]", "0 2 * * * · Etc/UTC")
+    code = view |> element("[data-testid=trigger-code]") |> render()
+    assert code =~ "0 2 * * * · #{SiteClock.zone_name("Etc/UTC")}"
+    refute code =~ "Etc/UTC"
     assert has_element?(view, "[data-testid=trigger-edit-builder]")
     refute has_element?(view, "[data-testid=trigger-remove]")
     assert has_element?(view, "[data-testid=trigger-by-hand]")
