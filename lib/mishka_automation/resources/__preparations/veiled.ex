@@ -21,6 +21,12 @@ defmodule MishkaAutomation.Resources.Preparations.Veiled do
     * `answer` keeps the answer without its words, `then_text` what follows such an answer, and
       `given_note` is left out.
 
+  A card that asks to share a note (`purpose: :share`) is read whole by the people who decide it
+  while it waits, and by the note's owner. For anyone else, and for the deciders once it was
+  answered or closed, unless they may read the note itself, its title is "A note asks to be shared
+  with the whole site" (`MishkaAutomation.Knowledge.ShareCard.title_for_anyone/1`) and its `decision`
+  keeps the place it asks for, who answers it and nothing of the note.
+
   Any other card is as it is: a run's card shows its run, to whom its project lets read that run
   (ADR 0045).
 
@@ -37,7 +43,7 @@ defmodule MishkaAutomation.Resources.Preparations.Veiled do
 
   require Ash.Query
 
-  alias MishkaAutomation.Decisions.Audience
+  alias MishkaAutomation.Decisions.{Audience, Card}
   alias MishkaAutomation.Hub.Asked
   alias MishkaAutomation.Resources.Changes.KeepAnswer
 
@@ -46,13 +52,17 @@ defmodule MishkaAutomation.Resources.Preparations.Veiled do
   @kept ~w(kind card_class prompt tool subject agent app via chips acts_as answered_by expires_at
     next back_to may_send_back tried_on window_closed gone drawn)
 
+  # The question and the subject of a share card hold the title of its note.
+  @kept_of_share (@kept -- ~w(prompt subject)) ++ ~w(to why)
+
   @doc "The fields that hold a card's words."
   @spec words() :: [atom()]
   def words, do: @words
 
-  @doc "What a card's `decision` keeps for a reader who may not open its record."
-  @spec kept() :: [String.t()]
-  def kept, do: @kept
+  @doc "What a card's `decision` keeps for a reader who may not open its record, by its purpose."
+  @spec kept(atom()) :: [String.t()]
+  def kept(:share), do: @kept_of_share
+  def kept(_hub), do: @kept
 
   @doc "`query` for the person who looks at what it reads, whoever its actor is."
   @spec for_reader(Ash.Query.t() | module(), map()) :: Ash.Query.t()
@@ -61,10 +71,11 @@ defmodule MishkaAutomation.Resources.Preparations.Veiled do
 
   @doc """
   `card`, read by the engine, as whoever may not open its record reads it: an MCP hub card without its
-  record's words, any other as it is. For what tells of a card outside its reads, such as a chat.
+  record's words, one that asks to share a note without the note's, any other as it is. For what tells of a
+  card outside its reads, such as a chat.
   """
   @spec for_anyone(MishkaAutomation.Wait.t()) :: MishkaAutomation.Wait.t()
-  def for_anyone(%{purpose: :hub} = card), do: cut_card(card)
+  def for_anyone(%{purpose: purpose} = card) when purpose in [:hub, :share], do: cut_card(card)
   def for_anyone(card), do: card
 
   @impl true
@@ -106,7 +117,7 @@ defmodule MishkaAutomation.Resources.Preparations.Veiled do
 
   defp as_read_by(%{select: [_ | _] = select} = query, args) do
     case Enum.any?(select, &(&1 in @words)) do
-      true -> query |> Ash.Query.ensure_selected([:decision]) |> veiling(args)
+      true -> query |> Ash.Query.ensure_selected([:decision, :purpose]) |> veiling(args)
       false -> query
     end
   end
@@ -119,32 +130,32 @@ defmodule MishkaAutomation.Resources.Preparations.Veiled do
     |> Ash.Query.after_action(fn _query, cards -> {:ok, Enum.map(cards, &veiled/1)} end)
   end
 
-  defp veiled(%{hub_lock: lock} = card) when lock in [:rights, :master_only], do: cut_card(card)
-  defp veiled(card), do: card
+  defp veiled(%{hub_lock: :none} = card), do: card
+  defp veiled(card), do: cut_card(card)
 
   defp cut_card(card), do: Enum.reduce(@words, card, &said(&2, &1, Map.fetch!(&2, &1)))
 
   # The decision comes after the title, which is made of it.
   defp said(card, _field, value) when is_nil(value) or is_struct(value, Ash.NotLoaded), do: card
 
-  defp said(card, :title, _title), do: %{card | title: Asked.title_for_anyone(card.decision)}
-  defp said(card, :decision, decision), do: %{card | decision: cut(decision)}
+  defp said(card, :title, _title), do: %{card | title: Card.title_for_anyone(card)}
+  defp said(card, :decision, decision), do: %{card | decision: cut(card, decision)}
   defp said(card, :answer, answer), do: %{card | answer: Map.take(answer, ["answer"])}
   defp said(card, :given_note, _note), do: %{card | given_note: nil}
 
   defp said(card, :then_text, _text),
     do: %{card | then_text: KeepAnswer.then_line(card, card.answer_kind)}
 
-  defp cut(decision) do
+  defp cut(%{purpose: purpose} = card, decision) do
     decision
-    |> Map.take(@kept)
-    |> Map.merge(%{
-      "veiled" => true,
-      "title" => Asked.title_for_anyone(decision),
-      "about" => Asked.kind_only(decision["about"])
-    })
+    |> Map.take(kept(purpose))
+    |> Map.merge(%{"veiled" => true, "title" => Card.title_for_anyone(card)})
+    |> about(purpose, decision["about"])
     |> taken_back(decision["taken_back"])
   end
+
+  defp about(cut, :share, _no_record), do: cut
+  defp about(cut, _hub, record), do: Map.put(cut, "about", Asked.kind_only(record))
 
   defp taken_back(cut, %{} = back), do: Map.put(cut, "taken_back", Map.take(back, ["by"]))
   defp taken_back(cut, _not_taken_back), do: cut

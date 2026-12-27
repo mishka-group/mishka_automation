@@ -80,9 +80,14 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- A waiting question ends with the key or the sign-in that asked it, when that is revoked, and says
+  so on the card: only the client that asked can fetch the answer, so a yes would have run nothing.
+  One whose key ran out by its date ends when a person opens it or says yes. An answer given before
+  stands, and the questions of a machine that is unpaired and may be paired again wait on.
 - An agent you trust may change what is live without asking first: one switch on the Rules tab of its key, "May change
   what is live without asking", off until staff of the site turn it on with why. A badge on the key and a line in
-  Activity show it. Publishing, deleting and every rule of the site still ask.
+  Activity show it. Publishing, deleting and every rule of the site still ask. A key that only reads, by its own Read
+  only or its MCP's, has no such switch and loses it.
 - What an extension's rule asks for is said apart for what a call sets and for what the record is: marking a comment as
   spam asks first, the words of what is spam already do not. Pages, cards and the Audit say both.
 - Needs ash 3.43.0 and ash_json_api 1.9.0, with their safety fixes. A caller without an account is refused a person's own
@@ -96,9 +101,16 @@
   checksums. Once one is released, "Pair a machine" shows how to download, check, pair and start it, and the page of a machine
   with an older runner how to get the new one. `mishka-runner version` says which one it is, and the runner names the
   package when the computer lacks OpenSSL or certificates.
+- A machine gets no task on a site where Automation is not set up or is turned off, and its page says so: its agent would
+  find no tools there and only spend money. The guide "A machine from nothing" says what the site needs first and how to
+  keep the runner running after a restart of the computer.
 - The card of an agent's call says to each reader what they may open: whoever could answer it reads all of it, anyone else
   that it waits, which agent asks, for whom, with which tool and who answers, on every page, by the hub's tools, in the
   bell and by email. What changed since it was asked is told while it is open, and not on an ended card.
+- A card that asks to share a note says to each reader what they may read: whoever decides reads its title and text on
+  the card until they have decided, anyone else that a note asks and where to. A person's own note asks by that person's
+  own hand alone: when an agent or a workflow wants it to go wider it stays theirs, and the bell tells them once how to
+  ask. A card whose note is gone can only be closed. Hosts run `mix ash.codegen` and `mix ash.migrate` for a new column.
 - Decisions puts the card that ends soonest first among those that end by themselves, before and next follow the same
   order, and a line above the list says it.
 - A script an agent runs on the MCP hub that calls a tool of a wrong or closed name ends with the sentence a direct call

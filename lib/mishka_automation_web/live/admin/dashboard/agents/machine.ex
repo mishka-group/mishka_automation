@@ -800,17 +800,35 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
         nil
 
       {:error, why} ->
-        %{
-          tone: :warn,
-          icon: "warn",
-          title: gettext("It gets no tasks yet"),
-          text: why
-        }
-        |> Map.merge(newer(machine))
+        if checks_only?(machine), do: only_checks(why), else: lacks(machine, why)
     end
   end
 
   defp says(_machine), do: nil
+
+  # The server runner checks what agents hand in with its sandbox alone, so a model it lacks is no fault.
+  defp checks_only?(%{kind: :server, boxes: [_ | _]} = machine),
+    do: not Ready.old_runner?(machine)
+
+  defp checks_only?(_machine), do: false
+
+  defp only_checks(why),
+    do: %{
+      tone: :mute,
+      icon: "shield",
+      title: gettext("It runs the checks and starts no agent"),
+      text:
+        gettext("{$why} Only a step that an agent does here needs that. The checks do not.",
+          why: why
+        )
+    }
+
+  defp lacks(machine, why),
+    do:
+      Map.merge(
+        %{tone: :warn, icon: "warn", title: gettext("It gets no tasks yet"), text: why},
+        newer(machine)
+      )
 
   # Only a released runner can be put over an old one.
   defp newer(machine) do

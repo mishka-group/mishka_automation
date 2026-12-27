@@ -309,7 +309,8 @@ defmodule MishkaAutomation.Hub.Call do
     "expired" => :expired,
     "taken_back" => :taken_back,
     "server_removed" => :server_removed,
-    "person_gone" => :person_gone
+    "person_gone" => :person_gone,
+    "client_gone" => :client_gone
   }
   @deciders ["admin:dashboard:automation:decision", "admin:dashboard:automation:workflow"]
 
@@ -324,6 +325,7 @@ defmodule MishkaAutomation.Hub.Call do
           | :taken_back
           | :server_removed
           | :person_gone
+          | :client_gone
           | :window_closed
           | {:lapsed, String.t()}
           | {:paused, String.t()}
@@ -472,7 +474,7 @@ defmodule MishkaAutomation.Hub.Call do
   longer as the card showed it, `{:refused, {:lapsed, sentence}}` when the yes is older than it lasts
   (`automation.cards.yes_lasts`, a day), and `{:refused, :server_removed}` when the outside server
   of its tool was removed or `{:refused, :person_gone}` when its person could use the hub no more
-  (`MishkaAutomation.Hub.AskedCard`);
+  or `{:refused, :client_gone}` when its key had ended (`MishkaAutomation.Hub.AskedCard`);
   `{:refused, :call_not_found}` for a call of another client or none. A call that already ran
   answers `{:done, outcome}`.
   """
@@ -2348,9 +2350,12 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp mine(_call, _caller), do: :error
 
-  # Ended when its person or its server went (`AskedCard`): the agent reads why each time.
+  # Ended when its person, its key or its server went (`AskedCard`): the agent reads why each time.
   defp settled(_caller, %HubCall{reason: "person_gone"}, %{state: :cancelled}),
     do: {:refused, :person_gone}
+
+  defp settled(_caller, %HubCall{reason: "client_gone"}, %{state: :cancelled}),
+    do: {:refused, :client_gone}
 
   defp settled(_caller, _call, %{state: :cancelled}), do: {:refused, :server_removed}
 
@@ -2519,7 +2524,13 @@ defmodule MishkaAutomation.Hub.Call do
   @doc "Writes that the asked `call` never runs, and why: its row ends, its kept arguments go."
   @spec ended(
           HubCall.t(),
-          :rejected | :expired | :taken_back | :server_removed | :person_gone | :window_closed
+          :rejected
+          | :expired
+          | :taken_back
+          | :server_removed
+          | :person_gone
+          | :client_gone
+          | :window_closed
         ) :: {:refused, refusal()}
   def ended(call, reason)
       when reason in [
@@ -2528,6 +2539,7 @@ defmodule MishkaAutomation.Hub.Call do
              :taken_back,
              :server_removed,
              :person_gone,
+             :client_gone,
              :window_closed
            ] do
     settle(call, :refused, Atom.to_string(reason), %{}, nil)

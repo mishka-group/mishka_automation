@@ -988,8 +988,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           notify_dirty
         />
         <:footer>
-          <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68] max-[640px]:hidden">
-            {gettext("Sharing wider than the project asks a person first.")}
+          <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68] max-[640px]:basis-full">
+            {gettext("Sharing wider than the project asks a person first.")} {Words.share_reads()}
           </span>
           <.cancel id={note_window()} testid="knowledge-note-cancel" />
           <.save

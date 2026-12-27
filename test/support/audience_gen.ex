@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Test.AudienceGen do
   from a pool of wildcards, projects with members (role, "May answer", `raise_to`), a roles table
   overridden on some sites, and open cards of every kind (a step's with `asked` of every sort, a
   level card, an alert's, an MCP hub card acting as a person of its site, a master or someone
-  gone, a sandbox try's).
+  gone, a sandbox try's, one that asks to share a note: a person's own, a project's or the
+  site's, there or archived, asked by its owner's own hand or not).
 
   `seed!/2` writes one world with `Ash.Seed` (no action runs) from an integer, so a failing world is
   found again from its number; run it inside `in_world/1`, which rolls it back. The site role
@@ -49,7 +50,8 @@ defmodule MishkaAutomation.Test.AudienceGen do
   @doc """
   Writes the world numbered `seed` on `sites` (two site rows) and answers it: `%{users:, masters:,
   people:, members:, cards:, sites:, roles:}`, each user with its permissions loaded and each card
-  with `project_id` (its run's project, or its workflow's for a level card).
+  with `project_id` (its run's project, or its workflow's for a level card) and a share card's
+  `note` and `request`.
   """
   @spec seed!(pos_integer(), [map()]) :: map()
   def seed!(seed, sites) do
@@ -174,30 +176,9 @@ defmodule MishkaAutomation.Test.AudienceGen do
     here = Enum.filter(site_users, &(&1.site_id == site_id))
 
     {attrs, decision} =
-      case Enum.random([:step, :step, :review, :level, :alert, :hub, :sandbox]) do
-        kind when kind in [:step, :review] ->
-          {%{run_id: project.run, purpose: kind}, %{}}
-
-        :level ->
-          to = Enum.random([nil, 2, 3, 4])
-          {%{workflow_id: project.workflow, purpose: :level}, compact(%{"to" => to})}
-
-        :alert ->
-          {%{purpose: :alert}, %{}}
-
-        :hub ->
-          acts_as =
-            Enum.random([nil, Ecto.UUID.generate() | Enum.map(masters(people) ++ here, & &1.id)])
-
-          {%{purpose: :hub, acts_with: then_held(people, acts_as)},
-           compact(%{"acts_as" => acts_as})}
-
-        :sandbox ->
-          tryer = Enum.random(here)
-
-          {%{run_id: project.run, purpose: :step, sandbox: tryer.id},
-           %{"sandbox_for" => tryer.id}}
-      end
+      [:step, :step, :review, :level, :alert, :hub, :sandbox, :share, :share]
+      |> Enum.random()
+      |> about(project, here, people)
 
     asked =
       case attrs do
@@ -209,7 +190,7 @@ defmodule MishkaAutomation.Test.AudienceGen do
       Ash.Seed.seed!(
         MishkaAutomation.Wait,
         attrs
-        |> Map.delete(:sandbox)
+        |> Map.drop([:sandbox, :note])
         |> Map.merge(%{
           site_id: site_id,
           step_id: "ask",
@@ -220,7 +201,78 @@ defmodule MishkaAutomation.Test.AudienceGen do
         })
       )
 
-    Map.merge(wait, %{project_id: project.project, acts_with: attrs[:acts_with]})
+    Map.merge(wait, %{
+      project_id: project.project,
+      acts_with: attrs[:acts_with],
+      note: attrs[:note],
+      request: attrs[:note] && request!(wait, attrs[:note])
+    })
+  end
+
+  # What a card of the kind is about: its row's own fields, and its `decision`.
+  defp about(kind, project, _here, _people) when kind in [:step, :review],
+    do: {%{run_id: project.run, purpose: kind}, %{}}
+
+  defp about(:level, project, _here, _people) do
+    to = Enum.random([nil, 2, 3, 4])
+    {%{workflow_id: project.workflow, purpose: :level}, compact(%{"to" => to})}
+  end
+
+  defp about(:alert, _project, _here, _people), do: {%{purpose: :alert}, %{}}
+
+  defp about(:share, project, here, _people) do
+    note = note!(project.site_id, project.project, here)
+    {%{purpose: :share, note: note}, %{"note_id" => note.id}}
+  end
+
+  defp about(:hub, _project, here, people) do
+    acts_as =
+      Enum.random([nil, Ecto.UUID.generate() | Enum.map(masters(people) ++ here, & &1.id)])
+
+    {%{purpose: :hub, acts_with: then_held(people, acts_as)}, compact(%{"acts_as" => acts_as})}
+  end
+
+  defp about(:sandbox, project, here, _people) do
+    tryer = Enum.random(here)
+    {%{run_id: project.run, purpose: :step, sandbox: tryer.id}, %{"sandbox_for" => tryer.id}}
+  end
+
+  defp note!(site_id, project_id, here) do
+    memory =
+      Ash.Seed.seed!(MishkaAutomation.KnowledgeMemory, %{
+        site_id: site_id,
+        name: "M#{unique()}",
+        kind: :shared,
+        origin: :made
+      })
+
+    where =
+      case Enum.random([:personal, :personal, :project, :site]) do
+        :personal -> %{scope: :personal, owner_id: Enum.random(here).id}
+        :project -> %{scope: :project, project_id: project_id}
+        :site -> %{scope: :site}
+      end
+
+    Ash.Seed.seed!(
+      MishkaAutomation.KnowledgeNote,
+      Map.merge(where, %{
+        site_id: site_id,
+        memory_id: memory.id,
+        title: "N#{unique()}",
+        archived_at: if(:rand.uniform(4) == 1, do: DateTime.utc_now())
+      })
+    )
+  end
+
+  defp request!(wait, note) do
+    Ash.Seed.seed!(MishkaAutomation.KnowledgeShareRequest, %{
+      site_id: wait.site_id,
+      note_id: note.id,
+      to_memory_id: note.memory_id,
+      to_scope: :site,
+      card_id: wait.id,
+      owner_asked: :rand.uniform(2) == 1
+    })
   end
 
   # What the person the card acts as held when it was asked: as now, something else, nothing, or

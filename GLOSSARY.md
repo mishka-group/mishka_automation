@@ -679,10 +679,11 @@ person holds, which cards wait for them), two forms of the one rule a property t
 _Avoid_: assignees, approvers list, recipients (a mail's are the notices')
 
 **Veiled card**:
-An MCP hub call's card as someone reads it who could not open its record themselves: which agent
+A card as someone reads it who may not read what it is about. An MCP hub call's says which agent
 asks, for whom, with which tool, about what kind of record and who answers it, and none of the
 record's words (`MishkaAutomation.Resources.Preparations.Veiled`, ADR 0061 point 7). Who may open it is
-decided by the rights its person had when it asked (point 8).
+decided by the rights its person had when it asked (point 8). A card that asks to share a note says that
+a note asks and where to (ADR 0099).
 _Avoid_: hidden card, redacted card, locked card (that is who may answer it, `hub_lock`)
 
 **Held spell**:
@@ -1608,7 +1609,9 @@ _Avoid_: document, entry, record, memory (for one note)
 **Share request**:
 A note's ask to reach wider than it is (`KnowledgeShareRequest`): made by a person, or by the note
 itself when it was kept narrow, held, or moved to a wider memory. A person who may share approves
-it up to the place asked, never wider, or keeps it narrow; its card is a `Wait` of purpose `:share`.
+it up to the place asked, never wider, or keeps it narrow; its card is a `Wait` of purpose `:share`,
+on which they read the note until they have decided. A note of one person's own asks by that person's
+own hand alone (`owner_asked`, ADR 0099).
 _Avoid_: share, approval, publish request
 
 **Note version**:
@@ -1625,7 +1628,7 @@ _Avoid_: visibility, audience, reach (that is a piece's tags)
 A note kept but waiting for a person (`needs_approval`), with the sentence why: an agent wrote it
 where the memory says so, its captured text looks private, or a plugin on
 `"knowledge:note:before_save"` held it. It has an open Share request, which a person who shares
-approves; the owner of a personal one lets it go with "Only me".
+approves; a personal one has none, and its owner lets it go with "Only me" or asks to share it.
 _Avoid_: pending note, draft, quarantined note
 
 **Source (of Knowledge)**:

@@ -42,7 +42,7 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
   alias MishkaAutomation.Hub.Rules.{Kept, Row}
   alias MishkaAutomation.{HubClient, HubRowRule}
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Hub.{McpWindow, RuleWindow}
+  alias MishkaAutomationWeb.Hub.{Cells, McpWindow, RuleWindow}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.{Errors, Toast}
 
@@ -71,7 +71,7 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
         row: "key",
         scope: "key:" <> client.id,
         editable?: is_nil(client.revoked_at) and McpWindow.manage?(assigns.context[:actor]),
-        live?: is_nil(client.revoked_at) and not client.read_only,
+        live?: is_nil(client.revoked_at) and not Cells.only_reads?(client),
         gives?: assigns.context[:gives?] == true,
         gets: nil
       )

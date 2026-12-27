@@ -7,9 +7,10 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeShareRows do
   Knowledge's "Asking to be shared wider" (#235), the template of
   `MishkaAutomation.KnowledgeShareRequest`'s `:knowledge_share_requests` table: one row for each
   open request, with its note's title (it opens the note), where it came from, where it is now,
-  an arrow and where it asks to go (a note kept for its writer alone opens for them only, and its
-  decider reads its title), and the buttons **Approve** and **Keep narrow** for a person
-  who may share notes; whoever asked sees **Take it back** instead. A new request slides in.
+  an arrow and where it asks to go, and the buttons **Approve** and **Keep narrow** for a person
+  who may decide it (`decidable`); whoever asked sees **Take it back** instead. The title is said to
+  who may read the note (`note_title`), anyone else reads "A note", and the title of a note
+  kept for its writer alone opens it for them only. A new request slides in.
 
   The buttons send the page `knowledge_share_approve`, `knowledge_share_narrow` and
   `knowledge_share_take_back` with the request's `id`.
@@ -28,7 +29,6 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeShareRows do
     features [:paginate]
   end
 
-  alias MishkaAutomation.Knowledge.Share
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Knowledge.Words
   alias MishkaAutomationWeb.Templates.Helpers
@@ -104,10 +104,12 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeShareRows do
     assigns =
       assigns
       |> assign(:new?, TableTemplate.just_arrived?(request))
-      |> assign(:decides?, Share.may_share?(assigns.state.current_user))
+      |> assign(:decides?, request.decidable == true)
+      |> assign(:asked?, request.asked_by_id == user_id(assigns.state.current_user))
       |> assign(:opens?, opens?(request, assigns.state.current_user))
       |> assign(:title, Words.share_title(request))
       |> assign(:from, Words.share_from(request))
+      |> assign(:unasked, Words.share_unasked(request))
       |> assign(:now, Words.share_now(request))
       |> assign(:want, Words.share_want(request))
 
@@ -139,6 +141,13 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeShareRows do
           {@title}
         </div>
         <div class="mt-0.5 text-[11.5px] font-medium leading-[1.5] text-[#6f6d68]">{@from}</div>
+        <div
+          :if={@unasked}
+          class="mt-0.5 text-[11.5px] font-medium leading-[1.5] text-[#6f6d68]"
+          data-testid="knowledge-share-unasked"
+        >
+          {@unasked}
+        </div>
         <div class="mt-[7px] flex flex-wrap items-center gap-1.5">
           <span class={chip()} data-testid="knowledge-share-now">{@now}</span>
           <Components.glyph name="chevr" size={12} stroke="2" />
@@ -172,7 +181,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeShareRows do
           {gettext("Keep narrow")}
         </button>
         <button
-          :if={!@decides?}
+          :if={@asked? and !@decides?}
           type="button"
           phx-click="knowledge_share_take_back"
           phx-value-id={@record.id}
@@ -186,11 +195,13 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeShareRows do
     """
   end
 
-  # A note kept for one person alone opens for them only, the person deciding it reads its title.
-  defp opens?(%{note_scope: :personal, note_owner_id: owner}, user),
-    do: owner == (user && user.id)
+  # A note kept for one person alone opens for them only.
+  defp opens?(%{note_scope: :personal, note_owner_id: owner}, user), do: owner == user_id(user)
 
   defp opens?(_request, _user), do: true
+
+  defp user_id(%{id: id}), do: id
+  defp user_id(_nobody), do: nil
 
   defp b2, do: @b2
   defp chip, do: @chip

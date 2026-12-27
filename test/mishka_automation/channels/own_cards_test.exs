@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Channels.OwnCardsTest do
   alias MishkaAutomation.{ChannelDelivery, ChannelIdentity, Run, Scope, Wait}
   alias MishkaAutomation.Channels.Practice.World
   alias MishkaAutomation.Decisions.Settings
+  alias MishkaAutomation.Resources.Preparations.Veiled
   alias MishkaCmsCore.Notify
   alias MishkaCmsCore.Settings, as: CoreSettings
 
@@ -283,6 +284,41 @@ defmodule MishkaAutomation.Channels.OwnCardsTest do
       assert Enum.any?(lines, &(&1 =~ "Nobody answered in time."))
       refute Enum.any?(lines, &(&1 =~ ~r/mug/i))
     end
+
+    test "ends with the agent's key, and the chat says so", ctx do
+      ctx
+      |> hub_card!(ctx.admin)
+      |> tap(fn _card -> drain() end)
+      |> Ash.Changeset.for_update(:client_gone, %{how: "revoked"},
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+      |> Ash.update!()
+
+      drain()
+      a_second_later!()
+      {:ok, bot} = World.bot(ctx.chat.token)
+      lines = for %{from: %{bot?: true}, text: text} <- bot.rooms[room().id].lines, do: text
+      assert Enum.any?(lines, &(&1 =~ "The key this agent used was revoked."))
+    end
+  end
+
+  test "a card that asks to share a note names no note to whoever is there" do
+    told =
+      Veiled.for_anyone(%Wait{
+        purpose: :share,
+        title: "Share “Refund rules” with the whole site",
+        decision: %{
+          "to" => "site",
+          "title" => "Share “Refund rules” with the whole site",
+          "prompt" => "Share “Refund rules”?",
+          "subject" => "Refund rules",
+          "note_id" => Ash.UUID.generate()
+        }
+      })
+
+    assert told.title == "A note asks to be shared with the whole site"
+    refute inspect(told.decision) =~ ~r/refund|note_id/i
   end
 
   describe "an answer that wants words" do

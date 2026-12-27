@@ -5,9 +5,10 @@
 defmodule MishkaAutomation.Resources.Calculations.HubLock do
   @moduledoc """
   What keeps the person `person_id` of the site `person_site_id` (nil for a master) from answering
-  an MCP hub card, by `MishkaAutomation.Decisions.Audience.hub_lock/1`: `:none`, `:rights` (only
-  someone with at least the rights of the person it acts as) or `:master_only`. `:none` for any
-  other card. The database answers it.
+  a card and from reading its words, by `MishkaAutomation.Decisions.Audience.hub_lock/1`: of an MCP
+  hub card `:none`, `:rights` or `:master_only`, of one that asks to share a note `:none`,
+  `:not_yours`, `:owner_first`, `:gone` or `:kept`; `:none` for any other card. The database
+  answers it.
   """
 
   use Ash.Resource.Calculation

@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Channels.Cards do
 
   alias MishkaAutomation.{ChannelCard, ChannelDelivery, ChannelIdentity, ChannelRoom, Channels}
   alias MishkaAutomation.Channels.{Accounts, CardButtons, CardWords, People, Rules}
-  alias MishkaAutomation.Decisions.{Notices, Settings}
+  alias MishkaAutomation.Decisions.{Card, Notices, Settings}
   alias MishkaAutomation.Resources.Preparations.Veiled
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaCmsCore.{Localized, Notify}
@@ -338,6 +338,11 @@ defmodule MishkaAutomation.Channels.Cards do
   end
 
   def how(%{state: :expired}), do: gettext("Nobody answered in time.")
+
+  # The key or sign-in of the agent that asked is no more.
+  def how(%{state: :cancelled, decision: %{"gone" => %{"key" => _how}}} = wait),
+    do: Card.gone_text(wait) <> "."
+
   def how(_closed), do: gettext("It is not asked any more.")
 
   defp word(%{answer: %{"answer" => "approved"}}), do: gettext("Approved")

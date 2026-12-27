@@ -40,7 +40,8 @@ defmodule MishkaAutomation.Coding.Dispatch.Ready do
   @doc "What `machine` starts agents with, or what is missing. No query."
   @spec of(CodingMachine.t()) :: {:ok, t()} | {:error, String.t()}
   def of(machine) do
-    with :ok <- runner(machine),
+    with :ok <- hub_open(machine.site_id),
+         :ok <- runner(machine),
          {:ok, boxes} <- boxes(machine),
          {:ok, name, maker} <- program(machine),
          {:ok, model} <- priced(name, maker),
@@ -98,6 +99,24 @@ defmodule MishkaAutomation.Coding.Dispatch.Ready do
 
   defp stand(%{paused_at: %DateTime{}}), do: {:error, gettext("It is paused.")}
   defp stand(machine), do: with({:ok, _ready} <- of(machine), do: :ok)
+
+  # An agent reads its task and hands it in through the hub, so without one it would only spend money.
+  defp hub_open(site_id) do
+    case Auth.closed_reason(site_id) do
+      nil ->
+        :ok
+
+      :not_installed ->
+        {:error,
+         gettext(
+           "Automation is not set up on this site yet, so its agent would have no tools. The Overview sets it up."
+         )}
+
+      _off ->
+        {:error,
+         gettext("Automation is turned off on this site, so its agent would have no tools.")}
+    end
+  end
 
   @doc "Whether the runner of `machine` is older than this site needs, or says no version."
   @spec old_runner?(CodingMachine.t()) :: boolean()

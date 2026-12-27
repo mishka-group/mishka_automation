@@ -1012,7 +1012,8 @@ taken_back`), with its card a `Wait` of purpose `:share` answered through the ca
 asks by itself in its own transaction (`origin`): a site note by someone who may not share stays
 theirs alone, a run's its workflow's (`kept`); a move to a wider memory asks instead of moving
 (`moved`); a bot's or a workflow's note under `bot_notes_wait` waits held (`held`); a person asks
-from the note page (`asked`). `Knowledge.Share.options/4` offers every place up to the one asked,
+from the note page (`asked`). A note that is one person's own asks by that person's own hand alone, see
+"Who reads a note that asks". `Knowledge.Share.options/4` offers every place up to the one asked,
 never wider; approving restamps the note's item and pieces in the answer's transaction, so search
 follows with no index job. Keep narrow asks for a reason the asker hears
 (`automation:knowledge:share_answered`); Undo (10 minutes, the person who answered) puts the note
@@ -1023,11 +1024,29 @@ AshOban trigger. A person who may share answers from Knowledge without the Decis
 :decided]`. A held note's page says who kept it and that no search finds it yet; a run's "What it
 read" with more notes opens Knowledge filtered to that run (`?run=`).
 
+**Who reads a note that asks (ADR 0099).** Asking to share a note lets the people who decide read it on
+its card, until they have decided. `Decisions.Audience.hub_lock/1` says it for every read of a card:
+
+| Who reads the card | While it waits | Once it was decided |
+|---|---|---|
+| The person picked to decide, whoever may share notes, a master | the title and the text, and the buttons | the title when the note itself is theirs to read, else that a note asked |
+| Anyone else who reads the site's cards | "A note asks to be shared with ...", no text, no button | the same |
+| The owner of the note | their note, and "Take it back" | their note and the answer |
+
+A note that is gone cannot be approved, only its card closed. A person's own note opens no request when
+an agent or a workflow of theirs wants it to go wider: it stays theirs, and the bell tells them once
+(`Knowledge.KeptNotice`, `automation:knowledge:kept`). Their own press opens the card: "Ask to share it wider",
+"The whole site" of a capture, or a move by hand (`owner_asked` of the request). An open card of such a note
+without that press says to the people who decide that its owner has not asked, and has no button; the owner's
+own ask takes its place. A person who adds a source to a shared memory asks with it for each page it finds, but
+not for one that looks private.
+
 **A held note always has somebody to let it go.** Whichever action leaves a note
 `needs_approval`, its open share request is made in the same transaction
 (`Changes.KnowledgeNoteHeld`, on every create and update of `KnowledgeNote`): for the place it is
 in, for its new place after a move, and again once an old or archived one is back. Approved by
-hand, its request ends. The one exception is a capture that asks "Where does it belong?": its
+hand, its request ends. One person's own held note opens none: its owner is told, and lets it go with
+"Only me" or asks to share it. Nor does a capture that asks "Where does it belong?": its
 owner is the one asked, and nobody else is told of it before they answer, as the title may be the
 private part. Their answer settles it with the capture, in one transaction (`Capture.place/4`):
 
@@ -1039,8 +1058,8 @@ private part. Their answer settles it with the capture, in one transaction (`Cap
 | Cancel | archived |
 
 A place said before the text was read (`place:` of `Capture.start/4`) answers nothing about what
-is in it: a project's note waits there with its request, and so does each note of a source that
-captures by itself, in a notebook too. After Keep narrow or Take it back a held note has no
+is in it: a project's note waits there with its request, and so does each note a source of a project's
+memory captures by itself; one in a notebook waits for its owner. After Keep narrow or Take it back a held note has no
 request; its page then says that nobody is asked, with "Only me" for its owner and "Ask to share
 it wider". "Only me" is said by hand only: no agent of the hub and no run can (`Hub.Rules`, "a
 person"). What was never held but looks private (a text kept by a step, Blog's and Document's

@@ -35,7 +35,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   kept narrow (a run's for its workflow, anyone else's for them alone), and a held note waits
   held; either opens a `MishkaAutomation.KnowledgeShareRequest` in the same transaction
   (`:open_for`, `MishkaAutomation.Resources.Changes.KnowledgeNoteHeld`), unless the note has one
-  open already.
+  open already. A note that is one person's own opens one only by that person's own hand; else it
+  stays theirs and they are told how to ask (`open_for/3`).
 
   A lesson (`lesson: true`, the `:learn` action, `MishkaAutomation.Knowledge.Lesson`) is a
   person's note, or the night's proposal with no writer, that always waits, unless a plugin refuses
@@ -63,7 +64,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
 
   alias Ash.Changeset
   alias MishkaAutomation.Engine.Origin
-  alias MishkaAutomation.Knowledge.{BeforeSave, NoteScope, Share, Systems}
+  alias MishkaAutomation.Knowledge.{BeforeSave, KeptNotice, NoteScope, Share, Systems}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeShareRequest, ProjectMember, Run, Workflow}
   alias MishkaAutomation.Resources.Checks.KnowledgeReach
 
@@ -572,7 +573,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
         |> Changeset.put_context(:share_asked, %{
           origin: :kept,
           to_scope: :site,
-          to_memory_id: memory.id
+          to_memory_id: memory.id,
+          owner_asked: by_hand?(changeset)
         })
     end
   end
@@ -582,9 +584,30 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   @doc """
   Opens the request `note` asks by itself (`asked`: its `origin`, `to_scope`, `to_memory_id`,
   `why`), as `actor`, in the caller's transaction: `KnowledgeShareRequest :open_for`.
+
+  A request lets the people who decide read the note, so one that is a person's own opens none
+  unless they ask by their own hand (`owner_asked: true` in `asked`): it stays theirs, and its owner
+  hears it once (`MishkaAutomation.Knowledge.KeptNotice`), unless `seen: true` says they did this on
+  a page that told them.
   """
   @spec open_for(map(), map(), map() | nil) :: {:ok, map()} | {:error, term()}
   def open_for(note, asked, actor) do
+    {seen?, asked} = Map.pop(asked, :seen, false)
+
+    case {Share.own?(note), asked[:owner_asked] == true, seen?} do
+      {true, false, true} ->
+        {:ok, note}
+
+      {true, false, false} ->
+        KeptNotice.tell(note)
+        {:ok, note}
+
+      _asked_or_nobodys_own ->
+        opened_for(note, asked, actor)
+    end
+  end
+
+  defp opened_for(note, asked, actor) do
     input =
       Map.merge(asked, %{
         note_id: note.id,

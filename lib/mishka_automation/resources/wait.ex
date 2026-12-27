@@ -432,6 +432,18 @@ defmodule MishkaAutomation.Wait do
       change {MishkaAutomation.Resources.Changes.AgentOnCard, say: :person_gone}
     end
 
+    update :client_gone do
+      description "The key or sign-in that asked was revoked or ran out: only it could fetch the answer, so the waiting MCP hub card ends (`MishkaAutomation.Hub.AskedCard`)."
+      require_atomic? false
+
+      argument :how, :string,
+        allow_nil?: false,
+        constraints: [match: ~r/\A(revoked|ended|sign_in)\z/]
+
+      change get_and_lock_for_update()
+      change {MishkaAutomation.Resources.Changes.AgentOnCard, say: :client_gone}
+    end
+
     update :window_closed do
       description "The window a person tried the call in was closed: its answer has nowhere to show and nothing runs after it, so the waiting MCP hub card ends (`MishkaAutomation.Hub.TriedCard`)."
       require_atomic? false
@@ -594,6 +606,7 @@ defmodule MishkaAutomation.Wait do
              :draw_again,
              :server_removed,
              :person_gone,
+             :client_gone,
              :window_closed,
              :expire,
              :release,

@@ -44,6 +44,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
 
   alias MishkaAutomation.Knowledge.{Capture, Share}
   alias MishkaAutomation.Knowledge.Page.CaptureForm
+  alias MishkaAutomationWeb.Knowledge.Words
   alias MishkaGervaz.UIAdapters.Tailwind
 
   @h2 "m-0 text-[15px] font-semibold tracking-[-0.01em] text-[#17161a]"
@@ -303,7 +304,12 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   # A held note waits for a person: "Only me" is its owner's to say, and so is a project for
   # someone who may share notes.
   defp ask_line(capture, actor) do
-    case {Capture.held?(capture), Share.may_share?(actor)} do
+    line = where_line(Capture.held?(capture), Share.may_share?(actor))
+    line <> " " <> Words.share_reads()
+  end
+
+  defp where_line(held?, shares?) do
+    case {held?, shares?} do
       {false, _shares?} ->
         gettext("Pick how far it reaches. Wider than the project asks a person.")
 

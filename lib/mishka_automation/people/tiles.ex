@@ -49,8 +49,7 @@ defmodule MishkaAutomation.People.Tiles do
 
   alias MishkaAutomation.{Bot, Events, ProjectMember, Topics, Wait}
   alias MishkaAutomation.Bots.Page, as: BotsPage
-  alias MishkaAutomation.Decisions.Audience
-  alias MishkaAutomation.Hub.Asked
+  alias MishkaAutomation.Decisions.{Audience, Card}
   alias MishkaAutomation.People.Roster
   alias MishkaAutomation.Settings.Store
   alias MishkaCmsCore.Accounts.User
@@ -245,15 +244,16 @@ defmodule MishkaAutomation.People.Tiles do
     |> Enum.map(&card/1)
   end
 
+  # Every reader shares the numbers, so a card has its title for anyone.
   defp card(card) do
     decision = card.decision || %{}
 
     %{
       id: card.id,
       site_id: card.site_id,
-      title: title(card),
+      title: Card.title_for_anyone(card),
       level?: card.purpose == :level,
-      look: MishkaAutomation.Decisions.Card.look_name(card.decision),
+      look: Card.look_name(card.decision),
       until: card.until,
       inserted_at: card.inserted_at,
       asked_by: decision["asked_by"],
@@ -261,10 +261,6 @@ defmodule MishkaAutomation.People.Tiles do
       workflow: card.calculations[:workflow_name]
     }
   end
-
-  # Every reader shares the numbers, so an MCP hub card has its title for anyone.
-  defp title(%{purpose: :hub, decision: decision}), do: Asked.title_for_anyone(decision)
-  defp title(card), do: card.title
 
   # The people each shown card waits for, those it names first, then the full admins and the
   # masters every card reaches; each `%{id:, email:, name:, site_id:, owner?:}`.

@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Hooks.TopbarSearch do
 
   require Ash.Query
 
+  alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.People
   alias MishkaAutomation.People.Roster
   alias MishkaAutomation.{Run, Scope, Wait, Workflow}
@@ -92,11 +93,17 @@ defmodule MishkaAutomation.Hooks.TopbarSearch do
   defp cards(query, user) do
     like = lower(query)
 
+    args = Audience.args(user)
+
+    # The prompt of a card that asks to share a note says the note's title, so only who reads the
+    # card finds it by that. An agent's says its tool, which every reader of the card is told.
     Wait
     |> Ash.Query.for_read(:deck_waiting, %{}, actor: user, tenant: user.site_id)
     |> Ash.Query.filter(
       contains(string_downcase(workflow.name), ^like) or
-        contains(fragment("lower(coalesce(?->>'prompt', ''))", decision), ^like)
+        (contains(fragment("lower(coalesce(?->>'prompt', ''))", decision), ^like) and
+           (purpose != :share or
+              hub_lock(person_id: ^args.person_id, person_site_id: ^args.person_site_id) == :none))
     )
     |> Ash.Query.load(workflow: [:name])
     |> Ash.Query.limit(@rows)
