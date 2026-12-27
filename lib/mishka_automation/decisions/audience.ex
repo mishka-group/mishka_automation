@@ -337,10 +337,24 @@ defmodule MishkaAutomation.Decisions.Audience do
   names them.
   """
   @spec waits_for(person(), boolean(), sites()) :: Ash.Expr.t()
-  def waits_for(person, only_named, sites) do
+  def waits_for(person, only_named, sites),
+    do: expr(not (^kept_from(person)) and ^asks(person, only_named, sites))
+
+  @doc """
+  The open decision cards that wait for somebody who answers cards, `unasked/0` ones left out: what
+  every number of waiting cards counts, the menu's, the Overview's, the Control room's and the
+  People page's alike.
+  """
+  @spec open_cards() :: Ash.Expr.t()
+  def open_cards, do: expr(kind == :decision and state == :open and not (^unasked()))
+
+  @doc "Those of `open_cards/0` that wait for `person` (`waits_for/3`): the number beside their name."
+  @spec open_cards_of(person(), sites()) :: Ash.Expr.t()
+  def open_cards_of(person, sites), do: expr(^open_cards() and ^asks(person, false, sites))
+
+  defp asks(person, only_named, sites) do
     expr(
       ^person.same_site and
-        not (^kept_from(person)) and
         if is_nil(^sandbox()) do
           ^choose(person, only_named, sites)
         else
@@ -376,10 +390,17 @@ defmodule MishkaAutomation.Decisions.Audience do
   only (`cards` holds them to it).
   """
   @spec waited_by(Ash.Expr.t(), sites()) :: Ash.Expr.t()
-  def waited_by(cards, sites) do
+  def waited_by(cards, sites),
+    do: expr(^counted_by(cards, sites) or ^owner_waited(expr(^cards and is_nil(^sandbox()))))
+
+  @doc """
+  `waited_by/2` for the numbers beside people's names: an `unasked/0` card among `cards` counts for
+  nobody (`open_cards_of/2`), though its owner finds it in their own deck.
+  """
+  @spec counted_by(Ash.Expr.t(), sites()) :: Ash.Expr.t()
+  def counted_by(cards, sites) do
     plain = expr(^cards and is_nil(^sandbox()))
-    asking = expr(^plain and not (^unasked()))
-    expr(^waited(cards, plain, asking, sites) or ^owner_waited(plain))
+    waited(cards, plain, expr(^plain and not (^unasked())), sites)
   end
 
   # `asking` is those of `plain` that wait for more than a note's owner.
@@ -391,21 +412,21 @@ defmodule MishkaAutomation.Decisions.Audience do
   end
 
   # The owner of a note, by an open card about it that they have not asked for by their own hand.
-  defp owner_waited(plain) do
+  defp owner_waited(cards) do
     expr(
       exists(
         KnowledgeNote,
         owner_id == parent(id) and scope == :personal and is_nil(archived_at) and
-          exists(KnowledgeShareRequest, note_id == parent(id) and ^unasked_request(plain))
+          exists(KnowledgeShareRequest, note_id == parent(id) and ^unasked_request(cards))
       )
     )
   end
 
-  # An open request nobody asked for by hand, whose card, one of `plain`, is for the user row above it.
-  defp unasked_request(plain) do
+  # An open request nobody asked for by hand, whose card, one of `cards`, is for the user row above it.
+  defp unasked_request(cards) do
     card =
       expr(
-        id == parent(card_id) and ^plain and purpose == :share and ^named_share(person_above(3))
+        id == parent(card_id) and ^cards and purpose == :share and ^named_share(person_above(3))
       )
 
     expr(state == :open and owner_asked == false and exists(Wait, ^card))
@@ -653,15 +674,34 @@ defmodule MishkaAutomation.Decisions.Audience do
     do: asks_here(expr(scope == :personal and owner_id == ^person.deep))
 
   @doc """
-  Whether `person`, whom the open card waits for, can only end it: it is about something only the
-  person it acts as may read, or asks to share a note that is gone (`hub_lock/1`, `:own` and
-  `:gone`). The parts that tell a card apart, not the whole lock, so a list may sort by it.
+  Whether `person`, whom the open agent's card waits for, can only end it: it is about something only
+  the person it acts as may read (`hub_lock/1`, `:own`).
   """
   @spec ends_only(person()) :: Ash.Expr.t()
-  def ends_only(person) do
+  def ends_only(person), do: expr(purpose == :hub and not (^acts(person)) and ^own_card())
+
+  @doc "Whether the open card asks to share a note that is gone, so anybody can only close it (`:gone`)."
+  @spec note_gone() :: Ash.Expr.t()
+  def note_gone,
+    do: expr(purpose == :share and state == :open and not (^asks_here(expr(true))))
+
+  @doc """
+  Whether `person`, whom the open agent's card waits for, can only read that it waits: it acts as
+  somebody whose rights they lack (`hub_lock/1`, `:rights` and `:master_only`).
+  """
+  @spec reads_only(person()) :: Ash.Expr.t()
+  def reads_only(person),
+    do: expr(purpose == :hub and not (^acts(person)) and not (^free(person)))
+
+  @doc """
+  Whether nobody lets `person` answer or end the card, whatever they hold: they asked it themselves, so
+  a second person answers it (`not_by`), or its workflow is archived.
+  """
+  @spec barred(person()) :: Ash.Expr.t()
+  def barred(person) do
     expr(
-      (purpose == :hub and not (^acts(person)) and ^own_card()) or
-        (purpose == :share and state == :open and not (^asks_here(expr(true))))
+      fragment("coalesce(? ->> 'not_by' = ?::text, false)", decision, ^person.at) or
+        (not is_nil(run_id) and run.workflow.state == :archived)
     )
   end
 

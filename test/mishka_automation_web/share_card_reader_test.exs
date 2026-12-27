@@ -22,9 +22,10 @@ defmodule MishkaAutomationWeb.ShareCardReaderTest do
   alias MishkaAutomation.Hooks.TopbarSearch
   alias MishkaAutomation.Knowledge.{KeptNotice, ShareCard}
   alias MishkaAutomation.{KnowledgeNote, KnowledgeShareRequest, Scope, Wait}
-  alias MishkaAutomation.People.Tiles
+  alias MishkaAutomation.People.{Roster, Tiles}
   alias MishkaAutomation.Resources.Notifiers.CountCards
   alias MishkaAutomation.Resources.Preparations.Veiled
+  alias MishkaAutomationWeb.{Control, Overview, People}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -98,6 +99,11 @@ defmodule MishkaAutomationWeb.ShareCardReaderTest do
       Wait
       |> Ash.Query.for_read(action, %{}, actor: actor, tenant: actor.site_id)
       |> Ash.read!()
+
+  defp overview(person) do
+    {:ok, waiting} = Overview.Page.waiting(person)
+    waiting
+  end
 
   # The cards under "Assigned to me".
   defp mine(actor) do
@@ -398,6 +404,34 @@ defmodule MishkaAutomationWeb.ShareCardReaderTest do
       waiting = deck(ctx.decider, :deck_waiting)
       assert %{hub_lock: :none, title: title} = Enum.find(waiting, &(&1.id == now.card_id))
       assert title =~ @title
+    end
+
+    test "is in no number of waiting cards, its owner's own included, wherever one is shown",
+         ctx do
+      %{card: %{id: id}, note: note} = unasked!(ctx)
+      Ash.Seed.update!(note, %{owner_id: ctx.chief.id})
+      %{card: %{id: asked}} = asked!(ctx)
+
+      for person <- [ctx.chief, ctx.master] do
+        assert %{count: 1, cards: [%{id: ^asked}]} = overview(person)
+        assert %{waiting: 1, deck: %{waiting: 1, outside: 1}} = Control.Page.cards(person)
+      end
+
+      assert CountCards.count(ctx.site.id) == 1
+      assert CountCards.count_all()[ctx.site.id] == 1
+
+      for site_id <- [ctx.site.id, nil],
+          do: assert(%{waiting: 1, cards: [%{id: ^asked}]} = Tiles.compute(site_id))
+
+      assert Roster.one(ctx.site.id, ctx.chief.id).waiting == 1
+      assert %{person: person, waiting: 1} = People.Page.person(ctx.master, ctx.chief.id)
+
+      assert %{cards: [%{id: ^asked}], more?: false} =
+               People.Page.waiting(person, ctx.site.id, 0, ctx.master)
+
+      # Their own deck still holds it, to ask by hand or to take back.
+      assert ctx.chief |> deck(:deck_waiting) |> Enum.map(& &1.id) |> Enum.sort() ==
+               Enum.sort([id, asked])
     end
 
     test "is in the deck of an owner who reads the cards, and in nobody else's", ctx do

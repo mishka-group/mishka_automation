@@ -404,13 +404,15 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
     calculate :deck_group, :integer, MishkaAutomation.Resources.Calculations.DeckGroup do
       description "Which group of the waiting deck the card stands in for the person, from 1."
       argument :person_id, :uuid, allow_nil?: false
+      argument :person_site_id, :uuid
     end
 
     calculate :deck_end,
               :utc_datetime_usec,
-              expr(if deck_group(person_id: ^arg(:person_id)) == 3, do: until) do
+              {MishkaAutomation.Resources.Calculations.DeckGroup, ends?: true} do
       description "When the card ends, for one that stands in the deck by its end; nil for any other."
       argument :person_id, :uuid, allow_nil?: false
+      argument :person_site_id, :uuid
     end
 
     calculate :run_state,

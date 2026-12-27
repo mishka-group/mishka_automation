@@ -27,8 +27,6 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
 
   use Ash.Notifier
 
-  import Ash.Expr, only: [expr: 1]
-
   require Ash.Query
 
   alias Ash.Notifier.Notification
@@ -55,7 +53,7 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
   def count_all do
     numbers =
       MishkaAutomation.Wait
-      |> Ash.Query.filter(^waiting())
+      |> Ash.Query.filter(^Audience.open_cards())
       |> Ash.Query.select([:site_id])
       |> Ash.read!(action: :engine_read, authorize?: false)
       |> Enum.frequencies_by(& &1.site_id)
@@ -69,15 +67,11 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
   def count(site_id) do
     waiting =
       MishkaAutomation.Wait
-      |> Ash.Query.filter(^waiting())
+      |> Ash.Query.filter(^Audience.open_cards())
       |> Ash.count!(tenant: site_id, authorize?: false)
 
     put(site_id, waiting)
   end
-
-  # The open cards that wait for somebody who answers cards.
-  defp waiting,
-    do: expr(kind == :decision and state == :open and not (^Audience.unasked()))
 
   defp put(site_id, waiting) do
     tone = if waiting > 0, do: :attention, else: :plain

@@ -101,7 +101,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   require Ash.Query
 
   alias MishkaAutomation.CardClass
-  alias MishkaAutomation.Decisions.{AnswerForm, ChangesForm, DeckForm, GiveForm, People}
+  alias MishkaAutomation.Decisions.{AnswerForm, Audience, ChangesForm, DeckForm, GiveForm, People}
   alias MishkaAutomation.Decisions.{Card, CardForm, NamedRecords, RejectForm, RulesForm, Settings}
   alias MishkaAutomation.Hub.AskedCard
   alias MishkaAutomation.Knowledge.ShareCard
@@ -375,7 +375,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   # What the page draws of a card, and its group and its end, by which its place in the deck is counted.
   defp loads(opts) do
-    person = %{person_id: opts[:actor].id}
+    person = Audience.args(opts[:actor])
     Parts.run_loads() ++ [deck_group: person, deck_end: person]
   end
 
@@ -545,14 +545,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp before(card, opts) do
     :deck_waiting
     |> query(opts)
-    |> DeckOrder.before(card, opts[:actor].id)
+    |> DeckOrder.before(card, opts[:actor])
     |> Ash.count!(Keyword.take(opts, [:actor, :tenant]))
   end
 
   defp after_id(%{id: id} = card, opts) do
     waiting = query(:deck_waiting, opts)
 
-    waiting |> DeckOrder.later(card, opts[:actor].id) |> first_id(opts) ||
+    waiting |> DeckOrder.later(card, opts[:actor]) |> first_id(opts) ||
       waiting |> Ash.Query.filter(id != ^id) |> first_id(opts)
   end
 

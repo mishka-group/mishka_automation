@@ -61,6 +61,7 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   alias MishkaAutomation.{Alert, ConnectionCall, HubCall, HubServer, People, ProjectMember, Run}
   alias MishkaAutomation.Alert.{OnReceipts, Watch}
+  alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Evals.{Findings, Overview}
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{Receipt, RunEvent, Scope, StepCheck, StepRun, Wait, Workflow}
@@ -435,7 +436,7 @@ defmodule MishkaAutomationWeb.Control.Page do
     aggregates =
       asks ++
         [
-          {:waiting, :count, query: Ash.Query.filter(decision, state == :open)},
+          {:waiting, :count, query: Ash.Query.filter(Wait, ^Audience.open_cards())},
           {:asked, :count, query: Ash.Query.filter(decision, inserted_at >= ^today)},
           {:answered, :count,
            query: Ash.Query.filter(decision, state == :answered and answered_at >= ^today)},
