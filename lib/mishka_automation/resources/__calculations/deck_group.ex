@@ -12,6 +12,7 @@ defmodule MishkaAutomation.Resources.Calculations.DeckGroup do
   | 2 | is one that somebody waits for right now: a call through the MCP hub, a coding agent that asks, or a caller the run has not answered yet (`"caller"` on the card, `MishkaAutomation.Decisions.Card`) |
   | 3 | ends by itself at a time; the one that ends soonest stands first |
   | 4 | has no end, such as a note that asks to be shared |
+  | 5 | is one the person can only end, whichever of the others it would be: a call about somebody else's own note, or a note that is gone (`MishkaAutomation.Decisions.Audience.ends_only/1`) |
 
   The database answers it, so the deck is sorted by it in its own query
   (`MishkaAutomation.Resources.Preparations.DeckOrder`).
@@ -20,11 +21,13 @@ defmodule MishkaAutomation.Resources.Calculations.DeckGroup do
   use Ash.Resource.Calculation
 
   alias MishkaAutomation.Coding
+  alias MishkaAutomation.Decisions.Audience
 
   @impl true
   def expression(_opts, %{arguments: %{person_id: id}}) do
     expr(
       cond do
+        ^Audience.ends_only(Audience.person(id, nil)) -> 5
         not is_nil(given_to_id) and given_to_id == ^id -> 1
         purpose == :hub -> 2
         fragment("coalesce(? ->> 'extension' = ?, false)", decision, ^Coding.plugin()) -> 2

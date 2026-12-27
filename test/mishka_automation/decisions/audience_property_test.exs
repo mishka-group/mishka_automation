@@ -123,7 +123,7 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
             end
 
             numbers = Tiles.compute(site_id)
-            assert numbers.waiting == length(cards)
+            assert numbers.waiting == Enum.count(cards, &AudienceReference.asks?/1)
             assert numbers.all == length(people)
 
             assert numbers.on ==

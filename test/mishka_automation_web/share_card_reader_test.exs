@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.ShareCardReaderTest do
   alias MishkaAutomation.Hooks.TopbarSearch
   alias MishkaAutomation.Knowledge.{KeptNotice, ShareCard}
   alias MishkaAutomation.{KnowledgeNote, KnowledgeShareRequest, Scope, Wait}
+  alias MishkaAutomation.People.Tiles
   alias MishkaAutomation.Resources.Notifiers.CountCards
   alias MishkaAutomation.Resources.Preparations.Veiled
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
@@ -383,6 +384,8 @@ defmodule MishkaAutomationWeb.ShareCardReaderTest do
 
       assert CountCards.count(ctx.site.id) == 1
       assert CountCards.count_all()[ctx.site.id] == 1
+      assert %{waiting: 1, cards: [%{id: shown}]} = Tiles.compute(ctx.site.id)
+      refute shown == id
       refute ShareCard.answerable?(stored(ctx, id))
 
       ask = %{note_id: note.id, to_scope: :site, why: "All need it."}

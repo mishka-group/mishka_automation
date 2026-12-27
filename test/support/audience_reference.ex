@@ -37,6 +37,10 @@ defmodule MishkaAutomation.Test.AudienceReference do
   defp named_or_all?(card, person, world, only_named),
     do: same_site?(card, person) and decides(card, person, world, only_named)
 
+  @doc "Whether `card` waits for more than the owner of its note, so the site's number counts it."
+  @spec asks?(map()) :: boolean()
+  def asks?(card), do: not kept_from?(card, %{id: nil})
+
   # An open card about a note of somebody else's own, which they have not asked to share.
   defp kept_from?(%{purpose: :share, note: note} = card, person) do
     is_nil(note.archived_at) and asked_lock(card) == :owner_first and note.owner_id != person.id

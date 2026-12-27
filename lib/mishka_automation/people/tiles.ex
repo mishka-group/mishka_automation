@@ -174,9 +174,13 @@ defmodule MishkaAutomation.People.Tiles do
     Ash.Query.Aggregate.new!(User, name, :sum, field: one)
   end
 
+  # The open cards that wait for somebody who answers cards, as the menu counts them.
+  defp open_cards,
+    do: expr(kind == :decision and state == :open and not (^Audience.unasked()))
+
   defp waiting(site_id) do
     Wait
-    |> Ash.Query.filter(^in_site(expr(kind == :decision and state == :open), site_id))
+    |> Ash.Query.filter(^in_site(open_cards(), site_id))
     |> Ash.count!(action: :engine_read, authorize?: false, tenant: nil)
   end
 
@@ -222,7 +226,7 @@ defmodule MishkaAutomation.People.Tiles do
   # The soonest cards to end, as the panel shows them.
   defp cards(site_id) do
     Wait
-    |> Ash.Query.filter(^in_site(expr(kind == :decision and state == :open), site_id))
+    |> Ash.Query.filter(^in_site(open_cards(), site_id))
     |> Ash.Query.select([
       :id,
       :site_id,

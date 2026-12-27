@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Decisions.People do
   import Ash.Expr
 
   alias MishkaAutomation.Decisions.Audience
+  alias MishkaAutomation.Knowledge.OwnCall
   alias MishkaAutomation.PlainWords
 
   @areas ["admin:dashboard:automation:decision", "admin:dashboard:automation:workflow"]
@@ -96,14 +97,44 @@ defmodule MishkaAutomation.Decisions.People do
   """
   @spec put_named(struct(), %{String.t() => %{name: String.t()}}) :: struct()
   def put_named(card, people),
-    do: Ash.Resource.put_metadata(card, :named, Map.take(people, named_ids(card)))
+    do:
+      Ash.Resource.put_metadata(
+        card,
+        :named,
+        Map.take(people, [acts_as(card) | named_ids(card)])
+      )
+
+  defp acts_as(card), do: (card.decision || %{})["acts_as"]
+
+  # An agent's call about something only the person it acts as may read, now or when it asked.
+  defp own?(%{purpose: :hub} = card),
+    do: Map.get(card, :hub_lock) == :own or OwnCall.own_card?(card.decision)
+
+  defp own?(_card), do: false
 
   @doc """
   The sentence of who may answer a card, from what it names. A person it names one by one goes by
-  their name when the page read it (`put_named/2`), else "One named person".
+  their name when the page read it (`put_named/2`), else "One named person". A call about something only
+  the person it acts as may read (`MishkaAutomation.Knowledge.OwnCall`) is answered by them alone,
+  whomever it asks.
   """
   @spec who(map()) :: String.t()
-  def who(%{asked: asked} = card), do: who(asked, Ash.Resource.get_metadata(card, :named) || %{})
+  def who(%{asked: asked} = card) do
+    named = Ash.Resource.get_metadata(card, :named) || %{}
+
+    case own?(card) do
+      true -> own_person(card, named)
+      false -> who(asked, named)
+    end
+  end
+
+  # The one person who may say yes to a call about something of their own.
+  defp own_person(card, named) do
+    case named[acts_as(card)] do
+      %{name: name} -> name
+      _not_read -> (card.decision || %{})["own_of"] || gettext("The person this agent acts as")
+    end
+  end
 
   @doc """
   The same sentence from `asked` alone, a card's or a step's `answered_by`, with the people `named`
@@ -120,10 +151,16 @@ defmodule MishkaAutomation.Decisions.People do
   @doc """
   Who may answer a card its `asked` leaves out, or nil: people with full Automation answer every
   card of their site (`MishkaAutomation.Decisions.Audience.reads_all/1`), but a hub card, which
-  asks for the rights of the person it acts as, and a sandbox try's, its starter's alone.
+  asks for the rights of the person it acts as (of one that is theirs alone, that others can end it), and a sandbox try's, its starter's alone.
   """
   @spec others(map()) :: String.t() | nil
-  def others(%{purpose: :hub}), do: nil
+  def others(%{purpose: :hub} = card) do
+    case own?(card) do
+      true -> gettext("Others who answer such cards can only end it.")
+      false -> nil
+    end
+  end
+
   def others(%{decision: %{"sandbox_for" => id}}) when is_binary(id), do: nil
   def others(%{asked: []}), do: nil
   def others(_card), do: gettext("People with full Automation may answer too.")
