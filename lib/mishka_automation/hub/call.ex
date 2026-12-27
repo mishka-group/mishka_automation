@@ -1192,6 +1192,7 @@ defmodule MishkaAutomation.Hub.Call do
         "tried_on" => tried_on && Atom.to_string(tried_on),
         "card_class" => "hub",
         "acts_as" => caller.user.id,
+        "client_id" => caller.client_id,
         "answered_by" => people,
         "expires_at" => until
       }

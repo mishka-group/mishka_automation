@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Decisions.KeyGoneTest do
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Hub.{AskedCard, Call}
   alias MishkaAutomation.{HubCall, HubClient, Scope, Wait}
   alias MishkaAutomation.Settings.StandIns
@@ -122,6 +123,86 @@ defmodule MishkaAutomation.Decisions.KeyGoneTest do
     assert has_element?(view, "[data-testid=drawer-gone]", "The key this agent used was revoked")
     refute has_element?(view, "[data-testid=chosen-approve]")
   end
+
+  test "a card that ends while it is open says so in its place, and why", ctx do
+    asked = asked!(ctx, ctx.key)
+    view = open(ctx, asked.card)
+    assert has_element?(view, "[data-testid=chosen-approve]")
+
+    ref = watch_telemetry([LivePage.settled_event()])
+    revoke!(ctx.key, ctx.admin)
+    assert_receive {_event, ^ref, _measurements, _metadata}
+    render_async(view)
+
+    # At every width: on a wide screen too.
+    assert has_element?(
+             view,
+             "[data-testid=ended-card]:not([class*=hidden]) [data-testid=drawer-gone]",
+             "The key this agent used was revoked"
+           )
+
+    refute has_element?(view, "[data-testid=chosen-approve]")
+    refute has_element?(view, "[data-testid=card-none]")
+  end
+
+  test "each ended card's row says its own reason", ctx do
+    reasons = [
+      %{"gone" => %{"key" => "revoked"}},
+      %{"gone" => %{"key" => "sign_in"}},
+      %{"gone" => %{"key" => "ended"}},
+      %{"gone" => %{"person" => true}},
+      %{"gone" => %{"server" => "Shop server"}},
+      %{"withdrawn" => %{"why" => "The offer was closed"}},
+      %{"withdrawn" => %{}}
+    ]
+
+    cards =
+      for reason <- reasons do
+        %{decision: decision} = card = card(ctx, asked!(ctx, ctx.key))
+
+        Ash.Seed.update!(card, %{
+          state: :cancelled,
+          until: DateTime.utc_now(),
+          decision: Map.merge(decision, reason)
+        })
+      end
+
+    {:ok, view, _html} =
+      live(log_in(build_conn_for_host(), ctx.admin), @path <> "?tab=expired")
+
+    render_async(view)
+
+    said =
+      for card <- cards do
+        why = card |> Card.gone_text() |> unmarked()
+        assert text(view, "#row-#{card.id} [data-testid=card-gone]") == why
+        refute text(view, "#row-#{card.id}") =~ "its server is gone"
+        why
+      end
+
+    assert Enum.uniq(said) == said
+  end
+
+  test "a card that is not here leads to the ended ones, whatever became of it", ctx do
+    ended = asked!(ctx, ctx.key)
+    revoke!(ctx.key, ctx.admin)
+    view = open(ctx, Ash.UUIDv7.generate())
+    assert has_element?(view, "[data-testid=card-none]", "This card is not here")
+    view |> element("[data-testid=card-none-switch]", "See what expired") |> render_click()
+    assert_patch(view)
+    render_async(view)
+    assert has_element?(view, "#row-#{ended.card}", "wants to")
+  end
+
+  defp text(view, selector),
+    do:
+      view
+      |> element(selector)
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> unmarked()
+      |> String.trim()
 
   test "so do those of a sign-in that is ended", ctx do
     agent = sign_in!(ctx)

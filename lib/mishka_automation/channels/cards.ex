@@ -16,8 +16,9 @@ defmodule MishkaAutomation.Channels.Cards do
   `MishkaAutomation.Channels.CardButtons`, and what a press does is `MishkaAutomation.Channels.CardPress`.
 
   The card of a call through the MCP hub is about a record, so only the own chat of the person it acts as, or was
-  given to, says the record's words (`MishkaAutomation.Decisions.Notices.whole_for?/2`). Any other chat says which
-  agent asks, and about what kind of record (`MishkaAutomation.Resources.Preparations.Veiled.for_anyone/1`).
+  given to, says the record's words (`MishkaAutomation.Decisions.Notices.whole_for?/2`) and which key or sign-in asks
+  (`MishkaAutomation.Hub.Asked.who/1`). Any other chat says that an agent asks, and about what kind of record
+  (`MishkaAutomation.Resources.Preparations.Veiled.for_anyone/1`).
 
   A sandbox try's card, a note that asks to be shared and an alert's own are in no chat. A room or an account whose
   rule says "Only in the admin" (`MishkaAutomation.Channels.Rules`) shows each with the link to the admin alone.

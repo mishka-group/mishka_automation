@@ -10,8 +10,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareUndo do
     * `step: :take_back`, "Take it back": an open request ends `taken_back` and its card closes;
       the note stays where it is;
     * `step: :close`, the same when its note was archived;
-    * `step: :undo`, Undo of an answer, for the person who gave it and for
-      `undo_seconds/0` after: an approved note goes back where the request found it
+    * `step: :undo`, Undo of the newest answer about a note, for the person who gave it and for
+      `undo_seconds/0` after (an answer the note was asked about again since stays as it is,
+      `asked_since` of the request): an approved note goes back where the request found it
       (`MishkaAutomation.Resources.Changes.ShareAnswered.back/3`), and the request and its card
       are open again (`MishkaAutomation.Knowledge.ShareCard.reopen/2`), so Decisions no longer
       lists the answer, as a level card's Undo leaves it; a card no longer there gets a new one;
@@ -45,10 +46,15 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareUndo do
   @spec undo_seconds() :: pos_integer()
   def undo_seconds, do: @undo_seconds
 
-  @doc "Whether `actor` may still take back the answer of `request`: their own, and for `undo_seconds/0`."
+  @doc """
+  Whether `actor` may still take back the answer of `request`, read with its `asked_since`: their
+  own, the newest about its note, and for `undo_seconds/0`.
+  """
   @spec undoable?(map(), map() | nil) :: boolean()
-  def undoable?(_request, nil), do: false
-  def undoable?(request, actor), do: refusal(request, actor, DateTime.utc_now()) == nil
+  def undoable?(%{asked_since: false} = request, %{} = actor),
+    do: refusal(request, actor, DateTime.utc_now()) == nil
+
+  def undoable?(_request, _actor), do: false
 
   @impl true
   def change(changeset, opts, context) do
@@ -67,7 +73,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareUndo do
   end
 
   defp stepped(changeset, :undo, actor) do
-    request = changeset.data
+    request =
+      Ash.load!(changeset.data, :asked_since, tenant: changeset.data.site_id, authorize?: false)
 
     case refusal(request, actor, DateTime.utc_now()) do
       nil ->
@@ -111,6 +118,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareUndo do
 
   defp refusal(%{decided_by_id: by}, %{id: id}, _now) when by != id,
     do: gettext("Only the person who answered it takes the answer back.")
+
+  defp refusal(%{asked_since: true}, _actor, _now),
+    do: gettext("This note was asked about again since, so this answer stays.")
 
   defp refusal(%{decided_at: at}, _actor, now) do
     case DateTime.diff(now, at, :second) > @undo_seconds do

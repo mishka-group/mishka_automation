@@ -144,6 +144,23 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
              "3 runs are in flight. They finish on v2. New runs use v3."
   end
 
+  test "what does not fit scrolls between the head and the buttons, which always show", ctx do
+    window = ctx |> publish_window() |> LazyHTML.from_fragment()
+    frame = LazyHTML.query(window, "#publish-frame")
+    assert [size] = LazyHTML.attribute(frame, "class")
+    assert size =~ "max-h-[calc(100dvh-64px)]", "never taller than the screen"
+    assert size =~ "max-[680px]:h-dvh", "the whole screen of a phone"
+
+    scrolls = "#publish-frame > .overflow-y-auto"
+    count = &(window |> LazyHTML.query(&1) |> Enum.count())
+    assert count.(scrolls <> " [data-testid=publish-changes]") == 1
+
+    for button <- ~w(builder-window-cancel builder-window-save) do
+      assert count.("#publish-frame [data-testid=#{button}]") == 1
+      assert count.(scrolls <> " [data-testid=#{button}]") == 0
+    end
+  end
+
   describe "what the publish window shows before it publishes" do
     test "a first publish lists every step as new", ctx do
       html = publish_window(ctx)

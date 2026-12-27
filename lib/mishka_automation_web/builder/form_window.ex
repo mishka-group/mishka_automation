@@ -301,7 +301,8 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       ]}
     >
       <div class={[
-        "group/window flex max-h-[calc(100vh-64px)] w-full flex-col bg-(--pb-float)",
+        "group/window flex max-h-[calc(100dvh-64px)] w-full flex-col bg-(--pb-float)",
+        !@close && "max-[680px]:h-dvh max-[680px]:max-h-none",
         @close &&
           "max-w-[620px] rounded-[20px] shadow-[0_30px_80px_rgba(23,22,26,0.32)] max-[560px]:h-full max-[560px]:max-h-none max-[560px]:rounded-none"
       ]}>
@@ -508,9 +509,9 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RemoveStart do
         role="dialog"
         aria-modal="true"
         aria-labelledby={@id <> "-title"}
-        class="w-full max-w-[520px] rounded-[20px] bg-(--pb-float) shadow-[0_30px_80px_rgba(23,22,26,0.32)] max-[560px]:h-full max-[560px]:rounded-none"
+        class="flex max-h-[calc(100dvh-64px)] w-full max-w-[520px] flex-col rounded-[20px] bg-(--pb-float) shadow-[0_30px_80px_rgba(23,22,26,0.32)] max-[560px]:h-full max-[560px]:max-h-none max-[560px]:rounded-none"
       >
-        <div class="flex items-start gap-[13px] px-6 pt-5 pb-3.5">
+        <div class="flex flex-none items-start gap-[13px] px-6 pt-5 pb-3.5">
           <span class="grid size-[42px] flex-none place-items-center rounded-[13px] bg-(--pb-danger-soft-6) text-(--pb-danger)">
             <Components.glyph name="trash" size={19} />
           </span>
@@ -529,21 +530,23 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RemoveStart do
             </p>
           </div>
         </div>
-        <ul class="m-0 flex list-none flex-col gap-1.5 px-6 pb-3">
-          <li
-            :for={line <- @lines}
-            data-testid="builder-remove-start-line"
-            class="rounded-[11px] border border-(--pb-danger-line) bg-(--pb-danger-soft-6) px-3 py-2 text-[12.5px] font-semibold text-(--pb-danger-6)"
-          >
-            {line}
-          </li>
-        </ul>
-        <p class="m-0 px-6 pb-4 text-[11.5px] font-medium text-(--pb-text-hint)">
-          {gettext(
-            "The steps only this start reaches stay in the draft, unreached, and the Checks tab names them. Press ⌘Z to bring the start back."
-          )}
-        </p>
-        <div class="flex flex-wrap items-center justify-end gap-2 rounded-b-[20px] bg-(--pb-subtle) px-6 py-3.5">
+        <div class="min-h-0 flex-1 overflow-y-auto" data-testid="builder-remove-start-body">
+          <ul class="m-0 flex list-none flex-col gap-1.5 px-6 pb-3">
+            <li
+              :for={line <- @lines}
+              data-testid="builder-remove-start-line"
+              class="rounded-[11px] border border-(--pb-danger-line) bg-(--pb-danger-soft-6) px-3 py-2 text-[12.5px] font-semibold text-(--pb-danger-6)"
+            >
+              {line}
+            </li>
+          </ul>
+          <p class="m-0 px-6 pb-4 text-[11.5px] font-medium text-(--pb-text-hint)">
+            {gettext(
+              "The steps only this start reaches stay in the draft, unreached, and the Checks tab names them. Press ⌘Z to bring the start back."
+            )}
+          </p>
+        </div>
+        <div class="flex flex-none flex-wrap items-center justify-end gap-2 rounded-b-[20px] bg-(--pb-subtle) px-6 py-3.5">
           <button
             type="button"
             data-testid="builder-remove-start-keep"
@@ -571,7 +574,8 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
   @moduledoc """
   The frame of a builder window that opens on its own form, not on an edit of the draft: the
   head (icon, title, the line under it), the Gervaz form, and the foot with Cancel and the
-  form's button. `MishkaAutomationWeb.Builder.FormWindow.Publish`,
+  form's button. It is as tall as the screen lets it be, on a phone the whole screen, and what does not
+  fit scrolls between the head and the foot. `MishkaAutomationWeb.Builder.FormWindow.Publish`,
   `MishkaAutomationWeb.Builder.FormWindow.RenameWorkflow` and
   `MishkaAutomationWeb.Builder.Preview.Window` draw it, and
   `MishkaAutomationWeb.Builder.FormWindow.RunInMemory`, which asks a yes or no (`press`).
@@ -606,8 +610,12 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
   @doc "The window."
   def frame(assigns) do
     ~H"""
-    <div id={@id} class="group/window w-full bg-(--pb-float)" {@rest}>
-      <div class="flex items-start gap-[13px] px-6 pt-5 pb-3.5">
+    <div
+      id={@id}
+      class="group/window flex max-h-[calc(100dvh-64px)] w-full flex-col bg-(--pb-float) max-[680px]:h-dvh max-[680px]:max-h-none"
+      {@rest}
+    >
+      <div class="flex flex-none items-start gap-[13px] px-6 pt-5 pb-3.5">
         <span class="grid size-[42px] flex-none place-items-center rounded-[13px] bg-(--pb-focus-soft) text-(--pb-focus)">
           <Components.glyph name={@icon} size={19} />
         </span>
@@ -621,10 +629,18 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
           </p>
         </div>
       </div>
-      <div class="px-6 pb-2" phx-mounted={JS.focus_first(to: "#" <> @form_id <> "-form")}>
+      <div
+        class="min-h-0 flex-1 overflow-y-auto px-6 pb-2"
+        data-testid="builder-window-body"
+        data-role="gervaz-panel-body"
+        phx-mounted={JS.focus_first(to: "#" <> @form_id <> "-form")}
+      >
         {render_slot(@inner_block)}
       </div>
-      <div class="flex flex-wrap items-center gap-2 rounded-b-[20px] bg-(--pb-subtle) px-6 py-3.5">
+      <div
+        class="flex flex-none flex-wrap items-center gap-2 rounded-b-[20px] bg-(--pb-subtle) px-6 py-3.5"
+        data-testid="builder-window-foot"
+      >
         <p
           :if={@held || @note}
           class="m-0 flex-[1_1_200px] text-[11.5px] font-semibold text-(--pb-text-hint)"

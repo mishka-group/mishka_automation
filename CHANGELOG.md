@@ -13,7 +13,8 @@
   with a button, with a reason, with the words or the choice a question wants. The site, a workflow and the person can turn
   it off. It says what is asked, what runs after a yes and how the text begins; keys, addresses and links that leave the
   site stay in the admin. A card that changed or ended does so in the chat too. What an agent wants to change is said to the
-  person it acts as alone; any other chat reads which agent asks, and about what kind of record.
+  person it acts as alone, with the key or sign-in that asks; any other chat reads that an agent asks, and about what
+  kind of record.
 - "Who can do what here" on the page of a chat says who may write to a bot, and for how many days the messages are
   kept. On Discord a rule can go by a role people have on the server.
 - The last step of connecting a chat picks the team of each room on the spot.
@@ -80,6 +81,12 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- The card of an agent's call says under its title who asks: the key or the sign-in it came with and the person it acts
+  as, on Decisions, the Overview, a person's page and in the drawers, with a link to the key for who may open it. The title
+  alone names the agent by its own word, which any agent may choose. The bell and the emails say the same, and name no agent
+  to who may not read the card; nobody gets two for one card.
+- A card that ended with no answer shows itself and its reason when it is opened, or ends while it is open, on a wide
+  screen as on a phone; in the list of ended cards each says its own reason.
 - A waiting question ends with the key or the sign-in that asked it, when that is revoked, and says
   so on the card: only the client that asked can fetch the answer, so a yes would have run nothing.
   One whose key ran out by its date ends when a person opens it or says yes. An answer given before
@@ -104,13 +111,20 @@
 - A machine gets no task on a site where Automation is not set up or is turned off, and its page says so: its agent would
   find no tools there and only spend money. The guide "A machine from nothing" says what the site needs first and how to
   keep the runner running after a restart of the computer.
+- "New task" starts with a project that a paired machine works for, and says of a project without one that its task would
+  wait, before it is made. A task that a runner takes by itself says so, or what keeps the runner from it; only the work
+  of a person's own agent "waits to be pulled".
+- The windows of the builder, "Publish" first, always show their buttons: what does not fit scrolls between the head and
+  the foot, on a small screen and a phone too.
 - The card of an agent's call says to each reader what they may open: whoever could answer it reads all of it, anyone else
-  that it waits, which agent asks, for whom, with which tool and who answers, on every page, by the hub's tools, in the
+  that an agent's card waits, for whom, with which tool and who answers, on every page, by the hub's tools, in the
   bell and by email. What changed since it was asked is told while it is open, and not on an ended card.
 - A card that asks to share a note says to each reader what they may read: whoever decides reads its title and text on
   the card until they have decided, anyone else that a note asks and where to. A person's own note asks by that person's
   own hand alone: when an agent or a workflow wants it to go wider it stays theirs, and the bell tells them once how to
   ask. A card whose note is gone can only be closed. Hosts run `mix ash.codegen` and `mix ash.migrate` for a new column.
+- Undo of an answer about a note is for the newest answer. An older one, whose note was asked about again since, stays as it
+  is and says so.
 - Decisions puts the card that ends soonest first among those that end by themselves, before and next follow the same
   order, and a line above the list says it.
 - A script an agent runs on the MCP hub that calls a tool of a wrong or closed name ends with the sentence a direct call

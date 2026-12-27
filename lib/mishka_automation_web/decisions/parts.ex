@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.{Card, Settings}
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Decisions.{AnswerFixPanel, Draft, ToolKey}
+  alias MishkaAutomationWeb.Decisions.{AnswerFixPanel, Asker, Draft, ToolKey}
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -143,20 +143,15 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   @spec unanswered?(map()) :: boolean()
   def unanswered?(%{state: state}), do: state in [:expired, :taken_back, :cancelled]
 
-  @doc ~s(Who left a card with no answer, in two words: "nobody answered", or its agent.)
+  @doc """
+  Who left a card with no answer, in two words: "nobody answered", or its agent. A cancelled card says its
+  own reason instead (`MishkaAutomation.Decisions.Card.gone_text/1`).
+  """
   @spec unanswered_text(map()) :: String.t()
   def unanswered_text(%{state: :taken_back, decision: %{"window_closed" => true}}),
     do: gettext("its window was closed")
 
   def unanswered_text(%{state: :taken_back}), do: gettext("by the agent")
-
-  def unanswered_text(%{state: :cancelled, decision: %{"withdrawn" => _why}}),
-    do: gettext("no answer is needed")
-
-  def unanswered_text(%{state: :cancelled, decision: %{"gone" => %{"person" => true}}}),
-    do: gettext("its person can't use the hub")
-
-  def unanswered_text(%{state: :cancelled}), do: gettext("its server is gone")
   def unanswered_text(_expired), do: gettext("nobody answered")
 
   @doc "The look of a card that still waits for a person."
@@ -461,7 +456,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
             {gettext("waited {$time}", time: waited(@card.waited_seconds))}
           </span>
           <span
-            :if={unanswered?(@card)}
+            :if={@card.state in [:expired, :taken_back]}
             class={["text-[11px] font-semibold leading-[1.32] text-[#5c5a54]", Components.mono_font()]}
             data-testid="card-left"
           >
@@ -469,6 +464,14 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
           </span>
         </span>
         <span class="mt-[7px] block text-[13px] font-bold text-[#17161a]">{@card.title}</span>
+        <Asker.line card={@card} class="text-[11.5px]" />
+        <span
+          :if={@card.state == :cancelled}
+          class="mt-0.5 block text-[11.5px] font-semibold text-[#3a382f] [overflow-wrap:anywhere]"
+          data-testid="card-gone"
+        >
+          {Card.gone_text(@card)}
+        </span>
         <ToolKey.line decision={@card.decision} />
         <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]" data-testid="card-from">
           {deck_from(@card, @me)}

@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Channels.CardWords do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Channels.Reply
+  alias MishkaAutomation.Hub.Asked
   alias MishkaAutomation.Knowledge.Enricher.PrivateShapes
   alias MishkaAutomationWeb.Decisions.Draft
   alias MishkaCmsCore.Localized
@@ -25,12 +26,17 @@ defmodule MishkaAutomation.Channels.CardWords do
   @spec text(MishkaAutomation.Wait.t(), [String.t()]) :: String.t()
   def text(%{decision: decision, site_id: site_id} = wait, last \\ []) do
     title = said(wait.title, site_id) || gettext("A decision")
-    parts = Enum.uniq([wait.title, decision["prompt"], decision["subject"], decision["body"]])
-    [_title | more] = parts
+    asker = asker(wait)
+
+    [_title | more] =
+      Enum.uniq([wait.title, decision["prompt"], decision["subject"], decision["body"]])
+
+    parts = [wait.title, asker | more]
     kept = Enum.map(more, &said(&1, site_id))
 
     [
       "**#{title}**",
+      asked_by(said(asker, site_id)),
       kept,
       what_then(wait),
       from(decision, site_id),
@@ -108,6 +114,14 @@ defmodule MishkaAutomation.Channels.CardWords do
     do: gettext("After an answer: {$what}.", what: what)
 
   defp when_answered(_a_yes_or_no, what), do: gettext("After a yes: {$what}.", what: what)
+
+  # The title names an agent by its own word, so what it came with stands under it (`Asked.who/1`).
+  defp asker(%{purpose: :hub, decision: %{"veiled" => true}}), do: nil
+  defp asker(%{purpose: :hub, decision: decision}), do: Asked.who(decision)
+  defp asker(_no_agent), do: nil
+
+  defp asked_by(nil), do: nil
+  defp asked_by(who), do: gettext("Asked by {$who}.", who: who)
 
   defp from(%{"workflow_name" => name, "run_number" => number}, site_id) when is_binary(name) do
     if name = said(name, site_id),

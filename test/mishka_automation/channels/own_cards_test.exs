@@ -260,18 +260,20 @@ defmodule MishkaAutomation.Channels.OwnCardsTest do
       hub_card!(ctx, ctx.admin)
       drain()
       assert %{text: text} = line = card_line(ctx)
+      assert text =~ "Asked by Claude Code · key claude-code."
       assert text =~ "Blue mugs"
       assert text =~ "answered in the admin only"
       assert labels(line) -- ["Open it in the admin"] == []
     end
 
-    test "says to anybody else it asks which agent wants what, open and ended", ctx do
+    test "says to anybody else it asks what kind of record an agent wants to change, open and ended",
+         ctx do
       writer = create_user_with_permissions!([], site_id: ctx.site.id)
       card = hub_card!(ctx, writer, ctx.admin)
       drain()
-      assert said(ctx) =~ "Claude Code wants to change a page"
+      assert said(ctx) =~ "An agent wants to change a page"
       assert said(ctx) =~ "The rest of it is in the admin."
-      refute said(ctx) =~ ~r/mug/i
+      refute said(ctx) =~ ~r/mug|claude/i
 
       card
       |> Ash.Changeset.for_update(:expire, %{}, tenant: ctx.site.id, authorize?: false)

@@ -151,6 +151,8 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
                  authorize?: false
                )
 
+      # The rows are read again in their own time once the page heard of the answer.
+      render_async(view)
       assert has_element?(view, "[data-testid=knowledge-share-empty]", "No request is open")
 
       assert has_element?(
@@ -301,6 +303,44 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
       assert toast?(page, "The answer was taken back. The request is open again.")
       assert %{scope: :personal} = reload(note)
       assert %{state: :open} = share_request(note)
+    end
+
+    test "of two answers only the newest has Undo; an Undo of the older, pressed late, says why",
+         ctx do
+      note = note!(ctx, title: "Twice", text: "Mine.", scope: :personal, actor: ctx.master)
+
+      decided = fn answer ->
+        {:ok, request} =
+          MishkaAutomation.KnowledgeShareRequest
+          |> Ash.Changeset.for_create(
+            :master_ask,
+            %{note_id: note.id, to_scope: :site, why: "All need it.", site_id: ctx.site.id},
+            actor: ctx.master
+          )
+          |> Ash.create!()
+          |> MishkaAutomation.Test.Knowledge.decide_share(answer, ctx.master, note: "Read it")
+
+        request
+      end
+
+      undo = fn kind ->
+        "[data-testid=knowledge-note-history][data-kind=#{kind}] [data-testid=knowledge-note-share-undo]"
+      end
+
+      narrow = decided.("rejected")
+      {:ok, elsewhere, _html} = open_knowledge(ctx.master_conn, :note, note, tab: "sharing")
+      render_async(elsewhere)
+      assert has_element?(elsewhere, undo.("share_narrow"))
+
+      approved = decided.("approved")
+      send(elsewhere.pid, {:toast_undo, {:knowledge_share_undo, narrow.id}})
+      assert toast?(elsewhere, "This note was asked about again since, so this answer stays.")
+      assert %{scope: :site} = reload(note)
+
+      {:ok, page, _html} = open_knowledge(ctx.master_conn, :note, note, tab: "sharing")
+      render_async(page)
+      refute has_element?(page, undo.("share_narrow"))
+      assert has_element?(page, undo.("share_approved") <> "[phx-value-id='#{approved.id}']")
     end
 
     test "a note already shared with the whole site offers no Ask to share it wider", ctx do

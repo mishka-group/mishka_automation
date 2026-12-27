@@ -97,7 +97,7 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
   end
 
   defp change("job_freed", _params, task, socket) do
-    did(socket, task, :free, %{}, :ok, gettext("The task is ready to be pulled again."),
+    did(socket, task, :free, %{}, :ok, gettext("The task is ready again."),
       undo: {:job_give_back, task.machine_id}
     )
   end

@@ -297,13 +297,11 @@ SPDX-License-Identifier: Apache-2.0
               guarded={Press.guarded?(@guarded, deck.chosen)}
               next_to={address(@picks, %{"tab" => @tab && @tab.key, "card" => next_card(deck)})}
             />
+          <% deck.chosen -> %>
+            <.ended_card card={deck.chosen} />
           <% true -> %>
-            <.phone_expired :if={deck.chosen} card={deck.chosen} />
             <section
-              class={[
-                "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)] [animation:mk-fade_.2s]",
-                deck.chosen && "max-[900px]:hidden"
-              ]}
+              class="rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)] [animation:mk-fade_.2s]"
               data-testid="card-none"
               data-arrived={@arrived == :empty && "empty"}
             >
@@ -346,15 +344,19 @@ SPDX-License-Identifier: Apache-2.0
                   {gettext("See every card")}
                 </Components.action_button>
                 <Components.action_button
-                  :if={@tab && @tab.key in ["waiting", "answered", "expired"]}
+                  :for={
+                    {to, words} <-
+                      if(@tab && @tab.key in ["waiting", "answered", "expired"],
+                        do: [none_switch(@tab, deck, @card_id)],
+                        else: []
+                      )
+                  }
                   class="mt-2"
                   phx-click="tab"
-                  phx-value-tab={if @tab.key == "waiting", do: "answered", else: "waiting"}
+                  phx-value-tab={to}
                   data-testid="card-none-switch"
                 >
-                  {if @tab.key == "waiting",
-                    do: gettext("See what was answered"),
-                    else: gettext("See what waits")}
+                  {words}
                 </Components.action_button>
               </div>
             </section>
@@ -427,6 +429,7 @@ SPDX-License-Identifier: Apache-2.0
           ]}>
             <Components.card_label>{gettext("Card")}</Components.card_label>
             {card.title}
+            <Asker.line card={card} class="text-[11px]" />
             <span
               :if={deck.sites[card.site_id]}
               class="block text-[11px] font-semibold text-[#6f6d68]"
@@ -466,7 +469,7 @@ SPDX-License-Identifier: Apache-2.0
                     do: by_name(card, @current_user.id),
                     else: gettext("nobody")}
                 </span>
-                <span class="block text-[10.5px] font-medium text-[#8a877f]">
+                <span :if={via(card)} class="block text-[10.5px] font-medium text-[#8a877f]">
                   {via(card)}
                 </span>
               </span>

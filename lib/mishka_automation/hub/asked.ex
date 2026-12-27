@@ -23,8 +23,9 @@ defmodule MishkaAutomation.Hub.Asked do
       page “Home”: “Add hero”".
 
   The builder's editor shows `here/1` instead, "Claude Code wants to change this draft", since the
-  person is on that record already. `who/1` is the line under it, "Claude Code · key
-  claude-code-builder-9f71".
+  person is on that record already. `who/1` is the line under it, there and on every page that draws
+  the card (`MishkaAutomationWeb.Decisions.Asker`), "Claude Code · key claude-code-builder-9f71": the
+  title says what the agent calls itself, the line what it came with.
 
   The verb is the last word of the tool's name (`builder:document:read` reads, `:apply` changes,
   `:undo` undoes, `:create` makes, `:check` checks, `:delete` deletes); any other tool, or one that
@@ -43,6 +44,7 @@ defmodule MishkaAutomation.Hub.Asked do
 
   @workflow "automation.workflow"
   @drafts ["page", "layout", "error-page"]
+  @most_own 80
 
   @doc """
   The record a call's arguments name (under `"input"` or at the top level), as the moduledoc
@@ -135,13 +137,14 @@ defmodule MishkaAutomation.Hub.Asked do
 
   @doc """
   The title of a card for whoever may not open its record: `title/2` with the kind of the record in
-  place of its name, and without the name the call gives its change, "Claude Code wants to change a
-  page". Made of the card's `decision` as it stands, so a card of any age has one.
+  place of its name, and without the name the call gives its change, "An agent wants to change a
+  page". It names no agent: what an agent calls itself proves nothing, and who may only know of the
+  card does not read which key asked. Made of the card's `decision` as it stands, so a card of any age
+  has one.
   """
   @spec title_for_anyone(map() | nil) :: String.t()
   def title_for_anyone(%{"tool" => "" <> tool} = decision),
-    do:
-      title(tool, Map.merge(decision, %{"about" => kind_only(decision["about"]), "what" => nil}))
+    do: title(tool, %{"tool" => tool, "about" => kind_only(decision["about"])})
 
   def title_for_anyone(_decision),
     do: plain("default", gettext_noop("An agent asks to use a tool"), [])
@@ -169,17 +172,58 @@ defmodule MishkaAutomation.Hub.Asked do
 
   @doc """
   Who asks, as a person reads it: "Claude Code · key claude-code-builder-9f71" for a key whose
-  agent said its app, the key's name alone when it did not, the app (else the sign-in's name) for
-  a browser sign-in; nil when the card names no agent.
+  agent said its app, the key's name alone when it did not, "Claude Code · sign-in" for a browser
+  sign-in, by the name its agent registered; nil when the card names no agent.
   """
   @spec who(map()) :: String.t() | nil
-  def who(%{"via" => "key", "agent" => "" <> name, "app" => "" <> app}),
-    do: gettext("{$app} · key {$name}", app: app, name: name)
+  def who(decision), do: decision |> asker() |> joined()
 
-  def who(%{"via" => "key", "agent" => "" <> name}), do: gettext("Key {$name}", name: name)
-  def who(%{"app" => "" <> app}), do: app
-  def who(%{"agent" => "" <> name}), do: name
-  def who(_decision), do: nil
+  @doc "`who/1` in the site's default language, for what is kept: a notice, an email."
+  @spec who_kept(map()) :: String.t() | nil
+  def who_kept(decision), do: decision |> asker(&plain("default", &1, &2)) |> joined()
+
+  defp joined(nil), do: nil
+  defp joined(%{app: nil, client: client}), do: client
+  defp joined(%{app: app, client: client}), do: app <> " · " <> client
+
+  @doc """
+  The two parts of `who/1`: `app`, what the agent says it is, nil when it said nothing, and
+  `client`, what it came with. An agent's own words are one line, #{@most_own} letters at most, and
+  hold no "·", so none can write the part after it; a key's name is the site's.
+  """
+  @spec asker(map(), (String.t(), keyword() -> String.t())) ::
+          %{app: String.t() | nil, client: String.t()} | nil
+  def asker(decision, put \\ &Gettext.dgettext(MishkaCmsCore.Gettext, "default", &1, &2))
+
+  def asker(%{"via" => "key", "agent" => "" <> name} = decision, put) do
+    case own_words(decision["app"]) do
+      nil -> %{app: nil, client: put.(gettext_noop("Key {$name}"), name: name)}
+      app -> %{app: app, client: put.(gettext_noop("key {$name}"), name: name)}
+    end
+  end
+
+  def asker(%{"via" => "agent"} = decision, put) do
+    case own_words(decision["agent"]) || own_words(decision["app"]) do
+      nil -> %{app: nil, client: put.(gettext_noop("Sign-in"), [])}
+      name -> %{app: name, client: put.(gettext_noop("sign-in"), [])}
+    end
+  end
+
+  def asker(%{} = decision, _put) do
+    case own_words(decision["agent"]) || own_words(decision["app"]) do
+      nil -> nil
+      name -> %{app: nil, client: name}
+    end
+  end
+
+  defp own_words("" <> words) do
+    case words |> String.replace("·", " ") |> Handed.clean() do
+      "" -> nil
+      own -> String.slice(own, 0, @most_own)
+    end
+  end
+
+  defp own_words(_none), do: nil
 
   defp agent_label(%{"app" => "" <> app}) when app != "", do: Handed.clean(app)
 

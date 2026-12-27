@@ -298,6 +298,7 @@ defmodule MishkaAutomation.Test.Chat do
       "tool" => "runtime:page:update",
       "agent" => "claude-code",
       "app" => "Claude Code",
+      "via" => "key",
       "card_class" => "hub",
       "about" => %{"section" => "page", "title" => "The mug"},
       "acts_as" => person.id,

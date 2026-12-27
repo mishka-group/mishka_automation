@@ -568,8 +568,8 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       view |> element("#open-#{ended_id}") |> render_click()
       render_async(view)
-      assert has_element?(view, "[data-testid=phone-expired]", "Approve the second post")
-      assert has_element?(view, "[data-testid=phone-expired] [data-testid=drawer-expired]")
+      assert has_element?(view, "[data-testid=ended-card]", "Approve the second post")
+      assert has_element?(view, "[data-testid=ended-card] [data-testid=drawer-expired]")
       assert count(render(view), "[data-testid=drawer-expired]") == 1
     end
   end
@@ -2767,7 +2767,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         {:ok, view, _html} = live(conn, @path <> "?tab=expired&card=" <> card.id)
         render_async(view)
         assert has_element?(view, "#row-#{card.id} [data-testid=card-kind]", "Taken back")
-        assert has_element?(view, "[data-testid=phone-expired] [data-testid=drawer-taken-back]")
+        assert has_element?(view, "[data-testid=ended-card] [data-testid=drawer-taken-back]")
         refute has_element?(view, "[data-testid=chosen-card]")
 
         view |> element("#lately-#{card.id}") |> render_click()

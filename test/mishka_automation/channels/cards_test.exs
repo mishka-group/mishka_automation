@@ -211,9 +211,9 @@ defmodule MishkaAutomation.Channels.CardsTest do
        ctx do
     hub_card!(ctx, ctx.admin)
     drain()
-    assert said(ctx) =~ "Claude Code wants to change a page"
+    assert said(ctx) =~ "An agent wants to change a page"
     assert said(ctx) =~ "The rest of it is in the admin."
-    refute said(ctx) =~ ~r/mug/i
+    refute said(ctx) =~ ~r/mug|claude/i
   end
 
   test "who does not read every card of the site shows none in a room", ctx do

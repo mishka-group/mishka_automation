@@ -182,7 +182,11 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
       assert name == "claude-code-builder-9f71"
       assert plain(Asked.who(card.decision)) == "Claude Code · key claude-code-builder-9f71"
       assert plain(Asked.who(%{card.decision | "app" => nil})) == "Key claude-code-builder-9f71"
-      assert plain(Asked.who(%{"via" => "agent", "agent" => "Claude Code"})) == "Claude Code"
+      assert plain(Asked.who_kept(card.decision)) == plain(Asked.who(card.decision))
+      assert card.decision["client_id"] == client.id
+
+      assert plain(Asked.who(%{"via" => "agent", "agent" => "My helper", "app" => "Claude Code"})) ==
+               "My helper · sign-in"
     end
   end
 

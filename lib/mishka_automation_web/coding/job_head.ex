@@ -465,6 +465,24 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
     end
   end
 
+  # A runner starts the agent itself, so nobody has to pull it.
+  defp held(says, %{held: {:runner, machine}, task: %{given_back_why: nil}}),
+    do: %{
+      says
+      | text:
+          gettext(
+            "{$name} takes it by itself in a few seconds. You can also give it to another one.",
+            name: machine.name
+          )
+    }
+
+  defp held(says, %{held: {:waits, _machine} = held, task: %{given_back_why: nil} = task}),
+    do:
+      Map.merge(says, %{
+        text: MachineWords.held(held, task.site_id),
+        fix: MachineWords.fix(held)
+      })
+
   # Why it was given back is said already.
   defp held(says, %{held: {:nobody, %{why: :given_back}}}), do: says
 
