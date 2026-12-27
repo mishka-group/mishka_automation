@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Hub.LiveAloneTest do
   use MishkaAutomation.Test.Case, async: false
   use MishkaAutomation.Test.HubToolCase
 
-  import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
+  import MishkaAutomation.Test.Hub, only: [hub_key!: 1, hub_mcp!: 1]
 
   alias MishkaAutomation.Hub.{Auth, Call, Catalog}
   alias MishkaAutomation.{HubClient, ToolChange, Tools}
@@ -102,6 +102,38 @@ defmodule MishkaAutomation.Hub.LiveAloneTest do
         tenant: client.site_id
       )
       |> Ash.update()
+
+  defp scope(client, actor, input),
+    do:
+      client
+      |> Ash.Changeset.for_update(:change_scope, Map.put(input, :why, "Another job"),
+        actor: actor,
+        tenant: client.site_id
+      )
+      |> Ash.update!()
+
+  # An MCP the site made, and `on_mcp/3`, its Edit or its Pause.
+  defp shop!(ctx, reads_only?),
+    do:
+      hub_mcp!(
+        key: "shop",
+        name: "Shop helper",
+        tools: ["workflows.read", "workflows.draft"],
+        reads_only: reads_only?,
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+  defp on_mcp(mcp, actor, action, input \\ %{}),
+    do:
+      mcp
+      |> Ash.Changeset.for_update(action, input, actor: actor, tenant: actor.site_id)
+      |> Ash.update!()
+
+  defp trusted?(client),
+    do: Ash.get!(HubClient, client.id, tenant: client.site_id, authorize?: false).live_alone
+
+  defp said(site_id), do: site_id |> lines() |> Enum.map(&{&1.action, unmarked(&1.message)})
 
   defp lines(site_id) do
     %{site_id: site_id, limit: 20}
@@ -253,6 +285,104 @@ defmodule MishkaAutomation.Hub.LiveAloneTest do
                  tenant: ctx.site.id
                )
                |> Ash.update!()
+    end
+
+    test "is refused for a key whose MCP only reads: one in code, and the site's own, paused too",
+         ctx do
+      mcp = shop!(ctx, true)
+      own = key!(ctx, name: "own", group: "shop")
+
+      for key <- [key!(ctx, name: "built", group: "read"), own] do
+        assert {:error, error} = trust(key, ctx.admin, true, "Why not")
+        assert Exception.message(error) =~ "only reads"
+      end
+
+      on_mcp(mcp, ctx.admin, :pause)
+      assert {:error, _only_reads} = trust(own, ctx.admin, true, "Why not")
+      refute trusted?(own)
+      assert lines(ctx.site.id) == []
+    end
+
+    test "is lost, with a line that says why, by a key given an MCP that only reads, and does not come back",
+         ctx do
+      shop!(ctx, true)
+
+      for {name, to} <- [{"built", "read"}, {"own", "shop"}] do
+        {:ok, key} = ctx |> key!(name: name) |> trust(ctx.admin, true, "It keeps our prices")
+        key = scope(key, ctx.admin, %{group: to})
+        refute key.live_alone
+
+        assert {:tool_live_asks, line} = ctx.site.id |> said() |> hd()
+        assert line =~ name and line =~ "Another job"
+        refute scope(key, ctx.admin, %{group: "dev"}).live_alone
+      end
+
+      assert length(lines(ctx.site.id)) == 4
+    end
+
+    test "is kept by a change that leaves the key what it may do, on a page loaded before it too",
+         ctx do
+      before = key!(ctx)
+      {:ok, key} = trust(before, ctx.admin, true, "It keeps our prices")
+      assert scope(key, ctx.admin, %{group: "content"}).live_alone
+      assert length(lines(ctx.site.id)) == 1
+
+      # The page that made this change was loaded before the key was trusted.
+      refute scope(before, ctx.admin, %{group: "read"}).live_alone
+    end
+
+    test "is lost by every key of an MCP that is made to only read, and by no other", ctx do
+      mcp = shop!(ctx, false)
+      other = key!(ctx, name: "other")
+      keys = for name <- ~w(first second), do: key!(ctx, name: name, group: "shop")
+      for key <- [other | keys], do: {:ok, _} = trust(key, ctx.admin, true, "It keeps our prices")
+
+      mcp = on_mcp(mcp, ctx.admin, :edit, %{name: "The shop"})
+      assert Enum.all?(keys, &trusted?/1)
+
+      mcp = on_mcp(mcp, ctx.master, :master_edit, %{reads_only: true})
+      refute Enum.any?(keys, &trusted?/1)
+      assert trusted?(other)
+
+      assert [{:tool_live_asks, one}, {:tool_live_asks, two} | _on] = said(ctx.site.id)
+      for line <- [one, two], do: assert(line =~ "Read only of its MCP was changed")
+
+      on_mcp(mcp, ctx.admin, :edit, %{reads_only: false})
+      refute Enum.any?(keys, &trusted?/1)
+    end
+
+    test "that was on already while its MCP only read goes as the MCP or the key may write again",
+         ctx do
+      mcp = shop!(ctx, true)
+      [first, second] = for name <- ~w(first second), do: key!(ctx, name: name, group: "shop")
+      for key <- [first, second], do: Ash.Seed.update!(key, %{live_alone: true})
+
+      refute scope(first, ctx.admin, %{group: "dev"}).live_alone
+      on_mcp(mcp, ctx.admin, :edit, %{reads_only: false})
+      refute trusted?(second)
+    end
+
+    test "is not offered, and a list reads the site's MCPs once however many keys it shows",
+         ctx do
+      shop!(ctx, true)
+      for n <- 1..3, do: key!(ctx, name: "shop-#{n}", group: "shop")
+      key!(ctx, name: "writes")
+      key!(ctx, name: "built", group: "read")
+
+      {rows, asked} =
+        queries(fn ->
+          Ash.read!(HubClient, tenant: ctx.site.id, authorize?: false, load: [:only_reads])
+        end)
+
+      assert Map.new(rows, &{&1.name, &1.only_reads}) == %{
+               "shop-1" => true,
+               "shop-2" => true,
+               "shop-3" => true,
+               "writes" => false,
+               "built" => true
+             }
+
+      assert length(asked) == 2
     end
 
     test "is turned on only by staff who may give the key more than it has", ctx do

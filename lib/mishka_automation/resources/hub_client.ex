@@ -58,7 +58,8 @@ defmodule MishkaAutomation.HubClient do
     * `live_alone` lets it change what is live without asking (ADR 0098, `:trust_live`): off on a new
       key, turned on only with why, by a master or staff of its site who may give the client more
       than it has, for a client that may change things. Turning it off takes the manage area alone.
-      Each turn is a line of the activity log. A client made read only loses it.
+      Each turn is a line of the activity log. A client that only reads, by its own Read only or its MCP's
+      (`MishkaAutomation.Hub.OnlyReads`), cannot have it and loses it.
     * its own rules for agents (#193, `MishkaAutomation.Hub.Rule`), each only a cap, are rows of
       `MishkaAutomation.HubRule` with its id (`MishkaAutomation.Hub.Rules.Row`), each added or
       taken away with why, read from memory when it signs in
@@ -119,6 +120,7 @@ defmodule MishkaAutomation.HubClient do
   alias MishkaAutomation.Resources.Validations.{
     HubActsAs,
     HubGroup,
+    HubMayWrite,
     HubOnSite,
     HubSignInPerson,
     HubWrites
@@ -357,6 +359,7 @@ defmodule MishkaAutomation.HubClient do
       require_atomic? false
       accept [:group, :read_only, :calls_a_minute, :list_mode]
       argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 300]
+      change get_and_lock_for_update()
       validate {TenantContext, require_master: false}
       validate attribute_equals(:revoked_at, nil), message: "A revoked client cannot be changed."
       validate HubGroup
@@ -369,7 +372,7 @@ defmodule MishkaAutomation.HubClient do
 
       validate {HubActsAs, raised: :calls_a_minute}, before_action?: true
       change set_attribute(:scope_why, arg(:why))
-      change set_attribute(:live_alone, false), where: attribute_equals(:read_only, true)
+      change {HubLiveTrust, ends: :only_reads}
     end
 
     update :trust_live do
@@ -377,6 +380,7 @@ defmodule MishkaAutomation.HubClient do
       require_atomic? false
       accept [:live_alone]
       argument :why, :string, constraints: [max_length: 300]
+      change get_and_lock_for_update()
       validate {TenantContext, require_master: false}
       validate attribute_equals(:revoked_at, nil), message: "A revoked client cannot be changed."
 
@@ -387,10 +391,7 @@ defmodule MishkaAutomation.HubClient do
         where: attribute_equals(:live_alone, true),
         message: gettext_noop("Please say why, in a few words.")
 
-      validate attribute_equals(:read_only, false),
-        where: attribute_equals(:live_alone, true),
-        message: gettext_noop("This client only reads, so there is nothing to let it change.")
-
+      validate HubMayWrite, before_action?: true, where: attribute_equals(:live_alone, true)
       validate HubWrites, where: attribute_equals(:live_alone, true)
       validate HubActsAs, before_action?: true, where: attribute_equals(:live_alone, true)
       change HubLiveTrust

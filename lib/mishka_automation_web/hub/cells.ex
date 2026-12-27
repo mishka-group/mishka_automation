@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Catalog, Group, SignIns}
+  alias MishkaAutomation.Hub.{OnlyReads, SignIns}
   alias MishkaAutomation.{HubCall, PlainWords}
   alias MishkaAutomation.People
   alias MishkaAutomation.Resources.Fragments.HubClientAdmin
@@ -143,19 +143,12 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   end
 
   @doc """
-  Whether `client` only reads: its own Read only, or a built-in MCP that holds nothing else
-  (`MishkaAutomation.Hub.Group.only_reads?/1`). No query, so of an MCP this site made only the
-  client's own switch counts.
+  Whether `client` only reads: its own Read only, or its MCP's
+  (`MishkaAutomation.Hub.OnlyReads`). No query for a row that loaded `only_reads`, as a list does.
   """
   @spec only_reads?(map()) :: boolean()
-  def only_reads?(%{read_only: true}), do: true
-
-  def only_reads?(%{group: key}) do
-    case Catalog.group(key) do
-      %Group{} = group -> Group.only_reads?(group)
-      nil -> false
-    end
-  end
+  def only_reads?(%{only_reads: only_reads?}) when is_boolean(only_reads?), do: only_reads?
+  def only_reads?(client), do: OnlyReads.client?(client)
 
   @doc """
   Whom a row acts as: its `user_text` (a site's read), else the account it loaded (All sites)
