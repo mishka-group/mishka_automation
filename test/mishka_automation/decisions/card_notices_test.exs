@@ -349,7 +349,7 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
           Notices.settle_reminders(ctx.site.id)
         end)
 
-      assert length(sources) == 1
+      assert [_one] = sources
     end
 
     test "a reminder the bell has yet to write counts too", ctx do
