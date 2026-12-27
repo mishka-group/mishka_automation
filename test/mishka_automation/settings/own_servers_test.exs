@@ -239,7 +239,7 @@ defmodule MishkaAutomation.Settings.OwnServersTest do
 
   test "a server named as a kind of provider leaves the page of that kind free", ctx do
     slugs =
-      for name <- ["Local", "OpenAI"] do
+      for name <- ["Local", "OpenAI 2", "OpenAI"] do
         [kind: "local", name: name, base_url: @chat]
         |> Kernel.++(opts(ctx))
         |> Generator.model_provider()
@@ -247,7 +247,7 @@ defmodule MishkaAutomation.Settings.OwnServersTest do
         |> Map.fetch!(:slug)
       end
 
-    assert slugs == ["local-2", "openai-2"]
+    assert slugs == ["local-2", "openai-2", "openai-3"]
 
     for kind <- ["local", "openai"],
         do: assert(%{row: nil, kind: ^kind} = Providers.find(ctx.site.id, kind))
