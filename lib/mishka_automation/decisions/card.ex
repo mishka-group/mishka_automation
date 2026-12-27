@@ -143,6 +143,11 @@ defmodule MishkaAutomation.Decisions.Card do
       sub_field :rows, list(struct()), structs: true do
         field :name, String.t(), enforce: true, derives: "validate(string, max_len=60)"
         field :value, String.t(), default: "", derives: "validate(string, max_len=20000)"
+
+        field :aside, boolean(),
+          derives: "validate(optional=[boolean])",
+          doc:
+            "Whether the card leaves it to its button, such as the id of a record it calls by its title."
       end
 
       field :on_card, boolean(),

@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Decisions.AskedAbout do
 
   What a step shows is its type's to say (`c:MishkaAutomation.StepType.card_values/1`). A group's end
   (`join`) shows a value for each of its branches, as the branch's last step would show it. A value that is
-  a secret is hidden (`MishkaAutomation.Tools.Handed`).
+  a secret is hidden (`MishkaAutomation.Tools.Handed`). The id of a record said by its title or name stands
+  behind "Show all" only.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -39,11 +40,24 @@ defmodule MishkaAutomation.Decisions.AskedAbout do
          {title, [_one | _more] = values} <- found(definition, step_id, run, branch) do
       values
       |> Handed.listed(gettext("Show all"))
+      |> Map.update!("rows", &id_aside(&1, values))
       |> Map.merge(%{"title" => String.slice(title, 0, 160), "on_card" => true})
     else
       _shown_or_nothing -> nil
     end
   end
+
+  # A record called by its title or name needs no id beside it: that one is in the whole.
+  defp id_aside(rows, values) do
+    id = Handed.said_name("id")
+
+    case Enum.any?(values, &names?/1) do
+      true -> Enum.map(rows, &if(&1["name"] == id, do: Map.put(&1, "aside", true), else: &1))
+      false -> rows
+    end
+  end
+
+  defp names?({name, value}), do: name in ["title", "name"] and is_binary(value)
 
   defp found(definition, step_id, run, branch) do
     done = get_in(run.data || %{}, ["steps"]) || %{}

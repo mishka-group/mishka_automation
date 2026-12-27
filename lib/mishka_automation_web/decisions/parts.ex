@@ -594,13 +594,15 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   `card-handed-on`, each `card-handed-row`.
   """
   def handed_on(%{card: %{decision: %{"look" => %{"on_card" => true} = look}}} = assigns) do
-    rows = look["rows"] || []
+    {aside, rows} = Enum.split_with(look["rows"] || [], & &1["aside"])
 
     assigns =
       assign(assigns,
         title: look["title"],
         rows: Enum.take(rows, @most_rows),
-        cut?: length(rows) > @most_rows or is_binary(look["text"]) or Enum.any?(rows, &long?/1)
+        cut?:
+          aside != [] or length(rows) > @most_rows or is_binary(look["text"]) or
+            Enum.any?(rows, &long?/1)
       )
 
     ~H"""

@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- A decision card that shows what the run or a step handed on calls a record by its title or name alone. Its id is
+  behind "Show all".
 - A decision card of another site than the picked one, opened from a link, says whose it is and whose list stands beside
   it.
 - The search in an MCP's list of tools shows the tools called by the typed words before those that only mention them.
