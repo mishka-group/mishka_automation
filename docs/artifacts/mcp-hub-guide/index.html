@@ -158,7 +158,7 @@ SPDX-License-Identifier: Apache-2.0
 <main>
 <h1>The MCP hub, a first day, step by step</h1>
 <p class="lead">This guide follows one person through the MCP hub on her first day, then shows the other situations you will meet. Each step says what you want, where you click, what you see and what it means. Each screenshot comes from the running app, and each label and message comes from the app or from the source in <code>lib/</code>.</p>
-<p class="meta">Taken on 2026-12-14 from the dev site at <code>localhost:4030</code>, in a 1440 pixel wide window. The first-day story is the site admin of the site "local-store". The default lists in section 6 and the master's pictures in section 17 say which site they come from. The numbers in the pictures (tool counts, calls today) are the dev site's on that day and change as it is used. The people and names in the story (a support lead, the "Guide demo support desk" MCP) are made up for this guide, and every test item made for it was removed afterwards, except the workflow "Guide test: restock check" and the page draft of "MCP live demo" that the dev site keeps. The keys made for the pictures were revoked.</p>
+<p class="meta">Taken on 2026-12-14 (the connect box, the cards an agent asks with and who is working here on 2026-12-27) from the dev site at <code>localhost:4030</code>, in a 1440 pixel wide window. The first-day story is the site admin of the site "local-store". The default lists in section 6 and the master's pictures in section 17 say which site they come from. The numbers in the pictures (tool counts, calls today) are the dev site's on that day and change as it is used. The people and names in the story (a support lead, the "Guide demo support desk" MCP) are made up for this guide, and every test item made for it was removed afterwards, except the workflow "Guide test: restock check" and the page draft of "MCP live demo" that the dev site keeps. The keys made for the pictures were revoked.</p>
 
 <div class="step-card">
 <h4>The story</h4>
@@ -210,14 +210,14 @@ SPDX-License-Identifier: Apache-2.0
 <ul>
   <li><strong>The title and the lead.</strong> "Claude Code and other agents connect to one address. Each sees only the tools its person may use, and every call is logged." That is the whole idea in two sentences.</li>
   <li><strong>The buttons.</strong> <strong>Live</strong> shows the page updates as things happen (section 13). <strong>New access key</strong> makes a key (section 5). <strong>Add a server</strong> connects an outside MCP server (section 11). <strong>New MCP</strong> makes an MCP of your own (section 9).</li>
-  <li><strong>The dark address card.</strong> Your hub address, here <code>http://localhost:4030/mcp/all</code>, a badge such as "7 of 7 servers answer", a <strong>Copy</strong> button, and the "Works with" chips for the agent you use. Section 4 goes through it.</li>
+  <li><strong>The dark address card.</strong> Your hub address, here <code>http://localhost:4030/mcp/all</code>, a badge such as "7 of 7 servers answer", a <strong>Copy</strong> button, and the "Works with" tabs, one for each agent. Section 4 goes through it.</li>
   <li><strong>Three steps under it.</strong> "Add the address", "Sign in once", "Ask it something". That is the whole setup.</li>
   <li><strong>Four numbers.</strong> <strong>Tools</strong> (how many tools this site offers and from how many sources), <strong>Calls today (UTC)</strong> with the share answered, <strong>Clients</strong> connected now, and <strong>Asked a person</strong>: how many calls today stopped for a person's decision before a tool ran.</li>
   <li><strong>The Clients card</strong> on the right (section 10), then below it the MCP cards (section 3), the servers (section 11), the documents open to agents (section 12), the live call log (section 13), "What an agent may do" and the rules (sections 6 and 7).</li>
 </ul>
 <figure>
-  <img src="images/02-address-card.webp" loading="lazy" alt="The address card: the hub address, the agent chips, and the two ways in.">
-  <figcaption>The address card: the hub address, the agent chips, and the two ways in.</figcaption>
+  <img src="images/02-address-card.webp" loading="lazy" alt="The address card: the hub address, a tab for each agent, &quot;Show setup for&quot; with the two ways in, and the commands.">
+  <figcaption>The address card: the hub address, a tab for each agent, "Show setup for" with the two ways in, and the commands.</figcaption>
 </figure>
 <div class="note">An admin sees the hub of their own site only. A master, who runs many sites, picks a site first (section 17).</div>
 
@@ -296,13 +296,13 @@ SPDX-License-Identifier: Apache-2.0
 claude mcp login mishka-my-site-all</code></pre>
 <p>The name holds your site's name (here "My site"), so an agent that uses two sites keeps both. The first command adds the address. The second opens a browser where you sign in. A consent page then asks "Allow &lt;the agent&gt; to act as you?" and shows who you are, your group and the tools you can use there. With no tool for you it says why, and has no Allow button. Under "It may", <strong>Only read</strong> is picked. Staff of the site can pick <strong>Also change things</strong> instead. Press <strong>Allow</strong>. The agent can then call only what you may call. To change your choice later, sign in again from the agent.</p>
 <h3>Way two: with a key</h3>
-<p>A key is for a script, a server, or an agent that cannot open a browser. Choose <strong>With a key</strong>. The commands now carry a header, and the key itself is read from an environment variable on your machine, so it is never pasted into a file:</p>
+<p>A key is for a script, a server, or an agent that cannot open a browser. Choose <strong>With a key</strong>. The box first shows a line for your terminal that reads the key without showing it. The next command carries a header, and the key itself is read from an environment variable on your machine, so it is never pasted into a file:</p>
 <pre><code>claude mcp add --transport http mishka-my-site-all http://localhost:4030/mcp/all \
   --header "Authorization: Bearer $MISHKA_MCP_KEY"</code></pre>
-<p>The same box also shows the <code>.mcp.json</code> form, which uses <code>${MISHKA_MCP_KEY}</code>. You make the key itself in section 5.</p>
+<p>Scroll the box, and it also shows the <code>.mcp.json</code> form, which uses <code>${MISHKA_MCP_KEY}</code>. You make the key itself in section 5.</p>
 <figure>
-  <img src="images/03-connect-key.webp" loading="lazy" alt="Claude Code, &quot;With a key&quot;: the command and the project&#x27;s .mcp.json.">
-  <figcaption>Claude Code, "With a key": the command and the project's .mcp.json.</figcaption>
+  <img src="images/03-connect-key.webp" loading="lazy" alt="Claude Code, &quot;With a key&quot;: the key is read in a terminal, then the address is added with it.">
+  <figcaption>Claude Code, "With a key": the key is read in a terminal, then the address is added with it. The project's .mcp.json is further down in the box.</figcaption>
 </figure>
 <h3>The other agents</h3>
 <table>
@@ -516,22 +516,22 @@ claude mcp login mishka-my-site-all</code></pre>
 </div>
 <div class="step-card">
 <h4>What you do</h4>
-<p>A card appears on the <strong>Decisions</strong> page, in the Automation menu. Its title reads "An agent asks to use blog:blog_post:read". Open it.</p>
+<p>A card appears on the <strong>Decisions</strong> page, in the Automation menu. Its title says in words what the agent wants, "An agent wants to use &ldquo;Read a blog post&rdquo;". Under it stand the key, the person it acts as and the tool's own name, <code>blog:blog_post:read</code>. Open it.</p>
 </div>
 <figure>
-  <img src="images/50-decision-card.webp" loading="lazy" alt="The card: what the agent wants, why it asks (&quot;This tool asks first on this site&quot;), and who may answer.">
-  <figcaption>The card: what the agent wants, why it asks ("This tool asks first on this site"), and who may answer.</figcaption>
+  <img src="images/50-decision-card.webp" loading="lazy" alt="The card: what the agent wants, why it asks, and who may answer.">
+  <figcaption>The card: what the agent wants, why it asks, and who may answer. Here the rule is on the key, and a master answers.</figcaption>
 </figure>
-<p>The card has tags for where it came from ("MCP hub" and the key's name). It says <em>Why it asks</em>: "This tool asks first on this site. Approved, it runs once, when the agent looks again." Under <em>Who may answer</em> it names the people allowed. Three buttons sit under it: <strong>Approve</strong>, <strong>Reject with a reason</strong> and <strong>Give it to someone else</strong>.</p>
+<p>The card has tags for where it came from ("MCP hub" and the MCP the call came through), and <strong>What it hands the tool</strong> opens every value the agent sends. It says <em>Why it asks</em>: "This tool asks first on this site", or "This agent's key asks first for this tool" when the rule is on the key. Then: "Approved, it runs once, when the agent looks again." Under <em>Who may answer</em> it names the people allowed. Three buttons sit under it: <strong>Approve</strong>, <strong>Reject with a reason</strong> and <strong>Give it to someone else</strong>.</p>
 <h4>If you approve</h4>
 <p>Nothing runs yet. The call runs once, when the agent next asks <code>decision_status</code> with its call number. The answer then holds the tool's result:</p>
 <pre><code>{ "status": "ok", "result": { ...the records... } }</code></pre>
 <figure>
-  <img src="images/51-decision-approved.webp" loading="lazy" alt="Approved. The toast reads &quot;Approved. The run goes on.&quot; and the page moves on to the next waiting card.">
-  <figcaption>Approved. The toast reads "Approved. The run goes on." and the page moves on to the next waiting card.</figcaption>
+  <img src="images/51-decision-approved.webp" loading="lazy" alt="Approved. The toast reads &quot;Approved. The agent may make the call it asked for.&quot; and the page moves on to the next waiting card.">
+  <figcaption>Approved. The toast reads "Approved. The agent may make the call it asked for." and the page moves on to the next waiting card.</figcaption>
 </figure>
 <h4>If you reject</h4>
-<p>Press <strong>Reject with a reason</strong>. A dialog titled "Reject this card" offers four reasons (It is wrong, Not now, It should not do this, Something else), and a box "In your words". The button reads "Reject and stop the run".</p>
+<p>Press <strong>Reject with a reason</strong>. A dialog titled "Reject this card" offers four reasons (It is wrong, Not now, It should not do this, Something else), and a box "In your words". Both are required. The button reads "Reject".</p>
 <figure>
   <img src="images/52-decision-reject-form.webp" loading="lazy" alt="Reject this card.">
   <figcaption>Reject this card.</figcaption>
@@ -540,8 +540,8 @@ claude mcp login mishka-my-site-all</code></pre>
 <pre><code>{ "class": "forbidden",
   "errors": [{ "code": "rejected", "message": "A person said no, so the call was not run." }] }</code></pre>
 <figure>
-  <img src="images/54-decision-rejected.webp" loading="lazy" alt="Rejected. The toast reads &quot;Rejected. The run was stopped and the reason was kept.&quot;">
-  <figcaption>Rejected. The toast reads "Rejected. The run was stopped and the reason was kept."</figcaption>
+  <img src="images/54-decision-rejected.webp" loading="lazy" alt="Rejected. The toast reads &quot;Rejected. The call does not run, and the agent is told no, with your reason.&quot;">
+  <figcaption>Rejected. The toast reads "Rejected. The call does not run, and the agent is told no, with your reason."</figcaption>
 </figure>
 <div class="note">The button's wording comes from the card used by workflow runs. For an agent's call there is no run to stop; the call alone is refused.</div>
 <p>Two more refusals you may see in the log: "a person said no" (this rejection) and "not a tool it may use" (the agent named a tool that is not offered to it). The second one answers <code>not_found</code>: "No tool of this name is open to you here...".</p>
@@ -587,6 +587,10 @@ claude mcp login mishka-my-site-all</code></pre>
 <figure>
   <img src="images/275-decisions-master-filters.webp" loading="lazy" alt="A master on Decisions with the Site and Workflow filters.">
   <figcaption>A master: the Workflow filter is set to one workflow, and each row names its site (local-store).</figcaption>
+</figure>
+<figure>
+  <img src="images/277-decisions-other-site.webp" loading="lazy" alt="A master on All sites: the label of the next card names its title and its site, second-store, with the chip Another site.">
+  <figcaption>A master on All sites answered a card of "scale-site-03". The next one is of "second-store", so the label says <em>Another site</em>.</figcaption>
 </figure>
 <h4>When nothing is left</h4>
 <p>With no card left, the side says <strong>Nothing waiting</strong>: "That was the last card. A new one shows here the moment a run asks." Two buttons follow: <strong>See every card</strong> and <strong>See what was answered</strong>. A new card appears here by itself.</p>
@@ -980,10 +984,10 @@ claude mcp login mishka-my-site-all</code></pre>
 </figure>
 <p>The details start with: "An agent such as Claude Code changes a draft through this editor: everyone here sees each change land, and each one is an undo step in History." A switch a master turned on reads <strong>Master</strong> to a site admin.</p>
 <h3>What happens when the agent edits</h3>
-<p>The agent calls <code>workflows.apply</code> with a list of ops, for example <code>{"op": "add_group", "name": "Guide demo group"}</code>. A change asks first, so a decision card waits (section 8).</p>
+<p>The agent calls <code>workflows.apply</code> with a list of ops, for example <code>{"op": "add_group", "name": "Guide demo group"}</code>, and a label that says in words what it does. A change asks first, so a decision card waits (section 8).</p>
 <figure>
-  <img src="images/140-agent-edit-card.webp" loading="lazy" alt="The card for the edit: &quot;An agent asks to use workflows.apply&quot;.">
-  <figcaption>The card for the edit: "An agent asks to use workflows.apply".</figcaption>
+  <img src="images/140-agent-edit-card.webp" loading="lazy" alt="The card for the edit: &quot;An agent wants to change a record: Add the Guide demo group&quot;, with the key, the person it acts as and the tool.">
+  <figcaption>The card for the edit says it in a sentence, with the agent's own label: "Add the Guide demo group". <strong>What it hands the tool</strong> opens the values it sends.</figcaption>
 </figure>
 <p>Approve it. The group appears in the open builder at once, for everyone who has it open. In <strong>History</strong> the entry reads "&lt;agent&gt;, as &lt;person&gt;": the agent's key name and the person it acted as, here you.</p>
 <figure>
@@ -1082,11 +1086,11 @@ claude mcp login mishka-my-site-all</code></pre>
 </figure>
 
 <h3 id="builders-cards">Waiting for you</h3>
-<p>When an agent asks to use a tool on the open document, its card shows at the top of the Assistant tab, under "Waiting for you" and a count. You answer it there, without going to Decisions. It is the same card, and it leaves Decisions when you answer. You see only the cards you may answer.</p>
-<p>A card names the agent (by its key's name), says "An agent asks to use builder:document:read", shows what it wants (here the document's id and kind), and has two buttons, <strong>Approve</strong> and <strong>Reject</strong>. Under them: "Approved, it runs once, the next time the agent asks."</p>
+<p>When an agent asks to use a tool on the open document, its card shows at the top of the Assistant tab, under "Waiting for you" and a count. You answer it there, without going to Decisions. It is the same card, and it leaves Decisions when you answer. You see the cards you may answer, and the ones you may only know of, with a lock (below).</p>
+<p>A card names the agent (by its key's name), says in a sentence what it wants, "An agent wants to change this draft: &ldquo;Add a note under the hero&rdquo;", and has a fold, <strong>Details</strong>, with the tool and the values it sends. The small arrow opens the card in Decisions. It has two buttons, <strong>Approve</strong> and <strong>Reject</strong>. Under them: "Approved, it runs once, the next time the agent asks."</p>
 <figure>
-  <img src="images/260-agent-cards-two.webp" loading="lazy" alt="Two cards in the Waiting for you list, from two agents.">
-  <figcaption>Two agents asked, so two cards wait.</figcaption>
+  <img src="images/260-agent-cards-two.webp" loading="lazy" alt="Two cards in the Waiting for you list, from two agents. The Details of the first one are open.">
+  <figcaption>Two agents asked, so two cards wait. <strong>Details</strong> of the first one is open.</figcaption>
 </figure>
 <h4>Approve</h4>
 <p>Press <strong>Approve</strong>. A green line says "Approved. It runs once, the next time the agent asks." The count drops by one.</p>
@@ -1110,6 +1114,13 @@ claude mcp login mishka-my-site-all</code></pre>
   <figcaption>After Reject.</figcaption>
 </figure>
 
+<h4>A card with a lock</h4>
+<p>An agent can work for someone with more rights than you, such as a master. You see that its card waits, but not its words, and a lock stands where the buttons were, with who can answer it.</p>
+<figure>
+  <img src="images/268-agent-card-locked.webp" loading="lazy" alt="A site admin sees a card with a lock and no buttons: Only a master can answer this one.">
+  <figcaption>A site admin sees the card of a master's agent: a lock, and no buttons.</figcaption>
+</figure>
+
 <h3 id="builders-activity">Who is working here</h3>
 <p>Under the Agents banner is a short line for each agent on the document, so you see at a glance who is here and what it did last. Each row has:</p>
 <ul>
@@ -1117,15 +1128,15 @@ claude mcp login mishka-my-site-all</code></pre>
   <li>its last change, as the agent labelled it ("Add a note under the hero"), or "Reading the document" when it has only read so far;</li>
   <li>how long ago, in words ("now", "1m ago").</li>
 </ul>
-<p>While the agent is changing something, a green dot pulses on its initials. It stops when the change has landed.</p>
+<p>While the agent works, a green dot pulses on its initials and the row says "working&hellip;". It stops when the change has landed.</p>
 <figure>
   <img src="images/265-activity-working.webp" loading="lazy" alt="The activity line while an agent works: a green dot pulses on its initials.">
   <figcaption>While it works: the green dot on the agent's initials.</figcaption>
 </figure>
-<p>The line shows two rows at most. Any more are counted as <strong>+N more</strong>. Agents come first (the working ones, then the newest change), then people who have a part of the page selected, like "Master on &lt;p&gt;". Here more than two are on the page, so two rows show and "+2 more" is under them.</p>
+<p>The line shows two rows at most. Any more are counted as <strong>+N more</strong>. Agents come first (the working ones, then the newest change), then people who have a part of the page selected, like "Master on &lt;p&gt;". Here three agents are on the page, so two rows show and "+1 more" is under them. <strong>Recent</strong> opens what agents did here before.</p>
 <figure>
-  <img src="images/266-activity-line.webp" loading="lazy" alt="The activity line: two rows and +2 more.">
-  <figcaption>Two rows and "+2 more".</figcaption>
+  <img src="images/266-activity-line.webp" loading="lazy" alt="The activity line: two rows and +1 more.">
+  <figcaption>Two rows and "+1 more".</figcaption>
 </figure>
 <p>Press a row and <strong>History</strong> opens. Each step an agent made reads "&lt;agent&gt;, as &lt;person&gt;", and each one has a <strong>Revert</strong> button. History shows the steps of the draft you have open, so press <strong>Carry on</strong> or <strong>Resume</strong> on the draft first when the page asks.</p>
 <figure>
@@ -1345,7 +1356,6 @@ return names</code></pre>
 <div class="note"><b>The names of the lists.</b> The page lists tools under See, Change and run, and Only a person. A tool that runs alone has no pill, and a tool that asks wears "Asks first". "Never" is a link under the lists, not a list.</div>
 <div class="note"><b>No outside server is shown working.</b> The hub reaches only <code>https</code> addresses outside your own network, and the dev site has none. Section 11 shows the form only. Outside servers have their own issue, <a href="https://github.com/mishka-group/mishka_automation/issues/183">#183</a>.</div>
 <div class="note"><b>The browser sign-in page is described from the source.</b> The consent page ("Allow ... to act as you?") needs a real agent to reach it, so section 4 describes it from <code>lib/</code> and shows no picture of it.</div>
-<div class="note"><b>The "Another site" chip has no picture.</b> It shows only when the next waiting card belongs to another site than the card just answered. On the dev site, "local-store" always has other cards waiting, so the page opens one of them and the chip does not show.</div>
 <div class="note"><b>On "local-store" every tool asks first.</b> That is the owner's own test rule, "Every tool: Asks first" for this site, and it is why several pictures show an "Asks first" pill on every tool. The pictures of section 6 on "scale-shop" show the hub's defaults.</div>
 </main>
 </div>

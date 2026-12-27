@@ -22,3 +22,7 @@
 - **A host** needs `mix ash.codegen` and `mix ash.migrate` for `owner_asked`. Its default is false: a request about a
   person's own note is answerable once its owner asked by hand.
 - Tests: `test/mishka_automation_web/share_card_reader_test.exs`, and share cards in the property test of the audience.
+- **Checked by hand, voice notes** ([#316](https://github.com/mishka-group/mishka_automation/issues/316), closed): with a
+  Whisper server of one's own (`base.en`) as the provider, a recording of 9 seconds was written out, a question found its
+  words, and it cost 0. The job is `knowledge.transcribe`. With no model for it the recording is refused, and nothing
+  stays in the media library.
