@@ -94,10 +94,13 @@ pull request into that branch after a person's yes.
 **"New task" starts it.** The window offers the live workflows made from "Issue to pull request" and starts a
 run of the one that is picked, with `issue`, or `title` and `text`, and `how`: the agent, the machine, the rounds
 and the budget (`Coding.Step.Choices`), which the step reads through its setting `choices`. Without a workflow it
-makes one task, and nothing follows its checks.
+makes one task, and nothing follows its checks. The site reads the issue, with its comments, for that task too
+(`Coding.Repositories.work/2`), or the issue or pull request its link leads to. One it cannot read makes no task.
+A site with no connection to the code host leaves the reading to the agent, as it does with any other link.
 
 **Whose words.** `github.issue` says with `outside` whether a stranger wrote the issue or a comment of it. The
-step's setting `outside` takes that, and the task then waits for a machine with a strict sandbox. So does the
+step's setting `outside` takes that, and the task then waits for a machine with a strict sandbox. So does a
+task "New task" made from such an issue, and the
 task of every run a webhook started: who may write to a repository may push to it, which is no leave to start an
 agent on somebody's computer.
 
