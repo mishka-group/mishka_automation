@@ -9,64 +9,13 @@ defmodule MishkaAutomation.Hub.Rules.StaysLiveTest do
 
   alias MishkaAutomation.Hub.Rule
   alias MishkaAutomation.Hub.Rules.StaysLive
-
-  defmodule Domain do
-    @moduledoc false
-    use Ash.Domain, validate_config_inclusion?: false
-
-    resources do
-      allow_unregistered? true
-    end
-  end
-
-  defmodule Article do
-    @moduledoc false
-    use Ash.Resource, domain: Domain, data_layer: Ash.DataLayer.Ets
-
-    actions do
-      update :edit do
-        accept [:title, :status, :shown]
-      end
-
-      update :retire do
-        change set_attribute(:status, :archived)
-      end
-
-      update :shout do
-        require_atomic? false
-        change set_attribute(:status, :published)
-        change set_attribute(:title, &DateTime.utc_now/0)
-      end
-
-      update :turn do
-        require_atomic? false
-        change set_attribute(:status, &__MODULE__.other/0)
-      end
-
-      update :flip do
-        change atomic_update(:shown, expr(not shown))
-      end
-
-      destroy :remove
-    end
-
-    attributes do
-      uuid_v7_primary_key :id
-      attribute :title, :string, public?: true
-      attribute :status, :atom, public?: true
-      attribute :shown, :boolean, public?: true
-    end
-
-    @doc false
-    @spec other() :: atom()
-    def other, do: :archived
-  end
+  alias MishkaAutomation.Test.LiveArticle
 
   @on %{"status" => ["published", "scheduled"], "shown" => ["true"]}
 
   defp stays?(action, given, opts \\ []) do
     rule = struct!(%Rule{tool: "*", cap: :ask}, Keyword.get(opts, :rule, on: @on))
-    tool = Map.merge(%{resource: Article, action: action}, Map.new(opts[:tool] || []))
+    tool = Map.merge(%{resource: LiveArticle, action: action}, Map.new(opts[:tool] || []))
     StaysLive.stays?(rule, tool, given, opts[:unknown] || [])
   end
 
