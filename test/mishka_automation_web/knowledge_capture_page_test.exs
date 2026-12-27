@@ -856,6 +856,49 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     assert MishkaCmsCore.Runtime.Media |> Ash.read!(tenant: ctx.site.id, authorize?: false) == []
   end
 
+  test "a file that Save refused is let go with its reason, so leaving asks nothing", ctx do
+    media_admin =
+      create_user_with_permissions!(
+        MishkaAutomation.Test.KnowledgePageCase.admin_permissions() ++
+          ["admin:dashboard:runtime:media"],
+        site_id: ctx.site.id
+      )
+
+    armed = "[data-testid=leave-guard][data-armed=true]"
+    form = "#knowledge-capture-form-0-form"
+    sentence = "There is no text to keep in it."
+
+    for {conn, next} <- [
+          {log_in(build_conn_for_host(), media_admin), "first.md"},
+          {ctx.master_conn, "second.md"}
+        ] do
+      {:ok, view, _html} = open_knowledge(conn)
+      render_async(view)
+      pick_file(view)
+
+      # A browser sends the form's change with the file.
+      upload!(view, "blank.md", "text/markdown", " \n ")
+      pick_file(view)
+      assert has_element?(view, armed)
+
+      save(view, %{"source" => "file"})
+      assert has_element?(view, form, sentence)
+      refute has_element?(view, armed)
+
+      # The next file is a change again, and it can be kept.
+      upload!(view, next, "text/markdown", "# Kept\n\nA text.")
+      pick_file(view)
+      html = view |> element(form) |> render()
+      assert html =~ next
+      refute html =~ "blank.md"
+      assert has_element?(view, armed)
+      save(view, %{"source" => "file"})
+      run_captures!()
+      render_async(view)
+      assert has_element?(view, "[data-testid=knowledge-capture-place]")
+    end
+  end
+
   test "a file that cannot be read is refused before the media library stores it", ctx do
     media_admin =
       create_user_with_permissions!(
@@ -974,14 +1017,17 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     render_async(view)
     pick_file(view)
 
+    upload!(view, name, type, content)
+    save(view, %{"source" => "file"})
+    view |> element("#knowledge-capture-form-0-form") |> render() |> unmarked()
+  end
+
+  defp upload!(view, name, type, content) do
     view
     |> file_input("#knowledge-capture-form-0-form", :upload_knowledge_capture_form_0, [
       %{name: name, content: content, type: type}
     ])
     |> render_upload(name)
-
-    save(view, %{"source" => "file"})
-    view |> element("#knowledge-capture-form-0-form") |> render() |> unmarked()
   end
 
   defp pick_file(view) do

@@ -50,6 +50,10 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
         access :update, false
       end
 
+      events do
+        submit MishkaAutomation.Knowledge.Page.CaptureSubmit
+      end
+
       groups do
         group :capture do
           fields [:source, :url, :text, :message, :media_id, :upload]
