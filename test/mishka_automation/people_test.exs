@@ -253,7 +253,7 @@ defmodule MishkaAutomation.PeopleTest do
                nil
              ]
 
-      assert length(asked) == 1
+      assert [_one] = asked
     end
 
     test "reads no address but the site's people's", ctx do
