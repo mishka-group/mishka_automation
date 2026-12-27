@@ -45,6 +45,10 @@ defmodule MishkaAutomationWeb.Evals.CandidateDrawer do
           round: non_neg_integer()
         }
 
+  @doc "The id of the form a run is marked with."
+  @spec form_id(reading()) :: String.t()
+  def form_id(%{round: round}), do: "eval-mark-form-#{round}"
+
   attr(:reading, :map, required: true)
   attr(:suite, :map, required: true)
   attr(:user, :map, required: true)
@@ -246,7 +250,7 @@ defmodule MishkaAutomationWeb.Evals.CandidateDrawer do
   attr(:user, :map, required: true)
 
   defp mark_form(assigns) do
-    assigns = assign(assigns, :form_id, "eval-mark-form-#{assigns.reading.round}")
+    assigns = assign(assigns, :form_id, form_id(assigns.reading))
 
     ~H"""
     <section class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] p-3" data-testid="eval-read-form">
@@ -256,6 +260,7 @@ defmodule MishkaAutomationWeb.Evals.CandidateDrawer do
         resource={MarkForm}
         current_user={@user}
         submit={:external}
+        notify_dirty
         defaults={@reading.form}
       />
       <div class="mt-3 flex gap-2">

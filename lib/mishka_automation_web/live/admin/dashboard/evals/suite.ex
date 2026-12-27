@@ -795,8 +795,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       ),
       do: {:noreply, marking(socket, if(mark == "good", do: :good, else: :not_good))}
 
-  def handle_event("eval_read_back", _params, socket),
-    do: {:noreply, update(socket, :reading, &%{&1 | form: nil})}
+  def handle_event("eval_read_back", _params, %{assigns: %{reading: reading}} = socket) do
+    :ok = reading |> CandidateDrawer.form_id() |> Leave.forget()
+    {:noreply, assign(socket, :reading, %{reading | form: nil})}
+  end
 
   def handle_event(
         "eval_read_aside",
@@ -837,9 +839,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   end
 
   def handle_event("eval_read_done", _params, socket), do: {:noreply, sat(socket)}
-
-  def handle_event("eval_check_later", _params, socket),
-    do: {:noreply, socket |> Windows.close(@check_window) |> assign(window: nil, proposals: [])}
 
   def handle_event("eval_delete", _params, %{assigns: %{suite: %{kind: :made} = suite}} = socket) do
     confirm = [
@@ -1970,7 +1969,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           count: @proposal.runs
         )
       }
-      request_close="eval_check_later"
+      request_close={Windows.ask_close("eval-check-window")}
       class="sm:w-[min(600px,calc(100vw-48px))]"
     >
       <.live_component
@@ -1979,13 +1978,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         resource={CheckForm}
         current_user={@user}
         submit={:external}
+        notify_dirty
         defaults={@defaults}
       />
       <:footer>
         <span class="flex-auto text-[12px] font-medium text-[#6f6d68]">
           {more_kinds(@left)}
         </span>
-        <Components.action_button phx-click="eval_check_later" data-testid="eval-check-later">
+        <Components.action_button
+          phx-click={Windows.ask_close("eval-check-window")}
+          data-testid="eval-check-later"
+        >
           {gettext("Later")}
         </Components.action_button>
         <Components.action_button

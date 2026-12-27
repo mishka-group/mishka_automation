@@ -899,6 +899,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         user={@current_user}
         ready?={@publish.missing == nil}
         tell?={@tell?}
+        round={@form_round}
       />
       <Parts.lower_window
         :if={@may.publish}

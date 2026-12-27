@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
   alias MishkaAutomation.{Model, ModelProvider}
   alias MishkaAutomation.Settings.{ProviderKeys, ProviderLimitsForm, Providers}
   alias MishkaAutomation.Spend.Page, as: SpendPage
-  alias MishkaAutomation.Test.{AI, AIStandIn}
+  alias MishkaAutomation.Test.{AI, AIStandIn, Leaving}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -760,6 +760,25 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
         assert Decimal.equal?(model.price_cache_read, "0.2")
         assert Decimal.equal?(model.price_cache_write, "2.5")
       end
+    end
+
+    test "Escape and Back ask over a typed price, and a save asks nothing", ctx do
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-model-open-claude-opus-5-5]") |> render_click()
+      price_form = "[data-testid=provider-model-drawer] form[id^=provider-price-]"
+      type = &(view |> form(price_form) |> render_change(%{"form" => %{"price_in" => &1}}))
+      refute Leaving.armed?(view)
+
+      type.("7")
+      view |> form(price_form) |> render_submit()
+      settled(view)
+      refute Leaving.armed?(view)
+
+      type.("8")
+      Leaving.assert_close_asks(view, "provider-model-drawer")
+      typed = price_form <> ~s( input[name="form[price_in]"][value="8"])
+      Leaving.assert_window_held(view, Routes.overview_path(), typed)
+      refute has_element?(view, typed)
     end
 
     test "two saves in a row keep the corrected prices, and the toast names the model", ctx do

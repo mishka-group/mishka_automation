@@ -27,12 +27,13 @@ defmodule MishkaAutomationWeb.Leave do
       <Ask.window question={@question} />
 
   What counts as a change is what `Windows` counts: its `inline:` forms, and the forms in its windows
-  while one is open. A form drawn anew by its Discard says that it holds none any more with
-  `forget/1`, and an address that opens another record, tab or section forgets the inline ones: their
-  forms are gone. A page whose form may go by itself says with `typed?:` whether what is counted is
-  still drawn, and one whose address opens a window names that parameter in `part:`. A page that opens
-  an address of its own from an event of the server, another card of a list, does it with `open/2`; a
-  page load after a save goes through `let_go/1`.
+  while one is open. Pickers and try-out forms are left out, mounted without `notify_dirty`: nothing is
+  lost there that a click does not bring back. A form drawn anew by its Discard says that it holds none
+  any more with `forget/1`, and an address that opens another record, tab or section forgets the inline
+  ones: their forms are gone. A page whose form may go by itself says with `typed?:` whether what is
+  counted is still drawn, and one whose address opens a window names that parameter in `part:`. A page
+  that opens an address of its own from an event of the server, another card of a list, does it with
+  `open/2`; a page load after a save goes through `let_go/1`.
   """
 
   use Phoenix.Component

@@ -1044,6 +1044,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   attr(:may, :map, required: true)
   attr(:ready?, :boolean, default: true)
   attr(:tell?, :boolean, default: true)
+  attr(:round, :integer, default: 0)
 
   def publish_drawer(assigns) do
     items = assigns.workflow.to_do || []
@@ -1146,7 +1147,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       <div :if={@open == 0} class="mt-3">
         <.live_component
           module={MishkaAutomationWeb.Evals.PublishCheck}
-          id="workflow-publish-check"
+          id={"workflow-publish-check-#{@round}"}
           workflow_id={@workflow.id}
           current_user={@user}
           on_choice={fn choice -> send(self(), {:publish_choice, choice}) end}

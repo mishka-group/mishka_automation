@@ -254,13 +254,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     end
   end
 
-  # Escape reaches every window of the page, the hidden ones too: with nothing picked it is not this one's.
-  def handle_event("bulk_cancel", _params, %{assigns: %{picked: nil}} = socket),
-    do: {:noreply, socket}
-
-  def handle_event("bulk_cancel", _params, socket),
-    do: {:noreply, socket |> Windows.close(@bulk_window) |> assign(:picked, nil)}
-
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   ## What the table and the forms say
