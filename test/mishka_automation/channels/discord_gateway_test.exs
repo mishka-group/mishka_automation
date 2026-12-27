@@ -12,6 +12,7 @@ defmodule MishkaAutomation.Channels.DiscordGatewayTest do
   use ExUnit.Case, async: true
 
   import ExUnit.CaptureLog
+  import MishkaAutomation.Test.Case, only: [watch_telemetry: 1]
 
   alias MishkaAutomation.Channels.Discord.Gateway
   alias MishkaAutomation.Channels.Practice
@@ -22,8 +23,7 @@ defmodule MishkaAutomation.Channels.DiscordGatewayTest do
     token = Practice.Discord.make_app("Shop helper", nil)
     {:ok, %{id: number}} = World.bot(token)
     :ok = Discord.watch(token)
-    ref = :telemetry_test.attach_event_handlers(self(), [Gateway.event()])
-    on_exit(fn -> :telemetry.detach(ref) end)
+    ref = watch_telemetry([Gateway.event()])
     %{token: token, me: Discord.me(number), account: Ash.UUIDv7.generate(), ref: ref}
   end
 
@@ -369,8 +369,7 @@ defmodule MishkaAutomation.Channels.DiscordGatewayTest do
 
     test "of a flood stops at 200 waiting, says how many it dropped, and keeps its heartbeat",
          ctx do
-      ref = :telemetry_test.attach_event_handlers(self(), [Gateway.dropped_event()])
-      on_exit(fn -> :telemetry.detach(ref) end)
+      ref = watch_telemetry([Gateway.dropped_event()])
       held(ctx)
       event = Gateway.dropped_event()
       account = ctx.account

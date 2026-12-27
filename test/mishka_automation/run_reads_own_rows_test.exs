@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.RunReadsOwnRowsTest do
   @moduledoc """
   The records outside Knowledge that belong to one person alone (`Resources.Checks.OwnRow`): their
-  agent keys, their hub calls and sign-ins, their linked chat accounts, the files they asked for, their bulk actions and
-  their captures. The person reads theirs, a run that acts for them reads none (ADR 0037), and
+  agent keys, their hub calls and sign-ins, their linked chat accounts and the codes that
+  link one, the files they asked for, their bulk actions and their captures. The person reads theirs, a run that acts for them reads none (ADR 0037), and
   what a permission opens stays open in a run. Knowledge's are in
   `MishkaAutomation.Knowledge.RunReadsTest`.
 
@@ -25,6 +25,7 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
     BulkRow,
     BulkWork,
     ChannelIdentity,
+    ChannelLinkCode,
     CodingMachine,
     HubCall,
     HubClient,
@@ -151,6 +152,15 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
         user_id: person.id
       })
 
+    code =
+      Ash.Seed.seed!(ChannelLinkCode, %{
+        site_id: ctx.site.id,
+        account_id: chat.id,
+        user_id: person.id,
+        code_hash: "#{at}",
+        until: DateTime.add(DateTime.utc_now(), 900)
+      })
+
     [call | _more] = Ash.read!(HubCall, tenant: ctx.site.id, authorize?: false)
 
     %{
@@ -161,6 +171,7 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
       BulkWork => work.id,
       BulkRow => row.id,
       ChannelIdentity => linked.id,
+      ChannelLinkCode => code.id,
       RunExport => Ash.Seed.seed!(RunExport, mine).id,
       LogExport => Ash.Seed.seed!(LogExport, mine).id,
       LedgerExport => Ash.Seed.seed!(LedgerExport, mine).id,
@@ -200,7 +211,9 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
       by_origin = [context: %{shared: %{automation_origin: %{run_id: nil}}}] ++ by_hand
 
       open =
-        if person == ctx.admin, do: [ChannelIdentity, HubCall, HubClient, HubSignIn], else: []
+        if person == ctx.admin,
+          do: [ChannelIdentity, ChannelLinkCode, HubCall, HubClient, HubSignIn],
+          else: []
 
       for {resource, id} <- own do
         assert {resource, id in ids(resource, by_hand)} == {resource, true}
