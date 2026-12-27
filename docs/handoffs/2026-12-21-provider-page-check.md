@@ -28,9 +28,9 @@ master fix them.
     "Connected" (`failed?` of `Settings.Providers`), on its page and in Settings.
   - With no plugin answering, the key is sealed unchecked.
 - **Test it with no models** says "There is nothing to test yet…" and changes nothing.
-- **Tile against By model.** `SpendPage.counted_models/3` (one count) returns `:every` when the
-  provider is the only one of its kind. Its tiles then count every usage row of the kind, the same
-  rows By model shows. With two providers of one kind, each counts its own model ids.
+- **Tile against By model.** A provider's tiles count the usage rows that name its row (`SpendPage.own/3`).
+  A row that names only the kind counts too when the provider is the only one of its kind, else when it
+  is for one of its models.
 - **Board text.**
   - The address help is now drawn: gervaz draws `ui note` only for toggles, so a text field uses
     `ui description`.

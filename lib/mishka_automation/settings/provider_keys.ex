@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
   holds a secret.
 
     * **Add a key** and **Add an address** make the provider's row when the site has none of its
-      kind yet, keep its address (with the wire, the address it embeds at, the extra headers and the session header) and
+      kind yet (an address: whenever one is added, each provider under a name of its own), keep its address (with the wire, the address it embeds at, the extra headers and the session header) and
       whether runs that start by themselves may use it, seal the key, add the model named at the
       address, list the models its plugin offers when it has none yet, and start its conformance
       test (`MishkaAutomation.Settings.Providers.test/2`).
@@ -218,7 +218,9 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
 
   defp address_said, do: gettext("An address that starts with https://, or http://localhost.")
 
-  defp address?(address),
+  @doc "Whether `address` is one a provider may be at: https, or http on this computer."
+  @spec address?(String.t()) :: boolean()
+  def address?(address),
     do:
       Regex.match?(~r{^https://\S+$}, address) or
         Regex.match?(~r{^http://(localhost|127\.0\.0\.1)(:\d+)?(/\S*)?$}, address)
@@ -244,20 +246,33 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
   defp name_refusal(%{face: face} = typed, provider, site_id)
        when face == "second" or (face == "address" and is_nil(provider.row)) do
     case {face, blank(typed[:name])} do
-      {"address", nil} -> nil
-      {_second, nil} -> {:name, gettext("Give the key a name.")}
-      {_face, name} -> (taken?(site_id, name) && {:name, taken_said(face)}) || nil
+      {"address", nil} -> unnamed(site_id, provider.name)
+      {"second", nil} -> {:name, gettext("Give the key a name.")}
+      {_face, name} -> (taken?(site_id, name, face) && {:name, taken_said(face)}) || nil
     end
   end
 
   defp name_refusal(_typed, _provider, _site_id), do: nil
 
+  # With no name it takes its kind's, which only one of the site's providers may have.
+  defp unnamed(site_id, name),
+    do: (provider_named?(site_id, name) && {:name, gettext("Give this provider a name.")}) || nil
+
   defp taken_said("second"), do: gettext("A key with this name exists.")
   defp taken_said(_address), do: gettext("A provider or a key of this site has this name.")
 
-  # One query: a connection of the site with this name, whatever its case.
-  defp taken?(site_id, name) do
+  # A connection of the site with this name, whatever its case, or for a new provider another one.
+  defp taken?(site_id, name, "address"),
+    do: provider_named?(site_id, name) or taken?(site_id, name, "second")
+
+  defp taken?(site_id, name, _second) do
     Connection
+    |> Ash.Query.filter(fragment("lower(?)", name) == ^String.downcase(name))
+    |> Ash.exists?(authorize?: false, tenant: site_id)
+  end
+
+  defp provider_named?(site_id, name) do
+    ModelProvider
     |> Ash.Query.filter(fragment("lower(?)", name) == ^String.downcase(name))
     |> Ash.exists?(authorize?: false, tenant: site_id)
   end

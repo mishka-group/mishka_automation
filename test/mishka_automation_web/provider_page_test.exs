@@ -122,11 +122,12 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
 
       ids = Enum.map(Providers.find(ctx.site.id, "anthropic").models, & &1.id)
 
-      assert SpendPage.counted_models(ctx.site.id, "anthropic", ids) == ids
+      own = SpendPage.own(ctx.site.id, ctx.anthropic.provider, ids)
+      assert own.models == ids
 
       {numbers, sources} =
         MishkaAutomation.Test.Case.queries(fn ->
-          SpendPage.provider(ctx.site.id, "anthropic", ids, ctx.admin)
+          SpendPage.provider(ctx.site.id, own, ctx.admin)
         end)
 
       assert Enum.count(
@@ -170,7 +171,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
 
       usage!(ctx.site, provider: "anthropic", model: "claude-opus-5-5", cost: "2.00")
 
-      assert SpendPage.counted_models(ctx.site.id, "openai", ["gpt-5.5"]) == :every
+      assert SpendPage.own(ctx.site.id, openai, ["gpt-5.5"]).models == :every
 
       by_model =
         ctx.site.id
@@ -846,6 +847,88 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
                  Providers.find(ctx.site.id, "google")
 
         assert {sealed(ctx.site, connection), sealed(ctx.site, spare)} == {replaced, second}
+      end
+
+      test "a second server is added beside the first, named after its address, and removed again",
+           ctx do
+        seal(ctx.conn, "local", nil, "provider-add", %{
+          "address" => "http://localhost:4998/v1",
+          "model" => "our-model-1"
+        })
+
+        [%{id: first}] = own_servers(ctx)
+        {:ok, settings, _html} = live(ctx.conn, Routes.settings_path("models"))
+        settings |> element("[data-testid=settings-models-add]") |> render_click()
+
+        assert has_element?(
+                 settings,
+                 ~s([data-testid=settings-provider-drawer] a[href$="/local"])
+               )
+
+        view = open(ctx.conn, "local")
+        assert text(view, "[data-testid=provider-state]") == "Not connected"
+        refute has_element?(view, "[data-testid=provider-remove]")
+        view |> element("[data-testid=provider-add]") |> render_click()
+
+        # The name follows the address, until the person types one.
+        for {address, name} <- [
+              {"http://localhost", "localhost"},
+              {"http://localhost:", "localhost"},
+              {"http://localhost:49", "localhost:49"},
+              {"http://localhost:4997/v1", "localhost:4997"}
+            ] do
+          view
+          |> form("#provider-key-form-1-form")
+          |> render_change(%{"form" => %{"address" => address}})
+
+          assert has_element?(view, ~s(input[name="form[name]"][value="#{name}"]))
+        end
+
+        view
+        |> form("#provider-key-form-1-form")
+        |> render_change(%{"form" => %{"name" => "Speech"}})
+
+        view
+        |> form("#provider-key-form-1-form")
+        |> render_change(%{"form" => %{"address" => "http://localhost:4996/v1"}})
+
+        view
+        |> form("#provider-key-form-1-form")
+        |> render_submit(%{"form" => %{"model" => "our-model-1"}})
+
+        settled(view)
+        assert_patch(view, Routes.provider_path("speech"))
+        assert own_servers(ctx) |> Enum.map(& &1.id) == [first, "speech"]
+
+        view = open(ctx.conn, "speech")
+        view |> element("[data-testid=provider-remove]") |> render_click()
+        question = text(view, "[data-role=gervaz-question]")
+        assert question =~ "Remove &quot;Speech&quot;?"
+        assert question =~ "This cannot be taken back."
+        render_submit(view, "question_confirm", %{})
+        assert_redirect(view, Routes.settings_path("models"))
+        assert [%{id: ^first}] = own_servers(ctx)
+      end
+
+      test "a server a job uses is not removed, and the page says which job", ctx do
+        %{provider: server, models: %{"our-model-1" => model}} =
+          model_provider!(
+            "local",
+            ["our-model-1"],
+            ctx.opts ++ [name: "Chat", base_url: "http://localhost:4998/v1"]
+          )
+
+        {:ok, 1} = Providers.use_for_job(ctx.admin, ctx.site.id, "default", model.id, nil)
+        view = open(ctx.conn, server.slug)
+        view |> element("[data-testid=provider-remove]") |> render_click()
+        render_submit(view, "question_confirm", %{})
+
+        assert unmarked(settled(view)) =~
+                 "The job &quot;Default&quot; uses a model of this provider. Give it another model first."
+
+        assert %{row: %{}} = Providers.find(ctx.site.id, server.slug)
+        hosted = open(ctx.conn, "anthropic")
+        refute has_element?(hosted, "[data-testid=provider-remove]")
       end
 
       test "a model at an address is named by the id typed for it", ctx do

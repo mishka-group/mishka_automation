@@ -40,7 +40,15 @@ list waits in "Add a model" on the provider's page, searchable and 20 a page
 (`MishkaAutomation.ProviderCatalogModel`), beside a model added by its id; "Add and test it" tests
 that model alone (`ModelProvider.testing_models`) and no job may take it until it passes. Pressed
 again for a model that did not pass, it tests that model again. A model added by hand is removed in
-its drawer; one a job uses or falls back to is refused, naming the job (`Model :remove`).
+its drawer; one a job uses or falls back to, or a step of a workflow names, is refused, naming them
+(`Validations.ModelUnused`).
+
+A kind at an address (`needs: :address` or `:both`) may be added again and again: its page under the kind's key adds the
+next one, under a name of its own (it follows the address, `Settings.ProviderKeyForm.named/2`). So a provider is never
+looked up by its kind: a step and a job name the model's row, Knowledge names the provider's slug, a usage row its
+`provider_id` (`Spend.Page.own/3`). "Remove this provider" (`Settings.Providers.remove/2`) takes such a one away with its
+models when no job, step or Knowledge setting uses it; its usage rows and its key's connection stay. A hosted provider is
+turned off instead.
 
 A provider's limits (its Limits tab) are developer options: a provider plugin gives its own
 defaults with `limits:` (`rpm`, `tpm`, `cap`, `at_cap`, `timeout`, `tries`), each one left out is

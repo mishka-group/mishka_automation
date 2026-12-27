@@ -3,6 +3,13 @@
 ## 0.0.1
 
 - Initial version
+- A site may add more than one server of its own, one for chat and another for speech: "Add a provider" keeps offering
+  "Add an address". The second has a name, which follows its address until you type one, and a page of its own, and each
+  counts its own calls and costs though both serve a model of the same name.
+- "Remove this provider" takes a server you added away again, on its page. It asks first. While a job, a step of a
+  workflow or Knowledge uses it, it stays, and the page says what uses it. What it cost stays in Budgets and its key in
+  Connections.
+- A model that you added and that a step of a workflow names is not removed either: the page names the workflows.
 - An AI step whose request the provider turned down, or that a budget stopped for good, is not tried again on a site of
   any language. Before, only a site in English knew it: every other one tried the step again.
 - A server of your own that writes out speech and has no chat is added without a sentence that reads as a failure: the

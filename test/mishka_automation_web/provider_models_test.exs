@@ -142,9 +142,11 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
 
       ids = Enum.map(Providers.find(ctx.site.id, "anthropic").models, & &1.id)
 
+      own = SpendPage.own(ctx.site.id, ctx.anthropic.provider, ids)
+
       {counted, sources} =
         MishkaAutomation.Test.Case.queries(fn ->
-          SpendPage.model_calls(ctx.site.id, "anthropic", ids, ctx.admin)
+          SpendPage.model_calls(ctx.site.id, own, ids, ctx.admin)
         end)
 
       assert sources == ["mishka_automation_usage_days"]

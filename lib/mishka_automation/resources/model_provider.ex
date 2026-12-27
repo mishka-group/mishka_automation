@@ -42,8 +42,9 @@ defmodule MishkaAutomation.ModelProvider do
   (`:create`, `:update` with `turned_off` and a `reason`, `:destroy`); a master on any site
   (`:master_create` with the site in `site_id`, `:master_update`, `:master_destroy`, and
   `:master_read`, `:master_by_slug` across sites). A person who may build workflows reads them. One
-  that Knowledge embeds, reranks or writes voice notes out with is not removed until Knowledge has another
-  (`Validations.KnowledgeUnused`, which names the space).
+  whose model a job or an AI step uses is not removed (`Validations.ModelUnused`, which names them), nor one
+  that Knowledge embeds, reranks or writes voice notes out with until Knowledge has another
+  (`Validations.KnowledgeUnused`, which names the space). Its usage rows stay: they name it by its id.
 
   ## Real time
 
@@ -63,7 +64,7 @@ defmodule MishkaAutomation.ModelProvider do
   require Ash.Query
 
   alias MishkaAutomation.Resources.{Calculations, Changes}
-  alias MishkaAutomation.Resources.Validations.KnowledgeUnused
+  alias MishkaAutomation.Resources.Validations.{KnowledgeUnused, ModelUnused}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -223,6 +224,7 @@ defmodule MishkaAutomation.ModelProvider do
       validate {TenantContext, require_master: false}
       change Changes.ModelProviderSetup
       change {MishkaSlug.Change, from: :name, into: :slug, unique_suffix: true}
+      change Changes.ModelProviderSlug
     end
 
     create :master_create do
@@ -234,6 +236,7 @@ defmodule MishkaAutomation.ModelProvider do
       change TenantFromSite
       change Changes.ModelProviderSetup
       change {MishkaSlug.Change, from: :name, into: :slug, unique_suffix: true}
+      change Changes.ModelProviderSlug
     end
 
     update :update do
@@ -354,20 +357,26 @@ defmodule MishkaAutomation.ModelProvider do
     end
 
     destroy :destroy do
-      description "Removes a model provider of the person's own site, with its models, its jobs' links and its keys' links (the connections stay)."
+      description "Removes a model provider of the person's own site, that no job, AI step or Knowledge setting uses, with its models and its keys' links (the connections stay)."
       primary? true
       require_atomic? false
       validate {TenantContext, require_master: false}
+      validate ModelUnused
       validate KnowledgeUnused
+      change {Changes.CloseCapCard, key: "provider_id"}
+      change Changes.ReleaseBudgetHeld
     end
 
     destroy :master_destroy do
-      description "Removes a model provider of any site: a master. Its connections stay."
+      description "Removes a model provider of any site that nothing uses: a master. Its connections stay."
       require_atomic? false
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate ModelUnused
       validate KnowledgeUnused
+      change {Changes.CloseCapCard, key: "provider_id"}
+      change Changes.ReleaseBudgetHeld
     end
   end
 

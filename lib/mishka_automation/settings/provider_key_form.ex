@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
 
   `defaults` also carries `kind`, the provider's kind, `key_label` (`:api`, the API key is needed; `:optional`, a key only if
   the address needs one), `addressed?` (the provider has an address of its own), `named?` (a
-  provider added under its own name gets one) and `wires` (`{label, value}` for the wire select,
+  provider added under its own name gets one, and so does the next one of its kind) and `wires` (`{label, value}` for the wire select,
   shown when there is more than one) and `held`, the site's connections a key may be
   (`MishkaAutomation.Settings.ProviderKeys.held/2`).
   """
@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomation.Settings.{ProviderKeyForm, ProviderKeys}
+  alias MishkaAutomation.Settings.{ProviderKeyForm, ProviderKeys, Providers}
   alias MishkaAutomationWeb.FormState
 
   mishka_gervaz do
@@ -311,6 +311,10 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
         columns 2
       end
 
+      hooks do
+        on_validate &ProviderKeyForm.named/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -394,6 +398,36 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
       public? true
 
       description "Why the key was not sealed: the provider refused it, or it could not be checked. Nothing was saved."
+    end
+  end
+
+  @doc """
+  The form's `on_validate`: the name of a provider added at an address follows the address's host
+  (`MishkaAutomation.Settings.Providers.host/1`) while the person has typed none of their own.
+  """
+  @spec named(map(), map()) :: map()
+  def named(%{"form" => %{"name" => name, "address" => typed} = form} = params, state) do
+    before = state |> FormState.value(:address, "") |> named_after()
+
+    host = named_after(typed)
+
+    case is_binary(host) and host != before and follows?(name, before, host) do
+      true -> %{params | "form" => %{form | "name" => host}}
+      false -> params
+    end
+  end
+
+  def named(params, _state), do: params
+
+  # `http://localhost:` is no address, so the port typed next finds the host alone as the name.
+  defp follows?(name, before, host),
+    do: name in ["", before] or String.starts_with?(host, name <> ":")
+
+  # The name of a provider at `address`, nil while that is not a whole address yet.
+  defp named_after(address) do
+    case ProviderKeys.address?(String.trim(address)) do
+      true -> address |> String.trim() |> Providers.host() |> String.slice(0, 40)
+      false -> nil
     end
   end
 
