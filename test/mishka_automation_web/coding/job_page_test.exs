@@ -118,7 +118,11 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
     |> render_submit()
   end
 
-  defp undo(view), do: view |> element("button", "Undo") |> render_click()
+  # Undo is a message the toast sends to the page; the next render follows it.
+  defp undo(view) do
+    view |> element("button", "Undo") |> render_click()
+    render(view)
+  end
 
   defp buttons(view) do
     for testid <- ~w(job-approve job-refuse job-words job-give job-take job-again job-stop),
