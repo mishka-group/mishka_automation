@@ -62,6 +62,7 @@ defmodule MishkaAutomationWeb.Pickers do
   alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Resources.Changes.KeepWish
   alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.FormState
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -507,19 +508,81 @@ defmodule MishkaAutomationWeb.Pickers do
   end
 
   @doc """
-  What a workflow reads as in `workflows/2`: its name, with its site's for a master on All sites,
-  from the sites the node keeps in memory (`MishkaCmsCore.Runtime.States.SiteState`, no query).
+  `query` of workflows, each read with what tells it from another of its name on its site, for
+  `workflow_label/2`: its project when the other is in another one, else its number in the order
+  they were made. An archived one is told from the archived ones only. In the picker's own query.
+  """
+  @spec told_apart(Ash.Query.t()) :: Ash.Query.t()
+  def told_apart(query) do
+    namesake = namesake()
+
+    query
+    |> Ash.Query.load(:project_name)
+    |> Ash.Query.calculate(:project_slug, :string, expr(project.slug))
+    |> Ash.Query.calculate(
+      :name_elsewhere,
+      :boolean,
+      expr(exists(Workflow, ^namesake and project_id != parent(project_id)))
+    )
+    |> Ash.Query.calculate(:names_before, :integer, names_before(namesake))
+  end
+
+  # Another workflow of the name on the row's site, archived when the row is.
+  defp namesake do
+    expr(
+      listed and name == parent(name) and site_id == parent(site_id) and
+        ((state == :archived and parent(state) == :archived) or
+           (state != :archived and parent(state) != :archived))
+    )
+  end
+
+  # `namesake/0` holds the row's site, so the count reads past the tenant a master has none of.
+  defp names_before(namesake) do
+    earlier =
+      expr(
+        inserted_at < parent(inserted_at) or
+          (inserted_at == parent(inserted_at) and id < parent(id))
+      )
+
+    expr(
+      count(Workflow,
+        multitenancy: :bypass,
+        filter: ^namesake and project_id == parent(project_id) and ^earlier
+      )
+    )
+  end
+
+  @doc """
+  What a workflow reads as in `workflows/2`: its name, "(archived)" when it is, with its site's for
+  a master on All sites, from the sites the node keeps in memory
+  (`MishkaCmsCore.Runtime.States.SiteState`, no query). One read by `told_apart/1` is told from
+  another of its name: "Orders · Shop", "Orders (2)".
   """
   @spec workflow_label(map(), map()) :: String.t()
   def workflow_label(%{site_id: site_id} = workflow, %{current_user: %{site_id: nil}})
       when is_binary(site_id) do
     case SiteState.get(site_id) do
-      {:ok, %{name: site}} -> "#{workflow.name} · #{site}"
-      _gone -> workflow.name
+      {:ok, %{name: site}} -> "#{workflow_name(workflow)} · #{site}"
+      _gone -> workflow_name(workflow)
     end
   end
 
-  def workflow_label(workflow, _state), do: workflow.name
+  def workflow_label(workflow, _state), do: workflow_name(workflow)
+
+  defp workflow_name(%{state: :archived} = workflow),
+    do: dgettext("mishka_gervaz", "{$name} (archived)", name: apart(workflow))
+
+  defp workflow_name(workflow), do: apart(workflow)
+
+  defp apart(%{name: name, calculations: %{names_before: before} = read} = workflow) do
+    name = if before in [nil, 0], do: name, else: "#{name} (#{before + 1})"
+
+    if read.name_elsewhere,
+      do: "#{name} · #{numbered(%{name: workflow.project_name, slug: read.project_slug})}",
+      else: name
+  end
+
+  defp apart(%{name: name}), do: name
 
   @doc """
   The options of a CMS event picker (a `:select` field in `:search` mode): the events a trigger

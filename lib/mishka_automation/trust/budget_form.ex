@@ -497,6 +497,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   def workflows(query, state) do
     query
     |> MishkaAutomationWeb.Pickers.workflows(state)
+    |> MishkaAutomationWeb.Pickers.told_apart()
     |> Ash.Query.filter(state != :archived)
     |> Ash.Query.calculate(
       :budgeted,

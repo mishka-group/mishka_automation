@@ -1847,6 +1847,73 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert has_element?(view, "[data-testid=deck-tabs-waiting]", "1")
     end
 
+    test "the workflow pick tells one name apart, and offers an archived one only beside its cards",
+         ctx do
+      master =
+        create_admin("w#{System.unique_integer([:positive])}@example.com", nil, [
+          "admin:dashboard:automation:*"
+        ])
+
+      conn = log_in(build_conn_for_host(), master)
+      garden = MishkaAutomation.create_project!(%{name: "Garden"}, ctx.opts)
+      site = ctx.site.name
+      old = run!(ctx, "Order", [ask("ask", "Approve the old")])
+      view = open(ctx.conn)
+      approve(view)
+
+      MishkaAutomation.Workflow
+      |> Ash.get!(old.workflow_id, ctx.opts)
+      |> MishkaAutomation.archive_workflow!(%{reason: "Old"}, ctx.opts)
+
+      run!(ctx, "Order", [ask("ask", "Approve the first")])
+      assert offered(conn, @path) == ["Order · #{site}"]
+
+      answered = Index.address(%{"tab" => "answered"})
+      assert offered(conn, answered) == ["Order (archived) · #{site}", "Order · #{site}"]
+
+      assert offered(conn, Index.address(%{"tab" => "answered", "mine" => "1"})) ==
+               ["Order · #{site}"]
+
+      # The other tab of the same page, and an archived one named by an address.
+      view = open(conn)
+      assert offered(view) == ["Order · #{site}"]
+      view |> element("[data-testid=deck-tabs-answered]") |> render_click()
+      render_async(view)
+      assert offered(view) == ["Order (archived) · #{site}", "Order · #{site}"]
+
+      named = open(conn, Index.address(%{"workflow" => old.workflow_id}))
+      assert unmarked(render(named)) =~ "Order (archived) · #{site}"
+
+      run!(ctx, "Order", [ask("ask", "Approve the second")])
+      assert offered(conn, @path) == ["Order (2) · #{site}", "Order · #{site}"]
+
+      run!(%{ctx | project: garden}, "Order", [ask("ask", "Approve in the garden")])
+      shop = ctx.project.name
+
+      assert offered(conn, @path) ==
+               Enum.sort([
+                 "Order (2) · #{shop} · #{site}",
+                 "Order · #{shop} · #{site}",
+                 "Order · Garden · #{site}"
+               ])
+    end
+
+    # The workflows the deck's Workflow offers at `path`, or on the page `view` as it stands.
+    defp offered(%Plug.Conn{} = conn, path), do: conn |> open(path) |> offered()
+
+    defp offered(view) do
+      workflows = "[id^=search-select-deck-picks-form][id$=-workflow_id]"
+      view |> element(workflows) |> render_hook("relation_focus", %{"filter" => "workflow_id"})
+
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#{workflows} [role=option]")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
+      |> Enum.reject(&(&1 == "All workflows"))
+      |> Enum.sort()
+    end
+
     test "a deck narrowed to nothing says what it was narrowed by and leads back to every card",
          ctx do
       full = person!(ctx.site.id, ["admin:dashboard:*"])

@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- "Workflow" above the cards of Decisions offers an archived workflow only while the open tab shows a card of it, and
+  says "(archived)". Two workflows of one name are told apart there and in the picker of a budget: by their project, or
+  by a number in one project.
 - A master on the page of one workflow, run, card, coding task, machine, bot, suite, MCP, key, server, note, skill,
   connection, provider or person who picks another site in the top bar comes to that site's list, with a line that says
   whose the record was. Before, the page said that it was deleted. Opened from a link with another site picked, the page

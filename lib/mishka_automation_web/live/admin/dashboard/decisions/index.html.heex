@@ -71,7 +71,14 @@ SPDX-License-Identifier: Apache-2.0
           resource={DeckForm}
           current_user={@current_user}
           submit={:external}
-          defaults={%{site_id: @picks["site"], workflow_id: @picks["workflow"]}}
+          defaults={
+            %{
+              site_id: @picks["site"],
+              workflow_id: @picks["workflow"],
+              tab: @tab && @tab.key,
+              mine: @picks["mine"] == "1"
+            }
+          }
         />
       </div>
 
