@@ -60,7 +60,9 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{AgentTurn, AssistantMessage, People, Topics}
+  require Ash.Query
+
+  alias MishkaAutomation.{AgentTurn, AssistantMessage, People, StepRun, Topics}
   alias MishkaAutomation.AI.Assistant
   alias MishkaAutomation.Builder.AnswerFix
   alias MishkaAutomation.Resources.Actions.EndAnswer
@@ -182,20 +184,34 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
     end
   end
 
-  defp held(%{state: :failed, note: note} = answer, document, person) do
-    with true <- Gate.refusal?(note),
-         %{path: path} <-
-           Page.refused_by(note, [document.id, answer.person_id],
-             actor: person,
-             tenant: answer.site_id
-           ) do
-      %{answer.id => path}
-    else
-      _no_budget -> %{}
+  defp held(%{state: :failed, run_id: "" <> _id} = answer, document, person) do
+    case answer
+         |> failed_step()
+         |> stop(answer, document, actor: person, tenant: answer.site_id) do
+      %{path: path} -> %{answer.id => path}
+      nil -> %{}
     end
   end
 
   defp held(_answer, _document, _person), do: %{}
+
+  # Only what stopped its call is read, never the run: whose budget it is, its own read decides.
+  defp failed_step(%{run_id: run_id, site_id: site_id}) do
+    StepRun
+    |> Ash.Query.for_read(:of_run, %{run_id: run_id}, tenant: site_id, authorize?: false)
+    |> Ash.Query.filter(state == :failed)
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.Query.select([:error, :call_stopped_by])
+    |> Ash.read_one!()
+  end
+
+  defp stop(%{call_stopped_by: %{} = by}, _answer, _document, opts), do: Page.holder_of(by, opts)
+
+  # An answer from before its step kept what stopped the call.
+  defp stop(_step_run, %{note: note, person_id: person_id}, document, opts) do
+    if Gate.refusal?(note), do: Page.refused_by(note, [document.id, person_id], opts)
+  end
 
   @impl true
   def handle_async(:open, {:ok, {:ok, opened}}, socket) do
@@ -330,16 +346,10 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
   defp named(socket, _message), do: socket
 
-  defp why_held(%{assigns: assigns} = socket, %{id: id, state: :failed, note: note} = message) do
-    case Gate.refusal?(note) do
-      true ->
-        document = Open.document(assigns.session)
-        person = assigns.current_user
-        Messages.start_async(socket, {:budget, id}, fn -> held(message, document, person) end)
-
-      false ->
-        socket
-    end
+  defp why_held(%{assigns: assigns} = socket, %{id: id, state: :failed} = message) do
+    document = Open.document(assigns.session)
+    person = assigns.current_user
+    Messages.start_async(socket, {:budget, id}, fn -> held(message, document, person) end)
   end
 
   defp why_held(socket, _message), do: socket

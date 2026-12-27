@@ -44,6 +44,10 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   @spec window() :: String.t()
   def window, do: @window
 
+  @doc "The id of the window's form for the template `entry`, started over with each `round`."
+  @spec form_id(map(), integer()) :: String.t()
+  def form_id(entry, round), do: "template-use-#{:erlang.phash2(entry.key)}-#{round}"
+
   @doc "The window for the template `entry`; `needs` are `MishkaAutomation.Template.needs/3`'s."
   attr(:entry, :map, required: true)
   attr(:needs, :list, required: true)
@@ -70,7 +74,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
     assigns =
       assign(assigns,
         id: @window,
-        form_id: "template-use-#{:erlang.phash2(assigns.entry.key)}-#{assigns.round}",
+        form_id: form_id(assigns.entry, assigns.round),
         missing: missing(assigns.needs, assigns.instead, assigns.context[:site_id]),
         chips: chips(assigns.entry, assigns.featured)
       )

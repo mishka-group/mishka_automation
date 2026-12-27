@@ -75,6 +75,35 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
     {text.("hub-mcp-person-name"), text.("hub-mcp-person-address")}
   end
 
+  # How many live keys the People tab says `person` has.
+  defp keys_of(view, person) do
+    [keys] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(
+        "[data-testid=hub-mcp-person][data-user='#{person.id}'] [data-testid=hub-mcp-person-keys]"
+      )
+      |> LazyHTML.attribute("data-keys")
+
+    keys
+  end
+
+  # The number of the page's "Keys and sign-ins" tile.
+  defp live_keys(view) do
+    [number] =
+      Regex.run(
+        ~r/\d+/,
+        view
+        |> element("[data-testid=hub-mcp-number-keys]")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.text()
+      )
+
+    number
+  end
+
   # The full-list budget for one test: the CMS's derived tools put `dev` over the window, so a
   # test of a list in its budget sets one it fits in.
   defp budget(tokens) do
@@ -400,6 +429,34 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       refute has_element?(view, "[data-testid=hub-mcp-person]")
     end
 
+    test "a key made, used or revoked for a listed person moves their row without a reload",
+         ctx do
+      mcp = mcp!(ctx, access: :people)
+      [here, other] = [person!(ctx), person!(ctx)]
+      for person <- [here, other], do: Hub.hub_mcp_person!(mcp, person, actor: ctx.site_admin)
+
+      for conn <- [ctx.site_admin_conn, ctx.master_conn] do
+        {:ok, view, _html} = open_hub(conn, :mcp, mcp, tab: "people")
+        assert keys_of(view, here) == "0"
+
+        key =
+          settled(view, fn -> hub_key!(ctx, name: "theirs", group: "shop", user_id: here.id) end)
+
+        assert keys_of(view, here) == "1"
+        assert keys_of(view, other) == "0"
+
+        settled(view, fn ->
+          Ash.update!(key, %{why: "Not needed"},
+            action: :revoke,
+            actor: ctx.site_admin,
+            tenant: ctx.site.id
+          )
+        end)
+
+        assert keys_of(view, here) == "0"
+      end
+    end
+
     test "a site admin without the user area reads who is on the list, their own row included",
          ctx do
       mcp = mcp!(ctx, access: :people)
@@ -441,6 +498,41 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
   end
 
   describe "its keys and calls" do
+    test "a key of a person taken off the list says so and is not counted as live, until they are back",
+         ctx do
+      mcp = mcp!(ctx, access: :people)
+      person = person!(ctx)
+      listed = Hub.hub_mcp_person!(mcp, person, actor: ctx.site_admin)
+      key = hub_key!(ctx, name: "theirs", group: "shop", user_id: person.id)
+      hub_key!(ctx, name: "of-a-master", group: "shop", actor: ctx.master)
+
+      row = "[data-testid=hub-client-row][href$='#{key.id}'][data-state=off_list]"
+
+      Enum.reduce([ctx.site_admin_conn, ctx.master_conn], listed, fn conn, listed ->
+        {:ok, view, _html} = open_hub(conn, :mcp, mcp, tab: "keys")
+        refute has_element?(view, "[data-testid=hub-client-off-list]")
+        assert live_keys(view) == "2"
+
+        settled(view, fn ->
+          Ash.destroy!(listed, action: :remove, actor: ctx.site_admin, tenant: ctx.site.id)
+        end)
+
+        assert has_element?(view, row, words("Not on the list any more: it can't call this MCP"))
+        assert live_keys(view) == "1"
+
+        {:ok, reopened, _html} = open_hub(conn, :mcp, mcp, tab: "keys")
+        assert has_element?(reopened, row)
+        assert live_keys(reopened) == "1"
+
+        again =
+          settled(view, fn -> Hub.hub_mcp_person!(mcp, person, actor: ctx.site_admin) end)
+
+        refute has_element?(view, "[data-testid=hub-client-off-list]")
+        assert live_keys(view) == "2"
+        again
+      end)
+    end
+
     test "New key here makes a key on this MCP, shown once with each agent's setup", ctx do
       mcp = mcp!(ctx, [])
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "keys")

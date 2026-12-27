@@ -116,7 +116,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.{Asker, Draft, Parts, Press, RejectWindow, ToolKey}
-  alias MishkaAutomationWeb.{Leave, RecordSite, Routes}
+  alias MishkaAutomationWeb.{Leave, PersonLink, RecordSite, Routes}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
@@ -462,7 +462,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp people(card, actor) do
     for user <- People.shown(card) do
       name = MishkaAutomation.People.shown(user, actor)
-      %{id: user.id, name: name, page?: user.site_id == card.site_id}
+      page = if user.site_id == card.site_id, do: PersonLink.path(user.id, name, actor)
+      %{id: user.id, name: name, page: page}
     end
   end
 
@@ -2853,14 +2854,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp face(assigns) do
     ~H"""
     <.link
-      :if={@person.page?}
-      navigate={Routes.person_path(@person.id)}
+      :if={@person.page}
+      navigate={@person.page}
       title={@person.name}
       class={face_class(@person)}
     >
       {MishkaAutomation.People.initials(@person.name)}
     </.link>
-    <span :if={!@person.page?} title={@person.name} class={face_class(@person)}>
+    <span :if={!@person.page} title={@person.name} class={face_class(@person)}>
       {MishkaAutomation.People.initials(@person.name)}
     </span>
     """

@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
 
   alias MishkaAutomation.Knowledge.Capture
   alias MishkaAutomation.Knowledge.Page.CaptureForm
+  alias MishkaAutomation.Knowledge.Parser.Pdf
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeNote}
   alias MishkaAutomation.Test.Leaving
 
@@ -37,6 +38,7 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
   <footer>© Ash</footer></body></html>
   """
   @url "https://ash-hq.org/blog/your-app-already-has-an-mcp-server"
+  @note_form "[id^=knowledge-note-form] form"
 
   defp steps(view) do
     view
@@ -852,6 +854,118 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     end
 
     assert MishkaCmsCore.Runtime.Media |> Ash.read!(tenant: ctx.site.id, authorize?: false) == []
+  end
+
+  test "a file that cannot be read is refused before the media library stores it", ctx do
+    media_admin =
+      create_user_with_permissions!(
+        MishkaAutomation.Test.KnowledgePageCase.admin_permissions() ++
+          ["admin:dashboard:runtime:media"],
+        site_id: ctx.site.id
+      )
+
+    media_conn = log_in(build_conn_for_host(), media_admin)
+    not_utf8 = "Caf" <> <<0xE9>> <> " opens at nine."
+
+    for {name, type, content, sentence} <- [
+          {"scan.pdf", "application/pdf", " \n\f ",
+           "The PDF has no text to read. It may hold only pictures of pages."},
+          {"cafe.txt", "text/plain", not_utf8, "The text is not UTF-8, so it cannot be read."},
+          {"cafe.csv", "text/csv", not_utf8, "The file is not UTF-8, so it cannot be read."},
+          {"blank.md", "text/markdown", " \n ", "There is no text to keep in it."}
+        ],
+        conn <- [media_conn, ctx.master_conn] do
+      assert kept_file(conn, name, type, content) =~ sentence
+    end
+
+    pdf_reader!("pdftotext_broken")
+
+    assert kept_file(media_conn, "torn.pdf", "application/pdf", "%PDF-1.7 torn") =~
+             "The PDF could not be read."
+
+    assert MishkaCmsCore.Runtime.Media |> Ash.read!(tenant: ctx.site.id, authorize?: false) == []
+    assert Ash.read!(KnowledgeCapture, tenant: ctx.site.id, authorize?: false) == []
+  end
+
+  test "the upload says in words what a file may be, never as endings and MIME types", ctx do
+    {:ok, view, _html} = open_knowledge(ctx.master_conn)
+    render_async(view)
+    pick_file(view)
+    form = view |> element("#knowledge-capture-form-0-form") |> render() |> unmarked()
+
+    assert form =~ "PDF, text, Markdown, CSV, a web page or a recording"
+    refute form =~ "Accepted"
+  end
+
+  describe "Add a note, A file" do
+    setup ctx do
+      media_admin =
+        create_user_with_permissions!(
+          MishkaAutomation.Test.KnowledgePageCase.admin_permissions() ++
+            ["admin:dashboard:runtime:media"],
+          site_id: ctx.site.id
+        )
+
+      %{media_conn: log_in(build_conn_for_host(), media_admin)}
+    end
+
+    test "leads to Capture's upload for a person who may add files, and no other", ctx do
+      {:ok, plain, _html} = open_knowledge(ctx.site_admin_conn)
+      render_async(plain)
+      refute has_element?(plain, "[data-testid=knowledge-note-upload]")
+
+      for conn <- [ctx.media_conn, ctx.master_conn] do
+        view = noting(conn)
+        refute has_element?(view, "[id^=knowledge-capture-form] input[type=file]")
+
+        view |> element("[data-testid=knowledge-note-capture]") |> render_click()
+
+        assert has_element?(view, "#knowledge-capture-form-1-form input[type=file]")
+        assert_push_event(view, "gervaz:exec-js", %{target: "knowledge-capture"})
+      end
+    end
+
+    test "asks before what is typed in the note is lost", ctx do
+      view = noting(ctx.media_conn)
+      view |> form(@note_form, %{"form" => %{"title" => "Refunds"}}) |> render_change()
+      view |> element("[data-testid=knowledge-note-capture]") |> render_click()
+
+      assert render(view) =~ "Discard your changes?"
+      refute has_element?(view, "[id^=knowledge-capture-form] input[type=file]")
+      assert has_element?(view, @note_form <> " [name='form[title]'][value=Refunds]")
+    end
+
+    test "leaves what is typed in Capture as it is", ctx do
+      view = noting(ctx.media_conn)
+      link = %{"form" => %{"source" => "link", "url" => "https://docs.example.com/kept"}}
+      view |> form("[id^=knowledge-capture-form] form", link) |> render_change()
+      view |> element("[data-testid=knowledge-note-capture]") |> render_click()
+
+      assert has_element?(
+               view,
+               "#knowledge-capture-form-0-form [value='https://docs.example.com/kept']"
+             )
+    end
+  end
+
+  # A page with Add a note open on A file.
+  defp noting(conn) do
+    {:ok, view, _html} = open_knowledge(conn)
+    render_async(view)
+
+    view
+    |> element("[data-testid='knowledge-head-automation.knowledge.add_note']")
+    |> render_click()
+
+    view |> form(@note_form, %{"form" => %{"kind" => "file"}}) |> render_change()
+    view
+  end
+
+  defp pdf_reader!(command) do
+    was = Application.get_env(:mishka_automation, Pdf)
+    on_exit(fn -> Application.put_env(:mishka_automation, Pdf, was) end)
+    path = Path.expand("../support/fixtures/knowledge/#{command}", __DIR__)
+    Application.put_env(:mishka_automation, Pdf, Keyword.put(was, :command, path))
   end
 
   # What the form says once a person picks File, uploads one and presses Save.

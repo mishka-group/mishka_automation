@@ -330,7 +330,7 @@ defmodule MishkaAutomation.Dev.SamplesTest do
       |> Ash.Query.for_read(:rows, %{}, actor: ctx.master, tenant: ctx.site.id)
       |> Ash.read!(actor: ctx.master, tenant: ctx.site.id)
       |> Enum.filter(&(&1.scope == :workflow))
-      |> Enum.map(&MishkaAutomationWeb.Trust.Budgets.Cells.row(&1).state)
+      |> Enum.map(&MishkaAutomationWeb.Trust.Budgets.Cells.row(&1, nil).state)
       |> Enum.sort()
 
     assert states == [:held, :near_limit, :on_track]

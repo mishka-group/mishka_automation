@@ -12,8 +12,9 @@ defmodule MishkaAutomation.AI.Template.ModelKey do
   with a model for `fast_cheap` or `default`.
 
   What is missing is said as that list says it ("The job \"Fast and cheap\" has no model on this
-  site."), and the set-up lets a person pick another job of the site, one that has a model
-  (`c:MishkaAutomation.Template.Need.missing/2`).
+  site."), and the set-up lets a person pick another job of the site, one that has a model, and for a
+  step that looks at a picture one whose model reads them (`c:MishkaAutomation.Template.Need.missing/2`).
+  The job Default is picked already when it can do the work, else the first that can.
   """
 
   @behaviour MishkaAutomation.Template.Need
@@ -22,6 +23,7 @@ defmodule MishkaAutomation.AI.Template.ModelKey do
 
   alias MishkaAutomation.AI.{Ask, Models, Unanswered}
   alias MishkaAutomation.AI.Builder.Offers
+  alias MishkaAutomation.Template.Need
   alias MishkaAutomationWeb.Routes
 
   @doc "The need, as an entry holds it."
@@ -41,9 +43,42 @@ defmodule MishkaAutomation.AI.Template.ModelKey do
   def missing(site_id, steps) do
     case Unanswered.asks(steps, site_id) do
       [] -> nil
-      silent -> %{why: why(silent), instead: instead_keys(silent, answering(site_id))}
+      silent -> offered(merged(silent), site_id)
     end
   end
+
+  # One question a job: asked with a picture and without, the job that takes its place must do both.
+  defp merged(silent) do
+    silent
+    |> Enum.group_by(& &1.named)
+    |> Enum.map(fn {named, asks} ->
+      %{named: named, why: why(asks), picture?: Enum.any?(asks, & &1.picture?)}
+    end)
+  end
+
+  defp offered(silent, site_id) do
+    offers = Offers.read(site_id)
+
+    asked =
+      for %{picture?: picture?} = ask <- silent do
+        ask |> Map.put(:jobs, answering(offers, picture?, site_id)) |> blind(offers, site_id)
+      end
+
+    case Enum.any?(asked, &(&1.jobs != [])) do
+      true -> %{why: why(asked), instead: Enum.map(asked, &instead_key/1)}
+      false -> %{why: why(asked), instead: []}
+    end
+  end
+
+  # Says so when only the picture keeps the jobs of the site that have a model from this one.
+  defp blind(%{picture?: true, jobs: [], why: why} = ask, offers, site_id) do
+    case answering(offers, false, site_id) do
+      [] -> ask
+      _blind -> %{ask | why: gettext("{$why} No other job here reads pictures.", why: why)}
+    end
+  end
+
+  defp blind(ask, _offers, _site_id), do: ask
 
   @impl true
   def instead(%{"settings" => %{"candidates" => [_one | _more] = candidates}} = step, picked) do
@@ -62,26 +97,27 @@ defmodule MishkaAutomation.AI.Template.ModelKey do
 
   defp why(silent), do: silent |> Enum.map(& &1.why) |> Enum.uniq() |> Enum.join(" ")
 
-  defp instead_keys(_silent, []), do: []
+  defp instead_key(%{named: named, why: why, jobs: jobs}) do
+    options = jobs ++ [{gettext("Leave it, a model comes later"), Need.later()}]
 
-  defp instead_keys(silent, answering) do
-    for %{named: named, why: why} <- silent do
-      [
-        name: key(named),
-        type: :select,
-        label: gettext("{$why} Which job does its work?", why: why),
-        options: [{gettext("Leave it, a model comes later"), ""} | answering]
-      ]
-    end
+    [
+      name: key(named),
+      type: :select,
+      label: gettext("{$why} Which job does its work?", why: why),
+      options: options,
+      default: options |> hd() |> elem(1)
+    ]
   end
 
-  # The jobs of the site a model answers, each with it.
-  defp answering(site_id) do
-    %{jobs: jobs} = offers = Offers.read(site_id)
-    asks = for job <- jobs, do: %{"job" => job.id}
+  # The jobs of the site a model answers, each with it, the job Default first. For a picture only
+  # those whose own model reads one.
+  defp answering(%{jobs: jobs} = offers, picture?, site_id) do
+    asks = for job <- jobs, do: %{"job" => job.id, "picture" => picture?}
     silent = for {%{"job" => id}, _why, _model} <- Models.unanswered(site_id, asks), do: id
 
-    Offers.choices(%{offers | jobs: Enum.reject(jobs, &(&1.id in silent)), models: []}, [])
+    %{offers | jobs: Enum.reject(jobs, &(&1.id in silent)), models: []}
+    |> Offers.choices([], picture?)
+    |> Enum.sort_by(fn {_label, value} -> value != Offers.named(%{}) end)
   end
 
   defp asking(settings, picked) do

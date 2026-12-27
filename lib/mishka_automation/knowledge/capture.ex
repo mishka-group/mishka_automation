@@ -272,12 +272,28 @@ defmodule MishkaAutomation.Knowledge.Capture do
     end
   end
 
+  @doc """
+  Whether `bytes` of `media_type` read to a text that can be kept, or the sentence its capture would
+  end with. Asked of a new file before it is stored. A recording is not tried: that is a paid call.
+  """
+  @spec readable(String.t(), binary()) :: :ok | {:error, String.t()}
+  def readable("audio/" <> _format, _bytes), do: :ok
+
+  def readable(media_type, bytes) do
+    with {:ok, parsed} <- parsed(%{text: bytes, media_type: media_type}, %{}),
+         {:ok, _text} <- kept_text(parsed),
+         do: :ok
+  end
+
   defp parsed(%{text: bytes} = fetched, context) when is_binary(bytes) do
     type = fetched[:media_type] || Map.get(@types, fetched[:format] || :markdown, "text/markdown")
 
     case type do
       plain when plain in ["text/markdown", "text/plain"] ->
-        {:ok, %{title: nil, language: nil, blocks: nil, text: bytes}}
+        case String.valid?(bytes) do
+          true -> {:ok, %{title: nil, language: nil, blocks: nil, text: bytes}}
+          false -> {:error, gettext("The text is not UTF-8, so it cannot be read.")}
+        end
 
       "audio/" <> _format ->
         written_out(type, fetched, context)

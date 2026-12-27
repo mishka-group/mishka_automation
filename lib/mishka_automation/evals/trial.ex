@@ -51,7 +51,8 @@ defmodule MishkaAutomation.Evals.Trial do
   no usage row, unless it says itself that the same try would only fail again (`final` of its
   `MishkaAutomation.StepRun`: its question was empty, its provider turned the request down), which is
   the work's own failure and is judged. `{:stop, sentence}` when a budget holds the site's calls, so no
-  other example can be asked either.
+  other example can be asked either (`MishkaAutomation.Spend.Gate.holds_all?/1`); a limit of what one run
+  may spend is the work's own failure.
 
   ## Telemetry
 
@@ -306,7 +307,7 @@ defmodule MishkaAutomation.Evals.Trial do
     failed = run.state != :succeeded && Enum.find(Enum.reverse(steps), &(&1.state == :failed))
 
     cond do
-      Gate.refusal?(run.error) -> {:stop, run.error}
+      failed && Gate.holds_all?(failed) -> {:stop, failed.error}
       failed && unasked?(failed, usage) -> {:no_result, failed.error || run.error, spent(usage)}
       true -> {:ok, tried(run, steps, usage, failed || nil, opts)}
     end

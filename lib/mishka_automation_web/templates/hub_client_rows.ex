@@ -8,8 +8,8 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
   `:hub_clients` table: one soft card a client, the newest first (the hub's card, kept to `first: 4`,
   draws four and no "Show more clients"; the Clients page draws its own filter row in the table's
   `filter_actions` slot), with its state dot (green
-  connected now, rose revoked or ended, grey not connected), its name, its kind, whom it acts
-  as and when it was last used, the MCP it calls (a chip that says "MCP" before the group's label,
+  connected now, rose revoked, ended or off its MCP's list, grey not connected), its name, its kind,
+  whom it acts as and when it was last used, the MCP it calls (a chip that says "MCP" before the group's label,
   or a made MCP's key, so it never reads as another client), how many calls it made today and,
   for a master on All sites, its site. Pressing a
   card opens One client (#67).
@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
 
   `hub-client-row` (with `data-state`), `hub-client-skeleton`, `hub-client-empty`, and in each
   row `hub-client-name`, `hub-client-as`, `hub-client-group` (`data-mcp`), `hub-client-calls`, `hub-client-site`,
-  `hub-client-revoke`.
+  `hub-client-off-list`, `hub-client-revoke`.
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -52,7 +52,8 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
     connected: "bg-[#2fa36b] mk-pulse-g",
     idle: "bg-[#cfcdc6]",
     revoked: "bg-[#c4566f]",
-    ended: "bg-[#c4566f]"
+    ended: "bg-[#c4566f]",
+    off_list: "bg-[#c4566f]"
   }
 
   @impl true
@@ -222,6 +223,13 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
             Cells.kind_text(@record)} · {gettext("as {$who}", who: Cells.who(@record))} · {Cells.used_text(
             @record
           )}
+        </span>
+        <span
+          :if={@client_state == :off_list}
+          class="block text-[11.5px] font-bold text-[#a23a52]"
+          data-testid="hub-client-off-list"
+        >
+          {Cells.state_text(:off_list)}
         </span>
         <span
           :if={@client_state == :revoked && @record.revoked_why && !SignIns.by_agent?(@record)}

@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.LeaveTest do
       source = drawn(unquote(page))
       questions = count(source, @question)
 
-      assert count(source, "<Leave.guard ") == questions
+      assert count(source, "<Leave.guard") == questions
       assert min(count(source, "Leave.attach("), 1) == min(questions, 1)
     end
   end
