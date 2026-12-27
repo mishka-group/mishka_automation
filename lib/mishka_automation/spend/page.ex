@@ -636,7 +636,15 @@ defmodule MishkaAutomation.Spend.Page do
   is the provider's when it is the site's only one of that kind, else the calls to its models
   `model_ids`. One count.
   """
-  @spec own(String.t() | nil, %{id: String.t(), kind: String.t()}, [String.t()]) :: own()
+  @spec own(
+          String.t() | nil,
+          %{
+            required(:id) => String.t(),
+            required(:kind) => String.t(),
+            optional(atom()) => term()
+          },
+          [String.t()]
+        ) :: own()
   def own(nil, %{id: id, kind: of_kind}, model_ids),
     do: %{id: id, kind: of_kind, models: model_ids}
 
