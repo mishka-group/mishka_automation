@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Test.StandInRunner do
   alias MishkaAutomation.Coding.{Checks, Machines}
   alias MishkaAutomation.Coding.Machines.Hello
   alias MishkaAutomation.Test.HandedIn
+  alias MishkaCmsCore.Install.Extensions
 
   @doc "The server runner of the test's `:site`, paired by its `:admin`, with the sandboxes `boxes`."
   @spec runner!(map(), [String.t()]) :: struct()
@@ -41,6 +42,8 @@ defmodule MishkaAutomation.Test.StandInRunner do
   """
   @spec ready_machine!(map(), keyword()) :: struct()
   def ready_machine!(ctx, opts \\ []) do
+    :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+
     [kind: :runner, project_ids: [ctx.project.id], actor: ctx.admin, tenant: ctx.site.id]
     |> Keyword.merge(opts)
     |> coding_machine()

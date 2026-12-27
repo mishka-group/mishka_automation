@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
   alias MishkaAutomation.Coding.Dispatch
   alias MishkaAutomation.Coding.Dispatch.{Ready, Tried}
   alias MishkaAutomation.{CodingLine, CodingMachine, CodingTask, HubClient, Usage}
+  alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Test.{CodeShelf, HandedIn}
   alias MishkaCmsCore.Install.Extensions
 
@@ -246,6 +247,23 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
       end
 
       assert %{state: :ready, attempt: 0} = read(task)
+    end
+
+    test "waits while its site has no hub, where the agent would find no tools", ctx do
+      task = task!(ctx)
+      machine = machine(ctx, ctx.runner)
+      {:ok, _why} = Switch.off(ctx.admin, ctx.site.id, "We move the site tonight")
+
+      assert {[], []} = poll(ctx, ctx.runner)
+      assert %{state: :ready, attempt: 0} = read(task)
+      assert {:error, why} = Ready.of(machine)
+      assert why =~ "Automation is turned off on this site"
+
+      assert {:error, why} = Ready.of(%{machine | site_id: Ash.UUID.generate()})
+      assert why =~ "Automation is not set up on this site yet"
+
+      :ok = Switch.on(ctx.admin, ctx.site.id)
+      assert {[%{"task" => _id}], []} = poll(ctx, ctx.runner)
     end
 
     test "from outside waits for a strict sandbox", ctx do

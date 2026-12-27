@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
   import MishkaAutomation.Dev.Generator, only: [generate: 1, coding_machine: 1]
   import MishkaAutomation.Test.Factory, only: [create_project!: 2, twin_project!: 2]
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
-  import MishkaAutomation.Test.StandInRunner, only: [ready_machine!: 2]
+  import MishkaAutomation.Test.StandInRunner, only: [ready_machine!: 2, runner!: 1]
 
   alias MishkaAutomation.Coding.Machines
   alias MishkaAutomation.{CodingMachine, HubCall, HubClient, Plugins}
@@ -88,6 +88,14 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     desk = paired!(ctx)
     view = open(ctx.conn, Routes.machine_path(desk.id))
     refute has_element?(view, "[data-testid=machine-restart]")
+  end
+
+  test "a server runner without a model says that it runs the checks, not that it gets no work",
+       ctx do
+    view = open(ctx.conn, Routes.machine_path(runner!(ctx).id))
+    banner = view |> element("[data-testid=machine-banner]") |> render()
+    assert banner =~ "It runs the checks and starts no agent"
+    refute banner =~ "It gets no tasks yet"
   end
 
   test "a machine is paired from the page, and its code is gone with the drawer", ctx do
