@@ -233,7 +233,31 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
   defp person(name) when is_binary(name) and name != "", do: name
   defp person(_none), do: gettext("someone")
 
-  @doc "A request's title: its note's."
+  @doc "What a person is told before they ask to share a note, wherever they ask."
+  @spec share_reads() :: String.t()
+  def share_reads, do: gettext("The people who decide will read this note.")
+
+  @doc """
+  Who reads the note of an open `request` while it waits: the person picked to decide, or whoever may
+  share notes. Nil when nobody but its owner reads it, since they have not asked by their own hand.
+  """
+  @spec share_readers(map()) :: String.t() | nil
+  def share_readers(%{owner_asked: false, from: %{"scope" => "personal"}}), do: nil
+
+  def share_readers(%{decider_text: name}) when is_binary(name) and name != "",
+    do: gettext("{$person} can read it on its card until it is decided.", person: name)
+
+  def share_readers(_request),
+    do: gettext("Whoever may share notes can read it on its card until it is decided.")
+
+  @doc "Why the open `request` waits with nobody who may decide it, or nil."
+  @spec share_unasked(map()) :: String.t() | nil
+  def share_unasked(%{owner_asked: false, note_scope: :personal}),
+    do: gettext("Its owner has not asked to share it, so nobody else can read it.")
+
+  def share_unasked(_request), do: nil
+
+  @doc "A request's title: its note's, for who may read it; \"A note\" for anyone else."
   @spec share_title(map()) :: String.t()
   def share_title(%{note_title: title}) when is_binary(title), do: title
   def share_title(%{note: %{title: title}}) when is_binary(title), do: title

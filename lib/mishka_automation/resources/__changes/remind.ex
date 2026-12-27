@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Resources.Changes.Remind do
   `remind_after` (`MishkaAutomation.Decisions.Settings.of_card/1`), and
   the time to the next doubles: with 30 minutes at 30, 90 and 210 minutes. After the site's
   `remind_most` reminders none is set, and the card is quiet until it ends. A card that had as many
-  already, or whose time became `0` (never), sends nothing and is not looked at again.
+  already, or whose time became `0` (never), sends nothing and is not looked at again; so does one
+  nobody may answer (`MishkaAutomation.Knowledge.ShareCard.answerable?/1`).
 
   The time is the changeset's `context.now`, else now. In the quiet hours of the site's time zone
   (`MishkaAutomation.Decisions.Settings.quiet?/3`, `MishkaAutomation.Run.List.zone/1`) nothing is
@@ -31,6 +32,7 @@ defmodule MishkaAutomation.Resources.Changes.Remind do
   use Ash.Resource.Change
 
   alias MishkaAutomation.Decisions.{Notices, Settings}
+  alias MishkaAutomation.Knowledge.ShareCard
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -40,7 +42,7 @@ defmodule MishkaAutomation.Resources.Changes.Remind do
     zone = MishkaAutomation.Run.List.zone(wait.site_id)
 
     cond do
-      ended?(wait, defaults) -> finish(changeset)
+      ended?(wait, defaults) or not ShareCard.answerable?(wait) -> finish(changeset)
       Settings.quiet?(now, defaults, zone) -> hold(changeset, Settings.quiet_end(now, zone))
       true -> send_one(changeset, wait, defaults, now)
     end

@@ -431,12 +431,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp missing(_card, _opts), do: []
 
   # Why the reader may only read the chosen card: its workflow is archived, or it is an open MCP hub
-  # card that acts as someone with more rights
-  # (`MishkaAutomation.Resources.Validations.MayAnswer.locks/2`).
+  # card that acts as someone with more rights, or one about a note its owner has not asked to share or
+  # that is gone (`MishkaAutomation.Resources.Validations.MayAnswer.locks/2`).
   defp locked(%{state: :open, workflow_archived: true}, _user), do: Archived.lock_sentence()
 
   defp locked(%{state: :open, purpose: :hub} = card, user),
     do: Map.get(Answers.locks([card], user), card.id)
+
+  # The read of the card asked the same rule for the person (`Veiled`).
+  defp locked(%{state: :open, purpose: :share, hub_lock: lock}, _user),
+    do: Answers.lock_sentence(lock)
 
   defp locked(_card, _user), do: nil
 
@@ -692,6 +696,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   def handle_event("answer", params, socket),
     do: with_read_card(socket, params, &answer(socket, &1, answer_of(&1, socket.assigns.choice)))
+
+  # A card whose note is gone asks nothing any more: whoever could answer it closes it.
+  def handle_event("close_card", params, socket) do
+    with_read_card(socket, params, fn card ->
+      answered(
+        socket,
+        card,
+        %{"answer" => "rejected", "note" => gettext("Its note is not here any more.")},
+        fn -> gettext("Closed. Its note is not here any more.") end
+      )
+    end)
+  end
 
   def handle_event("open_reject", %{"id" => id}, socket),
     do: with_card(socket, id, &open_window(socket, &1, @reject))
@@ -1162,13 +1178,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp without_card(socket, _id), do: socket
 
   # Where the answer's toast leads: the run, the workflow's level for a level card, the log an
-  # alert's card came from, the note a share request's card is about, or the budget or provider
+  # alert's card came from, the note a share request's card approved, or the budget or provider
   # whose cap a card asked to raise.
   defp follow(%{purpose: :alert, decision: %{"link" => link} = card}) when is_binary(link),
     do: [navigate: link, link_label: alert_link(card)]
 
-  defp follow(%{purpose: :share, decision: %{"link" => link}}) when is_binary(link),
-    do: [navigate: link, link_label: gettext("Open the note")]
+  # A note kept narrow may be its owner's alone, so its page may not open for who decided.
+  defp follow(%{purpose: :share, answer_kind: :approved, decision: %{"link" => link}})
+       when is_binary(link),
+       do: [navigate: link, link_label: gettext("Open the note")]
 
   defp follow(%{purpose: :cap, decision: %{"link" => link}}) when is_binary(link),
     do: [navigate: link, link_label: gettext("Open its cap")]
@@ -2485,6 +2503,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             data-testid="chosen-locked"
           >
             {@locked}
+            <Components.action_button
+              :if={closes_only?(@card)}
+              class="mt-2.5 h-10 leading-[normal]"
+              phx-click="close_card"
+              phx-value-id={@card.id}
+              phx-value-version={Press.version(@card)}
+              disabled={@guarded}
+              data-testid="chosen-close"
+            >
+              {gettext("Close it")}
+            </Components.action_button>
           </div>
 
           <.live_component
@@ -2830,6 +2859,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     do: d["may_send_back"] == true
 
   defp may_send_back?(_card), do: false
+
+  defp closes_only?(%{purpose: :share, state: :open, hub_lock: :gone}), do: true
+  defp closes_only?(_card), do: false
 
   defp opened_for({_window, card}), do: card
   defp opened_for(nil), do: nil

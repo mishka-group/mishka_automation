@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Test.AudienceReference do
 
     * `waits?/4`: whether the card waits for the person (the deck's question; an MCP hub card's
       lock apart), `only_named` keeping the cards that name them;
-    * `lock/3`: what locks an MCP hub card for the person;
+    * `lock/3`: what locks an MCP hub card for the person, and a card that asks to share a note:
+      the people who decide read the note while it waits, once its owner asked by their own hand;
     * `answers?/3`: whether they may answer it, `waits?/4` and no lock.
   """
 
@@ -92,8 +93,8 @@ defmodule MishkaAutomation.Test.AudienceReference do
 
   defp names?(_name, _card, _person, _world), do: false
 
-  @doc "What locks the MCP hub `card` for `person`: `:none`, `:rights` or `:master_only`."
-  @spec lock(map(), map(), map()) :: :none | :rights | :master_only
+  @doc "What locks the MCP hub or share `card` for `person`, `:none` when nothing does."
+  @spec lock(map(), map(), map()) :: atom()
   def lock(%{purpose: :hub, decision: decision} = card, person, world) do
     acts_as = decision["acts_as"]
     acting = Enum.find(world.people, &(&1.id == acts_as))
@@ -106,7 +107,21 @@ defmodule MishkaAutomation.Test.AudienceReference do
     end
   end
 
+  def lock(%{purpose: :share, note: note} = card, person, world) do
+    there? = is_nil(note.archived_at)
+
+    cond do
+      there? and note.scope == :personal and note.owner_id == person.id -> :none
+      not waits?(card, person, world) -> :not_yours
+      not there? -> :gone
+      true -> asked_lock(card)
+    end
+  end
+
   def lock(_card, _person, _world), do: :none
+
+  defp asked_lock(%{note: %{scope: :personal}, request: %{owner_asked: false}}), do: :owner_first
+  defp asked_lock(_card), do: :none
 
   # The rights of then, when the card kept them; an older card's are those of now, and nobody but a
   # master knows them once they are none.

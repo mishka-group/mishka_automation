@@ -796,13 +796,22 @@ defmodule MishkaAutomation.Knowledge.Capture do
          {:ok, shared} <- shared_memory(capture),
          {:ok, note} <-
            if(waits?(note), do: KnowledgeNoteHeld.close(note, [:held]), else: {:ok, note}) do
-      KnowledgeNoteHeld.opened(
-        note,
-        %{origin: :kept, to_scope: :site, to_memory_id: shared.id, why: note.held_reason},
-        actor
-      )
+      asked = %{
+        origin: :kept,
+        to_scope: :site,
+        to_memory_id: shared.id,
+        why: note.held_reason,
+        owner_asked: asked_by_hand?(capture, note)
+      }
+
+      KnowledgeNoteHeld.opened(note, asked, actor)
     end
   end
+
+  # Its person answered where it belongs, or gave a source that memory, which asks for each of its
+  # pages. One a source found that looks private is a text nobody has looked at yet.
+  defp asked_by_hand?(%{knowledge_source_id: id}, note) when is_binary(id), do: not waits?(note)
+  defp asked_by_hand?(_capture, _note), do: true
 
   defp shared_memory(%{memory_id: id, site_id: site_id}) when is_binary(id) do
     case Ash.get(MishkaAutomation.KnowledgeMemory, id, tenant: site_id, authorize?: false) do

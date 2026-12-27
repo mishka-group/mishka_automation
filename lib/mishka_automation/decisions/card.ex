@@ -96,8 +96,8 @@ defmodule MishkaAutomation.Decisions.Card do
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.AskedAbout
   alias MishkaAutomation.Engine.{Needs, StepChecks, Walk}
-  alias MishkaAutomation.Hub.Seen
-  alias MishkaAutomation.Knowledge.{NoteScope, Share}
+  alias MishkaAutomation.Hub.{Asked, Seen}
+  alias MishkaAutomation.Knowledge.{NoteScope, Share, ShareCard}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Run.Answer
   alias MishkaAutomation.StepType
@@ -1116,10 +1116,27 @@ defmodule MishkaAutomation.Decisions.Card do
   def since(_as_asked_or_ended), do: nil
 
   @doc """
+  The title of `card` for a reader who may not read its words, wherever it is said: an MCP hub
+  card's names no record (`MishkaAutomation.Hub.Asked.title_for_anyone/1`), that of a card which asks
+  to share a note no note (`MishkaAutomation.Knowledge.ShareCard.title_for_anyone/1`); any other
+  card's is its own.
+  """
+  @spec title_for_anyone(map()) :: String.t()
+  def title_for_anyone(%{purpose: :hub, decision: decision}), do: Asked.title_for_anyone(decision)
+  def title_for_anyone(%{purpose: :share, decision: asked}), do: ShareCard.title_for_anyone(asked)
+  def title_for_anyone(%{title: title}), do: title
+
+  @doc """
   What stands in the place of the words of `card` for a reader who may not open its record
   (`MishkaAutomation.Resources.Preparations.Veiled`); nil for a card they read whole.
   """
   @spec veiled_text(map() | nil) :: String.t() | nil
+  def veiled_text(%{purpose: :share, state: :open, decision: %{"veiled" => true}}),
+    do: gettext("The people who decide read the note here, until they have decided.")
+
+  def veiled_text(%{purpose: :share, decision: %{"veiled" => true}}),
+    do: gettext("This card asked about a note you may not read, so its words are not shown.")
+
   def veiled_text(%{decision: %{"veiled" => true}}),
     do: gettext("This card is about a record you may not open, so its words are not shown.")
 

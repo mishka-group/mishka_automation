@@ -41,6 +41,7 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
   alias MishkaAutomation.Knowledge.{Share, ShareForms}
   alias MishkaAutomation.{KnowledgeNote, KnowledgeShareRequest}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Knowledge.Words
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
 
@@ -118,7 +119,7 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
   end
 
   def handle_info({:form_saved, :create, %ShareApproveForm{request: request}}, socket) do
-    title = note_title(request)
+    title = socket.assigns.share_opened.note.title
 
     text =
       gettext("\"{$title}\" is shared with {$place}. Runs can read it from now on.",
@@ -159,14 +160,17 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
 
         open(socket, :approve, opened, @approve_window)
 
+      :not_theirs ->
+        Toast.push(socket, :error, gettext("This decision is not one you may answer."))
+
       _gone ->
         Toast.push(socket, :error, gettext("Its note is not here any more."))
     end
   end
 
   defp ask_narrow(socket, request) do
-    title = note_title(request)
-    now = String.downcase(MishkaAutomationWeb.Knowledge.Words.share_now(request))
+    title = Words.share_title(request)
+    now = String.downcase(Words.share_now(request))
 
     confirm = [
       title: gettext("Keep \"{$title}\" narrow?", title: title),
@@ -188,7 +192,7 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
 
   defp narrow(socket, request, reason) do
     answer = %{"answer" => "rejected", "note" => reason || ""}
-    now = String.downcase(MishkaAutomationWeb.Knowledge.Words.share_now(request))
+    now = String.downcase(Words.share_now(request))
 
     case ShareForms.answer(request, answer, socket.assigns.reader) do
       {:ok, decided} ->
@@ -196,7 +200,7 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
         |> changed()
         |> Toast.push(
           :info,
-          gettext("\"{$title}\" stays {$now}.", title: note_title(request), now: now),
+          gettext("\"{$title}\" stays {$now}.", title: Words.share_title(request), now: now),
           undo: {:knowledge_share_undo, decided.id}
         )
 
@@ -245,6 +249,7 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
         |> Ash.Query.filter(id == ^id)
         |> Ash.Query.load([
           :note_title,
+          :decidable,
           :note_scope,
           :note_project_name,
           :to_memory_name,
@@ -261,16 +266,11 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
     end
   end
 
-  defp note(request),
+  # The window says the note's title, so it opens for who may decide the request and nobody else.
+  defp note(%{decidable: true} = request),
     do: Ash.get(KnowledgeNote, request.note_id, tenant: request.site_id, authorize?: false)
 
-  defp note_title(%{note_title: title}) when is_binary(title), do: title
-
-  defp note_title(request) do
-    request
-    |> Ash.load!([:note_title], authorize?: false)
-    |> Map.get(:note_title)
-  end
+  defp note(_request), do: :not_theirs
 
   ## The socket
 
@@ -354,7 +354,10 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
       id="knowledge-share-ask-window"
       icon="users"
       title={gettext("Ask to share this note wider")}
-      sub={gettext("Shared memory changes what other runs read, so a person decides.")}
+      sub={
+        gettext("Shared memory changes what other runs read, so a person decides.") <>
+          " " <> Words.share_reads()
+      }
       request_close={Windows.ask_close("knowledge-share-ask-window")}
       class="sm:w-[min(640px,calc(100vw-48px))]"
     >

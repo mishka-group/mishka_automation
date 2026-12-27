@@ -890,9 +890,9 @@ defmodule MishkaAutomation.KnowledgeNote do
     first :open_share_id, :share_requests, :id do
       public? true
       authorize? false
-      filter expr(state == :open)
+      filter expr(state == :open and (owner_asked == true or note.scope != :personal))
 
-      description "Its open share request: the pill reads \"Asks to be shared\" while one waits, whoever looks."
+      description "Its open share request: the pill reads \"Asks to be shared\" while one waits, whoever looks. A note that is one person's own has one once they asked by their own hand."
     end
 
     count :runs_read, :reads do

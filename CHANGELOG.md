@@ -11,6 +11,10 @@
 - The card of an agent's call says to each reader what they may open: whoever could answer it reads all of it, anyone else
   that it waits, which agent asks, for whom, with which tool and who answers, on every page, by the hub's tools, in the
   bell and by email. What changed since it was asked is told while it is open, and not on an ended card.
+- A card that asks to share a note says to each reader what they may read: whoever decides reads its title and text on
+  the card until they have decided, anyone else that a note asks and where to. A person's own note asks by that person's
+  own hand alone: when an agent or a workflow wants it to go wider it stays theirs, and the bell tells them once how to
+  ask. A card whose note is gone can only be closed. Hosts run `mix ash.codegen` and `mix ash.migrate` for a new column.
 - Decisions puts the card that ends soonest first among those that end by themselves, before and next follow the same
   order, and a line above the list says it.
 - The waiting cards of an agent end by themselves when the person it acts for can no longer use the hub, with one line in

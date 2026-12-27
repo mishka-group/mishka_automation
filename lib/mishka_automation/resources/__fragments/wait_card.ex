@@ -61,8 +61,8 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
   `waits_for` (with `person_id`, `person_site_id` and `only_named`) and `hub_lock` (with
   `person_id` and `person_site_id`) are the one rule of `MishkaAutomation.Decisions.Audience` as
-  calculations: whether the card waits for the person, and what locks an MCP hub card for them
-  (`:none`, `:rights`, `:master_only`). The deck filters on the first; every answer, give and
+  calculations: whether the card waits for the person, and what locks an MCP hub card or a
+  card that asks to share a note for them (`MishkaAutomation.Decisions.Audience.hub_lock/1`). The deck filters on the first; every answer, give and
   take back loads both (`MishkaAutomation.Resources.Validations.MayAnswer`).
   """
 
@@ -383,9 +383,18 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
     calculate :hub_lock, :atom, MishkaAutomation.Resources.Calculations.HubLock do
       public? true
-      constraints one_of: [:none, :rights, :master_only]
 
-      description "What keeps the person from answering an MCP hub card; `:none` for any other card."
+      constraints one_of: [
+                    :none,
+                    :rights,
+                    :master_only,
+                    :not_yours,
+                    :owner_first,
+                    :gone,
+                    :kept
+                  ]
+
+      description "What keeps the person from answering an MCP hub card, or one that asks to share a note, and from reading its words; `:none` for any other card."
 
       argument :person_id, :uuid, allow_nil?: false
       argument :person_site_id, :uuid
