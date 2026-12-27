@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
 
   alias MishkaAutomation.Coding.{Job, Machines, Opening, Tasks}
   alias MishkaAutomation.Coding.Tasks.Ask
-  alias MishkaAutomation.{CodingMachine, CodingMessage, CodingTask}
+  alias MishkaAutomation.{CodingMachine, CodingMessage, CodingTask, People}
   alias MishkaAutomationWeb.Coding.JobHead
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
@@ -773,6 +773,29 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
 
     refute has_element?(view, "#job-form-window")
     assert %{state: :claimed} = now(task)
+  end
+
+  describe "who made a task" do
+    test "is a link only for a reader who may open the person's page, and never for a master",
+         ctx do
+      viewer = member!(ctx, ctx.project, :viewer, [@agents])
+      mine = task!(ctx)
+      theirs = task!(ctx, actor: AdminSite.acting(ctx.master, ctx.site.id))
+      maker = one("job-maker")
+
+      page = open(ctx.conn, mine)
+      assert has_element?(page, maker <> "[href='#{Routes.person_path(ctx.admin.id)}']")
+
+      reader = open(log_in(build_conn_for_host(), viewer), mine)
+      assert element(reader, maker) |> render() =~ People.display(ctx.admin)
+      refute has_element?(reader, maker <> "[href]")
+
+      for conn <- [ctx.conn, log_in(build_conn_for_host(), viewer)] do
+        page = open(conn, theirs)
+        assert element(page, maker) |> render() =~ "A master"
+        refute has_element?(page, maker <> "[href]")
+      end
+    end
   end
 
   describe "who may have an agent or a machine work" do

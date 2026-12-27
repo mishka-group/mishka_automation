@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
   alias MishkaAutomation.Spend
   alias MishkaAutomation.Spend.Page, as: Money
   alias MishkaAutomation.Spend.Words
-  alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.{PersonLink, Routes}
 
   @kinds ~w(workflow team project person)
 
@@ -56,10 +56,10 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
   @doc "The column's own cell, for a table drawn without the template: the budget's name."
   @spec name(map()) :: Phoenix.LiveView.Rendered.t()
   def name(assigns) do
-    assigns = assign(assigns, :row, row(assigns.record))
+    assigns = assign(assigns, :name, name_of(assigns.record))
 
     ~H"""
-    <span>{@row.name}</span>
+    <span>{@name}</span>
     """
   end
 
@@ -68,10 +68,10 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
   (dollars), `:text` ("$38.20 / $60", "no price / $60" when no price is known for what it called),
   `:uncounted` (`uncounted/1`), `:pct` (0 to 100), `:warn_at`, `:state` with its `:word`,
   `:pill` and `:bar` classes, and `:link` (`%{href:, tip:}`, nil for a team: teams of bots have no
-  page yet, #58).
+  page yet, #58; and for a person whose page `viewer` may not open).
   """
-  @spec row(map()) :: map()
-  def row(budget) do
+  @spec row(map(), map() | nil) :: map()
+  def row(budget, viewer) do
     spent = spent(budget)
     state = Spend.state(budget, spent)
     {icon, tile} = Map.fetch!(@tiles, budget.scope)
@@ -92,7 +92,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
       word: state |> state_word() |> waiting(waiting_runs(budget)),
       pill: @states[state].pill,
       bar: @states[state].bar,
-      link: goes_to(budget)
+      link: goes_to(budget, viewer)
     }
   end
 
@@ -224,14 +224,18 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
   defp plain(%{name: name}) when is_binary(name) and name != "", do: name
   defp plain(_budget), do: nil
 
-  defp goes_to(%{scope: :workflow, scope_id: id}),
+  defp goes_to(%{scope: :workflow, scope_id: id}, _viewer),
     do: %{href: Routes.workflow_path(id, "trust"), tip: gettext("Open the workflow")}
 
-  defp goes_to(%{scope: :person, scope_id: id}),
-    do: %{href: Routes.person_path(id), tip: gettext("Open the person")}
+  defp goes_to(%{scope: :person, scope_id: id} = budget, viewer) do
+    case PersonLink.path(id, plain(budget), viewer) do
+      nil -> nil
+      path -> %{href: path, tip: gettext("Open the person")}
+    end
+  end
 
-  defp goes_to(%{scope: :project, scope_id: id}),
+  defp goes_to(%{scope: :project, scope_id: id}, _viewer),
     do: %{href: Routes.workflows_path(project: id), tip: gettext("Show its workflows")}
 
-  defp goes_to(_budget), do: nil
+  defp goes_to(_budget, _viewer), do: nil
 end

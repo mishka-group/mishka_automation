@@ -34,14 +34,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   A site admin opens their site's clients (a person who holds only the keys area, their own); a
   master any site's. Another site's client, a wrong id or one removed reads as "not here".
 
-  Live: it follows the site's hub and its tool settings (`topics/1`); a change of the client or a
-  new call reads the client, its numbers and its ten newest calls again, once for a burst, and a
+  Live: it follows the site's hub, the lists of its MCPs and its tool settings (`topics/1`); a
+  change of the client or a new call reads the client, its numbers and its ten newest calls again, once for a burst, and a
   tool the site turns off or sets to Never leaves "What it may call" and its count at once.
 
   Its status says "Active now" for `MishkaAutomationWeb.Hub.Cells.active_seconds/0` after its
   last call (`config :mishka_automation, :hub_active_seconds`, 120 by default; the hub keeps no
   open line, so a call is the only sign an agent is there), then "Last call 12 min ago", or
-  "Never called"; Revoked and Ended stay as they are. One timer, set only while it is active,
+  "Never called"; Revoked and Ended stay as they are, and a client whose person is not on its
+  MCP's list says so (`MishkaAutomation.Hub.Lists`). One timer, set only while it is active,
   turns it into "Last call …" when that time is up; a call sets it again.
 
   ## Test ids
@@ -134,12 +135,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   end
 
   @doc """
-  What the page follows for `site_id`: the site's hub (`MishkaAutomation.Topics.hub/1`) and its
+  What the page follows for `site_id`: the site's hub (`MishkaAutomation.Topics.hub/1`), its MCPs
+  and their lists, as a client whose person is not on its MCP's list is refused, and its
   tool settings (`MishkaAutomation.Settings.StandIns.topics/1`), so a tool turned off or set to
   Never leaves "What it may call" at once.
   """
   @spec topics(String.t() | nil) :: [String.t()]
-  def topics(site_id), do: Topics.hub(site_id) ++ StandIns.topics(site_id)
+  def topics(site_id),
+    do:
+      Topics.hub(site_id) ++
+        Topics.hub_mcps(site_id) ++ Topics.hub_mcp_people(site_id) ++ StandIns.topics(site_id)
 
   defp reload(socket) do
     new_socket = load(socket)
@@ -168,6 +173,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       actor: user,
       load: [
         :connected_now,
+        :off_list,
         :only_reads,
         user: [:email, :name],
         made_by: [:email, :name],
@@ -181,7 +187,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       Ash.get(HubClient, id,
         actor: user,
         tenant: user.site_id,
-        load: [:connected_now, :only_reads, :user_text, :made_by_text]
+        load: [:connected_now, :off_list, :only_reads, :user_text, :made_by_text]
       )
 
   defp read_numbers(socket) do
@@ -630,7 +636,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   defp to_new_client(socket, _new_key), do: socket
 
   defp pill(:active), do: "bg-[#edf7f1] text-[#177a53]"
-  defp pill(status) when status in [:revoked, :ended], do: "bg-[#fbeef1] text-[#a23a52]"
+
+  defp pill(status) when status in [:revoked, :ended, :off_list],
+    do: "bg-[#fbeef1] text-[#a23a52]"
+
   defp pill(_quiet), do: "bg-[#f2f1ec] text-[#5c5a54]"
 
   defp status_key({:last, _at}), do: "last"

@@ -32,7 +32,7 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
   alias MishkaAutomation.Coding.Machines.{EditForm, Price}
   alias MishkaAutomation.{CodingTask, HubCall, Meanwhile}
   alias MishkaAutomationWeb.Coding.{MachineChoices, MachineWords, TaskWords}
-  alias MishkaAutomationWeb.{Components, Design, Routes}
+  alias MishkaAutomationWeb.{Components, Design, PersonLink, Routes}
 
   @form "machine-settings-"
   @edited [:name, :owner_id, :project_ids, :at_once, :hours, :wait_hours, :when_off]
@@ -43,7 +43,13 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
 
   @doc "The Overview tab."
   def overview(assigns) do
-    assigns = assign(assigns, :open?, MachineWords.open?(assigns.record))
+    %{record: record, context: context} = assigns
+
+    assigns =
+      assign(assigns,
+        open?: MachineWords.open?(record),
+        owner_page: PersonLink.path(record.owner_id, record.owner_text, context.actor)
+      )
 
     ~H"""
     <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] items-start gap-4 max-[980px]:grid-cols-1">
@@ -52,9 +58,9 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
           <Components.facts rows={MachineWords.facts(@record)} />
           <div class="flex flex-wrap gap-2 px-5 pb-5">
             <Components.action_button
-              :if={@record.owner_text && @record.owner_id}
+              :if={@owner_page}
               icon="user"
-              navigate={Routes.person_path(@record.owner_id)}
+              navigate={@owner_page}
               data-testid="machine-owner"
             >
               {gettext("Profile of {$name}", name: @record.owner_text)}

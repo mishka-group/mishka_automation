@@ -24,7 +24,9 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpPersonAdmin do
   handed value is left out of what the form posts and filled in from the page's, so a forged one
   is never saved.
 
-  Live: the table follows `automation:hub_mcp_people:<site_id>:created` (`…:destroyed`).
+  Live: the table follows `automation:hub_mcp_people:<site_id>:created` (`…:destroyed`), and the
+  clients: a key made, used or revoked for a listed person reads their row again
+  (`MishkaAutomation.Hub.Lists.people_of/1`).
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
@@ -206,6 +208,11 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpPersonAdmin do
         events ["created", "destroyed"]
 
         visible fn record, user -> is_nil(user.site_id) or record.site_id == user.site_id end
+
+        also MishkaAutomation.HubClient,
+          prefix: "automation:hub_clients",
+          events: ["created", "updated"],
+          rows: &MishkaAutomation.Hub.Lists.people_of/1
       end
 
       pagination do

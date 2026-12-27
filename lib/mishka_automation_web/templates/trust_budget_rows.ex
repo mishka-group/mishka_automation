@@ -119,7 +119,7 @@ defmodule MishkaAutomationWeb.Templates.TrustBudgetRows do
 
     assigns =
       assigns
-      |> assign(:row, Cells.row(budget))
+      |> assign(:row, Cells.row(budget, assigns.state.current_user))
       |> assign(:new?, TableTemplate.just_arrived?(budget))
       |> assign(:open, open(assigns.static, budget))
       |> assign(:site, MishkaAutomationWeb.Helpers.row_site(budget, assigns.state))

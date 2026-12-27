@@ -291,7 +291,10 @@ and ogg beside mp4 and webm since
 [mishka_cms_core#237](https://github.com/mishka-group/mishka_cms_core/issues/237), mp4 and webm alone
 with an older core. What the name and the size of a new file say already is said on Save, before the
 library stores it (`Knowledge.Source.File.takes/3`): a recording with no model, one over the model's
-size, a PDF on a server that reads none. A refused file is not left behind.
+size, a PDF on a server that reads none. The file is then read once (`Knowledge.Source.File.readable/2`),
+so a PDF that cannot be read, or one with no text, is refused there too; a recording is not tried,
+since that costs. A refused file is not left behind. "Add a note" picks a file of the library, and
+"Upload it with Capture" leads a person who may add files to Capture's upload.
 
 ### Chunking
 

@@ -1196,6 +1196,10 @@ Knowledge steps, so everything in them can be changed in the Builder.
   (`StepType` `need/0`, `AI.Template.ModelKey`), as the email step does with the mail provider and the
   message step with a channel, so each template with such a step has it, one a person saved too. The
   gallery's card and the setup window say it and lead to where it is set.
+- **A job with no model has a stand-in picked already.** "Use" and "Set up step by step" ask which job
+  does its work: Default when a model answers it, else the first job that has one, with "Leave it, a
+  model comes later" last. For a step that looks at a picture only the jobs whose model reads pictures
+  are offered. With none to offer nothing is asked, and the need says why.
 - **The model writes the summary and the tags once.** Keep a note takes them with the link from the run
   (`docs/knowledge.md`), so the note is not summarized a second time when it is indexed.
 - **A page, a transcript and a note are data:** each stands between fences (`AI.Fence`) and no step
