@@ -355,6 +355,14 @@ defmodule MishkaAutomation.Decisions.Audience do
   @spec open_cards_of(person(), sites()) :: Ash.Expr.t()
   def open_cards_of(person, sites), do: expr(^open_cards() and ^asks(person, false, sites))
 
+  @doc """
+  Whether `person`, whom the open card waits for, can answer or end it (not `only_reads/1`): of
+  `open_cards_of/2`, what the number beside a person's name counts and "Has to answer" on their page
+  lists.
+  """
+  @spec acts_on(person()) :: Ash.Expr.t()
+  def acts_on(person), do: expr(not (^only_reads(person)))
+
   defp asks(person, only_named, sites) do
     expr(
       ^person.same_site and

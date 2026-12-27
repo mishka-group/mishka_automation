@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- The number of waiting cards beside a person's name on People and the list "Has to answer" on their page hold what they
+  can answer or end. A line under the list says how many more they can only read. The tile "Cards waiting" counts every
+  open card of the site, and says so.
 - The Sharing tab of a note says who did each step, "Only me" too, and a move is a line of its own that names both
   memories to whoever may read them, also when a yes to a share request moved the note.
 - A tool of the hub that answers a note's text says it is data, as `knowledge.search` does. A note that waits for a
