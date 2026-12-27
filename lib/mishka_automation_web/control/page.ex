@@ -757,11 +757,8 @@ defmodule MishkaAutomationWeb.Control.Page do
     |> with_counts(user, now)
   end
 
-  defp alert_loads(user) do
-    if Scope.master?(user),
-      do: [user: [:name, :email], site: [:name]],
-      else: [user: [:name, :email]]
-  end
+  defp alert_loads(user),
+    do: if(Scope.master?(user), do: [:made_by_text, site: [:name]], else: [:made_by_text])
 
   defp with_counts([], _user, _now), do: []
 

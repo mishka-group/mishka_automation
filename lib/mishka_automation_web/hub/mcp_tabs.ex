@@ -274,6 +274,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
       module={MishkaAutomationWeb.Hub.McpUsers}
       id="hub-mcp-users"
       record={@record}
+      context={@context}
     />
     """
   end

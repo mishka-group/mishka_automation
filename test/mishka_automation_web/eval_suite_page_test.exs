@@ -238,6 +238,23 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     assert text(settings, "[data-testid=eval-settings] > p") =~ "It reads as a master's account"
   end
 
+  test "another person of the site who ran it is named to a site admin", ctx do
+    other = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+    name = MishkaAutomation.People.display(other)
+    {view, _html} = open(log_in(build_conn_for_host(), other))
+    add_case!(view, note!(ctx, title: "Refund policy", text: "Refunds take fourteen days."))
+    view |> element("[data-testid=eval-suite-run]") |> render_click()
+    drain!()
+
+    {settings, _html} =
+      open(ctx.site_admin_conn, Routes.eval_suite_path("knowledge", "settings"))
+
+    assert text(settings, "[data-testid=eval-settings] > p") =~ "It reads as #{name}:"
+
+    {runs, _html} = open(ctx.site_admin_conn, Routes.eval_suite_path("knowledge", "runs"))
+    assert text(runs, "[data-testid=eval-run]") =~ name
+  end
+
   test "a case's drawer holds it back and removes it, asking first", ctx do
     note = note!(ctx, title: "Refund policy", text: "Refunds take fourteen days.")
     {view, _html} = open(ctx.site_admin_conn)

@@ -14,8 +14,10 @@ defmodule MishkaAutomation.PeopleTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{People, ProjectMember, Run, Workflow}
+  alias MishkaAutomation.{People, ProjectMember, Run, SavedTemplate, Scope, Template, Workflow}
   alias MishkaAutomation.People.Roster
+  alias MishkaAutomation.Template.Questions
+  alias MishkaAutomationWeb.Control.Page, as: Control
   alias MishkaAutomationWeb.People.Page
   alias MishkaCmsCore.Accounts.{AdminSite, User}
 
@@ -213,6 +215,106 @@ defmodule MishkaAutomation.PeopleTest do
     stored
     |> Ash.Changeset.for_update(:master_form_update, %{name: name}, authorize?: false)
     |> Ash.update!()
+  end
+
+  describe "a site's admin who may not read the core's accounts" do
+    setup ctx do
+      other =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      elsewhere = create_site!()
+
+      %{
+        other: other,
+        stranger: create_user_with_permissions!(["probe:role"], site_id: elsewhere.id)
+      }
+    end
+
+    test "reads who of the site a record points at, whatever its relationship found", ctx do
+      records = [
+        %{user_id: ctx.other.id, user: nil},
+        %{user_id: ctx.other.id, user: %{email: %Ash.ForbiddenField{field: :email}, name: nil}},
+        %{user_id: ctx.admin.id, user: nil},
+        %{user_id: ctx.stranger.id, user: nil},
+        %{user_id: ctx.master.id, user: nil},
+        %{user_id: Ash.UUID.generate(), user: nil},
+        %{user_id: nil, user: nil}
+      ]
+
+      {names, asked} = queries(fn -> People.names(records, :user, ctx.admin) end)
+
+      assert names == [
+               People.display(ctx.other.email),
+               People.display(ctx.other.email),
+               People.display(ctx.admin.email),
+               "someone",
+               "A master",
+               "someone",
+               nil
+             ]
+
+      assert [_one] = asked
+    end
+
+    test "reads no address but the site's people's", ctx do
+      shown = &People.shown_address(&1, ctx.admin)
+      assert shown.(ctx.other) == to_string(ctx.other.email)
+      assert shown.(ctx.stranger) == nil
+      assert shown.(ctx.master) == nil
+      assert People.shown_address(ctx.master, ctx.master) == to_string(ctx.master.email)
+      assert People.shown(ctx.stranger, ctx.master) == People.display(ctx.stranger.email)
+
+      looking = AdminSite.acting(ctx.master, ctx.site.id)
+      assert People.shown(ctx.stranger, looking) == People.display(ctx.stranger.email)
+    end
+
+    test "reads who made an alert, saved a template and published a version", ctx do
+      opts = [actor: ctx.other, tenant: ctx.site.id]
+      name = People.display(ctx.other.email)
+
+      MishkaAutomation.create_alert!(
+        %{name: "Errors", source: "step", level: "error", more_than: 2, within: 5}
+        |> Map.merge(%{people: [ctx.other.id], quiet: false}),
+        opts
+      )
+
+      assert [%{alert: %{made_by_text: ^name}}] = Control.alerts(ctx.admin)
+
+      workflow = published_workflow!(%{project_id: ctx.project.id, draft: @draft}, opts)
+      template = %{workflow_id: workflow.id, name: "Ours", description: "Ours", who: :site}
+
+      {:ok, _saved} =
+        Scope.create(SavedTemplate, :save_from_workflow, template, ctx.other, ctx.site.id)
+
+      assert [%{source: ^name}] =
+               %{actor: ctx.admin, site_id: ctx.site.id}
+               |> Template.list()
+               |> Enum.filter(& &1.saved?)
+
+      assert [%{published_by_text: ^name}] =
+               MishkaAutomation.Version
+               |> Ash.Query.for_read(:for_workflow, %{workflow_id: workflow.id},
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
+               |> Ash.Query.load(:published_by_text)
+               |> Ash.read!()
+    end
+
+    test "is offered the site's people as who answers a template's cards", ctx do
+      ProjectMember
+      |> Ash.Changeset.for_create(
+        :add,
+        %{project_id: ctx.project.id, user_id: ctx.other.id, role: :editor},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.create!()
+
+      options = Questions.approver_key(%{actor: ctx.admin, site_id: ctx.site.id})[:options]
+      assert {to_string(ctx.other.email), "user:" <> ctx.other.id} in options
+      refute Enum.any?(options, fn {_label, value} -> value == "user:" <> ctx.master.id end)
+    end
   end
 
   describe "the name an account carries" do

@@ -87,28 +87,25 @@ defmodule MishkaAutomation.Template.Questions do
     MishkaAutomation.ProjectMember
     |> Ash.Query.for_read(:read_any, %{}, actor: actor)
     |> Ash.Query.filter(site_id == ^site_id and role in [:editor, :publisher] and user_id != ^me)
-    |> Ash.Query.load(user: [:email])
+    |> Ash.Query.sort(inserted_at: :asc, id: :asc)
     |> Ash.read()
     |> case do
-      {:ok, members} ->
-        members
-        |> Enum.uniq_by(& &1.user_id)
-        |> Enum.flat_map(&person/1)
-
-      {:error, _error} ->
-        []
+      {:ok, members} -> members |> Enum.map(& &1.user_id) |> Enum.uniq() |> of_site(site_id)
+      {:error, _error} -> []
     end
   end
 
   defp people(_context), do: []
 
-  defp person(%{user: %{email: %Ash.CiString{} = email}, user_id: id}),
-    do: [{to_string(email), "user:" <> id}]
+  # A person who makes a template may not read the accounts themselves: they are read by id, and
+  # only the site's own people are offered.
+  defp of_site(ids, site_id) do
+    accounts = MishkaAutomation.People.accounts(ids)
 
-  defp person(%{user: %{email: email}, user_id: id}) when is_binary(email),
-    do: [{email, "user:" <> id}]
-
-  defp person(_member), do: []
+    for id <- ids,
+        %{site_id: ^site_id, email: email} <- [accounts[id]],
+        do: {to_string(email), "user:" <> id}
+  end
 
   @doc """
   The keys of a scheduled template's start: how often, the cron line (when "A cron line" is

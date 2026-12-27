@@ -255,7 +255,7 @@ defmodule MishkaAutomation.SavedTemplate do
       argument :id, :uuid, description: "Only this one."
       validate {TenantContext, require_master: false}
       filter expr(is_nil(^arg(:id)) or id == ^arg(:id))
-      prepare build(sort: [inserted_at: :desc], load: [saved_by: [:email, :name]])
+      prepare build(sort: [inserted_at: :desc], load: [:saved_by_text])
     end
 
     read :master_usable do
@@ -274,7 +274,7 @@ defmodule MishkaAutomation.SavedTemplate do
                  (is_nil(^arg(:id)) or id == ^arg(:id))
              )
 
-      prepare build(sort: [inserted_at: :desc], load: [saved_by: [:email, :name]])
+      prepare build(sort: [inserted_at: :desc], load: [:saved_by_text])
     end
 
     read :master_get do
@@ -508,6 +508,14 @@ defmodule MishkaAutomation.SavedTemplate do
       public? true
       read_action :read_any
       description "The project whose people may use it; empty when the site or every site may."
+    end
+  end
+
+  calculations do
+    calculate :saved_by_text,
+              :string,
+              {MishkaAutomation.Resources.Calculations.PersonName, by: :saved_by_id} do
+      description "Who saved it, as the reader may read them; nil when the account is gone."
     end
   end
 

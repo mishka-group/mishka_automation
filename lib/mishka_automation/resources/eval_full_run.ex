@@ -124,7 +124,7 @@ defmodule MishkaAutomation.EvalFullRun do
       prepare build(
                 sort: [inserted_at: :desc],
                 limit: 1,
-                load: [:by, :ended, :cost, :unpriced, current: [suite: [:shown_name]]]
+                load: [:ended, :cost, :unpriced, current: [suite: [:shown_name]]]
               )
     end
 
