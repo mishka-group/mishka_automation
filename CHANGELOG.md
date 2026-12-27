@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- What a step received leaves out what is empty inside a value too, such as the help and the choices nobody gave a field
+  of an Extract step. "Show as JSON" still holds it all.
 - "Workflow" above the cards of Decisions offers an archived workflow only while the open tab shows a card of it, and
   says "(archived)". Two workflows of one name are told apart there and in the picker of a budget: by their project, or
   by a number in one project.

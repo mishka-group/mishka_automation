@@ -642,6 +642,27 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, json, ~s("topic": "Garden"))
   end
 
+  test "what is empty is left out of what a step received, inside a value too; the JSON holds it",
+       ctx do
+    fields = [
+      %{"name" => "Colour", "help" => "", "choices" => nil, "most" => nil, "needed" => false},
+      %{"name" => "", "choices" => []}
+    ]
+
+    run = run!(ctx, %{"fields" => fields, "count" => 0, "note" => ""})
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=a&tab=io")
+    rows = "[data-testid=run-io-input] [data-testid=run-io-row]"
+
+    assert has_element?(view, rows, "Colour")
+    assert has_element?(view, rows, "needed")
+    assert has_element?(view, rows, "0")
+    for empty <- ~w(help choices most note), do: refute(has_element?(view, rows, empty))
+    for empty <- ["nothing", "an empty text"], do: refute(has_element?(view, rows, empty))
+
+    json = "[data-testid=run-io-input] details[data-testid=run-io-input-json]"
+    assert has_element?(view, json, ~s("help": ""))
+  end
+
   test "a long value is cut, and Show all brings the rest of it", ctx do
     run = run!(ctx, %{"text" => String.duplicate("a", 1_500) <> " the end"})
     {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=a&tab=io")
