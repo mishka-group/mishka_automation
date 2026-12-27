@@ -343,6 +343,26 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     refute unmarked(render(view)) =~ beside
   end
 
+  test "what a tool that asks by its own default does alone stands on its page and its row, until the site chooses",
+       ctx do
+    beside = "Runs alone for a note in the person's own notebook"
+    row = "[data-testid=library-tool-asks-when]"
+
+    said = fn ->
+      {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path("knowledge.save", "policy"))
+      {:ok, library, _html} = live(ctx.site_conn, Routes.library_path(q: "knowledge.save"))
+      render_async(library)
+      {has_element?(view, "[data-testid=tool-rules]", beside), has_element?(library, row, beside)}
+    end
+
+    assert said.() == {true, true}
+
+    {:ok, _set} =
+      StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of("knowledge.save"), :ask)
+
+    assert said.() == {false, false}
+  end
+
   test "turning it off asks, says so on the page, and Turn it on brings it back", ctx do
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
 

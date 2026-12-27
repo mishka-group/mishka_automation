@@ -16,7 +16,7 @@ This says who reads it, where and until when.
    approved: its card says so and can only be closed.
 2. **One's own note asks by one's own hand.** A note of a project, a workflow or a run, and a lesson, is made to
    be reviewed, so it may ask by itself. A note that is one person's own may not: when an agent or a workflow of
-   theirs wants it to go wider, no request is made, it stays theirs, and the bell tells them once with the
+   theirs wants it to go wider, no request is made, it stays theirs, also in a memory where an agent's notes wait, and the bell tells them once with the
    way to ask. Their press opens the card, and the page says before it: "The people who decide will read this
    note." The request keeps that they asked (`owner_asked`).
 3. **An open card without that press opens the note to nobody.** Whoever decides reads that its owner has

@@ -377,7 +377,8 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
         MishkaAutomation.Settings.StandIns.set_tool_policy(ctx.master, site_id, tool, :alone)
     end
 
-    test "it asks a person first until the site lets it run alone, as its risk says", ctx do
+    test "into a shared memory it asks a person first until the site lets it run alone, as its risk says",
+         ctx do
       assert {:asked, %{card: _card}} =
                ctx.admin |> hub(ctx.site.id, read_only: false) |> save(ctx.memory, "Asked")
     end
@@ -439,9 +440,15 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
       end
     end
 
-    test "with no memory it asks first as any save does, and its person's yes keeps it in the notebook",
+    test "with no memory it asks where the site says so, and its person's yes keeps it in the notebook",
          ctx do
-      caller = hub(ctx.admin, ctx.site.id, read_only: false)
+      tool = %{name: "knowledge.save", missing?: false, locked?: false}
+
+      {:ok, _set} =
+        MishkaAutomation.Settings.StandIns.set_tool_policy(ctx.master, ctx.site.id, tool, :ask)
+
+      person = reader(ctx.site, permissions: [@writer, "admin:dashboard:automation:decision"])
+      caller = hub(person, ctx.site.id, read_only: false)
 
       assert {:asked, %{call: call_id, card: card_id}} =
                call_tool(caller, "knowledge.save", %{
@@ -461,7 +468,7 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
         |> MishkaAutomation.Scope.update(
           :answer,
           %{answer: %{"answer" => "approved"}},
-          ctx.admin
+          person
         )
 
       assert {:ok, %{"memory_name" => "My notebook", "scope" => "personal"}} =

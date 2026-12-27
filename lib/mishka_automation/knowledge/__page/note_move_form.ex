@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Knowledge.Page.NoteMoveForm do
   person may add to, and why, saved through `MishkaAutomation.KnowledgeNote :move`
   (`:master_move` for a master), whose rule (`MishkaAutomation.Knowledge.NoteMove`) keeps a note
   where it is when the memory is wider and asks a person to share it there instead (#235): the
-  answer says so (`asked`). Picking the memory it is in saves nothing.
+  answer says so (`asked`). Picking the memory it is in saves nothing. A person who keeps no
+  notebook yet moves one to "My notebook" too, which the move makes.
 
   The page opens it with the note's `note_id` and its `memory_id` in its `defaults`; the answer is
   the note, its `note`, and whether it moved, `moved`.
@@ -43,7 +44,7 @@ defmodule MishkaAutomation.Knowledge.Page.NoteMoveForm do
       fields do
         field :memory_id, :choice_cards do
           required true
-          options &NoteForm.memory_options/1
+          options &NoteForm.add_options/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Memory") end
@@ -121,6 +122,7 @@ defmodule MishkaAutomation.Knowledge.Page.NoteMoveForm.Save do
     why = Changeset.get_attribute(changeset, :why)
 
     with {:ok, note} <- Ash.get(KnowledgeNote, id, actor: actor, tenant: actor.site_id),
+         {:ok, memory_id} <- made(memory_id, note, actor),
          {:ok, tried?, after_move} <- move(note, memory_id, why, actor) do
       moved? = tried? and after_move.memory_id == memory_id
 
@@ -135,6 +137,14 @@ defmodule MishkaAutomation.Knowledge.Page.NoteMoveForm.Save do
        })}
     end
   end
+
+  # "My notebook" goes by the person's own id until they have one (`NoteForm.add_options/1`).
+  defp made(id, note, %{id: id} = actor) do
+    with {:ok, notebook} <- MishkaAutomation.Knowledge.notebook(actor, note.site_id),
+         do: {:ok, notebook.id}
+  end
+
+  defp made(memory_id, _note, _actor), do: {:ok, memory_id}
 
   defp move(%{memory_id: memory_id} = note, memory_id, _why, _actor), do: {:ok, false, note}
 

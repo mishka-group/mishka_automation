@@ -73,6 +73,9 @@ defmodule MishkaAutomation.Hub.Tool do
       the input values it is about and the values of the record it changes (both nil for every
       call): the door makes a call stricter by it only when the call's input or its record matches
       (`MishkaAutomation.Hub.Rules.called/6`);
+    * `alone_when`: the module that says which calls of a tool that asks first by its own default run
+      alone (`MishkaAutomation.Hub.AloneWhen`): a note in the person's own notebook, for
+      `knowledge.save`;
     * `derived`: built from `"agent:actions"` (ADR 0026): it needs no permission of its own, and
       its action's policies decide each call;
     * `reach`: for a derived tool, its action's and its twin's policies as
@@ -89,7 +92,7 @@ defmodule MishkaAutomation.Hub.Tool do
       `MishkaAutomation.HubServer`'s `:call_tool`. The schema is shown by `schema/1` alone, which
       says whose words its texts are.
 
-  `get_by`, `fixed`, `loads` and `default` are a new tool's own; a map that names an operation adds only
+  `get_by`, `fixed`, `loads`, `alone_when` and `default` are a new tool's own; a map that names an operation adds only
   `group`, `open_to`, `summary`, `needs`, `open_fields`, `open_args` and `example`, and keeps the
   Library's `default`.
 
@@ -249,6 +252,7 @@ defmodule MishkaAutomation.Hub.Tool do
     field :rule, atom(), derives: "validate(optional=[enum=Atom[ask::person::never]])"
     field :rule_when, map(), derives: "validate(optional=[map])"
     field :rule_on, map(), derives: "validate(optional=[map])"
+    field :alone_when, atom(), derives: "validate(optional=[atom])"
     field :derived, boolean(), default: false, derives: "validate(boolean)"
     field :reach, map(), default: %{}, derives: "validate(map)"
     field :words, map(), default: %{}, derives: "validate(map)"

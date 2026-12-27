@@ -194,17 +194,14 @@ defmodule MishkaAutomationWeb.OwnNoteCardTest do
       assert read(ctx.stranger, id) == nil
     end
 
-    test "waits for who may answer cards when its person cannot, and they may only end it", ctx do
+    test "is asked about in no card when its person cannot open Decisions", ctx do
       quiet = reader(ctx.site, permissions: @writer -- ["admin:dashboard:automation:decision"])
-      %{card: card, hub: hub, call: call} = asked!(%{ctx | owner: quiet})
 
-      for person <- [ctx.twin | others(ctx)] do
-        assert %{hub_lock: :own} = person |> read(card.id) |> assert_unsaid()
-        assert {:error, _refused} = answer(card, person, "approved")
-      end
+      assert {:refused, {:check, said}} =
+               %{ctx | owner: quiet} |> hub() |> call_tool(@save, %{"input" => input()})
 
-      assert {:ok, %{state: :answered}} = answer(card, ctx.twin, "rejected")
-      assert {:refused, _ended} = Call.status(hub, call)
+      assert said =~ "they cannot open Decisions"
+      assert Ash.read!(Wait, authorize?: false, tenant: ctx.site.id) == []
       assert notes(ctx) == []
     end
 

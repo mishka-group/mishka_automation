@@ -201,7 +201,8 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
 
   @doc """
   Who kept a note: the workflow whose run kept it (loaded as `added_in_run.workflow`), an agent
-  as its person, with the workflow when it ran in one, or the person.
+  as its person, with the workflow when it ran in one, or the person. A note that is its person's own
+  names the agent and its key or sign-in too (`added_by_agent`): nobody else reads that note.
   """
   @spec kept_by(map()) :: String.t()
   def kept_by(%{added_through: :workflow} = note) do
@@ -225,6 +226,13 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
         gettext("an agent in a workflow's run, as {$person}", person: person)
     end
   end
+
+  def kept_by(%{added_through: :agent, scope: :personal, added_by_agent: "" <> agent} = note),
+    do:
+      gettext("an agent ({$agent}) as {$person}",
+        agent: agent,
+        person: person(note.added_by_text)
+      )
 
   def kept_by(%{added_through: :agent} = note),
     do: gettext("an agent as {$person}", person: person(note.added_by_text))

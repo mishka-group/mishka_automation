@@ -283,7 +283,7 @@ SPDX-License-Identifier: Apache-2.0
 <!-- 15 -->
 <h2 id="agents">15. Agents, Lua and workflows</h2>
 <ul>
-  <li><strong>MCP hub:</strong> <code>knowledge.search</code>, <code>knowledge.ask</code>, <code>knowledge.save</code> and <code>knowledge.add_source</code>, read as the key's person. Save and Add a source ask first by default; a read-only key never sees them, and an agent's note waits for a person.</li>
+  <li><strong>MCP hub:</strong> <code>knowledge.search</code>, <code>knowledge.ask</code>, <code>knowledge.save</code> and <code>knowledge.add_source</code>, read as the key's person. Add a source, and Save into a shared memory, ask first by default; a note for the person's own notebook is kept alone; a read-only key never sees them, and an agent's note waits for a person.</li>
   <li><strong>Lua:</strong> <code>knowledge.search</code> and <code>knowledge.save</code> in a script step.</li>
   <li><strong>Workflows:</strong> the steps <em>Search Knowledge</em> and <em>Keep a note</em>. A run reads only its project's and the site's memories.</li>
   <li><strong>Plugins:</strong> sources, parsers, chunkers, enrichers, embedders, memory systems, retrievers and rerankers, each with a test kit: <code>docs/knowledge-plugins.md</code>.</li>

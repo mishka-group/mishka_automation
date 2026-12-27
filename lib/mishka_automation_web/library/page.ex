@@ -330,7 +330,7 @@ defmodule MishkaAutomationWeb.Library.Page do
   page counts) and how much it is used (`use`, its calls today, the workflows that call it and
   the agents that called it through the hub, `MishkaAutomation.Tools.Use.library/3`, four queries): the tools that can be called and the
   site's outside servers' (`MishkaAutomation.Hub.Catalog.library/1`, one query, the set the MCP
-  hub page counts) with the site's own choices, and the rule that caps each for every caller
+  hub page counts) with the site's own choices (`chosen?`), and the rule that caps each for every caller
   (`cap`, `MishkaAutomation.Hub.Rules.cap/2`, no query) or nil. A site user `viewer` reads no
   master's tool (`MishkaAutomation.Hub.Catalog.seen_by/2`), as on the hub page.
   """
@@ -351,6 +351,7 @@ defmodule MishkaAutomationWeb.Library.Page do
       |> Map.merge(%{
         tool: tool,
         policy: policy,
+        chosen?: is_map_key(policies, tool.name),
         off?: MapSet.member?(off, tool.name),
         offered?: MapSet.member?(offered, tool.name),
         cap: Rules.cap(rules, tool),

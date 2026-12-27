@@ -53,7 +53,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Caller, Catalog, Group, Numbers, Rules, Servers}
+  alias MishkaAutomation.Hub.{AloneWhen, Caller, Catalog, Group, Numbers, Rules, Servers}
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Hub.Protocol.{AshAi, Full}
   alias MishkaAutomation.Hub.Settings, as: HubSettings
@@ -771,13 +771,33 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   """
   @spec tool_standing(map(), tool_choices(), Group.t() | nil) ::
           :off | :alone | :ask | :person | :never
-  def tool_standing(tool, {policies, off, rules}, group \\ nil) do
-    cond do
-      MapSet.member?(off, tool.name) -> :off
-      is_nil(rules) -> StandIns.policy_of(tool, policies)
-      true -> Rules.verdict(rules, tool, nil, group).cap
+  def tool_standing(tool, {_policies, off, _rules} = choices, group \\ nil) do
+    case MapSet.member?(off, tool.name) do
+      true -> :off
+      false -> tool_verdict(tool, choices, group).cap
     end
   end
+
+  @doc """
+  What stands beside `tool_standing/3`'s answer: when a tool that runs alone asks, or what one that
+  asks by its own default does alone (`MishkaAutomation.Hub.AloneWhen.beside/2`), nil when nothing
+  does or the tool is off. No query.
+  """
+  @spec tool_beside(map(), tool_choices(), Group.t() | nil) :: String.t() | nil
+  def tool_beside(tool, {_policies, off, _rules} = choices, group \\ nil) do
+    if not MapSet.member?(off, tool.name),
+      do: AloneWhen.beside(tool, tool_verdict(tool, choices, group))
+  end
+
+  defp tool_verdict(tool, {policies, _off, nil}, _group) do
+    %{
+      cap: StandIns.policy_of(tool, policies),
+      source: if(is_map_key(policies, tool.name), do: :policy, else: :default)
+    }
+  end
+
+  defp tool_verdict(tool, {_policies, _off, rules}, group),
+    do: Rules.verdict(rules, tool, nil, group)
 
   # The server each tool belongs to, as `servers/1` keys them.
   defp owners(tools), do: Map.new(tools, &{&1.name, &1.source || :other})

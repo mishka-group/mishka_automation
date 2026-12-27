@@ -733,6 +733,13 @@ defmodule MishkaAutomation.KnowledgeNote do
       description "A person kept it, an agent over the MCP hub as its person, or a workflow's run (`added_in_run`)."
     end
 
+    attribute :added_by_agent, :string do
+      public? false
+      constraints max_length: 300
+
+      description "The agent that kept it over the MCP hub and the key or sign-in it came with, by their names then. Its own person reads it on a note of theirs."
+    end
+
     attribute :held_reason, :string do
       public? true
       constraints max_length: 300

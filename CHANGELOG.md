@@ -3,6 +3,14 @@
 ## 0.0.1
 
 - Initial version
+- An agent keeps a note in its own person's notebook without asking, as long as only the tool's own default would ask:
+  a rule of the site, of the MCP or of the key still asks, and so does a shared memory. The note names the agent and its
+  key, and waits for one look of its person: no search finds it before. A note they said yes to on its card is kept at
+  once, with no second question.
+- When such a note has to be asked about and its person cannot open Decisions, no card opens that nobody could answer:
+  the agent is told so, and what an admin can change.
+- The Sharing tab of a note says who asked and why beside each answer, and every line has its time. "Move" offers "My
+  notebook" to a person who has none yet.
 - "Add a note" always offers "My notebook": a person who had none yet could only pick a shared place. The first note saved
   in it makes it. When a saved note asks to be shared wider, the message says so, where to, and who decides.
 - The Sharing tab of a note tells every answer with who, when and why: one that was undone, one whose look-again date

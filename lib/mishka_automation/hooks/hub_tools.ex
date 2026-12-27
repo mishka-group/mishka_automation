@@ -62,9 +62,10 @@ defmodule MishkaAutomation.Hooks.HubTools do
       the note yet (`said`). A note an agent keeps waits
       for a person while the memory says so (`bot_notes_wait`,
       `MishkaAutomation.Knowledge.BeforeSave`). It is a change, so a read-only key never has it,
-      and it asks first or runs alone as the Library's risk scoring and the site's policy say; an
-      input the note's add certainly refuses (a memory not on the site, no text) is refused
-      before any card opens (`MishkaAutomation.Hooks.KnowledgePrechecks`). It is the one way an
+      and it asks first or runs alone as the Library's risk scoring and the site's policy say; while
+      only its own default asks, one for the person's own notebook runs alone (`alone_when`,
+      `MishkaAutomation.Knowledge.OwnCall`); an input the note's add certainly refuses (a memory not
+      on the site, no text) is refused before any card opens (`MishkaAutomation.Hooks.KnowledgePrechecks`). It is the one way an
       agent keeps a note: the derived `automation:knowledge_note:add` is left out of the hub
       (`MishkaAutomation.Hooks.AgentActions`), as `automation:knowledge_source:add` is for
       `knowledge.add_source`;
@@ -84,6 +85,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
 
   alias MishkaAutomation.Builder.Agent
   alias MishkaAutomation.Knowledge.Agent, as: KnowledgeAgent
+  alias MishkaAutomation.Knowledge.OwnCall
   alias MishkaAutomation.{KnowledgeNote, KnowledgeSource, Run, ThemeImport, Workflow}
   alias MishkaAutomation.Receipts.Agent, as: ReceiptsAgent
   alias MishkaAutomation.Run.Agent, as: RunAgent
@@ -266,6 +268,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
         master_action: :master_add,
         group: "knowledge",
         loads: [:memory_name, :said],
+        alone_when: OwnCall,
         needs: @knowledge_writers,
         example: %{
           "input" => %{
@@ -274,7 +277,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
           }
         },
         summary:
-          "Saves a note in Knowledge, with its title, text and tags. With no memory_id it goes to your own notebook (My notebook), and in a workflow to its project's memory, for that workflow; to keep it in a shared memory, send memory_id from automation:knowledge_memory:read. The answer names the memory (memory_name). A note from an agent waits for a person while the memory says so, and search does not find it until somebody shares it: said tells which, so tell the person."
+          "Saves a note in Knowledge, with its title, text and tags. With no memory_id it goes to your own notebook (My notebook), without asking unless a rule here asks; in a workflow it goes to its project's memory, for that workflow. To keep it in a shared memory, send memory_id from automation:knowledge_memory:read: that asks a person first. The answer names the memory (memory_name), and said tells whether search finds it yet or a person looks at it first, so tell the person."
       },
       %{
         name: "knowledge.add_source",

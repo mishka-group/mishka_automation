@@ -468,14 +468,17 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
 
     assert toast?(view, ~s(It stays in "#{ctx.memory.name}".))
 
-    {:ok, notebook} = MishkaAutomation.Knowledge.notebook(ctx.site_admin, ctx.site.id)
+    # They keep no notebook yet: the card goes by their own id, and the move makes it.
     view |> element("[data-testid=knowledge-note-head-move]") |> render_click()
+    assert has_element?(view, form, "My notebook")
 
     view
-    |> form(form)
-    |> render_submit(%{"form" => %{"memory_id" => notebook.id, "why" => "Only mine"}})
+    |> form(form, %{"form" => %{"memory_id" => ctx.site_admin.id, "why" => "Only mine"}})
+    |> render_submit()
 
-    assert reload(note).memory_id == notebook.id
+    {:ok, notebook} = MishkaAutomation.Knowledge.notebook(ctx.site_admin, ctx.site.id)
+    assert %{memory_id: memory_id, scope: :personal, owner_id: owner_id} = reload(note)
+    assert {memory_id, owner_id} == {notebook.id, ctx.site_admin.id}
     assert toast?(view, "Moved to")
   end
 

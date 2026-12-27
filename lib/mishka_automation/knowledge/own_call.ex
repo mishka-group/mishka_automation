@@ -19,9 +19,17 @@ defmodule MishkaAutomation.Knowledge.OwnCall do
   the right to share, so it is kept to themselves. Anything else is when the note, or the memory it is
   in, is one person's. What they search for is their own too, as the log of their searches is.
 
+  A new note of their own is not asked about at all while only the tool's own default would ask
+  (`alone?/3`, `MishkaAutomation.Hub.AloneWhen`): nobody else reads it, and they see it in their
+  notebook, with the agent that kept it.
+
   The mark is of the moment the call asked. A note that became one person's own since is found by the
   lock itself, and one that was shared since stays closed: when in doubt, the card is its person's.
   """
+
+  @behaviour MishkaAutomation.Hub.AloneWhen
+
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
   alias MishkaAutomation.Knowledge.{Agent, Share}
@@ -69,11 +77,40 @@ defmodule MishkaAutomation.Knowledge.OwnCall do
   def own_card?(%{"tool" => "" <> tool}), do: tool?(tool)
   def own_card?(_decision), do: false
 
-  defp own?({_action, %Changeset{resource: KnowledgeNote} = changeset, nil}, user, tenant) do
-    scope = Changeset.get_attribute(changeset, :scope)
+  @doc """
+  Whether `knowledge.save` with `input` keeps a note only `user` reads on the site `tenant`: it names
+  no memory (their notebook), a personal memory of theirs, or a shared one with a note of their own
+  or a wish for the whole site from somebody who may not share, which is kept to themselves. False
+  when in doubt, for a memory that is not there too. One read, only when it names a memory.
+  """
+  @impl MishkaAutomation.Hub.AloneWhen
+  def alone?(input, user, tenant) do
+    case input["memory_id"] do
+      nil -> true
+      id -> id |> memory(tenant) |> theirs?(input, user)
+    end
+  end
 
+  @impl MishkaAutomation.Hub.AloneWhen
+  def said, do: gettext("Runs alone for a note in the person's own notebook")
+
+  defp theirs?(%{kind: :personal, owner_id: owner_id}, _input, %{id: id}), do: owner_id == id
+
+  defp theirs?(%{kind: :shared}, input, user) do
+    case {input["reach"], input["scope"]} do
+      {nil, "personal"} -> true
+      {nil, scope} when scope not in [nil, "site"] -> false
+      _the_whole_site -> Share.narrow(%{scope: :site, memory_kind: :shared}, nil, user) != nil
+    end
+  end
+
+  defp theirs?(_a_projects_or_gone, _input, _user), do: false
+
+  defp own?({_action, %Changeset{resource: KnowledgeNote} = changeset, nil}, user, tenant) do
     case memory(Changeset.get_attribute(changeset, :memory_id), tenant) do
       %{kind: kind} when kind != :personal ->
+        scope = scope(changeset, kind)
+
         scope == :personal or
           Share.narrow(%{scope: scope, memory_kind: kind}, nil, user) != nil
 
@@ -88,6 +125,15 @@ defmodule MishkaAutomation.Knowledge.OwnCall do
   defp own?({_action, %Changeset{attributes: made}, nil}, _user, tenant), do: alone?(made, tenant)
   defp own?({_action, _subject, %{} = record}, _user, tenant), do: alone?(record, tenant)
   defp own?(_no_record, _user, _tenant), do: false
+
+  # A `reach` makes a note of a shared memory the site's, whatever scope it names
+  # (`MishkaAutomation.Resources.Changes.KnowledgeNoteSave`).
+  defp scope(changeset, kind) do
+    case {kind, Changeset.get_argument(changeset, :reach)} do
+      {:shared, "" <> _reach} -> :site
+      _its_own -> Changeset.get_attribute(changeset, :scope)
+    end
+  end
 
   defp alone?(%KnowledgeCapture{}, _tenant), do: true
   defp alone?(%KnowledgeMemory{kind: kind}, _tenant), do: kind == :personal

@@ -130,7 +130,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   @dropped [:mishka_cms, :automation_hub, :tool, :dropped]
   @built [:mishka_cms, :automation_hub, :catalog, :built]
   @facts [:group, :open_to, :summary, :needs, :open_fields, :open_args, :example]
-  @own [:get_by, :fixed, :loads, :default, :master_action]
+  @own [:get_by, :fixed, :loads, :default, :master_action, :alone_when]
   @kept {__MODULE__, :offered}
   @stamped [
     "agent:operations",
@@ -563,7 +563,10 @@ defmodule MishkaAutomation.Hub.Catalog do
     offered =
       built
       |> Enum.map(fn {tool, hub} ->
-        {Map.merge(tool, Map.take(hub, [:rule, :rule_when, :rule_on, :risk, :default])), hub}
+        {Map.merge(
+           tool,
+           Map.take(hub, [:rule, :rule_when, :rule_on, :alone_when, :risk, :default])
+         ), hub}
       end)
       |> Enum.uniq_by(&elem(&1, 1).name)
       |> Enum.sort_by(&elem(&1, 1).name)
