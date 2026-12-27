@@ -348,7 +348,10 @@ defmodule MishkaAutomation.Decisions.Audience do
   @spec open_cards() :: Ash.Expr.t()
   def open_cards, do: expr(kind == :decision and state == :open and not (^unasked()))
 
-  @doc "Those of `open_cards/0` that wait for `person` (`waits_for/3`): the number beside their name."
+  @doc """
+  Those of `open_cards/0` that wait for `person` (`waits_for/3`), the ones they can only read
+  (`only_reads/1`) included.
+  """
   @spec open_cards_of(person(), sites()) :: Ash.Expr.t()
   def open_cards_of(person, sites), do: expr(^open_cards() and ^asks(person, false, sites))
 
@@ -394,7 +397,7 @@ defmodule MishkaAutomation.Decisions.Audience do
     do: expr(^counted_by(cards, sites) or ^owner_waited(expr(^cards and is_nil(^sandbox()))))
 
   @doc """
-  `waited_by/2` for the numbers beside people's names: an `unasked/0` card among `cards` counts for
+  `waited_by/2` for the People page's people that cards wait for: an `unasked/0` card among `cards` counts for
   nobody (`open_cards_of/2`), though its owner finds it in their own deck.
   """
   @spec counted_by(Ash.Expr.t(), sites()) :: Ash.Expr.t()
@@ -705,6 +708,10 @@ defmodule MishkaAutomation.Decisions.Audience do
     )
   end
 
+  @doc "Whether `person`, whom the card waits for, can neither answer nor end it: `reads_only/1` or `barred/1`."
+  @spec only_reads(person()) :: Ash.Expr.t()
+  def only_reads(person), do: expr(^reads_only(person) or ^barred(person))
+
   @doc "Whether `person` may approve the open share card or keep its note narrow, now."
   @spec decides_share(person()) :: Ash.Expr.t()
   def decides_share(person), do: expr(^named_share(person) and ^share_readable())
@@ -752,9 +759,10 @@ defmodule MishkaAutomation.Decisions.Audience do
     )
   end
 
-  # The person the card acts as answers it.
+  # The person the card acts as answers it. False, never NULL, for a card that names nobody, so
+  # `not` of it holds.
   defp acts(person),
-    do: expr(fragment("(? ->> 'acts_as')", decision) == fragment("?::text", ^person.at))
+    do: expr(fragment("coalesce(? ->> 'acts_as' = ?::text, false)", decision, ^person.at))
 
   # So does anyone else who reaches them and holds their rights.
   defp free(person) do

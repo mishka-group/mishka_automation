@@ -23,6 +23,8 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
     %{sites: [create_site!(), create_site!()]}
   end
 
+  defp last_groups(group), do: if(group in [5, 6], do: group)
+
   defp each_pair(world, fun) do
     for card <- world.cards, person <- world.people, do: fun.(card, person)
   end
@@ -46,8 +48,9 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
       tenant: person.site_id
     )
     |> Ash.Query.filter(id in ^ids)
+    |> Ash.Query.load(deck_group: Audience.args(person))
     |> Ash.read!(authorize?: false)
-    |> MapSet.new(& &1.id)
+    |> Map.new(&{&1.id, &1.deck_group})
   end
 
   describe "the deck, the answer and the People rows read the reference" do
@@ -83,8 +86,14 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
                   only_mine and AudienceReference.reads_all?(person)
                 )
 
-              assert MapSet.member?(read, card.id) == expected,
+              assert is_map_key(read, card.id) == expected,
                      "world #{seed}: deck #{inspect(card.asked)} #{card.purpose} for #{person.id}"
+
+              if expected do
+                assert last_groups(read[card.id]) ==
+                         AudienceReference.stands_last(card, person, world),
+                       "world #{seed}: group of #{card.purpose} for #{person.id}"
+              end
             end
           end
 
