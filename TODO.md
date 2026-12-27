@@ -66,7 +66,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 ## Decisions
 
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#46)
-- [ ] **A reminder says no number, and stays unread once the card is answered.** "Decisions still wait for you" names the oldest card; "12 decisions wait for you" in one row that is replaced, taking a row back when somebody answered, and a digest each morning need the core: [mishka_cms_core#262](https://github.com/mishka-group/mishka_cms_core/issues/262). `decisions/notices.ex` `reminder/3`
+- [ ] **A morning digest** ("Each morning: 12 decisions wait for you") in place of single reminders, for a person who wants fewer, needs the core: part 3 of [mishka_cms_core#262](https://github.com/mishka-group/mishka_cms_core/issues/262). A reminder that says the number and goes once its card is answered is here, and works from the core release after 0.0.11-alpha.2; then the `@tag skip` in `card_notices_test.exs` and the question in `settle_reminders/1` go. `decisions/notices.ex`
 - [ ] **How many times a card reminds is the site's**, not a workflow's: a workflow has its own "Remind after" and its own end. Add `remind_most` to the workflow when somebody asks for it. An idea for later, no issue yet. `decisions/settings.ex`
 
 ## Checks and learning
