@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- A waiting question ends with the key or the sign-in that asked it, when that is revoked, and says
+  so on the card: only the client that asked can fetch the answer, so a yes would have run nothing.
+  One whose key ran out by its date ends when a person opens it or says yes. An answer given before
+  stands, and the questions of a machine that is unpaired and may be paired again wait on.
 - An agent you trust may change what is live without asking first: one switch on the Rules tab of its key, "May change
   what is live without asking", off until staff of the site turn it on with why. A badge on the key and a line in
   Activity show it. Publishing, deleting and every rule of the site still ask.

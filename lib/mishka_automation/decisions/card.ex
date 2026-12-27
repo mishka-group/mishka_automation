@@ -1081,7 +1081,8 @@ defmodule MishkaAutomation.Decisions.Card do
   @doc """
   Why `card` can't be answered any more, without the last period: the outside server of its tool was
   removed (`MishkaAutomation.Hub.AskedCard.server_removed/1`), the person it acts as may use the hub
-  no more (`MishkaAutomation.Hub.AskedCard.person_gone/2`), or the extension that asked needs no
+  no more (`MishkaAutomation.Hub.AskedCard.person_gone/2`), the key that asked is revoked or ran out
+  (`MishkaAutomation.Hub.AskedCard.client_gone/2`), or the extension that asked needs no
   answer (`MishkaAutomation.API.withdraw/4`).
   """
   @spec gone_text(map()) :: String.t()
@@ -1097,6 +1098,15 @@ defmodule MishkaAutomation.Decisions.Card do
         gettext_noop("The person this agent acted for can no longer use the hub"),
         []
       )
+
+  def gone_text(%{decision: %{"gone" => %{"key" => "revoked"}}}),
+    do: plain("default", gettext_noop("The key this agent used was revoked"), [])
+
+  def gone_text(%{decision: %{"gone" => %{"key" => "sign_in"}}}),
+    do: plain("default", gettext_noop("The sign-in this agent used was ended"), [])
+
+  def gone_text(%{decision: %{"gone" => %{"key" => _ended}}}),
+    do: plain("default", gettext_noop("The key this agent used has ended"), [])
 
   def gone_text(%{decision: decision}) do
     plain(

@@ -106,6 +106,7 @@ defmodule MishkaAutomation.HubClient do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes.{
+    HubEndCards,
     HubEndSignIn,
     HubIssue,
     HubKey,
@@ -347,6 +348,7 @@ defmodule MishkaAutomation.HubClient do
       change set_attribute(:revoked_at, &DateTime.utc_now/0)
       change set_attribute(:revoked_why, arg(:why))
       change HubEndSignIn
+      change HubEndCards
       change HubLeaveEditors
     end
 
