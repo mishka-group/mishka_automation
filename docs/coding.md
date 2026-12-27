@@ -363,6 +363,10 @@ its own Erlang, so a computer needs neither Elixir nor Erlang for it; an escript
 fixed image on the oldest system it is for (`runner/rel/Dockerfile`), and the same commit gives the same bytes, so
 anybody can build it again and compare. Every file is started on plain systems before it is kept.
 
+Everything in the file has its licence in `licenses/`: a package brings its own text, and `runner/rel/licenses` holds those of
+Erlang, of what is built into it, of Elixir and of the runner. `rel/try.sh` fails when one is missing. With another version
+of Erlang, compare that folder with the `vendor.info` files in Erlang's source.
+
 1. Set the version in `runner/mix.exs`, commit it and wait until CI is green.
 2. Start the workflow by hand. It makes and tries the files, keeps them as an artifact and releases nothing.
 3. Push the tag `runner-v<version>` on that commit. The workflow refuses a tag that names another version.
