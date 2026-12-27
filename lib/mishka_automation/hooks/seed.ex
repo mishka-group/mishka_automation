@@ -11,6 +11,7 @@ defmodule MishkaAutomation.Hooks.Seed do
   | --- | --- | --- |
   | `roles` | ticked at the start | dev |
   | `samples` | ticked at the start | dev |
+  | `bots` | ticked at the start | dev |
   | `knowledge` | ticked at the start | dev, prod |
 
   `roles` runs `MishkaAutomation.Dev.Seeds.roles/1` on each site: an `automation_viewer` account
@@ -18,6 +19,9 @@ defmodule MishkaAutomation.Hooks.Seed do
   on each site as the first master of the seed's `users`: a workflow for every state the pages
   draw, with its runs. Under its own key (`"mishka_automation"`) it appends one report to
   `reports`; any other key goes back untouched.
+
+  `bots` runs `MishkaAutomation.Dev.BotSamples.seed/3` the same way: a team, two bots beside its lead, their
+  mailboxes and, on a running server, a practice chat with people in it. No model is asked.
 
   `knowledge` gives each site the memories every site has
   (`MishkaAutomation.Knowledge.ensure_memories/1`): its Site memory and one for each project. A
@@ -53,6 +57,16 @@ defmodule MishkaAutomation.Hooks.Seed do
           default: true
         },
         %{
+          id: "bots",
+          label: gettext_noop("Automation sample bots"),
+          summary:
+            gettext_noop(
+              "A team of bots with its mailbox and one card that waits, and a practice chat with people in it"
+            ),
+          envs: [:dev],
+          default: true
+        },
+        %{
           id: "knowledge",
           label: gettext_noop("Knowledge memories"),
           summary:
@@ -65,7 +79,7 @@ defmodule MishkaAutomation.Hooks.Seed do
       ]
     }
 
-  alias MishkaAutomation.Dev.Samples
+  alias MishkaAutomation.Dev.{BotSamples, Samples}
   alias MishkaAutomation.Dev.Seeds, as: DevSeeds
   alias MishkaCmsCore.Install.Seeds
 
@@ -92,12 +106,18 @@ defmodule MishkaAutomation.Hooks.Seed do
 
   defp dev("roles", %{site_id: site_id}) when is_binary(site_id), do: DevSeeds.roles(site_id)
 
-  defp dev("samples", %{site_id: site_id} = payload) when is_binary(site_id) do
-    case Enum.find(Map.get(payload, :users, []), &is_nil(&1.site_id)) do
-      nil -> %{error: :no_master}
-      master -> Samples.seed(site_id, master)
-    end
-  end
+  defp dev("samples", %{site_id: site_id} = payload) when is_binary(site_id),
+    do: as_master(payload, &Samples.seed(site_id, &1))
+
+  defp dev("bots", %{site_id: site_id} = payload) when is_binary(site_id),
+    do: as_master(payload, &BotSamples.seed(site_id, &1))
 
   defp dev(part, _payload), do: %{error: {:unknown_part, part}}
+
+  defp as_master(payload, seed) do
+    case Enum.find(Map.get(payload, :users, []), &is_nil(&1.site_id)) do
+      nil -> %{error: :no_master}
+      master -> seed.(master)
+    end
+  end
 end
