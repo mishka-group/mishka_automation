@@ -120,6 +120,10 @@ agents still reads every task of the site.
 again, check again, push again), asks for that role in the task's project. What stops it (stop, free, take over)
 asks only for `automation:agents:write`, so stopping is never harder than starting.
 
+**A project with a task at work is not deleted**, by a site's admin or a master: the task would go with it, under its
+agent's hands. The refusal names the task (`Validations.NoTaskAtWork`), and a person stops it first. A task nobody took,
+or one that is over, goes with its project, and the window counts it (`Project.Losses`).
+
 **Whose words.** `github.issue` says with `outside` whether a stranger wrote the issue or a comment of it. The
 step's setting `outside` takes that, and the task then waits for a machine with a strict sandbox. So does a
 task "New task" made from such an issue, and the

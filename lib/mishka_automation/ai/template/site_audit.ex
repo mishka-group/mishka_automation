@@ -59,7 +59,7 @@ defmodule MishkaAutomation.AI.Template.SiteAudit do
     key: "site_audit",
     label: "Weekly site audit",
     summary:
-      "Every week it checks the pages of your site for broken links, slow answers and missing descriptions, and emails you what to fix first.",
+      "Every Monday it checks the pages of your site for broken links, slow answers and missing descriptions, and emails you what to fix first.",
     settings: Asks,
     group: "Marketing",
     source: "Core",

@@ -12,7 +12,9 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
 
   import ExUnit.CaptureLog
 
+  alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.{Project, ProjectMember}
+  alias MishkaAutomation.Test.Knowledge
 
   @path "/admin/dashboard/automation/projects"
 
@@ -109,6 +111,14 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
 
     refute has_element?(view, "[data-testid=project-read-error]")
     assert has_element?(view, "[data-testid=project-drawer]")
+  end
+
+  defp task!(ctx, input) do
+    [project_id: ctx.project.id]
+    |> Keyword.merge(opts(ctx))
+    |> Keyword.merge(input)
+    |> Generator.coding_task()
+    |> Generator.generate()
   end
 
   defp role(ctx, project, user) do
@@ -365,10 +375,58 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
 
     row_action(view, "project_delete", ctx.project)
     assert has_element?(view, "h2", words(~s(Delete "Content"?)))
+
+    assert view |> render() |> unmarked() =~
+             "It holds no workflow. Its people lose their role in it. This cannot be taken back."
+
     render_click(view, "question_confirm", %{})
 
     assert has_element?(view, "#gervaz-toasts", words(~s("Content" was deleted.)))
     assert {:error, _gone} = Ash.get(Project, ctx.project.id, opts(ctx))
+  end
+
+  test "Delete says what goes with it for good, and asks again when that is more by now", ctx do
+    task!(ctx, title: "Fix the cart")
+
+    memory =
+      Knowledge.memory!(ctx.site, kind: :project, project_id: ctx.project.id, actor: ctx.admin)
+
+    Knowledge.note!(memory, actor: ctx.admin)
+
+    view = open(ctx.admin_conn)
+    row_action(view, "project_delete", ctx.project)
+
+    assert view |> render() |> unmarked() =~
+             "Its people lose their role in it. " <>
+               "With it go for good: 1 coding task, 1 note, and 1 memory made for it. " <>
+               "A note you want to keep can go to another memory first, on its own page. " <>
+               "This cannot be taken back."
+
+    Knowledge.note!(memory, actor: ctx.admin)
+    render_click(view, "question_confirm", %{})
+
+    assert {:ok, _kept} = Ash.get(Project, ctx.project.id, opts(ctx))
+    assert view |> render() |> unmarked() =~ "1 coding task, 2 notes, and 1 memory made for it."
+
+    render_click(view, "question_confirm", %{})
+    assert has_element?(view, "#gervaz-toasts", words(~s("Content" was deleted.)))
+    assert {:error, _gone} = Ash.get(Project, ctx.project.id, opts(ctx))
+  end
+
+  test "Delete of a project with a coding task at work asks nothing and names the task", ctx do
+    task = task!(ctx, title: "Fix the cart")
+    view = open(ctx.admin_conn)
+    row_action(view, "project_delete", ctx.project)
+    assert has_element?(view, "h2", words(~s(Delete "Content"?)))
+
+    # A run asks for it while the window is open: the yes deletes nothing, and says why.
+    Ash.Seed.update!(task, %{kind: :step})
+    render_click(view, "question_confirm", %{})
+    assert has_element?(view, "#gervaz-toasts", words(~s(for a person: "Fix the cart".)))
+
+    row_action(view, "project_delete", ctx.project)
+    refute has_element?(view, "h2", words(~s(Delete "Content"?)))
+    assert {:ok, _kept} = Ash.get(Project, ctx.project.id, opts(ctx))
   end
 
   test "a project made, renamed or deleted elsewhere reaches the open table without a reload",

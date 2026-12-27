@@ -127,6 +127,56 @@ defmodule MishkaAutomation.AI.PictureTest do
     end
   end
 
+  describe "what was typed as the picture" do
+    defp picked(picture) do
+      settings = Map.put(@look, "picture", picture)
+      {:ok, built} = MishkaAutomation.Plugins.values(Generate).settings.builder(settings)
+      Generate.check_settings(built)
+    end
+
+    test "is refused before any run when it is no id of a file" do
+      for typed <- ["https://pictures.example/cat.png", "/uploads/cat.png", "cat"] do
+        assert {:error, sentence} = picked(typed)
+        assert sentence =~ "the id of a file of the media library, never an address"
+      end
+
+      assert picked(Ash.UUID.generate()) == :ok
+      assert picked("{{steps.find.output.id}}") == :ok
+    end
+
+    test "holds the publish with the same sentence", ctx do
+      ask =
+        &%{
+          "id" => "look",
+          "group" => "start",
+          "type" => "ai.generate",
+          "name" => "Look",
+          "settings" => Map.put(@look, "picture", &1)
+        }
+
+      draft =
+        &%{
+          "meta" => %{"name" => "Look at it"},
+          "triggers" => [%{"type" => "manual"}],
+          "groups" => [%{"key" => "start", "name" => "Start"}],
+          "steps" => [ask.(&1)]
+        }
+
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+      project = create_project!(%{}, opts)
+
+      made =
+        &MishkaAutomation.create_workflow!(%{project_id: project.id, draft: draft.(&1)}, opts)
+
+      workflow = made.("https://pictures.example/cat.png")
+      assert inspect(workflow.draft_problems) =~ "never an address"
+      assert {:error, refused} = MishkaAutomation.publish_workflow(workflow, %{}, opts)
+      assert Exception.message(refused) =~ "never an address"
+
+      assert made.("{{input.id}}").draft_problems == []
+    end
+  end
+
   test "a picture that moves goes as it is, and a large one with no smaller copy is refused",
        ctx do
     file = picture_file!(ctx.site, "turning.gif")

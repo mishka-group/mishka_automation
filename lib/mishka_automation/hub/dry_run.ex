@@ -197,6 +197,16 @@ defmodule MishkaAutomation.Hub.DryRun do
     }
   end
 
+  @doc """
+  The values of `writes/4` a card says itself: all of them but the id of the record it calls by its
+  name, which stays in the card's details.
+  """
+  @spec on_card(writes()) :: [{String.t(), term()} | {String.t(), term(), term()}]
+  def on_card(%{values: values, record: %{name: "" <> _name}}),
+    do: Enum.reject(values, &match?({"id", _id}, &1))
+
+  def on_card(%{values: values}), do: values
+
   # A moment as a person of the site reads it: a card stands for hours, so it says the day and the zone.
   defp timed(values, site_id) when is_tuple(values),
     do: values |> Tuple.to_list() |> Enum.map(&timed(&1, site_id)) |> List.to_tuple()

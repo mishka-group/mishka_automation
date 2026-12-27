@@ -258,13 +258,31 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
              ]
 
       assert "Status: draft" in lines(card)
-      assert "Id: #{ctx.entry.id}" in lines(card)
 
+      # Its id is in the details only.
+      refute card.decision["body"] =~ ctx.entry.id
+      assert whole(card)["Id"] == ctx.entry.id
       assert %{"Record" => "The old title", "Title" => "About orders"} = whole(card)
 
       answer!(ctx, card, "approved")
       assert read!(ctx, run).state == :succeeded
       assert Ash.get!(Entry, ctx.entry.id, opts(ctx)).title == "About orders"
+    end
+
+    test "says a text with HTML in words, a link with its address, and what runs is as written",
+         ctx do
+      policy!(ctx, @update, :ask)
+      title = ~s(<p>Read <a href="https://shop.example/a">our shop</a>.</p>)
+      run = run!(ctx, @update, %{"args" => %{"id" => ctx.entry.id, "title" => title}})
+      card = open_card(ctx, run)
+
+      assert "Title: Read our shop (https://shop.example/a)." in lines(card)
+      refute card.decision["body"] =~ "<p>"
+      assert List.last(lines(card)) =~ ~s(Said without HTML tags: "Title".)
+      assert whole(card)["Title"] == title
+
+      answer!(ctx, card, "approved")
+      assert Ash.get!(Entry, ctx.entry.id, opts(ctx)).title == title
     end
 
     defp edit!(entry, title),

@@ -76,6 +76,12 @@ query on the id, with no way to add a condition), and `after_transaction` hooks 
    While only the tool's own default would ask, a new note of their own is not asked about at all
    (`Hub.AloneWhen`, #381), and when a rule asks a person who cannot open Decisions, no card opens
    that nobody could answer: the agent is told so.
+10. **A text with HTML is said in words, and nothing of it is hidden** (2026-12-27). The card says it
+   without its tags, each link's and picture's address behind its words, and names the values it did
+   that to; the text as it is written stays in the details (`Tools.PageText`). A text that holds
+   anything words would not tell, such as a script, a style, a comment, a tag it does not know or one
+   that never closes, is said as it is written, and so are two values that differ in their tags only.
+   The record is named by its title. Its id stands in the details.
 
 A call that makes a new record, and an action of its own, name no record of theirs, so they are held
 to their arguments, their hours and the checks of the door, which all run again.

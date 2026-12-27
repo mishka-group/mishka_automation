@@ -73,10 +73,21 @@ defmodule MishkaAutomationWeb.Builder.Live do
   alias MishkaAutomation.Engine.{Errors, Needs, Sandbox}
   alias MishkaAutomation.Workflow.{Called, Definition, Draft}
   alias MishkaAutomationWeb.Builder.Document
+  alias MishkaAutomationWeb.Run.Page
   alias MishkaCmsBuilder.{DocumentSession, Graph}
 
   @ended [:succeeded, :failed, :cancelled, :skipped]
-  @step_run_fields [:id, :step_id, :type, :state, :recorded, :run_ms, :inserted_at, :finished_at]
+  @step_run_fields [
+    :id,
+    :step_id,
+    :type,
+    :state,
+    :outcome,
+    :recorded,
+    :run_ms,
+    :inserted_at,
+    :finished_at
+  ]
 
   @doc "The run topics of the editor's site: every site's for a master."
   @spec topics(map()) :: [String.t()]
@@ -246,7 +257,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
          id: step_run.id,
          ids: ids[step_run.step_id],
          state: step_run.state,
-         time: MishkaAutomationWeb.Run.Page.took(step_run)
+         time: Page.took(step_run)
        }}
     end)
   end
@@ -466,7 +477,8 @@ defmodule MishkaAutomationWeb.Builder.Live do
        when going in [:running, :waiting],
        do: :waiting
 
-  defp stands(%{state: state}, _run), do: state(state)
+  defp stands(%{state: state} = step_run, run),
+    do: if(Page.asks_again?(step_run, run), do: :waiting, else: state(state))
 
   defp state(:succeeded), do: :done
   defp state(:running), do: :running

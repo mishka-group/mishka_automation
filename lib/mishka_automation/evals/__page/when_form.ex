@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
 
   alias MishkaAutomation.Evals.Night
   alias MishkaAutomation.Evals.Page.WhenForm
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.FormState
 
@@ -239,7 +240,7 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
   def zone_text(%{current_user: user}),
     do:
       dgettext("mishka_gervaz", "In the time zone of the site, {$zone}.",
-        zone: Night.zone(user && user.site_id)
+        zone: SiteClock.zone_name(Night.zone(user && user.site_id))
       )
 end
 

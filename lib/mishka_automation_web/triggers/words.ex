@@ -143,7 +143,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   defp zone(settings, site_id) do
     case SiteClock.follows?(settings) do
       true -> SiteClock.same_text(site_id)
-      false -> settings["timezone"]
+      false -> SiteClock.zone_name(settings["timezone"])
     end
   end
 

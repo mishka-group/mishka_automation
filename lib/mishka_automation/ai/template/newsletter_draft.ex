@@ -58,7 +58,7 @@ defmodule MishkaAutomation.AI.Template.NewsletterDraft do
     key: "newsletter_draft",
     label: "Weekly newsletter draft",
     summary:
-      "Every week it writes a newsletter from the posts you published, asks an editor and sends it.",
+      "Every Monday it writes a newsletter from the posts you published, asks an editor and sends it.",
     settings: Asks,
     group: "Content",
     source: "Mishka Blog",
