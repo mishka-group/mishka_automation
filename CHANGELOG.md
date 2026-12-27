@@ -39,6 +39,8 @@
   the card until they have decided, anyone else that a note asks and where to. A person's own note asks by that person's
   own hand alone: when an agent or a workflow wants it to go wider it stays theirs, and the bell tells them once how to
   ask. A card whose note is gone can only be closed. Hosts run `mix ash.codegen` and `mix ash.migrate` for a new column.
+- Undo of an answer about a note is for the newest answer. An older one, whose note was asked about again since, stays as it
+  is and says so.
 - Decisions puts the card that ends soonest first among those that end by themselves, before and next follow the same
   order, and a line above the list says it.
 - A script an agent runs on the MCP hub that calls a tool of a wrong or closed name ends with the sentence a direct call

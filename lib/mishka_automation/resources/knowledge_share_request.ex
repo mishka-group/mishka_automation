@@ -144,7 +144,18 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
         action :look_again
         read_action :engine_read
         use_tenant_from_record?(true)
-        where expr(state == :approved and not is_nil(look_again_at) and look_again_at <= now())
+
+        # Not while a newer request about its note is open, nor once a newer approval decided its place.
+        where expr(
+                state == :approved and not is_nil(look_again_at) and look_again_at <= now() and
+                  not exists(
+                    requests_of_note,
+                    id != parent(id) and
+                      (state == :open or
+                         (state == :approved and decided_at > parent(decided_at)))
+                  )
+              )
+
         queue(:automation)
         worker_priority(5)
         scheduler_cron("41 4 * * *")
@@ -438,6 +449,13 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
       public?: true,
       attribute_writable?: true
 
+    has_many :requests_of_note, __MODULE__ do
+      source_attribute :note_id
+      destination_attribute :note_id
+      public? false
+      description "Every request about its note, this one too."
+    end
+
     belongs_to :to_memory, MishkaAutomation.KnowledgeMemory,
       allow_nil?: false,
       public?: true,
@@ -479,6 +497,21 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
     calculate :decidable, :boolean, {KnowledgeShareRead, says: :decidable} do
       public? true
       description "Whether the reader may approve it or keep it narrow now."
+    end
+
+    calculate :asked_since,
+              :boolean,
+              expr(
+                exists(
+                  requests_of_note,
+                  id != parent(id) and
+                    (state == :open or
+                       (state != :taken_back and inserted_at > parent(inserted_at)))
+                )
+              ) do
+      public? false
+
+      description "Its note was asked about again after it, so its answer is history and can't be undone."
     end
 
     calculate :asked_by_text,
@@ -529,6 +562,9 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
   end
 
   identities do
-    identity :one_open, [:note_id], where: expr(state == :open)
+    identity :one_open, [:note_id] do
+      where expr(state == :open)
+      message "It already asks to be shared."
+    end
   end
 end
