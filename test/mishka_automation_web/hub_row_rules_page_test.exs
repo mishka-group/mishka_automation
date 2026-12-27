@@ -121,8 +121,14 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
 
     assert has_element?(view, switch <> "[aria-checked=false]")
     refute has_element?(view, badge)
+    said = "To publish something, to take it off the site or to delete it still asks."
+    assert view |> element("[data-testid=hub-live-alone]") |> render() =~ said
 
+    # The switch and its question say it with the same sentence.
+    asks = fn -> view |> render() |> String.split(said) |> length() end
+    before = asks.()
     view |> element(switch) |> render_click()
+    assert asks.() > before
     render_submit(view, "question_confirm", %{"reason" => ""})
     assert has_element?(view, switch <> "[aria-checked=false]")
 

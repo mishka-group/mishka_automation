@@ -34,8 +34,8 @@ gets forty cards a day reads none of them.
    `:change_scope`, `Validations.HubActsAs`), and a key that may change things. Turning it off takes the
    hub's manage area alone. A badge beside the key's name says it is on, and each turn is a line of
    Activity, the first an amber one.
-4. **It lifts one ask and nothing else:** the one that comes in because of the record. A call that makes
-   something live still asks, and so do a site's own choice and rules, All sites', the MCP's and the
+4. **It lifts one ask and nothing else:** the one that comes in because of the record, and only while the
+   record stays live. To publish something, to take it off the site or to delete it still asks, and so do a site's own choice and rules, All sites', the MCP's and the
    key's, a tool that always asks (publish, delete, restore), and a tool kept for a person or set to
    Never. The person's permissions decide each call as before.
 5. **On the key's own site only.** A master's key may name another site, whose staff trusted nobody.
@@ -45,6 +45,17 @@ gets forty cards a day reads none of them.
    read, or to write again, each time with a line of Activity, as one turned off by hand. An MCP whose
    tools all happen to read is not one that only reads: the badge stays on its keys. A new key made in
    place of a revoked one starts without it.
+
+7. **"Stays live" is read from the rule itself** (`Hub.Rules.StaysLive`, 2026-12-27): the values of its `on`
+   are the live ones, or those of its `when` for a rule that names no `on`. The ask stays when the call
+   gives such a field another value (a draft, archived, an emptied date), when the action does so by itself
+   (a default, `set_attribute`, `atomic_update`) or with a value nobody knows before it runs, and when it
+   removes the record. No extension says anything more for it. A live value sent again asks as before when
+   the rule's `when` names it: that list is about what a call sets, whatever the record is.
+
+   One shape can't be seen from outside: an action whose own code changes the field, in a change module or
+   a function that does not name it. Its extension states such an action with a plain ask,
+   `{Article, :retire, :ask}`, and not with `on:`. A plain ask is never lifted by the switch.
 
 ## What else was weighed
 

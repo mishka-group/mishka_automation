@@ -116,8 +116,8 @@
   stands, and the questions of a machine that is unpaired and may be paired again wait on.
 - An agent you trust may change what is live without asking first: one switch on the Rules tab of its key, "May change
   what is live without asking", off until staff of the site turn it on with why. A badge on the key and a line in
-  Activity show it. Publishing, deleting and every rule of the site still ask. A key that only reads, by its own Read
-  only or its MCP's, has no such switch and loses it.
+  Activity show it. To publish something, to take it off the site or to delete it still asks, and so does every rule of
+  the site. A key that only reads, by its own Read only or its MCP's, has no such switch and loses it.
 - What an extension's rule asks for is said apart for what a call sets and for what the record is: marking a comment as
   spam asks first, the words of what is spam already do not. Pages, cards and the Audit say both.
 - Needs ash 3.43.0 and ash_json_api 1.9.0, with their safety fixes. A caller without an account is refused a person's own
