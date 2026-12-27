@@ -1143,7 +1143,13 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
                words("Status 200 in")
              )
 
-      assert has_element?(view, "[data-testid=template-next-start]", words("(Etc/UTC)"))
+      assert has_element?(
+               view,
+               "[data-testid=template-next-start]",
+               words("starts on its own next at")
+             )
+
+      refute has_element?(view, "[data-testid=template-next-start]", "Etc/UTC")
       assert has_element?(view, "[data-testid=template-try-run]")
 
       view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()

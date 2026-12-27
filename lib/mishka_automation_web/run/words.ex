@@ -103,12 +103,10 @@ defmodule MishkaAutomationWeb.Run.Words do
     end
   end
 
-  @doc ~s|A moment as `clock/3` says it in the time zone of `site_id`, with that zone's name: "09:41 (Europe/Berlin)".|
+  @doc "A moment as `clock/3` says it on the clock of `site_id`."
   @spec clock_of(DateTime.t(), String.t()) :: String.t()
-  def clock_of(%DateTime{} = at, site_id) do
-    zone = RunList.zone(site_id)
-    gettext("{$time} ({$zone})", time: clock(at, DateTime.utc_now(), zone), zone: zone)
-  end
+  def clock_of(%DateTime{} = at, site_id),
+    do: clock(at, DateTime.utc_now(), RunList.zone(site_id))
 
   @doc """
   A moment as the design says it: "today at 09:41", "yesterday at 18:02", "2 Oct at 07:15".

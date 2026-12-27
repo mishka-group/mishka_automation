@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- A time on a page stands without its time zone's technical name: every page is on its site's clock. Where the zone
+  itself is what you read, as at a schedule, it has the name people call it by.
 - An address typed as "A picture it looks at" of an AI step is refused under its field and holds the publish, in the words
   every run refused it with. A value of the run stays free.
 - An approval sent back with "Ask for changes" says that it waits for a person again, on the workflow's page, on the

@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Run.LogSources
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Helpers
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
@@ -1305,7 +1306,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
       <span class="grid flex-auto gap-3" style={"grid-template-columns: #{@grid}"}>
         <span
           :if={@zone}
-          title={gettext("Times in {$zone}", zone: @zone)}
+          title={gettext("Times in {$zone}", zone: SiteClock.zone_name(@zone))}
           class="cursor-help"
           data-testid="control-log-zone"
         >

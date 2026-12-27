@@ -141,7 +141,7 @@ defmodule MishkaAutomation.Hub.CardValuesTest do
     assert archive.decision["about"]["link"] =~ workflow.id
 
     # A moment reads as the site's people read one, on the card and behind its button.
-    moment = ~r/^\d{1,2} \w{3} \d{4}, \d\d:\d\d \(Asia\/Tokyo\)$/
+    moment = ~r/^\d{1,2} \w{3} \d{4}, \d\d:\d\d$/
     {_name, at} = Enum.find(rows(archive), &(elem(&1, 0) == "Archived at"))
     assert at =~ moment
     assert "Archived at: #{at}" in lines(archive)

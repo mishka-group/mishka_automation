@@ -47,6 +47,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
 
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.Installed
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Spend.Page, as: Money
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
@@ -607,7 +608,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
       <p class={["m-0 mt-3.5 text-[11.5px]", sub()]}>
         {gettext(
           "The day ends at midnight in {$zone}. A day that passes its limit holds every run that needs a model until the next day, or until the owner raises it.",
-          zone: @today.zone
+          zone: SiteClock.zone_name(@today.zone)
         )}
       </p>
     </div>

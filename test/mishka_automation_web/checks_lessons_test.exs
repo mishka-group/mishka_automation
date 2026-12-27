@@ -448,7 +448,7 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     assert has_element?(
              view,
              "[data-testid=checks-lessons-drawer]",
-             "2 Jul 2026, 01:30 (Europe/Berlin)"
+             "2 Jul 2026, 01:30"
            )
   end
 

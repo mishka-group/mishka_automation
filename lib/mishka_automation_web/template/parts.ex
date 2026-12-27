@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Need
   alias MishkaAutomationWeb.{Components, Design}
@@ -600,7 +601,11 @@ defmodule MishkaAutomationWeb.Template.Parts do
   attr(:next, :any, required: true)
 
   def next_start(%{next: {at, zone}} = assigns) do
-    assigns = assign(assigns, at: Calendar.strftime(at, "%Y-%m-%d %H:%M"), zone: zone)
+    assigns =
+      assign(assigns,
+        at: Calendar.strftime(at, "%Y-%m-%d %H:%M"),
+        zone: SiteClock.zone_name(zone)
+      )
 
     ~H"""
     <p class="m-0 mt-2.5 text-[11.5px] font-semibold text-[#3a382f]" data-testid="template-next-start">
