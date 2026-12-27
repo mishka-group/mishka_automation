@@ -96,6 +96,8 @@ defmodule MishkaAutomation.Coding.Floor do
 
     CodingTask
     |> of(user)
+    # A try of a case on Evals is nobody's work: it is on the page of its suite and of its machine.
+    |> Ash.Query.filter(kind != :eval)
     |> Ash.Query.filter(
       state not in ^CodingTask.ended() or ended_at >= ^today or
         (state == :failed and ended_at >= ^failed_since)

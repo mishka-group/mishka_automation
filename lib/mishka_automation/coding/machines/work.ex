@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Coding.Machines.Work do
           all: non_neg_integer(),
           factory: non_neg_integer(),
           step: non_neg_integer(),
+          eval: non_neg_integer(),
           on_it: non_neg_integer(),
           now: [CodingTask.t()],
           today: %{
@@ -55,8 +56,9 @@ defmodule MishkaAutomation.Coding.Machines.Work do
 
     %{
       all: numbers.all,
-      factory: numbers.all - numbers.step,
+      factory: numbers.all - numbers.step - numbers.eval,
       step: numbers.step,
+      eval: numbers.eval,
       on_it: numbers.on_it,
       now: now(tasks, machine, numbers.on_it),
       today: today(numbers)
@@ -70,6 +72,7 @@ defmodule MishkaAutomation.Coding.Machines.Work do
     [
       {:all, :count, []},
       {:step, :count, only(expr(kind == :step))},
+      {:eval, :count, only(expr(kind == :eval))},
       {:on_it, :count, only(on_it(machine))},
       {:today, :count, only(today)},
       {:done, :count, only(expr(^today and state == :done))},

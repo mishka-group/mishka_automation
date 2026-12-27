@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Test.ProbeEvals do
   itself (`MishkaAutomation.Evals.Runner`): `play/1` keeps a function that is asked for each try, and
   `version/1` what is tested. `Search` runs each example three times, at most one second each;
   `Once` one time, and is repeatable; `Priced` one time, and says before it that an example may cost
-  what its `"worst"` names. `Says` passes an outcome whose `"good"` is true. `Change` is a gate on a
+  what its `"worst"` names; `Slow` does too, asks two at a time, may be answered `{:later, seconds}`, and tells
+  the process of `tell/1` when nobody waits for a run any more. `Says` passes an outcome whose `"good"` is true. `Change` is a gate on a
   run asked for a `"version"`. `Subjects`, `Checks` and `Gates` are the hooks that add them.
   """
 
@@ -126,6 +127,37 @@ defmodule MishkaAutomation.Test.ProbeEvals do
     def worst(%{input: %{"worst" => worst}}, _state), do: Decimal.new(worst)
   end
 
+  defmodule Slow do
+    @moduledoc false
+    use MishkaAutomation.Evals.Subject,
+      key: "probe.slow",
+      label: "Probe slow",
+      summary: "Answers what the test says, later.",
+      part: :tools,
+      at_once: 2,
+      waits: true
+
+    alias MishkaAutomation.Test.ProbeEvals
+
+    @impl true
+    def suite, do: %{name: "Probe slow"}
+
+    @impl true
+    def prepare(_suite, _asked), do: {:ok, %{state: nil, version: ProbeEvals.kept(:version)}}
+
+    @impl true
+    def outcome(example, _state), do: ProbeEvals.asked(example)
+
+    @impl true
+    def worst(%{input: input}, _state), do: Decimal.new(input["worst"] || "0")
+
+    @impl true
+    def dropped(run) do
+      send(ProbeEvals.kept(:told), {:dropped, run.id})
+      :ok
+    end
+  end
+
   defmodule Says do
     @moduledoc false
     use MishkaAutomation.Evals.Grader,
@@ -174,7 +206,7 @@ defmodule MishkaAutomation.Test.ProbeEvals do
   defmodule Subjects do
     @moduledoc false
     def call(%{modules: modules} = data),
-      do: {:reply, %{data | modules: modules ++ [Search, Once, Priced]}}
+      do: {:reply, %{data | modules: modules ++ [Search, Once, Priced, Slow]}}
   end
 
   defmodule Checks do

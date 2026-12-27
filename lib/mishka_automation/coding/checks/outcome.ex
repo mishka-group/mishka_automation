@@ -257,7 +257,8 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
         )
     }
 
-  defp next(ended, %{kind: :step} = task, submit) do
+  # Nobody takes over the task of a step, nor of a case on Evals: it ends with why.
+  defp next(ended, %{kind: kind} = task, submit) when kind in [:step, :eval] do
     why =
       case ended do
         :failed when task.rounds > 0 ->
@@ -305,7 +306,9 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
   def failing(submit),
     do: for(%{"at" => "head", "state" => "failed", "key" => key} <- submit.results, do: key)
 
-  defp label(key), do: Enum.find_value(Checks.all(), key, &(&1.key == key && &1.label))
+  @doc "The name of the check `key`, or its key when it is not installed any more."
+  @spec label(String.t()) :: String.t()
+  def label(key), do: Enum.find_value(Checks.all(), key, &(&1.key == key && &1.label))
 
   ## What its agent is told
 
@@ -339,6 +342,9 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
   defp passed(%{kind: :factory}),
     do:
       gettext("Every check passed. Do not push. The task is over, and a person goes on with it.")
+
+  defp passed(%{kind: :eval}),
+    do: gettext("Every check passed. Do not push. The task is over: do nothing more on it.")
 
   defp passed(_step) do
     gettext(

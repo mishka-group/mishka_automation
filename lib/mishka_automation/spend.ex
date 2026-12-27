@@ -162,7 +162,8 @@ defmodule MishkaAutomation.Spend do
   costs 0 (`:none`). `cut: true` says the call was ended before it answered: its tokens are only those
   the provider had reported, so their cost is the least it was (`:partial`), and with none reported
   its cost is not known (`:none`). `:day` defaults to the site's today (`today/2`); `:at` names another
-  moment. `:cache_write_hour` says how many of the `:cache_write` tokens are kept for an hour, which some makers
+  moment. `:prices`, by `:input`, `:output` and the others, are taken in place of the list's, when a person named them.
+  `:cache_write_hour` says how many of the `:cache_write` tokens are kept for an hour, which some makers
   take more for.
 
   Answers `{:ok, usage}` for a row kept now, `{:ok, :duplicate}` for a key already kept (nothing
@@ -189,7 +190,7 @@ defmodule MishkaAutomation.Spend do
     {cost, cost_from} = attrs |> cost() |> cut(attrs[:cut])
 
     attrs
-    |> Map.drop([:site_id, :at, :cost, :cost_from, :cut, :cache_write_hour])
+    |> Map.drop([:site_id, :at, :cost, :cost_from, :cut, :cache_write_hour, :prices])
     |> Map.put_new_lazy(:day, fn -> today(site_id, Map.get(attrs, :at, DateTime.utc_now())) end)
     |> Map.put_new_lazy(:person_id, fn -> starter(attrs) end)
     |> Map.merge(%{cost: cost, cost_from: cost_from})
@@ -238,7 +239,7 @@ defmodule MishkaAutomation.Spend do
     end
   end
 
-  @doc "What the tokens of `attrs` cost by the price list, as `record/1` prices them; zero for a model it does not know. No query."
+  @doc "What the tokens of `attrs` cost by the price list, as `record/1` prices them; zero for a model it does not know. `:prices` stand in place of the list's. No query."
   @spec price(map()) :: Decimal.t()
   def price(attrs), do: attrs |> Map.drop([:cost]) |> cost() |> elem(0)
 
@@ -267,6 +268,8 @@ defmodule MishkaAutomation.Spend do
 
   defp cut({cost, _from}, true),
     do: {cost, if(is_struct(cost, Decimal) and Decimal.gt?(cost, 0), do: :partial, else: :none)}
+
+  defp prices(%{prices: %{} = prices}), do: {:ok, prices}
 
   defp prices(%{provider: provider, model: model}) when is_binary(provider) and is_binary(model),
     do: listed(LLMDB.model({provider, model}))

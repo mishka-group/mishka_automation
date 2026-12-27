@@ -225,6 +225,11 @@ time the page is opened, with no example yet, and a suite of your own needs no l
 - `with_tried/3` puts what a person tries (another model, a skill's draft) into the definition it is
   given; with it the suite has the Models tab and "Try a model". `rehearsed/2` then also answers
   `models`, the provider's ids of the models in use now.
+- `waits: true` is for work that takes minutes: `outcome/2` starts it and answers `{:later, seconds}`, the run asks the
+  same try again then and holds no job meanwhile, and `example.asked` (`run_id`, `try`, `tries`) is the key to find it
+  again. No more than `at_once` examples wait together, each holds its `worst/2` of the cap, and `ms` in the outcome says
+  how long the work itself took. `dropped/1` hears that the run is over, to stop what still goes on.
+- `shown/1` says what the drawer of a case shows of an outcome: a few fields in words, and one link to where the work is.
 - An outcome may hand back `kept`, what it read outside: the example keeps it and hands it to its
   other tries and to later runs (`example.kept`), so each try is asked the same thing.
   `first_alone?/2` says that the first try has to be made before the others for that. `once: true`
