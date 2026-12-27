@@ -292,6 +292,24 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     refute render(view) =~ "was created"
   end
 
+  test "This is needed. leaves a field as soon as it is filled", ctx do
+    {view, _html} = open(ctx, "?template=watch_site&use=1")
+    form = "[data-testid=template-use-window] form[phx-submit=save]"
+    answers = %{"address" => "", "approver" => "role:publisher"}
+
+    view |> element(form) |> render_submit(%{"form" => %{"name" => "Mine", "answers" => answers}})
+    assert has_element?(view, "[data-testid=template-use-window]", "This is needed.")
+
+    view
+    |> element(form)
+    |> render_change(%{
+      "form" => %{"name" => "Mine", "answers" => %{answers | "address" => @public}},
+      "_target" => ["form", "answers", "address"]
+    })
+
+    refute has_element?(view, "[data-testid=template-use-window]", "This is needed.")
+  end
+
   test "the Use window warns of each missing connection, and closes back to the address", ctx do
     {view, _html} = open(ctx, "?template=call_after_approval&use=1")
     assert_push_event(view, "gervaz:exec-js", %{target: "template-use-window"})
@@ -366,6 +384,35 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       assert has_element?(again, "#template-use-window input[value='Watch the shop']")
       again |> element("[data-testid=template-use-step-by-step]") |> render_click()
       assert again |> to_questions() |> has_element?(name)
+    end
+
+    test "This is needed. leaves a question of the panel as soon as it is answered", ctx do
+      {view, _html} = open(ctx)
+      view |> element("[data-testid=template-card-watch_site]") |> render_click()
+      view |> element("[data-testid=template-use-step-by-step]") |> render_click()
+      to_questions(view)
+      needed = "This is needed."
+
+      # As the browser sends it: every field the form holds, and which one was typed in.
+      type = fn field, typed ->
+        view
+        |> form(@questions <> " form[phx-submit=save]", %{"form" => typed})
+        |> render_change(%{"_target" => ["form" | field]})
+      end
+
+      type.(["name"], %{"name" => "Watch the shop"})
+      type.(["answers", "address"], %{"answers" => %{"address" => ""}})
+      assert has_element?(view, @questions, needed)
+
+      type.(["answers", "address"], %{"answers" => %{"address" => @public}})
+      refute has_element?(view, @questions, needed)
+
+      type.(["answers", "address"], %{"answers" => %{"address" => ""}})
+      view |> element(@questions <> " form[phx-submit=save]") |> render_submit()
+      assert has_element?(view, @questions, needed)
+
+      type.(["answers", "address"], %{"answers" => %{"address" => @public}})
+      refute has_element?(view, @questions, needed)
     end
 
     test "comes back to the window as it was changed in the panel since", ctx do
