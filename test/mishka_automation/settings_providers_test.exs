@@ -399,6 +399,73 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     assert sealed(ctx.site, connection) == second
   end
 
+  for person <- [:site_admin, :master] do
+    test "as a #{person}: a key the site holds for the same host serves a second provider there",
+         ctx do
+      MishkaAutomation.Test.AI.key_check()
+      actor = person(unquote(person), ctx)
+      save = &ProviderKeys.save(actor, ctx.site.id, &1)
+      key = "lk-test-not-a-real-key-07"
+      typed = %{provider: "local", face: "address", model: "our-model-1", unattended: true}
+      address = "http://localhost:4998/v1"
+
+      assert {:ok, %{slug: first}} =
+               save.(Map.merge(typed, %{address: address, address_key: key}))
+
+      assert [%{connection: connection}] = Providers.find(ctx.site.id, first).keys
+
+      # Offered for its own host alone.
+      held = ProviderKeys.held(actor, ctx.site.id)
+      ids = &(held |> ProviderKeys.held_for(&1) |> Enum.map(fn one -> one.id end))
+      assert ids.("http://localhost:4998/other") == [connection.id]
+      assert {ids.("http://localhost:4997/v1"), ids.(""), ids.(nil)} == {[], [], []}
+
+      second = %{
+        provider: "openai_compatible",
+        face: "address",
+        name: "Our gateway",
+        model: "our-model-2",
+        unattended: true,
+        held_key: connection.id
+      }
+
+      assert {:error, [{:held_key, sentence}]} =
+               save.(Map.put(second, :address, "http://localhost:4997/v1"))
+
+      assert unmarked(sentence) =~ "can't be used for this address"
+      sent = "Bearer " <> key
+      assert_received {:key_checked, "/v1/models", %{"authorization" => ^sent}}
+
+      assert {:ok, %{slug: slug, connection_name: name}} =
+               save.(Map.put(second, :address, "http://localhost:4998/gateway"))
+
+      assert_received {:key_checked, "/gateway/models", %{"authorization" => ^sent}}
+      assert name == to_string(connection.name)
+      assert [%{connection: %{id: same}}] = Providers.find(ctx.site.id, slug).keys
+      assert same == connection.id
+
+      # The second one moves to another host: the first keeps its address and its key.
+      moved = %{
+        provider: slug,
+        face: "replace",
+        why: "Moved",
+        unattended: true,
+        address: "http://localhost:4997/v1",
+        key: "gw-test-not-a-real-key-08"
+      }
+
+      assert {:ok, _saved} = save.(moved)
+      assert [%{connection: own}] = Providers.find(ctx.site.id, slug).keys
+      assert {own.id == connection.id, own.base_url} == {false, moved.address}
+      assert sealed(ctx.site, own) == moved.key
+
+      assert [%{connection: %{base_url: ^address} = kept}] =
+               Providers.find(ctx.site.id, first).keys
+
+      assert sealed(ctx.site, kept) == key
+    end
+  end
+
   defp person(:site_admin, ctx), do: ctx.admin
   defp person(:master, _ctx), do: MishkaCmsCore.Test.Admin.create_admin("master281@example.com")
 

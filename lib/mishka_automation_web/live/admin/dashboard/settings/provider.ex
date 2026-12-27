@@ -116,6 +116,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     :name,
     :address,
     :model,
+    :held_key,
     :why,
     :use,
     :unattended,
@@ -993,7 +994,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     |> update(:round, &(&1 + 1))
     |> assign(
       face: face,
-      key_defaults: key_defaults(provider, face, user.site_id),
+      key_defaults: key_defaults(provider, face, user),
       awaiting: nil,
       key_refused: nil
     )
@@ -1002,7 +1003,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   # What the key window opens with for `face`: the provider, which fields it shows, and the
   # provider's own setup to change (its address, wire, headers and session header).
-  defp key_defaults(provider, face, site_id) do
+  defp key_defaults(provider, face, %{site_id: site_id} = user) do
     row = provider.row
 
     Map.merge(row_defaults(row, provider), %{
@@ -1014,6 +1015,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       named?: is_nil(row) and provider.needs == :both,
       wires: Providers.wire_options(provider),
       name: key_window_name(provider, face, site_id),
+      held: if(face == "address", do: ProviderKeys.held(user, site_id), else: []),
       use: "spare"
     })
   end
@@ -1083,7 +1085,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     |> assign(
       awaiting: nil,
       key_refused: sentence,
-      key_defaults: provider |> key_defaults(face, user.site_id) |> Map.merge(kept)
+      key_defaults: provider |> key_defaults(face, user) |> Map.merge(kept)
     )
     |> focus("provider-key-refused")
   end
