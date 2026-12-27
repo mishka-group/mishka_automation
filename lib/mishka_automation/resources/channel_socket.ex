@@ -54,6 +54,10 @@ defmodule MishkaAutomation.ChannelSocket do
       reference :site, on_delete: :delete
       reference :account, on_delete: :delete
     end
+
+    custom_indexes do
+      index [:account_id], all_tenants?: true
+    end
   end
 
   actions do
