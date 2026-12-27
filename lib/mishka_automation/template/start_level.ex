@@ -23,26 +23,20 @@ defmodule MishkaAutomation.Template.StartLevel do
   @spec of(map(), String.t() | nil) :: 1 | 2
   def of(draft, site_id) do
     with {:ok, %{"steps" => [first | _] = steps} = built} <- Draft.compile(draft, site_id),
-         true <- Enum.any?(steps, &asks?/1),
+         true <- Enum.any?(steps, &Gate.waits_for_yes?/1),
          starts = for(%{"entry" => id} when is_binary(id) <- built["triggers"], do: id),
          by_id = Map.new(steps, &{&1["id"], &1}),
-         unasked = Gate.before_yes([first["id"] | starts], by_id, Gate.ways(built), &asks?/1),
+         unasked =
+           Gate.before_yes(
+             [first["id"] | starts],
+             by_id,
+             Gate.ways(built),
+             &Gate.waits_for_yes?/1
+           ),
          false <- Enum.any?(unasked, &changes?(by_id[&1], site_id)) do
       2
     else
       _asks_every_time -> 1
-    end
-  end
-
-  # A step that waits for a person's yes or no, whose silence is no yes.
-  defp asks?(step) do
-    with true <- Gate.approved?(step, "approved"),
-         {:ok, module} <- Plugins.fetch(:step_types, step["type"]),
-         true <- function_exported?(module, :timeout_outcome, 1),
-         {:ok, settings} <- Plugins.values(module).settings.builder(step["settings"] || %{}) do
-      not Gate.approved?(step, module.timeout_outcome(settings))
-    else
-      _not_told -> false
     end
   end
 

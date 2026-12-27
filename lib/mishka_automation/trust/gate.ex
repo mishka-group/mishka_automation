@@ -276,6 +276,22 @@ defmodule MishkaAutomation.Trust.Gate do
     end
   end
 
+  @doc "Whether `step` waits for a person's yes or no and takes no silence for a yes."
+  @spec waits_for_yes?(map()) :: boolean()
+  def waits_for_yes?(step) do
+    with true <- approved?(step, "approved"),
+         {:ok, module} <- Plugins.fetch(:step_types, field(step, :type)),
+         true <- function_exported?(module, :timeout_outcome, 1),
+         {:ok, settings} <- built(module, field(step, :settings)) do
+      not approved?(step, module.timeout_outcome(settings))
+    else
+      _not_told -> false
+    end
+  end
+
+  defp built(_module, %_struct{} = settings), do: {:ok, settings}
+  defp built(module, settings), do: Plugins.values(module).settings.builder(settings || %{})
+
   # The steps after `from`, nearest first, none past one `stops?` names.
   defp after_of(from, steps, edges, stops?) do
     from = List.wrap(from)
@@ -298,15 +314,15 @@ defmodule MishkaAutomation.Trust.Gate do
   end
 
   @doc """
-  The ways of a compiled `definition` as `lets/3`, `covered?/4` and `before_yes/4` read them: its edges,
+  The ways of a `definition`, built or as stored, as `lets/3`, `covered?/4` and `before_yes/4` read them: its edges,
   with the way out of a loop that ran its rounds beside the way back.
   """
   @spec ways(map()) :: [map()]
   def ways(definition) do
-    for %{"from" => from} = edge <- definition["edges"] || [],
-        {to, on} <- [{edge["to"], edge["on"]}, {edge["exhausted_to"], nil}],
+    for edge <- field(definition, :edges) || [],
+        {to, on} <- [{field(edge, :to), field(edge, :on)}, {field(edge, :exhausted_to), nil}],
         is_binary(to),
-        do: %{from: from, to: to, on: on}
+        do: %{from: field(edge, :from), to: to, on: on}
   end
 
   @doc """

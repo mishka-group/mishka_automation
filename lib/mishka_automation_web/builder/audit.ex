@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_join`: a Fan out or a For each has no Join in its own group, so every run fails there (`MishkaAutomation.Engine.Branches`) | error | Steps | — |
   | `no_role`: a step tells or asks a role no project has, which is read as publisher | warning | People | — |
   | `start_input`: a schedule, or an event whose fields are known, hands no value for an input every run needs, so it starts nothing | warning | Before you publish | — |
-  | `trigger_loop`: a step may change what the workflow's own CMS event start listens on (its step type `writes` the event's resource), or sends a signal its own start listens on; not once the start chose "Starts it again" on purpose (`MishkaAutomation.Engine.Origin`) | warning | Before you publish | — |
+  | `trigger_loop`: a step may change what the workflow's own CMS event start listens on (its step type `writes` the event's resource), or sends a signal its own start listens on with no person's yes before it; not once the start chose "Starts it again" on purpose (`MishkaAutomation.Engine.Origin`) | warning | Before you publish | — |
   | `no_answer`: a webhook answers its caller with what the step "Answer the caller" hands out, and the workflow has no such step | warning | Before you publish | — |
   | `gather_unread`: a start gathers its events (`MishkaAutomation.Triggers.Gather`), and no For each goes through `input.items`, so the steps run once for all of them | warning | Before you publish | — |
   | `gather_less`: a start gathers more than twice the events one run can go through: its For each has an items limit, and each of its steps counts towards the run's step runs once for each event (`MishkaAutomation.Triggers.Gather.most/3`) | warning | Before you publish | — |

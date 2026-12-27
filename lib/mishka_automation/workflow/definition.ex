@@ -89,6 +89,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.Page.Fields
+  alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.{Draft, Edge, Handed, Parts, Step, Trigger}
   alias MishkaCmsCore.Localized
 
@@ -1193,7 +1194,7 @@ defmodule MishkaAutomation.Workflow.Definition do
       own triggers listens on; shown on the trigger. A run's own change does not start its
       workflow again (`MishkaAutomation.Engine.Origin`), so the sentence says so; a trigger that
       chose `own_changes: "start"` on purpose is not warned about. A signal still starts it
-      again, up to the site's signals in a row.
+      again, up to the site's signals in a row, unless a person's yes stands before the step.
     * `rule: "no_answer"`: a webhook start answers its caller with the workflow's answer, and no
       step is an "Answer the caller" (`MishkaAutomation.StepType.Answer`); shown on the start.
     * `rule: "own_address"`: a "Call a web address" step whose address is the site's own host
@@ -1529,18 +1530,31 @@ defmodule MishkaAutomation.Workflow.Definition do
     end
   end
 
-  defp trigger_loops(%{triggers: triggers, steps: steps}, site_id) do
+  defp trigger_loops(%{triggers: triggers, steps: steps} = definition, site_id) do
     writes = step_writes(steps)
 
     loops =
       for {trigger, n} <- Enum.with_index(triggers, 1),
           step <- looping_steps(trigger, steps, writes),
+          alone?(trigger, step, definition),
           uniq: true do
         %{trigger: n, rule: "trigger_loop", message: loop_message(trigger, step)}
       end
 
     loops ++ own_calls(steps, site_id)
   end
+
+  # A signal behind a person's yes starts no run by itself, so its circle is none.
+  defp alone?(%{type: "signal", entry: entry}, step, %{steps: steps} = definition),
+    do:
+      step.id in Gate.before_yes(
+        List.wrap(entry),
+        Map.new(steps, &{&1.id, &1}),
+        Gate.ways(definition),
+        &Gate.waits_for_yes?/1
+      )
+
+  defp alone?(_event, _step, _definition), do: true
 
   # A call to the site's own address goes round through the site: a loop the guard sees only when
   # it reaches a webhook (`MishkaAutomation.Engine.Origin`). One the step refuses goes nowhere.
