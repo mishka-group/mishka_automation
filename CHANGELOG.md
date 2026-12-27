@@ -20,8 +20,9 @@
   came, each Undo, and who took a request back. Before, an Undo wiped the answer and its reason.
 - The card of an agent's call says under its title who asks: the key or the sign-in it came with and the person it acts
   as, on Decisions, the Overview, a person's page and in the drawers, with a link to the key for who may open it. The title
-  alone names the agent by its own word, which any agent may choose. The bell and the emails say it in their first words,
-  "Claude Code (access key prices) wants to …", and name no agent to who may not read the card; nobody gets two for one card.
+  alone names the agent by its own word, which any agent may choose, short and in quotes. The bell and the emails begin
+  with the key, "Key prices (“Claude Code”) wants to …", and name no agent to who may not read the card; nobody gets two
+  for one card.
 - A card names the app of the agent that asked, where several agents share a key: before, one that named none was called by
   the name another had given. One that names none is said by its key alone.
 - The Publish window of the builder names what its button waits for. The question before a task without a repository is

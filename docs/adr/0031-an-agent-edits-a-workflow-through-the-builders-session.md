@@ -133,7 +133,7 @@ The owner read the editor's cards as raw arguments. Now:
   call is about (`Hub.Asked.about/2`: the record's id, section, title by one read of `name`, and
   its editor address through the core's `runtime:document:editor_url`, or the workflow builder's
   own path), the label it names, and the app the agent said it is. The card's title is one
-  sentence in the site's language ("Claude Code wants to change the page “Home”: Add hero"); the
+  sentence in the site's language ("“Claude Code” wants to change the page “Home”: Add hero"); the
   editor shows its own, "this draft", in the person's language (`Hub.Asked.here/1`), with who asks
   (`Hub.Asked.who/1`: "Claude Code · key claude-code-builder-9f71"), when, and the arguments under
   a closed Details.
