@@ -120,7 +120,7 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
 
       assert toast?(
                view,
-               ~s("Tenancy rule" is shared with the whole site. Runs can read it from now on.)
+               ~s("Tenancy rule" is shared with everyone on this site. Runs can read it from now on.)
              )
 
       assert %{scope: :site, state: :fresh} = reload(note)
@@ -201,7 +201,9 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
         |> render_submit(%{"form" => %{"to_scope" => "site", "again" => "90", "why" => ""}})
         |> unmarked()
 
-      assert html =~ "Someone already answered this request. It is shared with the whole site."
+      assert html =~
+               "Someone already answered this request. It is shared with everyone on this site."
+
       refute html =~ "This card is not here any more."
       assert %{scope: :site} = reload(note)
     end
@@ -389,7 +391,7 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
       assert narrow =~ ~s(Kept narrow by #{admin}: "Too narrow a case")
       assert narrow =~ today
       assert undone =~ "Undone by #{admin}. It asks again."
-      assert approved =~ "Shared with the whole site"
+      assert approved =~ "Shared with everyone on this site"
       assert approved =~ ~s(Approved by #{admin}: "Now it is general")
       assert taken_back =~ "Taken back by #{writer}"
       refute has_element?(view, "[data-testid=knowledge-note-share-undo]")

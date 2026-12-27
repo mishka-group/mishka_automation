@@ -1032,8 +1032,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     %{
       kind: "share_open",
       title:
-        gettext("Asks to be shared with {$place} since {$time}",
-          place: share_place(request),
+        gettext("Asks to be {$shared} since {$time}",
+          shared: Words.share_asked(request),
           time: day(request.inserted_at)
         ),
       note: Words.share_readers(request) || gettext("Nobody else reads it until you ask."),
@@ -1060,7 +1060,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   defp share_line(request, _actor, _decides?) do
     %{
       kind: "share_taken_back",
-      title: gettext("Asked to be shared with {$place}", place: share_place(request)),
+      title: gettext("Asked to be {$shared}", shared: Words.share_asked(request)),
       note: taken_back(Enum.find(request.past, &(&1["what"] == "taken_back"))),
       when: day(request.updated_at),
       at: request.updated_at,
@@ -1076,7 +1076,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   defp approved(scope, person, why, at) do
     %{
       kind: "share_approved",
-      title: gettext("Shared with {$place}", place: Share.shared_with(scope)),
+      title: approved_title(scope),
       note: answered(gettext("Approved by {$person}", person: by(person)), why),
       when: day(at),
       at: at,
@@ -1084,10 +1084,15 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     }
   end
 
+  defp approved_title(:personal), do: gettext("Kept for its owner alone")
+
+  defp approved_title(scope),
+    do: gettext("Shared with {$place}", place: Share.shared_with(scope))
+
   defp narrow(request, person, why, at) do
     %{
       kind: "share_narrow",
-      title: gettext("Asked to be shared with {$place}", place: share_place(request)),
+      title: gettext("Asked to be {$shared}", shared: Words.share_asked(request)),
       note: answered(gettext("Kept narrow by {$person}", person: by(person)), why),
       when: day(at),
       at: at,
@@ -1136,8 +1141,6 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     if MishkaAutomation.Resources.Changes.KnowledgeShareUndo.undoable?(request, actor),
       do: request.id
   end
-
-  defp share_place(request), do: request |> Words.share_want() |> String.downcase()
 
   defp by(name) when is_binary(name) and name != "", do: name
   defp by(_nobody), do: gettext("a person")

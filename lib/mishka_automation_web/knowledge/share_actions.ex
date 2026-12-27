@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
       (`MishkaAutomation.Knowledge.Page.ShareAskForm`): "Asked. <person> decides. It shows on
       Knowledge under "Asking to be shared wider"." with See it;
     * Approve opens `Share "<note>"` (`MishkaAutomation.Knowledge.Page.ShareApproveForm`):
-      `"<note>" is shared with <place>. Runs can read it from now on.` with Undo;
+      `"<note>" is shared with <place>. Runs can read it from now on.` (of a note kept for its owner, that it is) with Undo;
     * Keep narrow asks first, with a reason it needs (an empty one keeps the window open), shown
       to the one who asked:
       `"<note>" stays <place>.` with Undo;
@@ -121,17 +121,13 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
   def handle_info({:form_saved, :create, %ShareApproveForm{request: request}}, socket) do
     title = socket.assigns.share_opened.note.title
 
-    text =
-      gettext("\"{$title}\" is shared with {$place}. Runs can read it from now on.",
-        title: title,
-        place: Share.shared_with(request.decided_scope)
-      )
-
     new_socket =
       socket
       |> close(@approve_window)
       |> changed()
-      |> Toast.push(:ok, text, undo: {:knowledge_share_undo, request.id})
+      |> Toast.push(:ok, shared_text(title, request.decided_scope),
+        undo: {:knowledge_share_undo, request.id}
+      )
 
     {:ok, new_socket}
   end
@@ -313,6 +309,17 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
     end
   end
 
+  # The toast after Approve: a note kept for its owner is found by nobody new.
+  defp shared_text(title, :personal),
+    do: gettext("\"{$title}\" is kept for its owner alone.", title: title)
+
+  defp shared_text(title, scope),
+    do:
+      gettext("\"{$title}\" is shared with {$place}. Runs can read it from now on.",
+        title: title,
+        place: Share.shared_with(scope)
+      )
+
   ## Drawing
 
   @doc "The share windows of the page: the one open, if any."
@@ -372,7 +379,7 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
         notify_dirty
       />
       <Components.banner :if={!@wider?} tone={:info} testid="knowledge-share-ask-site">
-        {gettext("It is already shared with the whole site. A note cannot leave its site.")}
+        {gettext("It is already shared with everyone on this site. A note cannot leave its site.")}
       </Components.banner>
       <:footer>
         <span class="flex-auto"></span>

@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Resources.Preparations.Veiled do
   A card that asks to share a note (`purpose: :share`) is read whole by the people who decide it
   while it waits, and by the note's owner. For anyone else, and for the deciders once it was
   answered or closed, unless they may read the note itself, its title is "A note asks to be shared
-  with the whole site" (`MishkaAutomation.Knowledge.ShareCard.title_for_anyone/1`) and its `decision`
+  with everyone on this site" (`MishkaAutomation.Knowledge.ShareCard.title_for_anyone/1`) and its `decision`
   keeps the place it asks for, who answers it and nothing of the note.
 
   Any other card is as it is: a run's card shows its run, to whom its project lets read that run

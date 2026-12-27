@@ -105,6 +105,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Decisions.{Card, CardForm, NamedRecords, RejectForm, RulesForm, Settings}
   alias MishkaAutomation.Hub.AskedCard
   alias MishkaAutomation.Knowledge.ShareCard
+  alias MishkaAutomation.Resources.Changes.KnowledgeShareUndo
   alias MishkaAutomation.Resources.Preparations.{DeckOrder, MayAnswer}
   alias MishkaAutomation.Resources.Validations.MayAnswer, as: Answers
   alias MishkaAutomation.Resources.Validations.MayTakeBack
@@ -2974,14 +2975,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp answer_note(%{purpose: :cap}),
     do: gettext("A refusal leaves the cap as it is. An answer cannot be changed afterwards.")
 
+  defp answer_note(%{purpose: :share}),
+    do:
+      gettext(
+        "A refusal is kept with its reason. You can take an answer back for {$minutes} minutes, in Knowledge.",
+        minutes: div(KnowledgeShareUndo.undo_seconds(), 60)
+      )
+
   defp answer_note(card) do
-    case Card.lesson?(card) do
-      true ->
+    case {card.purpose, Card.lesson?(card)} do
+      {_run, true} ->
         gettext(
-          "This answer covers this one call. A refusal is kept with its reason and becomes a lesson to review. An answer cannot be changed afterwards."
+          "A refusal is kept with its reason and becomes a lesson to review. An answer cannot be changed afterwards."
         )
 
-      false ->
+      {purpose, false} when purpose != :hub ->
+        gettext("A refusal is kept with its reason. An answer cannot be changed afterwards.")
+
+      _a_call ->
         gettext(
           "This answer covers this one call. A refusal is kept with its reason. An answer cannot be changed afterwards."
         )

@@ -139,10 +139,17 @@ defmodule MishkaAutomation.Resources.Changes.ShareAnswered do
   end
 
   defp answered(:rejected, request, note, answer, actor) do
-    from = Share.restore(request.from)
-
-    with {:ok, _note} <- back(note, from, actor) do
+    with {:ok, _note} <- narrow(request, note, actor) do
       decided(request, actor, %{answer: :kept_narrow, answer_reason: reason(answer)})
+    end
+  end
+
+  # A note its yes put wider goes back to where the first request found it. One that is somewhere else,
+  # where it was all along or a person moved it, stays: a No lets nobody read more.
+  defp narrow(request, note, actor) do
+    case Share.there?(note, Share.asked(request)) do
+      true -> back(note, Share.restore(request.from), actor)
+      false -> {:ok, note}
     end
   end
 
@@ -239,9 +246,9 @@ defmodule MishkaAutomation.Resources.Changes.ShareAnswered do
 
   defp body(:approved, request, note),
     do:
-      plain("default", gettext_noop("\"{$title}\" is shared with {$place}."),
+      plain("default", gettext_noop("\"{$title}\" is {$shared}."),
         title: note.title,
-        place: Share.shared_with(request.decided_scope)
+        shared: Share.shared(request.decided_scope)
       )
 
   defp body(:kept_narrow, request, note) do

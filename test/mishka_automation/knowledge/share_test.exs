@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
   require Ash.Query
   require Ecto.Query
 
+  alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.{Knowledge, KnowledgeNote, KnowledgeShareRequest, Wait}
   alias MishkaAutomation.Knowledge.{Share, ShareCard, ShareForms}
 
@@ -97,7 +98,7 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
       assert values["Text"] =~ "Refunds take ten days."
       refute values["Text"] =~ "lantern-9931"
       assert values["Memory"] == ctx.project_memory.name
-      assert values["Who will find it"] == "the whole site"
+      assert values["Who will find it"] == "everyone on this site"
 
       ctx.note
       |> Ash.Changeset.for_update(:edit, %{text: "Refunds take twelve days."},
@@ -283,7 +284,7 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
 
       assert [notice] = told(ctx, ctx.writer)
       assert notice.title == "Your note was shared wider"
-      assert notice.body == ~s("Tenancy rule" is shared with the whole site.)
+      assert notice.body == ~s("Tenancy rule" is shared with everyone on this site.)
     end
 
     test "Keep narrow leaves it where it is; Undo opens the request and its card again", ctx do
@@ -332,6 +333,53 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
 
       index!(ctx.site)
       ctx.someone |> search("prices", site_id: ctx.site.id) |> refute_found(note)
+    end
+
+    test "a held note of a person's own asks to be kept, never to be shared with them" do
+      assert unmarked(ShareCard.title_for_anyone(%{"to" => "personal"})) ==
+               "A note asks to be kept for its owner alone"
+
+      assert Share.shared(:project) == "shared with the project"
+
+      asked = %{purpose: :share, decision: %{"to" => "personal"}}
+
+      assert unmarked(Card.answered_text(asked, :approved)) ==
+               "Approved. It is kept for its owner alone."
+    end
+
+    test "Undo leaves a note where a person moved it since, and so does Keep narrow", ctx do
+      note =
+        note!(ctx.site_memory, title: "Moved", text: "Mine.", scope: :site, actor: ctx.writer)
+
+      {:ok, approved} = note |> share_request() |> decide_share("approved", ctx.admin)
+
+      # Asked from a project, shared with the site, then moved to its owner's own notebook.
+      Ash.Seed.update!(approved, %{
+        from: Map.merge(approved.from, %{"scope" => "project", "project_id" => ctx.project.id})
+      })
+
+      {:ok, notebook} = Knowledge.notebook(ctx.writer)
+
+      place = %{scope: :personal, memory_id: notebook.id, owner_id: ctx.writer.id}
+      note |> reload() |> Ash.Seed.update!(place)
+      approved = Ash.reload!(approved, authorize?: false)
+
+      assert undo_of(approved, ctx) == "This note was moved since, so nothing was undone."
+      assert ^place = note |> reload() |> Map.take(Map.keys(place))
+      assert %{state: :approved} = Ash.reload!(approved, authorize?: false)
+
+      # Asked again on its look-again date, and kept narrow: it is where its owner put it.
+      {:ok, again} =
+        approved
+        |> Ash.Changeset.for_update(:look_again, %{}, authorize?: false, tenant: ctx.site.id)
+        |> Ash.update()
+
+      again = Ash.Seed.update!(again, %{owner_asked: true})
+
+      assert {:ok, %{state: :kept_narrow}} =
+               decide_share(again, "rejected", ctx.admin, note: "No.")
+
+      assert ^place = note |> reload() |> Map.take(Map.keys(place))
     end
 
     test "a person who may not share notes cannot decide it", ctx do
