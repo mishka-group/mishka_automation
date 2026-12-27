@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
   end
 
   alias MishkaAutomation.Knowledge.Share
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Knowledge.Words
   alias MishkaAutomationWeb.Templates.Helpers
@@ -147,7 +148,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
           {@pill}
         </span>
         <span class={["flex-none text-[11px] text-[#6f6d68]", Components.mono_font()]}>
-          {Calendar.strftime(@record.inserted_at, "%H:%M")}
+          {SiteClock.text(@record.inserted_at, "%H:%M")}
         </span>
       </.link>
       <button

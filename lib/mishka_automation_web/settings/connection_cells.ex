@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.Channels
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Words
 
@@ -90,7 +91,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
 
   def last_used_text(at, now) do
     minutes = DateTime.diff(now, at, :minute)
-    days = Date.diff(DateTime.to_date(now), DateTime.to_date(at))
+    days = Date.diff(SiteClock.page_today(now), at |> SiteClock.local() |> DateTime.to_date())
 
     cond do
       minutes < 1 ->
@@ -103,7 +104,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
         )
 
       days == 0 ->
-        Calendar.strftime(at, "%H:%M")
+        SiteClock.text(at, "%H:%M")
 
       days == 1 ->
         gettext("yesterday")

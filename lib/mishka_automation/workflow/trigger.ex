@@ -137,9 +137,14 @@ defmodule MishkaAutomation.Workflow.Trigger do
   defp error(message), do: %{field: :trigger, action: :main_validator, message: message}
 
   defmodule Schedule do
-    @moduledoc "Starts on a cron line, read in a time zone this server knows."
+    @moduledoc """
+    Starts on a cron line, read in the site's own time zone (`timezone` is `site`, the default) or in
+    another one this server knows (`MishkaAutomation.SiteClock`).
+    """
     use GuardedStruct
     use Gettext, backend: MishkaCmsCore.Gettext
+
+    alias MishkaAutomation.SiteClock
 
     guardedstruct authorized_fields: true do
       field :cron, String.t(),
@@ -148,7 +153,7 @@ defmodule MishkaAutomation.Workflow.Trigger do
         validator: {__MODULE__, :cron}
 
       field :timezone, String.t(),
-        default: "Etc/UTC",
+        default: "site",
         derives: "sanitize(trim) validate(string, max_len=64)",
         validator: {__MODULE__, :timezone}
 
@@ -176,15 +181,12 @@ defmodule MishkaAutomation.Workflow.Trigger do
       do: {:error, name, gettext("This is not a cron line, like 0 9 * * 1.")}
 
     @doc false
-    def timezone(name, value) when is_binary(value) do
-      case DateTime.now(String.trim(value)) do
-        {:ok, _now} -> {:ok, name, value}
-        {:error, _reason} -> {:error, name, gettext("This server does not know that time zone.")}
+    def timezone(name, value) do
+      case is_binary(value) and SiteClock.known?(String.trim(value)) do
+        true -> {:ok, name, value}
+        false -> {:error, name, gettext("This server does not know that time zone.")}
       end
     end
-
-    def timezone(name, _value),
-      do: {:error, name, gettext("This server does not know that time zone.")}
   end
 
   defmodule Webhook do

@@ -32,6 +32,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
   alias MishkaAutomation.Engine.{Errors, Needs, StepChecks}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.{Log, SiteLines}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
   alias MishkaAutomationWeb.Routes
@@ -525,10 +526,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
   @doc "`at` as a clock in `zone`: \"14:22:07\"."
   @spec clock(DateTime.t(), String.t()) :: String.t()
   def clock(at, zone) do
-    case DateTime.shift_zone(at, zone) do
-      {:ok, local} -> Calendar.strftime(local, "%H:%M:%S")
-      {:error, _zone} -> Calendar.strftime(at, "%H:%M:%S")
-    end
+    at |> SiteClock.shift(zone) |> Calendar.strftime("%H:%M:%S")
   end
 
   @doc "The look of a span's state: the bar's colour and whether it moves."

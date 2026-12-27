@@ -67,7 +67,7 @@ defmodule MishkaAutomation.Spend.ReleaseBudgetHeldTest do
     do: budget |> Ash.Changeset.for_update(:change, attrs, opts(ctx)) |> Ash.update!()
 
   defp zone!(ctx, zone),
-    do: MishkaCmsCore.Settings.put("automation.triggers.timezone", zone, site_id: ctx.site.id)
+    do: site_zone!(ctx, zone)
 
   defp queued,
     do:

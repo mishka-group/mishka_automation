@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Template.Page.Try do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Run, Scope, StepRun, Workflow}
+  alias MishkaAutomation.{Run, Scope, SiteClock, StepRun, Workflow}
   alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Page.Entry
 
@@ -290,10 +290,11 @@ defmodule MishkaAutomation.Template.Page.Try do
   @spec next_start(Workflow.t() | nil, DateTime.t()) :: {DateTime.t(), String.t()} | nil
   def next_start(workflow, now \\ DateTime.utc_now())
 
-  def next_start(%Workflow{draft: %{"triggers" => triggers}}, now) when is_list(triggers) do
+  def next_start(%Workflow{draft: %{"triggers" => triggers}} = workflow, now)
+      when is_list(triggers) do
     with %{"settings" => %{"cron" => cron} = settings} <-
            Enum.find(triggers, &(&1["type"] == "schedule")),
-         zone = settings["timezone"] || "Etc/UTC",
+         zone = SiteClock.schedule_zone(settings, workflow.site_id),
          {:ok, expression} <- Crontab.CronExpression.Parser.parse(cron),
          {:ok, local} <- DateTime.shift_zone(now, zone),
          {:ok, naive} <-

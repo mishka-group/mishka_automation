@@ -78,6 +78,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     Run,
     RunEvent,
     Scope,
+    SiteClock,
     Topics,
     Usage,
     Workflow
@@ -903,7 +904,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         key: "kept_until",
         label: gettext("Kept until"),
         value:
-          gettext("{$date}, {$days} days", date: Calendar.strftime(until, "%d %b"), days: days)
+          gettext("{$date}, {$days} days", date: SiteClock.text(until, "%d %b", run), days: days)
       },
       restarted(run),
       parent(run)

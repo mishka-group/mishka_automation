@@ -641,10 +641,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
 
   describe "a raise that ends" do
     test "drops a level by itself, its why naming the day in the site's time zone", ctx do
-      {:ok, _values} =
-        MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
-          "timezone" => "America/Los_Angeles"
-        })
+      site_zone!(ctx, "America/Los_Angeles")
 
       until = ~U[2026-12-12 03:00:00Z]
 

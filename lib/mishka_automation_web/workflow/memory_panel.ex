@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
 
   alias MishkaAutomation.{Memory, MemoryFailure}
   alias MishkaAutomation.Memory.{Admission, Control, Plan, Stats}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Workflow.Page.MemoryLimitsForm
   alias MishkaAutomation.Workflow.Readable
   alias MishkaAutomationWeb.{Components, Routes}
@@ -277,7 +278,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
           </.link>
         </div>
         <p class="m-0 mt-1 text-[11.5px] font-medium text-[#6f6d68]">
-          {gettext("This server's, the newest first, in UTC; lost when it stops.")}
+          {gettext("This server's, the newest first; lost when it stops.")}
         </p>
         <.live_component
           module={MishkaGervaz.Table.Web.Live}
@@ -326,7 +327,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
     ~H"""
     <span class="flex flex-col" data-testid="memory-failure">
       <span class="text-[12px] font-bold text-[#17161a]">
-        {Calendar.strftime(@record.at, "%H:%M:%S")}
+        {SiteClock.text(@record.at, "%H:%M:%S")}
       </span>
       <span class="text-[11px] font-medium text-[#be123c]">{outcome(@record.outcome)}</span>
     </span>

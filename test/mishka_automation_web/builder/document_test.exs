@@ -100,12 +100,9 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
   end
 
   test "load names the site's zone, which \"Saved\" is written in", ctx do
-    {:ok, _setting} =
-      MishkaCmsCore.Settings.put("automation.triggers.timezone", "Asia/Tokyo",
-        site_id: ctx.site.id
-      )
+    site_zone!(ctx, "Asia/Tokyo")
 
-    on_exit(fn -> SettingsState.delete(ctx.site.id, "automation.triggers.timezone") end)
+    on_exit(fn -> SettingsState.delete(ctx.site.id, MishkaAutomation.SiteClock.setting()) end)
 
     master = create_user_with_permissions!([@area])
 

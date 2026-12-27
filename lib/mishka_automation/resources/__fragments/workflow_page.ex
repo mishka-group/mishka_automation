@@ -322,23 +322,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
 
     calculate :runs_by_day,
               {:array, :map},
-              expr(
-                fragment(
-                  """
-                  (SELECT jsonb_agg(jsonb_build_object('day', d.day, 'runs', COALESCE(c.runs, 0), 'failed', COALESCE(c.failed, 0)) ORDER BY d.day)
-                   FROM generate_series(CURRENT_DATE - 13, CURRENT_DATE, interval '1 day') AS d(day)
-                   LEFT JOIN (SELECT inserted_at::date AS day, count(*) AS runs,
-                                     count(*) FILTER (WHERE state = 'failed') AS failed
-                              FROM mishka_automation_runs
-                              WHERE workflow_id = ? AND NOT sandbox AND inserted_at >= CURRENT_DATE - 13
-                              GROUP BY 1) AS c ON c.day = d.day)
-                  """,
-                  id
-                )
-              ) do
+              MishkaAutomation.Resources.Calculations.RunsByDay do
       public? true
 
-      description "Its runs outside the sandbox on each of the last 14 days (UTC), with the failed ones apart, in one grouped read."
+      description "Its runs outside the sandbox on each of the last 14 days of its site, with the failed ones apart, in one grouped read."
     end
 
     calculate :step_numbers,

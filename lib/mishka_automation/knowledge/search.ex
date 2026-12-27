@@ -148,6 +148,7 @@ defmodule MishkaAutomation.Knowledge.Search do
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.Knowledge.System.{Filter, Postgres}
   alias MishkaAutomation.Settings.SiteLimits
+  alias MishkaAutomation.SiteClock
 
   alias MishkaAutomation.{
     KnowledgeItem,
@@ -1013,7 +1014,7 @@ defmodule MishkaAutomation.Knowledge.Search do
   defp found(_reader, [], [], _search), do: :ok
 
   defp found(reader, hits, refused, search) do
-    today = Date.utc_today()
+    today = SiteClock.today(reader.site_id)
 
     notes =
       for %{note_id: note_id} <- hits,

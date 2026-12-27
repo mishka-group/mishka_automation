@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeRunReads do
     features [:paginate]
   end
 
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
@@ -136,7 +137,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeRunReads do
       {found(@record.hits)}
     </span>
     <span class={["text-[11px] text-[#6f6d68]", Components.mono_font()]}>
-      {Calendar.strftime(@record.inserted_at, "%H:%M:%S")}
+      {SiteClock.text(@record.inserted_at, "%H:%M:%S")}
     </span>
     """
   end

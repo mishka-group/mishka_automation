@@ -46,7 +46,7 @@ defmodule MishkaAutomation.Template.NightlyCveCheck do
         derives: "sanitize(trim, squish) validate(optional=[string, max_len=120])"
 
       field :timezone, String.t(),
-        default: "Etc/UTC",
+        default: "site",
         derives: "sanitize(trim) validate(string, not_empty, max_len=64)"
 
       field :missed, String.t(),
@@ -104,7 +104,7 @@ defmodule MishkaAutomation.Template.NightlyCveCheck do
       ],
       Questions.service_key(context, @connection),
       Map.to_list(%{Map.new(Questions.approver_key(context)) | label: gettext("Who is told?")})
-    ] ++ Questions.schedule_keys()
+    ] ++ Questions.schedule_keys(context)
   end
 
   @impl true

@@ -9,6 +9,7 @@ defmodule MishkaAutomation.Test.StandInAgent do
   """
 
   import MishkaAutomation.Dev.Generator, only: [generate: 1, coding_machine: 1]
+  import MishkaAutomation.Test.Case, only: [site_zone!: 2]
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
   import MishkaAutomation.Test.HubLua, only: [caller: 3]
 
@@ -16,7 +17,6 @@ defmodule MishkaAutomation.Test.StandInAgent do
     only: [assert_allowed: 1, assert_denied: 1, call_tool: 3]
 
   alias MishkaAutomation.Coding.Machines
-  alias MishkaAutomation.Triggers.Defaults
   alias MishkaCmsCore.Install.Extensions
 
   @doc "A machine of the test's `:site` and `:project`, paired by its `:admin`, and its `agent`. `opts` are the machine's."
@@ -48,10 +48,7 @@ defmodule MishkaAutomation.Test.StandInAgent do
     ahead = Integer.mod(hour - DateTime.utc_now().hour + 11, 24) - 11
     zone = "Etc/GMT" <> if(ahead > 0, do: "-", else: "+") <> to_string(abs(ahead))
 
-    {:ok, _saved} =
-      MishkaCmsCore.Settings.put(Defaults.key("timezone"), zone, site_id: ctx.site.id)
-
-    :ok
+    site_zone!(ctx, zone)
   end
 
   @doc "What `tool` answers the agent, its names as atoms."

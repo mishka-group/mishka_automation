@@ -51,6 +51,7 @@ defmodule MishkaAutomation.People.Roster do
   alias MishkaAutomation.Bots.Account
   alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.People
+  alias MishkaAutomation.SiteClock
 
   alias MishkaAutomation.{
     Bot,
@@ -114,7 +115,7 @@ defmodule MishkaAutomation.People.Roster do
   """
   @spec query(String.t() | nil, DateTime.t(), [atom()]) :: Ash.Query.t()
   def query(site_id, now \\ DateTime.utc_now(), numbers \\ @numbers) do
-    month = DateTime.new!(Date.beginning_of_month(DateTime.to_date(now)), ~T[00:00:00])
+    month = SiteClock.month_start(site_id, now)
 
     times = %{
       week: DateTime.add(now, -7, :day),
@@ -679,7 +680,7 @@ defmodule MishkaAutomation.People.Roster do
   """
   @spec max_runs(String.t() | nil, DateTime.t()) :: pos_integer()
   def max_runs(site_id, now \\ DateTime.utc_now()) do
-    month = DateTime.new!(Date.beginning_of_month(DateTime.to_date(now)), ~T[00:00:00])
+    month = SiteClock.month_start(site_id, now)
 
     Run
     |> Ash.Query.filter(not is_nil(started_by_id) and inserted_at >= ^month)

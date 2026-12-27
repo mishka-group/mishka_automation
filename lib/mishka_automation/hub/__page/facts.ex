@@ -276,7 +276,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   end
 
   @doc """
-  The tools `client` called today (the UTC day), by name, as the hub has them now: one the site
+  The tools `client` called today, by name, as the hub has them now: one the site
   turned off since is still listed, one no longer installed is not, nor are the hub's own
   (`find_tools` and the rest of `door/0`). Two queries: the names called and the site's outside
   servers.

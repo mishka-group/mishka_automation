@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
 
   An answer that is not a 2xx is a `t:failure/0`: one sentence, the status the call stands for
   (429 for every "wait", also when GitHub says it with a 403), and whether another try may pass
-  (`MishkaAutomation.Coding.Hosts.GitHub.Words.failure/2`).
+  (`MishkaAutomation.Coding.Hosts.GitHub.Words.failure/3`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -105,7 +105,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
 
         ms = System.monotonic_time(:millisecond) - started
         client.heard.(%{method: method, url: url, ms: ms}, answer)
-        read(answer, what)
+        read(answer, what, connection.site_id)
 
       {:error, _why, sentence} ->
         {:error, final(sentence)}
@@ -122,13 +122,15 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
 
   defp headers(_body), do: nil |> headers() |> Map.put("content-type", "application/json")
 
-  defp read({:ok, %{status: status, body: body} = response}, _what)
+  defp read({:ok, %{status: status, body: body} = response}, _what, _site_id)
        when status in 200..299 and (is_map(body) or is_list(body)),
        do: {:ok, response}
 
-  defp read({:ok, response}, what), do: {:error, Words.failure(response, what)}
-  defp read({:refused, sentence}, _what), do: {:error, final(sentence)}
+  defp read({:ok, response}, what, site_id),
+    do: {:error, Words.failure(response, what, site_id)}
 
-  defp read({:error, sentence}, _what),
+  defp read({:refused, sentence}, _what, _site_id), do: {:error, final(sentence)}
+
+  defp read({:error, sentence}, _what, _site_id),
     do: {:error, %{message: sentence, status: nil, retryable: true}}
 end

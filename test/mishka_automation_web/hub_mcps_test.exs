@@ -145,7 +145,7 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
 
       header = view |> element("[data-testid=hub-mcp-table]") |> render()
       assert header =~ "Calls today"
-      refute header =~ "Calls today (UTC)"
+      refute header =~ "UTC"
     end
 
     test "Pause stops it at once, its row says Resume, and Undo resumes it", ctx do

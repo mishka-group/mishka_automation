@@ -98,7 +98,7 @@ defmodule MishkaAutomation.AI.Template.RefreshPost do
       Questions.approver_key(context)
     ] ++
       Parts.budget_keys() ++
-      Questions.schedule_keys() ++
+      Questions.schedule_keys(context) ++
       [Parts.voice_key(gettext("Such as: our readers are new to this, so explain each term"))]
   end
 

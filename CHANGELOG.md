@@ -3,6 +3,13 @@
 ## 0.0.1
 
 - Initial version
+- A site has one clock, its own time zone in the CMS' settings: every "today", the day and the month of a budget, the
+  bars of a day and every time on the pages are told on it, two sites on two clocks at once. A master on All sites reads
+  the zone set for all sites. With a CMS that keeps no time zone for a site yet, the zone of "Defaults for triggers" is it.
+- A schedule and "Defaults for triggers" say "Same as the site" and may name a zone of their own. A schedule on "Same as
+  the site" moves at once when the site names another zone, and so does a knowledge source that captures by itself.
+- On the day the clock changes, "Today" of the budgets counts all 23 or 25 hours. Before, the last hour of the long day
+  was left out, and a zone whose clock skips midnight had no "Today" that day.
 - An agent keeps a note in its own person's notebook without asking, as long as only the tool's own default would ask:
   a rule of the site, of the MCP or of the key still asks, and so does a shared memory. The note names the agent and its
   key, and waits for one look of its person: no search finds it before. A note they said yes to on its card is kept at

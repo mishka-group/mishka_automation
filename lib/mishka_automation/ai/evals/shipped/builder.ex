@@ -14,7 +14,7 @@ defmodule MishkaAutomation.AI.Evals.Shipped.Builder do
 
   @morning %{
     "triggers" => [
-      %{"type" => "schedule", "settings" => %{"cron" => "0 8 * * 1", "timezone" => "Etc/UTC"}}
+      %{"type" => "schedule", "settings" => %{"cron" => "0 8 * * 1", "timezone" => "site"}}
     ],
     "steps" => [
       %{

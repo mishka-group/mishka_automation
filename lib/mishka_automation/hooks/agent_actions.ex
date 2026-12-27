@@ -750,6 +750,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :listening,
              :listened,
              :listen_all,
+             :follow_zone,
              :sync,
              :follow,
              :tick,

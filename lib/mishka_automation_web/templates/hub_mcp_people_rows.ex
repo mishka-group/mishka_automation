@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
   end
 
   alias MishkaAutomation.People
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Hub.McpWindow
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Settings.ConnectionCells
@@ -66,7 +67,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
         <span>{gettext("Person")}</span>
         <span>{gettext("Keys and sign-ins")}</span>
         <span>{gettext("Last used")}</span>
-        <span>{gettext("Calls today (UTC)")}</span>
+        <span>{gettext("Calls today")}</span>
         <span>{gettext("Added")}</span>
         <span></span>
       </div>
@@ -168,7 +169,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
         {@numbers.calls}
       </span>
       <span class="text-xs font-medium text-[#6f6d68]">
-        {Calendar.strftime(@record.inserted_at, "%-d %b")}
+        {SiteClock.text(@record.inserted_at, "%-d %b")}
       </span>
       <span class="flex justify-end max-[980px]:col-span-2 max-[980px]:justify-start">
         <button

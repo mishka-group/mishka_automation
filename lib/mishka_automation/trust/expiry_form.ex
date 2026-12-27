@@ -16,6 +16,8 @@ defmodule MishkaAutomation.Trust.ExpiryForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.SiteClock
+
   mishka_gervaz do
     form do
       identity do
@@ -84,7 +86,7 @@ defmodule MishkaAutomation.Trust.ExpiryForm do
   def days(now \\ DateTime.utc_now()) do
     for months <- 1..3 do
       day = DateTime.shift(now, month: months)
-      {label(Calendar.strftime(day, "%-d %b"), months), DateTime.to_iso8601(day)}
+      {label(SiteClock.text(day, "%-d %b"), months), DateTime.to_iso8601(day)}
     end
   end
 

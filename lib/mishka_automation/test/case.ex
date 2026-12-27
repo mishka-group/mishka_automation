@@ -61,8 +61,9 @@ defmodule MishkaAutomation.Test.Case do
 
   import MishkaCmsCore.Test.Factory, only: [create_site!: 0, create_user_with_permissions!: 2]
 
-  alias MishkaAutomation.{Plugins, StepType}
+  alias MishkaAutomation.{Plugins, SiteClock, StepType}
   alias MishkaAutomation.Test.Factory
+  alias MishkaCmsCore.Settings
   alias MishkaCmsCore.Test.Installer
 
   using do
@@ -81,6 +82,7 @@ defmodule MishkaAutomation.Test.Case do
           plug_in: 2,
           plug_in: 3,
           queries: 1,
+          site_zone!: 2,
           stub_net: 1,
           watch_telemetry: 1,
           words: 1
@@ -139,6 +141,16 @@ defmodule MishkaAutomation.Test.Case do
 
     project = Factory.create_project!(actor: admin, tenant: site.id)
     %{site: site, admin: admin, project: project}
+  end
+
+  @doc """
+  Gives the context's site the time zone `zone`, in the setting the core at hand keeps it in
+  (`MishkaAutomation.SiteClock.setting/0`).
+  """
+  @spec site_zone!(map(), String.t()) :: :ok
+  def site_zone!(%{site: site}, zone) do
+    {:ok, _saved} = Settings.put(SiteClock.setting(), zone, site_id: site.id)
+    :ok
   end
 
   @doc "The call options of the context's admin on its site: `[actor: admin, tenant: site.id]`."

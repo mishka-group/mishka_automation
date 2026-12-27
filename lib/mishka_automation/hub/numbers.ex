@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Hub.Numbers do
       Hub.Numbers.of(site.id, client_id: client.id)
       Hub.Numbers.of(site.id, server: server.prefix)   #=> the calls of one outside server's tools
 
-  `usual_ms` is the average time of today's calls that were timed, nil with none. The day is UTC.
+  `usual_ms` is the average time of today's calls that were timed, nil with none. The day is the site's
+  (`MishkaAutomation.SiteClock`), the Global clock's for every site at once.
 
   ## Every site at once
 
@@ -54,6 +55,7 @@ defmodule MishkaAutomation.Hub.Numbers do
   alias MishkaAutomation.Hub.OpenLog
   alias MishkaAutomation.{HubCall, HubClient, Workflow}
   alias MishkaAutomation.Resources.Changes.HubOpenIndex
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Tools.Use
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCore.Settings
@@ -115,14 +117,14 @@ defmodule MishkaAutomation.Hub.Numbers do
   @doc """
   The numbers of `site_id`'s calls, of one `tool:`, of `tools:` (an inside server's, by name), of
   one `client_id:` or of one outside server's tools (`server:` its prefix) when given. `failed` and
-  the bars are of the last 24 hours, the rest of today (UTC). One query.
+  the bars are of the last 24 hours, the rest of today. One query.
   """
   @spec of(scope(), keyword(), DateTime.t()) :: {:ok, numbers()} | {:error, term()}
   def of(scope, by \\ [], now \\ DateTime.utc_now())
   def of(nil, _by, now), do: {:ok, none(now)}
 
   def of(scope, by, now) do
-    today = %{now | hour: 0, minute: 0, second: 0, microsecond: {0, 6}}
+    today = SiteClock.day_start(scope, now)
     first = first_hour(now)
     from = if DateTime.before?(first, today), do: first, else: today
 
@@ -241,7 +243,7 @@ defmodule MishkaAutomation.Hub.Numbers do
 
   @doc """
   The numbers of each tool group of `site_id` whose key is in `keys`, by key: its live keys and
-  sign-ins (not revoked, not ended), the people they act as, and its calls today (the UTC day).
+  sign-ins (not revoked, not ended), the people they act as, and its calls today.
   Every key is in the answer, with zeros when nothing used it. Two queries for every key at once;
   none with no key. A master in place of the site counts every site's (see the moduledoc).
   """
@@ -258,7 +260,7 @@ defmodule MishkaAutomation.Hub.Numbers do
          {:ok, calls} <- calls_by_group(scope, keys, now) do
       by_key = Enum.group_by(clients, & &1.group, & &1.user_id)
       open = open_mcps(scope)
-      today = today(now)
+      today = SiteClock.day_start(scope, now)
 
       {:ok,
        Map.new(keys, fn key ->
@@ -275,7 +277,7 @@ defmodule MishkaAutomation.Hub.Numbers do
   end
 
   @doc """
-  Today's calls (the UTC day) of `site_id` on the group `key` (nil for every group; `{:client, id}`
+  Today's calls of `site_id` on the group `key` (nil for every group; `{:client, id}`
   for one client's), by each of `values` of `field`: by
   `:tool` (an MCP's Tools tab) or by `:user_id` (its People tab), every value in the answer, 0 with
   none. The rows written count: an open MCP's minute not written yet is not split by tool. One
@@ -299,7 +301,7 @@ defmodule MishkaAutomation.Hub.Numbers do
 
   def calls_today(scope, key, field, values, now) when field in [:tool, :user_id] do
     values = Enum.uniq(values)
-    today = today(now)
+    today = SiteClock.day_start(scope, now)
 
     HubCall
     |> scoped(scope)
@@ -320,7 +322,7 @@ defmodule MishkaAutomation.Hub.Numbers do
   defp on_group(query, key), do: Ash.Query.filter(query, group == ^key)
 
   @doc """
-  The names of the tools the client `id` called today (the UTC day), by name, however the calls
+  The names of the tools the client `id` called today, by name, however the calls
   ended. One query.
   """
   @spec tools_today(scope(), String.t(), DateTime.t()) ::
@@ -329,7 +331,7 @@ defmodule MishkaAutomation.Hub.Numbers do
   def tools_today(nil, _id, _now), do: {:ok, []}
 
   def tools_today(scope, id, now) do
-    today = today(now)
+    today = SiteClock.day_start(scope, now)
 
     HubCall
     |> scoped(scope)
@@ -348,7 +350,7 @@ defmodule MishkaAutomation.Hub.Numbers do
   @doc """
   What each person has on each MCP of `pairs` (`{key, user_id}`, the MCP by its key) on `site_id`:
   their live keys and agent sign-ins there (not revoked, not ended), when they last used it, with
-  a key that is over by now too, and their calls there today (the UTC day), as `%{{key, user_id} =>
+  a key that is over by now too, and their calls there today, as `%{{key, user_id} =>
   %{keys:, agents:, last_used_at:, calls:}}`, every pair answered. Two reads, whatever the count:
   the clients of the pairs' people on the pairs' MCPs, and one aggregate of the calls with a sum
   for each pair. One MCP's People tab asks it for its list
@@ -369,7 +371,7 @@ defmodule MishkaAutomation.Hub.Numbers do
     {keys, users} = pairs |> Enum.unzip() |> then(fn {k, u} -> {Enum.uniq(k), Enum.uniq(u)} end)
 
     with {:ok, clients} <- clients_of(site_id, keys, users),
-         {:ok, calls} <- calls_of(site_id, pairs, today(now)) do
+         {:ok, calls} <- calls_of(site_id, pairs, SiteClock.day_start(site_id, now)) do
       clients = Enum.group_by(clients, &{&1.group, &1.user_id})
 
       {:ok,
@@ -492,8 +494,6 @@ defmodule MishkaAutomation.Hub.Numbers do
   defp open_unwritten(open, key, today),
     do: open |> Map.get(key, []) |> unwritten(today) |> calls_of()
 
-  defp today(now), do: %{now | hour: 0, minute: 0, second: 0, microsecond: {0, 6}}
-
   defp live_clients(scope, keys, now) do
     HubClient
     |> scoped(scope)
@@ -503,7 +503,7 @@ defmodule MishkaAutomation.Hub.Numbers do
   end
 
   defp calls_by_group(scope, keys, now) do
-    today = today(now)
+    today = SiteClock.day_start(scope, now)
 
     HubCall
     |> scoped(scope)

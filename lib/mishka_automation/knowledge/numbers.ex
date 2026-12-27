@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Knowledge.Numbers do
   alias MishkaAutomation.Knowledge.{NoteForm, NoteScope, Spaces}
   alias MishkaAutomation.{KnowledgeNote, KnowledgePiece, KnowledgeRead, KnowledgeSearch}
   alias MishkaAutomation.KnowledgeShareRequest
+  alias MishkaAutomation.SiteClock
 
   @typedoc "The notes' numbers: `by_scope` holds every scope, 0 when it holds none."
   @type notes :: %{
@@ -126,7 +127,7 @@ defmodule MishkaAutomation.Knowledge.Numbers do
   defp vectors(_space, _embedded), do: 0
 
   @doc """
-  Today's searches of `site_id` (UTC) that `actor` may see: how many, how many found something,
+  The searches of `site_id` today, on its clock, that `actor` may see: how many, how many found something,
   `found` as a whole percent of them (`nil` with none), and `usual_ms`, their average time.
   """
   @spec searches(map(), String.t()) :: %{
@@ -135,7 +136,7 @@ defmodule MishkaAutomation.Knowledge.Numbers do
           usual_ms: non_neg_integer() | nil
         }
   def searches(actor, site_id) do
-    today = DateTime.new!(Date.utc_today(), ~T[00:00:00], "Etc/UTC")
+    today = SiteClock.day_start(site_id)
     of_today = Ash.Query.filter(KnowledgeSearch, inserted_at >= ^today)
 
     counts =
@@ -160,10 +161,10 @@ defmodule MishkaAutomation.Knowledge.Numbers do
     }
   end
 
-  @doc "The notes runs of `site_id` read today (UTC), as `actor` may see them."
+  @doc "The notes runs of `site_id` read today, on its clock, as `actor` may see them."
   @spec reads(map(), String.t()) :: non_neg_integer()
   def reads(actor, site_id) do
-    today = DateTime.new!(Date.utc_today(), ~T[00:00:00], "Etc/UTC")
+    today = SiteClock.day_start(site_id)
 
     KnowledgeRead
     |> Ash.Query.filter(inserted_at >= ^today and outcome == :read)

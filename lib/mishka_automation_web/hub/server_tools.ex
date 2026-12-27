@@ -210,7 +210,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTools do
         <Components.list_head :if={@tools != []} cols={@cols} class={Components.card_mode(:head)}>
           <span>{gettext("Tool")}</span>
           <span>{gettext("Risk")}</span>
-          <span class="text-right">{gettext("Calls today (UTC)")}</span>
+          <span class="text-right">{gettext("Calls today")}</span>
           <span>{gettext("On this site")}</span>
         </Components.list_head>
 
@@ -280,7 +280,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTools do
               "text-right text-xs text-[#17161a]",
               Components.card_mode(:cell)
             ]}>
-              <Components.card_label>{gettext("Calls today (UTC)")}</Components.card_label>
+              <Components.card_label>{gettext("Calls today")}</Components.card_label>
               <span
                 data-testid="hub-server-tool-calls"
                 data-calls={Map.get(@calls_of, row.tool.name)}

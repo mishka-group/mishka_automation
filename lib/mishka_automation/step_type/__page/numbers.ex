@@ -27,6 +27,7 @@ defmodule MishkaAutomation.StepType.Page.Numbers do
   require Ash.Query
 
   alias MishkaAutomation.Helpers.Reads
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.{StepRun, Workflow}
 
   @event [:mishka_cms, :automation_step_type, :numbers]
@@ -75,7 +76,7 @@ defmodule MishkaAutomation.StepType.Page.Numbers do
 
   defp steps(key, site_id) do
     week = DateTime.add(DateTime.utc_now(), -7, :day)
-    today = DateTime.new!(Date.utc_today(), ~T[00:00:00])
+    today = SiteClock.day_start(site_id)
     of_week = Ash.Query.filter(StepRun, inserted_at >= ^week)
 
     aggregates = [

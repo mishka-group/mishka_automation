@@ -318,13 +318,12 @@ defmodule MishkaAutomation.Workflow.Trust do
 
   @doc """
   When "this month" began for `site_id` at `now`, in UTC: the midnight of the first day of the
-  site's calendar month in its time zone (its triggers' zone, `MishkaAutomation.Run.List.zone/1`;
+  site's calendar month in its time zone (`MishkaAutomation.SiteClock`;
   All sites' for nil). The month numbers of Trust and budgets count from it.
   """
   @spec month_start(String.t() | nil, DateTime.t()) :: DateTime.t()
   def month_start(site_id, now \\ DateTime.utc_now()),
-    do:
-      MishkaAutomation.Run.List.since("this_month", now, MishkaAutomation.Run.List.zone(site_id))
+    do: MishkaAutomation.SiteClock.month_start(site_id, now)
 
   @doc "The latest day a raise made at `now` may end: three months ahead."
   @spec latest_end(DateTime.t()) :: DateTime.t()

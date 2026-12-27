@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.Features
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Triggers.{Gather, Taps, Waiting}
   alias MishkaAutomationWeb.{Design, Needs}
   alias MishkaAutomationWeb.Workflow.Tabs.Settings
@@ -115,8 +116,8 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   @doc "The line under a trigger's title."
   @spec detail(MishkaAutomation.Trigger.t()) :: String.t()
-  def detail(%{type: "schedule", settings: settings}) do
-    zone = settings["timezone"] || "Etc/UTC"
+  def detail(%{type: "schedule", settings: settings} = trigger) do
+    zone = zone(settings, trigger.site_id)
 
     case settings["missed"] do
       "skip" -> gettext("{$zone} · a missed time is skipped", zone: zone)
@@ -138,6 +139,13 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   def detail(%{type: "event"}), do: gettext("Every time the event happens.")
   def detail(%{type: "signal"}), do: gettext("Sent by another workflow or an extension.")
   def detail(%{type: type}), do: module(type).info().summary
+
+  defp zone(settings, site_id) do
+    case SiteClock.follows?(settings) do
+      true -> SiteClock.same_text(site_id)
+      false -> settings["timezone"]
+    end
+  end
 
   defp call(%{"verify" => "address"}),
     do: gettext("Another service calls its address, which holds its secret.")

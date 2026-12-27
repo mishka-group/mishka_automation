@@ -25,11 +25,12 @@ defmodule MishkaAutomationWeb.Control.Receipts do
 
   import Ash.Expr, only: [ref: 1]
 
-  alias MishkaAutomation.Helpers.Reads
+  alias MishkaAutomation.Helpers.{Reads, Value}
   alias MishkaAutomation.{Receipt, ReceiptCount}
   alias MishkaAutomation.Receipts.Log, as: ReceiptLog
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Scope
+  alias MishkaAutomation.SiteClock
 
   @doc """
   One page of receipts for `user` that `args` keeps, newest first, after `after_keyset` when
@@ -216,10 +217,11 @@ defmodule MishkaAutomationWeb.Control.Receipts do
   @kinds [verified: [:verified], failed: [:failed], open: [:partial, :unverified]]
 
   @doc """
-  How many receipts ended how on each of the last 30 days (UTC), today last, as `user` may read
+  How many receipts ended how on each of the last 30 days, today last, as `user` may read
   them and narrowed by `args`' operation and site: `%{days: [%{day:, verified:, failed:, open:}],
   median: {fastest, slowest}}`, `open` the partly verified and the not verified, `median` the least and
-  the greatest median time of an hour, in microseconds, nil when none is counted yet.
+  the greatest median time of an hour, in microseconds, nil when none is counted yet. The days are
+  those of the site asked for, else of `user`'s own (`MishkaAutomation.SiteClock`).
 
   The days are read from the counts (`MishkaAutomation.ReceiptCount`), so they stay after the
   receipts are gone. Yesterday and today are counted from the receipts too, for the night has not
@@ -230,11 +232,13 @@ defmodule MishkaAutomationWeb.Control.Receipts do
           median: {non_neg_integer(), non_neg_integer()} | nil
         }
   def days(user, args, now \\ DateTime.utc_now()) do
-    days = Date.range(Date.add(now, 1 - @days), DateTime.to_date(now)) |> Enum.with_index()
     kept = Map.take(args, [:op, :site_id])
-    counted = user |> counts_query(kept) |> aggregated(:hour, user, days)
+    zone = kept[:site_id] |> Value.blank() |> Kernel.||(user.site_id) |> SiteClock.zone()
+    today = now |> SiteClock.shift(zone) |> DateTime.to_date()
+    days = today |> Date.add(1 - @days) |> Date.range(today) |> Enum.with_index()
+    counted = user |> counts_query(kept) |> aggregated(:hour, user, days, zone)
     late = Enum.filter(days, fn {_day, index} -> index >= @days - 2 end)
-    kept = user |> query(kept) |> aggregated(:finished_at, user, late)
+    kept = user |> query(kept) |> aggregated(:finished_at, user, late, zone)
 
     %{
       days:
@@ -270,12 +274,12 @@ defmodule MishkaAutomationWeb.Control.Receipts do
   end
 
   # A count of each kind on each day, in one read.
-  defp aggregated(%{resource: resource} = query, field, user, days) do
+  defp aggregated(%{resource: resource} = query, field, user, days, zone) do
     {first, _index} = hd(days)
 
     aggregates =
       for {day, index} <- days, {kind, statuses} <- @kinds do
-        {from, to} = {start(day), start(Date.add(day, 1))}
+        {from, to} = {SiteClock.starts_at(day, zone), SiteClock.starts_at(Date.add(day, 1), zone)}
 
         of =
           Ash.Query.filter(
@@ -287,7 +291,7 @@ defmodule MishkaAutomationWeb.Control.Receipts do
       end
 
     query
-    |> Ash.Query.filter(^ref(field) >= ^start(first))
+    |> Ash.Query.filter(^ref(field) >= ^SiteClock.starts_at(first, zone))
     |> Ash.Query.unset([:sort])
     |> Ash.aggregate(aggregates ++ medians(resource), Reads.reader(user))
     |> Reads.counted()
@@ -300,8 +304,6 @@ defmodule MishkaAutomationWeb.Control.Receipts do
     do: [{:fastest, :min, field: :median_us}, {:slowest, :max, field: :median_us}]
 
   defp medians(Receipt), do: []
-
-  defp start(day), do: DateTime.new!(day, ~T[00:00:00])
 
   @doc "The receipt `receipt_id` for `user`, or `{:error, :not_found}` for any refused reader."
   @spec trace(map(), String.t()) :: {:ok, struct()} | {:error, :not_found}

@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Resources.Changes.PutEvidence do
 
   alias Ash.Changeset
   alias MishkaAutomation.People
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Workflow.Trust
 
   @impl true
@@ -102,7 +103,7 @@ defmodule MishkaAutomation.Resources.Changes.PutEvidence do
           gettext_noop(
             "The raise ends on {$day}. Then it drops back until someone looks at it again."
           ),
-          day: Calendar.strftime(until, "%-d %b %Y")
+          day: SiteClock.text(until, "%-d %b %Y", changeset.data)
         )
     })
   end

@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Hooks.BuilderAgentAbout do
 
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.HubCall
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Routes
 
   @impl true
@@ -59,7 +60,7 @@ defmodule MishkaAutomation.Hooks.BuilderAgentAbout do
   defp hub(_none), do: nil
 
   defp calls_today(site_id, "" <> client_id) do
-    midnight = DateTime.new!(Date.utc_today(), ~T[00:00:00], "Etc/UTC")
+    midnight = SiteClock.day_start(site_id)
 
     HubCall
     |> Ash.Query.filter(client_id == ^client_id and inserted_at >= ^midnight)

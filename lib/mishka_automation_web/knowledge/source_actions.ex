@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
   require Logger
 
   alias MishkaAutomation.Hub.Error.Raised
+  alias MishkaAutomation.SiteClock
 
   alias MishkaAutomation.Knowledge.{SourceForm, Sources}
   alias MishkaAutomation.KnowledgeSource
@@ -356,7 +357,8 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
   defp reaches(_source), do: gettext("Only the person who added it")
 
   defp next(%{on: false}), do: gettext("Off, it runs again once it is on")
-  defp next(%{next_run_at: at}), do: at(at, gettext("not planned"))
+  defp next(%{next_run_at: nil}), do: gettext("not planned")
+  defp next(%{next_run_at: at} = source), do: SiteClock.full(at, source)
 
   defp at(nil, none), do: none
   defp at(%DateTime{} = at, _none), do: Calendar.strftime(at, "%d %b %Y, %H:%M UTC")

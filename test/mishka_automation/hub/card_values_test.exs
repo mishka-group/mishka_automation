@@ -129,14 +129,7 @@ defmodule MishkaAutomation.Hub.CardValuesTest do
 
     asks!(ctx, ["runs.start", "automation:workflow:archive"])
 
-    {:ok, _zone} =
-      MishkaCmsCore.Settings.put("automation.triggers.timezone", "Asia/Tokyo",
-        site_id: ctx.site.id
-      )
-
-    on_exit(fn ->
-      MishkaCmsCore.Settings.put("automation.triggers.timezone", nil, site_id: ctx.site.id)
-    end)
+    site_zone!(ctx, "Asia/Tokyo")
 
     start = ask!(ctx.admin, ctx.site, "runs.start", %{"input" => %{"workflow_id" => workflow.id}})
     assert "Workflow id: Weekly digest (#{workflow.id})" in lines(start)

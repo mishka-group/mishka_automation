@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Template.WatchSite do
         derives: "sanitize(trim, squish) validate(optional=[string, max_len=120])"
 
       field :timezone, String.t(),
-        default: "Etc/UTC",
+        default: "site",
         derives: "sanitize(trim) validate(string, not_empty, max_len=64)"
 
       field :missed, String.t(),
@@ -113,7 +113,7 @@ defmodule MishkaAutomation.Template.WatchSite do
         required: true
       ],
       Questions.approver_key(context)
-    ] ++ Questions.schedule_keys() ++ Questions.check_keys() ++ Questions.card_keys()
+    ] ++ Questions.schedule_keys(context) ++ Questions.check_keys() ++ Questions.card_keys()
   end
 
   @impl true
