@@ -55,6 +55,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
       empty; the same markup with the design's icon.
     * `alert/1` with `type: :neutral`: the design's grey info box, without the stock icon, title
       and `role="alert"`.
+    * `upload_file_input/1`: the stock one also lists the raw file endings and MIME types it takes;
+      an upload here says them in words, in its description.
     * `question/1` with nothing to type: the design's confirm is 484px wide with a Space Grotesk
       title, a bolder Cancel and a button only as wide as its words. A question that asks for a
       word to type is the stock one.
@@ -592,6 +594,12 @@ defmodule MishkaAutomationWeb.UIAdapter do
     |> assign_new(:class, fn -> [@field, "h-[42px] px-[13px]", Components.mono_font()] end)
     |> super()
   end
+
+  @doc """
+  The stock file input without its line "Accepted: .pdf, audio/*": the ends of file names and MIME
+  types are for the browser. The field's description says in words what a file may be.
+  """
+  def upload_file_input(assigns), do: assigns |> assign(:accept, nil) |> super()
 
   @doc """
   A `:neutral` notice as the design's info box: one line of help on the warm grey in a thin
