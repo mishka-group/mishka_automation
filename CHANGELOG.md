@@ -10,6 +10,9 @@
 - "New task" on Coding agents and "Add a case" of a suite say when the site, or the picked project, has no connection to
   GitHub yet, with the way to Settings, Connections. The line under Connection says whether there is none, one that is
   used by itself, or more to pick from. Before, an empty field read "The only one of this site".
+- A template whose job has no model on the site is set up with one that has: Default is picked already when it can do the
+  work, else the first job that can, and "Leave it, a model comes later" stands last. A template that looks at pictures
+  offers only jobs whose model reads them, and says so when there is none.
 - An AI step whose request the provider turned down, or that a budget stopped for good, is not tried again on a site of
   any language. Before, only a site in English knew it: every other one tried the step again.
 - A run and an answer of the assistant that a budget, a provider's cap or a group's budget stopped link it on a site of

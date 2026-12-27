@@ -41,9 +41,10 @@ defmodule MishkaAutomation.AI.Unanswered do
 
   @doc """
   What the steps of `steps` that a run would stop at ask in vain, each once: `named`, the job or the
-  model as `MishkaAutomation.AI.Builder.Offers.named/1` writes it, and `why`. The queries of `steps/2`.
+  model as `MishkaAutomation.AI.Builder.Offers.named/1` writes it, `why`, and `picture?`, whether it is
+  to look at a picture. The queries of `steps/2`.
   """
-  @spec asks([map()], String.t()) :: [%{named: String.t(), why: String.t()}]
+  @spec asks([map()], String.t()) :: [%{named: String.t(), why: String.t(), picture?: boolean()}]
   def asks(steps, site_id) do
     {asking, silent} = read(steps, site_id)
 
@@ -51,7 +52,7 @@ defmodule MishkaAutomation.AI.Unanswered do
         stops?(asks, silent),
         ask <- asks -- [judge()],
         uniq: true,
-        do: %{named: Offers.named(ask), why: silent[ask]}
+        do: %{named: Offers.named(ask), why: silent[ask], picture?: ask["picture"] == true}
   end
 
   # Each AI step with what it asks, and the sentence of every ask no model answers.

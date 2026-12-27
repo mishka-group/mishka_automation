@@ -145,7 +145,8 @@ defmodule MishkaAutomationWeb.Template.Setup do
   defp typed?(%{entry: %{} = entry, answers: answers, meta: meta} = assigns),
     do:
       answers != Template.default_answers(entry) or meta[:name] != entry.name or
-        meta[:instead] not in [nil, %{}] or meta[:project_id] != assigns.first_project
+        meta[:instead] != Need.picked(assigns.needs, %{}) or
+        meta[:project_id] != assigns.first_project
 
   defp typed?(_no_template), do: false
 
@@ -166,12 +167,12 @@ defmodule MishkaAutomationWeb.Template.Setup do
         run: nil,
         created: false,
         try_error: nil,
-        try_steps: Try.steps(entry, nil, []),
-        meta: Map.put(socket.assigns.meta, :instead, %{})
+        try_steps: Try.steps(entry, nil, [])
       )
 
     new_socket
-    |> assign(:needs, needs(new_socket, new_socket.assigns.answers))
+    |> assign(:meta, Map.put(socket.assigns.meta, :instead, %{}))
+    |> read_needs(new_socket.assigns.answers)
     |> assign(:lacking, Template.lacking(entry, context[:site_id], context.actor))
     |> projects()
   end
@@ -198,14 +199,14 @@ defmodule MishkaAutomationWeb.Template.Setup do
       created: false,
       try_error: nil
     )
-    |> assign(:needs, Template.needs(entry, site_id(socket), actor, Kept.answers(typed, entry)))
     |> assign(:lacking, Template.lacking(entry, site_id(socket), actor))
     |> assign(:try_steps, Try.steps(entry, nil, []))
     |> assign(:meta, %{
       name: typed.meta["name"] || entry.name,
       project_id: typed.meta["project_id"],
-      instead: typed.meta["instead"] || %{}
+      instead: typed.meta["instead"]
     })
+    |> read_needs(Kept.answers(typed, entry))
     |> projects()
   end
 
@@ -284,7 +285,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
       gettext("{$name} is connected. The check passed.", name: to_string(name))
     )
 
-    assign(socket, needs: needs(socket, socket.assigns.answers), connecting: nil)
+    socket |> assign(:connecting, nil) |> read_needs(socket.assigns.answers)
   end
 
   defp heard(socket, {:form_cancelled, Connection}) do
@@ -295,7 +296,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
   defp heard(%{assigns: %{entry: %{}}} = socket, %Phoenix.Socket.Broadcast{
          payload: %Ash.Notifier.Notification{resource: Connection}
        }),
-       do: assign(socket, :needs, needs(socket, socket.assigns.answers))
+       do: read_needs(socket, socket.assigns.answers)
 
   defp heard(socket, %Phoenix.Socket.Broadcast{
          payload: %Ash.Notifier.Notification{resource: Connection}
@@ -322,7 +323,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
       |> assign(:answers, answers)
 
     case renewed do
-      true -> assign(new_socket, :needs, needs(new_socket, answers))
+      true -> read_needs(new_socket, answers)
       false -> new_socket
     end
   end
@@ -345,9 +346,11 @@ defmodule MishkaAutomationWeb.Template.Setup do
   defp blank_nil(""), do: nil
   defp blank_nil(value), do: value
 
-  defp needs(socket, answers),
-    do:
-      Template.needs(socket.assigns.entry, site_id(socket), socket.assigns.context.actor, answers)
+  # What the template needs with `answers`, and what is picked in place of what the site lacks.
+  defp read_needs(%{assigns: %{entry: entry, meta: meta, context: context}} = socket, answers) do
+    needs = Template.needs(entry, site_id(socket), context.actor, answers)
+    assign(socket, needs: needs, meta: %{meta | instead: Need.picked(needs, meta.instead)})
+  end
 
   defp read_try(socket, run_id) do
     opts = opts(socket)

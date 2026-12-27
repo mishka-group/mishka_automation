@@ -91,6 +91,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   alias MishkaAutomation.{Plugins, SavedTemplate, Scope, Template, TemplateFeature, Topics}
   alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Template.Need
   alias MishkaAutomation.Template.Page.{Kept, SiteForm, UseForm}
   alias MishkaAutomationWeb.{Components, Helpers, Leave, PageFilters, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
@@ -193,6 +194,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       true ->
         typed = Kept.get(context.actor.id, entry.key)
         answers = Kept.answers(typed, entry)
+        needs = Template.needs(entry, context[:site_id], context.actor, answers)
 
         socket
         |> opened_again()
@@ -200,8 +202,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
           used: true,
           use_typed: typed,
           use_answers: answers || %{},
-          use_instead: typed.meta["instead"] || %{},
-          use_needs: Template.needs(entry, context[:site_id], context.actor, answers),
+          use_instead: Need.picked(needs, typed.meta["instead"]),
+          use_needs: needs,
           use_lacking: Template.lacking(entry, context[:site_id], context.actor)
         )
         |> feature_state()
@@ -236,10 +238,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
            Windows.open?(socket.assigns, UseWindow.window()) do
       true ->
         needs = Template.needs(entry, site_id, context.actor, socket.assigns.use_answers)
+        instead = Need.picked(needs, %{})
+
+        # A form that holds changes keeps what it has, so what is picked already is put in it.
+        entry
+        |> UseWindow.form_id(socket.assigns.form_round)
+        |> MishkaGervaz.Form.Web.Live.put_values(%{instead: instead})
 
         new_socket
         |> assign(
-          use_instead: %{},
+          use_instead: instead,
           use_needs: needs,
           use_lacking: Template.lacking(entry, site_id, context.actor)
         )

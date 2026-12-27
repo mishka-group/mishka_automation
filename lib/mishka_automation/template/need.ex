@@ -20,8 +20,9 @@ defmodule MishkaAutomation.Template.Need do
 
   @typedoc """
   What a site lacks of what the steps use: `why`, a sentence, and `instead`, one `:key_map` select
-  for each thing another one can stand in for, its first choice empty (it is left as it is). None
-  when the site has nothing to offer.
+  for each thing another one can stand in for. Its last choice is `later/0`, which leaves it as it
+  is, and its `:default` the one picked until a person picks another. None when the site has nothing
+  to offer.
   """
   @type missing :: %{why: String.t(), instead: [keyword()]}
 
@@ -43,6 +44,41 @@ defmodule MishkaAutomation.Template.Need do
   @spec keys([map()]) :: [keyword()]
   def keys(needs), do: Enum.flat_map(needs, &(&1[:instead] || []))
 
+  @doc "The value of the choice that leaves what is missing as it is."
+  @spec later() :: String.t()
+  def later, do: "later"
+
+  @doc """
+  What stands in for what `needs` lack, by the name of its key: what a person `typed` while that is
+  still offered, else the key's `:default`.
+  """
+  @spec picked([map()], map() | nil) :: %{String.t() => String.t()}
+  def picked(needs, typed) do
+    for key <- keys(needs),
+        name = to_string(key[:name]),
+        value = offered(key, (typed || %{})[name]) || key[:default],
+        into: %{},
+        do: {name, value}
+  end
+
+  defp offered(key, value),
+    do: Enum.find_value(key[:options], fn {_label, offered} -> offered == value && value end)
+
+  @doc """
+  The words of what `picked` puts in place of what `need` lacks: the choices' labels, joined with a
+  comma.
+  """
+  @spec stand_ins(map(), map() | nil) :: String.t()
+  def stand_ins(need, picked) do
+    for key <- keys([need]),
+        {label, value} <- key[:options],
+        value == (picked || %{})[to_string(key[:name])],
+        uniq: true do
+      label
+    end
+    |> Enum.join(", ")
+  end
+
   @doc "The needs of `needs` the site lacks and nothing `picked` stands in for."
   @spec open([map()], map() | nil) :: [map()]
   def open(needs, picked) do
@@ -50,7 +86,7 @@ defmodule MishkaAutomation.Template.Need do
   end
 
   defp settled?([_one | _more] = keys, picked),
-    do: Enum.all?(keys, &(picked[to_string(&1[:name])] not in [nil, ""]))
+    do: Enum.all?(keys, &(picked[to_string(&1[:name])] not in [nil, "", later()]))
 
   defp settled?(_none, _picked), do: false
 end
