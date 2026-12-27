@@ -277,6 +277,7 @@ defmodule MishkaAutomation.AI.Conformance do
           {:passed, sentence} -> {:passed, sentence, nil}
           {:passed, sentence, answer} -> {:passed, sentence, answer}
           {:failed, sentence} -> {:failed, sentence, nil}
+          {:no_chat, sentence} -> {:no_chat, sentence, nil}
           {:not_run, sentence} -> {:not_run, sentence, nil}
           {:stopped, sentence} -> {:stopped, sentence}
         end
@@ -287,6 +288,9 @@ defmodule MishkaAutomation.AI.Conformance do
 
   defp kept_answer(ctx, check, answer),
     do: put_in(ctx, [:answers, Plugins.key(check)], answer)
+
+  defp result(check, model, :no_chat, sentence),
+    do: %{result(check, model, :failed, sentence) | chat?: false}
 
   defp result(check, model, state, sentence) do
     {:ok, result} =
@@ -439,18 +443,19 @@ defmodule MishkaAutomation.AI.Conformance do
   @doc """
   Asks the model of `ctx` `content` as one user message, through `MishkaAutomation.AI.Call`:
   `kind` `:text` or `:object` (`extra` then names the `schema`). `extra` is merged over the
-  check's request (`tools`, `system`, `effort`, `max_tokens`…). Answers what the call answers.
+  check's request (`tools`, `system`, `effort`, `max_tokens`…), `opts` are the call's. Answers what
+  the call answers.
   """
-  @spec ask(ctx(), :text | :object, String.t(), map()) :: Call.result()
-  def ask(ctx, kind, content, extra \\ %{}) do
+  @spec ask(ctx(), :text | :object, String.t(), map(), keyword()) :: Call.result()
+  def ask(ctx, kind, content, extra \\ %{}, opts \\ []) do
     request =
       ctx.request
       |> Map.put(:messages, [%{role: "user", content: content}])
       |> Map.merge(extra)
 
     case kind do
-      :text -> Call.text(request)
-      :object -> Call.object(request)
+      :text -> Call.text(request, opts)
+      :object -> Call.object(request, opts)
     end
   end
 

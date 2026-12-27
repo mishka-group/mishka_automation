@@ -3,6 +3,11 @@
 ## 0.0.1
 
 - Initial version
+- A server of your own that writes out speech and has no chat is added without a sentence that reads as a failure: the
+  window says that it is added, that it gives no list of its models where that is so, and where to pick its model. A
+  refused key and a server that does not answer stay errors.
+- "Model for voice notes" offers the models you added to a server of your own, but those that are off or passed the test
+  of a chat. Any other id is still taken as it is typed.
 - "New task" on Coding agents asks for a role in its project that may start runs, as starting a workflow there does. The
   window offers only those projects. A site's owner and a master make a task in any project, as before.
 - The same role is asked to give a task to an agent, to run it again, to run its checks again and to let its machine push

@@ -241,7 +241,11 @@ defmodule MishkaAutomation.AI.Call do
   @spec tried_again_event() :: [atom()]
   def tried_again_event, do: @tried_again
 
-  @doc "The model's answer as text, see the moduledoc."
+  @doc """
+  The model's answer as text, see the moduledoc. `on_failed` (in `opts` of every call) is called with
+  the HTTP status of each answer of the provider that failed it, nil for one that did not answer, so
+  who asks need not read it out of a sentence.
+  """
   @spec text(Request.t() | map(), keyword()) :: result()
   def text(request, opts \\ []), do: call(:text, request, opts)
 
@@ -619,7 +623,8 @@ defmodule MishkaAutomation.AI.Call do
         spec: plugin.spec(ModelProvider.as_map(provider), model.model_id),
         abilities:
           Provider.model_abilities(plugin, ModelProvider.as_map(provider), model.model_id),
-        on_chunk: Keyword.get(opts, :on_chunk)
+        on_chunk: Keyword.get(opts, :on_chunk),
+        on_failed: Keyword.get(opts, :on_failed)
       }
 
       keyed(sent, keys(chosen))
@@ -956,6 +961,7 @@ defmodule MishkaAutomation.AI.Call do
     ]
 
     unheard(error, sent)
+    failed(error, sent[:on_failed])
 
     Said.warn(error, %{
       provider: sent.chosen.provider.slug,
@@ -978,6 +984,9 @@ defmodule MishkaAutomation.AI.Call do
   end
 
   defp unheard(_error, _live), do: :ok
+
+  defp failed(_error, nil), do: :ok
+  defp failed(error, on_failed), do: on_failed.(Said.status(error))
 
   defp ended(sentence, true), do: {:failed, sentence}
   defp ended(sentence, false), do: {:error, sentence}

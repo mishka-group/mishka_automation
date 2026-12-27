@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Test.{AI, AIStandIn}
+  alias MishkaAutomation.Test.Helpers.Http
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -68,6 +69,22 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       |> unmarked()
       |> String.split()
       |> Enum.join(" ")
+
+  # A server of the site's own is added in the window with the model base.en, and answers every chat
+  # with `status` and `body`. Answers the page after its test and its words.
+  defp own_server!(ctx, status, body, type \\ "application/json") do
+    port = Http.listen!(fn _asked -> {status, [{"content-type", type}], body} end)
+    view = open(ctx.site_conn, "local")
+    view |> element("[data-testid=provider-add]") |> render_click()
+    typed = %{"address" => "http://localhost:#{port}/v1", "model" => "base.en"}
+    view |> form("#provider-key-form-1-form") |> render_submit(%{"form" => typed})
+    settled(view)
+    Oban.drain_queue(queue: :automation)
+    {view, view |> settled() |> unmarked()}
+  end
+
+  defp own_servers(ctx),
+    do: ctx.site.id |> Providers.list() |> Enum.filter(&(&1.kind == "local" and &1.on?))
 
   defp stat(view, key), do: text(view, "[data-testid=provider-stat-#{key}]")
 
@@ -627,6 +644,56 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
              |> element("[data-testid=settings-provider-#{provider.slug}]")
              |> render()
              |> unmarked() =~ "Did not pass its test"
+    end
+
+    test "a server with no list of models and no chat, as one of Whisper, is added and says what to do",
+         ctx do
+      AI.key_check(404)
+      {view, said} = own_server!(ctx, 404, ~s({"detail":"Not Found"}))
+
+      refute has_element?(view, "[data-testid=provider-key-refused]")
+      assert said =~ "is added. It gives no list of its models"
+      assert said =~ "type the id of each one you add under Models"
+      assert said =~ "It answers no chat at this address (The provider answered 404: Not Found)."
+      assert said =~ "pick it in Settings, Knowledge"
+
+      assert [%{models: [%{name: "base.en"}]}] = own_servers(ctx)
+    end
+
+    test "a server with a list of models says nothing of one", ctx do
+      {_view, said} = own_server!(ctx, 404, "Not here", "text/plain")
+      assert said =~ "is connected. Testing its models now."
+      refute said =~ "no list of its models"
+      assert said =~ "(The provider answered 404: no reason given)."
+    end
+
+    test "a key replaced on a server with no chat is replaced, not added", ctx do
+      AI.key_check(404)
+      {_view, _said} = own_server!(ctx, 404, ~s({"detail":"Not Found"}))
+      [%{id: slug}] = own_servers(ctx)
+
+      view = open(ctx.site_conn, slug)
+      view |> element("[data-testid=provider-key]") |> render_click()
+      typed = %{"address_key" => "lk-test-not-a-real-key-08", "why" => "It asks for one now"}
+      view |> form("#provider-key-form-1-form") |> render_submit(%{"form" => typed})
+      settled(view)
+      Oban.drain_queue(queue: :automation)
+
+      said = view |> settled() |> unmarked()
+      refute has_element?(view, "[data-testid=provider-key-refused]")
+      assert said =~ "The key was replaced. Testing it now."
+      refute said =~ "is added"
+      assert said =~ "It answers no chat at this address"
+    end
+
+    for {status, said} <- [
+          {401, "The provider refused the key."},
+          {400, "The provider answered 400: No."}
+        ] do
+      test "a server whose first call answers #{status} still keeps the window open", ctx do
+        {view, _said} = own_server!(ctx, unquote(status), ~s({"error":{"message":"No."}}))
+        assert text(view, "[data-testid=provider-key-refused]") =~ unquote(said)
+      end
     end
 
     test "a key is checked first with one listing call on its wire, signed with that key", ctx do

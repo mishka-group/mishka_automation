@@ -63,8 +63,16 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
   # A provider at an address a person types may run on the site's own server (`address?/1`).
   @context %{secret_noun: :key, secret_hosts: Address.itself()}
 
-  @typedoc "What was saved: the provider's slug, the connection's name and whether its test started."
-  @type saved :: %{slug: String.t(), connection_name: String.t() | nil, tested: boolean()}
+  @typedoc """
+  What was saved: the provider's slug, the connection's name, whether its test started and whether
+  its address gives no list of its models.
+  """
+  @type saved :: %{
+          slug: String.t(),
+          connection_name: String.t() | nil,
+          tested: boolean(),
+          unlisted: boolean()
+        }
 
   @doc """
   Saves what the key window of the provider `typed.provider` (a slug of `site_id`, or the key of a
@@ -82,8 +90,9 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
 
     with %{} = provider <- Providers.find(site_id, id) || {:error, :refused},
          [] <- refusals(typed, provider, site_id),
-         :ok <- key_checked(site_id, provider, typed) do
-      written(actor, site_id, provider, typed)
+         {:ok, unlisted?} <- key_checked(site_id, provider, typed),
+         {:ok, saved} <- written(actor, site_id, provider, typed) do
+      {:ok, Map.put(saved, :unlisted, unlisted?)}
     else
       [_ | _] = refusals -> {:error, refusals}
       error -> error
@@ -276,8 +285,8 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
       %{checked: {refused, sentence}} when refused in [:refused, :error] ->
         {:error, {:key_refused, sentence}}
 
-      _checked ->
-        :ok
+      checked ->
+        {:ok, checked[:listed?] == false}
     end
   end
 
