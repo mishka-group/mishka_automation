@@ -53,13 +53,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
       MishkaAutomationWeb.SidebarMenu.permissions("automation.knowledge.note")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :note})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Knowledge.{NoteForm, NotePage, Share}
   alias MishkaAutomation.Knowledge.Page.{NoteEditForm, NoteMoveForm}
   alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, RecordSite, Routes, UIAdapter}
   alias MishkaAutomationWeb.Knowledge.{NoteActions, NoteTabs, ShareActions, Words}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
@@ -335,7 +336,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
       <RecordPage.not_here
         :if={@missing == :not_here}
         title={gettext("This note is not here")}
-        text={gettext("It may belong to another site, or the address may be wrong.")}
+        text={
+          RecordSite.why(
+            @current_user,
+            gettext("It may belong to another site, or the address may be wrong.")
+          )
+        }
         back={gettext("Back to Knowledge")}
         navigate={Routes.knowledge_path()}
         testid="knowledge-note-not-here"

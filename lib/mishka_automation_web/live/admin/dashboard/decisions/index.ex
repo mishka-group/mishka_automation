@@ -96,6 +96,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.decisions")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :card})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   require Ash.Query
@@ -115,7 +116,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.{Asker, Draft, Parts, Press, RejectWindow, ToolKey}
-  alias MishkaAutomationWeb.{Leave, PersonLink, Routes}
+  alias MishkaAutomationWeb.{Leave, PersonLink, RecordSite, Routes}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
@@ -1520,10 +1521,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp none_text(tab, deck, picks, card_id, user) do
     cond do
-      deck.ended -> ended_text(deck.ended, user)
-      is_binary(card_id) -> gettext("It is gone, or it is not yours to answer.")
-      none_narrowed?(deck, picks) -> narrowed_text()
-      true -> none_text(tab, deck)
+      deck.ended ->
+        ended_text(deck.ended, user)
+
+      is_binary(card_id) ->
+        RecordSite.why(user, gettext("It is gone, or it is not yours to answer."))
+
+      none_narrowed?(deck, picks) ->
+        narrowed_text()
+
+      true ->
+        none_text(tab, deck)
     end
   end
 

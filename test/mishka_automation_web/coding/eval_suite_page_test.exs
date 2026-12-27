@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.Coding.EvalSuitePageTest do
     master = create_admin("coding-evals-master@example.com")
     AdminSite.keep(master, site.id)
     project = create_project!([name: "Shop"], actor: admin, tenant: site.id)
-    CodeShelf.connection!(actor: admin, tenant: site.id)
+    connection = CodeShelf.connection!(actor: admin, tenant: site.id)
 
     CodeShelf.stand!(%{
       "GET /repos/octo-org/site" => CodeShelf.repository(),
@@ -41,6 +41,7 @@ defmodule MishkaAutomationWeb.Coding.EvalSuitePageTest do
     %{
       admin: admin,
       project: project,
+      connection: connection,
       suite: suite,
       conns: [log_in(build_conn_for_host(), admin), log_in(build_conn_for_host(), master)]
     }
@@ -124,6 +125,32 @@ defmodule MishkaAutomationWeb.Coding.EvalSuitePageTest do
                Enum.find(cases(ctx), &(&1.id == kase.id))
 
       assert input["base"] == CodeShelf.sha()
+    end
+  end
+
+  test "a new case says which connection it uses, and when the site has none", ctx do
+    unconnected = "#eval-case-window [data-testid=coding-unconnected]"
+
+    for conn <- ctx.conns do
+      view = open(conn)
+      view |> element("[data-testid=eval-suite-add]") |> render_click()
+      refute has_element?(view, unconnected)
+      assert text(view, "#eval-case-window") =~ "There is one for this project."
+    end
+
+    :ok = Ash.destroy!(ctx.connection, actor: ctx.admin, tenant: ctx.site.id)
+
+    for conn <- ctx.conns do
+      view = open(conn)
+      view |> element("[data-testid=eval-suite-add]") |> render_click()
+      assert text(view, unconnected) =~ "This site has no connection to GitHub yet"
+
+      assert has_element?(
+               view,
+               unconnected <> " a[href='#{Routes.settings_path("connections")}']"
+             )
+
+      assert text(view, "#eval-case-window") =~ "There is none to pick yet."
     end
   end
 
