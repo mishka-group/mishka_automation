@@ -206,7 +206,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
               <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
                 {gettext(
                   ".input {$count :number}\n.match $count\none {{{$count} step. Press a step to see what it does and how it did.}}\n* {{{$count} steps. Press a step to see what it does and how it did.}}",
-                  count: length(@lane)
+                  count: Page.step_count(@lane)
                 )}
               </div>
             </div>
@@ -244,7 +244,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                   stop_class(step.state)
                 ]}>
                   <Components.glyph :if={step.state == :done} name="check" size={13} stroke="2.4" />
-                  <span :if={step.state != :done}>{step.index}</span>
+                  <span :if={step.state != :done and step.number}>{step.number}</span>
+                  <Components.glyph
+                    :if={step.state != :done and is_nil(step.number)}
+                    name={Design.step_kind(step.kind).icon}
+                    size={13}
+                  />
                 </span>
                 <span class={[
                   "mt-[3px] -mb-[5px] min-h-2.5 w-0.5 flex-auto",

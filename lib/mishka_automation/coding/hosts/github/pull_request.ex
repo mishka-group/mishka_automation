@@ -146,7 +146,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
     do: %{
       connection: gettext("Connection"),
       repository: gettext("Repository"),
-      branch: gettext("Pushed branch"),
+      branch: gettext("Branch"),
       tree: gettext("Tree the checks ran on"),
       base: gettext("Goes into"),
       title: gettext("Title"),
@@ -226,7 +226,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
 
     for {name, value} <- [
           {gettext("Repository"), asked.repository},
-          {gettext("Pushed branch"), asked.branch},
+          {if(asked.task == "", do: gettext("Pushed branch"), else: gettext("Branch to push")),
+           asked.branch},
           {gettext("Goes into"), into(asked.base)},
           {gettext("Title"), asked.title},
           {gettext("What it says"), asked.body},

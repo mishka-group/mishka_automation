@@ -10,6 +10,8 @@ defmodule MishkaAutomationWeb.Coding.WordsTest do
 
   use ExUnit.Case, async: true
 
+  import MishkaCmsCore.Localized, only: [unmark: 1]
+
   alias Ash.Resource.Info
   alias MishkaAutomation.{CodingLine, CodingMachine, CodingMessage, CodingSubmit, CodingTask}
 
@@ -68,6 +70,25 @@ defmodule MishkaAutomationWeb.Coding.WordsTest do
       task = %CodingTask{kind: kind}
       assert said?(JobWords.taken_over(task)) and said?(MachineWords.work(task))
     end
+  end
+
+  test "what a task cost, a small amount too" do
+    for {cost, words} <- [
+          {"0.0038", "<$0.01, as its machine says"},
+          {"1.234", "$1.23, as its machine says"},
+          {"0", "its agent does not say"}
+        ] do
+      task = %CodingTask{cost: Decimal.new(cost)}
+      assert task |> JobWords.cost() |> unmark() == words
+    end
+  end
+
+  test "who wrote to an agent: a person, or its workflow when a step sent the work back" do
+    who =
+      &JobWords.speaker(%CodingMessage{from: &1, person_text: nil}, %CodingTask{}, %{id: "me"})
+
+    assert %{who: "A person", side: :person} = who.(:person)
+    assert %{who: "The workflow", side: :site} = who.(:workflow)
   end
 
   test "a line of a log" do

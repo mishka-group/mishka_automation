@@ -1715,6 +1715,29 @@ defmodule MishkaAutomation.Workflow.Draft do
   def made?(_step), do: false
 
   @doc """
+  Each of `steps` with its place and its number among the steps a person made. A join or a check
+  a pipe compiled to has a place and no number, so the numbers go as far as a count of the steps.
+
+      iex> steps = [%{"id" => "read"}, %{"id" => "read__loop"}, %{"id" => "tell"}]
+      iex> for {step, {place, number}} <- MishkaAutomation.Workflow.Draft.numbered(steps), do: {step["id"], place, number}
+      [{"read", 0, 1}, {"read__loop", 1, nil}, {"tell", 2, 2}]
+  """
+  @spec numbered([map()]) :: [{map(), {non_neg_integer(), pos_integer() | nil}}]
+  def numbered(steps) do
+    {numbered, _last} =
+      steps
+      |> Enum.with_index()
+      |> Enum.map_reduce(0, fn {step, at}, last ->
+        case made?(step) do
+          true -> {{step, {at, nil}}, last}
+          false -> {{step, {at, last + 1}}, last + 1}
+        end
+      end)
+
+    numbered
+  end
+
+  @doc """
   The ids of the steps a person made on the line of the start `key` (`nil` is the main one's), in
   the definition's order: the steps a run of it counts and its cards number, as the publish window
   and the lane count them. The ones a group or a pipe compiled to are not among them.

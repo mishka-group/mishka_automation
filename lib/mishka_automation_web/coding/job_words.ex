@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding.Dispatch.Tried
-  alias MishkaAutomation.{CodingLine, CodingMessage, CodingTask}
+  alias MishkaAutomation.{CodingLine, CodingMessage, CodingTask, Spend}
   alias MishkaAutomationWeb.Coding.{MachineWords, TaskWords}
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Templates.RunRows
@@ -63,9 +63,7 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
   def cost(%{cost: cost}) do
     case Decimal.gt?(cost, 0) do
       true ->
-        gettext("${$cost}, as its machine says",
-          cost: cost |> Decimal.round(2) |> Decimal.to_string(:normal)
-        )
+        gettext("{$cost}, as its machine says", cost: Spend.Words.cost(cost, 0))
 
       false ->
         gettext("its agent does not say")
@@ -96,6 +94,9 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
   @spec speaker(CodingLine.t() | CodingMessage.t(), CodingTask.t(), map()) :: map()
   def speaker(%CodingMessage{person_id: id}, _task, %{id: id}),
     do: speaker(gettext("You"), :person, "user", "bg-[#5b57d6] text-white")
+
+  def speaker(%CodingMessage{from: :workflow}, _task, _user),
+    do: speaker(gettext("The workflow"), :site, "flow", "bg-[#e9f6ef] text-[#177a53]")
 
   def speaker(%CodingMessage{person_text: name}, _task, _user),
     do: speaker(name || gettext("A person"), :person, "user", "bg-[#eeedfb] text-[#4f4bcc]")

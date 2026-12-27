@@ -345,6 +345,9 @@ a shell and the agents, named in `MISHKA_RUNNER_IMAGE`. `runner/priv/image/Docke
 Docker's usual seccomp profile is on. There is no user namespace of its own, and `/tmp` may hold programs,
 since builds need that; work from outside therefore waits for a strict sandbox.
 
+At each start of Claude Code its log says once `The box asked the site: 400`. That is no fault: the client first asks
+`server/discover` of the MCP revision 2026-07-28, which the hub refuses, and goes on with `initialize`.
+
 **The way out** (`MishkaRunner.Door`) is for the setup, the checks and the agents, to the hosts the signed work
 lists and to nothing else: whole names, port 443, no address of the machine's own network. A tunnel carries TLS
 for the name it was asked for: the door reads the name in the first words of TLS and closes for another one, for
@@ -718,7 +721,7 @@ outside the run ([ADR 0063](adr/0063-a-step-waits-for-work-done-outside.md)), an
   `failed` (it did not fit, or a check failed, after the last round), `stopped` (a person stopped it). A pipe may follow each,
   such as from `late` to a step with a model of the site.
 - **One task for a step of a run**, whatever runs the step twice. A later round of a loop is the same task,
-  ready again on the same branch, with what sent it back as a message. Each item of a For each has a task of
+  ready again on the same branch, with what sent it back as a message of the workflow: the `note` of the step that did, or its values by name. Each item of a For each has a task of
   its own, and so has each of two steps side by side: never two agents on one branch.
 - **With a repository** the step names the connection that reaches it and, when it wants fewer than all, its
   checks. The step fails at once when its run may not use the connection or the site has no server runner. The

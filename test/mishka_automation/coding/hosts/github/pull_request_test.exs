@@ -179,6 +179,14 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestTest do
     end
   end
 
+  test "its card says that the branch of a coding task is still to push", ctx do
+    settings = settings(%{"task" => "{{input.branch}}"})
+    run = run!(ctx, workflow!(ctx, 1, settings))
+    names = for row <- card(ctx, run).decision["look"]["rows"], do: row["name"]
+    assert "Branch to push" in names
+    refute "Pushed branch" in names
+  end
+
   test "a second run of the same branch answers the open one", ctx do
     stand!(ready(%{"GET /repos/octo-org/site/pulls" => [pull("agent/fix-12")]}))
     run = run!(ctx, workflow!(ctx, 4))

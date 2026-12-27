@@ -61,6 +61,13 @@ defmodule MishkaAutomation.Template.GitHub do
   def connection_key(context, kinds \\ nil),
     do: Questions.service_key(context, @connection, kinds)
 
+  @doc "What a coding agent is told of its answer, which a template puts into the text of a pull request."
+  @spec pull_request_text() :: String.t()
+  def pull_request_text do
+    "What you hand in as your answer is the text of the pull request, for people who did not see the work: " <>
+      "what was wrong, what you changed and why. Write nothing in it about commits, the branch or pushing."
+  end
+
   @doc "The start both take: GitHub's webhook, its secret in the address."
   @spec trigger() :: map()
   def trigger, do: %{"type" => "webhook", "settings" => %{"verify" => "address"}}

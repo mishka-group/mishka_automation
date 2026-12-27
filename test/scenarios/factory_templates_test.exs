@@ -70,6 +70,19 @@ defmodule MishkaAutomation.Scenarios.FactoryTemplatesTest do
     end
   end
 
+  test "each that opens a pull request tells its agent that the answer is its text", ctx do
+    for {key, step} <- [{"issue_to_pr", "fix"}, {"pr_babysitter", "fix"}, {"cve_watch", "task"}] do
+      workflow = MishkaAutomation.create_from_template!(key, %{}, opts(ctx))
+      steps = Map.new(workflow.draft["steps"], &{&1["id"], &1["settings"]})
+
+      assert steps[step]["task"] =~ MishkaAutomation.Template.GitHub.pull_request_text()
+
+      assert steps
+             |> Map.values()
+             |> Enum.any?(&(to_string(&1["body"]) =~ "steps.#{step}.output.answer"))
+    end
+  end
+
   describe "de-duplicate first" do
     defp opened(title, action \\ "opened"),
       do: %{"action" => action, "issue" => %{"number" => 12, "title" => title}}

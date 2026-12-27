@@ -297,7 +297,7 @@ defmodule MishkaAutomation.Coding.Template.PrBabysitter do
         "name" => gettext("Fix it"),
         "settings" =>
           github(answers, %{
-            "task" => String.trim(@task),
+            "task" => @task <> "\n" <> GitHub.pull_request_text(),
             "title" => gettext("Fix for") <> " {{steps.news.output.title}}",
             "from" => "{{steps.news.output.branch}}",
             "input" => [

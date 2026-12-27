@@ -1245,11 +1245,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       title={(@it && @it.name) || gettext("A step")}
       sub={
         @it &&
-          gettext("Step {$i} of {$n} · {$kind}",
-            i: @it.index,
-            n: length(@lane),
-            kind: Design.step_kind(@it.kind).label
-          )
+          step_place(@it, @lane)
       }
       icon={(@it && Design.step_kind(@it.kind).icon) || "flow"}
       ui={UIAdapter}
@@ -1358,6 +1354,17 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       </:actions>
     </Windows.drawer>
     """
+  end
+
+  # The check of a loop is drawn in the lane and is no step a person made, so it has no number.
+  defp step_place(%{number: nil, kind: kind}, _lane), do: Design.step_kind(kind).label
+
+  defp step_place(%{number: number, kind: kind}, lane) do
+    gettext("Step {$i} of {$n} · {$kind}",
+      i: number,
+      n: Page.step_count(lane),
+      kind: Design.step_kind(kind).label
+    )
   end
 
   ## A version

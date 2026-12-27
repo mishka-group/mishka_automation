@@ -165,7 +165,7 @@ defmodule MishkaAutomationWeb.Run.Page do
     ordered = in_order(run, &reached_at(&1, attempts, gates))
     ends = ends(run)
 
-    for {step, {position, number}} <- numbered(ordered) do
+    for {step, {position, number}} <- Draft.numbered(ordered) do
       tries = Map.get(attempts, step["id"], [])
       last = List.last(tries) || Map.get(gates, step["group"])
       at = at(last, step, run)
@@ -239,22 +239,6 @@ defmodule MishkaAutomationWeb.Run.Page do
     do: [meta, gettext("receipt failed")] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" · ")
 
   defp receipt_meta(meta, _receipt), do: meta
-
-  # Each step with its place in the lane and its number among the steps a person made; a join or a
-  # check a pipe compiled to has a place and no number, so the numbers go as far as `steps_total`.
-  defp numbered(steps) do
-    {numbered, _last} =
-      steps
-      |> Enum.with_index()
-      |> Enum.map_reduce(0, fn {step, at}, last ->
-        case Draft.made?(step) do
-          true -> {{step, {at, nil}}, last}
-          false -> {{step, {at, last + 1}}, last + 1}
-        end
-      end)
-
-    numbered
-  end
 
   # What a step of a group says of the branches that ended on an outcome nothing follows: its own
   # outcome in a together group, how many of the items in a for-each.

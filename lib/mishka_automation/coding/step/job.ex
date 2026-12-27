@@ -262,14 +262,11 @@ defmodule MishkaAutomation.Coding.Step.Job do
 
   # A check's findings or a person's note, as the step that sent the work back said it.
   defp hint(%{said: said, name: name}) when said not in [nil, "", %{}] do
-    words =
-      case said do
-        %{"note" => note} when is_binary(note) and note != "" -> note
-        said when is_binary(said) -> said
-        said -> said |> Lines.received() |> JSON.encode!()
-      end
-
-    gettext("\"{$step}\" sent it back: {$said}", step: name, said: words) |> String.slice(0, 2000)
+    case told(said) do
+      "" -> gettext("\"{$step}\" sent it back and did not say why.", step: name)
+      words -> gettext("\"{$step}\" sent it back: {$said}", step: name, said: words)
+    end
+    |> String.slice(0, 2000)
   end
 
   defp hint(_nobody), do: nil
@@ -295,6 +292,50 @@ defmodule MishkaAutomation.Coding.Step.Job do
   end
 
   def step_run(_task), do: nil
+
+  @doc """
+  What the output `said` of a step tells a coding agent, no secret among it: its `note` or the
+  findings of its checks, also inside the `result` of a script or the `output` of an agent, else its
+  values by name:
+
+      iex> told(%{"result" => %{"verdict" => "wrong", "note" => "Too long."}, "log" => []})
+      "Too long."
+      iex> told(%{"found" => ["Too long.", "No title."]})
+      "Too long. No title."
+      iex> told(%{"result" => %{"verdict" => "wrong", "lines" => [3, 7]}, "log" => []})
+      "lines: 3, 7; verdict: wrong"
+      iex> told(%{"result" => "Say it shorter.", "log" => []})
+      "Say it shorter."
+      iex> told(%{"result" => nil, "log" => []})
+      ""
+  """
+  @spec told(term()) :: String.t()
+  def told(said) do
+    shown = Lines.received(said)
+    Lines.received_text(noted(shown) || values(shown))
+  end
+
+  @wraps ~w(result output)
+
+  defp noted(%{"note" => note}) when is_binary(note) and note != "", do: note
+  defp noted(%{"found" => [_one | _more] = found}), do: Enum.map_join(found, " ", &values/1)
+  defp noted(%{} = said), do: Enum.find_value(@wraps, &noted(said[&1]))
+  defp noted(_none), do: nil
+
+  # A script's result is its answer; its log is for people.
+  defp values(%{"result" => result, "log" => _log}), do: values(result)
+
+  defp values(%{} = said) do
+    for {name, value} <- Enum.sort(said), text = values(value), text != "" do
+      if is_map(value), do: "#{name} (#{text})", else: "#{name}: #{text}"
+    end
+    |> Enum.join("; ")
+  end
+
+  defp values(said) when is_list(said),
+    do: said |> Enum.map(&values/1) |> Enum.reject(&(&1 == "")) |> Enum.join(", ")
+
+  defp values(said), do: to_string(said)
 
   defp said({:ok, task}), do: {:ok, Ash.load!(task, :machine, authorize?: false)}
   defp said({:error, error}), do: {:error, final(Exception.message(error))}
