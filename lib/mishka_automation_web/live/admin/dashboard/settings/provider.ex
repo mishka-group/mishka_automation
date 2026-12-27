@@ -44,7 +44,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   an effort switch (`MishkaAutomation.Settings.UseForJobForm`); on a model that is off it answers
   "Turn the model on first."
 
-  The four numbers are the usage rows' (`MishkaAutomation.Spend.Page.provider/5`: two queries, read
+  The four numbers are the usage rows' (`MishkaAutomation.Spend.Page.provider/4`: two queries, read
   once the page is connected, skeleton blocks until then), live on the site's spend
   (`MishkaAutomation.Topics.spend/1`); a person who may not read usage sees none. The head is one
   read of the provider (`MishkaAutomation.Settings.Providers.find/2`); a tab reads its own part when
@@ -54,6 +54,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   (`MishkaAutomation.Topics.models/1`, `connections/1`) and reads the head again when they change,
   unless the limits hold changes; a new usage row reads the numbers and the open tab's calls
   again in place.
+
+  A kind at an address of its own (a server the site runs, another provider) may be added again: its page
+  under the kind's key adds the next one, under a name of its own, and "Remove this provider"
+  (`MishkaAutomation.Settings.Providers.remove/2`) takes one away that nothing uses.
 
   **Test it** asks the provider's conformance test (`MishkaAutomation.Settings.Providers.test/2`,
   #263), which runs in the background (its `:conform` job), never in this process. While it runs
@@ -264,8 +268,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
     assign(socket,
       provider: provider,
-      counted:
-        SpendPage.counted_models(site_id, provider.kind, Enum.map(provider.models, & &1.id)),
+      own: own(site_id, provider),
+      second?: is_nil(provider.row) and Providers.any_of?(site_id, provider.kind),
       off?: provider.off?,
       keys: Enum.map(provider.keys, & &1.connection),
       jobs: Providers.jobs(socket.assigns.current_user.site_id, [provider]),
@@ -275,26 +279,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     |> tested(provider.row)
   end
 
+  defp own(_site_id, %{row: nil}), do: nil
+
+  defp own(site_id, %{row: row, models: models}),
+    do: SpendPage.own(site_id, row, Enum.map(models, & &1.id))
+
   ## The numbers and the tabs, read once the page is connected
 
-  defp numbers(%{assigns: %{provider: %{on?: true} = provider, reads?: true}} = socket) do
-    %{current_user: user, counted: ids} = socket.assigns
-
-    PageRead.start(socket, :numbers_read, fn ->
-      SpendPage.provider(user.site_id, provider.kind, ids, user)
-    end)
+  defp numbers(%{assigns: %{provider: %{on?: true}, reads?: true}} = socket) do
+    %{current_user: user, own: own} = socket.assigns
+    PageRead.start(socket, :numbers_read, fn -> SpendPage.provider(user.site_id, own, user) end)
   end
 
   defp numbers(socket), do: assign(socket, numbers: nil, numbers_read: AsyncResult.ok(true))
 
   # A change of the spend reads the numbers again in place, and the Models tab's calls when it is
   # shown: no skeleton.
-  defp numbers_again(%{assigns: %{provider: %{on?: true} = provider, reads?: true}} = socket) do
-    %{current_user: user, counted: ids} = socket.assigns
+  defp numbers_again(%{assigns: %{provider: %{on?: true}, reads?: true}} = socket) do
+    %{current_user: user, own: own} = socket.assigns
 
     socket
     |> MishkaGervaz.Messages.start_async(:numbers_read, fn ->
-      SpendPage.provider(user.site_id, provider.kind, ids, user)
+      SpendPage.provider(user.site_id, own, user)
     end)
     |> calls_again()
   end
@@ -314,10 +320,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
     case reads? and provider.on? and keys != [] do
       true ->
-        ids = socket.assigns.counted
+        own = socket.assigns.own
 
         PageRead.start(socket, :jobs_read, fn ->
-          SpendPage.job_calls(user.site_id, provider.kind, ids, keys, user)
+          SpendPage.job_calls(user.site_id, own, keys, user)
         end)
 
       false ->
@@ -339,11 +345,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   # Today's calls of each model of the provider, one query; `start` keeps the skeleton
   # (`PageRead.start/3`) or reads in place (`MishkaGervaz.Messages.start_async/3`).
   defp model_calls(%{assigns: %{provider: %{on?: true} = provider, reads?: true}} = socket, start) do
-    user = socket.assigns.current_user
+    %{current_user: user, own: own} = socket.assigns
     ids = Enum.map(provider.models, & &1.id)
 
     start.(socket, :models_read, fn ->
-      SpendPage.model_calls(user.site_id, provider.kind, ids, user)
+      SpendPage.model_calls(user.site_id, own, ids, user)
     end)
   end
 
@@ -536,6 +542,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     do: {:noreply, Toast.push(socket, :warn, gettext("Please say why, in a few words."))}
 
   def handle_event("on", _params, socket), do: {:noreply, switch(socket, true)}
+
+  def handle_event("remove", _params, %{assigns: %{provider: provider}} = socket) do
+    confirm = [
+      title: gettext(~s(Remove "{$name}"?), name: provider.name),
+      body: remove_text(provider),
+      tone: :danger,
+      confirm_label: gettext("Remove it"),
+      cancel_label: gettext("Cancel")
+    ]
+
+    {:noreply, Ask.ask(socket, confirm, nil, &removed/1)}
+  end
 
   def handle_event("use_model", %{"id" => id}, socket) do
     case {id in socket.assigns.models_off, find_model(socket.assigns.provider, id)} do
@@ -985,6 +1003,36 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     end
   end
 
+  # Its models and its settings go; what it was used for and its key are kept elsewhere, and are named.
+  defp remove_text(%{keys: keys}) do
+    [
+      gettext(
+        "Its models and its limits go with it, and no step can pick them any more. A job, a step or Knowledge that uses one keeps it here until it has another. What it was used for and what it cost stay in Budgets."
+      ),
+      keys != [] && gettext("Its key stays under Connections."),
+      gettext("This cannot be taken back.")
+    ]
+    |> Enum.filter(&is_binary/1)
+    |> Enum.join(" ")
+  end
+
+  defp removed(socket) do
+    %{provider: provider, current_user: user} = socket.assigns
+
+    case Providers.remove(user, provider) do
+      :ok ->
+        socket
+        |> put_flash(:info, gettext("\"{$title}\" was removed.", title: provider.name))
+        |> push_navigate(to: Routes.settings_path("models"))
+
+      {:error, sentence} when is_binary(sentence) ->
+        Toast.push(socket, :error, sentence)
+
+      {:error, _refused} ->
+        Toast.push(socket, :error, gettext("You may not change the providers of this site."))
+    end
+  end
+
   defp off_toast(provider, []), do: gettext("{$provider} is off.", provider: provider.name)
 
   defp off_toast(provider, _jobs),
@@ -993,13 +1041,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   ## The key window
 
   defp key_window(socket, face) do
-    %{provider: provider, current_user: user} = socket.assigns
-
     socket
     |> update(:round, &(&1 + 1))
     |> assign(
       face: face,
-      key_defaults: key_defaults(provider, face, user),
+      key_defaults: key_defaults(socket.assigns, face),
       awaiting: nil,
       key_refused: nil
     )
@@ -1008,7 +1054,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   # What the key window opens with for `face`: the provider, which fields it shows, and the
   # provider's own setup to change (its address, wire, headers and session header).
-  defp key_defaults(provider, face, %{site_id: site_id} = user) do
+  defp key_defaults(%{provider: provider, second?: second?, current_user: user}, face) do
+    %{site_id: site_id} = user
     row = provider.row
 
     Map.merge(row_defaults(row, provider), %{
@@ -1017,9 +1064,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       face: face,
       key_label: key_label(ProviderKeys.key_field(provider, face)),
       addressed?: provider.needs in [:address, :both],
-      named?: is_nil(row) and provider.needs == :both,
+      named?: is_nil(row) and (provider.needs == :both or second?),
       wires: Providers.wire_options(provider),
-      name: key_window_name(provider, face, site_id),
+      name: if(not second?, do: key_window_name(provider, face, site_id)),
       held: if(face == "address", do: ProviderKeys.held(user, site_id), else: []),
       use: "spare"
     })
@@ -1089,7 +1136,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   # A new form with what was typed but the key, and the provider's sentence above it.
   defp key_refused(
-         %{assigns: %{face: face, provider: provider, current_user: user}} = socket,
+         %{assigns: %{face: face} = assigns} = socket,
          sentence,
          kept
        ) do
@@ -1098,7 +1145,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     |> assign(
       awaiting: nil,
       key_refused: sentence,
-      key_defaults: provider |> key_defaults(face, user) |> Map.merge(kept)
+      key_defaults: assigns |> key_defaults(face) |> Map.merge(kept)
     )
     |> focus("provider-key-refused")
   end
@@ -1348,8 +1395,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp still?(%{provider: %{}} = assigns), do: not Windows.inline_dirty?(assigns)
   defp still?(_assigns), do: false
 
-  # The provider read again; a kind with no row that has one now moves to the row's address.
-  defp opened(%{assigns: %{provider: %{row: nil, kind: kind}, current_user: user}} = socket) do
+  # The provider read again; a kind with no row that has its first one now moves to the row's address.
+  defp opened(
+         %{
+           assigns: %{provider: %{row: nil, kind: kind}, second?: false, current_user: user}
+         } = socket
+       ) do
     case Providers.list(user.site_id) |> Enum.filter(&(&1.kind == kind)) |> List.last() do
       %{id: id} -> moved(socket, id)
       nil -> fresh(socket)
@@ -1488,6 +1539,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
             data-testid="provider-on"
           >
             {gettext("Turn it on")}
+          </Components.action_button>
+          <Components.action_button
+            :if={Providers.removable?(@provider)}
+            icon="trash"
+            phx-click="remove"
+            class="h-10 border-[#f0d5dc]! text-[#a23a52]!"
+            data-testid="provider-remove"
+          >
+            {gettext("Remove this provider")}
           </Components.action_button>
           <Components.action_button
             :if={!@provider.on?}

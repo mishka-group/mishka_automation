@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Budget, ConnectionCall, Plugins, Run, StepRun, Wait, Workflow}
+  alias MishkaAutomation.{Budget, ConnectionCall, Plugins, Run, StepRun, Version, Wait, Workflow}
   alias MishkaAutomation.Builder.{Publishing, WhatChanged}
   alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Learning.Share
@@ -490,9 +490,11 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       branches: nil
     }
 
+    run = with_version(workflow)
+
     for {step, index} <- Enum.with_index(steps(workflow), 1) do
       stands =
-        reach(reached[step["id"]], step, workflow.latest_run) ||
+        reach(reached[step["id"]], step, run) ||
           skipped(rest, left_out[step["id"]])
 
       Map.merge(stands, %{
@@ -545,17 +547,25 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp reached(_run), do: %{}
 
-  # Why its newest run left steps out, read from the version it ran, one the page has already.
-  defp left_out(%{latest_run: %Run{version_id: id} = run} = workflow) do
-    [workflow.live_version, workflow.candidate_version]
-    |> Enum.find(&match?(%{id: ^id}, &1))
-    |> case do
-      nil -> %{}
-      version -> RunPage.left_out(%{run | version: version})
+  # Why its newest run left steps out, read from the version it ran.
+  defp left_out(workflow) do
+    case with_version(workflow) do
+      %Run{version: %Version{}} = run -> RunPage.left_out(run)
+      _no_run_or_another_version -> %{}
     end
   end
 
-  defp left_out(_workflow), do: %{}
+  # The run with the version it ran, when that is one the page has already.
+  defp with_version(%{latest_run: %Run{version_id: id} = run} = workflow) do
+    [workflow.live_version, workflow.candidate_version]
+    |> Enum.find(&match?(%{id: ^id}, &1))
+    |> case do
+      nil -> run
+      version -> %{run | version: version}
+    end
+  end
+
+  defp with_version(%{latest_run: run}), do: run
 
   defp skipped(rest, nil), do: rest
 
@@ -583,6 +593,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   # The state and the words of a step by how it ended: short of well, on a person's no, or neither.
   defp drawn(%{tone: :warn, label: label}, _state), do: {:warned, label}
   defp drawn(%{tone: :bad, label: label}, _state), do: {:stopped, label}
+  defp drawn(%{tone: :info, label: label}, :done), do: {:stopped, label}
   defp drawn(_went_well, state), do: {state, nil}
 
   defp rest(:draft), do: :untried

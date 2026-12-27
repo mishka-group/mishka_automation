@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.RunEvent
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Test.AI
   alias MishkaAutomationWeb.Control.Map, as: ControlMap
   alias MishkaAutomationWeb.Control.{Page, Parts, Trace}
@@ -515,7 +516,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
            )
 
     assert attribute_words(view, "[data-testid=control-log-zone]", "title") == [
-             "Times in Asia/Kolkata"
+             "Times in #{SiteClock.zone_name("Asia/Kolkata")}"
            ]
   end
 

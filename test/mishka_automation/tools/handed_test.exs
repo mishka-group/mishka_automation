@@ -75,6 +75,28 @@ defmodule MishkaAutomation.Tools.HandedTest do
       assert String.length(shown) < 400
     end
 
+    test "says a text with HTML without its tags, and which one" do
+      text = ~s(<p>Read <a href="https://a.example/x">this</a></p><p>Two</p>)
+
+      assert [~s|Text: Read this (https://a.example/x) Two|, why] =
+               Handed.lines(%{"text" => text}, @place)
+
+      assert why =~ ~s(Said without HTML tags: "Text".)
+      assert why =~ ~s(as it is written is in "The whole")
+    end
+
+    test "of two texts that say the same in other tags, says both as they are written" do
+      {new, old} = {"<h2>Tea</h2>", "<p>Tea</p>"}
+
+      assert Handed.lines([{"text", new, old}, {"text now", old, new}], @place) ==
+               ["Text: <h2>Tea</h2>", "Text now: <p>Tea</p>"]
+    end
+
+    test "hides a secret that stood in its tags" do
+      assert ["Text: sent with token=[hidden]" <> _, _untagged | _hidden] =
+               Handed.lines(%{"text" => "<p>sent with tok<b>en=s3cr3t</b></p>"}, @place)
+    end
+
     test "a text that differs from its start on, or is short, is said as any other" do
       long = String.duplicate("a", 400)
       assert Handed.lines([{"text", "One", "Two"}], @place) == ["Text: One"]

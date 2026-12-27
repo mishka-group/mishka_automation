@@ -793,7 +793,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
     view = open(ctx.conn, workflow)
     banner = view |> element("[data-testid=workflow-banner]") |> render()
-    assert unmarked(banner) =~ "stopped at &quot;Ask&quot; · #{unmarked(at)} (Asia/Tokyo)"
+    assert unmarked(banner) =~ "stopped at &quot;Ask&quot; · #{unmarked(at)}"
+    refute banner =~ "Asia/Tokyo"
 
     {:ok, list, _html} = live(ctx.conn, @root)
     render_async(list)

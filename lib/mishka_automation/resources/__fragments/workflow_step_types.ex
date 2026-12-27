@@ -35,7 +35,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
     * `:holding_skill`, the workflows whose AI steps name a skill in their `skills` setting, in
       their draft or their live version, read from the definitions themselves: a skill's "Used by"
       and why one is not removed (`MishkaAutomation.Resources.Validations.SkillUnused`), of one
-      site, or of every site for a global skill.
+      site, or of every site for a global skill;
+    * `:holding_model`, the workflows whose AI steps name a model of the site by its row, read the same
+      way: why a model, or its provider, is not removed
+      (`MishkaAutomation.Resources.Validations.ModelUnused`).
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [AshPostgres.DataLayer]
@@ -192,6 +195,34 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
                       "? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('skills', jsonb_build_array(?::text)))))",
                       live_version.definition,
                       ^arg(:slug)
+                    ))
+             )
+
+      prepare build(sort: [updated_at: :desc])
+    end
+
+    read :holding_model do
+      description "The workflows whose AI steps name one of these models, a step that compares models among them (in their draft or their live version), archived ones and tries left out, newest change first."
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+
+      argument :models, {:array, :string} do
+        allow_nil? false
+        description "The ids of the site's model rows."
+      end
+
+      filter expr(
+               state != :archived and listed and
+                 (fragment(
+                    "EXISTS (SELECT 1 FROM unnest(?::text[]) AS asked(id) WHERE ? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('model_id', asked.id)))) OR ? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('candidates', jsonb_build_array(jsonb_build_object('model_id', asked.id)))))))",
+                    ^arg(:models),
+                    draft,
+                    draft
+                  ) or
+                    fragment(
+                      "EXISTS (SELECT 1 FROM unnest(?::text[]) AS asked(id) WHERE ? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('model_id', asked.id)))) OR ? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('candidates', jsonb_build_array(jsonb_build_object('model_id', asked.id)))))))",
+                      ^arg(:models),
+                      live_version.definition,
+                      live_version.definition
                     ))
              )
 

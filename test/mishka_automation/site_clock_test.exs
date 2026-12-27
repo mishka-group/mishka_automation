@@ -51,15 +51,14 @@ defmodule MishkaAutomation.SiteClockTest do
       assert SiteClock.text(@now, "%-d %b %H:%M", workflow) == "27 Dec 12:00"
       assert SiteClock.text(DateTime.to_naive(@now), "%H:%M", angeles.id) == "19:00"
 
-      assert @now |> SiteClock.full(angeles.id) |> unmarked() ==
-               "26 Dec 2026, 19:00 (America/Los_Angeles)"
+      assert SiteClock.full(@now, angeles.id) == "26 Dec 2026, 19:00"
     end
 
     test "offer the site's own zone first, and a schedule names it or another", ctx do
       %{tokyo: %{site: tokyo}, angeles: %{site: angeles}} = ctx
 
       assert [{same, "site"} | _zones] = SiteClock.options(tokyo.id)
-      assert unmarked(same) == "Same as the site (Asia/Tokyo)"
+      assert unmarked(same) == "Same as the site (#{SiteClock.zone_name("Asia/Tokyo")})"
 
       for settings <- [%{}, %{"timezone" => ""}, %{"timezone" => "site"}] do
         assert SiteClock.follows?(settings)

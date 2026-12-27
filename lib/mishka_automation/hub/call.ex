@@ -1188,7 +1188,7 @@ defmodule MishkaAutomation.Hub.Call do
         {:refused, {:check, checks_cannot_run()}}
 
       _none ->
-        {:ok, writes.values |> Handed.lines(handed()) |> Enum.join("\n")}
+        {:ok, writes |> DryRun.on_card() |> Handed.lines(handed()) |> Enum.join("\n")}
     end
   end
 

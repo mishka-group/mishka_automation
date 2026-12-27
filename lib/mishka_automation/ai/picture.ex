@@ -61,14 +61,17 @@ defmodule MishkaAutomation.AI.Picture do
   end
 
   @doc """
-  What stands in the way of a step with `settings` that looks at a picture: a coding agent does its
-  work, which is handed none.
+  What stands in the way of a step with `settings` that looks at a picture, before any run: a coding
+  agent does its work, which is handed none, or what was typed is no id of a file. A value of the run
+  is judged as it runs.
   """
   @spec check(map()) :: :ok | {:error, String.t()}
   def check(settings) do
-    case looks?(settings) and Map.get(settings, :work) in ["mine", "server"] do
-      true -> {:error, no_agent()}
-      false -> :ok
+    cond do
+      not looks?(settings) -> :ok
+      Map.get(settings, :work) in ["mine", "server"] -> {:error, no_agent()}
+      settings.picture =~ "{{" -> :ok
+      true -> with {:ok, _id} <- id(String.trim(settings.picture)), do: :ok
     end
   end
 
@@ -121,12 +124,12 @@ defmodule MishkaAutomation.AI.Picture do
     end
   end
 
-  defp id(id) do
-    case Ecto.UUID.cast(id || "") do
-      {:ok, id} -> {:ok, id}
-      :error -> {:error, not_named()}
-    end
+  # The written form only: any 16 letters are an id to `Ecto.UUID.cast/1`.
+  defp id(<<_written::binary-size(36)>> = id) do
+    with :error <- Ecto.UUID.cast(id), do: {:error, not_named()}
   end
+
+  defp id(_other), do: {:error, not_named()}
 
   defp not_named,
     do:

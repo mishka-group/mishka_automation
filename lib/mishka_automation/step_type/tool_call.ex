@@ -690,7 +690,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   # What its card says of the step, whoever asks: the step itself, or the level gate before it.
   defp said(tool, settings, data, context, change) do
     name = tool.name |> Tools.readable(tool.resource) |> Handed.clean() |> String.slice(0, 80)
-    shown = shown(change, settings, data, context)
+    writes = writes(change, settings, data, context)
     about = about(settings.about, data)
 
     %{
@@ -700,10 +700,10 @@ defmodule MishkaAutomation.StepType.ToolCall do
         about
         |> Enum.map(fn {name, value} -> Handed.line(name, value, place(), 1_000) end)
         |> then(&(outside_words(tool) ++ &1))
-        |> Kernel.++(Handed.lines(shown, place()))
+        |> Kernel.++(writes |> DryRun.on_card() |> Handed.lines(place()))
         |> Kernel.++(bounds_said(tool, settings, data, context))
         |> Enum.join("\n"),
-      look: Handed.listed(about ++ shown, place()),
+      look: Handed.listed(about ++ writes.values, place()),
       handed: seal(tool, settings, data, context, change),
       outside: Servers.only_prefix([tool.name]),
       calls: [called(tool, change)]
@@ -733,10 +733,11 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp about(text, data),
     do: [{gettext("About"), Helpers.written(text, Lines.received(data))}]
 
-  defp shown(nil, settings, data, _context), do: settings |> known(data) |> Handed.ordered()
+  defp writes(nil, settings, data, _context),
+    do: %{values: settings |> known(data) |> Handed.ordered(), record: nil}
 
-  defp shown(%{tool: tool, args: args, built: built}, _settings, _data, context),
-    do: DryRun.writes(tool, args, built, actor: context[:actor], tenant: context[:site_id]).values
+  defp writes(%{tool: tool, args: args, built: built}, _settings, _data, context),
+    do: DryRun.writes(tool, args, built, actor: context[:actor], tenant: context[:site_id])
 
   # Filled from data whose secrets are hidden, so one stays hidden under any name it is handed by.
   defp known(settings, data),

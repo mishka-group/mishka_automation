@@ -15,7 +15,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
     * **People** opens the project's drawer, whose cards are the `automation.projects` page's
       `:panel` parts (area `project`), ours first (`MishkaAutomationWeb.Projects.People`);
     * **Rename** opens the project's form on it;
-    * **Delete**, shown only while it holds no workflow, asks first.
+    * **Delete**, shown only while it holds no workflow, asks first and says what goes with it for good
+      (`MishkaAutomation.Project.Losses`), read as the window opens. When that is no longer what goes
+      once the person says yes, nothing is deleted and the window asks again with what it is now. A
+      project with a coding task at work asks nothing: a toast names the task.
 
   The head's buttons are the page's `:header_action` parts, "New project" ours
   (`MishkaAutomation.Hooks.ProjectsPage`), each pressed through its `handle`. Every write goes
@@ -42,7 +45,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
   require Ash.Query
 
   alias MishkaAutomation.{Project, ProjectMember}
-  alias MishkaAutomation.Project.PeopleForm
+  alias MishkaAutomation.Project.{Losses, PeopleForm}
+  alias MishkaAutomation.Resources.Validations.NoTaskAtWork
   alias MishkaAutomationWeb.{Components, Leave, PageRead, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Projects.People
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Windows}
@@ -104,12 +108,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
   def handle_event("part", %{"kind" => "header_action", "key" => key} = params, socket),
     do: {:noreply, PageParts.handle(socket.assigns.header_parts, key, socket, params)}
 
-  def handle_event("do_delete", %{"id" => id}, socket) do
+  def handle_event("do_delete", %{"id" => id, "losses" => told}, socket) do
     new_socket =
       with {:ok, project} <- project(socket.assigns, id),
+           {:ok, ^told} <- Losses.of(project),
            :ok <- destroy(socket.assigns.current_user, project) do
         Toast.push(socket, :ok, gettext("\"{$name}\" was deleted.", name: project.name))
       else
+        {:ok, _others_now} -> ask_delete(socket, id)
+        {:error, %Ash.Error.Invalid{} = error} -> Toast.push(socket, :error, refused(error))
         _refused -> Toast.push(socket, :error, gettext("The project could not be deleted."))
       end
 
@@ -150,28 +157,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
     {:noreply, new_socket}
   end
 
-  def handle_info({:row_action, "project_delete", %{"id" => id}}, socket) do
-    new_socket =
-      case project(socket.assigns, id) do
-        {:ok, project} ->
-          confirm = [
-            title: gettext("Delete \"{$name}\"?", name: project.name),
-            body:
-              gettext(
-                "It holds no workflow. Its people lose their role in it. This cannot be taken back."
-              ),
-            tone: :danger,
-            confirm_label: gettext("Delete it")
-          ]
-
-          Ask.ask(socket, confirm, project, "do_delete", %{"id" => project.id})
-
-        {:error, error} ->
-          not_read(socket, error)
-      end
-
-    {:noreply, new_socket}
-  end
+  def handle_info({:row_action, "project_delete", %{"id" => id}}, socket),
+    do: {:noreply, ask_delete(socket, id)}
 
   def handle_info({:form_saved, :create, %Project{name: name}}, socket) do
     new_socket =
@@ -238,6 +225,47 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  ## Deleting one
+
+  defp ask_delete(socket, id) do
+    with {:ok, project} <- project(socket.assigns, id),
+         nil <- NoTaskAtWork.sentence(project, socket.assigns.current_user),
+         {:ok, losses} <- Losses.of(project) do
+      confirm = [
+        title: gettext("Delete \"{$name}\"?", name: project.name),
+        body: delete_said(losses),
+        tone: :danger,
+        confirm_label: gettext("Delete it")
+      ]
+
+      Ask.ask(socket, confirm, project, "do_delete", %{"id" => project.id, "losses" => losses})
+    else
+      {:error, error} -> not_read(socket, error)
+      at_work -> Toast.push(socket, :error, at_work)
+    end
+  end
+
+  defp delete_said(losses) do
+    [
+      gettext("It holds no workflow. Its people lose their role in it."),
+      Losses.said(losses),
+      keep_a_note(losses[:note_count]),
+      gettext("This cannot be taken back.")
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
+
+  defp keep_a_note(nil), do: nil
+
+  defp keep_a_note(_some),
+    do: gettext("A note you want to keep can go to another memory first, on its own page.")
+
+  defp refused(%{errors: [%{field: :id, message: message} | _more]}) when is_binary(message),
+    do: message
+
+  defp refused(_error), do: gettext("The project could not be deleted.")
 
   ## Reading one project
 

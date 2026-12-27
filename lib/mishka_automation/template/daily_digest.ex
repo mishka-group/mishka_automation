@@ -72,7 +72,7 @@ defmodule MishkaAutomation.Template.DailyDigest do
   use MishkaAutomation.Template,
     key: "daily_digest",
     label: "Daily digest",
-    summary: "Every morning it gathers the day's records and sends one email that lists them.",
+    summary: "Every night it gathers the day's records and sends one email that lists them.",
     settings: Asks,
     group: "Content",
     source: "Core",

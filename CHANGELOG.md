@@ -10,6 +10,29 @@
 - "Workflow" above the cards of Decisions offers an archived workflow only while the open tab shows a card of it, and
   says "(archived)". Two workflows of one name are told apart there and in the picker of a budget: by their project, or
   by a number in one project.
+- A site may add more than one server of its own, one for chat and another for speech: "Add a provider" keeps offering
+  "Add an address". The second has a name, which follows its address until you type one, and a page of its own, and each
+  counts its own calls and costs though both serve a model of the same name.
+- "Remove this provider" takes a server you added away again, on its page. It asks first. While a job, a step of a
+  workflow or Knowledge uses it, it stays, and the page says what uses it. What it cost stays in Budgets and its key in
+  Connections.
+- A model that you added and that a step of a workflow names is not removed either: the page names the workflows.
+- "Delete" of a project says what goes with it for good: its coding tasks, notes, archived notes, memories made for it,
+  sources that capture by themselves, saved templates and lines of the log, each only where there is one. Before, they
+  went without a word. A project with a coding task at work, or one that waits for a person, is not deleted: the refusal
+  names the task, and a person stops it first.
+- A deleted project or memory closes the cards of the open share requests that go with it. Before, they stayed in
+  Decisions with nothing behind them.
+- A time on a page stands without its time zone's technical name: every page is on its site's clock. Where the zone
+  itself is what you read, as at a schedule, it has the name people call it by.
+- An address typed as "A picture it looks at" of an AI step is refused under its field and holds the publish, in the words
+  every run refused it with. A value of the run stays free.
+- An approval sent back with "Ask for changes" says that it waits for a person again, on the workflow's page, on the
+  run's page and in the Builder, until the run comes back to it. Before, the workflow's page said "Done".
+- A template's card, its panel and its trigger say when it starts in the same words: "Every night", "Every Monday".
+- A decision card says a text with HTML in words, without its tags, each link's and picture's address behind its words,
+  and names the record by its title. Its id and the text as it is written are in the details. A text with a script, a
+  style or a tag that is not known is said as it is written, so a yes hides nothing.
 - A master on the page of one workflow, run, card, coding task, machine, bot, suite, MCP, key, server, note, skill,
   connection, provider or person who picks another site in the top bar comes to that site's list, with a line that says
   whose the record was. Before, the page said that it was deleted. Opened from a link with another site picked, the page
