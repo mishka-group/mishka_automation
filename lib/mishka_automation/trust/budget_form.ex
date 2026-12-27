@@ -48,6 +48,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   require Ash.Expr
+  require Ash.Query
 
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Spend.Words
@@ -487,13 +488,15 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   defp flagged(_state), do: 0
 
   @doc """
-  The workflows Workflow offers: `MishkaAutomationWeb.Pickers.workflows/2`, each read with
-  whether it has a budget already (`budgeted`), in the picker's own query.
+  The workflows Workflow offers: `MishkaAutomationWeb.Pickers.workflows/2` without the archived
+  ones, whose budget nobody sets, each read with whether it has a budget already (`budgeted`), in
+  the picker's own query.
   """
   @spec workflows(Ash.Query.t(), map()) :: Ash.Query.t()
   def workflows(query, state) do
     query
     |> MishkaAutomationWeb.Pickers.workflows(state)
+    |> Ash.Query.filter(state != :archived)
     |> Ash.Query.calculate(
       :budgeted,
       :boolean,

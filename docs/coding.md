@@ -112,33 +112,58 @@ Agents of the hub cannot give work away.
 What a person does so that the site can start an agent on a computer. It takes about half an hour, most of it
 downloads.
 
-**The computer** runs Linux, with Docker, git, and Elixir 1.20 with OTP 29 to build the runner once. Its user may
+**The computer** runs Linux on x86_64 or arm64, with Docker and git. Its user may
 use Docker without `sudo` and is not `root`. On a Mac or on Windows the runner builds, but Docker keeps its
 containers in another machine there, so no agent has a way out: use a Linux computer, or for a try the machine in
 one container of `runner/test/rig/Dockerfile`.
 
-**1. Build the runner,** and put its command where the shell finds it:
+**1. Get the runner.** Once a release `runner-v…` is on the
+[releases page](https://github.com/mishka-group/mishka_automation/releases), download it; the window "Pair a machine" then
+shows the same commands. There is none yet, so build it, as below. The download brings its own Erlang and needs no
+Elixir. It is for a system as new as Ubuntu 22.04 or Debian 12, with glibc, so not for Alpine:
+
+```sh
+VERSION=0.3.0
+FILES=https://github.com/mishka-group/mishka_automation/releases/download/runner-v$VERSION
+cd ~
+curl -fLO $FILES/mishka-runner-$VERSION-linux-$(uname -m).tar.gz
+curl -fLO $FILES/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS &&
+  tar -xzf mishka-runner-$VERSION-linux-$(uname -m).tar.gz &&
+  mkdir -p ~/.local/bin &&
+  ln -sfn ~/mishka-runner-$VERSION/bin/mishka-runner ~/.local/bin/mishka-runner
+export PATH="$HOME/.local/bin:$PATH"
+mishka-runner status
+```
+
+`sha256sum` says "OK" behind the name of the file; if it does not, nothing is unpacked. The runner uses OpenSSL 3 and the
+certificates of the computer and names the package when one is missing. A line about `libsctp.so.1` does no harm; on
+Debian and Ubuntu it goes away with `sudo apt install libsctp1`.
+
+For a newer version do the same with its number, then stop the runner and start it again: its key stays.
+
+To build it yourself you need Elixir 1.20 with OTP 29:
 
 ```sh
 git clone https://github.com/mishka-group/mishka_automation
 cd mishka_automation/runner
 mix local.hex --force && mix local.rebar --force
 MIX_ENV=prod mix deps.get --only prod
-MIX_ENV=prod mix release --path ~/mishka-runner
+MIX_ENV=prod mix release --path ~/mishka-runner-0.3.0
 mkdir -p ~/.local/bin
-ln -s ~/mishka-runner/bin/mishka-runner ~/.local/bin/
+ln -sfn ~/mishka-runner-0.3.0/bin/mishka-runner ~/.local/bin/mishka-runner
 export PATH="$HOME/.local/bin:$PATH"
 mishka-runner status
 ```
 
-It says "This machine is not paired yet."
+Either way it says "This machine is not paired yet."
 
 **2. Build the image of the sandbox.** It holds the agents, and the tools your repositories need. The second one
 adds Elixir; for another language write one like it:
 
 ```sh
-docker build --tag my-runner priv/image
-docker build --tag my-elixir --file priv/image/elixir.Dockerfile priv/image
+docker build --tag my-runner ~/mishka-runner-0.3.0/image
+docker build --tag my-elixir --file ~/mishka-runner-0.3.0/image/elixir.Dockerfile ~/mishka-runner-0.3.0/image
 ```
 
 **3. Write the settings into a file** only you can read, with the image, the model and its key. The key is one made
@@ -208,7 +233,7 @@ outside the site; the last card is for the pull request, which opens as a draft.
 ## The runner
 
 `runner/` is the program on the machine, a Mix project of its own. `mishka-runner pair` exchanges a code for
-the machine's key, `run` asks the site every few seconds and does its work, `status` and `unpair` say what
+the machine's key, `run` asks the site every few seconds and does its work, `status`, `unpair` and `version` say what
 they do. `MishkaRunner` lists its parts; an agent and a box are modules there (`MishkaRunner.Agent`,
 `MishkaRunner.Box`).
 
@@ -295,6 +320,22 @@ the box, and runs each check on the files as they were committed. A check passes
 when it could not say anything (its tool is missing, its time was up); no result never counts as passed.
 The site signs the size and the hash of the patch, and gets the tree that was checked, to compare it with
 what is pushed.
+
+### A release of the runner
+
+`.github/workflows/runner-release.yml` makes one file for each processor and `SHA256SUMS`. Each file is a `mix release` with
+its own Erlang, so a computer needs neither Elixir nor Erlang for it; an escript would need Erlang. It is built in one
+fixed image on the oldest system it is for (`runner/rel/Dockerfile`), and the same commit gives the same bytes, so
+anybody can build it again and compare. Every file is started on plain systems before it is kept.
+
+1. Set the version in `runner/mix.exs`, commit it and wait until CI is green.
+2. Start the workflow by hand. It makes and tries the files, keeps them as an artifact and releases nothing.
+3. Push the tag `runner-v<version>` on that commit. The workflow refuses a tag that names another version.
+4. Set `runner_release` in the root `mix.exs` to that version. That one value turns on the download on the pages
+   (`MishkaAutomation.Coding.Machines.Download`); while it is nil they say that nothing is released.
+
+A runner says its version when it pairs and with every poll. One older than the site needs (`@least_runner` in
+`Coding.Dispatch.Ready`) gets no task: the machine's page says so and, once there is a release, shows how to get the new one.
 
 ## The settings
 

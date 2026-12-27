@@ -16,7 +16,13 @@ done
 here=$(CDPATH= cd -- "$(dirname -- "$self")" && pwd)
 
 # A release opens a port for other nodes unless it is told not to.
+# Without that port its cookie opens nothing, so a release has none, and its script only wants a word there.
 RELEASE_DISTRIBUTION=none
-export RELEASE_DISTRIBUTION
+RELEASE_COOKIE=no-other-nodes
+export RELEASE_DISTRIBUTION RELEASE_COOKIE
+
+# Names of files are UTF-8, also on a computer whose language is set to nothing.
+ELIXIR_ERL_OPTIONS="${ELIXIR_ERL_OPTIONS:-} +fnu"
+export ELIXIR_ERL_OPTIONS
 
 exec "$here/mishka_runner" eval 'MishkaRunner.CLI.release()' "$@"
