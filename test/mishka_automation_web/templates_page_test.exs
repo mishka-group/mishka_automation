@@ -318,6 +318,123 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     refute has_element?(again, typed)
   end
 
+  describe "what was typed in the Use window" do
+    @link "/admin/dashboard/automation/hub"
+    @typed %{"name" => "Watch the shop", "answers" => %{"address" => @public}}
+
+    # Typed in the window of a card, then "Set up step by step".
+    defp step_by_step(ctx, card) do
+      {view, _html} = open(ctx)
+      view |> element("[data-testid=template-card-#{card}]") |> render_click()
+      typed = if card == "watch_site", do: @typed, else: Map.take(@typed, ["name"])
+
+      view
+      |> form("#template-use-window form[id^=template-use-]")
+      |> render_change(%{"form" => typed})
+
+      view |> element("[data-testid=template-use-step-by-step]") |> render_click()
+      view
+    end
+
+    defp to_questions(view) do
+      if has_element?(view, "[data-testid=template-setup][data-step='1']"),
+        do: view |> element("[data-testid=template-next]") |> render_click()
+
+      if has_element?(view, "[data-testid=template-setup][data-step='2']"),
+        do: view |> element("[data-testid=template-next]") |> render_click()
+
+      view
+    end
+
+    @questions "[data-testid=template-questions]"
+
+    test "goes along to Set up step by step", ctx do
+      view = ctx |> step_by_step("watch_site") |> to_questions()
+      assert has_element?(view, @questions <> " input[value='Watch the shop']")
+      assert has_element?(view, @questions <> " input[value='#{@public}']")
+    end
+
+    test "goes along when the window opened with what was kept, on a card that is not the first",
+         ctx do
+      name = @questions <> " input[value='Watch the shop']"
+      view = ctx |> step_by_step("check_addresses") |> to_questions()
+      assert has_element?(view, name)
+
+      # The page left without the question, as by a closed tab, and the card pressed again.
+      {again, _html} = open(ctx)
+      again |> element("[data-testid=template-card-check_addresses]") |> render_click()
+      assert has_element?(again, "#template-use-window input[value='Watch the shop']")
+      again |> element("[data-testid=template-use-step-by-step]") |> render_click()
+      assert again |> to_questions() |> has_element?(name)
+    end
+
+    test "comes back to the window as it was changed in the panel since", ctx do
+      view = ctx |> step_by_step("watch_site") |> to_questions()
+
+      view
+      |> element(@questions <> " form")
+      |> render_change(%{"form" => %{@typed | "name" => "Watch both shops"}})
+
+      view |> element("[data-testid=template-card-watch_site]") |> render_click()
+      refute Leaving.asks?(view)
+      assert has_element?(view, "#template-use-window input[value='Watch both shops']")
+    end
+
+    test "is asked about before a link off the page, and Discard forgets it", ctx do
+      {fresh, _html} = open(ctx, "?template=watch_site&step=3")
+      refute Leaving.armed?(fresh)
+
+      view = step_by_step(ctx, "watch_site")
+      assert Leaving.armed?(view)
+      # The panel's own steps are addresses, so Back is not held over it.
+      assert has_element?(view, "#automation-leave-guard[data-forms=false]")
+
+      Leaving.leave(view, @link)
+      assert Leaving.asks?(view)
+      assert has_element?(view, "[data-role=gervaz-question]", "What you typed on this page")
+
+      render_click(view, "question_cancel", %{})
+      assert view |> to_questions() |> has_element?(@questions <> " input[value='#{@public}']")
+
+      Leaving.leave(view, @link)
+      render_submit(view, "question_confirm", %{})
+      assert_redirect(view, @link)
+
+      {again, _html} = open(ctx, "?template=watch_site&step=3")
+      refute has_element?(again, @questions <> " input[value='#{@public}']")
+      refute Leaving.armed?(again)
+    end
+
+    test "is asked about before another card takes its place", ctx do
+      view = step_by_step(ctx, "watch_site")
+      card = element(view, "[data-testid=template-card-check_addresses]")
+
+      render_click(card)
+      assert Leaving.asks?(view)
+      render_click(view, "question_cancel", %{})
+      assert has_element?(view, "[data-testid=template-setup] h2", words("Watch a site"))
+
+      render_click(card)
+      render_submit(view, "question_confirm", %{})
+      assert_patch(view, @root <> "?template=check_addresses&use=1")
+      refute has_element?(view, "#template-use-window input[value='Watch the shop']")
+      refute Leaving.armed?(view)
+    end
+
+    test "thrown away with the window is gone from the panel too", ctx do
+      {view, _html} = open(ctx, "?template=watch_site&use=1")
+
+      view
+      |> form("#template-use-window form[id^=template-use-]")
+      |> render_change(%{"form" => @typed})
+
+      render_click(view, "use_close", %{})
+      render_submit(view, "question_confirm", %{})
+      refute Leaving.armed?(view)
+      refute view |> to_questions() |> has_element?(@questions <> " input[value='#{@public}']")
+    end
+  end
+
   test "the head offers Describe what you want and Start empty, each opening the New workflow form on its answer",
        ctx do
     for {key, label} <- [{"describe", "Describe what you want"}, {"start_empty", "Start empty"}] do
@@ -999,7 +1116,8 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   describe "a reload" do
     @typed %{"address" => @public, "approver" => "role:publisher"}
 
-    test "keeps what was typed in the setup's questions, until another card is chosen", ctx do
+    test "keeps what was typed in the setup's questions, until it is thrown away for another card",
+         ctx do
       {view, _html} = open(ctx, "?template=watch_site&step=3")
       form = "[data-testid=template-questions] form"
 
@@ -1020,6 +1138,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       refute render(theirs) =~ "Shop watch"
 
       view |> element("[data-testid=template-card-call_after_approval]") |> render_click()
+      render_submit(view, "question_confirm", %{})
       {view, _html} = open(ctx, "?template=watch_site&step=3")
       refute render(view) =~ "Shop watch"
     end

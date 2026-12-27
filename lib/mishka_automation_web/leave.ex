@@ -65,8 +65,8 @@ defmodule MishkaAutomationWeb.Leave do
       window, holds changes (`Windows.inline_dirty?/1`)
     * `:part` - the parameters of the address, besides `tab`, `section` and `card`, whose change
       takes a form or a window away (`[]`)
-    * `:discarded` - a function of the socket that drops what the page keeps of a window's form
-      itself, run before Discard closes its window (none)
+    * `:discarded` - a function of the socket that drops what the page itself keeps of what was
+      typed, run by Discard before it closes the window and goes (none)
   """
   @spec attach(Phoenix.LiveView.Socket.t(),
           typed?: (map() -> boolean()),
@@ -105,6 +105,12 @@ defmodule MishkaAutomationWeb.Leave do
   attr(:dirty?, :boolean, required: true)
   attr(:question, :any, default: nil, doc: "the page's `@question`")
 
+  attr(:back?, :boolean,
+    default: true,
+    doc:
+      "whether Back and Forward are held too; false holds the links alone, for a form whose address opens it again as it was typed"
+  )
+
   @spec guard(map()) :: Phoenix.LiveView.Rendered.t()
   def guard(assigns) do
     assigns = assign(assigns, :id, @guard)
@@ -114,7 +120,7 @@ defmodule MishkaAutomationWeb.Leave do
       id={@id}
       phx-hook="PbLeaveGuard"
       data-armed={to_string(@dirty? and is_nil(@question))}
-      data-forms="true"
+      data-forms={to_string(@back?)}
       data-asking={to_string(not is_nil(@question))}
       data-testid="leave-guard"
       hidden
@@ -205,10 +211,17 @@ defmodule MishkaAutomationWeb.Leave do
   defp ask_or_go(socket, to, params) do
     case typed?(socket.assigns) and not stays?(socket.assigns, to, params) do
       true ->
-        Ask.discard(socket, lost(socket.assigns), &(&1 |> put_away() |> go(to, params)))
+        Ask.discard(socket, lost(socket.assigns), &(&1 |> discarded() |> go(to, params)))
 
       false ->
         go(socket, to, params)
+    end
+  end
+
+  defp discarded(%{assigns: assigns} = socket) do
+    case window_typed?(assigns) do
+      true -> put_away(socket)
+      false -> assigns.leave_discarded.(socket)
     end
   end
 
