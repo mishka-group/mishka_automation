@@ -671,10 +671,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
   end
 
   test "the log and the journal say their times in the site's time zone, and name it", ctx do
-    {:ok, _values} =
-      MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
-        "timezone" => "Asia/Kolkata"
-      })
+    site_zone!(ctx, "Asia/Kolkata")
 
     run = run!(ctx)
     {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=a&tab=log")

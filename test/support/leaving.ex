@@ -8,8 +8,19 @@ defmodule MishkaAutomation.Test.Leaving do
   whether the page asked. A test that uses it imports `Phoenix.LiveViewTest` as every page test does.
   """
 
+  import ExUnit.Assertions
+
   import Phoenix.LiveViewTest,
-    only: [element: 2, has_element?: 2, has_element?: 3, render_hook: 3]
+    only: [
+      assert_push_event: 3,
+      element: 2,
+      has_element?: 2,
+      has_element?: 3,
+      refute_push_event: 3,
+      render_click: 3,
+      render_hook: 3,
+      render_submit: 3
+    ]
 
   @guard "#automation-leave-guard"
 
@@ -27,4 +38,38 @@ defmodule MishkaAutomation.Test.Leaving do
   @doc "Whether the page asks \"Discard your changes?\"."
   @spec asks?(struct()) :: boolean()
   def asks?(view), do: has_element?(view, "[data-role=gervaz-question]", "Discard your changes?")
+
+  @doc """
+  Back to `to` over a window whose form holds changes asks the window's own question: Keep editing
+  keeps the form `typed` finds, and Discard takes the held step.
+  """
+  @spec assert_window_held(struct(), String.t(), String.t(), keyword()) :: :ok
+  def assert_window_held(view, to, typed, how \\ []) do
+    step = Keyword.put(how, :step, true)
+
+    assert armed?(view)
+    leave(view, to, step)
+    assert asks?(view)
+
+    assert has_element?(
+             view,
+             "[data-role=gervaz-question]",
+             "What you typed in this window is lost."
+           )
+
+    refute armed?(view)
+
+    render_click(view, "question_cancel", %{})
+    refute asks?(view)
+    refute_push_event(view, "pb:leave-step", %{})
+    assert has_element?(view, typed)
+    assert armed?(view)
+
+    leave(view, to, step)
+    render_submit(view, "question_confirm", %{})
+    assert_push_event(view, "pb:leave-step", %{})
+    refute asks?(view)
+    refute armed?(view)
+    :ok
+  end
 end

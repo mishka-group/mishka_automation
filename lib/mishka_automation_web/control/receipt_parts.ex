@@ -293,7 +293,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
       </div>
       <div class={["mt-1 flex justify-between text-[10px] text-[#6f6d68]", Components.mono_font()]}>
         <span>{Date.to_iso8601(List.first(@days).day)}</span>
-        <span>{gettext("today, UTC")}</span>
+        <span>{gettext("today")}</span>
       </div>
     </div>
     """

@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Templates.HubCallRows do
   @moduledoc """
   The lines of "Every call, as it happens" (#181) and of One client's Calls tab (#67), the template
   of `MishkaAutomation.HubCall`'s `:hub_calls` table, drawn on the dark box the page puts it in:
-  one line a call, the newest first, with its time (UTC), its client, its tool and how it ended,
+  one line a call, the newest first, with its time, its client, its tool and how it ended,
   and how long it took (or that it waits for a person). A new call slides in at the top. Pressing
   a line sends `hub_call_open`, which opens its drawer.
 

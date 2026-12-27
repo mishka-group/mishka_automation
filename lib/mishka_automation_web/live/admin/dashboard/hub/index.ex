@@ -111,7 +111,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubClient, HubMcp, HubServer, Topics, Wait}
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Evals.Pill
 
   alias MishkaAutomationWeb.Hub.{
@@ -166,6 +166,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> assign(sections: sections(context))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach(part: ["add"])
       |> Toast.attach()
       |> assign(rule_form?: false, rule_edit: nil, agent_source: "all", agent_shown: %{})
       |> MishkaAutomationWeb.Live.tables(&hub_topics/1, &read_soon/1, halt: false)
@@ -867,6 +868,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         </:actions>
       </Windows.drawer>
 
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

@@ -499,10 +499,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
   @tag :capture_log
   test "the log says its times in the site's time zone, and names it once", ctx do
-    {:ok, _values} =
-      MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
-        "timezone" => "Asia/Kolkata"
-      })
+    site_zone!(ctx, "Asia/Kolkata")
 
     ran!(ctx, workflow!(ctx, "Restock shelves"))
     line = hd(events(ctx))

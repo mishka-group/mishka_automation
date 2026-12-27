@@ -5,6 +5,16 @@
 - Initial version
 - "New task" on Coding agents asks for a role in its project that may start runs, as starting a workflow there does. The
   window offers only those projects. A site's owner and a master make a task in any project, as before.
+- "Discard your changes?" is asked for the browser's Back and Forward, for a link and for closing the tab over an open
+  window or drawer whose form holds changes too, as the window's Escape and close button ask it. Discard closes the window
+  and takes the step, Keep editing leaves it open as it was.
+- A site has one clock, its own time zone in the CMS' settings: every "today", the day and the month of a budget, the
+  bars of a day and every time on the pages are told on it, two sites on two clocks at once. A master on All sites reads
+  the zone set for all sites. With a CMS that keeps no time zone for a site yet, the zone of "Defaults for triggers" is it.
+- A schedule and "Defaults for triggers" say "Same as the site" and may name a zone of their own. A schedule on "Same as
+  the site" moves at once when the site names another zone, and so does a knowledge source that captures by itself.
+- On the day the clock changes, "Today" of the budgets counts all 23 or 25 hours. Before, the last hour of the long day
+  was left out, and a zone whose clock skips midnight had no "Today" that day.
 - "Discard your changes?" is asked for the browser's Back and Forward too, and for a link or a tab pressed right after the
   last key, wherever a page of Automation asks. It now also asks before you leave a typed answer in Decisions, a
   capture in Knowledge, a chat account's keys, a workflow's memory cap and limits, and the settings of Knowledge, memory

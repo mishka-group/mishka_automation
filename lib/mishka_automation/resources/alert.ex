@@ -434,7 +434,7 @@ defmodule MishkaAutomation.Alert do
         end
 
         field :quiet_until, :date do
-          min fn -> Date.utc_today() end
+          min &MishkaAutomation.SiteClock.page_today/0
 
           ui do
             span 2

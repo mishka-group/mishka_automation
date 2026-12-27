@@ -12,9 +12,8 @@ defmodule MishkaAutomation.Resources.Calculations.BotNumbers do
 
   use Ash.Resource.Calculation
 
-  alias MishkaAutomation.{Bot, Spend}
-  alias MishkaAutomation.Knowledge.Sources, as: Clock
-  alias MishkaAutomation.Run.List, as: Runs
+  alias MishkaAutomation.Bot
+  alias MishkaAutomation.SiteClock
 
   require Ash.Query
 
@@ -36,8 +35,8 @@ defmodule MishkaAutomation.Resources.Calculations.BotNumbers do
 
   defp of_site(site_id, ids) do
     now = DateTime.utc_now()
-    today = Clock.day_start(now, Runs.zone(site_id))
-    month = Clock.day_start(now, Runs.zone(site_id), 1 - Spend.today(site_id, now).day)
+    today = SiteClock.day_start(site_id, now)
+    month = SiteClock.month_start(site_id, now)
 
     Bot
     |> Ash.Query.filter(id in ^ids)

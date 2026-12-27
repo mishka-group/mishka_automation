@@ -30,6 +30,7 @@ defmodule MishkaAutomation.Trust.LedgerFile do
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{LevelChange, Scope}
   alias MishkaAutomation.Run.Export
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Helpers
   alias MishkaAutomationWeb.Trust.History
 
@@ -43,7 +44,7 @@ defmodule MishkaAutomation.Trust.LedgerFile do
   @spec file(MishkaAutomation.LedgerExport.t()) ::
           {:ok, %{body: binary(), filename: String.t(), content_type: String.t()}} | :error
   def file(%MishkaAutomation.LedgerExport{body: body} = export) when is_binary(body) do
-    day = export.inserted_at |> DateTime.to_date() |> Date.to_iso8601()
+    day = SiteClock.text(export.inserted_at, "%Y-%m-%d", export.site_id)
     {:ok, %{body: body, filename: "level-history-#{day}.csv", content_type: "text/csv"}}
   end
 

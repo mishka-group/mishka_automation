@@ -439,9 +439,7 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     view = ctx.admin |> as() |> open()
     approve(view, "project")
 
-    MishkaCmsCore.Settings.put("automation.triggers.timezone", "Europe/Berlin",
-      site_id: ctx.site.id
-    )
+    site_zone!(ctx, "Europe/Berlin")
 
     Ash.Seed.update!(again(ctx), %{active_since: ~U[2026-07-01 23:30:00.000000Z]})
     view = ctx.admin |> as() |> open("active")

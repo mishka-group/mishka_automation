@@ -444,7 +444,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
          ctx do
       workflow = make(ctx, "watch_site", %{"address" => @public, "how_often" => "hour"})
 
-      assert [%{"settings" => %{"cron" => "0 * * * *", "timezone" => "Etc/UTC"}}] =
+      assert [%{"settings" => %{"cron" => "0 * * * *", "timezone" => "site"}}] =
                workflow.draft["triggers"]
 
       assert [_check, %{"settings" => %{"prompt" => prompt} = card}] = workflow.draft["steps"]

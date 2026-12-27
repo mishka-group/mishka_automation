@@ -43,7 +43,7 @@ defmodule MishkaAutomation.Bots.Wakes do
   alias MishkaAutomation.Bots.{Body, Sources}
   alias MishkaAutomation.Engine.Actor
   alias MishkaAutomation.Hub.Error.Raised
-  alias MishkaAutomation.Knowledge.Sources, as: Clock
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Notify
 
@@ -107,7 +107,7 @@ defmodule MishkaAutomation.Bots.Wakes do
   @doc "When today began on `site_id`, in its time zone; the next day with `days: 1`."
   @spec today(String.t(), integer()) :: DateTime.t()
   def today(site_id, days \\ 0),
-    do: Clock.day_start(DateTime.utc_now(), MishkaAutomation.Run.List.zone(site_id), days)
+    do: SiteClock.day_start(site_id, DateTime.utc_now(), days)
 
   defp put_off(item, bot) do
     until = today(bot.site_id, 1)

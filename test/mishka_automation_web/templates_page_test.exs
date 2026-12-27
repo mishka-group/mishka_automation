@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.{Plugins, Template}
+  alias MishkaAutomation.Test.Leaving
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -297,6 +298,21 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
     view |> render_hook("use_close", %{})
     assert_patch(view, @root <> "?template=call_after_approval")
+  end
+
+  test "Back asks over a typed Use window, whose answers Discard forgets", ctx do
+    {view, _html} = open(ctx, "?template=watch_site&use=1")
+    refute Leaving.armed?(view)
+
+    view
+    |> form("#template-use-window form[id^=template-use-]")
+    |> render_change(%{"form" => %{"name" => "Half typed"}})
+
+    typed = "#template-use-window input[value='Half typed']"
+    Leaving.assert_window_held(view, @root <> "?template=watch_site", typed, patch: true)
+
+    {again, _html} = open(ctx, "?template=watch_site&use=1")
+    refute has_element?(again, typed)
   end
 
   test "the head offers Describe what you want and Start empty, each opening the New workflow form on its answer",

@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Signal
+  alias MishkaAutomation.Test.Leaving
   alias MishkaAutomation.Triggers.TriggerForm
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -463,6 +464,18 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
     assert html =~ "By hand is always on"
     refute has_element?(view, "#trigger-window input[value=manual]")
+  end
+
+  test "Back to another tab, and off the page, asks over a typed trigger form", ctx do
+    path = "/admin/dashboard/automation/workflows/#{ctx.workflow.id}"
+
+    for {to, how} <- [{path, [patch: true]}, {"/admin/dashboard/automation/workflows", []}] do
+      view = open(ctx)
+      view |> element("[data-testid=triggers-add]") |> render_click()
+      refute Leaving.armed?(view)
+      view |> form() |> render_change(%{"form" => %{"kind" => "webhook"}})
+      Leaving.assert_window_held(view, to, "#trigger-window form", how)
+    end
   end
 
   test "the form closes at once with nothing typed, and asks first when it holds changes", ctx do

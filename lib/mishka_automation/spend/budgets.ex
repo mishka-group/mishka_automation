@@ -35,6 +35,7 @@ defmodule MishkaAutomation.Spend.Budgets do
 
   alias MishkaAutomation.{Budget, ModelJob, Project, Spend, Usage, UsageDay, Workflow}
   alias MishkaAutomation.Helpers.Reads
+  alias MishkaAutomation.SiteClock
 
   @top 4
   @models 8
@@ -179,18 +180,20 @@ defmodule MishkaAutomation.Spend.Budgets do
   """
   @spec today(String.t() | nil, map() | nil, DateTime.t()) :: map()
   def today(site_id, actor, now \\ DateTime.utc_now()) do
-    zone = zone(site_id)
-    local = shift(now, zone)
+    zone = SiteClock.zone(site_id)
+    local = SiteClock.shift(now, zone)
     day = DateTime.to_date(local)
-    start = day |> DateTime.new!(~T[00:00:00], zone) |> shift("Etc/UTC")
+    start = SiteClock.starts_at(day, zone)
+    ends = day |> Date.add(1) |> SiteClock.starts_at(zone)
+    hours = hours(start, ends, zone)
     hour = local.hour
 
     sums =
       Usage
       |> reader(site_id, actor)
-      |> Ash.Query.filter(inserted_at >= ^start and inserted_at < ^DateTime.add(start, 1, :day))
+      |> Ash.Query.filter(inserted_at >= ^start and inserted_at < ^ends)
       |> Ash.Query.filter(day == ^day)
-      |> Ash.aggregate(hour_sums(start), Spend.as_system(site_id, actor))
+      |> Ash.aggregate(hour_sums(hours), Spend.as_system(site_id, actor))
       |> Reads.counted()
 
     spent = Spend.or_zero(sums[:spent])
@@ -204,14 +207,16 @@ defmodule MishkaAutomation.Spend.Budgets do
       day_cap: caps.day,
       pct: Spend.Page.pct(spent, caps.day),
       hour: hour,
-      hours_left: 24 - hour,
+      hours_left: ceil(DateTime.diff(ends, now) / 3600),
       day: day,
       zone: zone,
       hours:
         for index <- 0..23 do
-          (index <= hour && Spend.or_zero(sums[Reads.key(:hour, index)])) || nil
+          if index <= hour,
+            do: hours |> of_hour(index, :hour, sums) |> Enum.reduce(&Decimal.add/2)
         end,
-      unpriced_hours: for(index <- 0..23, do: sums[Reads.key(:unpriced, index)] || 0),
+      unpriced_hours:
+        for(index <- 0..23, do: hours |> of_hour(index, :unpriced, sums) |> Enum.sum()),
       spenders: spenders,
       rest: %{
         cost: spenders |> Enum.reduce(spent, &Decimal.sub(&2, &1.cost)) |> Decimal.max(0),
@@ -220,14 +225,31 @@ defmodule MishkaAutomation.Spend.Budgets do
     }
   end
 
-  defp hour_sums(start) do
+  # The hours of the day as `{place, from, the hour the clock reads}`: 23 or 25 of them on the day the
+  # clock changes, when one hour of the 24 is left out or read twice; a part of one where a zone's
+  # change is of half an hour.
+  defp hours(start, ends, zone) do
+    for place <- 0..(ceil(DateTime.diff(ends, start) / 3600) - 1),
+        from = DateTime.add(start, place, :hour),
+        do: {place, from, SiteClock.shift(from, zone).hour}
+  end
+
+  defp of_hour(hours, index, :hour, sums),
+    do: [
+      Decimal.new(0)
+      | for({place, _from, ^index} <- hours, do: Spend.or_zero(sums[Reads.key(:hour, place)]))
+    ]
+
+  defp of_hour(hours, index, :unpriced, sums),
+    do: for({place, _from, ^index} <- hours, do: sums[Reads.key(:unpriced, place)] || 0)
+
+  defp hour_sums(hours) do
     [
       {:spent, :sum, field: :cost},
       {:unpriced_calls, :count, query: unpriced(Usage)},
       {:runs, :count, field: :run_id, uniq?: true}
     ] ++
-      Enum.flat_map(0..23, fn index ->
-        from = DateTime.add(start, index, :hour)
+      Enum.flat_map(hours, fn {index, from, _read} ->
         to = DateTime.add(from, 1, :hour)
         of_hour = Ash.Query.filter(Usage, inserted_at >= ^from and inserted_at < ^to)
 
@@ -670,15 +692,6 @@ defmodule MishkaAutomation.Spend.Budgets do
 
   defp left(nil, _spent), do: nil
   defp left(cap, spent), do: cap |> Decimal.sub(spent) |> Decimal.max(0)
-
-  defp zone(site_id), do: MishkaAutomation.Run.List.zone(site_id)
-
-  defp shift(at, zone) do
-    case DateTime.shift_zone(at, zone) do
-      {:ok, shifted} -> shifted
-      {:error, _unknown_zone} -> at
-    end
-  end
 
   defp reader(resource, nil, actor),
     do:

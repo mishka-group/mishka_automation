@@ -19,8 +19,7 @@ defmodule MishkaAutomationWeb.Control.Machines do
   require Ash.Query
 
   alias MishkaAutomation.{Coding, CodingMachine, CodingTask}
-  alias MishkaAutomation.Knowledge.Sources, as: Clock
-  alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Control.Box
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
@@ -43,7 +42,7 @@ defmodule MishkaAutomationWeb.Control.Machines do
     cond do
       not AccessPermissions.match?(user, %{}, permissions: CodingMachine.readers()) -> nil
       not Coding.on?(site_id) -> :off
-      true -> user |> machines(Clock.day_start(now, RunList.zone(site_id))) |> busiest()
+      true -> user |> machines(SiteClock.day_start(site_id, now)) |> busiest()
     end
   end
 

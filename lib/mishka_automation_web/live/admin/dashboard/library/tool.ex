@@ -91,6 +91,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     People,
     PlainWords,
     Run,
+    SiteClock,
     Tools,
     Topics,
     Wait
@@ -106,7 +107,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.{AsksWhen, Use}
   alias MishkaAutomationWeb.Bots.Words, as: BotWords
-  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter, Undo}
+  alias MishkaAutomationWeb.{Components, Leave, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Decisions.Parts, as: Ago
   alias MishkaAutomationWeb.Hub.{ToolTry, Tried, Tryout}
   alias MishkaAutomationWeb.Library.{Page, Parts, ToolChanges, ToolNeeds}
@@ -153,6 +154,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       |> assign(use: Use.none(), used: @unused, calls: [], use_of: nil, fresh: [])
       |> Ask.attach()
       |> Windows.attach()
+      |> Leave.attach()
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&tool_topics/1)
 
@@ -1070,6 +1072,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         </div>
       </Windows.drawer>
 
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -1263,7 +1266,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       gettext(
         "\"{$name}\" is unreachable since {$time}, so every call fails. The hub tries again by itself.",
         name: name,
-        time: Calendar.strftime(since, "%-d %b %Y, %H:%M UTC")
+        time: SiteClock.full(since)
       )
 
   defp down_text(%{server: name}),
@@ -1733,7 +1736,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   end
 
   defp clock(at) do
-    case DateTime.to_date(at) == Date.utc_today() do
+    at = SiteClock.local(at)
+
+    case DateTime.to_date(at) == SiteClock.page_today() do
       true -> Calendar.strftime(at, "%H:%M:%S")
       false -> Calendar.strftime(at, "%-d %b, %H:%M:%S")
     end
@@ -2356,7 +2361,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   defp confirmed_at(at) do
     {:ok, at, _offset} = DateTime.from_iso8601(at)
-    Calendar.strftime(at, "%-d %b %Y, %H:%M UTC")
+    SiteClock.full(at)
   end
 
   attr(:title, :string, required: true)

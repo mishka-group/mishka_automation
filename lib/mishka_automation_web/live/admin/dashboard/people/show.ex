@@ -110,8 +110,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   alias MishkaAutomation.{Events, PlainWords, ProjectMember, Removal, Scope, Topics}
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.People.{AccessForm, CmsAccess, Roster}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Workflow.Trust
-  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Follows
   alias MishkaAutomationWeb.Live.Refresh
@@ -160,6 +161,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       |> stream(:entries, [])
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach()
       |> Toast.attach()
       |> MishkaGervaz.Table.Realtime.attach()
       |> LivePage.follow(&(Follows.topics(&1) ++ Topics.coding(&1)))
@@ -1313,6 +1315,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       <.access_window :if={@form} form={@form} round={@form_round} user={@current_user} />
       <.full_window person={@person} />
 
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -1375,7 +1378,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         value: person.runs,
         note:
           gettext("this month, since {$day}",
-            day: Calendar.strftime(Date.beginning_of_month(Date.utc_today()), "%-d %b")
+            day:
+              person.site_id
+              |> SiteClock.month_start()
+              |> SiteClock.text("%-d %b", person.site_id)
           ),
         class: "bg-[#f2f1fc] text-[#4f4bcc]"
       },
@@ -1445,7 +1451,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   defp entry_rows(entry, person) do
     [
       {gettext("Who"), (person.me? && gettext("You")) || person.name},
-      {gettext("When"), Calendar.strftime(entry.at, "%d %b %Y, %H:%M")},
+      {gettext("When"), SiteClock.text(entry.at, "%d %b %Y, %H:%M")},
       {gettext("Kind"), Parts.kind_word(entry.kind)},
       {gettext("Entry"), entry.ref}
     ]

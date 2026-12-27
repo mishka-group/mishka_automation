@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Fragments.KnowledgeCaptureAdmin do
   @moduledoc """
   The Knowledge page's half of `MishkaAutomation.KnowledgeCapture` (#237): "Captured today", the
-  person's own captures of today (UTC), the last first, four at a time, each with its source, its
+  person's own captures of today, the last first, four at a time, each with its source, its
   title, how far it got ("Embedding 6 of 9", "Asks: share with the site?") and when. A row opens
   its note.
 

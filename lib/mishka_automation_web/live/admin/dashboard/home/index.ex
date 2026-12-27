@@ -646,5 +646,5 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   def opens?(opened, key), do: Enum.any?(opened, &(&1.key == key))
 
   @doc false
-  def month_name(today \\ Date.utc_today()), do: Calendar.strftime(today, "%B")
+  def month_name(today), do: Calendar.strftime(today, "%B")
 end

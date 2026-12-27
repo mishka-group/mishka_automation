@@ -167,7 +167,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
         <span class="text-right" title={gettext("Live keys and agent sign-ins")}>
           {gettext("Keys")}
         </span>
-        <span class="text-right" title={gettext("Calls since midnight, UTC")}>
+        <span class="text-right" title={gettext("Calls since midnight, on the site's clock")}>
           {gettext("Calls today")}
         </span>
         <span>{gettext("State")}</span>

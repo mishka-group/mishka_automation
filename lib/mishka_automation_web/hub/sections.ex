@@ -46,6 +46,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   alias MishkaAutomation.Hub.Page.{Agent, Facts}
   alias MishkaAutomation.{HubCall, HubClient, HubServer, HubSiteRule}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.{McpWindow, ServerCells}
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -183,7 +184,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         />
         <.number
           key="calls"
-          label={gettext("Calls today (UTC)")}
+          label={gettext("Calls today")}
           value={@facts && @facts.numbers.calls}
           note={@facts && calls_note(@facts)}
           tone="text-[#4fd39f]"
@@ -199,7 +200,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           key="asked"
           label={gettext("Asked a person")}
           value={@facts && @facts.numbers.asked}
-          note={gettext("today (UTC), before a tool ran")}
+          note={gettext("today, before a tool ran")}
           tone="text-[#f0b453]"
         />
       </div>
@@ -665,7 +666,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         ".input {$count :number}\n.match $count\none {{1 person}}\n* {{{$count} people}}",
         count: @one.people
       )} · {gettext(
-        ".input {$count :number}\n.match $count\none {{1 call today (UTC)}}\n* {{{$count} calls today (UTC)}}",
+        ".input {$count :number}\n.match $count\none {{1 call today}}\n* {{{$count} calls today}}",
         count: @one.calls
       )}
     </span>
@@ -760,7 +761,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
     gettext(
       ".input {$count :number}\n.match $count\none {{Unreachable since {$time}. Its 1 tool is off the hub. The hub tries again by itself, and you can try now.}}\n* {{Unreachable since {$time}. Its {$count} tools are off the hub. The hub tries again by itself, and you can try now.}}",
       count: server.tools,
-      time: Calendar.strftime(since, "%-d %b %Y, %H:%M UTC")
+      time: SiteClock.full(since)
     )
   end
 

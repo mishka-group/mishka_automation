@@ -4,7 +4,8 @@
 
 defmodule MishkaAutomation.TriggerType.Schedule do
   @moduledoc """
-  The core trigger type `schedule`: a cron line in a time zone (`MishkaAutomation.Workflow.Trigger.Schedule`),
+  The core trigger type `schedule`: a cron line in the site's time zone, or in one of its own
+  (`MishkaAutomation.Workflow.Trigger.Schedule`, `MishkaAutomation.SiteClock.schedule_zone/2`),
   fired by `MishkaAutomation.Trigger`'s `:tick` (`MishkaAutomation.Triggers.Clock`), with what to
   do about the times the server missed (`missed`: `once`, `skip`, `each`).
   """
@@ -19,6 +20,8 @@ defmodule MishkaAutomation.TriggerType.Schedule do
     example: "0 2 * * *"
 
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.SiteClock
 
   @weekdays ~w(0 1 2 3 4 5 6 7)
 
@@ -93,10 +96,13 @@ defmodule MishkaAutomation.TriggerType.Schedule do
   def day_name(_sunday), do: gettext("Sunday")
 
   @impl true
-  def code(%{"cron" => cron} = settings, _context),
-    do: "#{cron} · #{Map.get(settings, "timezone") || "Etc/UTC"}"
+  def code(%{"cron" => cron} = settings, context),
+    do: "#{cron} · #{SiteClock.schedule_zone(settings, site(context))}"
 
   def code(_settings, _context), do: ""
+
+  defp site(%{trigger: %{site_id: site_id}}), do: site_id
+  defp site(_context), do: nil
 
   @impl true
   def next_at(%{"cron" => cron} = settings, from),

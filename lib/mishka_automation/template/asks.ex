@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Template.Asks do
     * `MishkaAutomation.Template.Asks.Card`: the card's text, how long it waits and what an
       approval does when nobody answers (`card_keys/0`);
     * `MishkaAutomation.Template.Asks.Schedule`: the cron line, the time zone and what a missed
-      time does (`schedule_keys/0`). The template keeps `how_often` itself, since its default is
+      time does (`schedule_keys/1`). The template keeps `how_often` itself, since its default is
       the template's, and checks them together with `Questions.check_schedule/1`.
 
       use GuardedStruct,
@@ -59,7 +59,7 @@ defmodule MishkaAutomation.Template.Asks.Schedule do
       derives: "sanitize(trim, squish) validate(optional=[string, max_len=120])"
 
     field :timezone, String.t(),
-      default: "Etc/UTC",
+      default: "site",
       derives: "sanitize(trim) validate(string, not_empty, max_len=64)"
 
     field :missed, String.t(),

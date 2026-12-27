@@ -221,7 +221,7 @@ defmodule MishkaAutomation.Scenarios.AIHeldWorkflowTest do
   end
 
   defp zone!(ctx, zone),
-    do: MishkaCmsCore.Settings.put("automation.triggers.timezone", zone, site_id: ctx.site.id)
+    do: site_zone!(ctx, zone)
 
   describe "many held runs" do
     setup ctx do

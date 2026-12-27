@@ -123,7 +123,7 @@ defmodule MishkaAutomation.Coding.Template.FlakyTests do
           more: true
         ],
         Parts.voice_key(gettext("Such as: the browser tests are the ones we trust least"))
-      ] ++ Questions.schedule_keys() ++ Questions.card_keys()
+      ] ++ Questions.schedule_keys(context) ++ Questions.card_keys()
   end
 
   @impl true

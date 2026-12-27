@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Spend.CapCard do
 
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Resources.Changes.Helpers
-  alias MishkaAutomation.{Run, Spend, Wait}
+  alias MishkaAutomation.{Spend, Wait}
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Trust.Budgets.Cells
 
@@ -117,7 +117,7 @@ defmodule MishkaAutomation.Spend.CapCard do
         decision: decision,
         title: decision["title"],
         asked: asked,
-        until: ends_at(site_id, period),
+        until: Spend.ends_at(site_id, period),
         remind_at: Helpers.remind_at(DateTime.utc_now(), Cards.get(site_id))
       },
       tenant: site_id,
@@ -135,20 +135,6 @@ defmodule MishkaAutomation.Spend.CapCard do
     }
 
     %{"fields" => [Map.merge(field, bounds)]}
-  end
-
-  # The first moment after the period, in the site's time zone; the last of its two when the clock
-  # goes back over it, and the first after a gap.
-  defp ends_at(site_id, period) do
-    day = Date.add(Spend.days(site_id, period).last, 1)
-
-    case DateTime.new(day, ~T[00:00:00], Run.List.zone(site_id)) do
-      {:ok, at} -> at
-      {:ambiguous, _first, at} -> at
-      {:gap, _before, at} -> at
-      {:error, _unknown_zone} -> DateTime.new!(day, ~T[00:00:00])
-    end
-    |> DateTime.shift_zone!("Etc/UTC")
   end
 
   defp spent(:month), do: gettext_noop("{$name}: its budget of {$cap} a month is spent.")

@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Template.Questions do
   marked `more: true` is drawn under "More options", closed until the person opens it
   (`MishkaAutomation.Template.Page.AnswersForm`):
 
-    * the start of a scheduled template, `schedule_keys/0` and `schedule/1`: how often (the
+    * the start of a scheduled template, `schedule_keys/1` and `schedule/1`: how often (the
       choices of a new workflow's trigger, `WorkflowParts.how_often_options/0`),
       a cron line when it is "A cron line", the time zone and what a missed time does;
     * a person's card, `card_keys/0` and `card/3`: its text, how long it waits and what an
@@ -39,7 +39,7 @@ defmodule MishkaAutomation.Template.Questions do
 
   use Gettext, backend: MishkaCmsCore.Gettext
   alias MishkaAutomation.Coding.Repositories
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{Plugins, SiteClock}
   alias MishkaAutomation.StepType.Net
   alias MishkaAutomation.StepType.Page.Fields
   alias MishkaAutomation.Triggers.HowOften
@@ -112,10 +112,11 @@ defmodule MishkaAutomation.Template.Questions do
 
   @doc """
   The keys of a scheduled template's start: how often, the cron line (when "A cron line" is
-  picked), the time zone and what a missed time does, the last two under "More options".
+  picked), the time zone and what a missed time does, the last two under "More options". `context` is
+  `%{site_id:, actor:}`.
   """
-  @spec schedule_keys() :: [keyword()]
-  def schedule_keys do
+  @spec schedule_keys(map()) :: [keyword()]
+  def schedule_keys(context) do
     [
       [
         name: :how_often,
@@ -134,7 +135,7 @@ defmodule MishkaAutomation.Template.Questions do
         name: :timezone,
         type: :select,
         mode: :search,
-        options: WorkflowParts.timezone_options(),
+        options: SiteClock.options(context[:site_id]),
         label: gettext("Time zone"),
         more: true
       ],
@@ -148,7 +149,7 @@ defmodule MishkaAutomation.Template.Questions do
     ]
   end
 
-  @doc "The settings of a schedule trigger from the built answers (`schedule_keys/0`)."
+  @doc "The settings of a schedule trigger from the built answers (`schedule_keys/1`)."
   @spec schedule(map()) :: map()
   def schedule(answers) do
     %{
@@ -188,7 +189,8 @@ defmodule MishkaAutomation.Template.Questions do
     with :ok <- cron_given(how_often, cron),
          line = HowOften.cron(%{how_often: how_often, cron: cron}),
          {:ok, _line} <- named(schedule.cron(:cron, line)),
-         {:ok, _zone} <- named(schedule.timezone(:timezone, given(attrs, :timezone) || "Etc/UTC")) do
+         {:ok, _zone} <-
+           named(schedule.timezone(:timezone, given(attrs, :timezone) || SiteClock.same())) do
       {:ok, attrs}
     end
   end

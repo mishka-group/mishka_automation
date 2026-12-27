@@ -57,6 +57,7 @@ defmodule MishkaAutomation.Triggers.Waiting do
   alias MishkaAutomation.Engine.{Journal, Lines, Needs}
   alias MishkaAutomation.Helpers.OwnerNotice
   alias MishkaAutomation.{Run, Signal, StartCount, Trigger, Workflow}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Triggers.{Defaults, Gather}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Localized
@@ -390,7 +391,7 @@ defmodule MishkaAutomation.Triggers.Waiting do
   end
 
   defp needed_told(workflow, limits, count, short) do
-    case mark?(workflow, :too_old_told, %{on: Date.utc_today()}) do
+    case mark?(workflow, :too_old_told, %{on: SiteClock.today(workflow.site_id)}) do
       true ->
         body =
           plain(
@@ -412,7 +413,7 @@ defmodule MishkaAutomation.Triggers.Waiting do
   end
 
   defp too_old_told(workflow, limits, count) do
-    case mark?(workflow, :too_old_told, %{on: Date.utc_today()}) do
+    case mark?(workflow, :too_old_told, %{on: SiteClock.today(workflow.site_id)}) do
       true ->
         body =
           plain(

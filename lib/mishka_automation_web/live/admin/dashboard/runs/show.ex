@@ -78,6 +78,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     Run,
     RunEvent,
     Scope,
+    SiteClock,
     Topics,
     Usage,
     Workflow
@@ -90,7 +91,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Triggers.Gather
-  alias MishkaAutomationWeb.{Components, Design, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Design, Leave, UIAdapter}
   alias MishkaAutomationWeb.Decisions.{Press, RejectWindow}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
   alias MishkaAutomationWeb.Run.{InputOutput, KeptNote, Page, Parts, StepVerdicts, Words}
@@ -163,6 +164,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       |> stream_configure(:log, dom_id: &"run-log-#{&1.seq}")
       |> stream(:log, [])
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach()
       |> Press.attach(& &1.rejecting)
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&site_topics/1)
@@ -903,7 +905,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         key: "kept_until",
         label: gettext("Kept until"),
         value:
-          gettext("{$date}, {$days} days", date: Calendar.strftime(until, "%d %b"), days: days)
+          gettext("{$date}, {$days} days", date: SiteClock.text(until, "%d %b", run), days: days)
       },
       restarted(run),
       parent(run)

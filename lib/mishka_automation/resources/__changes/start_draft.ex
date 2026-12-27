@@ -25,6 +25,7 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
   alias Ash.Changeset
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Resources.Changes.{Draft, KeepWish, SaveDraft}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Triggers.HowOften
 
   @impl true
@@ -90,7 +91,7 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
   defp settings("schedule", arguments) do
     %{
       "cron" => HowOften.cron(arguments),
-      "timezone" => arguments[:timezone] || "Etc/UTC"
+      "timezone" => arguments[:timezone] || SiteClock.same()
     }
   end
 

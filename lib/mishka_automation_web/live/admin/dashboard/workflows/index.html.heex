@@ -311,6 +311,7 @@ SPDX-License-Identifier: Apache-2.0
   <BulkBand.left_window work={@bulk_left} current_user={@current_user} />
 
   <span id={unpick_id()} hidden></span>
+  <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
   <Ask.window question={@question} />
   <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
 </div>

@@ -55,7 +55,7 @@ defmodule MishkaAutomation.Hub.DryRun do
   alias Ash.Resource.Info
   alias MishkaAutomation.Hub.{Error, Limits, Reach, Tool}
   alias MishkaAutomation.Resources.Changes.Helpers, as: Changes
-  alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Tools.Handed
   alias MishkaAutomation.Workflow
   alias MishkaAutomation.Workflow.InWords
@@ -204,14 +204,7 @@ defmodule MishkaAutomation.Hub.DryRun do
   defp timed(values, site_id) when is_list(values), do: Enum.map(values, &timed(&1, site_id))
   defp timed(%Date{} = day, _site_id), do: Calendar.strftime(day, "%-d %b %Y")
 
-  defp timed(%DateTime{} = at, site_id) do
-    zone = RunList.zone(site_id)
-
-    case DateTime.shift_zone(at, zone) do
-      {:ok, local} -> Calendar.strftime(local, "%-d %b %Y, %H:%M") <> " (" <> zone <> ")"
-      {:error, _unknown_zone} -> to_string(at)
-    end
-  end
+  defp timed(%DateTime{} = at, site_id), do: SiteClock.full(at, site_id)
 
   defp timed(%{} = value, site_id) when not is_struct(value),
     do: Map.new(value, fn {name, held} -> {name, timed(held, site_id)} end)

@@ -236,6 +236,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
 
   alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.{Run, RunEvent, StepRun}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Builder.{Code, Live, Nodes, RunLog, Snapshot}
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
@@ -663,7 +664,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   defp version(_run, %{version: n}) when is_integer(n), do: gettext("pinned to v{$n}", n: n)
   defp version(_run, _facts), do: gettext("draft, not a version")
 
-  defp started_at(%{started_at: %DateTime{} = at}), do: Calendar.strftime(at, "%-d %b %H:%M")
+  defp started_at(%{started_at: %DateTime{} = at}), do: SiteClock.text(at, "%-d %b %H:%M")
   defp started_at(_run), do: ""
 
   defp chip(%{state: :succeeded, warned: true, seconds: s}) when is_integer(s),
@@ -982,7 +983,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
         data-testid="run-panel-log-line"
       >
         <span class="font-['JetBrains_Mono',monospace] text-[10.5px] text-(--pb-code-text-dim)">
-          {Calendar.strftime(line.at, "%H:%M:%S")}
+          {SiteClock.text(line.at, "%H:%M:%S")}
         </span>
         <span class={["mt-1.5 size-1.5 flex-none rounded-full", RunParts.dot(line.kind)]} />
         <span class="min-w-0 flex-1 font-medium">{line.message}</span>
@@ -1038,6 +1039,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Builder.{Guard, Live, Parts, TriggerPart}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Workflow.Parts, as: WorkflowParts
@@ -1247,7 +1249,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
                 </span>
               </span>
               <span class={["text-[10.5px] text-(--pb-text-3)", Components.mono_font()]}>
-                {Calendar.strftime(entry.inserted_at, "%-d %b")}
+                {SiteClock.text(entry.inserted_at, "%-d %b")}
               </span>
             </li>
           </ol>

@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Fragments.KnowledgeSearchAdmin do
   @moduledoc """
   The Knowledge page's half of `MishkaAutomation.KnowledgeSearch` (#233): "Read by runs today",
-  the searches run steps made today (UTC), the last first, each with its workflow, its step, how
+  the searches run steps made today, on the site's clock, the last first, each with its workflow, its step, how
   many notes it found and when.
 
   One row is one search of a step, not one note it read: the board's row says "3 notes" for a
@@ -27,8 +27,9 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeSearchAdmin do
 
   actions do
     read :runs_today do
-      description "The searches run steps of the person's own site made today (UTC), the last first, a page at a time."
-      filter expr(not is_nil(run_id) and inserted_at >= start_of_day(now(), "Etc/UTC"))
+      description "The searches run steps of the person's own site made today, on the site's clock, the last first, a page at a time."
+      filter expr(not is_nil(run_id))
+      prepare MishkaAutomation.Resources.Preparations.OfToday
       prepare build(sort: [inserted_at: :desc, id: :desc], load: [run: [:workflow]])
 
       pagination offset?: true,

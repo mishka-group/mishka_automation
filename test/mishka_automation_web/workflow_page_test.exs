@@ -762,11 +762,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
   test "failing: the list's line and the banner name the run's own failed step and when it ended, in the site's zone",
        ctx do
-    MishkaCmsCore.Settings.put("automation.triggers.timezone", "Asia/Tokyo", site_id: ctx.site.id)
-
-    on_exit(fn ->
-      MishkaCmsCore.Settings.put("automation.triggers.timezone", nil, site_id: ctx.site.id)
-    end)
+    site_zone!(ctx, "Asia/Tokyo")
 
     workflow = live!(ctx)
     now = DateTime.utc_now()

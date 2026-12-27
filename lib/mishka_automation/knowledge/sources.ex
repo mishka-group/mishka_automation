@@ -55,8 +55,8 @@ defmodule MishkaAutomation.Knowledge.Sources do
   alias MishkaAutomation.Engine.Actor
   alias MishkaAutomation.Knowledge.{Capture, Source}
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeMemory, KnowledgeNote}
-  alias MishkaAutomation.{KnowledgeSource, KnowledgeSourceEntry}
-  alias MishkaAutomation.Triggers.{Clock, Defaults}
+  alias MishkaAutomation.{KnowledgeSource, KnowledgeSourceEntry, SiteClock}
+  alias MishkaAutomation.Triggers.Clock
   alias MishkaCmsCore.Accounts.AdminSite
 
   @span [:mishka_cms, :automation_knowledge, :capture]
@@ -86,40 +86,11 @@ defmodule MishkaAutomation.Knowledge.Sources do
 
   @doc """
   When a source of `every` on `site_id` runs next after `from`, in the site's time zone
-  (`MishkaAutomation.Triggers.Defaults`), in UTC.
+  (`MishkaAutomation.SiteClock`), in UTC.
   """
   @spec next_run(atom(), String.t() | nil, DateTime.t()) :: DateTime.t()
   def next_run(every, site_id, from \\ DateTime.utc_now()),
-    do: Clock.next(cron(every), zone(site_id), from)
-
-  defp zone(nil), do: "Etc/UTC"
-  defp zone(site_id), do: Defaults.get("timezone", site_id)
-
-  @doc """
-  The start of the day of `at` in `zone`, in UTC; with `days: 1`, of the next day.
-
-      iex> MishkaAutomation.Knowledge.Sources.day_start(~U[2026-12-20 15:30:00Z], "Etc/UTC", 1)
-      ~U[2026-12-21 00:00:00Z]
-  """
-  @spec day_start(DateTime.t(), String.t(), integer()) :: DateTime.t()
-  def day_start(at, zone, days \\ 0) do
-    local =
-      case DateTime.shift_zone(at, zone) do
-        {:ok, local} -> local
-        {:error, _unknown} -> at
-      end
-
-    date = local |> DateTime.to_date() |> Date.add(days)
-
-    case DateTime.new(date, ~T[00:00:00], local.time_zone) do
-      {:ok, start} -> utc(start)
-      {:ambiguous, first, _second} -> utc(first)
-      {:gap, _before, after_gap} -> utc(after_gap)
-      {:error, _reason} -> DateTime.new!(date, ~T[00:00:00], "Etc/UTC")
-    end
-  end
-
-  defp utc(at), do: DateTime.shift_zone!(at, "Etc/UTC")
+    do: Clock.next(cron(every), SiteClock.zone(site_id), from)
 
   ## One run
 
@@ -221,7 +192,7 @@ defmodule MishkaAutomation.Knowledge.Sources do
   end
 
   defp left(source, now) do
-    since = day_start(now, zone(source.site_id))
+    since = SiteClock.day_start(source.site_id, now)
 
     kept =
       KnowledgeSourceEntry
@@ -240,7 +211,7 @@ defmodule MishkaAutomation.Knowledge.Sources do
     |> Ash.count!(tenant: source.site_id, authorize?: false)
   end
 
-  defp next_day(source, now), do: day_start(now, zone(source.site_id), 1)
+  defp next_day(source, now), do: SiteClock.day_start(source.site_id, now, 1)
 
   defp kept(source, found, left, actor, now) do
     known = known(source)

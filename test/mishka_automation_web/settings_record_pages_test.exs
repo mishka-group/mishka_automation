@@ -691,10 +691,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
     end
 
     test "its times are said in the site's time zone", ctx do
-      {:ok, _values} =
-        MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
-          "timezone" => "Asia/Tokyo"
-        })
+      site_zone!(ctx, "Asia/Tokyo")
 
       [added] =
         MishkaAutomation.ConnectionChange

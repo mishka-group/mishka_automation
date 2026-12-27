@@ -58,7 +58,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   alias MishkaAutomation.Evals.{FullRuns, Night, OnModel, Overview, Provide, UseModel}
   alias MishkaAutomation.Evals.Page.{SuiteForm, TrialForm, WhenForm}
   alias MishkaAutomation.Settings.Features
-  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Evals.{Heard, Parts, Using, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
@@ -98,6 +98,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     |> assign(heard: Heard.none(), none_heard: Heard.none())
     |> Ask.attach()
     |> Windows.attach(start_over: :form_round)
+    |> Leave.attach()
     |> Toast.attach()
     |> LivePage.follow(&Topics.evals/1)
     |> read()
@@ -885,6 +886,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         <Parts.broke_drawer :if={match?({:broke, _}, @drawer)} one={elem(@drawer, 1)} />
       </Windows.drawer>
 
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

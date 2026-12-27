@@ -57,8 +57,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
 
   alias MishkaAutomation.Knowledge.{NoteForm, NotePage, Share}
   alias MishkaAutomation.Knowledge.Page.{NoteEditForm, NoteMoveForm}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter}
   alias MishkaAutomationWeb.Knowledge.{NoteActions, NoteTabs, ShareActions, Words}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
@@ -88,6 +89,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
       |> assign(Map.new(Map.values(@blocks), &{&1, AsyncResult.loading()}))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach()
       |> Toast.attach()
       |> load()
       |> MishkaAutomationWeb.Live.tables(&topics/1, &reload/1, halt: false)
@@ -398,7 +400,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
         <:sub>
           {gettext("{$source} · kept {$day} by {$person}",
             source: Words.source(@note),
-            day: Calendar.strftime(@note.inserted_at, "%-d %b"),
+            day: SiteClock.text(@note.inserted_at, "%-d %b", @note),
             person: Words.kept_by(@note)
           )}
         </:sub>
@@ -451,6 +453,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
         user={@reader}
       />
 
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

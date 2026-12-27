@@ -54,6 +54,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   alias MishkaAutomation.Hub.Servers.OpenApi
   alias MishkaAutomation.Hub.Servers.OpenApi.Description
   alias MishkaAutomation.{HubServer, HubSignIn, People}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Hub.{CallsBlock, Cells, Sections, ServerCells, ServerTools}
   alias MishkaAutomationWeb.Settings.Frame
@@ -84,7 +85,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         testid="hub-server-number-tools"
       />
       <Components.stat_tile
-        label={gettext("Calls today (UTC)")}
+        label={gettext("Calls today")}
         value={(@numbers && @numbers.calls) || "—"}
         note={answered_note(@numbers)}
         testid="hub-server-number-calls"
@@ -98,7 +99,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       <Components.stat_tile
         label={gettext("Asked a person")}
         value={(@numbers && @numbers.asked) || "—"}
-        note={gettext("today (UTC), before an outside action")}
+        note={gettext("today, before an outside action")}
         testid="hub-server-number-asked"
       />
     </div>
@@ -137,7 +138,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   defp answered_note(%{calls: calls, answered: answered}) when calls > 0,
     do: gettext("{$percent}% answered", percent: div(answered * 100, calls))
 
-  defp answered_note(_numbers), do: gettext("nothing yet today (UTC)")
+  defp answered_note(_numbers), do: gettext("nothing yet today")
 
   @doc "The Overview tab."
   def overview(assigns) do
@@ -290,7 +291,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
     >
       <Components.spark
         bars={@read.bars}
-        from={Calendar.strftime(@read.first_hour, "%H:00")}
+        from={SiteClock.text(@read.first_hour, "%H:00")}
         to={gettext("now")}
       />
     </Components.block>
@@ -514,8 +515,8 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   defp next_check(%{health: :unreachable, retry_at: %DateTime{} = at} = server),
     do:
       gettext(
-        "The hub asks it again at {$time} UTC, less often the longer it is down. A call of its tools asks it sooner, once every {$seconds} seconds at most.",
-        time: Calendar.strftime(at, "%H:%M"),
+        "The hub asks it again at {$time}, less often the longer it is down. A call of its tools asks it sooner, once every {$seconds} seconds at most.",
+        time: SiteClock.text(at, "%H:%M"),
         seconds: server.try_again_after
       )
 
@@ -595,7 +596,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
 
   defp check_time(at) when is_binary(at) do
     case DateTime.from_iso8601(at) do
-      {:ok, at, _offset} -> Calendar.strftime(at, "%H:%M")
+      {:ok, at, _offset} -> SiteClock.text(at, "%H:%M")
       {:error, _reason} -> "—"
     end
   end
@@ -1011,7 +1012,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
     |> Enum.filter(& &1)
   end
 
-  defp day(%DateTime{} = at), do: Calendar.strftime(at, "%-d %b %Y, %H:%M UTC")
+  defp day(%DateTime{} = at), do: SiteClock.full(at)
   defp day(_none), do: "—"
 
   defp card, do: @card

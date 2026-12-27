@@ -8,6 +8,7 @@ defmodule MishkaAutomationWeb.Helpers do
   site's name, a time of day and `Phoenix.LiveView.JS` run from the server.
   """
 
+  alias MishkaAutomation.SiteClock
   alias Phoenix.LiveView
   alias Phoenix.LiveView.JS
 
@@ -50,7 +51,7 @@ defmodule MishkaAutomationWeb.Helpers do
   def row_site(_record, _state), do: nil
 
   @doc """
-  A time as hours and minutes (`"09:05"`); a missing time reads as an empty text.
+  A time as hours and minutes on the clock of the page (`MishkaAutomation.SiteClock`, `"09:05"`); a missing time reads as an empty text.
 
       iex> MishkaAutomationWeb.Helpers.hour_minute(~U[2026-12-09 09:05:30Z])
       "09:05"
@@ -58,12 +59,11 @@ defmodule MishkaAutomationWeb.Helpers do
       ""
   """
   @spec hour_minute(DateTime.t() | NaiveDateTime.t() | nil) :: String.t()
-  def hour_minute(nil), do: ""
-  def hour_minute(at), do: Calendar.strftime(at, "%H:%M")
+  def hour_minute(at), do: SiteClock.text(at, "%H:%M")
 
   @doc """
-  A date as a page writes it in a sentence, without its year: a date, a time or either kept as ISO
-  text.
+  A date as a page writes it in a sentence, without its year, on the clock of the page: a date, a time
+  or either kept as ISO text.
 
       iex> MishkaAutomationWeb.Helpers.short_day(~U[2026-11-11 09:05:30Z])
       "11 Nov"
@@ -71,10 +71,14 @@ defmodule MishkaAutomationWeb.Helpers do
       "9 Dec"
   """
   @spec short_day(Date.t() | DateTime.t() | String.t()) :: String.t()
-  def short_day(<<date::binary-size(10), _time::binary>>),
-    do: date |> Date.from_iso8601!() |> short_day()
+  def short_day(kept) when is_binary(kept) do
+    case DateTime.from_iso8601(kept) do
+      {:ok, at, _offset} -> short_day(at)
+      {:error, _a_day} -> kept |> String.slice(0, 10) |> Date.from_iso8601!() |> short_day()
+    end
+  end
 
-  def short_day(at), do: Calendar.strftime(at, "%-d %b")
+  def short_day(at), do: SiteClock.text(at, "%-d %b")
 
   @doc """
   Runs `js` in the browser on the element with the id `target`, once this update is drawn, over the

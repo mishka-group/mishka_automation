@@ -175,7 +175,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
           <span>{gettext("Source")}</span>
           <span>{gettext("Risk")}</span>
           <span>{gettext("On this site")}</span>
-          <span>{gettext("Calls today (UTC)")}</span>
+          <span>{gettext("Calls today")}</span>
         </div>
         <.link
           :for={tool <- @shown}

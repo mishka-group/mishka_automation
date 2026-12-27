@@ -52,6 +52,7 @@ defmodule MishkaAutomation.Spend do
   require Ash.Query
 
   alias MishkaAutomation.{Budget, Events, Usage, UsageDay}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Spend.{Prices, Projection, State}
   alias MishkaCmsCore.Accounts.Helper
   alias MishkaInstaller.Event.Hook
@@ -364,17 +365,12 @@ defmodule MishkaAutomation.Spend do
   ## The day
 
   @doc """
-  The site's day at `at` (now by default), in the site's time zone (its triggers' zone,
-  `MishkaAutomation.Run.List.zone/1`): the day a call's spend is counted on and a day's budget
+  The site's day at `at` (now by default), in the site's time zone
+  (`MishkaAutomation.SiteClock`): the day a call's spend is counted on and a day's budget
   ends at its midnight. No query: the zone is read from memory.
   """
   @spec today(String.t() | nil, DateTime.t()) :: Date.t()
-  def today(site_id, at \\ DateTime.utc_now()) do
-    case DateTime.shift_zone(at, MishkaAutomation.Run.List.zone(site_id)) do
-      {:ok, local} -> DateTime.to_date(local)
-      {:error, _unknown_zone} -> DateTime.to_date(at)
-    end
-  end
+  def today(site_id, at \\ DateTime.utc_now()), do: SiteClock.today(site_id, at)
 
   ## The reads
 
@@ -533,6 +529,13 @@ defmodule MishkaAutomation.Spend do
 
   def days(site_id, period) when period in [:day, :month],
     do: days(site_id, {period, today(site_id)})
+
+  @doc "The first moment after `period` on the clock of `site_id`, in UTC: when what it holds goes on."
+  @spec ends_at(String.t() | nil, period()) :: DateTime.t()
+  def ends_at(site_id, period) do
+    %Date.Range{last: last} = days(site_id, period)
+    last |> Date.add(1) |> SiteClock.starts_at(SiteClock.zone(site_id))
+  end
 
   @doc """
   Where `budget` stands once `spent` is spent: `:on_track`, `:near_limit` or `:held`

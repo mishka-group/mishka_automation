@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Triggers.HowOftenTest do
 
   doctest HowOften
 
-  defp note(settings), do: settings |> HowOften.asked() |> HowOften.note() |> unmarked()
+  defp note(settings), do: settings |> HowOften.asked() |> HowOften.note(nil) |> unmarked()
 
   test "a line read into words and written back is the same line" do
     for line <- [

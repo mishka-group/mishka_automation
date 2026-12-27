@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Triggers.DeepStops do
   site and event, with the last time. This server takes the counters every minute (`flush/0`
   takes them at once) and writes them in one batch: one read of the site's event triggers that
   listen on a counted event, then each one's `MishkaAutomation.Trigger :deep_stopped`, which adds
-  the count to the day's (`deep_stops` on `deep_stopped_on`, a UTC day) or starts the day over.
+  the count to the day's (`deep_stops` on `deep_stopped_on`, a day of its site) or starts the day over.
   A counter taken is gone from the table, so two nodes, or a counter bumped while a batch is
   written, are never counted twice.
 
@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Triggers.DeepStops do
 
   require Ash.Query
 
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Trigger
 
   @table __MODULE__
@@ -92,7 +93,7 @@ defmodule MishkaAutomation.Triggers.DeepStops do
   defp write(site_id, rows) do
     counted = Map.new(rows, fn {{_site_id, event}, count, at} -> {event, {count, at}} end)
     events = Map.keys(counted)
-    on = Date.utc_today()
+    on = SiteClock.today(site_id)
 
     Trigger
     |> Ash.Query.filter(type == "event" and is_nil(removed_at))

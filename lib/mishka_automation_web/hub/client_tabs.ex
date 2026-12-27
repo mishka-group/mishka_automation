@@ -46,6 +46,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.SignIns
   alias MishkaAutomation.{HubCall, People}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Decisions.Parts
   alias MishkaAutomationWeb.Hub.{CallsBlock, Cells, ServerTabs}
@@ -147,7 +148,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     ~H"""
     <div class="grid grid-cols-4 gap-3.5 max-[980px]:grid-cols-2" data-testid="hub-client-numbers">
       <Components.stat_tile
-        label={gettext("Calls today (UTC)")}
+        label={gettext("Calls today")}
         value={(@numbers && @numbers.calls) || "—"}
         note={Cells.used_text(@record)}
         testid="hub-client-number-calls"
@@ -155,7 +156,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       <Components.stat_tile
         label={gettext("Asked a person")}
         value={(@numbers && @numbers.asked) || "—"}
-        note={gettext("today (UTC), before an outside action")}
+        note={gettext("today, before an outside action")}
         testid="hub-client-number-asked"
       />
       <Components.stat_tile
@@ -175,9 +176,9 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   end
 
   defp refused_note(%{refused: refused}) when refused > 0,
-    do: gettext("turned away by the hub today (UTC)")
+    do: gettext("turned away by the hub today")
 
-  defp refused_note(_numbers), do: gettext("nothing today (UTC)")
+  defp refused_note(_numbers), do: gettext("nothing today")
 
   defp sees(%{sees: sees}) when is_integer(sees), do: sees
   defp sees(%{sees: nil}), do: gettext("none")
@@ -239,7 +240,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
         >
           <Components.spark
             bars={@numbers.bars}
-            from={Calendar.strftime(@numbers.first_hour, "%H:00")}
+            from={SiteClock.text(@numbers.first_hour, "%H:00")}
             to={gettext("now")}
           />
         </Components.block>
@@ -421,7 +422,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
 
   defp made_by(_client), do: "—"
 
-  defp day(%DateTime{} = at), do: Calendar.strftime(at, "%-d %b %Y")
+  defp day(%DateTime{} = at), do: SiteClock.text(at, "%-d %b %Y")
   defp day(_none), do: "—"
 
   @doc "The Calls tab: the call log kept to this client, with its filter."
