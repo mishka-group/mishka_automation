@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- An AI step whose request the provider turned down, or that a budget stopped for good, is not tried again on a site of
+  any language. Before, only a site in English knew it: every other one tried the step again.
 - A server of your own that writes out speech and has no chat is added without a sentence that reads as a failure: the
   window says that it is added, that it gives no list of its models where that is so, and where to pick its model. A
   refused key and a server that does not answer stay errors.

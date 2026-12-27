@@ -35,9 +35,9 @@ defmodule MishkaAutomation.AI.Step do
         watching (`MishkaAutomation.ask/1` runs one too), it fails at once with the hold's sentence;
       * a wait for a person's own agent, when the step gives it the work (`{:outside, wait}`,
         `MishkaAutomation.AI.OwnAgent`);
-      * a call refused before it was sent (`MishkaAutomation.Spend.Gate.refusal?/1`: "Held: …", such
-        as a provider whose cap stops its steps, or "Stopped: …", such as what one run may spend):
-        the step's failure at once, with no retry (`retryable: false`);
+      * a call refused before it was sent ("Held: …", such as a provider whose cap stops its steps,
+        or "Stopped: …", such as what one run may spend): the step's failure at once, with no retry
+        (`t:MishkaAutomation.AI.Call.final/0`);
       * a request the provider turned down (`MishkaAutomation.AI.Said.turned_down?/1`, a 400 say):
         the same, since the same request is turned down again;
       * anything else: the step's failure, tried again by its policy.
@@ -59,13 +59,13 @@ defmodule MishkaAutomation.AI.Step do
   require Ash.Query
 
   alias Jido.Durable
-  alias MishkaAutomation.AI.{Call, OwnAgent, Picture, Prompt, Said, Skills}
+  alias MishkaAutomation.AI.{Call, OwnAgent, Picture, Prompt, Skills}
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.Engine
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hooks.AddNotesAndLessons
   alias MishkaAutomation.Settings.Pipeline
-  alias MishkaAutomation.Spend.{Gate, Words}
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomation.StepType.Helpers
 
   @efforts %{"low" => :low, "medium" => :medium, "high" => :high, "max" => :max}
@@ -137,7 +137,8 @@ defmodule MishkaAutomation.AI.Step do
       started_by_kind: started_by,
       attended?: started_by == :person,
       group_budgets: group_budgets(context, trial?),
-      trial?: trial?
+      trial?: trial?,
+      final_errors?: true
     })
     |> Map.merge(Map.new(extra))
     |> Skills.put(context[:skills] || settings.skills)
@@ -505,13 +506,8 @@ defmodule MishkaAutomation.AI.Step do
 
   def finish({:outside, wait}, _context), do: {:ok, %{wait: %{outside: wait}}}
 
-  def finish({:error, %{message: _said} = error}, _context), do: {:error, error}
-
-  def finish({:error, sentence}, _context) do
-    if Gate.refusal?(sentence) or Said.turned_down?(sentence),
-      do: {:error, %{message: sentence, retryable: false}},
-      else: {:error, sentence}
-  end
+  # A call says itself which of its errors the same call would meet again.
+  def finish({:error, _sentence_or_final} = failed, _context), do: failed
 
   defp meta(answers, card) do
     %{

@@ -28,7 +28,11 @@ defmodule MishkaAutomation.AI.Call do
     * `{:held, hold}`: a budget or a provider's cap has no room for the call now, and the request
       names its `step_run_id`, so its step may wait for room: the id of what holds it, the call's
       worst case and the sentence. Any other caller gets `{:error, sentence}`;
-    * `{:error, sentence}`: anything else. No sentence holds a key.
+    * `{:error, sentence}`: anything else. No sentence holds a key. A request with `final_errors?`
+      (a step's, `MishkaAutomation.AI.Step.request/5`) gets `{:error, t:final/0}` for an error the same
+      call would meet again: one that was stopped before it was sent, or that the provider turned
+      down (`MishkaAutomation.AI.Said.turned_down?/1`). Nobody reads that out of the sentence, which
+      is in the language of the site.
 
   ## What it resolves, in order
 
@@ -209,7 +213,14 @@ defmodule MishkaAutomation.AI.Call do
           | {:refused, String.t()}
           | {:snooze, pos_integer()}
           | {:held, hold()}
-          | {:error, String.t()}
+          | {:error, String.t() | final()}
+
+  @typedoc """
+  An error the same call would meet again, as a step answers one: its sentence, and `why` it is
+  final: `:stopped` by a budget, a cap or a plugin before it was sent, or `:turned_down` by the
+  provider.
+  """
+  @type final :: %{message: String.t(), retryable: false, why: :stopped | :turned_down}
 
   @typedoc """
   What holds a call: the id of the budget or the model provider whose cap has no room for it, the
@@ -386,15 +397,25 @@ defmodule MishkaAutomation.AI.Call do
   defp before_call(kind, request, chosen) do
     case checked(kind, request, chosen, chosen.fallback) do
       {:ok, changed, data} -> changed |> again(request, chosen) |> placed(data)
-      error -> error
+      {:error, sentence} -> {:error, final(sentence, :stopped, request)}
+      held -> held
     end
   end
 
   # A fallback, and each new try, passes the plugins as a call of its own, with no fallback to move
   # to, and stays on its model.
   defp before_next(kind, request, chosen) do
-    with {:ok, changed, _data} <- checked(kind, request, chosen, nil), do: {:ok, changed, chosen}
+    case checked(kind, request, chosen, nil) do
+      {:ok, changed, _data} -> {:ok, changed, chosen}
+      {:error, sentence} -> {:error, final(sentence, :stopped, request)}
+      held -> held
+    end
   end
+
+  defp final(sentence, why, %{final_errors?: true}),
+    do: %{message: sentence, retryable: false, why: why}
+
+  defp final(sentence, _why, _request), do: sentence
 
   @doc """
   Runs the plugins of `before_event/0` on a call of `kind`, before it is sent: the one path every
@@ -971,7 +992,7 @@ defmodule MishkaAutomation.AI.Call do
 
     case {Said.heard(error, opts), error} do
       {{:snooze, seconds}, %ReqLLM.Error.API.Request{status: 429}} -> {:over_limit, seconds}
-      {{:error, sentence}, error} -> ended(sentence, Said.passing?(error))
+      {{:error, sentence}, error} -> ended(sentence, error, sent.request)
       {heard, _error} -> heard
     end
   end
@@ -988,8 +1009,13 @@ defmodule MishkaAutomation.AI.Call do
   defp failed(_error, nil), do: :ok
   defp failed(error, on_failed), do: on_failed.(Said.status(error))
 
-  defp ended(sentence, true), do: {:failed, sentence}
-  defp ended(sentence, false), do: {:error, sentence}
+  defp ended(sentence, error, request) do
+    cond do
+      Said.passing?(error) -> {:failed, sentence}
+      Said.turned_down?(error) -> {:error, final(sentence, :turned_down, request)}
+      true -> {:error, sentence}
+    end
+  end
 
   defp on_page?(chunks, %{on_chunk: on_chunk}) when is_function(on_chunk, 1),
     do: Enum.any?(chunks, &match?(%{type: :content, text: text} when text not in [nil, ""], &1))

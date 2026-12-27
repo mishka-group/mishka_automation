@@ -45,6 +45,7 @@ defmodule MishkaAutomation.AI.Said do
 
   @slow_down [429, 503, 529]
   @refused [401, 403]
+  @turned_down [400, 404, 413, 422]
   @hour 3600
   @broken [
     Finch.TransportError,
@@ -140,19 +141,16 @@ defmodule MishkaAutomation.AI.Said do
   def unheard?(error), do: error in [:timeout, {:error, :timeout}]
 
   @doc """
-  Whether `sentence` (`heard/2`) says the provider turned the request itself down (400, 404, 413 or
-  422): the same one would be turned down again, so a step ends with it and is not tried again.
+  Whether `error` is the provider turning the request itself down (400, 404, 413 or 422): the same
+  one would be turned down again, so a step ends with it and is not tried again.
 
-      iex> MishkaAutomation.AI.Said.turned_down?("The provider answered 400: Bad input.")
+      iex> MishkaAutomation.AI.Said.turned_down?(%ReqLLM.Error.API.Request{status: 400})
       true
-      iex> MishkaAutomation.AI.Said.turned_down?("The provider answered 502: Bad gateway.")
+      iex> MishkaAutomation.AI.Said.turned_down?(%ReqLLM.Error.API.Request{status: 502})
       false
   """
   @spec turned_down?(term()) :: boolean()
-  def turned_down?(sentence) when is_binary(sentence),
-    do: sentence =~ ~r/The provider answered 4(00|04|13|22):/
-
-  def turned_down?(_other), do: false
+  def turned_down?(error), do: status(error) in @turned_down
 
   @doc """
   The HTTP status of the provider's answer in `error`, nil when it did not answer.

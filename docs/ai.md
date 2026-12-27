@@ -358,7 +358,8 @@ budget of a group (One run links the group in the builder), a
 provider whose cap stops its steps, a plugin that failed, a sandbox run (`MishkaAutomation.ask/1`
 among them), and a call that may cost more than the whole cap ("Stopped: this call could cost
 $10.24, more than the site's budget of the month holds in all ($1.00). …"). Such a step is not tried
-again, whatever its retry policy says (`MishkaAutomation.Spend.Gate.refusal?/1`), and One run links the
+again, whatever its retry policy says: the call answers `t:MishkaAutomation.AI.Call.final/0` beside its
+sentence, so it holds for a site of any language. One run links the
 budget or the provider's Limits that refused it, for a person who may read them.
 
 A waiting run takes one of its workflow's runs at once, as one that waits for a person does. It ends

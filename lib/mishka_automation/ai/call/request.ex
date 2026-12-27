@@ -37,7 +37,10 @@ defmodule MishkaAutomation.AI.Call.Request do
       against (`MishkaAutomation.Spend.GroupCap`);
     * `actor_id` and `started_by_kind`: who the call counts against, and how its run started
       (`:person` unless the run started by itself); `attended?` false picks the keys for runs
-      nobody watches (`MishkaAutomation.AI.Models.for_job/3`).
+      nobody watches (`MishkaAutomation.AI.Models.for_job/3`);
+    * `final_errors?`: whether an error the same call would meet again is answered as a step
+      answers it (`t:MishkaAutomation.AI.Call.final/0`), so its step is not tried again.
+      `MishkaAutomation.AI.Step.request/5` sets it.
   """
 
   use GuardedStruct
@@ -117,6 +120,8 @@ defmodule MishkaAutomation.AI.Call.Request do
       derives: "validate(boolean)",
       doc:
         "Whether it is asked for a trial of an eval suite: its usage row is the site's, under Evals."
+
+    field :final_errors?, boolean(), default: false, derives: "validate(boolean)"
   end
 
   @doc false
