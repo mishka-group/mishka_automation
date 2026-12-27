@@ -79,7 +79,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     assert [%{restart_at: %DateTime{}}] = reads(ctx)
     assert has_element?(view, "[data-testid=machine-restart][disabled]")
 
-    Ash.Seed.update!(machine, %{version: "0.0.1"})
+    Ash.Seed.update!(machine, %{version: "0.0.1-dev"})
     view = open(ctx.conn, Routes.machine_path(machine.id))
     banner = view |> element("[data-testid=machine-banner]") |> render()
     assert banner =~ "It gets no tasks yet"

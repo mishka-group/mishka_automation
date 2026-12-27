@@ -82,6 +82,7 @@ defmodule MishkaAutomation.Library.SkillTrialForm do
           end
 
           visible fn state -> (state.defaults[:offers] || %{steps: []}).steps != [] end
+          marks_dirty false
 
           ui do
             span 2

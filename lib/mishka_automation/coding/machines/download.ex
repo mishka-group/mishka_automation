@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Coding.Machines.Download do
   The released runner a person downloads (#24, `docs/coding.md`, "A release of the runner"). One value says which
   one it is, or that there is none:
 
-      config :mishka_automation, runner_release: "0.3.0"
+      config :mishka_automation, runner_release: "0.0.1"
 
   It is nil in `mix.exs` as long as nothing is released, and then every page says so and shows no command. A
   release has a file for each processor, named as `uname -m` names it, and `SHA256SUMS` beside them.

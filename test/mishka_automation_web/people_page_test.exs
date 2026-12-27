@@ -401,6 +401,27 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert_patch(view, @path)
     end
 
+    test "Show everyone empties the search box and the project that were picked", ctx do
+      view = open(as(ctx.admin))
+      search = "[data-testid=people-search]"
+      project = "[data-testid=people-project] input[name='form[project]']"
+
+      view
+      |> form("[data-testid=people-project] form")
+      |> render_change(%{"form" => %{"project" => ctx.project_id}})
+
+      view |> form(search <> " form") |> render_change(%{"form" => %{"q" => "nobody-like-this"}})
+      render_async(view)
+      render_async(view)
+      assert has_element?(view, search <> " input[name='form[q]'][value='nobody-like-this']")
+      assert has_element?(view, project <> "[value='#{ctx.project_id}']")
+
+      view |> element("[data-testid=people-clear]") |> render_click()
+      assert_patch(view, @path)
+      refute has_element?(view, search <> " input[name='form[q]'][value^=nobody]")
+      assert has_element?(view, project <> "[value=all]")
+    end
+
     test "is read a page at a time", ctx do
       for _ <- 1..11, do: person!(ctx)
 

@@ -615,6 +615,22 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       assert text(view, "[data-testid=trust-budget-amount]") == "$0.00 / $35"
     end
 
+    test "what the budget is for is no change alone; an amount is, and closing asks first",
+         ctx do
+      view = open(ctx.admin)
+      view |> element("[data-testid=trust-budget-new]") |> render_click()
+      form = form(view, "[id^=trust-budget-form] form")
+
+      render_change(form, %{"form" => %{"scope" => "site"}})
+      render_click(view, "close_window", %{"id" => "trust-budget-window"})
+      refute has_element?(view, "[data-role=gervaz-question]")
+
+      view |> element("[data-testid=trust-budget-new]") |> render_click()
+      render_change(form, %{"form" => %{"scope" => "site", "amount" => "40"}})
+      render_click(view, "close_window", %{"id" => "trust-budget-window"})
+      assert has_element?(view, "[data-role=gervaz-question]", "Discard your changes?")
+    end
+
     test "asks before it replaces a budget somebody set, each time that one is another", ctx do
       view = open(ctx.admin)
       view |> element("[data-testid=trust-budget-new]") |> render_click()
