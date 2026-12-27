@@ -125,6 +125,11 @@ defmodule MishkaAutomation.Decisions.Card do
 
     field :body, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=20000])"
 
+    field :picture, String.t(),
+      derives: "validate(optional=[string, max_len=1000])",
+      doc:
+        "The path of a picture of the site's own media library the card shows (`MishkaAutomation.StepType.Human`)."
+
     field :chips, list(),
       default: [],
       derives: "validate(list, max_len=8, each=[string, max_len=60])"

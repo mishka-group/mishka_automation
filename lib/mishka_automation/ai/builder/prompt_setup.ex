@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.AI.Builder.PromptSetup do
   @moduledoc """
   The Prompt chip of an AI step in the Builder (#266): what the step asks, who does the work, the
-  job or model that answers with its fallback, and what its own type adds: the fields `ai.extract`
+  job or model that answers with its fallback, the picture it looks at (only models that read
+  pictures are offered then), and what its own type adds: the fields `ai.extract`
   reads, the labels of `ai.classify`, the question of `ai.answer` and the search it answers from, the
   candidates, the judge and the rubric of `ai.compare`, and
   the caps of `ai.agent`. One gervaz form for the six types: each field shows for the types whose
@@ -30,6 +31,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   @behaviour MishkaAutomation.Builder.SetupForm
 
   alias MishkaAutomation.AI.Builder.{Offers, PromptSetup, RowsFit}
+  alias MishkaAutomation.AI.Picture
   alias MishkaAutomation.Builder.{AskSetup, Rows, SetupForm, Typed}
   alias MishkaAutomation.Coding.Step.SessionSetup
   alias MishkaAutomation.Settings.SiteLimits
@@ -52,7 +54,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
   @most_candidates 3
   @numbers ~w(max_tokens rounds max_tool_calls max_minutes timeout_hours judge_max_tokens hours)
-  @texts ~w(prompt question sources instructions rubric effort shape work reach agent if_off)
+  @texts ~w(prompt picture question sources instructions rubric effort shape work reach agent if_off)
   @switches ~w(unsure judge_sees_models trusted)
   @caps @numbers ++ ["max_cost"]
 
@@ -75,6 +77,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
         group :asks do
           fields [
             :prompt,
+            :picture,
             :question,
             :sources,
             :work,
@@ -125,6 +128,24 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Prompt") end
+          end
+        end
+
+        field :picture, :text do
+          live_errors true
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :picture)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "A picture it looks at") end
+            placeholder fn -> dgettext("mishka_gervaz", "None: it reads the prompt only") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "The id of a picture of the media library, most often a value of the run, such as the id of a new file. Only models that read pictures are offered then."
+              )
+            end
           end
         end
 
@@ -640,6 +661,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   attributes do
     uuid_primary_key :id
     attribute :prompt, :string, public?: true
+    attribute :picture, :string, public?: true, constraints: [max_length: 300]
     attribute :question, :string, public?: true
     attribute :sources, :string, public?: true
     attribute :reach, :string, public?: true, default: "pull"
@@ -784,10 +806,12 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
   @doc "The jobs, then the models, the step may name (`MishkaAutomation.AI.Builder.Offers.choices/2`)."
   @spec models(map()) :: [{String.t(), String.t()}]
-  def models(%{defaults: defaults}) do
+  def models(%{defaults: defaults} = state) do
     Offers.choices(
       defaults[:offers],
-      Enum.reject([defaults[:model] | List.wrap(defaults[:candidates])], &is_nil/1)
+      Enum.reject([defaults[:model] | List.wrap(defaults[:candidates])], &is_nil/1),
+      holds?(state, :picture) and
+        Picture.looks?(%{picture: FormState.value(state, :picture, nil)})
     )
   end
 
@@ -940,7 +964,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   def picks, do: [:candidates, :answered_by, :machine]
 
   @impl SetupForm
-  def value_keys, do: ["prompt", "question"]
+  def value_keys, do: ["prompt", "question", "picture"]
 
   @impl SetupForm
   @doc "One op for each setting the form shows for the step's type, a blank one taken out."

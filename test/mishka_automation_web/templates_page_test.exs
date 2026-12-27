@@ -67,7 +67,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(view, watch, "Starts on a schedule")
     assert has_element?(view, watch, "Needs nothing more")
 
-    assert has_element?(view, "[data-testid=templates-chip-all]", "26")
+    assert has_element?(view, "[data-testid=templates-chip-all]", "27")
     assert has_element?(view, ~s|[data-testid="templates-chip-Second brain"]|, "3")
     assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "4")
     assert has_element?(view, "[data-testid=templates-chip-Engineering]", "8")
