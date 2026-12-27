@@ -1794,6 +1794,11 @@ What was asked of the assistant about one workflow and what it answered
 (`MishkaAutomation.AssistantMessage`). Whoever may edit the workflow reads it and may clear it.
 _Avoid_: chat, thread, conversation history
 
+**Revision** (of a talk):
+An answer of the assistant that changed the document, numbered from the talk's first (`r14`). Restore takes it back; it
+keeps its number.
+_Avoid_: version (that is a published workflow), step of History
+
 **Turn** (of an agent step):
 One model call and the tools it asked for, kept as a `MishkaAutomation.AgentTurn` row; drawn on
 One run's Turns tab.

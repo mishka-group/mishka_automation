@@ -1361,12 +1361,19 @@ noted beside its wish.
 without a model too, since the tab says itself what is missing and links to where it is set for who may
 set it.
 
+One look in both editors: `Assistant.Head` (who answers, how many revisions, "Advanced settings"),
+`Assistant.Talk` (a person's words in a violet bubble, an answer in a card) and `Assistant.AskField` (the
+box). A **revision** is an answer that changed the draft (`r14`, `AI.Assistant.revisions/2` counts them all,
+also the ones not read yet), and **Restore** takes that one message back. "Advanced settings" names the model and leads who
+may set it to Settings; nobody picks a model for one message yet (#398). The page editor offers ready
+starters; pressing one writes it into the box.
+
 | The person | reads |
 |---|---|
 | waits | a line for each thing it did ("Read the draft"), the text as it is written, Stop; after 30 seconds that it ends by itself after 3 minutes |
 | has an answer | the model's words; what changed, each line a press that chooses the part on the canvas; what it could not do and why; what to do next, first what holds a publish, each line on its part |
 | is asked back | the question, marked so, with its own answer box |
-| changes their mind | one Undo a message; when something was changed after it, how much goes with it, asked first |
+| changes their mind | one Restore a message; when something was changed after it, how much goes with it, asked first |
 | only watches | the talk and the work, live, and why there is no box |
 | may not change the workflow | that, instead of the talk |
 | is over a budget | which one, and a link to it when they may read it |
@@ -1374,7 +1381,14 @@ set it.
 The page hears the talk (`Topics.assistant/1`) and the turns of the answer that works (`Topics.agent/1`),
 and hands each message to the tab, which named itself with `{:automation_listens, {module, id}}`
 (`Builder.Live.overlay/3`). A message heard reads nothing, but the name of a person not read yet.
-Opening it reads who answers (three queries) and 20 messages; "Show earlier" reads 20 more.
+Opening it reads who answers (three queries), how many revisions there are (one) and 20 messages; "Show
+earlier" reads 20 more.
+
+**Fix in the Audit.** A finding with no fix of its own offers one that the assistant makes. The builder
+hands it over with `config.take` of our entry on `"builder:rails"` (`AI.Hooks.AssistantTab.take/3`): it is a
+message of the person's about that part, under every rule and limit of one, and the tab opens on it. What
+stands in the way (no model, an answer that still works) is said under the finding. It needs the builder
+after 0.0.6-alpha.2; an older one offers "Show me".
 
 ### In the page editor (#327)
 

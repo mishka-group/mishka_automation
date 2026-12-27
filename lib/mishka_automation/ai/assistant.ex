@@ -91,6 +91,8 @@ defmodule MishkaAutomation.AI.Assistant do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  require Ash.Query
+
   alias MishkaAutomation.AI.Ask
   alias MishkaAutomation.AI.Skill.{BuildingWorkflow, EditingPage}
   alias MishkaAutomation.AI.StepType.Agent
@@ -299,6 +301,18 @@ defmodule MishkaAutomation.AI.Assistant do
          site_id: subject.site_id
        }}
     end
+  end
+
+  @doc "How many answers of the talk about the document changed it (`changed`). One query."
+  @spec revisions(subject(), String.t()) :: non_neg_integer()
+  def revisions(%{kind: kind, id: id}, site_id) do
+    AssistantMessage
+    |> Ash.Query.for_read(:of_document, %{document_kind: kind, document_id: id},
+      tenant: site_id,
+      authorize?: false
+    )
+    |> Ash.Query.filter(changed != [])
+    |> Ash.count!()
   end
 
   defp ready(site_id) do

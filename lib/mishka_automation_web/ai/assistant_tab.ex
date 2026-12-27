@@ -6,7 +6,9 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   @moduledoc """
   The Assistant tab of the workflow builder (#324) and of the page editor (#327), as the board Editor
   draws it: the talk about what is open, what each answer did to the draft, and the box to ask in. The engine is
-  `MishkaAutomation.AI.Assistant`; the pieces it draws are `MishkaAutomationWeb.AI.Assistant.Talk`.
+  `MishkaAutomation.AI.Assistant`; the pieces it draws are `MishkaAutomationWeb.AI.Assistant.Head`,
+  `MishkaAutomationWeb.AI.Assistant.Talk` and the box, `MishkaAutomationWeb.AI.Assistant.AskField`. The head
+  and the box stay where they are; the talk between them scrolls, and stands at its newest message.
 
   ## The talk
 
@@ -26,8 +28,8 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   Its answer lists apart what it may not do by itself, with a press that says yes to it, and says that the
   step's good answers are still the old ones.
 
-  An answer that changed the draft has one Undo, which takes back all it made
-  (`MishkaAutomationWeb.AI.Assistant.Open.take_back/2`). When something was changed after it, that goes too, so
+  An answer that changed the draft is a revision, numbered from the talk's first (`r14`). It has one
+  Restore, which takes back all it made (`MishkaAutomationWeb.AI.Assistant.Open.take_back/2`). When something was changed after it, that goes too, so
   the tab says how much and asks first.
 
   ## What it follows
@@ -44,30 +46,41 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
   ## Queries
 
-  Opening reads who answers (three queries, `MishkaAutomation.AI.Assistant.standing/1`) and a page of
-  the talk (the workflow, the messages, their writers), and the turns of an answer that works. All of
+  Opening reads who answers (three queries, `MishkaAutomation.AI.Assistant.standing/1`), a page of
+  the talk (the workflow, the messages, their writers), how many revisions it has, and the turns of an
+  answer that works. All of
   it off the page.
 
   ## Test ids
 
-  `assistant-tab`, `assistant-head`, `assistant-loading`, `assistant-refused`, `assistant-missing`,
+  `assistant-tab`, `assistant-head`, `assistant-revisions`, `assistant-advanced`, `assistant-connected`
+  (`data-state`), `assistant-model`, `assistant-model-set`, `assistant-revision`, `assistant-loading`, `assistant-refused`, `assistant-missing`,
   `assistant-empty`, `assistant-earlier`, `assistant-message` (`data-role`, `data-state`),
   `assistant-changed`, `assistant-tried`, `assistant-apart`, `assistant-apart-yes`, `assistant-remember`, `assistant-next`, `assistant-to-do`, `assistant-try`, `assistant-undo`,
   `assistant-undo-sure`, `assistant-undone`, `assistant-budget`, `assistant-cost`, `assistant-doing`,
   `assistant-slow`, `assistant-stop`, `assistant-about`, `assistant-held`, `assistant-box`,
-  `assistant-send`, `assistant-clear`, `assistant-clear-sure`.
+  `assistant-chip`, `assistant-send`, `assistant-clear`, `assistant-clear-sure`.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
-  alias MishkaAutomation.{AgentTurn, AssistantMessage, People, StepRun, Topics}
+  alias MishkaAutomation.{
+    AgentTurn,
+    AssistantMessage,
+    ModelJob,
+    People,
+    Scope,
+    StepRun,
+    Topics
+  }
+
   alias MishkaAutomation.AI.Assistant
   alias MishkaAutomation.Builder.AnswerFix
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Spend.Gate
-  alias MishkaAutomationWeb.AI.Assistant.{Open, Talk}
+  alias MishkaAutomationWeb.AI.Assistant.{Head, Open, Talk}
   alias MishkaAutomationWeb.Builder.Parts
   alias MishkaAutomationWeb.Run.Page
   alias MishkaCmsCore.Localized
@@ -84,6 +97,8 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
     site_id: nil,
     messages: [],
     more?: false,
+    revisions: 0,
+    may_set?: false,
     names: %{},
     turns: %{},
     writes: nil,
@@ -155,6 +170,8 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
       {:ok,
        Map.merge(talk, %{
          standing: Assistant.standing(talk.site_id),
+         revisions: Assistant.revisions(document, talk.site_id),
+         may_set?: Scope.may?(ModelJob, :set, person, talk.site_id),
          turns: turns(working, person),
          budgets: budgets(talk.messages, document, person)
        })}
@@ -222,6 +239,8 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
         standing: opened.standing,
         site_id: opened.site_id,
         more?: opened.more?,
+        revisions: opened.revisions,
+        may_set?: opened.may_set?,
         turns: opened.turns,
         budgets: opened.budgets
       )
@@ -304,8 +323,18 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
   defp heard(socket, %Broadcast{payload: %{data: %AssistantMessage{} = message} = told}) do
     case told.action.type do
-      :destroy -> update(socket, :messages, &without(&1, message))
-      _kept -> socket |> kept(message) |> named(message) |> follow() |> why_held(message)
+      :destroy ->
+        socket |> revised(message, nil) |> update(:messages, &without(&1, message))
+
+      _kept ->
+        was = Enum.find(socket.assigns.messages, &(&1.id == message.id))
+
+        socket
+        |> revised(was, message)
+        |> kept(message)
+        |> named(message)
+        |> follow()
+        |> why_held(message)
     end
   end
 
@@ -327,6 +356,13 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   end
 
   defp heard(socket, _message), do: socket
+
+  # An answer is one revision more from its first change on, and one less once it is cleared.
+  defp revised(socket, was, now),
+    do: update(socket, :revisions, &max(&1 + revision(now) - revision(was), 0))
+
+  defp revision(%{changed: [_one | _more]}), do: 1
+  defp revision(_no_change), do: 0
 
   defp kept(socket, message),
     do:
@@ -517,77 +553,103 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
     <div
       id={@id}
       data-testid="assistant-tab"
-      class="flex min-h-full flex-col gap-[11px] p-4 [&_p]:m-0"
+      class="flex h-full min-h-full flex-col bg-(--pb-float) [:where(&)_p]:m-0"
     >
-      <Talk.head model={model(@standing)} page?={@page?} />
+      <Head.head
+        id={@id}
+        editor={@editor}
+        page?={@page?}
+        standing={@standing}
+        revisions={@revisions}
+        saved={Open.saved(@session)}
+        may_set?={@may_set?}
+        clearable?={@clearable? and is_nil(@locked)}
+        clears?={@sure == :clear}
+        target={@myself}
+      />
 
       <div
-        :if={@read in [:loading, :reading]}
-        data-testid="assistant-loading"
-        class="flex flex-col gap-2"
+        id={"#{@id}-scroll"}
+        tabindex="0"
+        class="flex min-h-[160px] flex-1 flex-col-reverse overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--pb-focus-line-3)"
       >
-        <span class="sr-only">{gettext("Reading the talk.")}</span>
-        <span class="h-14 w-4/5 animate-pulse self-end rounded-[12px] bg-(--pb-subtle)" />
-        <span class="h-20 w-11/12 animate-pulse rounded-[12px] bg-(--pb-subtle)" />
+        <div class="mb-auto flex flex-col gap-3 p-3.5">
+          <div
+            :if={@read in [:loading, :reading]}
+            data-testid="assistant-loading"
+            class="flex flex-col gap-2"
+          >
+            <span class="sr-only">{gettext("Reading the talk.")}</span>
+            <span class="h-14 w-4/5 animate-pulse self-end rounded-[12px] bg-(--pb-subtle)" />
+            <span class="h-20 w-11/12 animate-pulse rounded-[12px] bg-(--pb-subtle)" />
+          </div>
+
+          <Talk.notice :if={match?({:refused, _sentence}, @read)} testid="assistant-refused">
+            {elem(@read, 1)}
+          </Talk.notice>
+
+          <Talk.notice :if={@read == :failed} testid="assistant-refused">
+            {gettext("The talk could not be read.")}
+            <:way>
+              <Parts.small id="assistant-again" click="again" target={@myself}>
+                {gettext("Read it again")}
+              </Parts.small>
+            </:way>
+          </Talk.notice>
+
+          <%= if @read == :ok do %>
+            <button
+              :if={@more?}
+              type="button"
+              phx-click="earlier"
+              phx-target={@myself}
+              data-testid="assistant-earlier"
+              class="self-center rounded-[20px] border border-(--pb-border) bg-(--pb-float) px-3 py-1.5 text-[11.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle) max-md:min-h-11"
+            >
+              {gettext("Show earlier")}
+            </button>
+
+            <Talk.empty :if={@messages == [] and match?({:ok, _model}, @standing)} page?={@page?} />
+
+            <ol
+              id={"#{@id}-talk"}
+              class="m-0 flex list-none flex-col gap-3 p-0"
+              aria-live="polite"
+              aria-label={gettext("The talk with the assistant")}
+            >
+              <Talk.message
+                :for={message <- @messages}
+                :key={message.id}
+                message={message}
+                writer={writer(message, @names, @current_user)}
+                about={@abouts[message.id]}
+                revision={@numbers[message.id]}
+                newest?={message.id == @newest}
+                undo={undo(message, @session)}
+                may_undo?={@editable? and not (@page? and is_binary(@locked))}
+                may_ask?={@form?}
+                sure={@sure}
+                budget={@budgets[message.id]}
+                turns={@turns}
+                writes={@writes}
+                slow?={@slow != nil}
+                may_stop?={@locked == nil}
+                page?={@page?}
+                target={@myself}
+              >
+                <:answer :if={message.id == @question and @form?}>
+                  <.box {assigns} />
+                </:answer>
+              </Talk.message>
+            </ol>
+          <% end %>
+        </div>
       </div>
 
-      <Talk.notice :if={match?({:refused, _sentence}, @read)} testid="assistant-refused">
-        {elem(@read, 1)}
-      </Talk.notice>
-
-      <Talk.notice :if={@read == :failed} testid="assistant-refused">
-        {gettext("The talk could not be read.")}
-        <:way>
-          <Parts.small id="assistant-again" click="again" target={@myself}>
-            {gettext("Read it again")}
-          </Parts.small>
-        </:way>
-      </Talk.notice>
-
-      <%= if @read == :ok do %>
-        <button
-          :if={@more?}
-          type="button"
-          phx-click="earlier"
-          phx-target={@myself}
-          data-testid="assistant-earlier"
-          class="self-center rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-3 py-1.5 text-[11.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle) max-md:min-h-11"
-        >
-          {gettext("Show earlier")}
-        </button>
-
-        <Talk.empty :if={@messages == [] and match?({:ok, _model}, @standing)} page?={@page?} />
-
-        <ol
-          id={"#{@id}-talk"}
-          class="m-0 flex list-none flex-col gap-[11px] p-0"
-          aria-live="polite"
-          aria-label={gettext("The talk with the assistant")}
-        >
-          <Talk.message
-            :for={message <- @messages}
-            :key={message.id}
-            message={message}
-            writer={writer(message, @names, @current_user)}
-            newest?={message.id == @newest}
-            undo={undo(message, @session)}
-            may_undo?={@editable? and not (@page? and is_binary(@locked))}
-            may_ask?={@form?}
-            sure={@sure}
-            budget={@budgets[message.id]}
-            turns={@turns}
-            writes={@writes}
-            slow?={@slow != nil}
-            may_stop?={@locked == nil}
-            page?={@page?}
-            target={@myself}
-          >
-            <:answer :if={message.id == @question and @form?}>
-              <.box {assigns} />
-            </:answer>
-          </Talk.message>
-        </ol>
-
+      <div
+        :if={@read == :ok and (@held? or (@form? and is_nil(@question)))}
+        class="flex flex-none flex-col gap-2 border-t border-(--pb-divider) px-3.5 pb-3.5 pt-3 [@media(max-height:760px)_or_(max-width:767px)]:pb-2.5 [@media(max-height:760px)_or_(max-width:767px)]:pt-2"
+      >
         <Talk.missing
           :if={match?({:error, _why, _sentence}, @standing)}
           standing={@standing}
@@ -601,38 +663,30 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
         </Talk.notice>
 
         <.box :if={@form? and is_nil(@question)} {assigns} />
-
-        <Talk.clear
-          :if={@clearable? and is_nil(@locked)}
-          sure?={@sure == :clear}
-          page?={@page?}
-          target={@myself}
-        />
-      <% end %>
+      </div>
     </div>
     """
   end
 
   defp box(assigns) do
     ~H"""
-    <div class="flex flex-col gap-1.5">
-      <Talk.about :if={@about} about={@about} page?={@page?} target={@myself} />
-      <.live_component
-        module={MishkaGervaz.Form.Web.Live}
-        id={"#{@id}-ask-#{@round}"}
-        resource={MishkaAutomation.AI.Builder.AskAssistant}
-        current_user={@current_user}
-        submit={:external}
-        defaults={
-          %{
-            document: Map.put(Open.document(@session), :site_id, @site_id),
-            about: @about,
-            answers?: @question != nil,
-            notify: {__MODULE__, @id}
-          }
+    <.live_component
+      module={MishkaGervaz.Form.Web.Live}
+      id={"#{@id}-ask-#{@round}"}
+      resource={MishkaAutomation.AI.Builder.AskAssistant}
+      current_user={@current_user}
+      submit={:external}
+      defaults={
+        %{
+          document: Map.put(Open.document(@session), :site_id, @site_id),
+          about: @about,
+          answers?: @question != nil,
+          tab: @id,
+          started?: @messages != [],
+          notify: {__MODULE__, @id}
         }
-      />
-    </div>
+      }
+    />
     """
   end
 
@@ -648,15 +702,36 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
       form?: is_nil(locked) and not working? and match?({:ok, _model}, assigns.standing),
       about: Open.about(session, assigns.whole),
       page?: Open.page?(session),
+      editor: Open.document(session).kind,
+      held?: is_binary(locked) or not match?({:ok, _model}, assigns.standing),
+      abouts: abouts(messages),
+      numbers: numbers(messages, assigns.revisions),
       clearable?: messages != [] and not working?
     }
   end
 
-  defp model({:ok, model}), do: model
-  defp model(_none), do: nil
+  # An answer is about what the message before it is about.
+  defp abouts(messages) do
+    {abouts, _last} =
+      Enum.map_reduce(messages, nil, fn
+        %{role: :person} = said, _before -> {{said.id, said.about}, said.about}
+        answer, asked -> {{answer.id, asked}, asked}
+      end)
 
-  defp writer(%{role: :assistant}, _names, _me), do: gettext("AI Assistant")
-  defp writer(%{person_id: id}, _names, %{id: id}), do: gettext("You")
+    for {id, %{"name" => _name} = about} <- abouts, into: %{}, do: {id, about}
+  end
+
+  # The newest revision has the number of all there are; the older ones count down from it.
+  defp numbers(messages, revisions) do
+    messages
+    |> Enum.reverse()
+    |> Enum.filter(&(revision(&1) == 1))
+    |> Enum.with_index(fn answer, newer -> {answer.id, revisions - newer} end)
+    |> Map.new()
+  end
+
+  defp writer(%{role: :assistant}, _names, _me), do: gettext("Assistant")
+  defp writer(%{person_id: id}, _names, %{id: id} = me), do: People.shown(me, me)
   defp writer(%{person_id: id}, names, _me), do: get_in(names, [id, :name]) || gettext("Someone")
 
   # Whether the answer's change can be taken back: it is in the history, was taken back already, or

@@ -17,7 +17,8 @@ defmodule MishkaAutomation.AI.AssistantTest do
   import MishkaAutomation.Test.Spend, only: [budget!: 2, usage!: 2]
 
   alias MishkaAutomation.AI.Assistant
-  alias MishkaAutomation.{AssistantMessage, Run, Workflow}
+  alias MishkaAutomation.AI.Hooks.AssistantTab
+  alias MishkaAutomation.{AssistantMessage, Run, StepTypeSwitch, Workflow}
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Settings.{SiteLimits, StandIns}
   alias MishkaAutomation.Test.{AI, AssistantPage}
@@ -100,6 +101,13 @@ defmodule MishkaAutomation.AI.AssistantTest do
       })
 
   defp says(ctx, text), do: AI.expect_call(ctx.stand_in, {:text, text})
+
+  # The talk, the newest first.
+  defp newest(ctx) do
+    AssistantMessage
+    |> Ash.Query.sort(id: :desc)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false, page: false)
+  end
 
   # Asks, runs the engine, and answers how the answer stands then.
   defp asked!(ctx, text) do
@@ -865,5 +873,63 @@ defmodule MishkaAutomation.AI.AssistantTest do
 
     assert {:ok, %{step_types: [%{type: "http"} | _rest]}} = find.(ctx.site.id)
     assert {:error, %Ash.Error.Forbidden{}} = find.(create_site!().id)
+  end
+
+  describe "a wish the editor hands on" do
+    test "is a message of the talk about that part, and starts its answer", ctx do
+      applies(ctx, @monday)
+      says(ctx, "Done.")
+      asked!(ctx, "Every Monday collect the new posts.")
+      {:ok, session} = DocumentSession.fetch(ctx.page.token)
+      says(ctx, "It has a name now.")
+
+      wish = %{text: "Fix this: The name says nothing.", node_id: "note", reason: :audit}
+      assert :ok = AssistantTab.take(session, wish, ctx.admin)
+      drain()
+
+      assert [%{role: :assistant, text: "It has a name now."}, %{role: :person} = said | _before] =
+               newest(ctx)
+
+      assert said.text == "Fix this: The name says nothing."
+      assert %{"step" => "note", "name" => "Note it"} = said.about
+      assert Assistant.revisions(%{kind: ctx.page.kind, id: ctx.page.id}, ctx.site.id) == 1
+    end
+
+    test "a wish about nothing, or about a part that is gone, is about all of it", ctx do
+      {:ok, session} = DocumentSession.fetch(ctx.page.token)
+
+      for id <- [nil, "gone"] do
+        says(ctx, "It is fine.")
+        wish = %{text: "Look at it.", node_id: id, reason: :audit}
+        assert :ok = AssistantTab.take(session, wish, ctx.admin)
+        drain()
+        assert [_answer, %{about: nil} | _before] = newest(ctx)
+      end
+    end
+
+    test "is refused in a sentence while an answer works, and nothing is kept", ctx do
+      {:ok, session} = DocumentSession.fetch(ctx.page.token)
+      says(ctx, "It is fine.")
+      wish = %{text: "Look at it.", node_id: nil, reason: :audit}
+      assert :ok = AssistantTab.take(session, wish, ctx.admin)
+
+      assert {:error, sentence} = AssistantTab.take(session, wish, ctx.admin)
+      assert sentence =~ "still works on the message before"
+      assert [_answer, _said] = newest(ctx)
+      drain()
+    end
+
+    test "is refused with what is missing once the Agent step is off", ctx do
+      {:ok, session} = DocumentSession.fetch(ctx.page.token)
+
+      StepTypeSwitch
+      |> Ash.Changeset.for_create(:turn_off, %{key: "ai.agent", reason: "Not now"}, opts(ctx))
+      |> Ash.create!()
+
+      wish = %{text: "Look at it.", node_id: nil, reason: :audit}
+      assert {:error, sentence} = AssistantTab.take(session, wish, ctx.admin)
+      assert sentence =~ "turned off on this site"
+      assert newest(ctx) == []
+    end
   end
 end

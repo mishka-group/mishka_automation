@@ -142,6 +142,9 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
         assert said(view, "assistant-changed") =~
                  ~s(Changed the words "Contact Us" to "Talk to us".)
 
+        assert said(view, "assistant-revision") =~ "r1"
+        assert said(view, "assistant-changed") =~ "1 change"
+        assert has_element?(view, "[data-testid=assistant-revisions]", "1 revision")
         assert said(view, "assistant-next") =~ "publish it when it is right"
         refute has_element?(view, "[data-testid=assistant-try]")
         assert render(view) =~ "Talk to us"
@@ -168,9 +171,59 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
         AssistantPage.close_all()
         view = tab(ctx[ctx.who], ctx.page)
         assert has_element?(view, "[data-testid=assistant-changed]", "Taken back")
+        assert has_element?(view, "[data-testid=assistant-revisions]", "1 revision")
         refute has_element?(view, "[data-testid=assistant-tab]", "Applied to the draft")
       end
     end
+  end
+
+  test "a starter is written after what stands in the box, and sends nothing", ctx do
+    view = tab(ctx.admin, ctx.page)
+    view |> form(@box, %{"form" => %{"text" => "The hero is dull."}}) |> render_change()
+    view |> element("[data-testid=assistant-chip]", "Make it responsive") |> render_click()
+
+    assert has_element?(
+             view,
+             "[data-testid=assistant-box]",
+             "The hero is dull. Make it responsive"
+           )
+
+    refute has_element?(view, "[data-testid=assistant-message]")
+  end
+
+  test "a message is about the element chosen, by its tag, until a press means all of the page",
+       ctx do
+    view = tab(ctx.admin, ctx.page)
+    {id, _words} = heading(ctx.page)
+    {:ok, _session} = EditorSession.select(session(ctx.page).token, id)
+    assert has_element?(seen(view), "[data-testid=assistant-about]", "<h1>")
+    AI.expect_call(ctx.stand_in, {:text, "It is the first heading."})
+    asked!(view, "What is this?")
+
+    assert has_element?(view, "[data-testid=assistant-message][data-role=person]", "<h1>")
+    assert has_element?(view, @newest, "<h1>")
+
+    view |> element("#assistant-whole") |> render_click()
+    refute has_element?(view, "[data-testid=assistant-about]")
+  end
+
+  test "the advanced settings name the model, and lead who may to where it is set", ctx do
+    view = tab(ctx.admin, ctx.page)
+    settings = ~s([data-testid=assistant-model-set][href*="settings?section=models"])
+    assert has_element?(view, "[data-testid=assistant-connected][data-state=connected]")
+    assert has_element?(view, "[data-testid=assistant-head]", "edits this page")
+    assert has_element?(view, settings)
+    AssistantPage.close_all()
+
+    writer =
+      create_user_with_permissions!(
+        ["admin:dashboard:automation:workflow", "admin:dashboard:runtime:page"],
+        site_id: ctx.site.id
+      )
+
+    view = tab(writer, ctx.page)
+    assert has_element?(view, "[data-testid=assistant-model]", "can pick another")
+    refute has_element?(view, settings)
   end
 
   test "on Published it says to switch to Draft, and has no box", ctx do

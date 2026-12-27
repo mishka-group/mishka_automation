@@ -156,6 +156,8 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
         view = tab(ctx[ctx.who], ctx.workflow)
         assert said(view, "assistant-head") =~ "works on this workflow"
         assert has_element?(view, "[data-testid=assistant-empty]")
+        assert said(view, "assistant-revisions") =~ "0 revisions"
+        refute has_element?(view, "[data-testid=assistant-chip]")
 
         applies(ctx, [note("first", "Say hello"), note("second", "Say bye")])
         says(ctx, "It now says **hello** and `bye`.")
@@ -169,6 +171,8 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
         assert has_element?(view, "#{@newest}[data-state=done]", "It now says hello and bye.")
         assert said(view, "assistant-changed") =~ ~s(Added the step "Say hello" to "Main".)
         assert said(view, "assistant-next") =~ "Look at it on the canvas"
+        assert said(view, "assistant-changed") =~ ~r/r1 .*2 changes/
+        assert said(view, "assistant-revisions") =~ "1 revision"
         assert steps(ctx.workflow) == ["trigger", "wait", "first", "second"]
 
         view

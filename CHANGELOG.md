@@ -3,6 +3,13 @@
 ## 0.0.1
 
 - Initial version
+- The Assistant tab of the page editor and of the workflow editor has the look of its design: who answers and with which
+  model, how many revisions the talk made, "Advanced settings" that name the model and lead who may to where it is set,
+  your words in a violet bubble with the element or the step they are about, and each answer in a card with its revision,
+  what it changed and Restore. In the page editor ready starters fill the box. On a low screen and on a phone the head
+  takes one row, so the talk keeps the room.
+- Fix in the Audit hands a finding nobody has a fix for to the assistant, in both editors: it opens the Assistant tab and
+  works there. It needs the next mishka_cms_builder; until then such a finding says "Show me".
 - A captured spreadsheet whose cell holds several lines stays one table: the lines of such a cell stand on one. Before,
   the row broke off there and the rest of the table was read as text.
 - A table of a note keeps a cell with a pipe in it as one cell: `\|` is read as `|`, also inside code, and a table that

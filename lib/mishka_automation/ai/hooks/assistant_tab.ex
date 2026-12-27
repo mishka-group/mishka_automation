@@ -19,7 +19,9 @@ defmodule MishkaAutomation.AI.Hooks.AssistantTab do
   alias MishkaAutomation.AI.Assistant
   alias MishkaAutomation.Builder.Subject
   alias MishkaAutomation.Settings.Switch
+  alias MishkaAutomationWeb.AI.Assistant.Open
   alias MishkaAutomationWeb.AI.AssistantTab
+  alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Install.Extensions
 
@@ -40,7 +42,7 @@ defmodule MishkaAutomation.AI.Hooks.AssistantTab do
         editors: Subject.kinds(),
         render: AssistantTab,
         # Drawn with the builder's colour tokens, as the kind's own parts are.
-        config: %{own: true, available?: {__MODULE__, :available?}}
+        config: %{own: true, available?: {__MODULE__, :available?}, take: {__MODULE__, :take}}
       })
 
     assistant
@@ -54,6 +56,27 @@ defmodule MishkaAutomation.AI.Hooks.AssistantTab do
   @spec available?(String.t() | nil, String.t()) :: boolean()
   def available?(site_id, editor),
     do: editor not in Subject.Section.kinds() or (is_binary(site_id) and on?(site_id))
+
+  @doc """
+  Asks the assistant for `person` what the editor hands on: a finding of its Audit nobody has a fix for
+  (`MishkaCmsBuilder.Assistant`, "A wish the editor hands on"). It is a message of the talk like one they
+  wrote, with the same rules, and the tab shows the work. A builder that hands nothing on never calls it.
+  """
+  @spec take(Open.session(), map(), map()) :: :ok | {:error, String.t()}
+  def take(session, %{text: text} = wish, person) do
+    document = Open.document(session)
+
+    case Assistant.ask(document, text, person, about: Open.part(session, wish[:node_id])) do
+      {:ok, _answer} -> :ok
+      {:error, :not_available} -> {:error, Assistant.missing(site(session)) || again()}
+      {:error, sentence} -> {:error, sentence}
+    end
+  end
+
+  defp site(%DocumentSession{} = session), do: DocumentSession.record_site(session)
+  defp site(%{site_id: site_id}), do: site_id
+
+  defp again, do: gettext("The assistant was not ready. Press it again.")
 
   defp on?(site_id),
     do:
