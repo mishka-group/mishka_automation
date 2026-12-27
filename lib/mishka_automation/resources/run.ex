@@ -27,7 +27,9 @@ defmodule MishkaAutomation.Run do
   many of a workflow's triggers' starts wait, for so long (`MishkaAutomation.Triggers.Waiting`).
   A start whose steps surely need a tool that is off waits too (`:needs`,
   `MishkaAutomation.Engine.Needs`).
-  A run by hand waits for no minute. When a run ends or
+  A bot's run that waits takes no place among its workflow's runs at once (`takes_slot`), so a card
+  nobody answers yet keeps no other wake back; answered while the bot is full, it goes on in its turn
+  (`turn_since`, `:go_on`). A run by hand waits for no minute. When a run ends or
   starts to wait it emits `:run_ended`, and `:release_held` starts the
   oldest held runs of its site while their workflow and the site have free slots (`:release`),
   under the same lock the fire takes (`MishkaAutomation.Resources.Actions.ReleaseHeld`). Every
@@ -479,15 +481,15 @@ defmodule MishkaAutomation.Run do
     end
 
     update :wake do
-      description "A wait ended (`:wait_ended`): the run goes on, with the answer for its step."
+      description "A wait ended (`:wait_ended`): the run goes on, with the answer for its step; a bot's in its turn."
       require_atomic? false
       argument :step_id, :string, allow_nil?: false
       argument :visit, :integer, allow_nil?: false
       argument :payload, :map
       validate attribute_equals(:state, :waiting)
-      change filter(expr(state == :waiting))
-      change set_attribute(:state, :running)
+      change filter(expr(state == :waiting and is_nil(turn_since)))
       change Changes.PutResume
+      change Changes.WakeInTurn
       change {Changes.EnqueueAdvance, successor: true}
     end
 
@@ -648,6 +650,7 @@ defmodule MishkaAutomation.Run do
              :forget_again,
              :drop_with_workflow,
              :wake,
+             :go_on,
              :fail,
              :left_waiting,
              :release,
@@ -923,7 +926,7 @@ defmodule MishkaAutomation.Run do
     calculate :left_waiting,
               :boolean,
               expr(
-                state == :waiting and
+                state == :waiting and is_nil(turn_since) and
                   not exists(waits, state == :open and is_nil(branch_id)) and
                   not exists(
                     step_runs,

@@ -25,6 +25,9 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   `MishkaAutomation.Engine.Needs`, asked in memory) is `held_for: :needs` from then on, and one held so
   is passed over: `MishkaAutomation.Engine.Needs.Wake` lets it wait its turn again.
 
+  Before any of them, the answered runs of a bot that wait their turn (`Run.waits_turn`) go on while
+  the bot has a free place, the longest waiting first, with `:go_on`.
+
   Within a workflow the runs held for a slot come before those held for the minute, each oldest
   first, so a run started by hand never waits behind a flood. Held runs of an archived workflow end
   with its others (`MishkaAutomation.Workflow.Archived`).
@@ -42,7 +45,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
 
   `[:mishka_cms, :automation_run, :released]` (`released_event/0`) for each held run that starts,
   with the measurement `:waited_ms` and the metadata `:site_id`, `:workflow_id`, `:run_id` and
-  `:held_for` (the limit that held it).
+  `:held_for` (the limit that held it; `:turn` for an answered run that goes on).
   """
 
   use Ash.Resource.Actions.Implementation
@@ -101,6 +104,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
 
   defp pass(site_id, opts) do
     {workflows, waits} = able(site_id)
+    workflows = Enum.map(workflows, &turns/1)
     live = Enum.filter(workflows, &(&1.state in [:active, :paused]))
     started = live |> Enum.filter(&begins?/1) |> begin(site_id)
 
@@ -111,6 +115,35 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
       room: for(workflow <- live, room?(workflow, started[workflow.id]), do: workflow.id),
       waits: waits
     }
+  end
+
+  # The answered runs of a bot that waited their turn go on before anything of it begins, the longest
+  # waiting first, also while the bot is paused: they began long ago.
+  defp turns(%{turns_waiting: 0} = workflow), do: workflow
+
+  defp turns(workflow) do
+    free = slots(workflow)
+
+    gone_on =
+      Run
+      |> Ash.Query.filter(workflow_id == ^workflow.id and waits_turn)
+      |> Ash.Query.sort(turn_since: :asc, id: :asc)
+      |> first(free, workflow)
+      |> Enum.map_reduce(%{}, fn run, actors ->
+        {actor, actors} = actor(run, actors)
+        {go_on(run, actor), actors}
+      end)
+      |> elem(0)
+
+    %{workflow | going_count: workflow.going_count + length(gone_on)}
+  end
+
+  defp go_on(run, actor) do
+    run
+    |> Ash.Changeset.for_update(:go_on, %{}, engine(run, actor))
+    |> Ash.update!()
+
+    released(run, run.turn_since, DateTime.utc_now(), :turn)
   end
 
   # The workflows with held runs, once the starts that something is missing for are set aside, and
@@ -196,7 +229,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
 
   defp workflows(site_id) do
     Workflow
-    |> Ash.Query.filter(exists(runs, state == :held))
+    |> Ash.Query.filter(exists(runs, state == :held or waits_turn))
     |> Ash.Query.select([
       :id,
       :site_id,
@@ -216,6 +249,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
       :held_with_needs,
       :waiting_starts,
       :going_count,
+      :turns_waiting,
       :started_lately,
       :oldest_started_lately
     ])
@@ -302,17 +336,22 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
         workflow_id == ^workflow.id and state == :held and held_for != :needs
       )
 
-  defp read(_query, 0, _workflow), do: []
-
   defp read(query, most, workflow) do
     query
     |> Ash.Query.sort([{Ash.Sort.expr_sort(held_for == :per_minute, :boolean), :asc}, id: :asc])
-    |> Ash.Query.limit(most)
-    |> Ash.read!(tenant: workflow.site_id, authorize?: false)
+    |> first(most, workflow)
   end
 
+  defp first(_query, 0, _workflow), do: []
+
+  defp first(query, most, workflow),
+    do:
+      query
+      |> Ash.Query.limit(most)
+      |> Ash.read!(tenant: workflow.site_id, authorize?: false)
+
   defp start(run, workflow, actor) do
-    released =
+    begun =
       run
       |> Ash.Changeset.for_update(
         :release,
@@ -321,14 +360,18 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
       )
       |> Ash.update!()
 
+    released(run, run.inserted_at, begun.started_at, run.held_for)
+  end
+
+  defp released(run, since, now, held_for) do
     :telemetry.execute(
       @released,
-      %{waited_ms: DateTime.diff(released.started_at, run.inserted_at, :millisecond)},
+      %{waited_ms: DateTime.diff(now, since, :millisecond)},
       %{
         site_id: run.site_id,
         workflow_id: run.workflow_id,
         run_id: run.id,
-        held_for: run.held_for
+        held_for: held_for
       }
     )
 

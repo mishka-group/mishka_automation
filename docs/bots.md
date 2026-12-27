@@ -80,9 +80,11 @@ the step "Give to a team". A signal the bot names in `signals` writes too ([belo
 - Follow `Topics.bots/1` for the event `item`. Once it ended, `Bots.Mail.reply(item)` is `{:say, text}` or `:silent`.
 - `Bots.Mail.wants_person(item)` when somebody in the chat asks for a person.
 
-An item of a chat that meets a cap ends at once with one fixed sentence and no model call: 20 answers a day for
-one guest and 200 in one room (both are settings of the bot), the bot's wakes of the day, and its runs at once. The
-same writer hears the sentence once a day.
+An item of a chat that meets a cap ends at once with one fixed sentence and no model call: 20 answers a day for one
+guest and 200 in one room (both are settings of the bot), the bot's wakes of the day, and its runs at once. The
+same writer hears the sentence once a day. A run that waits, for a card or
+anything else, takes none of the bot's runs at once. Answered while the bot is full, it goes on in its turn, before
+what came later.
 
 ## In a chat
 

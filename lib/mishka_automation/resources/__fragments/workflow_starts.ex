@@ -261,7 +261,13 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
     end
 
     count :going_count, :runs do
-      filter expr(state in [:queued, :running, :waiting] and sandbox == false)
+      filter expr(takes_slot and sandbox == false)
+      multitenancy :bypass
+      authorize? false
+    end
+
+    count :turns_waiting, :runs do
+      filter expr(waits_turn)
       multitenancy :bypass
       authorize? false
     end

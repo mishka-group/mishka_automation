@@ -105,7 +105,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
               expr(
                 cond do
                   state == :held and held_for == :needs -> :needs
-                  state == :held -> :held
+                  state == :held or waits_turn -> :held
                   state in [:queued, :running] -> :run
                   state == :waiting and waits_for_person -> :wait
                   state == :waiting and waits_for_need -> :needs

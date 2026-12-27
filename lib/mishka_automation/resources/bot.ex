@@ -616,7 +616,8 @@ defmodule MishkaAutomation.Bot do
       public? true
       default 1
       constraints min: 1, max: 10
-      description "Runs at once, at most; a wake over it waits."
+
+      description "Runs at once, at most; a wake over it waits. A run that waits for a person does not count."
     end
 
     attribute :wakes_a_day, :integer do

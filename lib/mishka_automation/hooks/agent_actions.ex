@@ -787,7 +787,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            ], @engine},
           {Workflow, [:create_for_bot, :keep_for_bot],
            "the workflow a bot runs as, written only by the bot's own actions"},
-          {Run, [:wake_bot, :forget], @engine},
+          {Run, [:wake_bot, :go_on, :forget], @engine},
           {PriceList, [:refresh],
            "it reads itself once a day; Try again is a person's, on Trust and budgets"},
           {UsageDay, [:add], "a usage row's day line, written only by the usage row's own write"},

@@ -438,7 +438,13 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Runs at once, at most") end
-            description fn -> dgettext("mishka_gervaz", "1 to 10. A wake over it waits.") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "1 to 10. A wake over it waits. One that waits for a person does not count; once answered it goes on in its turn."
+              )
+            end
           end
         end
 

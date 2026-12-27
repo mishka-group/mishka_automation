@@ -121,7 +121,6 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   @fired [:mishka_cms, :automation_trigger, :fired]
   @unmatched [:mishka_cms, :automation_trigger, :unmatched]
   @held [:mishka_cms, :automation_run, :held]
-  @going [:queued, :running, :waiting]
   @busy [:queued, :running]
   @by_hand Waiting.by_hand()
   @lock_space 0x4D41_7472
@@ -527,9 +526,10 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   end
 
   # The held runs of the workflow: all that wait for no need and those of them started by hand, those
-  # of its triggers, those held for their minute, and those held for exactly what this start needs.
+  # of its triggers, those held for their minute, and those held for exactly what this start needs; and
+  # the answered runs of a bot that wait their turn.
   defp waiting(workflow, needs) do
-    held = Ash.Query.filter(Run, workflow_id == ^workflow.id and state == :held)
+    held = Ash.Query.filter(Run, workflow_id == ^workflow.id and (state == :held or waits_turn))
 
     Ash.aggregate!(
       held,
@@ -537,7 +537,9 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
         {:all, :count, query: [filter: expr(held_for != :needs)]},
         {:by_hand, :count,
          query: [filter: expr(held_for != :needs and started_by_kind in ^@by_hand)]},
-        {:starts, :count, query: [filter: expr(started_by_kind not in ^@by_hand)]},
+        {:starts, :count,
+         query: [filter: expr(state == :held and started_by_kind not in ^@by_hand)]},
+        {:turns, :count, query: [filter: expr(waits_turn)]},
         {:minute, :count, query: [filter: expr(held_for == :per_minute)]},
         {:same, :count,
          query: [
@@ -551,16 +553,33 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   @doc """
   How many more runs `workflow` may start now: its `max_parallel_runs` less its runs going
-  (queued, running or waiting, sandbox runs aside), never below 0. Ask it under `locked/2`.
+  (queued, running or waiting, sandbox runs aside; a bot's that waits takes no place), never below 0.
+  Ask it under `locked/2`.
   """
   @spec free_slots(map()) :: non_neg_integer()
   def free_slots(workflow) do
     going =
       Run
-      |> Ash.Query.filter(workflow_id == ^workflow.id and sandbox == false and state in ^@going)
+      |> Ash.Query.filter(workflow_id == ^workflow.id and sandbox == false and takes_slot)
       |> Ash.count!(tenant: workflow.site_id, authorize?: false)
 
     max(workflow.max_parallel_runs - going, 0)
+  end
+
+  @doc """
+  Whether the answered `run` of a bot may go on now: its workflow has a free place, and no other
+  answered run waits for one. Ask it under the start lock. One read.
+  """
+  @spec turn_free?(Run.t()) :: boolean()
+  def turn_free?(run) do
+    workflow =
+      MishkaAutomation.Workflow
+      |> Ash.Query.filter(id == ^run.workflow_id)
+      |> Ash.Query.select([:id, :max_parallel_runs])
+      |> Ash.Query.load([:going_count, :turns_waiting])
+      |> Ash.read_one!(tenant: run.site_id, authorize?: false)
+
+    workflow.turns_waiting == 0 and workflow.going_count < workflow.max_parallel_runs
   end
 
   @doc """
@@ -603,7 +622,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
     hold(
       workflow,
-      %{waiting | all: before},
+      %{waiting | all: before + waiting.turns},
       Needs.missing(needs, workflow.site_id),
       true
     )

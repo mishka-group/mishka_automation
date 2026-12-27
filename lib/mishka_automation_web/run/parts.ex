@@ -616,6 +616,12 @@ defmodule MishkaAutomationWeb.Run.Parts do
         count: MishkaAutomation.Triggers.Defaults.get("per_minute", site_id)
       )
 
+  def held_text(%{state: :waiting}),
+    do:
+      gettext(
+        "The bot runs as many as it may at once. This run was answered and goes on by itself when one of them ends or waits, the one answered first before the others."
+      )
+
   def held_text(_run),
     do:
       gettext(
@@ -689,13 +695,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
         "It waits to start, so nothing of it ran and nothing will. The run is marked as stopped by you, and this cannot be taken back."
       )
 
-  def stop_text(%{shown_state: :held}),
+  def stop_text(%{shown_state: :held, state: :held}),
     do:
       gettext(
         "It waits its turn, so nothing of it ran and nothing will. The run is marked as stopped by you, and this cannot be taken back."
       )
 
-  def stop_text(%{shown_state: state}) when state in [:wait, :needs, :budget, :timer],
+  def stop_text(%{shown_state: state}) when state in [:held, :wait, :needs, :budget, :timer],
     do:
       gettext(
         "It waits now, and does not go on. What is done stays done: a post that was published stays public. The run is marked as stopped by you, and this cannot be taken back."

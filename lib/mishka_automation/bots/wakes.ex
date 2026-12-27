@@ -18,7 +18,9 @@ defmodule MishkaAutomation.Bots.Wakes do
     * one that used its `wakes_a_day` (a day of the site's time zone) puts the item off to the next
       day, and its owner is told, once a day;
     * else a run of the bot's workflow starts under its account, with why (`reason/1`). A bot that is
-      busy has the run wait its turn (`at_once`, `MishkaAutomation.Resources.Changes.StartRun`). What was
+      busy has the run wait its turn (`at_once`, `MishkaAutomation.Resources.Changes.StartRun`). A run
+      that waits, for a person or anything else, does not make it busy; answered while the bot is
+      full, it goes on in its turn (`MishkaAutomation.Resources.Changes.WakeInTurn`). What was
       written without "Wake it now" is taken along: each such item gets its own wake.
 
   A start that a spent budget refuses loses nothing: the item waits (`put_off_by: :budget`), and `room/0`
@@ -163,7 +165,7 @@ defmodule MishkaAutomation.Bots.Wakes do
       woke_today(bot) >= bot.wakes_a_day ->
         :day
 
-      answers(bot, today, state: :taken) >= bot.at_once ->
+      at_work(bot) >= bot.at_once ->
         :busy
 
       true ->
@@ -175,6 +177,16 @@ defmodule MishkaAutomation.Bots.Wakes do
     BotItem
     |> Ash.Query.filter(bot_id == ^bot.id and taken_at >= ^since)
     |> Ash.Query.filter(^of)
+    |> Ash.count!(tenant: bot.site_id, authorize?: false)
+  end
+
+  # A wake that waits for a person takes no place; one that was answered and waits its turn does.
+  defp at_work(bot) do
+    BotItem
+    |> Ash.Query.filter(
+      bot_id == ^bot.id and state == :taken and
+        exists(run, takes_slot or waits_turn or state == :held)
+    )
     |> Ash.count!(tenant: bot.site_id, authorize?: false)
   end
 

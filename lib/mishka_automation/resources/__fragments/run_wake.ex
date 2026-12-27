@@ -26,6 +26,15 @@ defmodule MishkaAutomation.Resources.Fragments.RunWake do
       change Changes.EnqueueAdvance
     end
 
+    update :go_on do
+      description "A place of its bot is free: the answered run that waited its turn goes on, its time limit moved by that wait."
+      require_atomic? false
+      accept []
+      change filter(expr(waits_turn))
+      change Changes.GoOn
+      change {Changes.EnqueueAdvance, successor: true}
+    end
+
     update :forget do
       description "Whoever wrote in a chat asked to be forgotten: an ended run keeps nothing of what started it (`MishkaAutomation.Bots.Forget`)."
       accept []
@@ -40,6 +49,32 @@ defmodule MishkaAutomation.Resources.Fragments.RunWake do
   policies do
     policy action([:wake_bot, :forget]) do
       forbid_if always()
+    end
+  end
+
+  attributes do
+    attribute :turn_since, :utc_datetime_usec do
+      public? true
+
+      description "Since when this run of a bot, answered while the bot was at its runs at once, waits its turn to go on; nil once it does."
+    end
+  end
+
+  calculations do
+    calculate :takes_slot,
+              :boolean,
+              expr(
+                state in [:queued, :running] or
+                  (state == :waiting and (is_nil(started_by_kind) or started_by_kind != :bot))
+              ) do
+      public? false
+
+      description "Whether it takes one of its workflow's runs at once: it goes, or it waits and no bot's wake began it."
+    end
+
+    calculate :waits_turn, :boolean, expr(state == :waiting and not is_nil(turn_since)) do
+      public? false
+      description "Whether it is a bot's run that was answered and waits its turn to go on."
     end
   end
 end

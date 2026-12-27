@@ -222,7 +222,8 @@ defmodule MishkaAutomationWeb.Control.Page do
           {:last_minute, :count, query: Ash.Query.filter(Run, inserted_at >= ^minute)},
           {:busy, :count,
            query: Ash.Query.filter(Run, sandbox == false and state in [:queued, :running])},
-          {:held, :count, query: Ash.Query.filter(Run, state == :held and held_for != :needs)},
+          {:held, :count,
+           query: Ash.Query.filter(Run, (state == :held and held_for != :needs) or waits_turn)},
           {:needing, :count,
            query:
              Ash.Query.filter(

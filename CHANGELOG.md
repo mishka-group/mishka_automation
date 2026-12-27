@@ -7,6 +7,8 @@
   thread. "Bots: reply in the chat that asked" on the page of a chat has it wait for a person or never go, a room can be
   stricter, and an answer waits when it has a link out of the site, a button, or more than whoever asked may read. The
   log of the chat says for whom it waits. Every other step that writes still asks.
+- A bot whose card waits for a person still answers others: a run that waits takes none of its runs at once. Answered while
+  the bot is busy, the run goes on in its turn, before what came later.
 - A run that a chat message started reads for whoever wrote it: a guest gets what a visitor of the site may read, a linked
   person in a private chat what they may read themselves. It had read as the workflow's owner.
 - A decision card arrives in the own chat of each person it asks, once they linked their account, and is answered there:
