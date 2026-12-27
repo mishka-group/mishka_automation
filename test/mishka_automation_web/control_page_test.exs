@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.RunEvent
@@ -1004,6 +1005,8 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       failing = workflow!(ctx, "Restock shelves")
       ran!(ctx, failing, %{"fail_steps" => ["a"]})
       for name <- ["Two", "Three", "Four", "Five", "Six"], do: workflow!(ctx, name)
+      # The hub keeps its rules in memory from their first read on, which is no query of the page.
+      Kept.of(ctx.site.id)
       %{failing: failing}
     end
 

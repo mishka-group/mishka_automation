@@ -438,7 +438,7 @@ defmodule MishkaAutomationWeb.Control.Page do
     aggregates =
       asks ++
         [
-          {:waiting, :count, query: Ash.Query.filter(Wait, ^Audience.open_cards())},
+          Reads.share(Wait, :waiting, Audience.open_cards()),
           {:asked, :count, query: Ash.Query.filter(decision, inserted_at >= ^today)},
           {:answered, :count,
            query: Ash.Query.filter(decision, state == :answered and answered_at >= ^today)},
