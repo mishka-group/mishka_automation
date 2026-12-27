@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   (`MishkaAutomationWeb.Template.Setup`).
 
   "Use" on a card opens a short window (`MishkaAutomationWeb.Template.UseWindow`): the name and
-  the template's questions, "Create and open in the builder" (a draft at level 1, no sandbox try)
+  the template's questions, "Create and open in the builder" (a draft at the level the window names, no sandbox try)
   and "Set up step by step", which closes it on the panel's first step; the panel takes what was
   typed along. A saved template that asks which connection to use warns in the window about the
   connection answered, not the one in its saved draft (`MishkaAutomation.Template.needs/4`). The window is open while
@@ -129,6 +129,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         use_featured: false,
         may_feature: false,
         use_answers: %{},
+        use_level: 1,
         use_instead: %{},
         use_typed: Kept.nothing(),
         renaming: nil,
@@ -202,6 +203,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
           used: true,
           use_typed: typed,
           use_answers: answers || %{},
+          use_level: Template.start_level(entry, answers || %{}, context[:site_id]),
           use_instead: Need.picked(needs, typed.meta["instead"]),
           use_needs: needs,
           use_lacking: Template.lacking(entry, context[:site_id], context.actor)
@@ -655,7 +657,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   def handle_info({:template_answers, @use_form <> _round, answers} = message, socket) do
     send_update(Setup, id: Setup.panel(), heard: message)
-    {:noreply, use_needs(socket, answers)}
+    new_socket = socket |> use_level(answers) |> use_needs(answers)
+    {:noreply, new_socket}
   end
 
   def handle_info(
@@ -678,6 +681,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   defp choose_again(%{assigns: %{entry: %{key: key}}} = socket), do: choose(socket, key)
   defp choose_again(socket), do: socket
+
+  defp use_level(%{assigns: %{entry: %{} = entry, use_context: context}} = socket, answers),
+    do: assign(socket, :use_level, Template.start_level(entry, answers, context[:site_id]))
+
+  defp use_level(socket, _answers), do: socket
 
   # What the Use window warns about follows the connection answered in it: the needs are read again
   # when the answers name another connection, once, and not on every keystroke.
@@ -780,6 +788,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         needs={@use_needs}
         instead={@use_instead}
         lacking={@use_lacking}
+        level={@use_level}
         usual={@usual}
         context={@use_context}
         typed={@use_typed}

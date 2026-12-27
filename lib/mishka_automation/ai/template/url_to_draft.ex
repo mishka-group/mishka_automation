@@ -40,8 +40,8 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
     * Nobody approves a draft the blog would refuse for its title: both AI steps hold the title
       and the language to the blog's limits, and the slug takes the title's first #{@slug_title}
       letters. The blog may write a letter as two (`œ`, `ä`), and the number still fits in its 255.
-    * Like every template it starts at level 1, where each step waits for a person; from level 2
-      the page is read alone and the approval covers the draft post.
+    * It starts at level 2 (`MishkaAutomation.Template.StartLevel`): the page is read alone and the
+      approval covers the draft post. At level 1 each step waits for a person.
 
   It ships five pages as examples for the workflow's evals (`MishkaAutomation.AI.Template.UrlToDraft.Examples`, #331).
 
@@ -412,6 +412,7 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
         "name" => gettext("Make the draft post"),
         "settings" => %{
           "tool" => @tool,
+          "answered_by" => [answers.approver],
           "args" => %{
             "title" => "{{steps.write.output.title}}",
             "slug" => "{{steps.short.output.title}} {{run.number}}",

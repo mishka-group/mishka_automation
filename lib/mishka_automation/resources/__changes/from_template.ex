@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   template (`MishkaAutomation.Template.fetch/2`) builds its answers with its questions and puts
   them where they belong (`MishkaAutomation.Template.draft/1`), with what the person picked in
   place of what the site lacks (`MishkaAutomation.Template.instead/3`); the workflow takes the template's
-  name and description, level 1 ("Level 1, asks every time"), and its key in `template_key`, with its
+  name and description, the level its draft may start at (`MishkaAutomation.Template.level/3`: 2 when
+  its own approval asks before anything changes, else 1), and its key in `template_key`, with its
   key and name in the draft's `metadata` (`template`, `template_name`) so the workflow still says
   which template it came from once that template is removed
   (`MishkaAutomationWeb.Template.Origin`), and the budgets the template gives it under
@@ -53,17 +54,19 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
          {:ok, draft} <- entry |> Template.draft(answers) |> readable() do
       named = named(name, entry)
 
+      draft = Template.instead(draft, entry, Changeset.get_argument(changeset, :instead))
+      level = Template.level(entry, draft, changeset.tenant)
+
       draft =
         draft
-        |> Template.instead(entry, Changeset.get_argument(changeset, :instead))
-        |> leveled(entry, named)
+        |> titled(entry, named, level)
         |> budgeted(Template.budgets(entry, answers))
 
       changeset
       |> Changeset.set_argument(:draft, draft)
       |> Changeset.force_change_attributes(%{
         name: named,
-        level: 1,
+        level: level,
         project_id: project_id,
         template_key: entry.key,
         template_try: Changeset.get_argument(changeset, :try) == true
@@ -153,13 +156,13 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   defp asked(nil, message), do: message
   defp asked(field, message), do: "#{field}: #{message}"
 
-  defp leveled(draft, entry, name) do
+  defp titled(draft, entry, name, level) do
     meta =
       (draft["meta"] || %{})
       |> Map.put("name", name)
       |> Map.put_new("description", entry.description)
 
-    limits = Map.put(draft["limits"] || %{}, "level", 1)
+    limits = Map.put(draft["limits"] || %{}, "level", level)
 
     metadata =
       Map.merge(draft["metadata"] || %{}, %{

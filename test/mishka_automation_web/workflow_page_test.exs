@@ -107,6 +107,24 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
   defp banner(view, kind),
     do: has_element?(view, "[data-testid=workflow-banner][data-kind=#{kind}]")
 
+  test "at level 1 the page says once how many steps ask, and nothing from level 2 on", ctx do
+    note = "[data-testid=workflow-level-note]"
+    text = "Level 1 asks before every step: 2 steps of this workflow ask."
+
+    live = live!(ctx)
+    refute has_element?(open(ctx.conn, live), note)
+
+    lowered = MishkaAutomation.lower_workflow_level!(live, 1, "Watch it.", ctx.opts)
+
+    first = Map.put(@draft, "limits", %{"level" => 1})
+    draft = create_workflow!(%{project_id: ctx.project.id, draft: first}, ctx.opts)
+
+    for workflow <- [lowered, draft], tab <- ["", "?tab=trust"] do
+      view = open(ctx.conn, workflow, tab)
+      assert view |> element(note) |> render() |> unmarked() =~ text
+    end
+  end
+
   test "the trail over the title goes back to the workflows list", ctx do
     view = open(ctx.conn, draft!(ctx))
     refute has_element?(view, "[data-testid=workflow-back]")

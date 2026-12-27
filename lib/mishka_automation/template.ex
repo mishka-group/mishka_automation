@@ -221,7 +221,7 @@ defmodule MishkaAutomation.Template do
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{Plugins, SavedTemplate}
   alias MishkaAutomation.Template.Page.Entry
-  alias MishkaAutomation.Template.Questions
+  alias MishkaAutomation.Template.{Questions, StartLevel}
   alias MishkaAutomation.Tools.Rights
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
@@ -475,6 +475,30 @@ defmodule MishkaAutomation.Template do
     do: Questions.saved_draft(row.draft, asks, answers)
 
   def draft(%Entry{origin: {:step_type, module}}, _answers), do: Entry.one_step(module)
+
+  @doc """
+  The level a workflow made from `entry` starts at on `site_id`, from the `draft` it makes
+  (`MishkaAutomation.Template.StartLevel`). Only a template an extension ships may start above level
+  1, where every step asks; one a person saved, and a try of one step, start there.
+  """
+  @spec level(Entry.t(), map(), String.t() | nil) :: 1 | 2
+  def level(%Entry{origin: {:module, _module}}, draft, site_id), do: StartLevel.of(draft, site_id)
+  def level(_entry, _draft, _site_id), do: 1
+
+  @doc """
+  `level/3` for the answers so far (`params`, as a form posts them); of the questions' own defaults
+  while the answers do not build yet.
+  """
+  @spec start_level(Entry.t(), map(), String.t() | nil) :: 1 | 2
+  def start_level(%Entry{origin: {:module, _module}} = entry, params, site_id) do
+    with {:error, _refused} <- answers(entry, params), {:error, _none} <- answers(entry, %{}) do
+      1
+    else
+      {:ok, built} -> level(entry, draft(entry, built), site_id)
+    end
+  end
+
+  def start_level(_entry, _params, _site_id), do: 1
 
   @doc """
   `draft`, one `entry` made, with what a person `picked` in the set-up in place of what the site

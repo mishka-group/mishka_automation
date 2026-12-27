@@ -606,6 +606,12 @@ _Avoid_: approval step, manual step
 What a person sees and answers for a human step; it survives restarts and can expire.
 _Avoid_: task card, approval request, ticket
 
+**Covered write**:
+A change an approval's card says under "This yes also lets through": its yes counts for the tool's own
+"Ask first" too, for those values, that record and that run (`MishkaAutomation.Engine.CoveredWrites`,
+ADR 0061 point 6). Another word than the level gate's `:covered`, which lets a step past its level only.
+_Avoid_: pre-approved, auto-approved
+
 **Audience**:
 The people a decision card waits for, by the one rule of who may answer
 (`MishkaAutomation.Decisions.Audience`): a sandbox card its tester alone; a level card the readers

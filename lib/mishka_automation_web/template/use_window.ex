@@ -58,6 +58,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   )
 
   attr(:usual, :any, default: nil, doc: "the page's read of its last runs' cost")
+  attr(:level, :integer, default: 1, doc: "`MishkaAutomation.Template.start_level/3`")
   attr(:lacking, :list, default: [], doc: "`MishkaAutomation.Template.lacking/3`'s sentences")
   attr(:context, :map, required: true)
 
@@ -85,11 +86,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
         id={@id}
         icon="spark"
         title={gettext("Use \"{$name}\"", name: @entry.name)}
-        sub={
-          gettext(
-            "It is made as a draft at level 1: every step asks you. The builder opens with its steps."
-          )
-        }
+        sub={made_at(@level)}
         request_close={JS.push("use_close")}
         chips={@chips}
         actions_at={:head}
@@ -119,7 +116,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
             checked={@featured}
           />
         </form>
-        <Parts.begins cost={Parts.cost_of(@entry, @usual)} class="mb-3" />
+        <Parts.begins level={@level} cost={Parts.cost_of(@entry, @usual)} class="mb-3" />
         <Parts.lacking sentences={@lacking} class="mb-3" />
         <div :if={@missing != []} class="mb-3 flex flex-col gap-1.5">
           <p
@@ -176,6 +173,18 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
     </div>
     """
   end
+
+  defp made_at(1),
+    do:
+      gettext(
+        "It is made as a draft at level 1: every step asks you. The builder opens with its steps."
+      )
+
+  defp made_at(_level),
+    do:
+      gettext(
+        "It is made as a draft at level 2: its own approval step asks you before anything is saved or sent. The builder opens with its steps."
+      )
 
   defp chips(entry, featured) do
     built_in = if entry.saved?, do: [], else: [{:mute, gettext("Built in")}]

@@ -135,6 +135,7 @@ defmodule MishkaAutomation.Engine.Walk do
   alias MishkaAutomation.Decisions.Card
 
   alias MishkaAutomation.Engine.{
+    CoveredWrites,
     EndedOn,
     Hooks,
     Limits,
@@ -315,8 +316,7 @@ defmodule MishkaAutomation.Engine.Walk do
     facts = Gate.of(step, state.run.site_id)
     state = state |> with_blocks() |> with_actor()
 
-    given =
-      state |> owner.given() |> Map.put("round", visit) |> with_back(state.data, step["id"])
+    given = state |> owner.given() |> at_visit(state.data, step["id"], visit)
 
     way =
       state
@@ -384,7 +384,8 @@ defmodule MishkaAutomation.Engine.Walk do
       _go ->
         state = clear(state, way, step["id"], piece.visit, answer)
         let = let(state, step["id"], piece.visit)
-        run_piece(step_run, step, Map.put(piece, :let, let), state)
+        yes = CoveredWrites.mark(state, step, piece.visit)
+        run_piece(step_run, step, Map.merge(piece, %{let: let, yes: yes}), state)
     end
   end
 
@@ -951,6 +952,14 @@ defmodule MishkaAutomation.Engine.Walk do
     end
   end
 
+  @doc """
+  `given`, what the steps of a cursor read, as step `id` reads it at `visit`: its round, and what sent it
+  back, from the cursor's `data`.
+  """
+  @spec at_visit(map(), map(), String.t(), pos_integer()) :: map()
+  def at_visit(given, data, id, visit),
+    do: given |> Map.delete("back") |> Map.put("round", visit) |> with_back(data, id)
+
   # Who sent the step back for this round, when one did (`MishkaAutomation.Engine.Step.sent_back/2`).
   defp with_back(given, %{"back" => back}, id) when is_map_key(back, id),
     do: Map.put(given, "back", Map.take(back, [id]))
@@ -964,7 +973,7 @@ defmodule MishkaAutomation.Engine.Walk do
       "settings" => piece.step["settings"],
       "previous" => Map.get(state, :last),
       "input" => state.run.input,
-      "resume" => piece.resume && Map.delete(piece.resume, "handed")
+      "resume" => piece.resume && Map.drop(piece.resume, ["handed", "lets"])
     }
     |> Map.reject(fn {_name, value} -> is_nil(value) end)
     |> Lines.received()
@@ -1185,7 +1194,7 @@ defmodule MishkaAutomation.Engine.Walk do
     asked = %{
       kind: :decision,
       until: decision.expires_at,
-      decision: Shapes.to_data(decision)
+      decision: decision |> CoveredWrites.put(state, piece) |> Shapes.to_data()
     }
 
     settled(state, piece, step_run, %{state: :waiting}, fn step_run ->
@@ -1282,6 +1291,7 @@ defmodule MishkaAutomation.Engine.Walk do
       {next, state, checked} =
         state
         |> put_step(piece.step["id"], outcome, output)
+        |> CoveredWrites.keep(piece, outcome)
         |> StepChecks.look(piece, step_run, done)
 
       Lines.step_done(

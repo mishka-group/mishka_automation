@@ -82,7 +82,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomationWeb.Template.Origin
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Decide
-  alias MishkaAutomationWeb.Workflow.{Actions, MemoryPanel, Page, Parts}
+  alias MishkaAutomationWeb.Workflow.{Actions, LevelNote, MemoryPanel, Page, Parts}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.JS
@@ -849,6 +849,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       <Parts.phone_status workflow={@workflow} user={@current_user} />
       <Components.phone_builder_note :if={@may.edit} />
       <Origin.line origin={@origin} />
+      <LevelNote.line workflow={@workflow} />
       <Parts.start_refusal
         :if={@may.run and @workflow.state == :active}
         refusal={@start_refusal}

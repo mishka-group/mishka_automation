@@ -12,10 +12,15 @@ defmodule MishkaAutomation.Scenarios.DescribeImagesTest do
   # The models are the node's.
   use MishkaAutomation.Test.Case, async: false
 
+  require Ash.Query
+
   import MishkaAutomation.Test.{Pictures, Ready}
   import MishkaAutomation.Test.UrlToDraft, only: [answer!: 3, card!: 2]
 
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.{Tools, Wait}
   alias MishkaAutomation.Triggers.{Events, OnlyWhen}
+  alias MishkaAutomationWeb.Workflow.LevelNote
   alias MishkaCmsCore.Runtime.Media
 
   @approved %{"answer" => "approved"}
@@ -38,6 +43,13 @@ defmodule MishkaAutomation.Scenarios.DescribeImagesTest do
     |> Map.merge(seeing!(site, admin))
   end
 
+  defp decisions(ctx, run) do
+    Wait
+    |> Ash.Query.filter(run_id == ^run.id and kind == :decision)
+    |> Ash.Query.sort(inserted_at: :asc)
+    |> Ash.read!(actor: ctx.admin, tenant: ctx.site.id)
+  end
+
   defp kept(ctx), do: Ash.get!(Media, ctx.image.id, authorize?: false, tenant: ctx.site.id)
 
   test "the alt text is saved once its person said yes on a card that shows the picture", ctx do
@@ -55,6 +67,34 @@ defmodule MishkaAutomation.Scenarios.DescribeImagesTest do
     assert text =~ ~r/<<<name-[0-9a-f]{24}\n#{ctx.image.name}\nname-/
 
     assert answer!(ctx, run, @approved).state == :succeeded
+    assert kept(ctx).description == "A blue mug on a table."
+  end
+
+  test "as it is made, one picture asks once, though the tool that saves asks first", ctx do
+    tool = Tools.of("runtime:media:update", ctx.site.id)
+    {:ok, _policy} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, tool, :ask)
+    workflow = made!(ctx, "describe_images", %{}, :as_made)
+    assert {workflow.level, workflow.draft["limits"]["level"]} == {2, 2}
+
+    answers!(ctx, %{"text" => "A blue mug on a table."})
+    run = run!(ctx, workflow, Events.fields(ctx.image))
+    assert answer!(ctx, run, @approved).state == :succeeded
+    assert kept(ctx).description == "A blue mug on a table."
+    assert [%{purpose: :step}] = decisions(ctx, run)
+  end
+
+  test "at level 1 as many steps ask as its page says, and nothing is saved on the way", ctx do
+    answers!(ctx, %{"text" => "A blue mug on a table."})
+    workflow = made!(ctx, "describe_images", %{}, 1)
+    assert LevelNote.asking(workflow) == 2
+    run = run!(ctx, workflow, Events.fields(ctx.image))
+    run = answer!(ctx, run, @approved)
+    assert run.state == :waiting
+    assert [%{step_id: "describe"}, %{step_id: "approve"}] = decisions(ctx, run)
+    assert kept(ctx).description in [nil, ""]
+
+    assert answer!(ctx, run, @approved).state == :succeeded
+    assert [_describe, _approve] = decisions(ctx, run)
     assert kept(ctx).description == "A blue mug on a table."
   end
 

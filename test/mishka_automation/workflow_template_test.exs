@@ -46,12 +46,13 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
     )
   end
 
-  test "makes a draft at level 1 with the template's steps and the answers in place", ctx do
+  test "makes a draft at the level it may start at, with the template's steps and the answers in place",
+       ctx do
     assert {:ok, workflow} =
              make(ctx, %{answers: %{"approver" => "role:publisher", "seconds" => "7"}})
 
     assert workflow.state == :draft
-    assert workflow.level == 1
+    assert workflow.level == 2
     assert workflow.name == "Ping a person"
     assert workflow.template_key == "test_ext.ping"
     refute workflow.template_try
@@ -60,7 +61,7 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
     [ask, pause] = workflow.draft["steps"]
     assert ask["settings"]["answered_by"] == ["role:publisher"]
     assert pause["settings"]["seconds"] == 7
-    assert workflow.draft["limits"]["level"] == 1
+    assert workflow.draft["limits"]["level"] == 2
     assert workflow.draft["metadata"]["template"] == "test_ext.ping"
     assert workflow.draft["metadata"]["template_name"] == "Ping a person"
     assert workflow.draft_problems == []

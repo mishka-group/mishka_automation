@@ -83,9 +83,10 @@ defmodule MishkaAutomation.Test.Ready do
 
   @doc """
   The template `key` made with `answers`, the admin the one who answers its cards, published at
-  `level`: at 3 what a person asked for runs alone and an outside action still asks.
+  `level`: at 3 what a person asked for runs alone and an outside action still asks. `:as_made` leaves
+  it at the level its template starts at.
   """
-  @spec made!(map(), String.t(), map(), 1..4) :: struct()
+  @spec made!(map(), String.t(), map(), 1..4 | :as_made) :: struct()
   def made!(ctx, key, answers \\ %{}, level \\ 3) do
     workflow =
       MishkaAutomation.create_from_template!(
@@ -96,7 +97,7 @@ defmodule MishkaAutomation.Test.Ready do
 
     assert workflow.draft_problems == [], inspect(workflow.draft_problems)
     {:ok, published} = MishkaAutomation.publish_workflow(workflow, %{}, opts(ctx))
-    at_level!(published, level)
+    if level == :as_made, do: published, else: at_level!(published, level)
   end
 
   defp answers(ctx, key, answers) do
