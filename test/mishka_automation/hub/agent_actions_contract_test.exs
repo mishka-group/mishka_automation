@@ -94,7 +94,7 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
     for name <- ~w(run:advance run:keep_memory trigger:fire trigger:signal trigger:hear
                    hub_client:sign_in hub_client:sign_in_with_api_key hub_client:get_by_subject
                    hub_client:note_prefix hub_key:issue hub_key:read hub_server:call_tool
-                   workflow:read_any run:read_any wait:open workflow:save_draft
+                   workflow:read_any workflow:holding_model run:read_any wait:open workflow:save_draft
                    workflow:master_save_draft agent:draft agent:apply),
         do: refute(Map.has_key?(served(), "automation:" <> name), name)
   end
