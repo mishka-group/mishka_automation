@@ -442,7 +442,9 @@ call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `w
 
 The shared settings: `job` (`default`) or `model_id`, `effort`, `instructions`, `max_tokens` (1024,
 also the budget gate's worst case for the call) and `skills` (`AI.StepType.CallFields`), and
-`prompt` (`{{path}}` placeholders, `AI.StepType.PromptFields`) where the author writes it. Beside a
+`prompt` (`{{path}}` placeholders, `AI.StepType.PromptFields`) where the author writes it. Generate,
+Extract and Classify also take a `picture`, the id of a file of the site's media library
+(`AI.StepType.PictureFields`, "A picture it looks at" below). Beside a
 `prompt` stand `notes` and `keep`, both off unless set ("Notes and lessons before, a note after"
 below). Every output also holds `model`,
 `fell_back` (nil or `%{"from", "why", "said"}`), `usage` (tokens and the cost in dollars, every call of
@@ -461,6 +463,13 @@ the step added up) and `card`.
   prompt, the same bytes in every run (so the prompt cache reads them); the prompt, filled from
   the run, is the one user message. Words sent to a model carry no gettext bindings (no bidi
   marks).
+- **A picture it looks at** (`AI.Picture`): with `"picture" => "{{input.id}}"` the file is read from the
+  site's media library as the run's person and sent before the words. It is an id and never an
+  address, so no text of a run makes the server get something. What goes is the copy of at most 1,920
+  pixels the CMS keeps, without its metadata; a picture with no such copy goes as it is up to 5 MB.
+  Only a model that reads pictures is asked (ability `pictures`, from `llm_db`): the Builder offers no
+  other, the to-do list says it before a publish, and a call goes on to the job's fallback. The budget
+  gate counts 5,000 tokens for it. A coding agent is handed none.
 - **Typed output** goes as the output format. An extract step's fields become a JSON schema the
   call sends as is (`AI.Call` takes a map as `schema` and hands the answer back as written), and the
   task names each field too, with its kind, its help and its choices, since a provider may hold an
@@ -1140,6 +1149,7 @@ ends with `Template.Parts`. The model never acts: what it writes reaches a fixed
 | Weekly newsletter draft (`newsletter_draft`) | a schedule | writes the posts since the last issue it sent as an email | Approve, Ask for changes, Reject, then the email |
 | Refresh an old post (`refresh_post`) | a schedule | writes the oldest post again, with what it changed and what to check | the card of the blog's tool, with the new text on it. After a no the post is left out until somebody changes it |
 | Translate new docs pages (`translate_docs`) | a published docs section | translates the title, then the page | saved as a draft |
+| Describe new images (`describe_images`) | an image uploaded without a description | looks at it and writes its alt text | Approve, Ask for changes, Reject on a card that shows the image, then its description in the media library |
 | Weekly site audit (`site_audit`) | a schedule | puts what the checks found in order | nobody: it only sends the report |
 | Tag new tickets (`tag_tickets`) | the help desk's webhook | picks a topic of the words given, the language, the urgency | "not sure" writes no tag and tells the person |
 | Release notes (`release_notes`) | GitHub's webhook for a new tag | writes them from the commits | Approve, Ask for changes, Reject, then a draft release |
@@ -1156,8 +1166,7 @@ ends with `Template.Parts`. The model never acts: what it writes reaches a fixed
 - **Recorded on a real model:** `ai/ready_recorded_test.exs` replays each on `deepseek-v4.1-flash`
   with a short and a long input (the ticket with six), and holds the shape and the facts of the answer.
 - **Not offered yet:** Issue to pull request (a coding agent, #24), Support triage and Answer from the
-  docs (a chat bot, #22), the four of a shop (no shop extension) and Describe new images (no AI step
-  reads a picture).
+  docs (a chat bot, #22) and the four of a shop (no shop extension).
 
 ## The three "Second brain" templates (#317)
 

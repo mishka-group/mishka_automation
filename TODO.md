@@ -57,7 +57,8 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Templates
 
-- [ ] **Seven templates of the design are not offered**, each waits for a step or an extension: Support triage and Answer from the docs (#22), Refund helper, Late parcel, Stock sync and Abandoned cart (a shop), Describe new images (a picture in a prompt). `ai/hooks/templates.ex` (#20)
+- [ ] **Six templates of the design are not offered**, each waits for a bot or an extension: Support triage and Answer from the docs (#22), Refund helper, Late parcel, Stock sync and Abandoned cart (a shop). `ai/hooks/templates.ex` (#20)
+- [ ] **A model added by hand that `llm_db` does not list is taken to read no pictures,** so a step that looks at one does not offer it. Done when a person can say on the Provider page what such a model reads. `ai/provider.ex` `reads_pictures?/2`
 
 ## Decisions
 

@@ -16,6 +16,7 @@ defmodule MishkaAutomation.AI.Hooks.Templates do
     Template.UrlToDraft,
     Template.ModerateComments,
     Template.TranslateDocs,
+    Template.DescribeImages,
     Template.NewsletterDraft,
     Template.RefreshPost,
     Template.SiteAudit,

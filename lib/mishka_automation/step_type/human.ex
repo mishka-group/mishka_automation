@@ -15,7 +15,8 @@ defmodule MishkaAutomation.StepType.Human do
   when its wait opens (`MishkaAutomation.Resources.Changes.PutCard`).
 
   What the card shows of the run is the step's own words: `prompt`, and the optional `title`,
-  `subject` ("What it wants to do"), `body`, "Look at it" (`look_text`, `look_code`), `evidence`
+  `subject` ("What it wants to do"), `body`, a `picture` of the site's own media library, "Look at it"
+  (`look_text`, `look_code`), `evidence`
   (rows of a `label` and a `value`, the card's "Evidence") and `risk`, the sentence that says what a
   yes leads to, in place of the one the card reads from the steps after it. Each may hold
   `{{path}}` placeholders, filled from the run when the card opens
@@ -35,6 +36,7 @@ defmodule MishkaAutomation.StepType.Human do
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Schema
   alias MishkaAutomation.StepType.Helpers
+  alias MishkaCmsCore.Runtime.Media.Derivatives
 
   @words [title: 160, subject: 2000, body: 20_000, risk: 500]
 
@@ -62,6 +64,11 @@ defmodule MishkaAutomation.StepType.Human do
     field :look_code, String.t(),
       derives: "sanitize(trim) validate(optional=[string, max_len=20000])",
       doc: "Code or data the person opens with \"Look at it\", shown as written, with Copy."
+
+    field :picture, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=1000])",
+      doc:
+        "A picture the card shows: the path of a file of the site's media library, as `{{input.relative_path}}`. Any other address is left out."
 
     sub_field :evidence, list(struct()),
       structs: true,
@@ -118,6 +125,7 @@ defmodule MishkaAutomation.StepType.Human do
       body: gettext("More about it"),
       look_text: gettext("Look at it: a text"),
       look_code: gettext("Look at it: code or data"),
+      picture: gettext("A picture to show"),
       evidence: gettext("Evidence"),
       risk: gettext("What a yes leads to")
     }
@@ -143,6 +151,7 @@ defmodule MishkaAutomation.StepType.Human do
       expires_at: expires_at(now, settings.timeout_hours)
     }
     |> Map.merge(words(settings, data))
+    |> with_picture(filled(Map.get(settings, :picture), data, 1000), context[:site_id])
     |> asking(context)
   end
 
@@ -153,7 +162,7 @@ defmodule MishkaAutomation.StepType.Human do
   @spec shows_run?(t()) :: boolean()
   def shows_run?(%__MODULE__{} = settings) do
     evidence = settings.evidence |> List.wrap() |> Enum.map(& &1.value)
-    words = [settings.prompt, settings.look_text, settings.look_code | evidence]
+    words = [settings.prompt, settings.picture, settings.look_text, settings.look_code | evidence]
 
     (words ++ Enum.map(@words, fn {name, _max} -> Map.get(settings, name) end))
     |> Enum.flat_map(&Helpers.placeholders/1)
@@ -188,6 +197,17 @@ defmodule MishkaAutomation.StepType.Human do
       end
     end
   end
+
+  # Only a picture of the site's own library, so a card never makes a reader's browser ask a stranger's
+  # server for one.
+  defp with_picture(decision, "/uploads/" <> _file = path, site_id) when is_binary(site_id) do
+    case Derivatives.dir(site_id, path) do
+      {:ok, _folder} -> Map.put(decision, :picture, path)
+      :error -> decision
+    end
+  end
+
+  defp with_picture(decision, _none, _site_id), do: decision
 
   defp with_look(words, nil), do: words
   defp with_look(words, look), do: Map.put(words, :look, look)

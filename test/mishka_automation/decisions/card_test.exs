@@ -228,6 +228,28 @@ defmodule MishkaAutomation.Decisions.CardTest do
              wait.decision["look"]
   end
 
+  test "a card shows a picture of the site's own library, and no other address", ctx do
+    words = %{"title" => "Is it right?", "picture" => "{{input.path}}"}
+    mine = "/uploads/#{ctx.site.id}/media/mug.png"
+
+    shown = fn path, card ->
+      input = %{"path" => path, "card" => card}
+      card!(ctx, [ask("ask", "approval", words)], [], %{}, input).decision["picture"]
+    end
+
+    assert shown.(mine, %{}) == mine
+
+    for other <- [
+          "https://example.com/mug.png",
+          "//example.com/mug.png",
+          "/uploads/#{Ash.UUID.generate()}/media/mug.png",
+          "/uploads/#{ctx.site.id}/media/../../../secret.png",
+          ""
+        ] do
+      assert shown.(other, %{"picture" => "https://example.com/mug.png"}) == nil, other
+    end
+  end
+
   test "the card before a coding task says its workflow, as every card does", ctx do
     code = %{
       "id" => "write",
