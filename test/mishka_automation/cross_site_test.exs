@@ -2380,6 +2380,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {CodingFile, :write},
     {CodingLine, :write},
     {CodingMessage, :hint},
+    {CodingMessage, :sent_back},
     {CodingMessage, :ask},
     {CodingMessage, :answer},
     # A round of checks is opened by the hand-in of its agent, and made again by the task's own
