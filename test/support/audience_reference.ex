@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Test.AudienceReference do
   """
 
   alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Knowledge.OwnCall
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -99,9 +100,12 @@ defmodule MishkaAutomation.Test.AudienceReference do
     acts_as = decision["acts_as"]
     acting = Enum.find(world.people, &(&1.id == acts_as))
 
+    free? = reaches?(person, acting) and covers?(person, card.acts_with, held(acting))
+
     cond do
       acts_as == person.id -> :none
-      reaches?(person, acting) and covers?(person, card.acts_with, held(acting)) -> :none
+      free? and OwnCall.own_card?(decision) -> :own
+      free? -> :none
       is_nil(person.site_id) or match?(%{site_id: site} when is_binary(site), acting) -> :rights
       true -> :master_only
     end

@@ -229,7 +229,15 @@ defmodule MishkaAutomation.Test.AudienceGen do
     acts_as =
       Enum.random([nil, Ecto.UUID.generate() | Enum.map(masters(people) ++ here, & &1.id)])
 
-    {%{purpose: :hub, acts_with: then_held(people, acts_as)}, compact(%{"acts_as" => acts_as})}
+    # About something of the person's own, or not, as its call said, or an older one's tool says it.
+    own = %{
+      "own" => Enum.random([nil, true, false]),
+      "tool" =>
+        Enum.random(["knowledge.save", "automation:knowledge_note:edit", "blog:post:read"])
+    }
+
+    {%{purpose: :hub, acts_with: then_held(people, acts_as)},
+     compact(Map.put(own, "acts_as", acts_as))}
   end
 
   defp about(:sandbox, project, here, _people) do

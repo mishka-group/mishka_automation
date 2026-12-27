@@ -64,6 +64,14 @@ query on the id, with no way to add a condition), and `after_transaction` hooks 
    client that asked fetches the answer (`Hub.Call.own/2`), never another key of the same person. A key
    that ran out may be given a new one, so its cards end once a person opens one or says yes. A machine
    that is unpaired and may be paired again only pauses its client, and its cards wait.
+9. **What only its owner may read is shown on a card only to its owner, and only the owner says yes to
+   it** (2026-12-27). An agent that keeps or changes a note in its person's own notebook asks that
+   person: the call says so when it asks (`Knowledge.OwnCall`, `"own"` in the card's `decision`), and
+   the lock is `:own` for everyone else who could answer it, whatever rights they hold, a master too.
+   They read that an agent wants to keep or change a note in that person's own notebook, who asks and
+   since when, and may only end it. The mark is of the moment the call asked; a note that became one
+   person's own since is found by the lock, one that was shared since stays closed, and so does an older
+   card of a Knowledge tool that said nothing. When in doubt, the card is its person's.
 
 A call that makes a new record, and an action of its own, name no record of theirs, so they are held
 to their arguments, their hours and the checks of the door, which all run again.

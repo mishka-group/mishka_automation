@@ -1147,6 +1147,9 @@ defmodule MishkaAutomation.Decisions.Card do
   def veiled_text(%{purpose: :share, decision: %{"veiled" => true}}),
     do: gettext("This card asked about a note you may not read, so its words are not shown.")
 
+  def veiled_text(%{decision: %{"veiled" => true, "own" => true}}),
+    do: gettext("Only the person this agent acts as may read what it is about.")
+
   def veiled_text(%{decision: %{"veiled" => true}}),
     do: gettext("This card is about a record you may not open, so its words are not shown.")
 

@@ -21,6 +21,10 @@
 - **The rights a card is held to** are those its person had when it asked, in `acts_with` of `Wait` (ADR 0061 point 8).
   Only `Decisions.Audience.hub_lock/1` reads them, in SQL. Keep the column out of `decision`, of every read, answer and
   message: it says what a person holds. A host needs `mix ash.codegen` and `mix ash.migrate` for it and its index.
+- **What is one person's own** is their card alone (ADR 0061 point 9): `Knowledge.OwnCall.mark/4` says it when a call
+  asks, `Audience.hub_lock/1` answers `:own` to everyone else, and `MayAnswer` lets them end it and nothing more. A new
+  Knowledge resource that one person alone reads needs a clause in `OwnCall`. Tests:
+  `test/mishka_automation_web/own_note_card_test.exs`.
 - **A person who may use the hub no more** ends their open cards: `Hub.AskedCard.person_gone/2`, from
   `Hooks.PeoplePermissions` and the three `Hooks.AccountRemoved*`. A site that closes its hub to its users, or a person
   taken off an MCP's own list, writes no account, so those cards wait for their time; nobody can run them meanwhile.

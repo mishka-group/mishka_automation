@@ -255,6 +255,7 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Events
   alias MishkaAutomation.Helpers.Chain
+  alias MishkaAutomation.Knowledge.OwnCall
   alias MishkaAutomation.Receipts.ToolReceipt
   alias MishkaAutomation.Run.Export
   alias MishkaAutomation.Tools.{AsksWhen, Handed}
@@ -1020,7 +1021,7 @@ defmodule MishkaAutomation.Hub.Call do
     with :ok <- room_for_card(caller, tool.name),
          {:ok, said} <- card_said(caller, tool, args, {site_id, writes}),
          {:ok, card} <-
-           card(there, tool, args, {writes, said}, {why(asking, verdict), opts[:tried_on]}),
+           card(there, tool, args, {writes, said, built}, {why(asking, verdict), opts[:tried_on]}),
          {:ok, call} <-
            log(there, tool.name, :asked, %{
              args: args,
@@ -1160,7 +1161,7 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp handed, do: gettext("What it hands the tool")
 
-  defp card(caller, tool, args, {writes, said}, {why, tried_on}) do
+  defp card(caller, tool, args, {writes, said, built}, {why, tried_on}) do
     now = DateTime.utc_now()
     defaults = Cards.get(caller.site_id)
     until = DateTime.add(now, defaults.ends_after * 3600, :second)
@@ -1197,6 +1198,7 @@ defmodule MishkaAutomation.Hub.Call do
       }
       |> Map.merge(shown(writes, said))
       |> Map.merge(asked)
+      |> Map.merge(OwnCall.mark(tool, built, caller.user, caller.site_id))
 
     MishkaAutomation.Wait
     |> Ash.Changeset.for_create(

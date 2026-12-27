@@ -66,6 +66,7 @@ defmodule MishkaAutomation.Decisions.Notices do
   alias MishkaAutomation.Decisions.Settings
   alias MishkaAutomation.Helpers.Email
   alias MishkaAutomation.Hub.Asked
+  alias MishkaAutomation.Knowledge.OwnCall
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Wait
   alias MishkaCmsCore.Accounts.User
@@ -265,7 +266,8 @@ defmodule MishkaAutomation.Decisions.Notices do
   # The title of `wait` for a part of its audience: whole for people named one by one that it acts
   # as or was given to, and for everyone when it is no MCP hub card.
   defp title_for(%{purpose: :hub, decision: decision} = wait, {kind, ids}) do
-    whole = [decision["acts_as"], wait.given_to_id]
+    given = if(OwnCall.own_card?(decision), do: [], else: [wait.given_to_id])
+    whole = [decision["acts_as"] | given]
 
     case kind == :users and Enum.all?(ids, &(&1 in whole)) do
       true -> wait.title
