@@ -83,6 +83,23 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
     {view, view |> settled() |> unmarked()}
   end
 
+  # A field typed key by key as a browser sends it: `_target` names it, `more` is what the others hold.
+  defp type(view, field, text, more) do
+    for size <- 1..String.length(text),
+        do: change(view, field, Map.put(more, field, String.slice(text, 0, size)))
+  end
+
+  defp change(view, field, typed) do
+    view
+    |> form("#provider-key-form-1-form")
+    |> render_change(%{"_target" => ["form", field], "form" => typed})
+  end
+
+  defp named?(view, ""),
+    do: not has_element?(view, ~S|input[name="form[name]"][value]:not([value=""])|)
+
+  defp named?(view, name), do: has_element?(view, ~s|input[name="form[name]"][value="#{name}"]|)
+
   defp own_servers(ctx),
     do: ctx.site.id |> Providers.list() |> Enum.filter(&(&1.kind == "local" and &1.on?))
 
@@ -908,6 +925,41 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
         render_submit(view, "question_confirm", %{})
         assert_redirect(view, Routes.settings_path("models"))
         assert [%{id: ^first}] = own_servers(ctx)
+      end
+
+      test "the name follows an address typed faster than the page answers, and one typed by hand stays",
+           ctx do
+        seal(ctx.conn, "local", nil, "provider-add", %{
+          "address" => "http://localhost:4998/v1",
+          "model" => "our-model-1"
+        })
+
+        view = open(ctx.conn, "local")
+        view |> element("[data-testid=provider-add]") |> render_click()
+
+        # Every key is sent before the first answer: the name goes along empty each time.
+        type(view, "address", "http://localhost:4997/v1", %{"name" => ""})
+        assert named?(view, "localhost:4997")
+
+        # The next field too.
+        type(view, "model", "our-model-1", %{
+          "address" => "http://localhost:4997/v1",
+          "name" => ""
+        })
+
+        assert named?(view, "localhost:4997")
+
+        # An address on another host, with a name some keys old.
+        type(view, "address", "https://models.example.com/v1", %{"name" => "localhost:4997"})
+        assert named?(view, "models.example.com")
+
+        # Emptied by hand it may be typed anew, and then it stays.
+        address = %{"address" => "https://models.example.com/v1"}
+        change(view, "name", Map.put(address, "name", ""))
+        assert named?(view, "")
+        type(view, "name", "Speech", address)
+        type(view, "address", "http://localhost:4996/v1", %{"name" => "Spee"})
+        assert named?(view, "Speech")
       end
 
       test "a server a job uses is not removed, and the page says which job", ctx do
