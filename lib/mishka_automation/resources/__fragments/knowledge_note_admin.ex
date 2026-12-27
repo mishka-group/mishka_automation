@@ -269,7 +269,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
 
         field :memory_id, :choice_cards do
           required true
-          options &NoteForm.memory_options/1
+          options &NoteForm.add_options/1
 
           ui do
             span 2

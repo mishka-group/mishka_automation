@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- "Add a note" always offers "My notebook": a person who had none yet could only pick a shared place. The first note saved
+  in it makes it. When a saved note asks to be shared wider, the message says so, where to, and who decides.
+- The Sharing tab of a note tells every answer with who, when and why: one that was undone, one whose look-again date
+  came, each Undo, and who took a request back. Before, an Undo wiped the answer and its reason.
 - The card of an agent's call says under its title who asks: the key or the sign-in it came with and the person it acts
   as, on Decisions, the Overview, a person's page and in the drawers, with a link to the key for who may open it. The title
   alone names the agent by its own word, which any agent may choose. The bell and the emails say the same, and name no agent

@@ -128,11 +128,34 @@ defmodule MishkaAutomation.Knowledge.NoteForm do
   cards: each its name and what it is.
   """
   @spec memory_options(map()) :: [keyword()]
-  def memory_options(state) do
-    state
-    |> writable_memories()
-    |> Enum.map(&[label: Pickers.memory_name(&1), value: &1.id, description: kind_text(&1.kind)])
+  def memory_options(state), do: state |> writable_memories() |> options()
+
+  defp options(memories) do
+    Enum.map(
+      memories,
+      &[label: Pickers.memory_name(&1), value: &1.id, description: kind_text(&1.kind)]
+    )
   end
+
+  @doc """
+  The choices of "Add a note": `memory_options/1`, and "My notebook" for a person who has none
+  yet. It goes by the person's own id until the first note saved in it makes it
+  (`MishkaAutomation.Resources.Changes.KnowledgeNoteInput`).
+  """
+  @spec add_options(map()) :: [keyword()]
+  def add_options(%{current_user: %{id: person_id}} = state) do
+    memories = writable_memories(state)
+
+    case Enum.any?(memories, &(&1.origin == :person)) do
+      true -> options(memories)
+      false -> options(memories ++ [notebook(person_id)])
+    end
+  end
+
+  def add_options(state), do: memory_options(state)
+
+  defp notebook(person_id),
+    do: %{id: person_id, name: KnowledgeMemory.notebook_name(), kind: :personal}
 
   @doc """
   The memories `actor` may add notes to on `site_id`, the site's first, then the projects', then

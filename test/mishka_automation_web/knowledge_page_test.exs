@@ -312,6 +312,120 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
     refute has_element?(view, "[data-testid=knowledge-hit]", "Refund policy")
   end
 
+  describe "Add a note of a writer with no notebook" do
+    setup ctx do
+      writer =
+        Kit.reader(ctx.site,
+          permissions: [
+            "admin:dashboard:automation:knowledge",
+            "admin:dashboard:automation:knowledge:write"
+          ]
+        )
+
+      %{writer: writer, conn: log_in(build_conn_for_host(), writer)}
+    end
+
+    defp add_note(conn, title, memory_id) do
+      {:ok, view, _html} = open_knowledge(conn)
+
+      view
+      |> element("[data-testid='knowledge-head-automation.knowledge.add_note']")
+      |> render_click()
+
+      values = %{
+        "title" => title,
+        "text" => "We open at nine.",
+        "memory_id" => memory_id || value_of(view, "My notebook")
+      }
+
+      view |> form("[id^=knowledge-note-form] form", %{"form" => values}) |> render_change()
+
+      assert has_element?(
+               view,
+               "[name='form[memory_id]'][value='#{values["memory_id"]}'][checked]"
+             )
+
+      view |> form("[id^=knowledge-note-form] form") |> render_submit()
+      view
+    end
+
+    # The choice card's value whose words hold `name`: there is exactly one.
+    defp value_of(view, name) do
+      [card] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[id^=knowledge-note-form] label:has([name='form[memory_id]'])")
+        |> Enum.filter(&(LazyHTML.text(&1) =~ name))
+
+      [value] = card |> LazyHTML.query("[name='form[memory_id]']") |> LazyHTML.attribute("value")
+      value
+    end
+
+    test "offers My notebook, and the first save makes it; the next note goes in the same one",
+         ctx do
+      view = add_note(ctx.conn, "Opening hours", nil)
+      assert unmarked(render(view)) =~ "&quot;Opening hours&quot; was saved. Search finds it"
+
+      add_note(ctx.conn, "Closing hours", nil)
+
+      assert [one, two] = Ash.read!(KnowledgeNote, tenant: ctx.site.id, authorize?: false)
+      assert one.memory_id == two.memory_id
+      assert %{scope: :personal, owner_id: owner_id} = one
+      assert owner_id == ctx.writer.id
+
+      assert [%{origin: :person}] =
+               KnowledgeMemory
+               |> Ash.Query.filter(owner_id == ^owner_id)
+               |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    end
+
+    test "a save that is refused keeps My notebook picked, and makes none", ctx do
+      {:ok, view, _html} = open_knowledge(ctx.conn)
+
+      view
+      |> element("[data-testid='knowledge-head-automation.knowledge.add_note']")
+      |> render_click()
+
+      form = "[id^=knowledge-note-form] form"
+      view |> form(form, %{"form" => %{"kind" => "web_page"}}) |> render_change()
+      picked = %{"title" => "Inside", "link" => "https://127.0.0.1/x"}
+
+      view
+      |> form(form, %{"form" => Map.put(picked, "memory_id", value_of(view, "My notebook"))})
+      |> render_submit()
+
+      assert has_element?(view, "[name='form[memory_id]'][value='#{ctx.writer.id}'][checked]")
+
+      refute KnowledgeMemory
+             |> Ash.Query.filter(kind == :personal)
+             |> Ash.exists?(tenant: ctx.site.id, authorize?: false)
+    end
+
+    test "opening the form makes no notebook", ctx do
+      {:ok, view, _html} = open_knowledge(ctx.conn)
+
+      view
+      |> element("[data-testid='knowledge-head-automation.knowledge.add_note']")
+      |> render_click()
+
+      assert value_of(view, "My notebook") == ctx.writer.id
+
+      refute KnowledgeMemory
+             |> Ash.Query.filter(kind == :personal)
+             |> Ash.exists?(tenant: ctx.site.id, authorize?: false)
+    end
+
+    test "a note in a shared memory says it asks, where to and who decides", ctx do
+      text = ctx.conn |> add_note("Opening hours", ctx.memory.id) |> render() |> unmarked()
+
+      assert text =~
+               "&quot;Opening hours&quot; was saved for you alone and asks to be shared with the whole site. A person who may share notes decides."
+
+      refute text =~ "Search finds it in a moment"
+    end
+  end
+
   test "Find a note says it finds by words while no model for embeddings is on", ctx do
     note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.") |> Kit.index!()
 
