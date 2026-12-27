@@ -917,6 +917,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
         })
 
         [%{row: server, models: [%{row: model}]}] = own_servers(ctx)
+        MishkaAutomation.Dev.Generator.conformed(model)
         {:ok, 1} = Providers.use_for_job(ctx.admin, ctx.site.id, "default", model.id, nil)
         view = open(ctx.conn, server.slug)
         view |> element("[data-testid=provider-remove]") |> render_click()

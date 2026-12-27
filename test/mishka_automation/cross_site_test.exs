@@ -834,6 +834,14 @@ defmodule MishkaAutomation.CrossSiteTest do
       "settings" => %{"task" => "Tidy up.", "machine" => machine.id}
     }
 
+    asks = %{
+      "id" => "asks",
+      "type" => "ai.generate",
+      "name" => "Asks",
+      "group" => "main",
+      "settings" => %{"prompt" => "Write.", "model_id" => opus.id}
+    }
+
     holding =
       create_workflow!(
         %{
@@ -842,7 +850,7 @@ defmodule MishkaAutomation.CrossSiteTest do
             "meta" => %{"name" => "Holding"},
             "triggers" => [%{"type" => "manual"}],
             "groups" => [%{"key" => "main", "name" => "Main"}],
-            "steps" => [step]
+            "steps" => [step, asks]
           }
         },
         opts
@@ -985,6 +993,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       sign_in: world.sign_in,
       key_hash: world.machine.key_hash,
       machine: world.machine.id,
+      models: [world.opus.id],
       user_id: world.admin.id,
       server_ids: [world.server.id],
       memory_id: world.site_memory.id,
@@ -1149,11 +1158,14 @@ defmodule MishkaAutomation.CrossSiteTest do
                &Enum.flat_map(reads(&1), fn action -> missing(&1, action, ctx.a) end)
              )
 
-    # The machine of site A is one a workflow there names, so another site is kept from a real row.
+    # A workflow of site A names its machine and its model, so another site is kept from a real row.
     assert {:ok, [%{id: held}]} =
              read(Workflow, :holding_machine, %{machine: ctx.a.machine.id}, ctx.a.opts)
 
     assert held == ctx.a.holding.id
+
+    assert {:ok, [%{id: ^held}]} =
+             read(Workflow, :holding_model, %{models: [ctx.a.opus.id]}, ctx.a.opts)
 
     for tenant <- [ctx.b.site.id, nil],
         resource <- tenant_resources(),
