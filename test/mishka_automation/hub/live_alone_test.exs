@@ -127,6 +127,8 @@ defmodule MishkaAutomation.Hub.LiveAloneTest do
   defp on_mcp(mcp, actor, action, input \\ %{}),
     do:
       mcp
+      # A master's own action takes the row as All sites reads it, with no tenant.
+      |> Ash.Resource.put_metadata(:tenant, actor.site_id)
       |> Ash.Changeset.for_update(action, input, actor: actor, tenant: actor.site_id)
       |> Ash.update!()
 
@@ -383,7 +385,7 @@ defmodule MishkaAutomation.Hub.LiveAloneTest do
                "built" => true
              }
 
-      assert length(asked) == 2
+      assert [_clients, _mcps] = asked
     end
 
     test "is turned on only by staff who may give the key more than it has", ctx do
