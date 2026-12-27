@@ -19,7 +19,8 @@ defmodule MishkaAutomationWeb.RecordSite do
   it costs no query.
 
   A page opened with another site picked, from a link in an email say, finds nothing either: `why/2` is what it
-  says to a master.
+  says to a master. The page of the decision cards finds the card on every site for a master, beside the picked
+  site's list, and `beside/2` is what it says over it.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -132,4 +133,25 @@ defmodule MishkaAutomationWeb.RecordSite do
   end
 
   def why(_master_on_all_sites, text), do: text
+
+  @doc """
+  What a page says over a `card` of another site than the one a master picked, whose list stands beside it: whose
+  the card is and whose the list. Nil when they are of one site, on All sites and for everybody else.
+  """
+  @spec beside(map(), map() | nil) :: String.t() | nil
+  def beside(%{site_id: "" <> picked} = user, %{site_id: "" <> own}) when own != picked do
+    case AdminSite.master?(user) do
+      true ->
+        gettext(
+          "This card belongs to {$site}. The list is of {$picked}, which you picked in the top bar.",
+          site: site(own),
+          picked: site(picked)
+        )
+
+      false ->
+        nil
+    end
+  end
+
+  def beside(_user, _card), do: nil
 end

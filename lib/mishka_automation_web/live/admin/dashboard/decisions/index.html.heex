@@ -265,6 +265,7 @@ SPDX-License-Identifier: Apache-2.0
           at={position(deck)}
           picks={@picks}
         />
+        <.beside_note text={RecordSite.beside(@current_user, deck.chosen)} />
         <%= cond do %>
           <% settled_id(@settling, @held, deck.chosen) -> %>
             <.settled_card

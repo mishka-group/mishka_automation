@@ -2973,6 +2973,27 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       view = link.(approved)
       assert unmarked(render(view)) =~ "Site: #{ctx.site.name}"
       assert deck_ids(view) == []
+
+      assert view |> element("[data-testid=card-of-another-site]") |> render() |> unmarked() =~
+               "This card belongs to #{ctx.site.name}. The list is of #{picked.site.name}, which you picked in the top bar."
+
+      # On All sites, on its own site, and for the site's own admin nothing is said of it.
+      card = hub_card!(ctx, %{"id" => Ecto.UUID.generate()}, ctx.admin)
+
+      for {who, site_id} <- [
+            {master, AdminSite.all()},
+            {master, ctx.site.id},
+            {ctx.admin, nil}
+          ] do
+        if site_id, do: :ok = AdminSite.keep(who, site_id)
+        {:ok, own, _html} = live(log_in(build_conn_for_host(), who), @path <> "?card=" <> card.id)
+        render_async(own)
+        assert has_element?(own, "[data-testid=chosen-card]")
+        refute has_element?(own, "[data-testid=card-of-another-site]")
+      end
+
+      :ok = AdminSite.keep(master, picked.site.id)
+      view = link.(approved)
       approve(view)
 
       rejected = hub_card!(ctx, %{"id" => Ecto.UUID.generate()}, master)

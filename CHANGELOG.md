@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- A decision card of another site than the picked one, opened from a link, says whose it is and whose list stands beside
+  it.
 - The search in an MCP's list of tools shows the tools called by the typed words before those that only mention them.
 - A default, a help text or an example with braces, such as `{}` or `{{input.email}}`, is drawn as it is in a form, and
   the log has no warning about it. Before, the braces were lost or each draw wrote a warning.

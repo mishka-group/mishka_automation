@@ -2080,6 +2080,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     """
   end
 
+  attr(:text, :string, required: true, doc: "nil when the card is of the picked site")
+
+  # Over a card of another site than the picked one, opened by its address.
+  defp beside_note(assigns) do
+    ~H"""
+    <div
+      :if={@text}
+      class="mb-2 flex items-center gap-2 rounded-xl border border-[#dcdaf7] bg-[#f2f1fc] px-3.5 py-2 text-[12px] font-semibold text-[#3a382f]"
+      role="note"
+      data-testid="card-of-another-site"
+    >
+      <Components.glyph name="globe" size={14} stroke="2.2" />
+      <span class="min-w-0">{@text}</span>
+    </div>
+    """
+  end
+
   attr(:arrived, :map, required: true)
   attr(:card, :map, required: true)
   attr(:site, :string, default: nil)
