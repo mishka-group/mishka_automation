@@ -142,7 +142,12 @@ defmodule MishkaAutomationWeb.Coding.MachineChoices do
   def listed_text(model), do: gettext("{$price} at most.", price: price_text(model.price))
 
   @doc "A price in words, for 1M tokens."
-  @spec price_text(%{in: number(), out: number()}) :: String.t()
+  @spec price_text(%{
+          required(:in) => number(),
+          required(:out) => number(),
+          optional(atom()) => term()
+        }) ::
+          String.t()
   def price_text(%{in: read, out: written}),
     do:
       gettext("{$in} in and {$out} out for 1M tokens",
