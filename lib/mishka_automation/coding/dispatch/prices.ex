@@ -12,8 +12,13 @@ defmodule MishkaAutomation.Coding.Dispatch.Prices do
   passed because a price was taken too low, so each price is the dearest there is: of the makers that may be
   meant, of a long question or a busy hour where that costs more, and for writing to the cache at least 2.5 times
   a token that is read anew, the most a maker takes. What a call cost in the end, `Spend` says.
+
+  What a person said of the model on the page of the machine (`MishkaAutomation.Coding.Machines.Price`) comes
+  before the list: a model that runs on that machine is in no list, or costs nothing there. It is `typed?`, and
+  the spend of the site counts with the same numbers (`listing/1`).
   """
 
+  alias MishkaAutomation.Coding.Machines.Price
   alias MishkaAutomation.Spend
 
   @cache_write 2.5
@@ -22,8 +27,9 @@ defmodule MishkaAutomation.Coding.Dispatch.Prices do
 
   @type model :: %{
           name: String.t(),
-          provider: String.t(),
+          provider: String.t() | nil,
           id: String.t(),
+          typed?: boolean(),
           price: %{
             model: String.t(),
             in: float(),
@@ -41,6 +47,39 @@ defmodule MishkaAutomation.Coding.Dispatch.Prices do
     |> Enum.flat_map(&priced(name, &1))
     |> Enum.max_by(&{&1.price.out, &1.price.in}, fn -> nil end)
   end
+
+  @doc "The model `name` of an agent of `maker` with the `price` a person said, as `of/2` answers one."
+  @spec typed(Price.t(), String.t() | nil) :: model()
+  def typed(%{model: name, in: read} = said, maker) do
+    {provider, id} =
+      case {maker, String.split(name, "/", parts: 2)} do
+        {nil, [provider, id]} -> {provider, id}
+        {maker, _the_model_alone} -> {maker, name}
+      end
+
+    price = %{
+      model: name,
+      in: read / 1,
+      out: said.out / 1,
+      cache_read: (said.cache_read || read) / 1,
+      cache_write: (said.cache_write || read * @cache_write) / 1
+    }
+
+    %{name: name, provider: provider, id: id, typed?: true, price: price}
+  end
+
+  @doc "The prices of a `typed?` model, kept as data, as `MishkaAutomation.Spend` counts with; nil for one of the list."
+  @spec listing(map()) :: map() | nil
+  def listing(%{"typed?" => true, "price" => price}),
+    do: %{
+      input: price["in"],
+      output: price["out"],
+      cache_read: price["cache_read"],
+      cache_write: price["cache_write"],
+      cache_write_hour: price["cache_write"]
+    }
+
+  def listing(_of_the_list), do: nil
 
   defp listed(name, nil) do
     with [maker, id] <- String.split(name, ["/", ":"], parts: 2),
@@ -72,7 +111,7 @@ defmodule MishkaAutomation.Coding.Dispatch.Prices do
           cache_write: max(dearest(cost, :cache_write, parts), read * @cache_write)
         }
 
-        [%{name: name, provider: to_string(provider), id: id, price: price}]
+        [%{name: name, provider: to_string(provider), id: id, typed?: false, price: price}]
 
       _no_price ->
         []

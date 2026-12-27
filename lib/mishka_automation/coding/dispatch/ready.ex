@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Coding.Dispatch.Ready do
   alias Ash.Changeset
   alias MishkaAutomation.{Coding, CodingMachine, CodingTask, HubClient, Plugins}
   alias MishkaAutomation.Coding.Dispatch.Prices
+  alias MishkaAutomation.Coding.Machines.Price
   alias MishkaAutomation.Hub.Auth
   alias MishkaAutomation.Hub.Page.Facts
 
@@ -44,7 +45,7 @@ defmodule MishkaAutomation.Coding.Dispatch.Ready do
          :ok <- runner(machine),
          {:ok, boxes} <- boxes(machine),
          {:ok, name, maker} <- program(machine),
-         {:ok, model} <- priced(name, maker),
+         {:ok, model} <- priced(machine, name, maker),
          {:ok, hub} <- hub_at(origin(machine.site_id)) do
       strict = for box <- Plugins.infos(:coding_boxes), box.module.info().strict?, do: box.key
       strict = Enum.filter(boxes, &(&1 in strict))
@@ -199,18 +200,44 @@ defmodule MishkaAutomation.Coding.Dispatch.Ready do
     end
   end
 
-  defp priced(name, maker) do
-    case Prices.of(name, maker) do
-      nil ->
-        {:error,
-         said(
-           gettext_noop("No price is known for {$model}, so a limit in dollars can't be kept."),
-           model: name
-         )}
-
-      model ->
-        {:ok, model}
+  defp priced(machine, name, maker) do
+    case price(machine, name, maker) do
+      nil -> {:error, no_price(name)}
+      model -> {:ok, model}
     end
+  end
+
+  @doc "What `of/1` says of a machine that lacks nothing but the price of its model, `name`."
+  @spec no_price(String.t() | nil) :: String.t()
+  def no_price(name),
+    do:
+      said(
+        gettext_noop(
+          "No price is known for {$model}, so a limit in dollars can't be kept. Type it in the settings of the machine, or say there that it costs nothing."
+        ),
+        model: name
+      )
+
+  defp price(machine, name, maker) do
+    case Price.of(machine) do
+      nil -> Prices.of(name, maker)
+      said -> Prices.typed(said, maker)
+    end
+  end
+
+  @doc """
+  The model `machine` names with its price, whether a person said that (`typed?`) or the price list; nil when it
+  names none, or one with no price. No query.
+  """
+  @spec model(CodingMachine.t()) :: Prices.model() | nil
+  def model(machine) do
+    maker =
+      case Plugins.fetch(:coding_agents, machine.agent) do
+        {:ok, agent} -> agent.info().maker
+        :error -> nil
+      end
+
+    with name when is_binary(name) <- Price.model(machine), do: price(machine, name, maker)
   end
 
   @doc """

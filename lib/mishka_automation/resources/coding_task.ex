@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.CodingTask do
   @moduledoc """
   One piece of work for a coding agent of a site (#40, #70, ADR 0059): an issue to solve on its own
-  branch, or a workflow's step that waits for an agent (`kind`). Agents take tasks through the
+  branch, a workflow's step that waits for an agent, or one try of a case on Evals (`kind`). Agents take tasks through the
   hub's `tasks.*` tools (`MishkaAutomation.Coding.Tasks.Agent`); a person makes, gives, stops and
   restarts them.
 
@@ -37,7 +37,8 @@ defmodule MishkaAutomation.CodingTask do
 
   A task may have no repository: something to write, to look up or to turn into a file. It has no branch
   and nothing to check, so it is done when its agent hands it in. The task of a workflow's step that has a
-  repository is done when its checks passed: the steps after it go on. Any task may carry `input`, the named
+  repository is done when its checks passed: the steps after it go on. The try of a case on Evals ends there
+  too, and its branch is pushed nowhere (`MishkaAutomation.Coding.Eval.Work`). Any task may carry `input`, the named
   values it works with, and `output_shape`, a `MishkaAutomation.Schema` its answer must fit. What an
   agent hands in is always `MishkaAutomation.Coding.HandIn`: its `answer`, its `output` and, with no
   repository, its `files` (`MishkaAutomation.CodingFile`).
@@ -103,7 +104,7 @@ defmodule MishkaAutomation.CodingTask do
   @agents_own [:claim, :progress, :ask, :answered, :hear, :hand_in, :wrong, :let_go, :give_back]
   @runners_own [:sent, :told, :push_told]
   @checks_own [:start_from, :warn, :check, :judge]
-  @steps_own [:for_step, :next_round, :drop, :given, :tell_step, :look_again]
+  @steps_own [:for_step, :for_eval, :next_round, :drop, :given, :tell_step, :look_again]
   @openings_own [:open, :opened, :not_opened, :refuse]
   @system @agents_own ++
             @runners_own ++
@@ -524,6 +525,15 @@ defmodule MishkaAutomation.CodingTask do
       change Branch
     end
 
+    create :for_eval do
+      description "Makes the task of one try of a case on Evals: the suite \"Coding agents\" own (`MishkaAutomation.Coding.Eval.Work`)."
+      accept @given ++ [:only_machine_id, :step_key, :made_by_id]
+      change set_attribute(:kind, :eval)
+      validate present([:project_id, :repository, :machine_id, :step_key])
+      validate ForMachine
+      change Branch
+    end
+
     update :next_round do
       description "Its step is run once more, in a later round of a loop: the same task is ready again on the same branch, with what is wanted now."
       require_atomic? false
@@ -771,7 +781,7 @@ defmodule MishkaAutomation.CodingTask do
       allow_nil? false
       public? true
       default :factory
-      constraints one_of: [:factory, :step]
+      constraints one_of: [:factory, :step, :eval]
 
       description "A task of its own (factory), or a workflow's step an agent of a person does (step)."
     end

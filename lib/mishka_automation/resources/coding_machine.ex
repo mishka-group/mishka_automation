@@ -54,7 +54,17 @@ defmodule MishkaAutomation.CodingMachine do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.Machines.{Client, Fits, LookAgain, PairAgent, PutCode, Release}
+
+  alias MishkaAutomation.Coding.Machines.{
+    Client,
+    Fits,
+    LookAgain,
+    PairAgent,
+    Price,
+    PutCode,
+    Release
+  }
+
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaAutomation.Resources.Checks.OwnRow
   alias MishkaAutomation.Resources.Validations.SitePeople
@@ -93,6 +103,7 @@ defmodule MishkaAutomation.CodingMachine do
       reference :site, on_delete: :delete
       reference :owner, on_delete: :nilify
       reference :made_by, on_delete: :nilify
+      reference :priced_by, on_delete: :nilify
       reference :hub_client, on_delete: :nilify
     end
 
@@ -100,6 +111,7 @@ defmodule MishkaAutomation.CodingMachine do
       index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
       index [:made_by_id], where: "made_by_id IS NOT NULL", all_tenants?: true
       index [:hub_client_id], where: "hub_client_id IS NOT NULL", all_tenants?: true
+      index [:priced_by_id], where: "priced_by_id IS NOT NULL", all_tenants?: true
       index [:code_hash], where: "code_hash IS NOT NULL", unique: true
       index [:key_hash], where: "key_hash IS NOT NULL", unique: true
     end
@@ -216,14 +228,15 @@ defmodule MishkaAutomation.CodingMachine do
     end
 
     update :edit do
-      description "Changes a machine's name, owner or limits."
+      description "Changes a machine's name, owner or limits, or what its model costs."
       primary? true
       require_atomic? false
-      accept [:name, :owner_id | @limits]
+      accept [:name, :owner_id, :price | @limits]
       validate {TenantContext, require_master: false}
       validate attribute_equals(:unpaired_at, nil), message: "This machine was unpaired."
       validate {SitePeople, field: :owner_id, masters: :to_masters}, where: changing(:owner_id)
       validate Fits
+      change Price.Typed
       change LookAgain
     end
 
@@ -572,6 +585,13 @@ defmodule MishkaAutomation.CodingMachine do
       public?: true,
       description: "The repositories its owner lets its runner push to, by address."
 
+    attribute :price, :map,
+      public?: true,
+      description:
+        "What a person says 1M tokens of its model cost (`MishkaAutomation.Coding.Machines.Price`); nil: the price list."
+
+    attribute :priced_at, :utc_datetime_usec, public?: true
+
     attribute :last_seen_at, :utc_datetime_usec, public?: true
 
     create_timestamp :inserted_at, public?: true
@@ -592,6 +612,11 @@ defmodule MishkaAutomation.CodingMachine do
     end
 
     belongs_to :made_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+    end
+
+    belongs_to :priced_by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
     end
@@ -647,6 +672,7 @@ defmodule MishkaAutomation.CodingMachine do
       description: "Who works there: its owner, or the person its agent signs in as."
 
     calculate :owner_text, :string, {PersonText, relationship: :owner}, public?: true
+    calculate :priced_by_text, :string, {PersonText, relationship: :priced_by}, public?: true
   end
 
   aggregates do
