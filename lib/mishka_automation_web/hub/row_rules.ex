@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
   A key that may change things has one switch above its rules, **May change what is live without
   asking** (ADR 0098): off on a new key, turned on with why by who may give the key more than it has,
   and off again with one press. It lifts only the ask that a change of something live brings in
-  (`MishkaAutomation.Hub.Rules.called/6`).
+  (`MishkaAutomation.Hub.Rules.called/6`), and only while that stays live; `still_asks/0` says so.
 
   A page hands each press to `act/4` (the table's row actions) or to `remove/4` and
   `permanent_destroy/3` (the answers of their questions), with the row's `target/1`.
@@ -112,8 +112,8 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
         </h2>
         <p class="m-0 mt-[3px] text-xs font-medium text-[#6f6d68]">
           {gettext(
-            "For an agent you trust. It then edits what visitors see now, such as a published post, with no card first. To publish or delete something still asks, and so does every rule of this site."
-          )}
+            "For an agent you trust. It then edits what visitors see now, such as a published post, with no card first."
+          )} {still_asks()}
         </p>
         <p :if={@editable? and not @press?} class="m-0 mt-1.5 text-xs font-semibold text-[#9a6a12]">
           {gettext("Its person may do more here than you, so only they or a master may turn this on.")}
@@ -143,14 +143,29 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
     """
   end
 
+  @doc "What a key that may change what is live without asking is still asked for, wherever a page says it."
+  @spec still_asks() :: String.t()
+  def still_asks,
+    do:
+      gettext(
+        "To publish something, to take it off the site or to delete it still asks. So does every rule of this site."
+      )
+
   @doc "Asks why before `client` may change what is live without asking; the answer comes back as `hub_live_alone`."
   @spec ask_live(Phoenix.LiveView.Socket.t(), HubClient.t()) :: Phoenix.LiveView.Socket.t()
   def ask_live(socket, client) do
     confirm = [
       title: gettext("Let \"{$name}\" change what is live without asking?", name: client.name),
       body:
-        gettext(
-          "From its next call it edits what visitors see now with no card first. Nobody looks at the change before visitors do. The activity log keeps who turned this on and why."
+        Enum.join(
+          [
+            gettext(
+              "From its next call it edits what visitors see now with no card first. Nobody looks at the change before visitors do."
+            ),
+            still_asks(),
+            gettext("The activity log keeps who turned this on and why.")
+          ],
+          " "
         ),
       tone: :danger,
       confirm_label: gettext("Let it"),

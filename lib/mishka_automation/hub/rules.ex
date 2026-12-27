@@ -74,7 +74,8 @@ defmodule MishkaAutomation.Hub.Rules do
 
   A key that staff trust with what is live (`MishkaAutomation.HubClient`'s `live_alone`, ADR 0098)
   is not asked for the record on its own site: `called/6` leaves that ask out for it, and nothing
-  else. What the call itself makes live asks it still.
+  else. What the call itself makes live asks it still, and so does a call that may take the record off
+  the site: the ask is left out only while the record stays live (`MishkaAutomation.Hub.Rules.StaysLive`).
 
   ## Never allowed, at any level
 
@@ -127,7 +128,7 @@ defmodule MishkaAutomation.Hub.Rules do
   alias MishkaAutomation.{BlockRule, Events, ToolChange, Topics}
   alias MishkaAutomation.Helpers.Chain
   alias MishkaAutomation.Hub.{AgentRules, Caller, Group, Rule}
-  alias MishkaAutomation.Hub.Rules.{Kept, OnRecord}
+  alias MishkaAutomation.Hub.Rules.{Kept, OnRecord, StaysLive}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Trust.Gate
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -433,28 +434,32 @@ defmodule MishkaAutomation.Hub.Rules do
     |> Enum.reduce(verdict, fn site_id, held ->
       site_id |> of() |> with_input(held, tool, input, asked_on(asker, site_id))
     end)
-    |> with_record(tool, record, trusted?(asker, site_ids))
+    |> with_record(tool, input, record, trusted?(asker, site_ids))
   end
 
-  defp with_record(verdict, _tool, nil, _trusted?), do: verdict
+  defp with_record(verdict, _tool, _input, nil, _trusted?), do: verdict
 
-  defp with_record(verdict, tool, record, trusted?) do
-    case on_record(verdict, tool) do
-      nil ->
-        verdict
-
-      %Rule{cap: :ask} when trusted? ->
-        verdict
-
-      rule ->
-        if OnRecord.holds?(rule, tool, record),
-          do: rule |> of_record() |> stricter(verdict),
-          else: verdict
+  defp with_record(verdict, tool, input, record, trusted?) do
+    with %Rule{} = rule <- on_record(verdict, tool),
+         false <- trusted? and lifted?(rule, tool, input),
+         true <- OnRecord.holds?(rule, tool, record) do
+      rule |> of_record() |> stricter(verdict)
+    else
+      _nothing_stricter -> verdict
     end
   end
 
-  # A master's key may name another site, which its own site's staff do not speak for.
-  defp trusted?(%Caller{live_alone: true, site_id: own}, site_ids),
+  # The trust is with a change of what stays live: one that may take it off the site asks.
+  defp lifted?(%Rule{cap: :ask} = rule, tool, input) do
+    {given, unknown} = filled(input, tool)
+    StaysLive.stays?(rule, tool, given, unknown)
+  end
+
+  defp lifted?(_rule, _tool, _input), do: false
+
+  # A master's key may name another site, which its own site's staff do not speak for. A run's
+  # caller, a bot's too, is trusted with nothing here: its level says what it does alone.
+  defp trusted?(%Caller{live_alone: true, origin: nil, site_id: own}, site_ids),
     do: Enum.all?(site_ids, &(&1 == own))
 
   defp trusted?(_asker, _site_ids), do: false

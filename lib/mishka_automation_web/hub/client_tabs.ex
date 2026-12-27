@@ -49,7 +49,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Decisions.Parts
-  alias MishkaAutomationWeb.Hub.{CallsBlock, Cells, ServerTabs}
+  alias MishkaAutomationWeb.Hub.{CallsBlock, Cells, RowRules, ServerTabs}
   alias Phoenix.LiveView.JS
 
   @doc """
@@ -710,10 +710,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   defp changes(%{live_alone: true}, false),
     do: %{
       title: gettext("May change what is live without asking"),
-      note:
-        gettext(
-          "A change that makes something live, and every other ask of this site, still waits for a person."
-        ),
+      note: RowRules.still_asks(),
       tone: :warn
     }
 
