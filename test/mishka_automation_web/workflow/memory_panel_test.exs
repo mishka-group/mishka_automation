@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
 
   alias MishkaAutomation.{Memory, MemoryAction, Workflow}
   alias MishkaAutomation.Memory.{Level, Plan, Stats}
+  alias MishkaAutomation.Test.Leaving
   alias MishkaCmsCore.Settings
 
   setup :serve_localhost!
@@ -117,6 +118,23 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     view |> element("[data-role=gervaz-toast-undo]") |> render_click()
     render(view)
     assert reread(ctx).memory_state == :on
+  end
+
+  test "a typed cap or limit is not left without asking", ctx do
+    path = MishkaAutomationWeb.Routes.workflow_path(ctx.workflow.id)
+
+    for {form, field} <- [
+          {"[data-testid=memory-cap] form", "memory_at_once"},
+          {"[id^=memory-limits-] form", "keep_failures"}
+        ] do
+      view = open(ctx.admin, ctx.workflow)
+      refute Leaving.armed?(view)
+
+      view |> form(form, %{"form" => %{field => "3"}}) |> render_change()
+      assert Leaving.armed?(view)
+      Leaving.leave(view, path <> "?tab=overview", step: true, patch: true)
+      assert Leaving.asks?(view)
+    end
   end
 
   test "its cap is saved with a kept press, and Undo puts the old one back", ctx do

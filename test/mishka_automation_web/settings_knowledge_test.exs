@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
   alias MishkaAutomation.Knowledge.{Reranker, Spaces, VoiceModel}
   alias MishkaAutomation.KnowledgeSpace
   alias MishkaAutomation.Spend.Budgets
-  alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Test.{AI, Leaving}
   alias MishkaCmsCore.Test.Factory
 
   @path "/admin/dashboard/automation/settings?section=knowledge"
@@ -787,6 +787,24 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
       render_submit(view, "question_confirm", %{})
       settled(view)
     end
+  end
+
+  test "a half-filled pick is not left without asking, and Cancel lets it go", ctx do
+    view = open(ctx.keeper_conn)
+    view |> element("[data-testid=settings-knowledge-reranker-turn-on]") |> render_click()
+
+    view
+    |> element("#knowledge-reranker-1-form, #knowledge-reranker-0-form")
+    |> render_change(%{"form" => %{"reranker" => "test.stub", "model" => "order"}})
+
+    settled(view)
+    Leaving.leave(view, "/admin/dashboard/automation")
+    assert Leaving.asks?(view)
+    render_click(view, "question_cancel", %{})
+
+    view |> element("[data-testid=settings-knowledge-reranker-cancel]") |> render_click()
+    settled(view)
+    refute Leaving.armed?(view)
   end
 
   test "Turn on without a model is refused under the reranker's Model alone, and Cancel closes it",

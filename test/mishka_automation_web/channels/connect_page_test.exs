@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.Channels.ConnectPageTest do
 
   alias MishkaAutomation.{ChannelAccount, Settings}
   alias MishkaAutomation.Channels.Practice.World
+  alias MishkaAutomation.Test.Leaving
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -104,6 +105,23 @@ defmodule MishkaAutomationWeb.Channels.ConnectPageTest do
     assert at(view) =~ "Make a bot"
     assert [%{step: 0, hints: hints, found: found}] = accounts(ctx)
     assert {hints, found} == {%{}, %{}}
+  end
+
+  test "a pasted token is not left without asking, and nothing is asked once its step is done",
+       ctx do
+    view = ctx |> admin() |> open(@page)
+    press(view, "connect-next")
+    token = World.make_bot("Shop helper")
+
+    view |> form("#connect-keys-1-form", form: %{values: %{token: token}}) |> render_change()
+    Leaving.leave(view, "/admin/dashboard/automation")
+    assert Leaving.asks?(view)
+    render_click(view, "question_cancel", %{})
+    assert Leaving.armed?(view)
+
+    paste(view, token)
+    assert has_element?(view, "[data-testid=connect-found]", "It is Shop helper")
+    refute Leaving.armed?(view)
   end
 
   test "how much it hears is chosen on the page", ctx do

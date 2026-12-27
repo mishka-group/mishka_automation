@@ -86,6 +86,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
             defaults={%{source: @source}}
             navigation={:free}
             submit={:external}
+            notify_dirty
             notify_failed={true}
           />
         </div>

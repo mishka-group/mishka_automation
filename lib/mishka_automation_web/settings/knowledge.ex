@@ -71,7 +71,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   alias MishkaAutomation.KnowledgeSpace
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Spend.{Budgets, Words}
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, Leave, Routes}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Localized
   alias MishkaGervaz.Errors
@@ -109,10 +109,10 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   end
 
   defp heard(socket, {:form_saved, :create, %EmbeddingForm{} = asked}),
-    do: assign(socket, estimate: asked, round: socket.assigns.round + 1)
+    do: again(socket, asked)
 
   defp heard(socket, :knowledge_started),
-    do: socket |> assign(estimate: nil, round: socket.assigns.round + 1) |> read()
+    do: socket |> again(nil) |> read()
 
   defp heard(socket, {:form_saved, :create, %RerankerForm{} = picked}) do
     Toast.send_toast(
@@ -301,8 +301,18 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   defp closed(socket, which),
     do: socket |> update(:open, &MapSet.delete(&1, which)) |> fresh(which)
 
-  defp fresh(socket, which),
-    do: update(socket, :rounds, &Map.update!(&1, which, fn round -> round + 1 end))
+  defp fresh(socket, which) do
+    Leave.forget(optional_id(which, socket.assigns.rounds[which]))
+    update(socket, :rounds, &Map.update!(&1, which, fn round -> round + 1 end))
+  end
+
+  defp again(socket, estimate) do
+    Leave.forget(embedding_id(socket.assigns))
+    socket |> assign(:estimate, estimate) |> update(:round, &(&1 + 1))
+  end
+
+  defp embedding_id(%{round: round}), do: "knowledge-embedding-#{round}"
+  defp optional_id(which, round), do: "knowledge-#{which}-#{round}"
 
   @doc "Whether the site searches by meaning (1 or 0): its live space, from the node's cache."
   @spec count(map()) :: non_neg_integer()
@@ -345,7 +355,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   end
 
   def handle_event("knowledge_estimate_cancel", _params, socket),
-    do: {:noreply, assign(socket, estimate: nil, round: socket.assigns.round + 1)}
+    do: {:noreply, again(socket, nil)}
 
   def handle_event("knowledge_turn_off", %{"id" => id}, socket) do
     socket.assigns.status
@@ -490,7 +500,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
       assign(assigns,
         unread: Enum.count(assigns.parsers, & &1.sentence),
         site_id: assigns.context[:site_id],
-        form_id: "knowledge-embedding-#{assigns.round}"
+        form_id: embedding_id(assigns)
       )
 
     ~H"""
@@ -667,6 +677,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
               resource={EmbeddingForm}
               current_user={@context.actor}
               submit={:external}
+              notify_dirty
               defaults={
                 @estimate
                 |> embedding_defaults(@status, @site_id)
@@ -815,7 +826,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     assigns =
       assign(assigns,
         testid: "settings-knowledge-" <> assigns.which,
-        form: "knowledge-#{assigns.which}-#{assigns.round}"
+        form: optional_id(assigns.which, assigns.round)
       )
 
     ~H"""
@@ -859,6 +870,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
           resource={@resource}
           current_user={@actor}
           submit={:external}
+          notify_dirty
           defaults={@defaults}
         />
       </div>
