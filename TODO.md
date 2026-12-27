@@ -23,7 +23,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ### Overview
 
-- [ ] **Step kinds** "AI step", "Coding agent", "Check": stand-ins read from the step's id. AI steps are real since #259 and say their own kind, so the AI stand-in goes once the dev samples use them; the other two when those step types exist. `workflow/sample.ex` (stand-in kinds, `kind_does`) (#71)
 - [ ] **A picker's search box empties at a pick while its list stays filtered** (mishka_gervaz 0.0.16): fixed in gervaz after 0.0.16, for a form's picker and a table's filter; here with its next release. Pull request: [mishka_gervaz#82](https://github.com/mishka-group/mishka_gervaz/pull/82).
 
 ### Checks and evals tab
