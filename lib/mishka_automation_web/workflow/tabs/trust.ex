@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   its own level history. Its Budget card (#266) reads `MishkaAutomation.Spend.Page.workflow_month/2`
   after the tab opened: what it spent of its own month budget, else of its day one, and what the budget says of one run,
   of its limit and of its warning line; "Change" opens the budget form of Trust and budgets for
-  this workflow (#267).
+  this workflow (#267), and rests while it is archived.
 
   The request and the history are the Trust page's own gervaz tables kept to this workflow (the
   hidden `workflow` filter of `MishkaAutomation.Resources.Fragments.LevelRequestTable` and
@@ -350,13 +350,13 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
             <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
               {gettext("Budget")}
             </h2>
-            <.link
+            <Components.action_button
+              why={WorkflowParts.rests(@workflow)}
               navigate={Form.path(workflows: [@workflow.id])}
-              class="mk-b2 inline-flex h-8 items-center rounded-[10px] border border-[#ecebe6] bg-white px-3 text-[12.5px] font-bold text-[#3a382f] no-underline"
               data-testid="trust-change-budget"
             >
               {gettext("Change")}
-            </.link>
+            </Components.action_button>
           </div>
           <Panel.panel
             :let={month}
