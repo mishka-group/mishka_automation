@@ -111,6 +111,7 @@ defmodule MishkaAutomation.Knowledge.NotePage do
         :asked_by_text,
         :decider_text,
         :decided_by_text,
+        :asked_since,
         :note_project_name,
         :to_memory_name
       ])

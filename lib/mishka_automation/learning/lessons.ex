@@ -147,6 +147,7 @@ defmodule MishkaAutomation.Learning.Lessons do
     approved =
       KnowledgeShareRequest
       |> Ash.Query.filter(state == :approved)
+      |> Ash.Query.load(:asked_since)
       |> Ash.Query.sort(decided_at: :desc)
 
     [:runs_read, share_requests: approved]

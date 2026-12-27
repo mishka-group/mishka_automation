@@ -459,6 +459,86 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
     end
   end
 
+  describe "Undo when the note was asked about again" do
+    @since "This note was asked about again since, so this answer stays."
+
+    test "only the newest answer is taken back: of a person's note, a project's and a held one",
+         ctx do
+      own = [memory: ctx.site_memory, scope: :site]
+      projects = [memory: ctx.project_memory, scope: :project, actor: ctx.admin]
+
+      held = [
+        memory: ctx.site_memory,
+        scope: :site,
+        text: "Mail ann@example.com, 0044 20 7946 0958"
+      ]
+
+      for attrs <- [own, projects, held] do
+        {memory, attrs} = Keyword.pop!(attrs, :memory)
+        attrs = Keyword.merge([title: "Twice", text: "Asked twice.", actor: ctx.writer], attrs)
+        note = note!(memory, attrs)
+        asker = attrs[:actor]
+        first = share_request(note) || ask!(ctx, note, asker)
+        {:ok, narrow} = decide_share(first, "rejected", ctx.admin, note: "Too narrow")
+        {:ok, approved} = ctx |> ask!(note, asker) |> decide_share("approved", ctx.admin)
+
+        assert undo_of(narrow, ctx) == @since
+        assert %{scope: :site} = reload(note)
+        assert %{state: :kept_narrow} = Ash.reload!(narrow, authorize?: false)
+        refute Ash.load!(approved, :asked_since, authorize?: false).asked_since
+
+        assert undo_of(approved, ctx) == :open
+        assert undo_of(narrow, ctx) == @since
+      end
+    end
+
+    test "a request that was taken back changes nothing, so the answer before it still has its Undo",
+         ctx do
+      note = note!(ctx.site_memory, title: "Kept", text: "Mine.", scope: :site, actor: ctx.writer)
+
+      {:ok, narrow} =
+        note |> share_request() |> decide_share("rejected", ctx.admin, note: "Too narrow")
+
+      later = ask!(ctx, note, ctx.writer)
+      assert undo_of(narrow, ctx) == @since
+
+      {:ok, _back} = MishkaAutomation.Scope.update(later, :take_back, %{}, ctx.writer)
+      assert undo_of(narrow, ctx) == :open
+    end
+
+    test "a note asked about in the same moment is refused in words", ctx do
+      note = note!(ctx.site_memory, title: "Race", text: "Mine.", scope: :site, actor: ctx.writer)
+
+      {:ok, narrow} =
+        note |> share_request() |> decide_share("rejected", ctx.admin, note: "Too narrow")
+
+      undo =
+        Ash.Changeset.for_update(narrow, :undo, %{}, actor: ctx.admin, tenant: ctx.site.id)
+
+      ask!(ctx, note, ctx.writer)
+      assert {:error, error} = Ash.update(undo)
+
+      assert MishkaAutomation.Knowledge.Capture.sentence(error) ==
+               "It already asks to be shared."
+    end
+
+    defp ask!(ctx, note, asker) do
+      ask = %{note_id: note.id, to_scope: :site, why: "All need it."}
+
+      {:ok, request} =
+        MishkaAutomation.Scope.create(KnowledgeShareRequest, :ask, ask, asker, ctx.site.id)
+
+      request
+    end
+
+    defp undo_of(request, ctx) do
+      case MishkaAutomation.Scope.update(request, :undo, %{}, ctx.admin) do
+        {:ok, %{state: state}} -> state
+        {:error, error} -> MishkaAutomation.Knowledge.Capture.sentence(error)
+      end
+    end
+  end
+
   describe "the look-again date" do
     test "brings an approved request back, asking for the place it was shared with", ctx do
       note =
@@ -489,6 +569,34 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
 
       assert_received {[:mishka_cms, :automation_knowledge, :share, :asked], _ref, _m,
                        %{answer: :again}}
+    end
+
+    test "waits while a newer request is open, and a newer approval takes its place", ctx do
+      note =
+        note!(ctx.project_memory, title: "Two", text: "Two.", scope: :project, actor: ctx.admin)
+
+      {:ok, first} = ctx |> ask!(note, ctx.admin) |> decide_share("approved", ctx.admin)
+      come!(first)
+      note |> reload() |> Ash.Seed.update!(%{scope: :project, memory_id: ctx.project_memory.id})
+      newer = ask!(ctx, note, ctx.admin)
+
+      look_again()
+      assert share_request(note).id == newer.id
+
+      {:ok, _approved} = decide_share(newer, "approved", ctx.admin)
+      look_again()
+      assert nil == share_request(note)
+    end
+
+    defp come!(approved) do
+      Ash.Seed.update!(approved, %{look_again_at: DateTime.add(DateTime.utc_now(), -60)})
+    end
+
+    defp look_again do
+      AshOban.Test.schedule_and_run_triggers({KnowledgeShareRequest, :look_again},
+        queue: :automation,
+        with_safety: false
+      )
     end
   end
 end

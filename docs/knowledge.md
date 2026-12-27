@@ -997,7 +997,7 @@ from the note page (`asked`). A note that is one person's own asks by that perso
 "Who reads a note that asks". `Knowledge.Share.options/4` offers every place up to the one asked,
 never wider; approving restamps the note's item and pieces in the answer's transaction, so search
 follows with no index job. Keep narrow asks for a reason the asker hears
-(`automation:knowledge:share_answered`); Undo (10 minutes, the person who answered) puts the note
+(`automation:knowledge:share_answered`); Undo (10 minutes, the person who answered, and only of the newest answer about the note) puts the note
 back and opens the request with a new card; `look_again_at` opens an approved one again by an
 AshOban trigger. A person who may share answers from Knowledge without the Decisions area
 (`Checks.ShareCard`); the card's audience still decides who. Hooks `knowledge:share:asked` and
