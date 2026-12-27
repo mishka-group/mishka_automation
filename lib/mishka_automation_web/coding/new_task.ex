@@ -53,12 +53,22 @@ defmodule MishkaAutomationWeb.Coding.NewTask do
     %{
       site_id: site_id,
       works: works,
+      connected: TaskChoices.connected(site_id),
       project_id: project && project.id,
       workflow_id: newest(user),
       rounds: Coding.settings(site_id).rounds,
       checks: TaskChoices.usual_checks()
     }
   end
+
+  @doc "A master on All sites picked `site_id` in the open window: what the form says of its site is of that one."
+  @spec on_site(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def on_site(%{assigns: %{tasking: %{} = tasking}} = socket, site_id) do
+    offers = %{works: Open.projects(site_id), connected: TaskChoices.connected(site_id)}
+    assign(socket, :tasking, Map.merge(tasking, offers))
+  end
+
+  def on_site(socket, _site_id), do: socket
 
   # The workflow the form starts with: the last one made of those it offers.
   defp newest(%{site_id: site_id} = user) do

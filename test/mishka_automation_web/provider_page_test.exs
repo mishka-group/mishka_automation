@@ -911,13 +911,12 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       end
 
       test "a server a job uses is not removed, and the page says which job", ctx do
-        %{provider: server, models: %{"our-model-1" => model}} =
-          model_provider!(
-            "local",
-            ["our-model-1"],
-            ctx.opts ++ [name: "Chat", base_url: "http://localhost:4998/v1"]
-          )
+        seal(ctx.conn, "local", nil, "provider-add", %{
+          "address" => "http://localhost:4998/v1",
+          "model" => "our-model-1"
+        })
 
+        [%{row: server, models: [%{row: model}]}] = own_servers(ctx)
         {:ok, 1} = Providers.use_for_job(ctx.admin, ctx.site.id, "default", model.id, nil)
         view = open(ctx.conn, server.slug)
         view |> element("[data-testid=provider-remove]") |> render_click()

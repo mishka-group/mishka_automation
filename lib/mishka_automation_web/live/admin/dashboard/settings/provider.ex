@@ -82,6 +82,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       MishkaAutomationWeb.SidebarMenu.permissions("automation.settings.provider")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :provider})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Meanwhile, ModelProvider, Topics}
@@ -105,6 +106,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     Leave,
     PageFilters,
     PageRead,
+    RecordSite,
     Routes,
     UIAdapter,
     Undo
@@ -1424,7 +1426,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         text={
           (is_nil(@current_user.site_id) &&
              gettext("A provider is one site's. Pick a site in the top bar to open its providers.")) ||
-            gettext("The model providers of this site are on the Settings page.")
+            RecordSite.why(
+              @current_user,
+              gettext("The model providers of this site are on the Settings page.")
+            )
         }
         back={gettext("All providers")}
         navigate={Routes.settings_path("models")}

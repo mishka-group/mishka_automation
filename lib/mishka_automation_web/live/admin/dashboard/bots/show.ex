@@ -36,13 +36,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.bot")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :bot})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Bot, BotItem, Scope, Topics}
   alias MishkaAutomation.Bots.Page
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomationWeb.Bots.{Parts, Words}
-  alias MishkaAutomationWeb.{Components, Leave, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, RecordSite, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, UrlNames, Windows}
@@ -290,7 +291,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
     <div class="flex flex-col gap-4" data-testid="automation-bot-page">
       <RecordPage.not_here
         title={gettext("This bot is not here")}
-        text={gettext("It may belong to another site, or the address may be wrong.")}
+        text={
+          RecordSite.why(
+            @current_user,
+            gettext("It may belong to another site, or the address may be wrong.")
+          )
+        }
         back={gettext("Back to Bots")}
         navigate={Routes.bots_path()}
         testid="bot-not-here"

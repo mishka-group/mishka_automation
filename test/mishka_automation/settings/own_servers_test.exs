@@ -42,8 +42,21 @@ defmodule MishkaAutomation.Settings.OwnServersTest do
     %{actor: actor, other: other, theirs: theirs}
   end
 
-  defp server!(name, address, opts),
-    do: model_provider!("local", ["shared-model"], [name: name, base_url: address] ++ opts)
+  # A server and its one model, which a person added by its id: no list names it.
+  defp server!(name, address, opts) do
+    %{provider: provider} = model_provider!("local", [], [name: name, base_url: address] ++ opts)
+    model = [provider_id: provider.id, model_id: "shared-model", added_by_hand?: true]
+
+    made =
+      model
+      |> Kernel.++(opts)
+      |> Generator.model()
+      |> Generator.generate()
+      |> Generator.conformed()
+      |> Generator.safe()
+
+    %{provider: provider, model: made}
+  end
 
   defp save(ctx, typed) do
     typed = Map.merge(%{provider: "local", face: "address", model: "shared-model"}, typed)
@@ -146,7 +159,7 @@ defmodule MishkaAutomation.Settings.OwnServersTest do
       end
 
       test "a server that is used is kept, and the refusal names everything that uses it", ctx do
-        %{provider: chat, models: %{"shared-model" => model}} = server!("Chat", @chat, opts(ctx))
+        %{provider: chat, model: model} = server!("Chat", @chat, opts(ctx))
         %{provider: speech} = server!("Speech", @speech, opts(ctx))
 
         assert {:ok, 1} =
@@ -183,7 +196,7 @@ defmodule MishkaAutomation.Settings.OwnServersTest do
   end
 
   test "Knowledge and a step call the server that was picked", ctx do
-    %{models: %{"shared-model" => chat}} = server!("Chat", @chat, opts(ctx))
+    %{model: chat} = server!("Chat", @chat, opts(ctx))
     %{provider: speech} = server!("Speech", @speech, opts(ctx))
 
     assert {:ok, %{provider: %{base_url: @speech}}} =
