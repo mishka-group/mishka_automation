@@ -1089,6 +1089,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp asking(_caller, _tool, %{source: source}), do: "rule:#{source}"
 
   # The card's "Why it asks", from the same source as the row's reason, and what a yes does.
+  defp why("rule:plugin", %{on: %{} = there}), do: AsksWhen.why(there)
   defp why("rule:plugin", %{when: %{} = wanted}), do: AsksWhen.why(wanted)
   defp why(asking, _verdict), do: plain("default", why_line(asking), [])
 
@@ -1620,7 +1621,7 @@ defmodule MishkaAutomation.Hub.Call do
     do: if(Rules.looser?(verdict.cap, there), do: there, else: verdict)
 
   # The rules about some input (`MishkaAutomation.Hub.Rules.called/6`, a derived tool's
-  # `rule_when`) the call's own input matches, on the address's site and on the one it names, or the
+  # `rule_when` and `rule_on`) the call's own input matches, on the address's site and on the one it names, or the
   # record it changes, found as the action finds it: only ever stricter. A rule that keeps it for a
   # person, or Never, refuses it as step 2 does.
   defp matched(_caller, %Tool{server_id: server_id}, _args, _site_id, verdict)
@@ -1660,7 +1661,8 @@ defmodule MishkaAutomation.Hub.Call do
 
   @doc """
   The rule that decided a call, as a dry run shows it: its `"cap"` (`alone`, `ask`), its
-  `"source"`, its `"line"` and, for a rule about some input, the input it matched (`"when"`).
+  `"source"`, its `"line"`, for a rule about some input the input it matched (`"when"`), and for
+  one about the record what the record is (`"on"`).
   """
   @spec rule_shown(MishkaAutomation.Hub.Rule.t()) :: map()
   def rule_shown(verdict),
@@ -1668,7 +1670,8 @@ defmodule MishkaAutomation.Hub.Call do
       "cap" => Atom.to_string(verdict.cap),
       "source" => Atom.to_string(verdict.source),
       "line" => verdict.line,
-      "when" => verdict.when
+      "when" => verdict.when,
+      "on" => verdict.on
     }
 
   # `how`: whether a person approved this very call (`approved`), its key (`key`) and whether a

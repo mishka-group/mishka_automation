@@ -408,6 +408,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
             :kind,
             :group,
             :read_only,
+            :live_alone,
             :revoked_at,
             :revoked_why,
             :last_used_at,

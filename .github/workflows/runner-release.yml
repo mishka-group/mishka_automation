@@ -1,0 +1,95 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# The files of the runner that people download, for x86_64 and arm64, and SHA256SUMS beside them. The tag
+# runner-v<version> releases them; started by hand it makes and tries the same files, keeps them as an artifact
+# of the run and releases nothing. How to release: docs/coding.md, "A release of the runner".
+name: Runner release
+
+on:
+  push:
+    tags: ["runner-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build ${{ matrix.on }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 30
+
+    strategy:
+      matrix:
+        on: [ubuntu-24.04, ubuntu-24.04-arm]
+
+    defaults:
+      run:
+        working-directory: runner
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The tag names the version of the program
+        if: github.event_name == 'push'
+        run: test "$GITHUB_REF_NAME" = "runner-v$(sed -n 's/^  @version "\(.*\)"$/\1/p' mix.exs)"
+
+      - name: Make the file
+        run: >-
+          docker build --file rel/Dockerfile --output dist
+          --build-arg SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" .
+
+      - name: It starts on systems without Elixir
+        run: |
+          for system in ubuntu:22.04 debian:12-slim; do
+            docker run --rm --volume "$PWD/dist:/dist:ro" --volume "$PWD/rel:/rel:ro" "$system" sh /rel/try.sh /dist
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: runner-${{ matrix.on }}
+          path: runner/dist/*.tar.gz
+          if-no-files-found: error
+
+  sums:
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: runner-*
+          path: dist
+          merge-multiple: true
+
+      - run: sha256sum mishka-runner-*.tar.gz | tee SHA256SUMS
+        working-directory: dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push'
+    needs: sums
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
+
+      # Not the latest: that is for a release of Automation itself.
+      - run: >-
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false
+          --title "Runner ${GITHUB_REF_NAME#runner-v}"
+          --notes "The runner of the coding agents, for Linux on x86_64 and arm64. How to set it up: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/coding.md#a-machine-from-nothing"
+        env:
+          GH_TOKEN: ${{ github.token }}

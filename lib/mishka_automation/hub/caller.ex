@@ -26,6 +26,8 @@ defmodule MishkaAutomation.Hub.Caller do
       `MishkaAutomation.Hub.Group` itself when the door already read it, so the catalogue does
       not read a made MCP again for every look of one request (`MishkaAutomation.Hub.Catalog`);
     * `read_only`: a read-only client finds and calls only tools that read;
+    * `live_alone`: staff of its site let it change what is live without asking (ADR 0098,
+      `MishkaAutomation.Hub.Rules.called/6`);
     * `calls_a_minute`: the client's limit (`MishkaAutomation.Hub.Call`);
     * `origin`: the run a call comes from, when a workflow's own step calls the hub
       (`MishkaAutomation.Engine.Origin`); nil for an agent outside. Every call carries it as
@@ -57,6 +59,7 @@ defmodule MishkaAutomation.Hub.Caller do
     field :group, String.t(), enforce: true, derives: "validate(string, max_len=40)"
     field :tool_group, struct()
     field :read_only, boolean(), default: true, derives: "validate(boolean)"
+    field :live_alone, boolean(), default: false, derives: "validate(boolean)"
     field :calls_a_minute, integer(), default: 60, derives: "validate(integer, min_len=1)"
     field :origin, map(), derives: "validate(optional=[map])"
     field :script, String.t(), derives: "validate(optional=[string, uuid])"

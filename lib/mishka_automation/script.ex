@@ -215,7 +215,9 @@ defmodule MishkaAutomation.Script do
     * `:manifest` and `:apis`: the actions and the `Lua.API` modules the script may call, when a
       caller hands it another surface than a script step's (`manifest/0`, `api_modules/1`), as
       the MCP hub's code mode does (`MishkaAutomation.Hub.Lua`);
-    * `:given`: more data for the VM's private storage, read back with `given/1`.
+    * `:given`: more data for the VM's private storage, read back with `given/1`;
+    * `:raised`: a function of the VM's own error of a script that failed (`error_kind`, `line`,
+      `message`), which answers the sentence to say in its place, or nil to keep the VM's.
   """
   @spec run(String.t(), keyword()) :: {:ok, done()} | {:error, failure()}
   def run(code, opts) when is_binary(code) do
@@ -302,8 +304,24 @@ defmodule MishkaAutomation.Script do
     {answered, waits} = awaited(task, clock, limits.ms, limits.wait, %{})
     flushed(clock)
     told = Map.filter(waits, fn {_call, {ms, _count}} -> ms >= (opts[:waits_from] || 0) end)
-    {answered |> ended(limits) |> compiled(code) |> waited(told), waits}
+    ended = answered |> ended(limits) |> raised(answered, opts[:raised])
+    {ended |> compiled(code) |> waited(told), waits}
   end
+
+  # A caller that hands the script its own surface may say an error of it in its own words.
+  defp raised(
+         {:error, %{reason: :script} = failure},
+         {:ok, {:ok, %{result: nil, error: %{"errors" => [%{"vars" => %{} = vars} | _more]}}}},
+         say
+       )
+       when is_function(say, 1) do
+    case say.(vars) do
+      sentence when is_binary(sentence) -> {:error, %{failure | message: sentence}}
+      nil -> {:error, failure}
+    end
+  end
+
+  defp raised(answer, _answered, _say), do: answer
 
   defp wait_ms,
     do:

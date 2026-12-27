@@ -68,10 +68,11 @@ defmodule MishkaAutomation.Hub.Tool do
       schema (`MishkaAutomation.Hub.Hints`), for a tool whose action needs a field its schema
       cannot mark required: a note needs its text or a link, so `knowledge.save` shows a title and
       a text;
-    * `rule` and `rule_when`: a derived tool's own rule (`:ask`, `:person` or `:never`), a
-      default the site's rules may make stricter, never looser (`MishkaAutomation.Hub.Rules`),
-      and the input values it is about (nil for every call): the door makes a call stricter by it
-      only when the call's input matches (`MishkaAutomation.Hub.Rules.with_input/6`);
+    * `rule`, `rule_when` and `rule_on`: a derived tool's own rule (`:ask`, `:person` or `:never`),
+      a default the site's rules may make stricter, never looser (`MishkaAutomation.Hub.Rules`),
+      the input values it is about and the values of the record it changes (both nil for every
+      call): the door makes a call stricter by it only when the call's input or its record matches
+      (`MishkaAutomation.Hub.Rules.called/6`);
     * `derived`: built from `"agent:actions"` (ADR 0026): it needs no permission of its own, and
       its action's policies decide each call;
     * `reach`: for a derived tool, its action's and its twin's policies as
@@ -247,6 +248,7 @@ defmodule MishkaAutomation.Hub.Tool do
 
     field :rule, atom(), derives: "validate(optional=[enum=Atom[ask::person::never]])"
     field :rule_when, map(), derives: "validate(optional=[map])"
+    field :rule_on, map(), derives: "validate(optional=[map])"
     field :derived, boolean(), default: false, derives: "validate(boolean)"
     field :reach, map(), default: %{}, derives: "validate(map)"
     field :words, map(), default: %{}, derives: "validate(map)"

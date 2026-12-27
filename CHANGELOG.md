@@ -80,6 +80,11 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- An agent you trust may change what is live without asking first: one switch on the Rules tab of its key, "May change
+  what is live without asking", off until staff of the site turn it on with why. A badge on the key and a line in
+  Activity show it. Publishing, deleting and every rule of the site still ask.
+- What an extension's rule asks for is said apart for what a call sets and for what the record is: marking a comment as
+  spam asks first, the words of what is spam already do not. Pages, cards and the Audit say both.
 - Needs ash 3.43.0 and ash_json_api 1.9.0, with their safety fixes. A caller without an account is refused a person's own
   rows and a project's, as before.
 - A note that a workflow keeps and that waits for a person says so: in the step's output (`waits`, `said`, `note_id`), on
@@ -87,11 +92,18 @@
 - The card for keeping or sharing a note shows the note: its text, its memory and who will find it, as the person who
   decides may read it. A yes is for the text it showed: when the note changed meanwhile, the card shows the new text and
   asks again.
+- The runner of the coding agents can be made as a download for Linux on x86_64 and arm64 that needs no Elixir, with
+  checksums. Once one is released, "Pair a machine" shows how to download, check, pair and start it, and the page of a machine
+  with an older runner how to get the new one. `mishka-runner version` says which one it is, and the runner names the
+  package when the computer lacks OpenSSL or certificates.
 - The card of an agent's call says to each reader what they may open: whoever could answer it reads all of it, anyone else
   that it waits, which agent asks, for whom, with which tool and who answers, on every page, by the hub's tools, in the
   bell and by email. What changed since it was asked is told while it is open, and not on an ended card.
 - Decisions puts the card that ends soonest first among those that end by themselves, before and next follow the same
   order, and a line above the list says it.
+- A script an agent runs on the MCP hub that calls a tool of a wrong or closed name ends with the sentence a direct call
+  gets, and the name as written, in place of "attempt to call a nil value". A tool that asks a person first is told with
+  the call that reaches it.
 - The waiting cards of an agent end by themselves when the person it acts for can no longer use the hub, with one line in
   Activity, and the agent reads why. Hosts run `mix ash.codegen` and `mix ash.migrate` for a new column and index.
 - An archived workflow's page rests every button that would start or change something, with the reason on hover, and the

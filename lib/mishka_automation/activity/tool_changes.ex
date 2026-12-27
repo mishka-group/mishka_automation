@@ -27,6 +27,9 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
   The waiting cards of an agent that ended because its person may use the hub no more
   (`tool_cards_ended`) say how many, never whose: who changed the account and when stand on the line.
+
+  A key or sign-in let to change what is live without asking (`tool_live_alone`, a warning) or set to
+  ask again (`tool_live_asks`, ADR 0098) links to its Rules tab.
   """
 
   use MishkaCmsCore.ProviderRegistry, event: "activity:sources", priority: 50
@@ -41,7 +44,8 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
   @resource to_string(MishkaAutomation.ToolChange)
   @rule_actions ~w(tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_rule_deleted)a
-  @actions ~w(tool_policy tool_off tool_on tool_reads_confirmed tool_reads_withdrawn tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_rule_deleted tool_mcp_opened tool_closed_sites tool_open_limits tool_group_off tool_group_on tool_cards_ended)a
+  @live_actions ~w(tool_live_alone tool_live_asks)a
+  @actions ~w(tool_live_alone tool_live_asks tool_policy tool_off tool_on tool_reads_confirmed tool_reads_withdrawn tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_rule_deleted tool_mcp_opened tool_closed_sites tool_open_limits tool_group_off tool_group_on tool_cards_ended)a
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
   def id, do: "automation_tools"
@@ -69,7 +73,9 @@ defmodule MishkaAutomation.Activity.ToolChanges do
       {"tool_group_off", gettext("A built-in MCP was turned off")},
       {"tool_group_on", gettext("A built-in MCP was turned on")},
       {"tool_cards_ended",
-       gettext("Waiting questions of an agent ended with its person's access")}
+       gettext("Waiting questions of an agent ended with its person's access")},
+      {"tool_live_alone", gettext("A key was let to change what is live without asking")},
+      {"tool_live_asks", gettext("A key asks again before it changes what is live")}
     ]
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
@@ -131,11 +137,11 @@ defmodule MishkaAutomation.Activity.ToolChanges do
        do: MishkaAutomationWeb.Routes.hub_mcp_path(key, tab: "rules", site: site_id)
 
   defp link(action, _tool, %{"client_id" => id}, _site_id)
-       when action in @rule_actions and is_binary(id),
+       when (action in @rule_actions or action in @live_actions) and is_binary(id),
        do: MishkaAutomationWeb.Routes.hub_client_path(id, "rules")
 
   defp link(action, _tool, _payload, _site_id)
-       when action in @rule_actions or action == :tool_cards_ended,
+       when action in @rule_actions or action in @live_actions or action == :tool_cards_ended,
        do: MishkaAutomationWeb.Routes.hub_path()
 
   defp link(action, "mcp:" <> key, _payload, _site_id)
@@ -158,6 +164,7 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
   defp looser?(:tool_mcp_opened, _from, _to), do: true
   defp looser?(:tool_group_on, _from, _to), do: true
+  defp looser?(:tool_live_alone, _from, _to), do: true
 
   defp looser?(:tool_closed_sites, opened, _closed), do: opened not in [nil, "0"]
 
@@ -186,6 +193,8 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   defp badge(:tool_group_off), do: gettext("OFF")
   defp badge(:tool_group_on), do: gettext("ON")
   defp badge(:tool_cards_ended), do: gettext("ENDED")
+  defp badge(:tool_live_alone), do: gettext("LIVE")
+  defp badge(:tool_live_asks), do: gettext("LIVE")
 
   defp message(action, payload) do
     what = action |> what(payload) |> placed(action, payload)
@@ -302,6 +311,18 @@ defmodule MishkaAutomation.Activity.ToolChanges do
       count: payload["to"] || "0"
     )
   end
+
+  defp what(:tool_live_alone, payload) do
+    gettext("The key {$name} may change what is live without asking.", name: key_name(payload))
+  end
+
+  defp what(:tool_live_asks, payload) do
+    gettext("The key {$name} asks again before it changes what is live.", name: key_name(payload))
+  end
+
+  # The name it has now; its calls and its line stay when the key is gone.
+  defp key_name(%{"key" => name}) when is_binary(name), do: name
+  defp key_name(_gone), do: gettext("that is gone")
 
   defp mcp_key(payload), do: String.replace_prefix(payload["tool"] || "", "mcp:", "")
 

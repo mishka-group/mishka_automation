@@ -55,6 +55,10 @@ defmodule MishkaAutomation.HubClient do
       (anything under `admin:dashboard`) makes or rescopes it; it stays capped by its person's own
       permissions, on every call. Read only is the default
       (`MishkaAutomation.Resources.Validations.HubWrites`).
+    * `live_alone` lets it change what is live without asking (ADR 0098, `:trust_live`): off on a new
+      key, turned on only with why, by a master or staff of its site who may give the client more
+      than it has, for a client that may change things. Turning it off takes the manage area alone.
+      Each turn is a line of the activity log. A client made read only loses it.
     * its own rules for agents (#193, `MishkaAutomation.Hub.Rule`), each only a cap, are rows of
       `MishkaAutomation.HubRule` with its id (`MishkaAutomation.Hub.Rules.Row`), each added or
       taken away with why, read from memory when it signs in
@@ -99,7 +103,16 @@ defmodule MishkaAutomation.HubClient do
     # The MCP hub page: its Clients table, key form and reads (#181).
     fragments: [MishkaAutomation.Resources.Fragments.HubClientAdmin]
 
-  alias MishkaAutomation.Resources.Changes.{HubEndSignIn, HubIssue, HubKey, HubLeaveEditors}
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Changes.{
+    HubEndSignIn,
+    HubIssue,
+    HubKey,
+    HubLeaveEditors,
+    HubLiveTrust
+  }
+
   alias MishkaAutomation.Resources.Changes.HubRemind
 
   alias MishkaAutomation.Resources.Validations.{
@@ -354,6 +367,31 @@ defmodule MishkaAutomation.HubClient do
 
       validate {HubActsAs, raised: :calls_a_minute}, before_action?: true
       change set_attribute(:scope_why, arg(:why))
+      change set_attribute(:live_alone, false), where: attribute_equals(:read_only, true)
+    end
+
+    update :trust_live do
+      description "Lets a client change what is live on its site without asking first, with a reason, or has it ask again."
+      require_atomic? false
+      accept [:live_alone]
+      argument :why, :string, constraints: [max_length: 300]
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:revoked_at, nil), message: "A revoked client cannot be changed."
+
+      validate changing(:live_alone),
+        message: gettext_noop("It is set so already. Load the page again to see it.")
+
+      validate present(:why),
+        where: attribute_equals(:live_alone, true),
+        message: gettext_noop("Please say why, in a few words.")
+
+      validate attribute_equals(:read_only, false),
+        where: attribute_equals(:live_alone, true),
+        message: gettext_noop("This client only reads, so there is nothing to let it change.")
+
+      validate HubWrites, where: attribute_equals(:live_alone, true)
+      validate HubActsAs, before_action?: true, where: attribute_equals(:live_alone, true)
+      change HubLiveTrust
     end
 
     update :end_at do
@@ -423,7 +461,7 @@ defmodule MishkaAutomation.HubClient do
       authorize_if {AccessPermissions, permissions: @manage}
     end
 
-    policy action(:change_scope) do
+    policy action([:change_scope, :trust_live]) do
       authorize_if {AccessPermissions, permissions: @manage}
     end
 
@@ -442,6 +480,7 @@ defmodule MishkaAutomation.HubClient do
     publish :rotate, [:site_id]
     publish :revoke, [:site_id]
     publish :change_scope, [:site_id]
+    publish :trust_live, [:site_id]
     publish :end_at, [:site_id]
   end
 
@@ -480,6 +519,14 @@ defmodule MishkaAutomation.HubClient do
       allow_nil? false
       public? true
       default true
+    end
+
+    attribute :live_alone, :boolean do
+      allow_nil? false
+      public? true
+      default false
+
+      description "Whether it may change what is live on its site without asking a person first; a call that makes something live still asks."
     end
 
     attribute :app, :string do
