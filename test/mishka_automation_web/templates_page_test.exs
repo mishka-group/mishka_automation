@@ -520,6 +520,8 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
       render_click(view, "use_close", %{})
       render_submit(view, "question_confirm", %{})
+      # The panel starts over, and only then tells the page that it holds nothing typed.
+      _ = render(view)
       refute Leaving.armed?(view)
       refute view |> to_questions() |> has_element?(@questions <> " input[value='#{@public}']")
     end
