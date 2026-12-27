@@ -222,7 +222,9 @@ defmodule MishkaAutomationWeb.Coding.MachinesCard do
       <span class="min-w-0 flex-1">
         <span class="block text-[12.5px] font-bold text-[#17161a]">{gettext("Server runner")}</span>
         <span class="block text-[11.5px] font-medium text-[#6f6d68]">
-          {gettext("Beside the CMS, as its own release. It also runs the server's checks.")}
+          {gettext(
+            "Beside the CMS, as its own release. It also runs the server's checks. A site has one."
+          )}
         </span>
       </span>
       <span class="flex-none rounded-[20px] bg-[#f2f1fc] px-[9px] py-[3px] text-[10.5px] font-bold text-[#4f4bcc]">

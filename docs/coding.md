@@ -267,7 +267,9 @@ Three more things are needed, and the page says which one is missing:
   fine-grained token for the repository that reads Contents, Issues and Commit statuses and writes Pull requests.
   Test it there.
 - **A server runner,** which runs the checks on what an agent hands in. It is a second machine for the site: on
-  the page Coding agents, "Where agents run" has the row "Server runner" with "Pair it", until there is one. It needs
+  the page Coding agents, "Where agents run" has the row "Server runner" with "Pair it", until there is one. A site has one server runner:
+  "Pair a machine" names the row that holds the place, and "Unpair" on that machine's page frees it, also for one
+  that never paired. It needs
   the image, and no model and no key. It may be on the same computer, with a folder of its own:
 
   ```sh
@@ -462,7 +464,7 @@ itself: "Paired", with the way to the machine and the sentence that gives an age
 | `:connected`, `:idle` | it called in the last five minutes, or not. An agent that a person starts says nothing when it leaves, so its pill says "Connected" for a minute after a call, then when the last one was |
 | `:paused` | a person paused it: it takes no new work |
 | `:key_ended` | the hub key its agent signs in with was revoked or ended: it cannot call until it gets a new key |
-| `:unpaired` | its key does nothing; Undo gives it back for ten minutes, then the `close` trigger ends it for good |
+| `:unpaired` | its key does nothing; Undo gives it back for ten minutes, then the `close` trigger ends it for good. The server runner has no Undo: it ends for good at once, so its place is free |
 
 "New key" ends the old key at once and shows a new code. A machine whose code was never used goes after a day.
 A master changes any site's machine on that site; its owner may unpair it without the permission.

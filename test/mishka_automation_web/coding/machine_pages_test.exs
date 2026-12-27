@@ -641,6 +641,37 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     refute banner =~ "Its key"
   end
 
+  test "a site has one server runner: its row and the window say so, and its page frees the place",
+       ctx do
+    list = open(ctx.conn, Routes.agents_path())
+    press(list, "agents-pair")
+    assert has_element?(list, "[data-testid=coding-pair-server]", "It is paired from there")
+
+    # Its code ended unused, as after a day off.
+    server =
+      ctx
+      |> machine!(kind: :server, name: "Rack")
+      |> Ash.Seed.update!(%{code_ends_at: DateTime.add(DateTime.utc_now(), -1, :minute)})
+
+    list = open(ctx.conn, Routes.agents_path())
+    assert has_element?(list, "[data-testid=coding-machine-pair]", "The one server runner")
+    press(list, "agents-pair")
+    assert has_element?(list, "[data-testid=coding-pair-server]", "Rack")
+
+    view = open(ctx.conn, Routes.machine_path(server.id))
+    press(view, "machine-unpair")
+    assert has_element?(view, "#machine-unpair-window", "This cannot be taken back.")
+    refute has_element?(view, "#machine-unpair-window", "You can undo this")
+    unpair(view, %{"why" => "Moved to another computer"})
+
+    assert has_element?(view, "[data-testid=machine-banner]", "Moved to another computer")
+    assert has_element?(view, "[data-testid=machine-banner-act]", "Pair it again")
+    refute has_element?(view, "button", "Undo")
+
+    list = open(ctx.conn, Routes.agents_path())
+    assert has_element?(list, "[data-testid=coding-server-pair]")
+  end
+
   test "it works for projects of its own site alone, for a master on All sites too", ctx do
     other = create_site!()
     stranger = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)

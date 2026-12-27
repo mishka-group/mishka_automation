@@ -404,10 +404,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       |> assign(:unpairing, nil)
       |> update(:form_round, &(&1 + 1))
       |> load()
-      |> Toast.push(:ok, unpaired(form, machine),
-        undo: "machine_undo",
-        navigate: Routes.agents_path(),
-        link_label: gettext("Back to Coding agents")
+      |> Toast.push(
+        :ok,
+        unpaired(form, machine),
+        undo(machine) ++
+          [navigate: Routes.agents_path(), link_label: gettext("Back to Coding agents")]
       )
 
     {:noreply, new_socket}
@@ -420,6 +421,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     do: {:noreply, socket |> Windows.close(@window) |> assign(:part, nil)}
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # The place of the server runner is free at once (`MishkaAutomation.CodingMachine`, `:unpair`).
+  defp undo(%{kind: :server}), do: []
+  defp undo(_machine), do: [undo: "machine_undo"]
 
   defp unpaired(%{keep_key: true}, machine),
     do: gettext("\"{$name}\" was unpaired. Its key goes on.", name: machine.name)
@@ -620,7 +625,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     </Components.action_button>
     <Components.action_button
       :if={
-        @may_unpair? and @machine.kind != :server and @machine.state not in [:not_paired, :unpaired]
+        @may_unpair? and @machine.state != :unpaired and
+          (@machine.kind == :server or @machine.state != :not_paired)
       }
       variant={:danger_outline}
       icon="x"
@@ -969,9 +975,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       />
       <:footer>
         <span class="min-w-0 flex-1 basis-[220px] text-[11.5px] font-medium text-[#6f6d68]">
-          {gettext("Its open tasks go back to the list. You can undo this for {$minutes} minutes.",
-            minutes: CodingMachine.undo_minutes()
-          )}
+          {gettext("Its open tasks go back to the list.")} {undo_line(@machine)}
         </span>
         <Components.action_button phx-click={Windows.ask_close("machine-unpair-window")}>
           {gettext("Cancel")}
@@ -989,6 +993,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     </UIAdapter.window>
     """
   end
+
+  defp undo_line(%{kind: :server}), do: gettext("This cannot be taken back.")
+
+  defp undo_line(_machine),
+    do:
+      gettext("You can undo this for {$minutes} minutes.", minutes: CodingMachine.undo_minutes())
 
   defp unpair_sub(%{here: 0}),
     do: gettext("It leaves the list. To use the machine again, pair it with a new code.")

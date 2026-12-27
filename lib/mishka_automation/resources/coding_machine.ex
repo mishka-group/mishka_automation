@@ -20,7 +20,7 @@ defmodule MishkaAutomation.CodingMachine do
   | `:connected`, `:idle` | it called within the last #{5} minutes, or not |
   | `:paused` | it takes no new task; one it holds goes on |
   | `:key_ended` | an `:mcp` machine whose key was revoked on the hub, or ended there: its agent cannot call |
-  | `:unpaired` | its key stopped at once; `:undo_unpair` brings it back until `closed_at` |
+  | `:unpaired` | its key stopped at once; `:undo_unpair` brings it back until `closed_at`, which for the server runner is at once |
 
   A code works once and ends in ten minutes (`MishkaAutomation.Coding.Machines.Code`). What it is
   traded for depends on the kind: an `:mcp` machine is tied to the hub client that sent the code
@@ -296,7 +296,7 @@ defmodule MishkaAutomation.CodingMachine do
     end
 
     update :unpair do
-      description "Its key stops at once, with a reason, unless it is kept. It can be undone for ten minutes."
+      description "Its key stops at once, with a reason, unless it is kept. It can be undone for ten minutes, except for the server runner."
       require_atomic? false
       accept []
       argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 300]
@@ -307,14 +307,18 @@ defmodule MishkaAutomation.CodingMachine do
 
       validate {TenantContext, require_master: false}
 
-      validate attribute_does_not_equal(:kind, :server),
-        message: "The server runner is part of this install: switch the plugin off instead."
-
       validate attribute_equals(:unpaired_at, nil), message: "This machine was unpaired already."
       change set_attribute(:unpaired_at, &DateTime.utc_now/0)
       change set_attribute(:unpaired_why, arg(:why))
       change set_attribute(:key_kept, arg(:keep_key))
-      change {Client, to: :hold}
+      change {Client, to: :hold}, where: attribute_does_not_equal(:kind, :server)
+
+      # A site has one server runner: its place is free at once, so there is no way back.
+      change set_attribute(:closed_at, &DateTime.utc_now/0),
+        where: attribute_equals(:kind, :server)
+
+      change set_attribute(:key_hash, nil), where: attribute_equals(:kind, :server)
+      change {Client, to: :revoke}, where: attribute_equals(:kind, :server)
       change Release
       change LookAgain
     end

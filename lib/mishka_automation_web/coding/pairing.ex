@@ -31,6 +31,8 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   alias MishkaAutomation.Coding
   alias MishkaAutomation.Coding.Machines.{Download, PairForm}
   alias MishkaAutomation.CodingMachine
@@ -55,8 +57,23 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   @spec open(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
   def open(%{assigns: %{current_user: user}} = socket, kind) do
     socket
-    |> assign(:pairing, user |> defaults(kind) |> Map.put(:kind, kind))
+    |> assign(
+      :pairing,
+      user |> defaults(kind) |> Map.merge(%{kind: kind, server: holder(user, kind)})
+    )
     |> Windows.open(@window)
+  end
+
+  # The name of the server runner of the person's site, nil for none or for All sites, where the site is not known.
+  defp holder(_user, "server"), do: nil
+  defp holder(%{site_id: nil}, _kind), do: nil
+
+  defp holder(%{site_id: site_id} = user, _kind) do
+    CodingMachine
+    |> Ash.Query.for_read(:list, %{}, actor: user, tenant: site_id)
+    |> Ash.Query.filter(kind == :server)
+    |> Ash.read_one!()
+    |> then(&(&1 && to_string(&1.name)))
   end
 
   defp defaults(user, "server"),
@@ -303,6 +320,13 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
         defaults={@pairing}
         notify_dirty
       />
+      <p
+        :if={@pairing.kind != "server"}
+        class="m-0 mt-3 text-[11.5px] font-medium text-[#6f6d68]"
+        data-testid="coding-pair-server"
+      >
+        {server_line(@pairing.server)}
+      </p>
       <:footer>
         <span class="min-w-0 flex-1 basis-[220px] text-[11.5px] font-medium text-[#6f6d68]">
           {gettext(
@@ -324,6 +348,19 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     </UIAdapter.window>
     """
   end
+
+  defp server_line(nil),
+    do:
+      gettext(
+        "A site has one server runner, the first row of \"Where agents run\". It is paired from there."
+      )
+
+  defp server_line(name),
+    do:
+      gettext(
+        "A site has one server runner, and the row \"{$name}\" holds its place. To pair another, unpair that one on its page.",
+        name: name
+      )
 
   attr(:new_code, :map, default: nil)
   attr(:here, :string, default: nil, doc: "the machine whose page this is: no way to open it")

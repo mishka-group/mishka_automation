@@ -21,13 +21,12 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
   `machine-step-model`, `machine-step-here`, `machine-steps-more`, `machine-steps-none`, `machine-activity`,
   `machine-log-all`, `machine-log-refused`, `machine-no-log`, `machine-settings`,
   `machine-settings-dirty`, `machine-settings-discard`, `machine-settings-save`,
-  `machine-new-key`, `machine-danger-unpair`, `machine-open-plugin`.
+  `machine-new-key`, `machine-danger-unpair`.
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Coding
   alias MishkaAutomation.Coding.Dispatch.Ready
   alias MishkaAutomation.Coding.Machines.{EditForm, Price}
   alias MishkaAutomation.{CodingTask, HubCall, Meanwhile}
@@ -519,7 +518,6 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
               </Components.action_button>
             </.danger>
             <.danger
-              :if={@record.kind != :server}
               title={gettext("Unpair this machine")}
               text={unpair_text(@record)}
             >
@@ -530,22 +528,6 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
                 data-testid="machine-danger-unpair"
               >
                 {gettext("Unpair")}
-              </Components.action_button>
-            </.danger>
-            <.danger
-              :if={@record.kind == :server}
-              title={gettext("The server runner cannot be unpaired")}
-              text={
-                gettext(
-                  "It is part of this install. Turn off the plugin \"Coding agents\" in Settings to stop it."
-                )
-              }
-            >
-              <Components.action_button
-                navigate={Routes.plugin_path(Coding.plugin())}
-                data-testid="machine-open-plugin"
-              >
-                {gettext("Open the plugin")}
               </Components.action_button>
             </.danger>
           </div>

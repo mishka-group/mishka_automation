@@ -63,7 +63,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
 
   @doc "Its line in the list: what it is and whose."
   @spec line(CodingMachine.t()) :: String.t()
-  def line(%{kind: :server}), do: gettext("Beside the CMS, as its own release")
+  def line(%{kind: :server}), do: gettext("The one server runner of its site, beside the CMS")
   def line(%{kind: :mcp, owner_text: nil}), do: gettext("MCP mode · a shared machine")
   def line(%{kind: :mcp, owner_text: name}), do: gettext("MCP mode · {$owner}", owner: name)
   def line(%{owner_text: nil}), do: gettext("A runner: nobody has to be there")
