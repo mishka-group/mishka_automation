@@ -270,6 +270,9 @@ transaction.
   `name`, `site_id` and `who` in its options. One that also answers `offers/1` and `model/2` (as an
   embedder does) is what "Model for voice notes" in Settings sets up; the first that names
   `audio/mpeg` counts, so give yours a priority under 90 to stand before the AI part's.
+- **A file it will refuse** can be said before it is stored: `takes/1` gets the `media_type`, the
+  `size` in bytes and the `site_id` of a new file, and answers `:ok` or the sentence the capture would
+  end with (`MishkaAutomation.Knowledge.Parser.takes/3`).
 - **Telemetry:** `[:plugin, :dropped]` (`what: :block`) for a block of another shape;
   `[:item, :failed]` (`reason: :unreadable`) for an error.
 - **Prove it:** `use MishkaAutomation.Test.KnowledgeParserCase, module: ..., samples: [...]` reads a

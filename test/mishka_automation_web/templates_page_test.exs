@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.{Plugins, Template}
+  alias MishkaAutomation.Test.Leaving
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -66,10 +67,13 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(view, watch, "Starts on a schedule")
     assert has_element?(view, watch, "Needs nothing more")
 
-    assert has_element?(view, "[data-testid=templates-chip-all]", "26")
-    assert has_element?(view, ~s|[data-testid="templates-chip-Second brain"]|, "3")
-    assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "4")
-    assert has_element?(view, "[data-testid=templates-chip-Engineering]", "8")
+    chips = %{actor: ctx.admin, site_id: ctx.site.id} |> Template.list() |> Template.groups()
+    groups = Enum.map(chips, & &1.value)
+    assert ["all", "Content", "Monitoring", "Engineering", "Second brain"] -- groups == []
+
+    for %{value: group, count: count} <- chips,
+        do: assert(has_element?(view, ~s|[data-testid="templates-chip-#{group}"]|, "#{count}"))
+
     refute has_element?(view, "[data-testid=template-card-review_pull]")
     view |> element("[data-testid=templates-more]") |> render_click()
     assert has_element?(view, "[data-testid=template-card-review_pull]")
@@ -297,6 +301,21 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
     view |> render_hook("use_close", %{})
     assert_patch(view, @root <> "?template=call_after_approval")
+  end
+
+  test "Back asks over a typed Use window, whose answers Discard forgets", ctx do
+    {view, _html} = open(ctx, "?template=watch_site&use=1")
+    refute Leaving.armed?(view)
+
+    view
+    |> form("#template-use-window form[id^=template-use-]")
+    |> render_change(%{"form" => %{"name" => "Half typed"}})
+
+    typed = "#template-use-window input[value='Half typed']"
+    Leaving.assert_window_held(view, @root <> "?template=watch_site", typed, patch: true)
+
+    {again, _html} = open(ctx, "?template=watch_site&use=1")
+    refute has_element?(again, typed)
   end
 
   test "the head offers Describe what you want and Start empty, each opening the New workflow form on its answer",

@@ -59,13 +59,14 @@ defmodule MishkaAutomation.AI.Step do
   require Ash.Query
 
   alias Jido.Durable
-  alias MishkaAutomation.AI.{Call, OwnAgent, Prompt, Said, Skills}
+  alias MishkaAutomation.AI.{Call, OwnAgent, Picture, Prompt, Said, Skills}
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.Engine
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hooks.AddNotesAndLessons
   alias MishkaAutomation.Settings.Pipeline
   alias MishkaAutomation.Spend.{Gate, Words}
+  alias MishkaAutomation.StepType.Helpers
 
   @efforts %{"low" => :low, "medium" => :medium, "high" => :high, "max" => :max}
   @nothing %{answers: [], so_far: nil}
@@ -282,6 +283,7 @@ defmodule MishkaAutomation.AI.Step do
       effort: gettext("How hard it thinks"),
       instructions: gettext("Instructions"),
       prompt: gettext("What it asks"),
+      picture: gettext("A picture it looks at"),
       max_tokens: gettext("Longest answer (tokens)"),
       skills: gettext("Skills"),
       work: gettext("Who does the work"),
@@ -336,6 +338,17 @@ defmodule MishkaAutomation.AI.Step do
       "skills" => settings.skills,
       "max_tokens" => settings.max_tokens
     }
+    |> with_picture(settings, context)
+  end
+
+  defp with_picture(preview, settings, context) do
+    case Picture.looks?(settings) do
+      true ->
+        Map.put(preview, "picture", Helpers.written(settings.picture, context[:data] || %{}))
+
+      false ->
+        preview
+    end
   end
 
   @doc """

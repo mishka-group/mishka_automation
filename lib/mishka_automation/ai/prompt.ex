@@ -7,7 +7,8 @@ defmodule MishkaAutomation.AI.Prompt do
   What an AI step sends (#259): a stable prefix, then the run's values.
 
     * `system/2`: the step's own task (a classify step's labels, an extract step's fields) and its
-      `instructions`, joined in that order and sent as written, with nothing of the run in them;
+      `instructions`, after a line of its own when it looks at a picture
+      (`MishkaAutomation.AI.Picture.task/1`), joined in that order and sent as written, with nothing of the run in them;
       `with_skills/2` puts its skills after them (#262, `MishkaAutomation.AI.Skills.put/2`), each
       `SKILL.md`'s name, description and instructions, sorted by name, with the other files it
       names. Two runs of one step send the same bytes, so the provider's prompt cache reads them
@@ -29,7 +30,7 @@ defmodule MishkaAutomation.AI.Prompt do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.AI.Fence
+  alias MishkaAutomation.AI.{Fence, Picture}
   alias MishkaAutomation.Engine.Lines
 
   # What an AI step hands on besides its answer, which says nothing to a model.
@@ -45,7 +46,7 @@ defmodule MishkaAutomation.AI.Prompt do
   """
   @spec system(map(), String.t() | nil) :: String.t()
   def system(settings, task) do
-    [task, settings.instructions]
+    [Picture.task(settings), task, settings.instructions]
     |> Enum.reject(&(&1 in [nil, ""]))
     |> Enum.join("\n\n")
   end

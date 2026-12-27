@@ -68,7 +68,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Resources.Validations.HubActsAs
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter}
 
   alias MishkaAutomationWeb.Hub.{
     Calls,
@@ -103,6 +103,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       |> assign(call: nil)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach()
       |> Toast.attach()
       |> load()
       |> MishkaAutomationWeb.Live.tables(&topics/1, &reload/1, halt: false)
@@ -606,6 +607,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
       <Calls.drawer call={@call} />
 
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

@@ -9,6 +9,7 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
 
   alias MishkaAutomation.{Events, KnowledgeMemory, KnowledgeNote}
   alias MishkaAutomation.Test.Knowledge, as: Kit
+  alias MishkaAutomation.Test.Leaving
 
   alias Phoenix.LiveView.AsyncResult
 
@@ -231,6 +232,24 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
     assert KnowledgeMemory
            |> Ash.Query.filter(name == "Release notes")
            |> Ash.exists?(tenant: ctx.site.id, authorize?: false)
+  end
+
+  test "Back asks over a typed memory and a typed note", ctx do
+    for {button, form, field} <- [
+          {"knowledge-add-memory", "[id^=knowledge-memory-form] form", "name"},
+          {"knowledge-head-automation.knowledge.add_note", "[id^=knowledge-note-form] form",
+           "title"}
+        ] do
+      {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+      view |> element("[data-testid='#{button}']") |> render_click()
+      view |> form(form) |> render_change(%{"form" => %{field => "Refunds"}})
+
+      Leaving.assert_window_held(
+        view,
+        "/admin/dashboard/automation",
+        form <> " input[value=Refunds]"
+      )
+    end
   end
 
   test "Add a memory names the site's model for embeddings, set in Settings, and saves with it",

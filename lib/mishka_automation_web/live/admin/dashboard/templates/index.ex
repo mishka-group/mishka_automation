@@ -87,7 +87,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   alias MishkaAutomation.{Plugins, SavedTemplate, Scope, Template, TemplateFeature, Topics}
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Template.Page.{Kept, SiteForm, UseForm}
-  alias MishkaAutomationWeb.{Components, Helpers, PageFilters, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Helpers, Leave, PageFilters, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Template.{Parts, RenameWindow, Setup, UseWindow}
   alias MishkaCmsCore.Runtime.States.SiteState
@@ -132,6 +132,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         setup_parts: PageParts.all(@page, :setup_step, context)
       )
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach(part: ~w(template step use), discarded: &forget_used/1)
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&topics/1)
       |> read_gallery()
@@ -234,6 +235,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   end
 
   # What was typed in the window is gone with the workflow made of it, or thrown away.
+  defp forget_used(socket) do
+    case Windows.open?(socket.assigns, UseWindow.window()) do
+      true -> forget(socket)
+      false -> socket
+    end
+  end
+
   defp forget(%{assigns: %{entry: %{key: key}, current_user: user}} = socket) do
     Kept.drop(user.id, key)
     socket
@@ -753,6 +761,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         round={@form_round}
       />
 
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

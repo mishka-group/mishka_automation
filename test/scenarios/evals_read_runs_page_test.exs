@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Scenarios.EvalsReadRunsPageTest do
   import MishkaAutomation.Test.UrlToDraft
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.Test.BlogDesk
+  alias MishkaAutomation.Test.{BlogDesk, Leaving}
   alias MishkaAutomationWeb.Routes
 
   @long "Mugs in blue, green and red are back in our shop since Monday"
@@ -188,6 +188,58 @@ defmodule MishkaAutomation.Scenarios.EvalsReadRunsPageTest do
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.text()
+  end
+
+  test "Escape and Back ask over a typed mark and a typed check, and a save asks nothing", ctx do
+    ran!(ctx, @long, "not_now")
+    wrong = %{"mark" => "not_good", "kind" => "__new", "problem" => "It mentions flowers"}
+    mark_form = "[data-testid=eval-read-form] form"
+    back = Routes.overview_path()
+
+    type = fn view, form, values ->
+      view |> element(form) |> render_change(%{"form" => values})
+      assert Leaving.armed?(view)
+    end
+
+    view = open(ctx.conn, ctx.path)
+    press(view, "eval-suite-read")
+    press(view, "eval-read-not-good")
+    refute Leaving.armed?(view)
+
+    # "Back" of the form itself puts it away, and nothing typed is left to ask for.
+    type.(view, mark_form, wrong)
+    press(view, "eval-read-back")
+    refute Leaving.armed?(view)
+
+    press(view, "eval-read-not-good")
+    type.(view, mark_form, wrong)
+    Leaving.assert_close_asks(view, "eval-read-drawer")
+    Leaving.assert_window_held(view, back, mark_form)
+
+    press(view, "eval-suite-read")
+    press(view, "eval-read-not-good")
+    type.(view, mark_form, wrong)
+    view |> element(mark_form) |> render_submit(%{"form" => wrong})
+    refute Leaving.armed?(view)
+
+    press(view, "eval-read-done")
+    check_form = "#eval-check-window form"
+    refute Leaving.armed?(view)
+    type.(view, check_form, %{"pick" => "words", "words" => "It names no flower"})
+    press(view, "eval-check-later")
+    assert Leaving.asks?(view)
+    render_click(view, "question_cancel", %{})
+    Leaving.assert_close_asks(view, "eval-check-window")
+    Leaving.assert_window_held(view, back, check_form)
+
+    view = open(ctx.conn, ctx.path)
+    press(view, "eval-suite-read")
+    press(view, "eval-read-check")
+    given = %{"pick" => "words", "words" => "It names no flower"}
+    type.(view, check_form, given)
+    view |> element(check_form) |> render_submit(%{"form" => given})
+    refute has_element?(view, check_form)
+    refute Leaving.armed?(view)
   end
 
   test "a refused card's reason is filled in, and a run can be left out", ctx do

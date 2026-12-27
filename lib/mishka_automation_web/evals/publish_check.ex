@@ -217,6 +217,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
             current_user={@current_user}
             submit={:external}
             defaults={%{notify: {__MODULE__, @id}}}
+            notify_dirty
           />
           <.press type="submit" form={"#{@id}-reason-form"} data-testid="publish-examples-reason-give">
             {gettext("Use this reason")}

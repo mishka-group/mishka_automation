@@ -64,7 +64,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   alias MishkaAutomation.Hub.Page.{Facts, ServerKeyForm, ServerLimitsForm}
   alias MishkaAutomation.{HubServer, HubSignIn, Topics}
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter}
 
   alias MishkaAutomationWeb.Hub.{Actions, Calls, PickWindow, ServerCells, ServerTabs}
 
@@ -90,6 +90,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
       |> assign(numbers: AsyncResult.loading(), confirming: nil, call: nil)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach()
       |> Toast.attach()
       |> load()
       |> MishkaAutomationWeb.Live.tables(&topics/1, &reload/1, halt: false)
@@ -552,6 +553,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
       <PickWindow.window :if={@picking?} round={@form_round} user={@current_user} server={@server} />
       <Calls.drawer call={@call} />
 
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     ]
 
   alias MishkaAutomation.Knowledge.Reader
+  alias MishkaAutomation.Test.Leaving
   alias MishkaAutomationWeb.Knowledge.NoteTabs
 
   @draft %{
@@ -236,6 +237,21 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     :ok = MishkaCmsCore.Accounts.AdminSite.keep(ctx.master, "all")
     {:ok, view, _html} = open_knowledge(ctx.master_conn, :note, note)
     assert has_element?(view, "[data-testid=knowledge-note-pick-site]")
+  end
+
+  test "Back to another tab asks over a typed edit", ctx do
+    note = note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn, :note, note, tab: "versions")
+    view |> element("[data-testid=knowledge-note-head-edit]") |> render_click()
+    form = "#knowledge-note-edit-window form"
+    view |> form(form) |> render_change(%{"form" => %{"title" => "Refunds"}})
+
+    Leaving.assert_window_held(
+      view,
+      "/admin/dashboard/automation/knowledge/notes/#{note.id}",
+      form <> " input[value=Refunds]",
+      patch: true
+    )
   end
 
   test "Edit validates its fields, keeps a new version and marks the old one old", ctx do

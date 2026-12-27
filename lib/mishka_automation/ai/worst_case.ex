@@ -75,6 +75,7 @@ defmodule MishkaAutomation.AI.WorstCase do
       |> Kernel.++(Enum.flat_map(request.context || [], &said/1))
       |> Enum.reduce(0, &(byte_size(&1 || "") + &2))
       |> Kernel.+(tools_bytes(request.tools, provider.wire))
+      |> Kernel.+(pictures_bytes(request.messages || []))
       |> Kernel.+(more)
       |> Gate.tokens()
       |> within(more, limits)
@@ -103,6 +104,12 @@ defmodule MishkaAutomation.AI.WorstCase do
       :error -> false
     end
   end
+
+  # A picture of 1,920 pixels across is at most 5,000 tokens at any provider, whatever its bytes are.
+  @picture_bytes 20_000
+
+  defp pictures_bytes(messages),
+    do: Enum.sum_by(messages, &(length(Map.get(&1, :pictures) || []) * @picture_bytes))
 
   defp within(tokens, more, %{context: context}) when more > 0 and is_integer(context),
     do: min(tokens, context)

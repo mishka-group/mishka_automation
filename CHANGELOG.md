@@ -3,6 +3,12 @@
 ## 0.0.1
 
 - Initial version
+- "Discard your changes?" is asked for the browser's Back and Forward, for a link and for closing the tab over an open
+  window or drawer whose form holds changes too, as the window's Escape and close button ask it. Discard closes the window
+  and takes the step, Keep editing leaves it open as it was.
+- Five smaller forms ask "Discard your changes?" too when what was typed would be lost: the prices of a model, a check
+  made from a wrong run, a run's mark with its note, the reason for going live anyway on the page of a workflow and of a
+  skill, and "Lower the level" of several workflows.
 - A site has one clock, its own time zone in the CMS' settings: every "today", the day and the month of a budget, the
   bars of a day and every time on the pages are told on it, two sites on two clocks at once. A master on All sites reads
   the zone set for all sites. With a CMS that keeps no time zone for a site yet, the zone of "Defaults for triggers" is it.
@@ -768,3 +774,7 @@
 - The people picker of the Email step says, when nobody of the site matches, that anyone else goes under "Or an address" below it.
 - "Find flaky tests" is a template and "Look for flaky tests" a step: every night it reads the builds of a GitHub
   repository and tells a person which tests failed and passed on the same code, or opens an issue after their yes.
+- An AI step (Generate, Extract, Classify) can look at a picture of the media library, with a model that reads
+  pictures, and a decision card can show one. "Describe new images" is a template: it writes the alt text of every
+  image uploaded without a description, and saves it once a person said yes beside the picture.
+- A recording that no model writes out is refused before it is stored: Capture left it in the media library.

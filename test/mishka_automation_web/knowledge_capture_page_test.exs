@@ -13,11 +13,14 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
   import MishkaAutomation.Test.Knowledge,
     only: [
       decide_share: 4,
+      on_provider!: 2,
       reader: 2,
+      recording: 1,
       run_captures!: 0,
       serve_page: 1,
       serve_page: 2,
-      share_request: 1
+      share_request: 1,
+      voice_model!: 2
     ]
 
   require Ash.Query
@@ -806,6 +809,29 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
              MishkaCmsCore.Runtime.Media |> Ash.read!(tenant: ctx.site.id, authorize?: false)
   end
 
+  test "a recording no model writes out is refused before the media library stores it", ctx do
+    media_admin =
+      create_user_with_permissions!(
+        MishkaAutomation.Test.KnowledgePageCase.admin_permissions() ++
+          ["admin:dashboard:runtime:media"],
+        site_id: ctx.site.id
+      )
+
+    media_conn = log_in(build_conn_for_host(), media_admin)
+
+    for conn <- [media_conn, ctx.master_conn] do
+      says = kept_file(conn, "monday.mp4", "video/mp4", recording(1))
+      assert says =~ "Set a model for voice notes in Settings, Knowledge, to keep a recording."
+    end
+
+    voice_model!(ctx.site, %{slug: "left"})
+    says = kept_file(media_conn, "monday.mp4", "video/mp4", recording(1))
+    assert says =~ ~s(This site has no model provider &quot;left&quot; now.)
+
+    assert MishkaCmsCore.Runtime.Media |> Ash.read!(tenant: ctx.site.id, authorize?: false) == []
+    assert Ash.read!(KnowledgeCapture, tenant: ctx.site.id, authorize?: false) == []
+  end
+
   test "a file the library refuses says why, with the file's own values, for a site admin and a master",
        ctx do
     media_admin =
@@ -815,24 +841,33 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
         site_id: ctx.site.id
       )
 
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+    provider = on_provider!(ctx.site, actor: admin, kind: "openai", keys: ["sk-test-voices"])
+    voice_model!(ctx.site, provider)
+
     for conn <- [log_in(build_conn_for_host(), media_admin), ctx.master_conn] do
-      {:ok, view, _html} = open_knowledge(conn)
-      render_async(view)
-      pick_file(view)
-
-      view
-      |> file_input("#knowledge-capture-form-0-form", :upload_knowledge_capture_form_0, [
-        %{name: "talk.mp4", content: "Only a text, not a film.", type: "video/mp4"}
-      ])
-      |> render_upload("talk.mp4")
-
-      save(view, %{"source" => "file"})
-      says = view |> element("#knowledge-capture-form-0-form") |> render() |> unmarked()
+      says = kept_file(conn, "talk.mp4", "video/mp4", "Only a text, not a film.")
       assert says =~ "The content of this file is not a .mp4 file."
       refute says =~ "%{"
     end
 
     assert MishkaCmsCore.Runtime.Media |> Ash.read!(tenant: ctx.site.id, authorize?: false) == []
+  end
+
+  # What the form says once a person picks File, uploads one and presses Save.
+  defp kept_file(conn, name, type, content) do
+    {:ok, view, _html} = open_knowledge(conn)
+    render_async(view)
+    pick_file(view)
+
+    view
+    |> file_input("#knowledge-capture-form-0-form", :upload_knowledge_capture_form_0, [
+      %{name: name, content: content, type: type}
+    ])
+    |> render_upload(name)
+
+    save(view, %{"source" => "file"})
+    view |> element("#knowledge-capture-form-0-form") |> render() |> unmarked()
   end
 
   defp pick_file(view) do

@@ -717,7 +717,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       long_input: gettext("Long inputs"),
       thinking: gettext("Thinks as long as the effort says"),
       prompt_cache: gettext("Prompt cache"),
-      tool_search: gettext("Tool search")
+      tool_search: gettext("Tool search"),
+      pictures: gettext("Reads pictures")
     ]
     |> Enum.filter(fn {ability, _label} -> Map.get(model.abilities, ability) end)
     |> Enum.map(&elem(&1, 1))
@@ -2277,6 +2278,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               resource={ProviderModelForm}
               current_user={@current_user}
               submit={:external}
+              notify_dirty
               defaults={price_defaults(@provider, @model)}
             />
             <div class="mt-2 flex justify-end">

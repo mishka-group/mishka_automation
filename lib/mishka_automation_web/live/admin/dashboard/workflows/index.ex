@@ -84,7 +84,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomation.Workflow.Page.{LowerManyForm, MoveForm}
   alias MishkaAutomation.Workflow.StarterPermission
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.{Design, Helpers, PageFilters, Pickers, Routes}
+  alias MishkaAutomationWeb.{Design, Helpers, Leave, PageFilters, Pickers, Routes}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.{Actions, BulkBand}
@@ -130,6 +130,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:site_count, length(SiteState.get_active_sites()))
       |> assign(:new_defaults, new_defaults(user, user.site_id))
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach(part: ["new"])
       |> Toast.attach()
       |> BulkBand.attach()
       |> MishkaAutomationWeb.Live.tables(
@@ -252,13 +253,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
         {:noreply, socket}
     end
   end
-
-  # Escape reaches every window of the page, the hidden ones too: with nothing picked it is not this one's.
-  def handle_event("bulk_cancel", _params, %{assigns: %{picked: nil}} = socket),
-    do: {:noreply, socket}
-
-  def handle_event("bulk_cancel", _params, socket),
-    do: {:noreply, socket |> Windows.close(@bulk_window) |> assign(:picked, nil)}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 

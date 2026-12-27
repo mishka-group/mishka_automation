@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
   alias MishkaAutomation.Hub.Page.{Facts, McpPage}
   alias MishkaAutomation.{HubCall, HubClient, Tools}
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Test.Leaving
   alias MishkaAutomationWeb.Hub.Sections
   alias MishkaCmsCore.Accounts.AdminSite
   alias Phoenix.LiveView.AsyncResult
@@ -398,6 +399,24 @@ defmodule MishkaAutomationWeb.HubPageTest do
       render(view)
       assert press_escape(view) =~ "Discard your changes?"
       assert has_element?(view, "[id^=hub-key-form] form")
+    end
+
+    test "Back asks over a typed access key and a typed server", ctx do
+      for {button, form, field} <- [
+            {"new_key", "[id^=hub-key-form] form", "name"},
+            {"add_server", "[id^=hub-server-form] form", "name"}
+          ] do
+        {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+        view |> element("[data-testid=hub-head-automation\\.hub\\.#{button}]") |> render_click()
+        render_async(view)
+        view |> form(form) |> render_change(%{"form" => %{field => "laptop"}})
+
+        Leaving.assert_window_held(
+          view,
+          "/admin/dashboard/automation",
+          form <> " input[value=laptop]"
+        )
+      end
     end
 
     test "making a key shows the clear key once, then never again", ctx do

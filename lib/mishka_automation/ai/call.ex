@@ -189,6 +189,7 @@ defmodule MishkaAutomation.AI.Call do
   alias MishkaAutomation.Spend.{Cut, GroupCap, InFlight}
   alias MishkaInstaller.Event.Hook
   alias ReqLLM.{Context, StreamResponse}
+  alias ReqLLM.Message.ContentPart
   alias ReqLLM.StreamResponse.MetadataHandle
 
   @chunks {__MODULE__, :turn_chunks}
@@ -560,9 +561,19 @@ defmodule MishkaAutomation.AI.Call do
         why: why
       })
 
+  # A model that reads no pictures is not asked about one: the job's fallback may read it.
+  defp sees(request, %{provider: provider, model: model}) do
+    case Enum.any?(request.messages || [], &(&1.pictures not in [nil, []])) and
+           not Provider.reads_pictures?(provider, model) do
+      true -> {:failed, Models.unusable(:no_pictures)}
+      false -> :ok
+    end
+  end
+
   # `{:failed, sentence}` once every try of the provider's `tries` failed.
   defp tried(kind, request, chosen, call, opts, failed \\ 0) do
-    with {:failed, _sentence} = ended <- once(kind, request, chosen, {call, failed}, opts) do
+    with :ok <- sees(request, chosen),
+         {:failed, _sentence} = ended <- once(kind, request, chosen, {call, failed}, opts) do
       case failed < ModelProvider.limits(chosen.provider)["tries"] do
         true -> try_again(kind, request, chosen, call, opts, failed + 1)
         false -> ended
@@ -758,12 +769,24 @@ defmodule MishkaAutomation.AI.Call do
   defp context(%Request{system: system, messages: messages}) do
     messages
     |> Enum.map(fn
-      %{role: "assistant", content: content} -> Context.assistant(content)
-      %{content: content} -> Context.user(content)
+      %{role: "assistant", content: content} ->
+        Context.assistant(content)
+
+      %{pictures: [_one | _more] = pictures} = message ->
+        pictures |> shown(message) |> Context.user()
+
+      %{content: content} ->
+        Context.user(content)
     end)
     |> then(&prefixed(system, &1))
     |> Context.new()
   end
+
+  # The pictures come first: a model answers a question about one better when it saw it before.
+  defp shown(pictures, %{content: content}),
+    do:
+      Enum.map(pictures, &ContentPart.image(&1.data, &1.media_type)) ++
+        [ContentPart.text(content)]
 
   defp prefixed("", messages), do: messages
   defp prefixed(system, messages), do: [Context.system(system) | messages]

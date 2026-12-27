@@ -12,7 +12,8 @@ defmodule MishkaAutomation.AI.Call.Request do
       and its fallback; a model named by itself has neither unless `effort` is given;
     * `system`: the stable part of the prompt, sent first and marked for the provider's prompt
       cache, so a second call with the same `system` reads it from the cache; `messages`: the
-      changing part, last, each a `role` (`user` or `assistant`) and its `content`; or
+      changing part, last, each a `role` (`user` or `assistant`), its `content` and the `pictures` a
+      `user` one shows before it (`MishkaAutomation.AI.Picture`); or
       `context`: a conversation that keeps its own ReqLLM messages (an agent's turns, with their
       tool calls, tool results and reasoning), sent as they are after `system`
       (`MishkaAutomation.AI.Call.turn/2`);
@@ -60,6 +61,14 @@ defmodule MishkaAutomation.AI.Call.Request do
     sub_field :messages, list(struct()), structs: true, authorized_fields: true do
       field :role, String.t(), enforce: true, derives: "sanitize(trim) validate(#{@roles})"
       field :content, String.t(), enforce: true, derives: "validate(string, max_len=1000000)"
+
+      sub_field :pictures, list(struct()), structs: true, authorized_fields: true do
+        field :data, binary(), enforce: true
+
+        field :media_type, String.t(),
+          enforce: true,
+          derives: "validate(string, regex=^image/(jpeg|png|gif|webp)$)"
+      end
     end
 
     field :context, list(), default: [], derives: "validate(list, max_len=5000)"

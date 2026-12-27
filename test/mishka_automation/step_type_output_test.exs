@@ -70,16 +70,22 @@ defmodule MishkaAutomation.StepTypeOutputTest do
   """
   use ExUnit.Case, async: true
 
-  alias MishkaAutomation.StepType
+  alias MishkaAutomation.{Plugins, StepType}
   alias MishkaAutomation.StepType.Output
 
+  # The core step types that hand on nothing of their own, or what only their settings say.
+  @silent ~w(caught cms.tool_call data.transform delay fan_out for_each join question recover)
+
   test "every core step type keeps the contract" do
-    for module <- MishkaAutomation.Plugins.core(:step_types) do
+    for module <- Plugins.core(:step_types) do
       MishkaAutomation.Test.StepTypeCase.check_names!(module)
       MishkaAutomation.Test.StepTypeCase.check_output!(module, nil)
     end
 
-    assert Enum.count(MishkaAutomation.Plugins.core(:step_types), &Output.of/1) == 16
+    says_none =
+      for module <- Plugins.core(:step_types), Output.of(module) == nil, do: Plugins.key(module)
+
+    assert Enum.sort(says_none) == @silent
   end
 
   test "the output is drawn as code, a value per line with its kind and doc" do

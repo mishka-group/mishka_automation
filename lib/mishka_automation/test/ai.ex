@@ -74,6 +74,7 @@ defmodule MishkaAutomation.Test.AI do
         thinking: true,
         prompt_cache: true,
         tool_search: true,
+        pictures: true,
         refusal_probe: true
       }
   end

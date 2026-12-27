@@ -289,11 +289,10 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   defp parsed(_fetched, _context), do: {:error, gettext("The source found no text to keep.")}
 
-  # Never read as a text: with no parser that names its type a recording is refused.
   defp written_out(type, %{text: bytes} = fetched, context) do
     case {Parser.naming(type), context[:write_out]} do
       {nil, _who} ->
-        {:error, gettext("A recording cannot be kept yet. Paste what is said in it as a text.")}
+        Parser.no_recordings()
 
       {_parser, nil} ->
         {:error, gettext("Keep a recording with Capture, where it is written out.")}
