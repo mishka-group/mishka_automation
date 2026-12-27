@@ -176,7 +176,7 @@ defmodule MishkaAutomationWeb.Run.Page do
         held?: at == :budget,
         not_run: not_run(state, last, step["id"], unreached, run),
         meta:
-          waited(kind, answer, last, tries) ||
+          waited(at, kind, answer, last, tries) ||
             skipped(state, last, step["id"], unreached) ||
             ended_there(state, step, ends) || meta(at || state, last)
       }
@@ -584,16 +584,47 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   @doc """
   Where `step` of `run` stands, from its newest step run (`MishkaAutomationWeb.Run.StepWords.at/2`),
-  nil when nothing ran it: a run stopped at a failed step stopped there. The run holds its open
-  waits. The lane here and the one of the workflow's page ask it.
+  nil when nothing ran it: a run stopped at a failed step stopped there, and a person's step that sent
+  the run back for changes asks `:again`. The run holds its open waits. The lane here and the one of the
+  workflow's page ask it.
   """
   @spec at(map() | nil, map(), map()) :: StepWords.at() | nil
   def at(nil, _step, _run), do: nil
 
   def at(step_run, step, run) do
-    case stopped_at(run, step_run) do
-      :stopped -> :cancelled
-      nil -> StepWords.at(step_run, facts(step_run, step, run))
+    cond do
+      stopped_at(run, step_run) == :stopped -> :cancelled
+      asks_again?(step_run, run) -> :again
+      true -> StepWords.at(step_run, facts(step_run, step, run))
+    end
+  end
+
+  @doc """
+  Whether `step_run` is a person's step that sent `run` back for changes, so it asks again once the
+  run comes to it. A pipe of its own for "changes" may lead on instead: then it does not.
+  """
+  @spec asks_again?(map(), map()) :: boolean()
+  def asks_again?(%{state: :succeeded, outcome: "changes", type: type, step_id: id}, run) do
+    run.state in [:queued, :running, :waiting] and Library.kind(type) == :human and
+      comes_back?(edges(run), id)
+  end
+
+  def asks_again?(_step_run, _run), do: false
+
+  defp comes_back?(edges, id) do
+    case for(%{"from" => ^id, "to" => to, "on" => "changes"} <- edges, do: to) do
+      [] -> true
+      ways -> id in ahead(ways, Enum.group_by(edges, & &1["from"], & &1["to"]), MapSet.new())
+    end
+  end
+
+  # Every step the run may come to from the steps `ways`, themselves too.
+  defp ahead([], _next, seen), do: seen
+
+  defp ahead([id | ways], next, seen) do
+    case MapSet.member?(seen, id) do
+      true -> ahead(ways, next, seen)
+      false -> ahead(Map.get(next, id, []) ++ ways, next, MapSet.put(seen, id))
     end
   end
 
@@ -602,8 +633,10 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp state(_run, _step, nil), do: :todo
   defp state(_run, _step, at), do: StepWords.state(at)
 
-  # Stopped there after a person's no, never well done, whatever the no led to.
+  # Stopped there after a person's no, never well done, whatever the no led to; and after asked changes
+  # once the run comes back no more.
   defp after_answer(_state, %{tone: :bad}), do: :stopped
+  defp after_answer(:done, %{tone: :info}), do: :stopped
   defp after_answer(state, _answer), do: state
 
   # What `StepWords.at/2` asks of the run.
@@ -672,13 +705,15 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp waits?(_run, _step_run, _purpose), do: false
 
   # A person's step that woke says, under its answer's pill, how long it waited for the answer:
-  # from the try that sent the card to the one that woke.
-  defp waited(:human, %{}, last, tries) do
+  # from the try that sent the card to the one that woke; that it asks again, when it does.
+  defp waited(:again, _kind, _answer, last, _tries), do: meta(:again, last)
+
+  defp waited(_at, :human, %{}, last, tries) do
     sent = Enum.find(tries, last, &(&1.key == last.key))
     took(%{inserted_at: sent.inserted_at, finished_at: last.finished_at})
   end
 
-  defp waited(_kind, _answer, _last, _tries), do: nil
+  defp waited(_at, _kind, _answer, _last, _tries), do: nil
 
   @doc """
   How the step run of a person's step ended, or of a step that did not go well, as the lane's pill, the record's pill and "What each

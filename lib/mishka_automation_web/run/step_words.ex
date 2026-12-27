@@ -23,7 +23,10 @@ defmodule MishkaAutomationWeb.Run.StepWords do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  @typedoc "Where a step stands: its step run's own state, or what it waits for."
+  @typedoc """
+  Where a step stands: its step run's own state, what it waits for, or `:again` for a person's step that
+  sent the run back for changes and asks once the run comes to it again.
+  """
   @type at ::
           :running
           | :succeeded
@@ -38,6 +41,7 @@ defmodule MishkaAutomationWeb.Run.StepWords do
           | :called
           | :outside
           | :time
+          | :again
           | {:try, pos_integer(), pos_integer()}
 
   @type facts :: %{
@@ -94,6 +98,7 @@ defmodule MishkaAutomationWeb.Run.StepWords do
   def short(:called), do: gettext("the other workflow")
   def short(:outside), do: gettext("an outside answer")
   def short(:time), do: gettext("its time")
+  def short(:again), do: gettext("asks again")
 
   def short({:try, next, most}),
     do: gettext("waiting for try {$n} of {$total}", n: next, total: most)
@@ -112,6 +117,7 @@ defmodule MishkaAutomationWeb.Run.StepWords do
   def long(:called), do: gettext("Waits for the workflow it runs to end")
   def long(:outside), do: gettext("Waits for an answer from outside")
   def long(:time), do: gettext("Waits for its time")
+  def long(:again), do: gettext("Waits for a person again, once the changes are made")
 
   def long({:try, next, most}),
     do: gettext("Waiting for try {$n} of {$total}", n: next, total: most)
