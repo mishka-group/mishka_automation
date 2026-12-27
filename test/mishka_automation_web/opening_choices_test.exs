@@ -2,11 +2,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomationWeb.NextGervazTest do
+defmodule MishkaAutomationWeb.OpeningChoicesTest do
   @moduledoc """
-  What `MishkaAutomationWeb.NextGervaz` takes from mishka_gervaz 0.0.17: with it a choice that only
-  opens other fields is no change, in the forms that make something new and in no form that also
-  edits what is kept. With an older one every field marks its form as before.
+  A choice that only opens other fields is no change (`marks_dirty false`), so nobody is asked
+  "Discard your changes?" after it alone: in the forms that make something new, and in no form that
+  also edits what is kept.
   """
 
   use ExUnit.Case, async: true
@@ -18,7 +18,6 @@ defmodule MishkaAutomationWeb.NextGervazTest do
   alias MishkaAutomation.Library.SkillTrialForm
   alias MishkaAutomation.Triggers.TriggerForm
   alias MishkaAutomation.Trust.BudgetForm
-  alias MishkaAutomationWeb.NextGervaz
   alias MishkaGervaz.ResourceInfo
 
   @only_opens [
@@ -44,8 +43,7 @@ defmodule MishkaAutomationWeb.NextGervazTest do
 
   for {form, choices} <- @only_opens do
     test "#{inspect(form)}: only its opening choice is no change" do
-      expected = if NextGervaz.opens?(), do: unquote(choices), else: []
-      assert no_change(unquote(form)) == expected
+      assert no_change(unquote(form)) == unquote(choices)
     end
   end
 

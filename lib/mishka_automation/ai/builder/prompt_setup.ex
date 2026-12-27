@@ -14,9 +14,8 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   what the Search Knowledge steps before the step found (`notes` in the defaults), so nobody writes a
   path.
 
-  The fields of `ai.extract` and the labels of `ai.classify` go up and down a place where the
-  installed mishka_gervaz moves rows (`MishkaAutomationWeb.NextGervaz`), and are saved in the
-  order they stand.
+  The fields of `ai.extract` and the labels of `ai.classify` go up and down a place, and are saved
+  in the order they stand.
 
   It is saved as it is typed (`MishkaAutomation.Builder.Typed`, `MishkaAutomation.Builder.SetupForm`),
   one op a setting, so the step's tools and skills, which have forms of their own, are left alone.
@@ -29,8 +28,6 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   @behaviour MishkaAutomation.Builder.SetupForm
-
-  import MishkaAutomationWeb.NextGervaz, only: [movable_rows: 0]
 
   alias MishkaAutomation.AI.Builder.{Offers, PromptSetup, RowsFit}
   alias MishkaAutomation.Builder.{AskSetup, Rows, SetupForm, Typed}
@@ -321,7 +318,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
           visible &PromptSetup.holds?(&1, :fields)
           readonly &AskSetup.looking?/1
 
-          movable_rows()
+          movable true
 
           row_label fn _field, index ->
             dgettext("mishka_gervaz", "Field {$n}", n: index + 1)
@@ -408,7 +405,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
           visible &PromptSetup.holds?(&1, :labels)
           readonly &AskSetup.looking?/1
 
-          movable_rows()
+          movable true
 
           row_label fn _label, index ->
             dgettext("mishka_gervaz", "Label {$n}", n: index + 1)

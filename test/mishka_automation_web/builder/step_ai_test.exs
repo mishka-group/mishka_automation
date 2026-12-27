@@ -33,7 +33,6 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   alias MishkaAutomation.Workflow.Definition
   alias MishkaAutomationWeb.AI.StepInspector
   alias MishkaAutomationWeb.Builder.{Document, Live, WorkflowKind}
-  alias MishkaAutomationWeb.NextGervaz
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilder.States.EditorSessionState
@@ -794,29 +793,27 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
                settings(view, workflow)["fields"]
     end
 
-    if NextGervaz.moves?() do
-      test "the labels and the fields go up and down a place and are saved so, for both", ctx do
-        for_each_person(ctx, fn conn ->
-          workflow = workflow!(ctx, "ai.classify")
-          view = open(conn, workflow)
-          view |> element("[data-role=gervaz-move-down]:not([disabled])") |> render_click()
+    test "the labels and the fields go up and down a place and are saved so, for both", ctx do
+      for_each_person(ctx, fn conn ->
+        workflow = workflow!(ctx, "ai.classify")
+        view = open(conn, workflow)
+        view |> element("[data-role=gervaz-move-down]:not([disabled])") |> render_click()
 
-          assert [%{"key" => "question"}, %{"key" => "refund", "means" => "Money back"}] =
-                   settings(view, workflow)["labels"]
+        assert [%{"key" => "question"}, %{"key" => "refund", "means" => "Money back"}] =
+                 settings(view, workflow)["labels"]
 
-          type(view, %{"labels" => %{"0" => %{"key" => "other", "means" => "Something else"}}})
-          view |> element("[data-role=gervaz-move-up]:not([disabled])") |> render_click()
+        type(view, %{"labels" => %{"0" => %{"key" => "other", "means" => "Something else"}}})
+        view |> element("[data-role=gervaz-move-up]:not([disabled])") |> render_click()
 
-          assert ["refund", "other"] =
-                   Enum.map(settings(view, workflow)["labels"], & &1["key"])
+        assert ["refund", "other"] =
+                 Enum.map(settings(view, workflow)["labels"], & &1["key"])
 
-          fields = for name <- ~w(total date), do: %{"name" => name, "kind" => "text"}
-          workflow = workflow!(ctx, "ai.extract", %{"prompt" => "Read it", "fields" => fields})
-          view = open(conn, workflow)
-          view |> element("[data-role=gervaz-move-up]:not([disabled])") |> render_click()
-          assert ["date", "total"] = Enum.map(settings(view, workflow)["fields"], & &1["name"])
-        end)
-      end
+        fields = for name <- ~w(total date), do: %{"name" => name, "kind" => "text"}
+        workflow = workflow!(ctx, "ai.extract", %{"prompt" => "Read it", "fields" => fields})
+        view = open(conn, workflow)
+        view |> element("[data-role=gervaz-move-up]:not([disabled])") |> render_click()
+        assert ["date", "total"] = Enum.map(settings(view, workflow)["fields"], & &1["name"])
+      end)
     end
 
     test "the most letters of a text field are typed, kept as another is, and refused past 20,000",

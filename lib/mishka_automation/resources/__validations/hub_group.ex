@@ -63,9 +63,10 @@ defmodule MishkaAutomation.Resources.Validations.HubGroup do
 
   @doc """
   Why the person `user_id` may not hold a key on the MCP `group` of `site_id`, as the sentence the
-  key form shows (`refused/3`), or nil when they may, or when there is no such MCP. One read of the person, and one of the list for an MCP of `people`. The key form asks
-  it as a person or an MCP is picked (`MishkaAutomationWeb.Hub.KeyWindow.person_picked/2`), and
-  every save through this validation.
+  key form shows (`refused/3`), or nil when they may, or when there is no such MCP. One read of the
+  person, and one of the list for an MCP of `people`. This validation asks it on every change and
+  save, and the key form for the maker while nobody is picked
+  (`MishkaAutomationWeb.Hub.KeyWindow.person_picked/2`).
   """
   @spec refusal_for(Group.t() | nil, String.t() | nil, String.t() | nil) :: String.t() | nil
   def refusal_for(%Group{} = group, site_id, user_id) when is_binary(user_id) do

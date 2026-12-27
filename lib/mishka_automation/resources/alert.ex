@@ -63,8 +63,6 @@ defmodule MishkaAutomation.Alert do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  import MishkaAutomationWeb.NextGervaz, only: [only_opens: 0]
-
   alias MishkaAutomation.Alert.{OnReceipts, Watch}
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Resources.Changes.ReceiptRule
@@ -227,7 +225,7 @@ defmodule MishkaAutomation.Alert do
         field :source, :select do
           default ""
           options &MishkaAutomation.Alert.source_options/0
-          only_opens()
+          marks_dirty false
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Source") end

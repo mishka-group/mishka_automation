@@ -15,8 +15,6 @@ defmodule MishkaAutomation.Coding.Machines.PairForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  import MishkaAutomationWeb.NextGervaz, only: [only_opens: 0]
-
   alias MishkaAutomation.Coding.Machines.PairForm.Save
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomationWeb.Coding.MachineChoices, as: Choices
@@ -164,7 +162,7 @@ defmodule MishkaAutomation.Coding.Machines.PairForm do
           default "mcp"
           options &Choices.kinds/0
           visible &Choices.kind_asked?/1
-          only_opens()
+          marks_dirty false
 
           ui do
             span 2
