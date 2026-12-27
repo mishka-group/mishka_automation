@@ -117,6 +117,9 @@ use Docker without `sudo` and is not `root`. On a Mac or on Windows the runner b
 containers in another machine there, so no agent has a way out: use a Linux computer, or for a try the machine in
 one container of `runner/test/rig/Dockerfile`.
 
+**The site** has Automation set up: until then its Overview offers "Set up", and the page of a machine says so. It
+also needs a project, made on the page Projects, since a machine works for the projects it is given.
+
 **1. Get the runner.** Once a release `runner-v…` is on the
 [releases page](https://github.com/mishka-group/mishka_automation/releases), download it; the window "Pair a machine" then
 shows the same commands. There is none yet, so build it, as below. The download brings its own Erlang and needs no
@@ -159,7 +162,7 @@ mishka-runner status
 Either way it says "This machine is not paired yet."
 
 **2. Build the image of the sandbox.** It holds the agents, and the tools your repositories need. The second one
-adds Elixir; for another language write one like it:
+adds Elixir; for another language write one like it. Both together take about 2 GB of the disk:
 
 ```sh
 docker build --tag my-runner ~/mishka-runner-0.3.0/image
@@ -187,11 +190,36 @@ that works for ten minutes. Run it:
 mishka-runner pair --site https://cms.example.com --code ABCD-1234
 ```
 
-**5. Start it,** and keep it running with what the computer has for that, such as a service of systemd:
+**5. Start it.** To look at it once:
 
 ```sh
 set -a; . ~/mishka-runner.env; set +a
 mishka-runner run
+```
+
+To keep it running, and have it back after a restart of the computer, make it a service of systemd that reads the
+same file:
+
+```sh
+sudo tee /etc/systemd/system/mishka-runner.service <<END
+[Unit]
+Description=Mishka runner
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+User=$USER
+EnvironmentFile=$HOME/mishka-runner.env
+ExecStart=$HOME/.local/bin/mishka-runner run
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+END
+sudo systemctl daemon-reload
+sudo systemctl enable --now mishka-runner
+sudo journalctl --unit mishka-runner --follow
 ```
 
 **6. Look at the page of the machine.** It is "Connected", and as long as something is missing a box
@@ -216,6 +244,13 @@ Three more things are needed, and the page says which one is missing:
   export MISHKA_RUNNER_HOME=~/.mishka-server MISHKA_RUNNER_IMAGE=my-elixir
   mishka-runner pair --site https://cms.example.com --code EFGH-5678
   mishka-runner run
+  ```
+
+  To keep it running, give it a service of its own, `mishka-server-runner.service`, like the one above, with this
+  line in the place of `EnvironmentFile`:
+
+  ```ini
+  Environment=MISHKA_RUNNER_HOME=/home/you/.mishka-server MISHKA_RUNNER_IMAGE=my-elixir
   ```
 
 - **The leave to push,** in the settings of the first machine, and a git login of its user that may push there. The

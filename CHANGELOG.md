@@ -24,6 +24,9 @@
   checksums. Once one is released, "Pair a machine" shows how to download, check, pair and start it, and the page of a machine
   with an older runner how to get the new one. `mishka-runner version` says which one it is, and the runner names the
   package when the computer lacks OpenSSL or certificates.
+- A machine gets no task on a site where Automation is not set up or is turned off, and its page says so: its agent would
+  find no tools there and only spend money. The guide "A machine from nothing" says what the site needs first and how to
+  keep the runner running after a restart of the computer.
 - The card of an agent's call says to each reader what they may open: whoever could answer it reads all of it, anyone else
   that it waits, which agent asks, for whom, with which tool and who answers, on every page, by the hub's tools, in the
   bell and by email. What changed since it was asked is told while it is open, and not on an ended card.
