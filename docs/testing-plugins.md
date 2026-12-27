@@ -220,6 +220,14 @@ with `cannot/2`: the engine then opens no card and the step fails with that sent
 `test/mishka_automation/trust/level_gate_card_test.exs` has a small type and each order of
 events.
 
+A type that asks by itself, as "Use a CMS tool" does for a tool that asks first, may let the yes of an
+approval before it count for that ask too (ADR 0061, point 6). It gives `covered/2`: the words and the
+mark its own card would have now, and who answers that card, or nil when it would not ask or cannot
+tell. The approval's card says them under "This yes also lets through". After a yes of somebody who
+could answer both, `run/2` sees the mark as `context.yes`: the type compares it with what it would do
+now, and asks on its own card when they differ.
+`test/mishka_automation/engine/covered_writes_test.exs` has every case.
+
 What a step hands on is `output/0`, and what its settings add to it `outputs_of/1` (the fields an
 Extract step names): "+ Value from a step" offers both, and the Audit warns about a path neither
 names, so a type names every value, or answers `:unknown`.

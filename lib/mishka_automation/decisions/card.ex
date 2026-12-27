@@ -59,6 +59,10 @@ defmodule MishkaAutomation.Decisions.Card do
       step before it gave to a coding agent (`MishkaAutomation.Coding.Step.Session`);
     * `handed`: the mark of the values the step showed on the card, which it gets back with the
       answer (`MishkaAutomation.Resources.Changes.EmitWaitEnded`), so it runs only what was shown;
+    * `lets`: on the card of an approval step, what its yes lets through beside the run going on: each
+      step after it that would ask by itself (`step`), its `tool`, the `lines` its own card would say (`look` holds them whole),
+      their mark (`handed`) and who answers that card (`answered_by`), so that step asks no second
+      time (`MishkaAutomation.Engine.CoveredWrites`);
     * `outside`: the prefix of the outside server (`MishkaAutomation.HubServer`) whose tools a yes
       runs, when it runs no other tool: the card ends when that server is removed
       (`MishkaAutomation.Hub.AskedCard.server_removed/1`);
@@ -173,6 +177,30 @@ defmodule MishkaAutomation.Decisions.Card do
       field :seen, map(),
         derives: "validate(optional=[map])",
         doc: "The marks of that record as the card shows it (`MishkaAutomation.Hub.Seen.of/2`)."
+    end
+
+    sub_field :lets, list(struct()), structs: true do
+      field :step, String.t(), enforce: true, derives: "validate(string, max_len=40)"
+      field :tool, String.t(), enforce: true, derives: "validate(string, max_len=200)"
+
+      field :name, String.t(),
+        enforce: true,
+        derives: "validate(string, max_len=120)",
+        doc: "The tool by the name the Library gives it."
+
+      field :lines, String.t(), default: "", derives: "validate(string, max_len=20000)"
+
+      sub_field :look, struct() do
+        field :label, String.t(), enforce: true, derives: "validate(string, max_len=60)"
+
+        sub_field :rows, list(struct()), structs: true do
+          field :name, String.t(), enforce: true, derives: "validate(string, max_len=60)"
+          field :value, String.t(), default: "", derives: "validate(string, max_len=20000)"
+        end
+      end
+
+      field :handed, String.t(), enforce: true, derives: "validate(string, max_len=130)"
+      field :answered_by, list(), default: []
     end
 
     sub_field :next, list(struct()), structs: true do

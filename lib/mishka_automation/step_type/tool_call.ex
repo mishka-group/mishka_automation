@@ -311,6 +311,39 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
   @impl MishkaAutomation.StepType
   @doc """
+  The change it would make, as the card of an approval before it lists it: the words and the mark of its
+  own card, and who answers that one. nil for a read, for a tool no step may use now, and for a change
+  nobody can tell: the tool refuses the values, or only its own server knows what it does and has not
+  said it.
+  """
+  def covered(settings, context) do
+    tool = Tools.of(settings.tool, context[:site_id])
+    data = context[:data] || %{}
+
+    with false <- tool.risk == :read,
+         {:ok, _verdict} <- usable(tool, Helpers.filled(settings.args, data), context),
+         change = change(tool, settings, data, context),
+         true <- change != nil or taken_outside?(tool, settings, data, context) do
+      said = said(tool, settings, data, context, change)
+
+      %{
+        tool: tool.name,
+        name: said.prompt,
+        lines: said.body,
+        look: Map.take(said.look, ["label", "rows"]),
+        handed: said.handed,
+        answered_by: answerers(settings.answered_by, context[:actor])
+      }
+    else
+      _nothing_to_cover -> nil
+    end
+  end
+
+  defp taken_outside?(tool, settings, data, context),
+    do: outside(tool) != nil and is_nil(unfit(tool, settings, data, context))
+
+  @impl MishkaAutomation.StepType
+  @doc """
   An output like a real one, for the steps after it in a sandbox run: no records for a read
   (the sandbox writes every call down, a read too, since a tool's risk is not its effect).
   """
@@ -446,6 +479,10 @@ defmodule MishkaAutomation.StepType.ToolCall do
           )
         )
 
+      {{:ok, _asks}, nil} when is_map_key(context, :yes) and is_binary(context.yes) ->
+        answer = %{"answer" => "approved", "handed" => context.yes}
+        tool |> asked(settings, data, context, answer) |> covered_said()
+
       {{:ok, _asks_or_answered}, resume} ->
         asked(tool, settings, data, context, resume)
 
@@ -453,6 +490,25 @@ defmodule MishkaAutomation.StepType.ToolCall do
         waits(refused, tool, context)
     end
   end
+
+  # The step's log says why nobody was asked about a tool that asks first.
+  defp covered_said({:ok, %{wait: _own_card}} = asks_again), do: asks_again
+
+  defp covered_said({:ok, done}) do
+    line = %{
+      level: "info",
+      message:
+        plain(
+          "default",
+          gettext_noop("The approval before it showed this change, so its yes let it run."),
+          []
+        )
+    }
+
+    {:ok, Map.update(done, :log, [line], &[line | &1])}
+  end
+
+  defp covered_said(failed), do: failed
 
   # The engine asked whether the tool runs a moment before (`MishkaAutomation.Engine.Needs`), and it was
   # turned off since: the step did nothing, and its run waits for it. What a rule of the site never

@@ -134,12 +134,21 @@ defmodule MishkaAutomation.StepType.Helpers do
       false
   """
   @spec from_run?(term()) :: boolean()
-  def from_run?(value) when is_list(value), do: Enum.any?(value, &from_run?/1)
+  def from_run?(value), do: paths(value) != []
 
-  def from_run?(value) when is_map(value) and not is_struct(value),
-    do: value |> Map.values() |> from_run?()
+  @doc """
+  The paths of every placeholder of `value`, in its text or in a text it holds at any depth.
 
-  def from_run?(value), do: placeholders(value) != []
+      iex> MishkaAutomation.StepType.Helpers.paths(%{"id" => "{{input.id}}", "tags" => ["new", "{{steps.a.output}}"]})
+      ["input.id", "steps.a.output"]
+  """
+  @spec paths(term()) :: [String.t()]
+  def paths(value) when is_list(value), do: Enum.flat_map(value, &paths/1)
+
+  def paths(value) when is_map(value) and not is_struct(value),
+    do: value |> Map.values() |> paths()
+
+  def paths(value), do: placeholders(value)
 
   @doc """
   `text` cut into its plain pieces and its placeholders, in order, read once byte by byte: at

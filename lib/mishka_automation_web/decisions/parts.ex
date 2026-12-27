@@ -639,6 +639,68 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   defp shown(value), do: value
 
   @doc """
+  What a yes to an approval step's card lets through beside the run going on (`lets` of
+  `MishkaAutomation.Decisions.Card`): each write by its tool, in the words its own card would say, and
+  the whole of it behind a line that opens. Nothing for a card that lists none, or that was refused.
+  Test ids: `card-lets`, each `card-let`, `card-let-lines`, `card-let-whole`.
+  """
+  attr(:card, :map, required: true)
+  attr(:class, :any, default: nil)
+
+  def lets_through(assigns) do
+    assigns = assign(assigns, :writes, let_through(assigns.card))
+
+    ~H"""
+    <div :if={@writes != []} class={@class} data-testid="card-lets">
+      <div class="text-[10.5px] font-bold text-[#6f6d68]">
+        {gettext("This yes also lets through")}
+      </div>
+      <ul class="m-0 mt-2 flex list-none flex-col gap-2 p-0">
+        <li
+          :for={write <- @writes}
+          class="rounded-xl border border-[#ecebe6] bg-white px-[13px] py-[11px] [overflow-wrap:anywhere]"
+          data-testid="card-let"
+        >
+          <div class="text-[12.5px] font-bold text-[#17161a]">{write["name"]}</div>
+          <div
+            class="mt-1 whitespace-pre-line text-[12.5px] font-medium leading-[1.6] text-[#3a382f]"
+            data-testid="card-let-lines"
+            phx-no-format
+          >{write["lines"]}</div>
+          <details :if={rows(write) != []} class="mt-1.5" data-testid="card-let-whole">
+            <summary class="cursor-pointer text-[12px] font-bold text-[#4f4bcc]">
+              {write["look"]["label"]}
+            </summary>
+            <dl class="m-0 mt-1.5 flex flex-col gap-2">
+              <div :for={row <- rows(write)}>
+                <dt class="text-[11.5px] font-bold text-[#17161a]">{row["name"]}</dt>
+                <dd
+                  class="m-0 whitespace-pre-line text-[12.5px] font-medium leading-[1.6] text-[#3a382f]"
+                  phx-no-format
+                >{row["value"]}</dd>
+              </div>
+            </dl>
+          </details>
+        </li>
+      </ul>
+      <p :if={@card.state == :open} class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]">
+        {gettext(
+          "It asks on a card of its own when any of this changes first, or when you are not one who may answer that card."
+        )}
+      </p>
+    </div>
+    """
+  end
+
+  defp let_through(%{state: state, answer_kind: kind, decision: %{"lets" => [_ | _] = writes}})
+       when state == :open or kind == :approved,
+       do: writes
+
+  defp let_through(_lists_none_or_refused), do: []
+
+  defp rows(write), do: get_in(write, ["look", "rows"]) || []
+
+  @doc """
   The lines the agent added under its request while the card waits
   (`MishkaAutomation.Decisions.Card.added_lines/1`), each with who wrote it and when: its own
   words, so they are set apart from what the call does. Nothing when it added none.

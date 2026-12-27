@@ -1597,6 +1597,62 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       end
     end
 
+    test "an approval's card says what its yes also lets through, on its page and on the run's, and one press does both",
+         ctx do
+      Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+      save = Tools.of("knowledge.save", ctx.site.id)
+      {:ok, _policy} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, save, :ask)
+      post = "<script>alert(1)</script> " <> String.duplicate("A litre. ", 200)
+
+      run =
+        run!(
+          ctx,
+          "One yes",
+          [
+            ask("ok", "Approve it"),
+            %{
+              "id" => "save",
+              "type" => "cms.tool_call",
+              "name" => "Save",
+              "settings" => %{
+                "tool" => "knowledge.save",
+                "args" => %{"title" => "Teapots", "text" => post}
+              }
+            }
+          ],
+          [%{"from" => "ok", "to" => "save"}]
+        )
+
+      view = open(ctx.conn)
+      {:ok, run_page, _html} = live(ctx.conn, "/admin/dashboard/automation/runs/" <> run.id)
+
+      for page <- [view, run_page] do
+        assert has_element?(page, "[data-testid=card-lets]", "This yes also lets through")
+        assert has_element?(page, "[data-testid=card-let]", "Knowledge: save")
+        assert has_element?(page, "[data-testid=card-let-lines]", "Title: Teapots")
+
+        assert has_element?(
+                 page,
+                 "[data-testid=card-let-whole] summary",
+                 "What it hands the tool"
+               )
+
+        assert has_element?(
+                 page,
+                 "[data-testid=card-let-whole]",
+                 String.trim(String.duplicate("A litre. ", 200))
+               )
+
+        refute has_element?(page, "[data-testid=card-lets] script")
+      end
+
+      view |> element("[data-testid=chosen-approve]") |> render_click()
+      render_submit(view, "question_confirm", %{})
+      drain()
+
+      assert MishkaAutomation.get_run!(run.id, ctx.opts).state == :succeeded
+    end
+
     test "a card kept with its tool's key in the title says the tool's name, wherever the page draws it",
          ctx do
       Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")

@@ -2487,6 +2487,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             </div>
           </div>
 
+          <Parts.lets_through card={%{@card | decision: @d}} class="mt-4" />
+
           <Parts.added_lines card={@card} class="mt-3.5" />
 
           <div :if={@question && @open && @options} class="mt-3.5" data-testid="chosen-options">

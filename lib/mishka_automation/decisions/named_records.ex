@@ -12,6 +12,8 @@ defmodule MishkaAutomation.Decisions.NamedRecords do
   shows the card (`of/2`), and says the names in the card's words and in its drawer (`put/2`). An id
   they may not read stays an id. Nothing is written, so the card stays what was asked.
 
+  The writes an approval's card lists (`lets`) are said the same way, each by its own tool.
+
   Only the inputs of the card's tool that name another record are looked at: a text that reads like
   an id is left as it is. Queries: one for each kind of record the card names, none for a card that
   names none.
@@ -26,12 +28,29 @@ defmodule MishkaAutomation.Decisions.NamedRecords do
   @ids Regex.compile!("\\A(?:- )?#{@uuid}(?:(?:, |\\n- )#{@uuid})*\\z", "i")
   @id Regex.compile!(@uuid, "i")
 
-  @typedoc "The ids a card names under the label of an input, each with its record's name."
-  @type t :: %{String.t() => %{String.t() => String.t()}}
+  @typedoc """
+  The ids a card names under the label of an input, each with its record's name; those of a write it
+  lists under `{:let, step}`.
+  """
+  @type t :: %{optional(String.t() | {:let, String.t()}) => map()}
 
   @doc "The names of the records `card` names by id, as `actor` may read them."
   @spec of(map() | nil, map()) :: t()
   def of(%{decision: %{} = decision, site_id: site_id}, actor) do
+    for %{"step" => step} = write <- decision["lets"] || [],
+        names = names_in(as_card(write), site_id, actor),
+        names != %{},
+        into: names_in(decision, site_id, actor),
+        do: {{:let, step}, names}
+  end
+
+  def of(_card, _actor), do: %{}
+
+  # A listed write in the shape of its tool's own card.
+  defp as_card(%{"tool" => tool, "lines" => lines} = write),
+    do: %{"tool" => tool, "body" => lines, "look" => write["look"]}
+
+  defp names_in(decision, site_id, actor) do
     with name when is_binary(name) <- tool(decision),
          %{resource: resource, action: action} when not is_nil(resource) <-
            Tools.of(name, site_id),
@@ -43,24 +62,36 @@ defmodule MishkaAutomation.Decisions.NamedRecords do
     end
   end
 
-  def of(_card, _actor), do: %{}
-
   @doc "`decision` with the names of `of/2` in its words and its drawer."
   @spec put(map() | nil, t()) :: map() | nil
   def put(decision, names) when names == %{} or is_nil(decision), do: decision
 
   def put(decision, names) do
     decision
-    |> put_body(names)
-    |> put_rows(names)
+    |> put_in_words(names)
+    |> put_lets(names)
   end
+
+  defp put_in_words(decision, names), do: decision |> put_body(names) |> put_rows(names)
+
+  defp put_lets(%{"lets" => [_ | _] = writes} = decision, names) do
+    writes =
+      for %{"step" => step} = write <- writes do
+        said = write |> as_card() |> put_in_words(Map.get(names, {:let, step}, %{}))
+        Map.merge(write, %{"lines" => said["body"], "look" => said["look"]})
+      end
+
+    %{decision | "lets" => writes}
+  end
+
+  defp put_lets(decision, _names), do: decision
 
   defp put_body(%{"body" => body} = decision, names) when is_binary(body) do
     lines =
       body
       |> String.split("\n")
       |> Enum.map_join("\n", fn line ->
-        case labelled(line, Map.keys(names)) do
+        case labelled(line, labels(names)) do
           {label, value} -> label <> ": " <> called(value, names[label])
           nil -> line
         end
@@ -70,6 +101,8 @@ defmodule MishkaAutomation.Decisions.NamedRecords do
   end
 
   defp put_body(decision, _names), do: decision
+
+  defp labels(names), do: for({label, _ids} when is_binary(label) <- names, do: label)
 
   defp put_rows(%{"look" => %{"rows" => rows} = look} = decision, names) when is_list(rows) do
     rows =

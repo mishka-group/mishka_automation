@@ -98,6 +98,7 @@ defmodule MishkaAutomation.Decisions.Audience do
   @typedoc "A person as the blocks read them, see the moduledoc."
   @type person :: %{
           optional(:reads_all) => boolean(),
+          optional(:asked) => [String.t()],
           at: Ash.Expr.t(),
           in: Ash.Expr.t(),
           deep: Ash.Expr.t(),
@@ -250,7 +251,8 @@ defmodule MishkaAutomation.Decisions.Audience do
 
   @doc "Whether the card names `person` (`user:<id>`)."
   @spec named_user(person()) :: Ash.Expr.t()
-  def named_user(person), do: expr(fragment("? @> ARRAY['user:' || ?::text]", asked, ^person.at))
+  def named_user(person),
+    do: expr(fragment("? @> ARRAY['user:' || ?::text]", ^asked(person), ^person.at))
 
   @doc """
   Whether the card names a permission `person` holds (`permission:<name>`), on the dashboard: a
@@ -259,13 +261,19 @@ defmodule MishkaAutomation.Decisions.Audience do
   @spec named_permission(person()) :: Ash.Expr.t()
   def named_permission(person) do
     expr(
-      ^asks_permission(expr(asked)) and
+      ^asks_permission(asked(person)) and
         exists(
           UserPermission,
-          user_id == ^person.in and ^asked_covered(expr(parent(asked)), expr(permission.name))
+          user_id == ^person.in and
+            ^asked_covered(asked(person, expr(parent(asked))), expr(permission.name))
         )
     )
   end
+
+  # Whom the card names, or those the person is asked about in its place (`answers_as?/3`).
+  defp asked(person, own \\ expr(asked))
+  defp asked(%{asked: names}, _own), do: expr(fragment("?::text[]", ^names))
+  defp asked(_person, own), do: own
 
   # The card asks for some permission.
   defp asks_permission(asked),
@@ -300,7 +308,7 @@ defmodule MishkaAutomation.Decisions.Audience do
 
   defp role_clause(person, level, sites) do
     expr(
-      ^asks_role(level) and
+      ^asks_role(level, asked(person)) and
         exists(run.workflow.project.members, user_id == ^person.in and ^reaches(level, sites))
     )
   end
@@ -316,16 +324,16 @@ defmodule MishkaAutomation.Decisions.Audience do
   def reaches(level, sites),
     do: expr(may_answer == true and ^ProjectRole.answering_expr(level, sites))
 
-  defp asks_role(:publisher),
+  defp asks_role(:publisher, asked),
     do:
       expr(
         fragment(
           "EXISTS (SELECT 1 FROM unnest(?) AS n WHERE n LIKE 'role:%' AND n NOT IN ('role:viewer', 'role:runner', 'role:editor'))",
-          asked
+          ^asked
         )
       )
 
-  defp asks_role(level), do: expr(fragment("? = ANY(?)", ^"role:#{level}", asked))
+  defp asks_role(level, asked), do: expr(fragment("? = ANY(?)", ^"role:#{level}", ^asked))
 
   @doc "Whether the card names `person` in any way."
   @spec named(person(), sites()) :: Ash.Expr.t()
@@ -538,7 +546,7 @@ defmodule MishkaAutomation.Decisions.Audience do
             Wait,
             ^plain and purpose not in [:level, :share] and
               run.workflow.project_id == parent(project_id) and
-              ^asks_role(level)
+              ^asks_role(level, expr(asked))
           )
       )
     end)
@@ -592,6 +600,23 @@ defmodule MishkaAutomation.Decisions.Audience do
   end
 
   def may?(_wait, _nobody), do: false
+
+  @doc """
+  Whether `person`, who may answer the card `wait`, could answer a card of the same run that asks
+  `names` instead (`user:`, `permission:` and `role:` names), by the same rule. One query, none when
+  the card itself asks the same people or `names` names them.
+  """
+  @spec answers_as?(map(), [String.t()], map()) :: boolean()
+  def answers_as?(%{id: wait_id, site_id: site_id, asked: asked}, names, %{id: id} = person) do
+    args = args(person)
+    asked_of = args.person_id |> person(args.person_site_id) |> Map.put(:asked, names)
+
+    Enum.sort(names) == Enum.sort(asked) or "user:#{id}" in names or
+      Wait
+      |> Ash.Query.for_read(:engine_read)
+      |> Ash.Query.filter(id == ^wait_id and ^waits_for(asked_of, false, {:site, site_id}))
+      |> Ash.exists?(tenant: site_id, authorize?: false)
+  end
 
   @doc """
   What locks the card for `person`: of an MCP hub card `:none`, `:rights`, `:master_only` or `:own`, of a

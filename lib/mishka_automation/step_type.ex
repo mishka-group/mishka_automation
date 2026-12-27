@@ -480,6 +480,17 @@ defmodule MishkaAutomation.StepType do
       names the step only.
       """
 
+    callback :covered, [settings :: struct() | nil, context :: map()], map() | nil,
+      optional: true,
+      doc: """
+      What a step whose type asks a person by itself would change, for the card of an approval before
+      it (`MishkaAutomation.Engine.CoveredWrites`, ADR 0061): `tool` and `name`, `lines` (the words its
+      own card says), `look` (its `label` and `rows`, the whole of them), `handed` (the mark of them) and `answered_by` (who may answer its own card). The
+      yes to that card then counts for the step's own ask while the mark stays the same:
+      `run/2` finds it as `context.yes`. nil for a step that changes nothing, cannot run, or whose
+      change cannot be told: it asks for itself. `context` is as for `card/2`.
+      """
+
     callback :cannot, [settings :: struct() | nil, context :: map()], String.t() | nil,
       optional: true,
       doc: """
@@ -865,6 +876,12 @@ defmodule MishkaAutomation.StepType do
   def card(module, settings, context) do
     if function_exported?(module, :card, 2),
       do: module.card(settings, context) |> marked()
+  end
+
+  @doc "What a step of the type `module` would change, for the card of an approval before it (`c:covered/2`), or nil."
+  @spec covered(module(), struct() | nil, map()) :: map() | nil
+  def covered(module, settings, context) do
+    if function_exported?(module, :covered, 2), do: module.covered(settings, context)
   end
 
   defp marked(nil), do: nil

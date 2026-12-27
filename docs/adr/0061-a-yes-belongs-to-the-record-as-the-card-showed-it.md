@@ -36,6 +36,16 @@ query on the id, with no way to add a condition), and `after_transaction` hooks 
    (1, 4, 24 or 72 on the Settings page), counted from the answer. The first look claims the call.
 6. **A card of a workflow keeps what it had** (ADR 0045): its step holds the values themselves, says
    them, and asks again when they are no longer the same.
+   **One yes for one write** (2026-12-27). A workflow that asks before it saves met its tool's own "Ask
+   first" right after, and asked the same person twice about the same values. So the card of an approval
+   says each write after it under "This yes also lets through", in the words and with the mark of the
+   write's own card, and its yes answers that card too (`Engine.CoveredWrites`). It holds for the next
+   round of that step in that run, for the values and the record the card showed, and for a yes of a
+   person who could answer the tool's own card. When any of it is not so, the step asks on its own card,
+   which says what changed. The site's rule is met, not lifted: what the site keeps for a person or never
+   allows, a risk class, a step's Guard and a line of the blocklist are never covered. Neither is a write
+   the card did not list: one of a value made after the card, one behind a split, the sixth one, or one of
+   a card older than this.
 
 7. **A card says to each reader what they may open** (2026-12-26). Its words are the record's, so
    whoever could answer it (`Decisions.Audience.hub_lock/1` is `:none`) reads all of it. Everyone

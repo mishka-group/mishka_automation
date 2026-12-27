@@ -834,3 +834,6 @@
 - A recording that no model writes out, and a file that cannot be read, is refused before it is stored: Capture left it
   in the media library.
 - "Add a note" leads to Capture to upload a file, and an upload says in words what a file may be.
+- The card of an approval says what its yes also lets through: the changes the steps after it make, value by value.
+  That yes counts for a tool that asks first too, so nobody is asked twice about the same change. When a value or the
+  record changed since, the step asks on a card of its own and says what changed.

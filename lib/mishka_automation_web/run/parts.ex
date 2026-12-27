@@ -170,6 +170,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
             </.link>
           </:all>
         </MishkaAutomationWeb.Decisions.Parts.handed_on>
+        <MishkaAutomationWeb.Decisions.Parts.lets_through :if={@card} card={@card} class="mt-2.5" />
         <p :if={!@card} class="m-0 mt-1 text-[12.5px] font-medium">
           {gettext(
             "The run is parked and costs nothing while it waits. It goes on when one of the people who may answer says yes."
