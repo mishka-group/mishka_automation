@@ -251,6 +251,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   def handle_info({:form_saved, :create, %TaskForm{} = saved}, socket),
     do: {:noreply, socket |> NewTask.made(saved) |> read()}
 
+  def handle_info({:site_picked, TaskForm, site_id}, socket),
+    do: {:noreply, NewTask.on_site(socket, site_id)}
+
   def handle_info({:form_saved, :create, %HostForm{host: host}}, socket),
     do: {:noreply, WorkspaceCard.added(socket, host)}
 
