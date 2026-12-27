@@ -62,6 +62,17 @@ defmodule MishkaAutomationWeb.RunStoppedPageTest do
     read
   end
 
+  # A node whose sites speak German: the processes the engine runs a step in speak it too.
+  defp in_german! do
+    was = Application.fetch_env!(:gettext, :default_locale)
+    Application.put_env(:gettext, :default_locale, "de")
+    on_exit(fn -> Application.put_env(:gettext, :default_locale, was) end)
+  end
+
+  # The run as a row from before `call_stopped_by` was kept reads.
+  defp old(run),
+    do: update_in(run.step_runs, &Enum.map(&1, fn row -> %{row | call_stopped_by: nil} end))
+
   defp attempts(ctx, run), do: run |> step_runs(opts(ctx)) |> Enum.map(& &1.attempt)
 
   defp cap!(ctx, cap) do
@@ -195,6 +206,46 @@ defmodule MishkaAutomationWeb.RunStoppedPageTest do
       create_user_with_permissions!(["admin:dashboard:automation:run"], site_id: ctx.site.id)
 
     assert Page.held_by(run, viewer) == nil
+  end
+
+  describe "in another language" do
+    setup do: in_german!()
+
+    test "the budget is linked, on the limit of one run", ctx do
+      budget!(ctx.site, cap: 200, period: :day)
+      budget = budget!(ctx.site, cap: 100, per_run: "0.5")
+      run = run!(ctx)
+
+      assert "[de] " <> _said = hd(run.step_runs).error
+      assert {%{path: path}, [_one]} = queries(fn -> Page.held_by(run, ctx.admin) end)
+      assert path =~ "budget=#{budget.id}"
+      assert path =~ "field=per_run"
+    end
+
+    test "the group is linked, with no query", ctx do
+      run = run!(ctx, %{"name" => "Letters", "budget" => 0.5})
+      assert "[de] " <> _said = hd(run.step_runs).error
+      assert {%{group: "main"}, []} = queries(fn -> Page.held_by(run, ctx.admin) end)
+    end
+
+    test "the provider's Limits are linked", ctx do
+      provider = cap!(ctx, 5)
+      usage!(ctx.site, provider: provider.kind, provider_id: provider.id, cost: "4.50")
+      run = run!(ctx)
+      assert "[de] " <> _said = hd(run.step_runs).error
+      assert %{path: path} = Page.held_by(run, ctx.admin)
+      assert path =~ "#{provider.slug}"
+    end
+  end
+
+  test "a run from before its step kept what stopped it is read by its sentence", ctx do
+    group = run!(ctx, %{"name" => "Letters", "budget" => 0.5})
+    assert %{group: "main"} = group |> old() |> Page.held_by(ctx.admin)
+
+    budget = budget!(ctx.site, cap: 100, per_run: "0.5")
+    assert %{path: path} = ctx |> run!() |> old() |> Page.held_by(ctx.admin)
+    assert path =~ "budget=#{budget.id}"
+    assert path =~ "field=per_run"
   end
 
   test "a run that failed for another reason, or whose budget is gone, has no link", ctx do

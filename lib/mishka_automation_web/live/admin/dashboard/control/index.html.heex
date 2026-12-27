@@ -200,7 +200,7 @@ SPDX-License-Identifier: Apache-2.0
       filtered?={filtered?(@args)}
     />
 
-    <Parts.trace_gone :if={@trace[:gone?]} />
+    <Parts.trace_gone :if={@trace[:gone?]} user={@current_user} />
     <Parts.trace :if={@trace && !@trace[:gone?]} trace={@trace} only?={@filters.only?} />
     <ReceiptParts.receipt_gone :if={@rtrace[:gone?]} land?={@land == @rtrace.receipt_id} />
     <ReceiptParts.receipt_trace

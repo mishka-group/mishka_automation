@@ -39,9 +39,10 @@ defmodule MishkaAutomation.AI.Call do
     1. The model: the job's (`MishkaAutomation.AI.Models.for_job/3`, with its effort, its
        fallback and every key it may try) or the named model's (`for_model/3`).
     2. The plugins of `"automation:ai:before_call"`, handed `%{kind:, request:, site_id:, job:,
-       provider:, model:, effort:, fallback:, fall_back: nil, stop: nil, hold: nil}` (`kind` is `:text`,
+       provider:, model:, effort:, fallback:, fall_back: nil, stop: nil, call_stopped_by: nil, hold: nil}` (`kind` is `:text`,
        `:object`, `:stream` or `:turn`; `effort` the job's, or the request's over it): a plugin stops the call with a sentence in
-       `stop` (and in `hold` what may give it room again, `t:hold/0`), changes the request (a redaction, a policy), or moves the call to the job's
+       `stop` (in `call_stopped_by` what stopped it, `t:MishkaAutomation.Spend.Gate.call_stopped_by/0`, which the row
+       of its step keeps, and in `hold` what may give it room again, `t:hold/0`), changes the request (a redaction, a policy), or moves the call to the job's
        fallback with `fall_back: %{why: atom, said: sentence}` (the budget gate at a warning
        line, `MishkaAutomation.AI.Hooks.BudgetGate`, #258): the answer then says
        `fell_back: %{from:, why:, said:}`, for the step's log. A fallback that cannot be used
@@ -190,7 +191,7 @@ defmodule MishkaAutomation.AI.Call do
   alias MishkaAutomation.AI.{Auth, Limits, Models, Provider, Said}
   alias MishkaAutomation.AI.Call.{Answer, Request, Wire}
   alias MishkaAutomation.{Events, ModelJob, ModelProvider, Plugins, Spend}
-  alias MishkaAutomation.Spend.{Cut, GroupCap, InFlight}
+  alias MishkaAutomation.Spend.{Cut, Gate, GroupCap, InFlight}
   alias MishkaInstaller.Event.Hook
   alias ReqLLM.{Context, StreamResponse}
   alias ReqLLM.Message.ContentPart
@@ -217,10 +218,15 @@ defmodule MishkaAutomation.AI.Call do
 
   @typedoc """
   An error the same call would meet again, as a step answers one: its sentence, and `why` it is
-  final: `:stopped` by a budget, a cap or a plugin before it was sent, or `:turned_down` by the
-  provider.
+  final: `:stopped` by a budget, a cap or a plugin before it was sent (`call_stopped_by` says which), or
+  `:turned_down` by the provider.
   """
-  @type final :: %{message: String.t(), retryable: false, why: :stopped | :turned_down}
+  @type final :: %{
+          required(:message) => String.t(),
+          required(:retryable) => false,
+          required(:why) => :stopped | :turned_down,
+          optional(:call_stopped_by) => Gate.call_stopped_by()
+        }
 
   @typedoc """
   What holds a call: the id of the budget or the model provider whose cap has no room for it, the
@@ -395,9 +401,9 @@ defmodule MishkaAutomation.AI.Call do
   ## The plugins
 
   defp before_call(kind, request, chosen) do
-    case checked(kind, request, chosen, chosen.fallback) do
+    case passed(kind, request, chosen, chosen.fallback) do
       {:ok, changed, data} -> changed |> again(request, chosen) |> placed(data)
-      {:error, sentence} -> {:error, final(sentence, :stopped, request)}
+      {:stopped, sentence, by} -> {:error, stopped_for_good(sentence, by, request)}
       held -> held
     end
   end
@@ -405,10 +411,17 @@ defmodule MishkaAutomation.AI.Call do
   # A fallback, and each new try, passes the plugins as a call of its own, with no fallback to move
   # to, and stays on its model.
   defp before_next(kind, request, chosen) do
-    case checked(kind, request, chosen, nil) do
+    case passed(kind, request, chosen, nil) do
       {:ok, changed, _data} -> {:ok, changed, chosen}
-      {:error, sentence} -> {:error, final(sentence, :stopped, request)}
+      {:stopped, sentence, by} -> {:error, stopped_for_good(sentence, by, request)}
       held -> held
+    end
+  end
+
+  defp stopped_for_good(sentence, by, request) do
+    case final(sentence, :stopped, request) do
+      %{} = error -> Map.put(error, :call_stopped_by, by)
+      sentence -> sentence
     end
   end
 
@@ -432,6 +445,11 @@ defmodule MishkaAutomation.AI.Call do
   @spec checked(atom(), Request.t(), map(), struct() | nil) ::
           {:ok, Request.t(), map()} | {:held, hold()} | {:error, String.t()}
   def checked(kind, request, chosen, fallback) do
+    with {:stopped, sentence, _by} <- passed(kind, request, chosen, fallback),
+         do: {:error, sentence}
+  end
+
+  defp passed(kind, request, chosen, fallback) do
     data = %{
       kind: kind,
       request: request,
@@ -446,38 +464,43 @@ defmodule MishkaAutomation.AI.Call do
       fallback_server_fallback: fallback && server_fallback(kind, request, on_fallback(fallback)),
       fall_back: nil,
       stop: nil,
+      call_stopped_by: nil,
       hold: nil
     }
 
     case MishkaAutomation.Helpers.Chain.run(@before_call, data) do
-      %{stop: stop, hold: hold} when is_binary(stop) and stop != "" ->
-        stopped(stop, hold, request)
+      %{stop: stop} = data when is_binary(stop) and stop != "" ->
+        stopped(data, request)
 
       %{request: %Request{} = changed} = data ->
         {:ok, changed, data}
 
       {:raised, plugin} ->
-        {:error,
+        {:stopped,
          plain("default", gettext_noop("Held: a plugin failed: {$plugin}."),
            plugin: inspect(plugin)
-         )}
+         ), %{}}
 
       :cannot_run ->
-        {:error,
+        {:stopped,
          plain(
            "default",
            gettext_noop("Held: the plugins that check model calls cannot run now."),
            []
-         )}
+         ), %{}}
 
       _other ->
-        {:error, plain("default", gettext_noop("A plugin refused this call."), [])}
+        {:stopped, plain("default", gettext_noop("A plugin refused this call."), []), %{}}
     end
   end
 
   # Only a step of a run can wait for room.
-  defp stopped(_stop, %{} = hold, %{step_run_id: id}) when is_binary(id), do: {:held, hold}
-  defp stopped(stop, _hold, _request), do: {:error, stop}
+  defp stopped(%{hold: %{} = hold}, %{step_run_id: id}) when is_binary(id), do: {:held, hold}
+
+  defp stopped(%{stop: stop, call_stopped_by: %{} = by}, _request) when not is_struct(by),
+    do: {:stopped, stop, by}
+
+  defp stopped(%{stop: stop}, _request), do: {:stopped, stop, %{}}
 
   # The models the provider may ask itself when this call's model refuses: none for a stream
   # (`MishkaAutomation.AI.Call.Wire`), for a call that names its model, for a job that must

@@ -102,6 +102,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       MishkaAutomationWeb.SidebarMenu.permissions("automation.people.person")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :person})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   require Ash.Query
@@ -112,7 +113,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   alias MishkaAutomation.People.{AccessForm, CmsAccess, Roster}
   alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Workflow.Trust
-  alias MishkaAutomationWeb.{Components, Leave, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, RecordSite, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Follows
   alias MishkaAutomationWeb.Live.Refresh
@@ -1062,7 +1063,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           status={:empty}
           title={gettext("This person is not here")}
           text={
-            gettext("Nobody of the sites you read has this address. They may belong to another site.")
+            RecordSite.why(
+              @current_user,
+              gettext(
+                "Nobody of the sites you read has this address. They may belong to another site."
+              )
+            )
           }
         >
           <:action>

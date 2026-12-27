@@ -65,6 +65,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.runs.show")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :run})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   require Ash.Query
@@ -91,7 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Triggers.Gather
-  alias MishkaAutomationWeb.{Components, Design, Leave, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Design, Leave, RecordSite, UIAdapter}
   alias MishkaAutomationWeb.Decisions.{Press, RejectWindow}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
   alias MishkaAutomationWeb.Run.{InputOutput, KeptNote, Page, Parts, StepVerdicts, Words}

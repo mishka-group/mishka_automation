@@ -12,6 +12,7 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishTest do
   use MishkaAutomation.Test.Case, async: false
 
   import MishkaAutomation.Test.{Evals, Factory}
+  import MishkaAutomation.Test.Spend, only: [budget!: 2, usage!: 2]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.{EvalRun, Scope, Version, Workflow}
@@ -317,6 +318,24 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishTest do
     assert %{said: :not_checked, run: silent, why: [why | _more]} = try_draft!(ctx)
     assert %{no_result: 12, worse: 0} = silent
     assert why =~ "12 of 12 examples gave no result. The provider answered 402"
+  end
+
+  for language <- ["en", "de"] do
+    test "a budget that is spent stops the try, and the prompt is not judged by it: #{language}",
+         ctx do
+      was = Application.fetch_env!(:gettext, :default_locale)
+      Application.put_env(:gettext, :default_locale, unquote(language))
+      on_exit(fn -> Application.put_env(:gettext, :default_locale, was) end)
+
+      draft!(ctx, titles("Write freely"))
+      budget!(ctx.site, cap: 20)
+      usage!(ctx.site, cost: "20")
+
+      assert %{said: :not_checked, run: run} = try_draft!(ctx)
+      assert %{state: :failed, worse: 0} = run
+      assert unmarked(run.failure) =~ "budget"
+      refute_received {:ai_stand_in, _port, _seen}
+    end
   end
 
   test "the owner and who answers its cards hear of it, when the publisher says so", ctx do

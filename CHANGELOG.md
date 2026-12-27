@@ -13,8 +13,18 @@
 - A decision card says a text with HTML in words, without its tags, each link's and picture's address behind its words,
   and names the record by its title. Its id and the text as it is written are in the details. A text with a script, a
   style or a tag that is not known is said as it is written, so a yes hides nothing.
+- A master on the page of one workflow, run, card, coding task, machine, bot, suite, MCP, key, server, note, skill,
+  connection, provider or person who picks another site in the top bar comes to that site's list, with a line that says
+  whose the record was. Before, the page said that it was deleted. Opened from a link with another site picked, the page
+  says which site is looked at and where to pick another.
+- "New task" on Coding agents and "Add a case" of a suite say when the site, or the picked project, has no connection to
+  GitHub yet, with the way to Settings, Connections. The line under Connection says whether there is none, one that is
+  used by itself, or more to pick from. Before, an empty field read "The only one of this site".
 - An AI step whose request the provider turned down, or that a budget stopped for good, is not tried again on a site of
   any language. Before, only a site in English knew it: every other one tried the step again.
+- A run and an answer of the assistant that a budget, a provider's cap or a group's budget stopped link it on a site of
+  any language, and an example tried while a budget is spent is not counted as a wrong one. Before, only a site in
+  English had the links.
 - A server of your own that writes out speech and has no chat is added without a sentence that reads as a failure: the
   window says that it is added, that it gives no list of its models where that is so, and where to pick its model. A
   refused key and a server that does not answer stay errors.

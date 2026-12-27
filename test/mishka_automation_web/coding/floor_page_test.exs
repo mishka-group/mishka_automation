@@ -133,6 +133,72 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       |> tap(fn _html -> render_async(view) end)
     end
 
+    @unconnected "#coding-task-window [data-testid=coding-unconnected]"
+
+    test "says that the site has no connection yet, with the way to make one", ctx do
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+      assert says?(view, @unconnected, "This site has no connection to GitHub yet")
+
+      assert has_element?(
+               view,
+               "[data-testid=coding-unconnected-open][href='#{Routes.settings_path("connections")}']"
+             )
+
+      assert has_element?(view, "#coding-task-window", "There is none to pick yet.")
+      assert has_element?(view, "#coding-task-window", "Write the whole owner/name.")
+      refute has_element?(view, "#coding-task-window", "the connection reaches")
+    end
+
+    defp pick_project(view, project) do
+      view
+      |> element("#coding-task-window [id^=search-select-][id$=-project_id]")
+      |> render_hook("relation_select", %{
+        "filter" => "project_id",
+        "id" => project.id,
+        "label" => project.name
+      })
+
+      render_async(view)
+    end
+
+    test "says which connection it uses, and when none is for its project", ctx do
+      by = [actor: ctx.admin, tenant: ctx.site.id]
+      other = create_project!([name: "Blog"], by)
+      _theirs = CodeShelf.connection!(by, %{who: :projects, project_ids: [other.id]})
+      CodeShelf.stand!(%{"GET /user/repos" => [CodeShelf.repository()]})
+
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+      assert says?(view, @unconnected, "No connection to GitHub is for this project")
+
+      pick_project(view, other)
+      refute has_element?(view, @unconnected)
+      assert has_element?(view, "#coding-task-window", "There is one for this project.")
+
+      _second = CodeShelf.connection!(by, %{name: "Code two"})
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+      pick_project(view, other)
+      assert has_element?(view, "#coding-task-window", "Pick one when there is more than one")
+      refute has_element?(view, @unconnected)
+    end
+
+    test "says it to a master on All sites for the site they pick", ctx do
+      AdminSite.keep(ctx.master, "all")
+      view = open(ctx.master_conn)
+      press(view, "agents-new-task")
+      refute has_element?(view, @unconnected)
+      assert has_element?(view, "#coding-task-window", "Pick one when there is more than one")
+
+      view
+      |> element("#coding-task-window form")
+      |> render_change(%{"form" => %{"site_id" => ctx.site.id}, "_target" => ["form", "site_id"]})
+
+      _read = render_async(view)
+      assert says?(view, @unconnected, "This site has no connection to GitHub yet")
+    end
+
     test "from an issue stands under Ready, and can be pulled", ctx do
       view = open(ctx.conn)
       assert has_element?(view, "[data-testid=coding-ready-none]")

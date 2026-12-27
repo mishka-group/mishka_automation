@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
   alias MishkaAutomationWeb.Control.MapZoom
   alias MishkaAutomationWeb.Control.Trace
+  alias MishkaAutomationWeb.RecordSite
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
 
@@ -1698,6 +1699,8 @@ defmodule MishkaAutomationWeb.Control.Parts do
 
   ## The trace
 
+  attr(:user, :map, required: true)
+
   @doc """
   The short note in the trace's place when the address names a run the reader cannot see: gone,
   or in a site or a project not theirs, in the words of One run's page.
@@ -1711,8 +1714,11 @@ defmodule MishkaAutomationWeb.Control.Parts do
     >
       <span class="text-[13px] font-semibold text-[#17161a]">{gettext("This run is not here")}</span>
       <span class="text-xs font-medium text-[#6f6d68]">
-        {gettext(
-          "It may have been deleted, it belongs to a project you cannot see, or it was a try, which is not kept once its page is closed."
+        {RecordSite.why(
+          @user,
+          gettext(
+            "It may have been deleted, it belongs to a project you cannot see, or it was a try, which is not kept once its page is closed."
+          )
         )}
       </span>
       <span class="flex-auto"></span>
