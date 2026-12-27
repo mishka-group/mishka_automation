@@ -44,7 +44,8 @@ branch the repository keeps for itself, and answers the open one when the branch
 only read there: it tells nobody, closes no issue but the one it is handed for, and shows no HTML.
 
 The step "Open a pull request" (`github.pull_request`) does the same in a workflow. It is an outside action, so
-it asks a person below level 3. Its Repository list is read from GitHub, searched and paged.
+it asks a person at levels 1 to 3, at 3 unless a confidence source says that the step is sure
+(`MishkaAutomation.Trust.Gate`), and runs alone at level 4. Its Repository list is read from GitHub, searched and paged.
 
 **From the yes to the pull request** (`Coding.Opening`). With the setting "Coding task"
 (`{{steps.<id>.output.task_id}}`) the step looks after the push as well:

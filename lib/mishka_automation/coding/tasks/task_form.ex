@@ -466,7 +466,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Opening a pull request is an outside action. At level 1 and 2 a person says yes first."
+                "Opening a pull request is an outside action. Below level 4 a person says yes first."
               )
             end
           end
