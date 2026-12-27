@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteReach do
   A fresh note whose memory is kept in another system than before is indexed again into it, and
   its pieces forgotten in the old one (only when a plugin added a store).
 
-  A fresh note's held reason is cleared.
+  A fresh note's held reason is cleared, and a note that goes to another memory gets the line of a
+  move in its history.
   """
 
   use Ash.Resource.Change
@@ -26,12 +27,12 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteReach do
   alias Ash.Changeset
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.{KnowledgeItem, KnowledgePiece}
-  alias MishkaAutomation.Resources.Changes.KnowledgeNoteItem
+  alias MishkaAutomation.Resources.Changes.{KnowledgeNoteItem, KnowledgeNoteLife}
 
   @stamped [:memory_id, :scope, :project_id, :workflow_id, :run_id, :step_id, :owner_id]
 
   @impl true
-  def change(changeset, _opts, _context) do
+  def change(changeset, _opts, context) do
     was = changeset.data.state
 
     changeset
@@ -41,9 +42,17 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteReach do
         _held -> changeset
       end
     end)
+    |> moved(context.actor)
     |> Changeset.after_action(fn changeset, note ->
       searched(was, note, changeset.data.memory_id)
     end)
+  end
+
+  defp moved(changeset, actor) do
+    case Changeset.changing_attribute?(changeset, :memory_id) do
+      true -> KnowledgeNoteLife.logged(changeset, :moved, actor)
+      false -> changeset
+    end
   end
 
   defp searched(:fresh, %{state: :fresh} = note, from), do: restamp(note, from)

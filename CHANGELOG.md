@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- The Sharing tab of a note says who did each step, "Only me" too, and a move is a line of its own that names both
+  memories to whoever may read them, also when a yes to a share request moved the note.
 - A tool of the hub that answers a note's text says it is data, as `knowledge.search` does. A note that waits for a
   person is told by its title and state, without its text. `automation:knowledge_item:list` with `include: ["pieces"]`
   answers instead of failing.
