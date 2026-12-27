@@ -77,7 +77,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
 
   defp hello(checks \\ []) do
     checks = Enum.map(checks, &Map.take(&1, ~w(task attempt round)))
-    %{"version" => "0.3.0", "agents" => [], "boxes" => ["container"], "checks" => checks}
+    %{"version" => "0.0.1", "agents" => [], "boxes" => ["container"], "checks" => checks}
   end
 
   defp door(ctx, path, body, key \\ nil) do

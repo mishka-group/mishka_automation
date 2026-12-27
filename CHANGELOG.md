@@ -293,8 +293,7 @@
   the site too. Who may add projects and has none on a site is offered one named after them, not a second "General".
 - "New task" and "Give it to an agent" empty the picked machine when another agent is picked.
 - The window "Connect" of a template's setup stands over the whole page: its top lay under the admin's top bar.
-- An agent that a runner started hands its commits in through the runner, so its sandbox needs no way to the site. The
-  site gives tasks to runner 0.3.0 and later.
+- An agent that a runner started hands its commits in through the runner, so its sandbox needs no way to the site.
 - A coding task that names no checks must pass Format, Compile and Tests. Credo and Dialyzer are ticked for a repository
   that has them, and a round without a result names the check that said nothing and why.
 - A machine without Docker or without its image says that it has no sandbox to start.
@@ -539,7 +538,7 @@
   by name, and the task says who did and when.
 - Generate, Extract, Classify and Answer from notes can be done by your own coding agent instead of a model
   with the site's key, which answers when no machine took the step in time.
-- The runner of the coding agents (0.2.0) pushes what passed its checks to a new branch, after a person's yes. It
+- The runner of the coding agents pushes what passed its checks to a new branch, after a person's yes. It
   goes only to the repositories the machine's owner names on that machine, `MISHKA_RUNNER_PUSHES_TO`, and with
   their own git login.
 - A coding agent hears with its claim what keeps its work from passing, such as a repository the site cannot
