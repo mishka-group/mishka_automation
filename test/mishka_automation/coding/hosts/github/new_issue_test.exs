@@ -58,7 +58,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.NewIssueTest do
   end
 
   # The step after GitHub answered with `more` of the issue 12; `may` is what the writer may do there.
-  defp look!(ctx, more, may \\ "read") do
+  defp look!(ctx, more, may) do
     stand!(%{
       "GET #{@repo}/collaborators/mallory/permission" => may,
       "GET #{@repo}/issues/12" =>
