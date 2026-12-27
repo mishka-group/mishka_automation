@@ -202,6 +202,11 @@ defmodule MishkaAutomation.Decisions.Card do
         sub_field :rows, list(struct()), structs: true do
           field :name, String.t(), enforce: true, derives: "validate(string, max_len=60)"
           field :value, String.t(), default: "", derives: "validate(string, max_len=20000)"
+
+          field :aside, boolean(),
+            derives: "validate(optional=[boolean])",
+            doc:
+              "Whether the write's lines leave it to the whole, as `aside` of the card's own look."
         end
       end
 

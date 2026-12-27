@@ -334,7 +334,12 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
       body = unmarked(card.decision["body"])
       assert body =~ "About: Our first mug What it changed: A shorter first line."
       assert body =~ "What you should check: The price, 9 euros."
-      assert %{"name" => "Content", "value" => @new} in card.decision["look"]["rows"]
+
+      assert Enum.any?(
+               card.decision["look"]["rows"],
+               &match?(%{"name" => "Content", "value" => @new}, &1)
+             )
+
       assert content(ctx, "Our first mug") =~ "costs 9 euros"
 
       assert answer!(ctx, run, @approved).state == :succeeded

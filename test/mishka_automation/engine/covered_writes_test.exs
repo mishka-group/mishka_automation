@@ -2,6 +2,38 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+defmodule MishkaAutomation.Engine.CoveredWritesTest.Marked do
+  @moduledoc "The write of a \"Use a CMS tool\" step, its record's id marked as left to the whole."
+  use MishkaAutomation.StepType,
+    key: "test.marked_write",
+    label: "Marked write",
+    summary: "Lists the write of a tool with the id of its record aside.",
+    kind: :tool,
+    effect: :undoable,
+    repeat: :keyed,
+    outcomes: ["ok"]
+
+  alias MishkaAutomation.StepType.ToolCall
+
+  @impl MishkaAutomation.StepType
+  def covered(_settings, %{data: %{"input" => input}} = context) do
+    write = %{tool: "hub_ledger:entry:update", args: Map.take(input, ["id", "title"])}
+    {:ok, settings} = ToolCall.Settings.builder(write)
+
+    settings
+    |> ToolCall.covered(context)
+    |> update_in([:look, "rows"], &Enum.map(&1, fn row -> aside(row) end))
+  end
+
+  defp aside(%{"name" => "Id"} = row), do: Map.put(row, "aside", true)
+  defp aside(row), do: row
+
+  @impl Jido.Action
+  def run(_params, _context), do: {:ok, %{outcome: "ok", output: %{}}}
+
+  def call(%{modules: modules} = data), do: {:reply, %{data | modules: modules ++ [__MODULE__]}}
+end
+
 defmodule MishkaAutomation.Engine.CoveredWritesTest do
   @moduledoc """
   One yes for one write (ADR 0061): the card of an approval lists what the "Use a CMS tool" steps after
@@ -15,14 +47,17 @@ defmodule MishkaAutomation.Engine.CoveredWritesTest do
   require Ash.Query
 
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
+  import Phoenix.LiveViewTest, only: [render_component: 2]
 
   alias MishkaAutomation.{BlockRule, HubServer, Scope, Tools, Wait}
   alias MishkaAutomation.Engine.CoveredWrites
+  alias MishkaAutomation.Engine.CoveredWritesTest.Marked
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hooks.{HubLedgerActions, WorkSteps}
   alias MishkaAutomation.Test.HubLedger.Entry
   alias MishkaAutomation.Test.{OutsideServer, Work}
+  alias MishkaAutomationWeb.Decisions.Parts
   alias MishkaCmsCore.Agent.Actions
   alias MishkaCmsCore.Notify.Notification
 
@@ -252,6 +287,27 @@ defmodule MishkaAutomation.Engine.CoveredWritesTest do
       yes!(ctx, card, nil, %{"lets" => %{"save" => write["handed"]}})
       asks_itself!(ctx, run)
     end
+  end
+
+  test "a row the write's look marks aside is off the lines, and the whole holds it", ctx do
+    :ok = plug_in(:step_types, Marked)
+    marked = %{"id" => "save", "type" => "test.marked_write", "name" => "Save it"}
+    run = run!(ctx, [approval(), marked])
+
+    assert [%{state: :open, decision: %{"lets" => [%{"look" => look}]}} = card] = cards(ctx, run)
+    assert [%{"name" => "Id"} = row] = Enum.filter(look["rows"], & &1["aside"])
+    assert row["value"] == ctx.entry.id
+
+    page = (&Parts.lets_through/1) |> render_component(%{card: card}) |> LazyHTML.from_fragment()
+    said = page |> LazyHTML.query("[data-testid=card-let-lines]") |> LazyHTML.text()
+    assert unmarked(said) =~ "Record: The old title"
+    refute said =~ ctx.entry.id
+
+    assert page |> LazyHTML.query("[data-testid=card-let-whole]") |> LazyHTML.text() =~
+             ctx.entry.id
+
+    yes!(ctx, card)
+    assert state(ctx, run) == :succeeded
   end
 
   describe "who said yes" do
