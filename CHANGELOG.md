@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- Needs ash 3.43.0 and ash_json_api 1.9.0, with their safety fixes. A caller without an account is refused a person's own
+  rows and a project's, as before.
 - A note that a workflow keeps and that waits for a person says so: in the step's output (`waits`, `said`, `note_id`), on
   the run's page with its card, in the builder before it is published, and in the answer an agent or a script gets.
 - The card for keeping or sharing a note shows the note: its text, its memory and who will find it, as the person who

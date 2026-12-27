@@ -188,7 +188,7 @@ defmodule MishkaAutomation.MixProject do
       {:ash_ai, "~> 1.5.6"},
       {:ash_authentication, "~> 5.0.0-rc.22"},
       {:ash_authentication_oauth2_server, "~> 0.5.0"},
-      {:ash, "~> 3.42"},
+      {:ash, "~> 3.43"},
       {:ash_postgres, "~> 2.16"},
       {:ash_phoenix, "~> 2.3"},
       {:ash_state_machine, "~> 0.3.1"},
