@@ -57,7 +57,8 @@ defmodule MishkaAutomation.Template do
   `MishkaAutomation.Connection` of that name), `%{kind: :extension, app:, name:, help:}`
   (connected when that OTP application is loaded) or `%{kind: :setup, check:, name:, help:}`, a
   thing set up on one of Automation's pages (connected when the module `check` says so,
-  `MishkaAutomation.Template.Need`). A model key, a mail provider and a channel are set ups that nobody
+  `MishkaAutomation.Template.Need`; with `in_sentence:`, its name inside a sentence, "a model key" for
+  "A model key"). A model key, a mail provider and a channel are set ups that nobody
   lists: the step types that need them say so (`c:MishkaAutomation.StepType.need/0`). A template that
   needs an extension the CMS does not have is shown with that sentence and cannot be used
   (`MishkaAutomation.Template.Page.Entry` `refused`): its steps could never run. A connection can be made later, and so can a set up, so they only warn.

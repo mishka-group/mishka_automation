@@ -33,6 +33,7 @@ defmodule MishkaAutomation.AI.Template.ModelKey do
       kind: :setup,
       check: __MODULE__,
       name: gettext("A model key"),
+      in_sentence: gettext("a model key"),
       help: gettext("An admin sets one under Settings, Models.")
     }
 

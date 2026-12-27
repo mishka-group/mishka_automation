@@ -30,8 +30,11 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  alias MishkaAutomation.AI.Template.ModelKey
   alias MishkaAutomation.{Plugins, Template}
+  alias MishkaAutomation.Template.{Channel, Mail}
   alias MishkaAutomation.Test.Leaving
+  alias MishkaAutomationWeb.Template.Parts
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -52,6 +55,24 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     {:ok, view, _html} = live(ctx.site_conn, @root <> query)
     render_async(view)
     {view, render(view)}
+  end
+
+  test "a card says what a template needs inside its sentence, a connection by its name" do
+    needs = [
+      ModelKey.need(),
+      Channel.need(),
+      Mail.need(),
+      %{kind: :connection, name: "The service"}
+    ]
+
+    assert unmarked(Parts.needs_words(needs)) ==
+             ~s(Needs a model key, a channel, a mail provider, the connection "The service")
+
+    assert [ModelKey.need(), Channel.need(), Mail.need()] |> Enum.map(& &1.name) ==
+             ["A model key", "A channel", "A mail provider"]
+
+    # A plugin's need with no words of its own there is said by its name.
+    assert unmarked(Parts.needs_words([%{kind: :setup, name: "Warehouse"}])) == "Needs Warehouse"
   end
 
   test "the gallery, its chips, its search and its empty state, in the address", ctx do

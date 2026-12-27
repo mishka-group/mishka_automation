@@ -503,7 +503,8 @@ defmodule MishkaAutomation.StepType do
       doc: """
       What a site has to set up before a step of the type can work, such as a model key or a mail
       provider: `%{kind: :setup, check:, name:, help:}`, its `check` a `MishkaAutomation.Template.Need`,
-      which may answer for what the template's own steps are set to.
+      which may answer for what the template's own steps are set to. An `in_sentence` beside them is
+      its name inside a sentence: "a model key" in "Needs a model key", where `name` is "A model key".
       Every template with such a step says it on its card and in its setup window, one a person saved
       too.
       """

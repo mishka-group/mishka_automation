@@ -3,6 +3,7 @@
 ## 0.0.1
 
 - Initial version
+- A template's card says what it needs as a sentence: "Needs a model key", "Needs the connection "GitHub"".
 - "Add an address" on a site that has a server of its own says "Another server of your own", and that server's page has
   "Add another server".
 - A file that Capture refused is taken off the form, its reason stays under the field, and leaving the page asks nothing

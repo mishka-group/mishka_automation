@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Template.Channel do
       kind: :setup,
       check: __MODULE__,
       name: gettext("A channel"),
+      in_sentence: gettext("a channel"),
       help: gettext("An admin makes one under Settings, Channels.")
     }
 

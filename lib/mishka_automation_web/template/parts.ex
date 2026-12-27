@@ -699,10 +699,20 @@ defmodule MishkaAutomationWeb.Template.Parts do
   def word(:skipped), do: gettext("not needed this time")
   def word(_waits), do: gettext("waits")
 
-  @doc "What a template needs, in a few words for its card: \"Needs nothing more\" when it needs nothing."
+  @doc """
+  What a template needs, in a few words for its card: "Needs a model key, the connection "GitHub"",
+  and "Needs nothing more" when it needs nothing. A need with no `:in_sentence` of its own is said by its name.
+  """
   @spec needs_words([map()]) :: String.t()
   def needs_words([]), do: gettext("Needs nothing more")
 
   def needs_words(needs),
-    do: gettext("Needs {$things}", things: Enum.map_join(needs, ", ", & &1.name))
+    do: gettext("Needs {$things}", things: Enum.map_join(needs, ", ", &in_sentence/1))
+
+  defp in_sentence(%{in_sentence: words}), do: words
+
+  defp in_sentence(%{kind: :connection, name: name}),
+    do: gettext("the connection \"{$name}\"", name: name)
+
+  defp in_sentence(%{name: name}), do: name
 end
