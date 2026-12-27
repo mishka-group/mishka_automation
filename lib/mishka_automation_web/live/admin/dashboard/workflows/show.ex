@@ -58,6 +58,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       MishkaAutomationWeb.SidebarMenu.permissions("automation.workflows.show")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :workflow})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   # What only the open tab reads: an area a person set, and its eval suite.
@@ -77,6 +78,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomationWeb.Control.Memory, as: ControlMemory
   alias MishkaAutomationWeb.Leave
   alias MishkaAutomationWeb.Meanwhile
+  alias MishkaAutomationWeb.RecordSite
   alias MishkaAutomationWeb.Template.Origin
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Decide
@@ -753,7 +755,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       />
       <RecordPage.not_here
         title={gettext("This workflow is not here")}
-        text={gettext("It was deleted, or you may not see it.")}
+        text={RecordSite.why(@current_user, gettext("It was deleted, or you may not see it."))}
         back={gettext("Back to Workflows")}
         navigate="/admin/dashboard/automation/workflows"
       />

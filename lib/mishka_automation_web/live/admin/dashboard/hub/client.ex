@@ -59,6 +59,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.hub.client")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :client})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Hub.{Auth, Catalog, Numbers, RuleForm}
@@ -68,7 +69,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Resources.Validations.HubActsAs
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, RecordSite, Routes, UIAdapter}
 
   alias MishkaAutomationWeb.Hub.{
     Calls,
@@ -475,7 +476,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     <div class="flex flex-col gap-4" data-testid="automation-hub-client-page">
       <RecordPage.not_here
         title={gettext("This client is not here")}
-        text={gettext("It may belong to another site, or the address may be wrong.")}
+        text={
+          RecordSite.why(
+            @current_user,
+            gettext("It may belong to another site, or the address may be wrong.")
+          )
+        }
         back={gettext("Back to the MCP hub")}
         navigate={Routes.hub_path()}
         testid="hub-client-not-here"

@@ -118,6 +118,13 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           end
         end
 
+        notice :unconnected do
+          position {:before_group, :work}
+          type :warning
+          show_when &Choices.unconnected?/1
+          render &MishkaAutomationWeb.Coding.Parts.unconnected/2
+        end
+
         notice :open do
           position {:after_group, :worker}
           type :info
@@ -226,18 +233,13 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Connection") end
-            placeholder fn -> dgettext("mishka_gervaz", "The only one of this site") end
+            placeholder fn -> dgettext("mishka_gervaz", "Pick a connection") end
 
             empty_text fn ->
               dgettext("mishka_gervaz", "No connection for this project matches")
             end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Pick one when this site has more than one connection to the place its code is kept."
-              )
-            end
+            description &Choices.connection_text/1
           end
         end
 
@@ -253,12 +255,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
               dgettext("mishka_gervaz", "None by that name. Write the whole owner/name.")
             end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Those the connection reaches. The machine must be able to reach it too."
-              )
-            end
+            description &Choices.repository_text/1
           end
         end
 
@@ -526,7 +523,10 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
 
       hooks do
         on_validate fn params, state ->
-          params |> WorkRows.started() |> Choices.agent_picked(state)
+          params
+          |> Pickers.site_picked(state)
+          |> WorkRows.started()
+          |> Choices.agent_picked(state)
         end
       end
 

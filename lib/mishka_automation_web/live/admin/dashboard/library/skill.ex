@@ -41,13 +41,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
       MishkaAutomationWeb.SidebarMenu.permissions("automation.library.skill")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :skill})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{EvalRun, Scope, Skill, SkillUse, Topics, Workflow}
   alias MishkaAutomation.Evals.OnSkill
   alias MishkaAutomation.Library.{SkillFiles, SkillTrialForm, SkillVersionForm}
   alias MishkaAutomation.Skills.{Page, Trial}
-  alias MishkaAutomationWeb.{Components, Leave, PageRead, Routes, UIAdapter, Undo}
+  alias MishkaAutomationWeb.{Components, Leave, PageRead, RecordSite, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Evals.SkillCheck
   alias MishkaAutomationWeb.Library.SkillParts
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
@@ -663,7 +664,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
       <RecordPage.not_here
         :if={!@sites}
         title={gettext("This skill is not here")}
-        text={gettext("It was removed, or it is another site's.")}
+        text={RecordSite.why(@current_user, gettext("It was removed, or it is another site's."))}
         back={gettext("Open the Library")}
         navigate={Routes.library_path()}
         testid="skill-not-here"

@@ -33,6 +33,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.agents.job")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :task})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Coding, CodingTask, Topics}
@@ -40,7 +41,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
   alias MishkaAutomation.Coding.Tasks.JobForm
   alias MishkaAutomationWeb.Coding.{ChecksTab, ChecksWords, JobHead, JobPress, JobTabs, JobWords}
   alias MishkaAutomationWeb.Coding.{Pairing, Parts, TaskParts, TaskWords}
-  alias MishkaAutomationWeb.{Components, Leave, Live, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, Live, RecordSite, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -201,7 +202,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
       <RecordPage.not_here
         :if={@on?}
         title={gettext("This task is not here")}
-        text={gettext("It may have been removed, or the address may be wrong.")}
+        text={
+          RecordSite.why(
+            @current_user,
+            gettext("It may have been removed, or the address may be wrong.")
+          )
+        }
         back={gettext("Back to Coding agents")}
         navigate={Routes.agents_path()}
         testid="agent-job-not-here"

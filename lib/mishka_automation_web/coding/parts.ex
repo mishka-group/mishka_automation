@@ -9,14 +9,15 @@ defmodule MishkaAutomationWeb.Coding.Parts do
 
   ## Test ids
 
-  `agents-off`, `agents-off-open`, `coding-agents`, `coding-agent` (with `data-agent`),
-  `coding-agent-push` on the line that says a runner cannot start one.
+  `agents-off`, `agents-off-open`, `coding-unconnected`, `coding-unconnected-open`, `coding-agents`,
+  `coding-agent` (with `data-agent`), `coding-agent-push` on the line that says a runner cannot start one.
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{Coding, Plugins}
+  alias MishkaAutomationWeb.Coding.TaskChoices
   alias MishkaAutomationWeb.{Components, Routes}
 
   @look_again to_timeout(minute: 1)
@@ -29,6 +30,26 @@ defmodule MishkaAutomationWeb.Coding.Parts do
   def look_again(socket) do
     if timer = socket.assigns[:look_again], do: Process.cancel_timer(timer)
     assign(socket, :look_again, Process.send_after(self(), :coding_look_again, @look_again))
+  end
+
+  @doc "The notice of a form that asks for a repository no connection can read, with the way to Settings, Connections."
+  @spec unconnected(map(), map()) :: Phoenix.LiveView.Rendered.t()
+  def unconnected(assigns, state) do
+    assigns = assign(assigns, :text, TaskChoices.unconnected_text(state))
+
+    ~H"""
+    <Components.banner tone={:warn} icon="git" testid="coding-unconnected">
+      {@text}
+      <:actions>
+        <Components.action_button
+          navigate={Routes.settings_path("connections")}
+          data-testid="coding-unconnected-open"
+        >
+          {gettext("Open Connections")}
+        </Components.action_button>
+      </:actions>
+    </Components.banner>
+    """
   end
 
   @doc "The plugin Coding agents is off for this site, with the way to its page."

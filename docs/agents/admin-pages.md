@@ -79,6 +79,10 @@ may not read or that is gone. Their addresses come from `MishkaAutomationWeb.Rou
 (`workflow_path/2`, `run_path/1`, `step_type_path/1`); no page adds a route or a menu entry of its
 own (`routes.ex` and `sidebar_menu.ex` hold every one).
 
+A page of one site's record mounts `{MishkaAutomationWeb.RecordSite, kind}` before the core's `AdminSite`: a
+master who picks another site in the top bar goes to the record's list, with a line that says whose it was. Its
+`not_here/1` gives its text through `RecordSite.why/2`, which tells a master where to look and nobody else.
+
 ## One step type and the link to it
 
 A step's type name links to One step type (#63) wherever a page shows it (the builder's Step tab,

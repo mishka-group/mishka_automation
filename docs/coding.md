@@ -110,6 +110,7 @@ and the budget (`Coding.Step.Choices`), which the step reads through its setting
 makes one task, and nothing follows its checks. The site reads the issue, with its comments, for that task too
 (`Coding.Repositories.work/2`), or the issue or pull request its link leads to. One it cannot read makes no task.
 A site with no connection to the code host leaves the reading to the agent, as it does with any other link.
+The window says so, with the way to Settings, Connections, and it says when no connection is for the picked project.
 
 Both ways ask the same of a person: beside `automation:agents:write`, a role in the project that holds `run`, or all
 of Automation. The window offers only those projects (`Pickers.run_projects/2`). Everybody who may open Coding
