@@ -69,7 +69,8 @@ defmodule MishkaAutomation.Hub.CardValuesTest do
              ]
 
       assert "Status: draft" in lines(card)
-      assert "Id: #{ctx.entry.id}" in lines(card)
+      refute card.decision["body"] =~ ctx.entry.id
+      assert {"Id", ctx.entry.id} in rows(card)
       assert unmarked(card.title) =~ "“The old title”"
       assert card.decision["about"]["title"] == "The old title"
       refute "Site id" in Enum.map(rows(card), &elem(&1, 0))
@@ -106,7 +107,7 @@ defmodule MishkaAutomation.Hub.CardValuesTest do
 
     assert Enum.any?(
              lines(card),
-             &(&1 =~ "Template: <div>" and &1 =~ "more letters in \"What it hands the tool\"")
+             &(&1 =~ "Template: New words" and &1 =~ "more letters in \"What it hands the tool\"")
            )
 
     assert {"Record", page.name} in rows(card)
@@ -157,9 +158,10 @@ defmodule MishkaAutomation.Hub.CardValuesTest do
     card = ask!(ctx.admin, ctx.site, @page, %{"id" => page.id, "input" => input})
 
     [new, now] = Enum.filter(lines(card), &String.starts_with?(&1, "Template"))
-    assert new =~ "<b>New</b>"
+    assert new =~ "words New Same"
     assert now =~ "Template, as it is now: "
-    assert now =~ "<b>Old</b>"
+    assert now =~ "words Old Same"
+    assert {"Template", input["template"]} in rows(card)
   end
 
   test "a new workflow is said as a person reads it: its start, its steps, its tools, its problems",

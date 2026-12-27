@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- A decision card says a text with HTML in words, without its tags, each link's and picture's address behind its words,
+  and names the record by its title. Its id and the text as it is written are in the details. A text with a script, a
+  style or a tag that is not known is said as it is written, so a yes hides nothing.
 - An AI step whose request the provider turned down, or that a budget stopped for good, is not tried again on a site of
   any language. Before, only a site in English knew it: every other one tried the step again.
 - A server of your own that writes out speech and has no chat is added without a sentence that reads as a failure: the
