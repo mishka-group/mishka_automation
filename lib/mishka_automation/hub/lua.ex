@@ -47,6 +47,9 @@ defmodule MishkaAutomation.Hub.Lua do
   (`class`, and `errors` each with a stable `code`, its `fields` and a `message`), so
   `assert(...)` raises it and a script may branch on `err.errors[1].code`.
 
+  A call of a name `cms` does not hold ends the script with the sentence a direct call of it gets,
+  and the name as written (`MishkaAutomation.Hub.Lua.Unknown`).
+
   `tools/1` is what a script may call: the caller's tools (`MishkaAutomation.Hub.Catalog.for/2`)
   that run without asking; `lua_docs` (`MishkaAutomation.Hub.Lua.Docs`) and the namespaces name
   only those, and `hub.call` still reaches a tool that asks first, which stops the script.
@@ -60,7 +63,7 @@ defmodule MishkaAutomation.Hub.Lua do
   """
 
   alias MishkaAutomation.Hub.{AnswerSize, Call, Caller, Catalog, Rules, Tool}
-  alias MishkaAutomation.Hub.Lua.Docs
+  alias MishkaAutomation.Hub.Lua.{Docs, Unknown}
   alias MishkaAutomation.Script
 
   @event [:mishka_cms, :automation_hub, :lua]
@@ -125,6 +128,7 @@ defmodule MishkaAutomation.Hub.Lua do
 
     with :ok <- Call.room(caller, @name) do
       ref = make_ref()
+      spaces = Docs.surface(caller).spaces
 
       ran =
         Script.run(code,
@@ -133,9 +137,8 @@ defmodule MishkaAutomation.Hub.Lua do
           manifest: surface(),
           waits_from: @waits_from,
           apis: [MishkaAutomation.Hub.Lua.Api],
-          given: %{
-            hub: %{caller: caller, to: self(), ref: ref, spaces: Docs.surface(caller).spaces}
-          }
+          given: %{hub: %{caller: caller, to: self(), ref: ref, spaces: spaces}},
+          raised: &Unknown.sentence(&1, code, spaces, caller)
         )
 
       told = drained(ref, [])
