@@ -1,0 +1,1051 @@
+{
+ "runs": {
+  "total_count": 8,
+  "workflow_runs": [
+   {
+    "id": 50729996736,
+    "workflow_id": 418014709,
+    "name": "Release",
+    "head_sha": "945097348d396da91da99cfc8dc6a6a3ef1f48b9",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "run_attempt": 1,
+    "created_at": "2026-12-21T04:42:45Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50729996736",
+    "head_repository": {
+     "full_name": "mishka-group/mishka_gervaz"
+    }
+   },
+   {
+    "id": 50728889330,
+    "workflow_id": 417667269,
+    "name": "CI",
+    "head_sha": "945097348d396da91da99cfc8dc6a6a3ef1f48b9",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "run_attempt": 1,
+    "created_at": "2026-12-21T04:33:13Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50728889330",
+    "head_repository": {
+     "full_name": "mishka-group/mishka_gervaz"
+    }
+   },
+   {
+    "id": 50728889063,
+    "workflow_id": 397388054,
+    "name": "Hex audit",
+    "head_sha": "945097348d396da91da99cfc8dc6a6a3ef1f48b9",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "run_attempt": 1,
+    "created_at": "2026-12-21T04:33:12Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50728889063",
+    "head_repository": {
+     "full_name": "mishka-group/mishka_gervaz"
+    }
+   },
+   {
+    "id": 50728887753,
+    "workflow_id": 397268435,
+    "name": "Push on master",
+    "head_sha": "945097348d396da91da99cfc8dc6a6a3ef1f48b9",
+    "event": "dynamic",
+    "status": "completed",
+    "conclusion": "success",
+    "run_attempt": 1,
+    "created_at": "2026-12-21T04:33:12Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50728887753",
+    "head_repository": {
+     "full_name": "mishka-group/mishka_gervaz"
+    }
+   },
+   {
+    "id": 50728888959,
+    "workflow_id": 397282153,
+    "name": "Mix Dependency Submission",
+    "head_sha": "945097348d396da91da99cfc8dc6a6a3ef1f48b9",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "run_attempt": 1,
+    "created_at": "2026-12-21T04:33:12Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50728888959",
+    "head_repository": {
+     "full_name": "mishka-group/mishka_gervaz"
+    }
+   },
+   {
+    "id": 50727634599,
+    "workflow_id": 397388054,
+    "name": "Hex audit",
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "event": "pull_request",
+    "status": "completed",
+    "conclusion": "success",
+    "run_attempt": 1,
+    "created_at": "2026-12-21T04:22:40Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727634599",
+    "head_repository": {
+     "full_name": "mishka-group/mishka_gervaz"
+    }
+   },
+   {
+    "id": 50727635022,
+    "workflow_id": 417667269,
+    "name": "CI",
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "event": "pull_request",
+    "status": "completed",
+    "conclusion": "success",
+    "run_attempt": 2,
+    "created_at": "2026-12-21T04:22:40Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022",
+    "head_repository": {
+     "full_name": "mishka-group/mishka_gervaz"
+    }
+   },
+   {
+    "id": 50727632649,
+    "workflow_id": 397268435,
+    "name": "PR #81",
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "event": "dynamic",
+    "status": "completed",
+    "conclusion": "success",
+    "run_attempt": 1,
+    "created_at": "2026-12-21T04:22:39Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727632649",
+    "head_repository": {
+     "full_name": "mishka-group/mishka_gervaz"
+    }
+   }
+  ]
+ },
+ "jobs": {
+  "total_count": 26,
+  "jobs": [
+   {
+    "id": 156533997249,
+    "name": "ci / guard",
+    "run_attempt": 1,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "success",
+    "completed_at": "2026-12-21T04:22:52Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156533997249",
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success",
+      "number": 1
+     },
+     {
+      "name": "Only allowed owners run this workflow",
+      "conclusion": "success",
+      "number": 2
+     },
+     {
+      "name": "Run echo \"list=[$(seq -s, 1 \"$N\")]\" >> \"$GITHUB_OUTPUT\"",
+      "conclusion": "success",
+      "number": 3
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success",
+      "number": 4
+     }
+    ]
+   },
+   {
+    "id": 156534070161,
+    "name": "ci / build",
+    "run_attempt": 1,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "success",
+    "completed_at": "2026-12-21T04:25:23Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156534070161",
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success",
+      "number": 1
+     },
+     {
+      "name": "Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 2
+     },
+     {
+      "name": "Pin the requested Elixir and OTP in .tool-versions",
+      "conclusion": "skipped",
+      "number": 3
+     },
+     {
+      "name": "Run erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124",
+      "conclusion": "success",
+      "number": 4
+     },
+     {
+      "name": "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec",
+      "conclusion": "skipped",
+      "number": 5
+     },
+     {
+      "name": "Run actions/cache@v6",
+      "conclusion": "success",
+      "number": 6
+     },
+     {
+      "name": "Run mix deps.get",
+      "conclusion": "success",
+      "number": 7
+     },
+     {
+      "name": "Run MIX_ENV=test mix compile $WAE",
+      "conclusion": "success",
+      "number": 8
+     },
+     {
+      "name": "Post Run actions/cache@v6",
+      "conclusion": "success",
+      "number": 15
+     },
+     {
+      "name": "Post Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 16
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success",
+      "number": 17
+     }
+    ]
+   },
+   {
+    "id": 156534071881,
+    "name": "ci / retire",
+    "run_attempt": 1,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "skipped",
+    "completed_at": "2026-12-21T04:22:52Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156534071881",
+    "steps": []
+   },
+   {
+    "id": 156534072328,
+    "name": "ci / subprojects",
+    "run_attempt": 1,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "skipped",
+    "completed_at": "2026-12-21T04:22:52Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156534072328",
+    "steps": []
+   },
+   {
+    "id": 156534072405,
+    "name": "ci / assets",
+    "run_attempt": 1,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "skipped",
+    "completed_at": "2026-12-21T04:22:52Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156534072405",
+    "steps": []
+   },
+   {
+    "id": 156534072764,
+    "name": "ci / semgrep",
+    "run_attempt": 1,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "skipped",
+    "completed_at": "2026-12-21T04:22:52Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156534072764",
+    "steps": []
+   },
+   {
+    "id": 156535000460,
+    "name": "ci / lint",
+    "run_attempt": 1,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "success",
+    "completed_at": "2026-12-21T04:25:44Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156535000460",
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success",
+      "number": 1
+     },
+     {
+      "name": "Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 2
+     },
+     {
+      "name": "Pin the requested Elixir and OTP in .tool-versions",
+      "conclusion": "skipped",
+      "number": 3
+     },
+     {
+      "name": "Run erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124",
+      "conclusion": "success",
+      "number": 4
+     },
+     {
+      "name": "Run actions/cache/restore@v6",
+      "conclusion": "success",
+      "number": 5
+     },
+     {
+      "name": "Run MIX_ENV=test mix credo --strict",
+      "conclusion": "skipped",
+      "number": 6
+     },
+     {
+      "name": "Run MIX_ENV=test mix \"$TASK\"",
+      "conclusion": "skipped",
+      "number": 7
+     },
+     {
+      "name": "Run MIX_ENV=test mix sobelow --config",
+      "conclusion": "skipped",
+      "number": 8
+     },
+     {
+      "name": "Run MIX_ENV=test mix spark.cheat_sheets --check",
+      "conclusion": "skipped",
+      "number": 9
+     },
+     {
+      "name": "Run MIX_ENV=test mix ash.codegen --check",
+      "conclusion": "skipped",
+      "number": 10
+     },
+     {
+      "name": "Run MIX_ENV=test mix ex_dna $ARGS",
+      "conclusion": "skipped",
+      "number": 11
+     },
+     {
+      "name": "Run actions/cache/restore@v6",
+      "conclusion": "skipped",
+      "number": 12
+     },
+     {
+      "name": "Run MIX_ENV=test mix dialyzer --plt",
+      "conclusion": "skipped",
+      "number": 13
+     },
+     {
+      "name": "Run actions/cache/save@v6",
+      "conclusion": "skipped",
+      "number": 14
+     },
+     {
+      "name": "Run MIX_ENV=test mix dialyzer",
+      "conclusion": "skipped",
+      "number": 15
+     },
+     {
+      "name": "Post Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 30
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success",
+      "number": 31
+     }
+    ]
+   },
+   {
+    "id": 156535000465,
+    "name": "ci / format",
+    "run_attempt": 1,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "success",
+    "completed_at": "2026-12-21T04:25:57Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156535000465",
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success",
+      "number": 1
+     },
+     {
+      "name": "Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 2
+     },
+     {
+      "name": "Pin the requested Elixir and OTP in .tool-versions",
+      "conclusion": "skipped",
+      "number": 3
+     },
+     {
+      "name": "Run erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124",
+      "conclusion": "success",
+      "number": 4
+     },
+     {
+      "name": "Run actions/cache/restore@v6",
+      "conclusion": "success",
+      "number": 5
+     },
+     {
+      "name": "Run MIX_ENV=test mix format --check-formatted",
+      "conclusion": "success",
+      "number": 6
+     },
+     {
+      "name": "Post Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 12
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success",
+      "number": 13
+     }
+    ]
+   },
+   {
+    "id": 156535000481,
+    "name": "ci / audit",
+    "run_attempt": 1,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "success",
+    "completed_at": "2026-12-21T04:25:45Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156535000481",
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success",
+      "number": 1
+     },
+     {
+      "name": "Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 2
+     },
+     {
+      "name": "Pin the requested Elixir and OTP in .tool-versions",
+      "conclusion": "skipped",
+      "number": 3
+     },
+     {
+      "name": "Run erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124",
+      "conclusion": "success",
+      "number": 4
+     },
+     {
+      "name": "Run actions/cache/restore@v6",
+      "conclusion": "success",
+      "number": 5
+     },
+     {
+      "name": "Run mix hex.audit",
+      "conclusion": "success",
+      "number": 6
+     },
+     {
+      "name": "Run mix deps.unlock --check-unused",
+      "conclusion": "success",
+      "number": 7
+     },
+     {
+      "name": "Run MIX_ENV=test mix deps.audit",
+      "conclusion": "success",
+      "number": 8
+     },
+     {
+      "name": "Post Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 16
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success",
+      "number": 17
+     }
+    ]
+   },
+   {
+    "id": 156535002745,
+    "name": "ci / extra-checks",
+    "run_attempt": 1,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "skipped",
+    "completed_at": "2026-12-21T04:25:24Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156535002745",
+    "steps": []
+   },
+   {
+    "id": 156535209779,
+    "name": "ci / test (1)",
+    "run_attempt": 1,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "failure",
+    "completed_at": "2026-12-21T04:26:49Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156535209779",
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success",
+      "number": 1
+     },
+     {
+      "name": "Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 2
+     },
+     {
+      "name": "Pin the requested Elixir and OTP in .tool-versions",
+      "conclusion": "skipped",
+      "number": 3
+     },
+     {
+      "name": "Run erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124",
+      "conclusion": "success",
+      "number": 4
+     },
+     {
+      "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "conclusion": "skipped",
+      "number": 5
+     },
+     {
+      "name": "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec",
+      "conclusion": "skipped",
+      "number": 6
+     },
+     {
+      "name": "Run actions/cache/restore@v6",
+      "conclusion": "success",
+      "number": 7
+     },
+     {
+      "name": "Run actions/cache@v6",
+      "conclusion": "skipped",
+      "number": 8
+     },
+     {
+      "name": "Run bash -eo pipefail -c \"$PRE_TEST\"",
+      "conclusion": "skipped",
+      "number": 9
+     },
+     {
+      "name": "Run mix test $WAE --partitions \"$N\" $ARGS",
+      "conclusion": "failure",
+      "number": 10
+     },
+     {
+      "name": "Post Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 20
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success",
+      "number": 21
+     }
+    ]
+   },
+   {
+    "id": 156535211528,
+    "name": "ci / matrix.job.name",
+    "run_attempt": 1,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "skipped",
+    "completed_at": "2026-12-21T04:25:57Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156535211528",
+    "steps": []
+   },
+   {
+    "id": 156535211760,
+    "name": "ci / versions",
+    "run_attempt": 1,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "skipped",
+    "completed_at": "2026-12-21T04:25:57Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156535211760",
+    "steps": []
+   },
+   {
+    "id": 156536718127,
+    "name": "ci / guard",
+    "run_attempt": 2,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "success",
+    "completed_at": "2026-12-21T04:22:52Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156536718127",
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success",
+      "number": 1
+     },
+     {
+      "name": "Only allowed owners run this workflow",
+      "conclusion": "success",
+      "number": 2
+     },
+     {
+      "name": "Run echo \"list=[$(seq -s, 1 \"$N\")]\" >> \"$GITHUB_OUTPUT\"",
+      "conclusion": "success",
+      "number": 3
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success",
+      "number": 4
+     }
+    ]
+   },
+   {
+    "id": 156536718673,
+    "name": "ci / test (1)",
+    "run_attempt": 2,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "success",
+    "completed_at": "2026-12-21T04:30:56Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156536718673",
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success",
+      "number": 1
+     },
+     {
+      "name": "Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 2
+     },
+     {
+      "name": "Pin the requested Elixir and OTP in .tool-versions",
+      "conclusion": "skipped",
+      "number": 3
+     },
+     {
+      "name": "Run erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124",
+      "conclusion": "success",
+      "number": 4
+     },
+     {
+      "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "conclusion": "skipped",
+      "number": 5
+     },
+     {
+      "name": "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec",
+      "conclusion": "skipped",
+      "number": 6
+     },
+     {
+      "name": "Run actions/cache/restore@v6",
+      "conclusion": "success",
+      "number": 7
+     },
+     {
+      "name": "Run actions/cache@v6",
+      "conclusion": "skipped",
+      "number": 8
+     },
+     {
+      "name": "Run bash -eo pipefail -c \"$PRE_TEST\"",
+      "conclusion": "skipped",
+      "number": 9
+     },
+     {
+      "name": "Run mix test $WAE --partitions \"$N\" $ARGS",
+      "conclusion": "success",
+      "number": 10
+     },
+     {
+      "name": "Post Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 20
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success",
+      "number": 21
+     }
+    ]
+   },
+   {
+    "id": 156536718915,
+    "name": "ci / semgrep",
+    "run_attempt": 2,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "skipped",
+    "completed_at": "2026-12-21T04:22:52Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156536718915",
+    "steps": []
+   },
+   {
+    "id": 156536718960,
+    "name": "ci / subprojects",
+    "run_attempt": 2,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "skipped",
+    "completed_at": "2026-12-21T04:22:52Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156536718960",
+    "steps": []
+   },
+   {
+    "id": 156536719046,
+    "name": "ci / format",
+    "run_attempt": 2,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "success",
+    "completed_at": "2026-12-21T04:25:57Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156536719046",
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success",
+      "number": 1
+     },
+     {
+      "name": "Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 2
+     },
+     {
+      "name": "Pin the requested Elixir and OTP in .tool-versions",
+      "conclusion": "skipped",
+      "number": 3
+     },
+     {
+      "name": "Run erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124",
+      "conclusion": "success",
+      "number": 4
+     },
+     {
+      "name": "Run actions/cache/restore@v6",
+      "conclusion": "success",
+      "number": 5
+     },
+     {
+      "name": "Run MIX_ENV=test mix format --check-formatted",
+      "conclusion": "success",
+      "number": 6
+     },
+     {
+      "name": "Post Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 12
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success",
+      "number": 13
+     }
+    ]
+   },
+   {
+    "id": 156536719135,
+    "name": "ci / assets",
+    "run_attempt": 2,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "skipped",
+    "completed_at": "2026-12-21T04:22:52Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156536719135",
+    "steps": []
+   },
+   {
+    "id": 156536719187,
+    "name": "ci / audit",
+    "run_attempt": 2,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "success",
+    "completed_at": "2026-12-21T04:25:45Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156536719187",
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success",
+      "number": 1
+     },
+     {
+      "name": "Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 2
+     },
+     {
+      "name": "Pin the requested Elixir and OTP in .tool-versions",
+      "conclusion": "skipped",
+      "number": 3
+     },
+     {
+      "name": "Run erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124",
+      "conclusion": "success",
+      "number": 4
+     },
+     {
+      "name": "Run actions/cache/restore@v6",
+      "conclusion": "success",
+      "number": 5
+     },
+     {
+      "name": "Run mix hex.audit",
+      "conclusion": "success",
+      "number": 6
+     },
+     {
+      "name": "Run mix deps.unlock --check-unused",
+      "conclusion": "success",
+      "number": 7
+     },
+     {
+      "name": "Run MIX_ENV=test mix deps.audit",
+      "conclusion": "success",
+      "number": 8
+     },
+     {
+      "name": "Post Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 16
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success",
+      "number": 17
+     }
+    ]
+   },
+   {
+    "id": 156536719320,
+    "name": "ci / lint",
+    "run_attempt": 2,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "success",
+    "completed_at": "2026-12-21T04:25:44Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156536719320",
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success",
+      "number": 1
+     },
+     {
+      "name": "Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 2
+     },
+     {
+      "name": "Pin the requested Elixir and OTP in .tool-versions",
+      "conclusion": "skipped",
+      "number": 3
+     },
+     {
+      "name": "Run erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124",
+      "conclusion": "success",
+      "number": 4
+     },
+     {
+      "name": "Run actions/cache/restore@v6",
+      "conclusion": "success",
+      "number": 5
+     },
+     {
+      "name": "Run MIX_ENV=test mix credo --strict",
+      "conclusion": "skipped",
+      "number": 6
+     },
+     {
+      "name": "Run MIX_ENV=test mix \"$TASK\"",
+      "conclusion": "skipped",
+      "number": 7
+     },
+     {
+      "name": "Run MIX_ENV=test mix sobelow --config",
+      "conclusion": "skipped",
+      "number": 8
+     },
+     {
+      "name": "Run MIX_ENV=test mix spark.cheat_sheets --check",
+      "conclusion": "skipped",
+      "number": 9
+     },
+     {
+      "name": "Run MIX_ENV=test mix ash.codegen --check",
+      "conclusion": "skipped",
+      "number": 10
+     },
+     {
+      "name": "Run MIX_ENV=test mix ex_dna $ARGS",
+      "conclusion": "skipped",
+      "number": 11
+     },
+     {
+      "name": "Run actions/cache/restore@v6",
+      "conclusion": "skipped",
+      "number": 12
+     },
+     {
+      "name": "Run MIX_ENV=test mix dialyzer --plt",
+      "conclusion": "skipped",
+      "number": 13
+     },
+     {
+      "name": "Run actions/cache/save@v6",
+      "conclusion": "skipped",
+      "number": 14
+     },
+     {
+      "name": "Run MIX_ENV=test mix dialyzer",
+      "conclusion": "skipped",
+      "number": 15
+     },
+     {
+      "name": "Post Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 30
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success",
+      "number": 31
+     }
+    ]
+   },
+   {
+    "id": 156536719437,
+    "name": "ci / retire",
+    "run_attempt": 2,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "skipped",
+    "completed_at": "2026-12-21T04:22:52Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156536719437",
+    "steps": []
+   },
+   {
+    "id": 156536719495,
+    "name": "ci / extra-checks",
+    "run_attempt": 2,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "skipped",
+    "completed_at": "2026-12-21T04:25:24Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156536719495",
+    "steps": []
+   },
+   {
+    "id": 156536719599,
+    "name": "ci / build",
+    "run_attempt": 2,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "success",
+    "completed_at": "2026-12-21T04:25:23Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156536719599",
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success",
+      "number": 1
+     },
+     {
+      "name": "Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 2
+     },
+     {
+      "name": "Pin the requested Elixir and OTP in .tool-versions",
+      "conclusion": "skipped",
+      "number": 3
+     },
+     {
+      "name": "Run erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124",
+      "conclusion": "success",
+      "number": 4
+     },
+     {
+      "name": "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec",
+      "conclusion": "skipped",
+      "number": 5
+     },
+     {
+      "name": "Run actions/cache@v6",
+      "conclusion": "success",
+      "number": 6
+     },
+     {
+      "name": "Run mix deps.get",
+      "conclusion": "success",
+      "number": 7
+     },
+     {
+      "name": "Run MIX_ENV=test mix compile $WAE",
+      "conclusion": "success",
+      "number": 8
+     },
+     {
+      "name": "Post Run actions/cache@v6",
+      "conclusion": "success",
+      "number": 15
+     },
+     {
+      "name": "Post Run actions/checkout@v7",
+      "conclusion": "success",
+      "number": 16
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success",
+      "number": 17
+     }
+    ]
+   },
+   {
+    "id": 156536720190,
+    "name": "ci / versions",
+    "run_attempt": 2,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "skipped",
+    "completed_at": "2026-12-21T04:25:57Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156536720190",
+    "steps": []
+   },
+   {
+    "id": 156536720436,
+    "name": "ci / matrix.job.name",
+    "run_attempt": 2,
+    "head_sha": "40af388b64521f07c146d8a1ca73eb790a103909",
+    "status": "completed",
+    "conclusion": "skipped",
+    "completed_at": "2026-12-21T04:25:57Z",
+    "html_url": "https://github.com/mishka-group/mishka_gervaz/actions/runs/50727635022/job/156536720436",
+    "steps": []
+   }
+  ]
+ },
+ "log": "﻿2026-12-21T04:26:08.5236008Z Current runner version: '2.338.2'\n2026-12-21T04:26:08.5252006Z ##[group]Runner Image Provisioner\n2026-12-21T04:26:08.5252636Z Hosted Compute Agent\n2026-12-21T04:26:08.5253069Z Version: 20261207.648\n2026-12-21T04:26:08.5253569Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5\n2026-12-21T04:26:08.5254181Z Build Date: 2026-12-07T12:11:09Z\n2026-12-21T04:26:08.5254666Z Worker ID: {b9e6dc94-73c4-4a2e-b406-ac944b739f90}\n2026-12-21T04:26:08.5255181Z Region: us-west-2\n2026-12-21T04:26:08.5255870Z Cloud: AWS\n2026-12-21T04:26:08.5256291Z ##[endgroup]\n2026-12-21T04:26:08.5257289Z ##[group]Operating System\n2026-12-21T04:26:08.5257715Z Ubuntu\n2026-12-21T04:26:41.3562363Z   * test a URL the reader goes to is followed while a pick loads [L#129]\n2026-12-21T04:26:41.3563008Z   * test a URL the reader goes to is followed while a pick loads (5.5ms) [L#129]\n2026-12-21T04:26:41.3615929Z \n2026-12-21T04:26:41.3620569Z   1) test a URL the reader goes to is followed while a pick loads (MishkaGervaz.Table.Web.UrlSyncLiveTest)\n2026-12-21T04:26:41.3639476Z ##[error]     test/mishka_gervaz/table/web/url_sync_live_test.exs:129\n2026-12-21T04:26:41.3645881Z      Assertion with == failed\n2026-12-21T04:26:41.3646321Z      code:  assert shown(view) == [\"draft\", \"published\"]\n2026-12-21T04:26:41.3646757Z      left:  [\"published\"]\n2026-12-21T04:26:41.3647019Z      right: [\"draft\", \"published\"]\n2026-12-21T04:26:41.3647269Z      stacktrace:\n2026-12-21T04:26:41.3647556Z        test/mishka_gervaz/table/web/url_sync_live_test.exs:138: (test)\n2026-12-21T04:26:41.3647828Z \n2026-12-21T04:26:41.3648078Z   * test a table that does not write the URL keeps a pick when the page re-renders [L#84]\n2026-12-21T04:26:41.3648626Z   * test a table that does not write the URL keeps a pick when the page re-renders (8.1ms) [L#84]\n2026-12-21T04:26:41.3710777Z   * test the page re-renders while a pick loads the pick stays, and its URL is written [L#69]\n2026-12-21T04:26:41.3711611Z   * test the page re-renders while a pick loads the pick stays, and its URL is written (5.9ms) [L#69]\n2026-12-21T04:26:41.3773257Z   * test a URL the reader goes to with a page past what the database can read opens the first page [L#141]\n2026-12-21T04:26:41.3773926Z   * test a URL the reader goes to with a page past what the database can read opens the first page (5.8ms) [L#141]\n2026-12-21T04:26:41.3846119Z   * test a URL the reader goes to is followed after the table wrote its own [L#199]\n2026-12-21T04:26:41.3846747Z   * test a URL the reader goes to is followed after the table wrote its own (6.8ms) [L#199]\n2026-12-21T04:26:41.3938875Z   * test a URL the reader goes to with a sort by a field the table does not sort by opens with its own sort [L#158]\n2026-12-21T04:26:41.3939592Z   * test a URL the reader goes to with a sort by a field the table does not sort by opens with its own sort (8.7ms) [L#158]\n2026-12-21T04:26:41.3967164Z   * test a URL the reader goes to with the last page the database can read opens that page, past the rows [L#150]\n2026-12-21T04:26:41.3967842Z   * test a URL the reader goes to with the last page the database can read opens that page, past the rows (2.5ms) [L#150]\n2026-12-21T04:26:41.4073410Z   * test a URL the reader goes to keeps the filter the page fixed, whatever the URL filters or searches [L#185]\n2026-12-21T04:26:41.4074081Z   * test a URL the reader goes to keeps the filter the page fixed, whatever the URL filters or searches (10.1ms) [L#185]\n2026-12-21T04:26:41.4074504Z \n2026-12-21T04:26:41.4074856Z MishkaGervaz.Form.Web.ChoiceFieldsLiveTest [test/mishka_gervaz/form/web/choice_fields_live_test.exs]\n2026-12-21T04:26:41.4114060Z   * test choice cards are named by the field's label [L#69]\n2026-12-21T04:26:41.4114529Z   * test choice cards are named by the field's label (3.7ms) [L#69]\n2026-12-21T04:26:41.4155907Z   * test a segmented control draws a radio segment per option, the second line under its label [L#84]\n2026-12-21T04:26:41.4156637Z   * test a segmented control draws a radio segment per option, the second line under its label (3.8ms) [L#84]\n"
+}

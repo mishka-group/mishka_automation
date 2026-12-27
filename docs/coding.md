@@ -66,7 +66,15 @@ a repository, the 300 touched last, and with the site's own tasks for it that ar
 (`Coding.Alike`: two titles that share half of their words). With the number of an issue it finds what is
 for that issue whatever its title. It asks no model, so the words of a stranger are only compared.
 
-GitHub's answers in the tests (`MishkaAutomation.Test.CodeShelf`) are written from its docs, not recorded.
+The step "Look for flaky tests" (`github.flaky_tests`) reads the builds of the last `hours` (GitHub Actions) and
+lists the tests that failed and passed on the same commit, because somebody ran the build again or it ran for two
+events. The log of the failed job names its tests (ExUnit, pytest, Jest, Go, RSpec and others,
+`GitHub.FailedTests`); a job whose log names none counts only when it passed later. A build of a copy of the
+repository is left out: its names are a stranger's. It reads at most 300 builds, 20 commits and 20 logs, and
+says when there was more. The token needs Actions, read.
+
+GitHub's answers in the tests (`MishkaAutomation.Test.CodeShelf`) are written from its docs; the build of the flaky
+test is a real one of a public repository.
 
 ## The factory templates
 
@@ -78,12 +86,17 @@ the page Coding agents: a card counts the runs of the last seven days of the wor
 | De-duplicate first (`dedupe`) | GitHub's webhook, an issue that opens | a notice of the open work it is like, or a line |
 | Post-deploy check (`post_deploy`) | the address the deploy calls | the signal `deploy.failed` and a notice, or a line |
 | CVE watch (`cve_watch`) | a schedule | a draft pull request for GitHub's own Dependabot alerts, or a line |
+| Find flaky tests (`flaky_tests`) | a schedule | a notice with the list, or an issue after a yes, or a line |
 | Issue to pull request (`issue_to_pr`) | "New task", or by hand | a draft pull request, or a line |
 | Pull request babysitter (`pr_babysitter`) | GitHub's webhook: a comment on a pull request, a workflow that ended | a pull request into its branch, an answer, or a line |
 
 "Issue to pull request" is the whole road: read the issue (`github.issue`), look for open work, a Coding
 agent step, a model that reads the change (it may send it back once, and can be left out), a person's yes, the
 push and the draft pull request. "CVE watch" ends the same way.
+
+"Find flaky tests" asks a model only which of them to look at first; the list under its words is the step's own, so
+a model that refuses keeps nothing back. It opens no issue while one of its own is open. That needs a token that
+may write Issues.
 
 "Pull request babysitter" looks at what a webhook tells of (`github.pull_news`): GitHub is asked again for every
 word, and only a comment of somebody who may write to the repository, and a failed workflow of the last commit,

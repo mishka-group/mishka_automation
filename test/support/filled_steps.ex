@@ -216,6 +216,11 @@ defmodule MishkaAutomation.Test.FilledSteps do
       "title" => "{{input.title}}",
       "issue" => "12"
     },
+    "github.flaky_tests" => %{
+      "connection" => "Gone service",
+      "repository" => "octo-org/site",
+      "hours" => 24
+    },
     "github.pull_news" => %{
       "connection" => "Gone service",
       "repository" => "octo-org/site",

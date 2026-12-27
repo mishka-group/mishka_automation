@@ -74,6 +74,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "github.pull_request" => {"title", "Another title"},
     "github.open_work" => {"settings", {"title", "Another title"}},
     "github.issue" => {"settings", {"issue", "14"}},
+    "github.flaky_tests" => {"settings", {"hours", "48"}},
     "github.pull_news" => {"settings", {"event", "{{input.call}}"}},
     "for_each" => {"settings", {"items", "input.others"}},
     "join" => {"settings", {"max_items", "70"}},
@@ -105,6 +106,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "dedupe" => %{},
     "issue_to_pr" => %{"budget" => 7, "day_limit" => 3, "voice" => "Tests matter most."},
     "cve_watch" => %{},
+    "flaky_tests" => %{"report" => "issue", "voice" => "Short."},
     "pr_babysitter" => %{"budget" => 7, "day_limit" => 3, "voice" => "Short."}
   }
 

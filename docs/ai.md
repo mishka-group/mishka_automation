@@ -1156,8 +1156,8 @@ ends with `Template.Parts`. The model never acts: what it writes reaches a fixed
 - **Recorded on a real model:** `ai/ready_recorded_test.exs` replays each on `deepseek-v4.1-flash`
   with a short and a long input (the ticket with six), and holds the shape and the facts of the answer.
 - **Not offered yet:** Issue to pull request (a coding agent, #24), Support triage and Answer from the
-  docs (a chat bot, #22), the four of a shop (no shop extension), Describe new images (no AI step reads a
-  picture) and Find flaky tests (no step reads a build's results).
+  docs (a chat bot, #22), the four of a shop (no shop extension) and Describe new images (no AI step
+  reads a picture).
 
 ## The three "Second brain" templates (#317)
 
