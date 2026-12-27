@@ -916,8 +916,8 @@ defmodule MishkaAutomation.Decisions.Card do
   @spec answered_text(map() | nil, :approved | :rejected) :: String.t()
   def answered_text(%{purpose: :share, decision: decision}, :approved),
     do:
-      gettext("Approved. It is shared with {$place}.",
-        place: (decision || %{})["to"] |> share_scope() |> Share.shared_with()
+      gettext("Approved. It is {$shared}.",
+        shared: (decision || %{})["to"] |> share_scope() |> Share.shared()
       )
 
   def answered_text(%{purpose: :share}, :rejected),
@@ -1128,11 +1128,16 @@ defmodule MishkaAutomation.Decisions.Card do
   @doc """
   The title of `card` for a reader who may not read its words, wherever it is said: an MCP hub
   card's names no record (`MishkaAutomation.Hub.Asked.title_for_anyone/1`), that of a card which asks
-  to share a note no note (`MishkaAutomation.Knowledge.ShareCard.title_for_anyone/1`); any other
+  to share a note no note (`MishkaAutomation.Knowledge.ShareCard.title_for_anyone/1`), and that its
+  owner has not asked when that is what the card waits for; any other
   card's is its own.
   """
   @spec title_for_anyone(map()) :: String.t()
   def title_for_anyone(%{purpose: :hub, decision: decision}), do: Asked.title_for_anyone(decision)
+
+  def title_for_anyone(%{purpose: :share, hub_lock: :owner_first}),
+    do: ShareCard.title_of_unasked()
+
   def title_for_anyone(%{purpose: :share, decision: asked}), do: ShareCard.title_for_anyone(asked)
   def title_for_anyone(%{title: title}), do: title
 

@@ -607,7 +607,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   defp placed_text(%{place: :site, title: title}),
     do:
-      gettext("\"{$title}\" is kept for you alone. It asks to be shared with the site.",
+      gettext(
+        "\"{$title}\" is kept for you alone. It asks to be shared with everyone on this site.",
         title: title
       )
 

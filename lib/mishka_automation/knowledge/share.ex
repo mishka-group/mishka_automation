@@ -48,6 +48,8 @@ defmodule MishkaAutomation.Knowledge.Share do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.Events
   alias MishkaAutomation.Knowledge.NoteScope
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -342,8 +344,8 @@ defmodule MishkaAutomation.Knowledge.Share do
   def approve_line(_site), do: gettext("Every workflow and bot of the site.")
 
   @doc """
-  A place in the message after an approval: only its owner, its step, its run, its workflow, the
-  project, the whole site.
+  Who reads a place, in a sentence: only its owner, its step, its run, its workflow, the project,
+  everyone on this site.
   """
   @spec shared_with(atom()) :: String.t()
   def shared_with(:personal), do: gettext("only its owner")
@@ -351,7 +353,25 @@ defmodule MishkaAutomation.Knowledge.Share do
   def shared_with(:run), do: gettext("its run")
   def shared_with(:workflow), do: gettext("its workflow")
   def shared_with(:project), do: gettext("the project")
-  def shared_with(_site), do: gettext("the whole site")
+  def shared_with(_site), do: gettext("everyone on this site")
+
+  @doc """
+  What an approval makes of a note, in a sentence: "shared with the project", and "kept for its owner
+  alone" for a held note of a person's own, which nobody shares.
+  """
+  @spec shared(atom()) :: String.t()
+  def shared(:personal), do: gettext("kept for its owner alone")
+
+  def shared(scope),
+    do: plain("default", gettext_noop("shared with {$place}"), place: shared_with(scope))
+
+  @doc """
+  Whether `note` is where a yes put it, or would put it: `place` is that scope and memory
+  (`asked/1`). A note a person moved since is not.
+  """
+  @spec there?(map(), %{scope: atom(), memory_id: String.t() | nil}) :: boolean()
+  def there?(note, %{scope: scope, memory_id: memory_id}),
+    do: note.scope == scope and note.memory_id == memory_id
 
   @doc "The days \"Look at it again\" waits: never, 90 days (the default) or a year."
   @spec look_again_options() :: [{String.t(), String.t()}]

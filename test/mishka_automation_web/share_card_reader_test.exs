@@ -38,7 +38,7 @@ defmodule MishkaAutomationWeb.ShareCardReaderTest do
   @title "Harvest rota"
   @text "Forty lanterns by the gate"
   @words [@title, "lanterns"]
-  @plain "A note asks to be shared with the whole site"
+  @plain "A note asks to be shared with everyone on this site"
 
   setup ctx do
     owner = reader(ctx.site, permissions: [@cards | @writer])
@@ -371,6 +371,7 @@ defmodule MishkaAutomationWeb.ShareCardReaderTest do
 
         assert_unsaid(card)
         assert_unsaid(on_card(card, person))
+        assert card.title == "A note its owner has not asked to share"
         assert Card.veiled_text(card)
         assert {:error, error} = approve(card, person)
         assert Exception.message(error) =~ "Its owner has not asked to share it"

@@ -1246,7 +1246,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
   defp said("placed_personal", _values), do: gettext("Kept for you alone")
 
   defp said("placed_site", _values),
-    do: gettext("Kept for you alone. It asks to be shared with the site.")
+    do: gettext("Kept for you alone. It asks to be shared with everyone on this site.")
 
   defp said("failed", values), do: values["sentence"] || gettext("It could not be captured.")
   defp said(_said, _values), do: ""

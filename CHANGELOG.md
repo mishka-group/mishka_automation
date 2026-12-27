@@ -53,6 +53,8 @@
   and say yes. Anyone else who could answer it reads that an agent wants to, and may end it.
 - A card about a person's own note that they have not asked to share is on nobody else's list and in no number of
   theirs: only its owner can do something with it.
+- An Undo of an approval, and a No, leave a note where a person moved it since, so neither lets more people read it.
+  The card of a note says how long an answer can be taken back, and who would read the note: "everyone on this site".
 - A card that asks to share a note says to each reader what they may read: whoever decides reads its title and text on
   the card until they have decided, anyone else that a note asks and where to. A person's own note asks by that person's
   own hand alone: when an agent or a workflow wants it to go wider it stays theirs, and the bell tells them once how to

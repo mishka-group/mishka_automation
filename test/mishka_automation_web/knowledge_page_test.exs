@@ -420,7 +420,7 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
       text = ctx.conn |> add_note("Opening hours", ctx.memory.id) |> render() |> unmarked()
 
       assert text =~
-               "&quot;Opening hours&quot; was saved for you alone and asks to be shared with the whole site. A person who may share notes decides."
+               "&quot;Opening hours&quot; was saved for you alone and asks to be shared with everyone on this site. A person who may share notes decides."
 
       refute text =~ "Search finds it in a moment"
     end

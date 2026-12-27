@@ -47,21 +47,20 @@ defmodule MishkaAutomation.Knowledge.ShareCard do
   def open(request, note) do
     now = DateTime.utc_now()
     asked = asked(request)
-    place = place(request.to_scope)
-    title = note.title |> then(&plain("default", gettext_noop("Share \"{$title}\""), title: &1))
+    shared = Share.shared(request.to_scope)
 
     decision = %{
       "kind" => "approval",
       "prompt" =>
-        plain("default", gettext_noop("May \"{$title}\" be shared with {$place}?"),
+        plain("default", gettext_noop("May \"{$title}\" be {$shared}?"),
           title: note.title,
-          place: place
+          shared: shared
         ),
-      "title" => String.slice(title, 0, 160),
+      "title" => request.to_scope |> title(note.title) |> String.slice(0, 160),
       "subject" =>
-        plain("default", gettext_noop("\"{$title}\" asks to be shared with {$place}."),
+        plain("default", gettext_noop("\"{$title}\" asks to be {$shared}."),
           title: note.title,
-          place: place
+          shared: shared
         ),
       "body" => request.why || "",
       "chips" => [plain("default", gettext_noop("Knowledge"), [])],
@@ -101,17 +100,28 @@ defmodule MishkaAutomation.Knowledge.ShareCard do
 
   @doc """
   The title of a share card for whoever may not read its note, from the card's `decision`: "A note
-  asks to be shared with the whole site".
+  asks to be shared with everyone on this site".
   """
   @spec title_for_anyone(map() | nil) :: String.t()
   def title_for_anyone(%{"to" => to}) when is_binary(to) do
-    plain("default", gettext_noop("A note asks to be shared with {$place}"),
-      place: to |> reach() |> place()
+    plain("default", gettext_noop("A note asks to be {$shared}"),
+      shared: to |> reach() |> Share.shared()
     )
   end
 
   def title_for_anyone(_decision),
     do: plain("default", gettext_noop("A note asks to be shared"), [])
+
+  @doc "The title of a share card whose note's owner has not asked, for anybody else: it asks nothing of them."
+  @spec title_of_unasked() :: String.t()
+  def title_of_unasked,
+    do: plain("default", gettext_noop("A note its owner has not asked to share"), [])
+
+  defp title(:personal, title),
+    do: plain("default", gettext_noop("Keep \"{$title}\""), title: title)
+
+  defp title(_wider, title),
+    do: plain("default", gettext_noop("Share \"{$title}\""), title: title)
 
   @doc """
   The open share `card` with the note it asks about on it, for `actor`, who reads the card whole: its
