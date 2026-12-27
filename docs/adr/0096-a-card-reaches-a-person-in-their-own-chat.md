@@ -25,7 +25,7 @@ else's service, so a card in it has left the site.
    the look of a card are never in it. The same holds in a room that shows all cards.
    The card of a call through the MCP hub is about a record (ADR 0061, point 7): only the own chat of the person it acts
    as, or was given to, says the record's words and which key or sign-in asks; any other chat says that an agent asks, and
-   about what kind of record.
+   about what kind of record. One about something only that person may read is in no other chat at all.
 4. **Who counts did not change.** The person a card was sent to, and in a room whoever may answer it, with the rights they
    have at the press. A risky action, a higher level or cap, a hub call and a form of more than one field stay in the admin.
 5. **A button that wants words gets them in one of two ways.** A platform with forms opens one, and the words come with the

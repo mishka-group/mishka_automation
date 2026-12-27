@@ -18,7 +18,9 @@ defmodule MishkaAutomation.Channels.Cards do
   The card of a call through the MCP hub is about a record, so only the own chat of the person it acts as, or was
   given to, says the record's words (`MishkaAutomation.Decisions.Notices.whole_for?/2`) and which key or sign-in asks
   (`MishkaAutomation.Hub.Asked.who/1`). Any other chat says that an agent asks, and about what kind of record
-  (`MishkaAutomation.Resources.Preparations.Veiled.for_anyone/1`).
+  (`MishkaAutomation.Resources.Preparations.Veiled.for_anyone/1`). One about something only the person it acts as
+  may read, such as a note in their own notebook, is in no other chat at all
+  (`MishkaAutomation.Decisions.Audience.own?/1`).
 
   A sandbox try's card, a note that asks to be shared and an alert's own are in no chat. A room or an account whose
   rule says "Only in the admin" (`MishkaAutomation.Channels.Rules`) shows each with the link to the admin alone.
@@ -37,7 +39,7 @@ defmodule MishkaAutomation.Channels.Cards do
 
   alias MishkaAutomation.{ChannelCard, ChannelDelivery, ChannelIdentity, ChannelRoom, Channels}
   alias MishkaAutomation.Channels.{Accounts, CardButtons, CardWords, People, Rules}
-  alias MishkaAutomation.Decisions.{Card, Notices, Settings}
+  alias MishkaAutomation.Decisions.{Audience, Card, Notices, Settings}
   alias MishkaAutomation.Resources.Preparations.Veiled
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaCmsCore.{Localized, Notify}
@@ -51,18 +53,19 @@ defmodule MishkaAutomation.Channels.Cards do
   @doc "Puts the card `wait` in each room of its site that shows them. One query when none does."
   @spec asked(MishkaAutomation.Wait.t()) :: :ok
   def asked(wait) do
-    if here?(wait) do
-      case showing(wait.site_id) do
-        [] ->
-          :ok
-
-        rooms ->
-          had = MapSet.new(of(wait), & &1.room_id)
-          rooms |> Enum.reject(&(&1.id in had)) |> Enum.each(&put(&1, wait, nil))
-      end
-    end
-
+    if here?(wait), do: wait |> rooms_for() |> Enum.each(&put(&1, wait, nil))
     :ok
+  end
+
+  # The rooms that show cards and have not got this one.
+  defp rooms_for(wait) do
+    with [_one | _more] = rooms <- showing(wait.site_id),
+         false <- Audience.own?(wait) do
+      had = MapSet.new(of(wait), & &1.room_id)
+      Enum.reject(rooms, &(&1.id in had))
+    else
+      _no_room_or_one_persons_own -> []
+    end
   end
 
   defp showing(site_id) do
@@ -77,6 +80,13 @@ defmodule MishkaAutomation.Channels.Cards do
   defp here?(%{decision: %{"sandbox_for" => id}}) when is_binary(id), do: false
   defp here?(_card), do: true
 
+  # A card about something only the person it acts as may read is in their own chat alone, not even
+  # veiled in another; `person_id` is nil for a room.
+  defp reaches?(_person_id, _wait, false = _own?), do: true
+
+  defp reaches?(person_id, %{decision: decision}, true),
+    do: is_binary(person_id) and person_id == decision["acts_as"]
+
   @doc """
   Puts the card `wait` in the own chat of each person who has to hear of it, `what` being why: it is asked
   (`:asked`), was given to them (`:given`), or waited too long (`:reminded`). Where the card is there already, one
@@ -87,7 +97,14 @@ defmodule MishkaAutomation.Channels.Cards do
     if own_chats?(wait) do
       pref = Notify.user_setting_key(Settings.chat_pref())
       people = Notices.people(wait, what)
-      ids = for %{id: id} <- people, MishkaCmsCore.Settings.get_user(pref, id, true), do: id
+      own? = Audience.own?(wait)
+
+      ids =
+        for %{id: id} <- people,
+            reaches?(id, wait, own?),
+            MishkaCmsCore.Settings.get_user(pref, id, true),
+            do: id
+
       put_all(wait, chats(wait.site_id, ids), once_more(what))
     end
 
@@ -237,7 +254,7 @@ defmodule MishkaAutomation.Channels.Cards do
   @spec moved(MishkaAutomation.Wait.t()) :: :ok
   def moved(wait) do
     if here?(wait) do
-      {still, gone} = wait |> of() |> still_theirs(wait.site_id)
+      {still, gone} = wait |> of() |> still_theirs(wait)
       Enum.each(still, &change(&1, wait))
       Enum.each(gone, &left(&1, wait))
     end
@@ -255,7 +272,7 @@ defmodule MishkaAutomation.Channels.Cards do
 
     if here?(wait) do
       {still, gone} =
-        wait |> of() |> Enum.reject(&(&1.version == version)) |> still_theirs(wait.site_id)
+        wait |> of() |> Enum.reject(&(&1.version == version)) |> still_theirs(wait)
 
       Enum.each(still, &again(&1, wait))
       Enum.each(gone, &left(&1, wait))
@@ -265,9 +282,9 @@ defmodule MishkaAutomation.Channels.Cards do
   end
 
   # What a card says now is for a room that still shows them, and for a person who is still linked there.
-  defp still_theirs([], _site_id), do: {[], []}
+  defp still_theirs([], _wait), do: {[], []}
 
-  defp still_theirs(cards, site_id) do
+  defp still_theirs(cards, %{site_id: site_id} = wait) do
     cards = Ash.load!(cards, [room: :account], tenant: site_id, authorize?: false)
     rooms = for %{person_id: id, room_id: room_id} when is_binary(id) <- cards, do: room_id
 
@@ -279,9 +296,10 @@ defmodule MishkaAutomation.Channels.Cards do
       |> Ash.read!()
       |> MapSet.new(&{&1.user_id, &1.direct_room_id})
 
-    Enum.split_with(cards, fn
-      %{person_id: nil, room: room} -> room.cards?
-      %{person_id: id, room_id: room_id} -> {id, room_id} in linked
+    own? = Audience.own?(wait)
+
+    Enum.split_with(cards, fn %{person_id: id, room: room} ->
+      reaches?(id, wait, own?) and if(id, do: {id, room.id} in linked, else: room.cards?)
     end)
   end
 

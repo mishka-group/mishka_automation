@@ -395,6 +395,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
                     :none,
                     :rights,
                     :master_only,
+                    :own,
                     :not_yours,
                     :owner_first,
                     :gone,

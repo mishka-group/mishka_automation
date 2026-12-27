@@ -216,6 +216,13 @@ defmodule MishkaAutomation.Channels.CardsTest do
     refute said(ctx) =~ ~r/mug|claude/i
   end
 
+  test "an agent's call about something only one person may read is in no room, as nothing at all",
+       ctx do
+    hub_card!(ctx, ctx.admin, nil, %{"own" => true, "own_of" => "Lena"})
+    drain()
+    assert card_line(ctx) == nil
+  end
+
   test "who does not read every card of the site shows none in a room", ctx do
     write = "admin:dashboard:automation:channels:write"
     writer = create_user_with_permissions!([write], site_id: ctx.site.id)

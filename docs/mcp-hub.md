@@ -121,7 +121,8 @@ An agent searches, asks and keeps notes as its person (#240), through the group 
   a shared memory's `memory_id` comes from `automation:knowledge_memory:read`. The answer names
   the memory (`memory_name`). A change: never on a read-only key, and it asks a person first
   until the site lets it run alone; an input the add refuses (a memory not on the site, no text,
-  no title) is refused before any card opens. The note waits for a person while its memory says
+  no title) is refused before any card opens. A card for a note in the person's own notebook is theirs
+  alone: anyone else who could answer it reads one plain sentence and may only end it. The note waits for a person while its memory says
   "a note from an agent waits" (on by default). It is the one way to keep a note: the derived
   `automation:knowledge_note:add` and `automation:knowledge_source:add` are left out of the hub
   (`AgentActions`' skip, with that reason).

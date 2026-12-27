@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   least the rights of the person it acts as can answer this one."; `:master_only`: "Only a master
   can answer this one: the agent asks as somebody who is not of this site."); a card that asks to
   share a note whose owner has not asked for it (`:owner_first`), or whose note is gone (`:gone`),
-  which whoever may answer it can only close, with "rejected"; a level card the actor may not raise that far
+  which whoever may answer it can only close, with "rejected"; an MCP hub card about something only
+  the person it acts as may read (`:own`), which anyone else who could answer it can only end, the same way; a level card the actor may not raise that far
   (`MishkaAutomation.Workflow.Trust.may_raise/3`, read only then); else "This decision is not one
   you may answer.". Nobody signed in answers none. A card whose workflow is archived is answered by
   nobody (`MishkaAutomation.Workflow.Archived`): its run ends.
@@ -59,7 +60,10 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
     do: {:error, field: :answer, message: Archived.lock_sentence()}
 
   defp refusal({:ok, %{waits_for: true, hub_lock: :none}}, _actor, _closes?), do: :ok
-  defp refusal({:ok, %{waits_for: true, hub_lock: :gone}}, _actor, true), do: :ok
+
+  defp refusal({:ok, %{waits_for: true, hub_lock: lock}}, _actor, true)
+       when lock in [:gone, :own],
+       do: :ok
 
   defp refusal({:ok, %{hub_lock: lock}}, _actor, _closes?) when lock != :none,
     do: {:error, field: :answer, message: lock_sentence(lock)}
@@ -119,6 +123,12 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
 
   def lock_sentence(:owner_first),
     do: gettext("Its owner has not asked to share it. This card opens once they ask.")
+
+  def lock_sentence(:own),
+    do:
+      gettext(
+        "This is about something only the person it acts as may read, so only they can say yes. You can end it."
+      )
 
   def lock_sentence(:gone),
     do: gettext("Its note is not here any more, so this card can only be closed.")

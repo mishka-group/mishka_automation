@@ -285,25 +285,36 @@ defmodule MishkaAutomation.Test.Chat do
   @spec answer_with(t(), World.answers()) :: :ok
   def answer_with(chat, answers), do: World.answer_with(chat.token, answers)
 
-  @doc "The card of an agent's call that changes the page “The mug” and acts as `person`, who is asked, or `asks` is."
-  @spec hub_card!(map(), MishkaCmsCore.Accounts.User.t(), MishkaCmsCore.Accounts.User.t() | nil) ::
-          MishkaAutomation.Wait.t()
-  def hub_card!(ctx, person, asks \\ nil) do
+  @doc """
+  The card of an agent's call that changes the page “The mug” and acts as `person`, who is asked, or `asks` is.
+  `more` is merged into its `decision`.
+  """
+  @spec hub_card!(
+          map(),
+          MishkaCmsCore.Accounts.User.t(),
+          MishkaCmsCore.Accounts.User.t() | nil,
+          map()
+        ) :: MishkaAutomation.Wait.t()
+  def hub_card!(ctx, person, asks \\ nil, more \\ %{}) do
     asked = ["user:" <> (asks || person).id]
 
-    decision = %{
-      "kind" => "approval",
-      "title" => "Claude Code wants to change the page “The mug”",
-      "body" => "title: Blue mugs",
-      "tool" => "runtime:page:update",
-      "agent" => "claude-code",
-      "app" => "Claude Code",
-      "via" => "key",
-      "card_class" => "hub",
-      "about" => %{"section" => "page", "title" => "The mug"},
-      "acts_as" => person.id,
-      "answered_by" => asked
-    }
+    decision =
+      Map.merge(
+        %{
+          "kind" => "approval",
+          "title" => "Claude Code wants to change the page “The mug”",
+          "body" => "title: Blue mugs",
+          "tool" => "runtime:page:update",
+          "agent" => "claude-code",
+          "app" => "Claude Code",
+          "via" => "key",
+          "card_class" => "hub",
+          "about" => %{"section" => "page", "title" => "The mug"},
+          "acts_as" => person.id,
+          "answered_by" => asked
+        },
+        more
+      )
 
     MishkaAutomation.Wait
     |> Ash.Changeset.for_create(

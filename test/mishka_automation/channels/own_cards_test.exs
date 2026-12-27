@@ -16,8 +16,10 @@ defmodule MishkaAutomation.Channels.OwnCardsTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.{ChannelDelivery, ChannelIdentity, Run, Scope, Wait}
+  alias MishkaAutomation.Channels.Cards
   alias MishkaAutomation.Channels.Practice.World
-  alias MishkaAutomation.Decisions.Settings
+  alias MishkaAutomation.Decisions.{Audience, Notices, Settings}
+  alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Resources.Preparations.Veiled
   alias MishkaCmsCore.Notify
   alias MishkaCmsCore.Settings, as: CoreSettings
@@ -302,6 +304,53 @@ defmodule MishkaAutomation.Channels.OwnCardsTest do
       {:ok, bot} = World.bot(ctx.chat.token)
       lines = for %{from: %{bot?: true}, text: text} <- bot.rooms[room().id].lines, do: text
       assert Enum.any?(lines, &(&1 =~ "The key this agent used was revoked."))
+    end
+  end
+
+  describe "an agent's call about something only one person may read" do
+    test "is in the chat of that person, with its words", ctx do
+      hub_card!(ctx, ctx.admin, nil, %{"own" => true, "own_of" => "Lena"})
+      drain()
+      assert card_line(ctx).text =~ "Blue mugs"
+    end
+
+    test "is in nobody else's chat, whom it asks or was given to", ctx do
+      writer = create_user_with_permissions!([], site_id: ctx.site.id)
+      card = hub_card!(ctx, writer, ctx.admin, %{"own" => true, "own_of" => "Omar"})
+      drain()
+      Cards.to_people(%{card | given_to_id: ctx.admin.id}, :given)
+      drain()
+      assert card_line(ctx) == nil
+      refute Notices.whole_for?(%{card | given_to_id: ctx.admin.id}, ctx.admin.id)
+    end
+
+    test "leaves the chat of anybody else once its note became one person's own", ctx do
+      writer = create_user_with_permissions!([], site_id: ctx.site.id)
+
+      made = [actor: ctx.admin, tenant: ctx.site.id]
+      memory = made |> Generator.knowledge_memory() |> Generator.generate()
+      shared = Generator.knowledge_note([memory_id: memory.id, scope: :site] ++ made)
+      note = Generator.generate(shared)
+
+      assert note.scope == :site
+
+      about = %{"section" => "knowledge", "id" => note.id, "title" => "The mug"}
+      card = hub_card!(ctx, writer, ctx.admin, %{"own" => false, "about" => about})
+      drain()
+      assert %{id: id, text: "**An agent wants" <> _rest} = card_line(ctx)
+
+      Ash.Seed.update!(note, %{scope: :personal, owner_id: writer.id})
+      assert Audience.own?(card)
+
+      card
+      |> Ash.Changeset.for_update(:expire, %{}, tenant: ctx.site.id, authorize?: false)
+      |> Ash.update!()
+
+      drain()
+      a_second_later!()
+      {:ok, bot} = World.bot(ctx.chat.token)
+      line = Enum.find(bot.rooms[room().id].lines, &(&1.id == id))
+      assert line.text == "This card is in the admin alone now."
     end
   end
 

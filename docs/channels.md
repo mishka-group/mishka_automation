@@ -239,7 +239,8 @@ A card arrives in two ways ([ADR 0096](adr/0096-a-card-reaches-a-person-in-their
 piece with a key, an email address, a phone number or a link that leaves the site is left out, and the card says that the
 rest is in the admin. The card of a call through the MCP hub says its record's words only in the own chat of the person it
 acts as, or was given to, with the key or sign-in that asks under its title; any other chat reads that an agent asks, and
-about what kind of record.
+about what kind of record. One about something only that person may read, such as a note in their own notebook, is in no
+other chat at all.
 
 **Reject, Ask for changes and Answer want words** (`Channels.CardPress`). Discord opens a form. Elsewhere the bot asks, and
 the person answers that very message, or in Slack the thread of the card, within an hour. In a channel of Slack they name

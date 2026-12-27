@@ -119,6 +119,8 @@
 - The card of an agent's call says to each reader what they may open: whoever could answer it reads all of it, anyone else
   that an agent's card waits, for whom, with which tool and who answers, on every page, by the hub's tools, in the
   bell and by email. What changed since it was asked is told while it is open, and not on an ended card.
+- The card of an agent that wants to keep or change a note in its person's own notebook is that person's: they read it
+  and say yes. Anyone else who could answer it reads that an agent wants to, and may end it.
 - A card that asks to share a note says to each reader what they may read: whoever decides reads its title and text on
   the card until they have decided, anyone else that a note asks and where to. A person's own note asks by that person's
   own hand alone: when an agent or a workflow wants it to go wider it stays theirs, and the bell tells them once how to

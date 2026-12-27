@@ -76,6 +76,7 @@ defmodule MishkaAutomation.Decisions.Notices do
   alias MishkaAutomation.Decisions.Settings
   alias MishkaAutomation.Helpers.Email
   alias MishkaAutomation.Hub.Asked
+  alias MishkaAutomation.Knowledge.OwnCall
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Wait
   alias MishkaCmsCore.Accounts.User
@@ -297,13 +298,16 @@ defmodule MishkaAutomation.Decisions.Notices do
   @doc """
   Whether what is told of `wait` outside its page says its words to the person `id`, nil for whoever is
   there: an MCP hub card's, which are its record's, to the one it acts as and the one it was given to
-  alone.
+  alone, and to the first of them only when it is about something only they may read
+  (`MishkaAutomation.Knowledge.OwnCall`).
   """
   @spec whole_for?(map(), String.t() | nil) :: boolean()
   def whole_for?(%{purpose: :hub}, nil), do: false
 
   def whole_for?(%{purpose: :hub, decision: decision} = wait, id),
-    do: id in [decision["acts_as"], wait.given_to_id]
+    do:
+      id == decision["acts_as"] or
+        (id == wait.given_to_id and not OwnCall.own_card?(decision))
 
   def whole_for?(_wait, _id), do: true
 

@@ -711,15 +711,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_event("answer", params, socket),
     do: with_read_card(socket, params, &answer(socket, &1, answer_of(&1, socket.assigns.choice)))
 
-  # A card whose note is gone asks nothing any more: whoever could answer it closes it.
+  # A card whoever may answer it can only close: its note is gone, or only the person it acts as may
+  # read what it is about.
   def handle_event("close_card", params, socket) do
     with_read_card(socket, params, fn card ->
-      answered(
-        socket,
-        card,
-        %{"answer" => "rejected", "note" => gettext("Its note is not here any more.")},
-        fn -> gettext("Closed. Its note is not here any more.") end
-      )
+      {why, done} = closing(card)
+      answered(socket, card, %{"answer" => "rejected", "note" => why}, fn -> done end)
     end)
   end
 
@@ -2556,7 +2553,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               disabled={@guarded}
               data-testid="chosen-close"
             >
-              {gettext("Close it")}
+              {if @card.purpose == :hub, do: gettext("End it"), else: gettext("Close it")}
             </Components.action_button>
           </div>
 
@@ -2904,7 +2901,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp may_send_back?(_card), do: false
 
+  defp closing(%{purpose: :hub}),
+    do:
+      {gettext("Ended by somebody who may not read what it is about."),
+       gettext("Ended. The agent's call did not run.")}
+
+  defp closing(_share),
+    do:
+      {gettext("Its note is not here any more."),
+       gettext("Closed. Its note is not here any more.")}
+
   defp closes_only?(%{purpose: :share, state: :open, hub_lock: :gone}), do: true
+  defp closes_only?(%{purpose: :hub, state: :open, hub_lock: :own}), do: true
   defp closes_only?(_card), do: false
 
   defp opened_for({_window, card}), do: card

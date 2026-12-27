@@ -682,7 +682,8 @@ _Avoid_: assignees, approvers list, recipients (a mail's are the notices')
 A card as someone reads it who may not read what it is about. An MCP hub call's says which agent
 asks, for whom, with which tool, about what kind of record and who answers it, and none of the
 record's words (`MishkaAutomation.Resources.Preparations.Veiled`, ADR 0061 point 7). Who may open it is
-decided by the rights its person had when it asked (point 8). A card that asks to share a note says that
+decided by the rights its person had when it asked (point 8), and a note in that person's own notebook is
+read by nobody else (point 9). A card that asks to share a note says that
 a note asks and where to (ADR 0099).
 _Avoid_: hidden card, redacted card, locked card (that is who may answer it, `hub_lock`)
 

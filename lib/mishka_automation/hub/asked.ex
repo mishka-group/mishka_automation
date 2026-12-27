@@ -143,11 +143,23 @@ defmodule MishkaAutomation.Hub.Asked do
   has one.
   """
   @spec title_for_anyone(map() | nil) :: String.t()
+  def title_for_anyone(%{"own" => true, "own_of" => "" <> person, "tool" => tool}),
+    do: plain("default", own_sentence(tool), person: person)
+
   def title_for_anyone(%{"tool" => "" <> tool} = decision),
     do: title(tool, %{"tool" => tool, "about" => kind_only(decision["about"])})
 
   def title_for_anyone(_decision),
     do: plain("default", gettext_noop("An agent asks to use a tool"), [])
+
+  defp own_sentence("knowledge.save"),
+    do: gettext_noop("An agent wants to keep a note in {$person}'s own notebook")
+
+  defp own_sentence("automation:knowledge_note:" <> _step),
+    do: gettext_noop("An agent wants to change a note in {$person}'s own notebook")
+
+  defp own_sentence(_tool),
+    do: gettext_noop("An agent wants to change {$person}'s own notebook")
 
   @doc "The kind of the record a card is `about`, with nothing that says which one."
   @spec kind_only(map() | nil) :: map() | nil
