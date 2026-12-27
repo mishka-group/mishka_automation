@@ -12,6 +12,9 @@
   used by itself, or more to pick from. Before, an empty field read "The only one of this site".
 - An AI step whose request the provider turned down, or that a budget stopped for good, is not tried again on a site of
   any language. Before, only a site in English knew it: every other one tried the step again.
+- A run and an answer of the assistant that a budget, a provider's cap or a group's budget stopped link it on a site of
+  any language, and an example tried while a budget is spent is not counted as a wrong one. Before, only a site in
+  English had the links.
 - A server of your own that writes out speech and has no chat is added without a sentence that reads as a failure: the
   window says that it is added, that it gives no list of its models where that is so, and where to pick its model. A
   refused key and a server that does not answer stay errors.

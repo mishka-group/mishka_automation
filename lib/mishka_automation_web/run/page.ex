@@ -1228,7 +1228,7 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   @doc """
   What holds a run that waits for room (`shown_state` `:budget`), or what a failed run was stopped
-  by before its model was called (`MishkaAutomation.Spend.Gate.refusal?/1`), as `person` may read
+  by before its model was called (`MishkaAutomation.Spend.Gate.stopped?/1`), as `person` may read
   it: its `title`, `goes_on` (when the run goes on) and its `path`, where it is set. nil for any
   other run, and for someone who may not read budgets or providers: the panel then says it in
   general words. One query for a budget, two for a provider's cap, none for the budget of a group of
@@ -1254,10 +1254,12 @@ defmodule MishkaAutomationWeb.Run.Page do
   def held_by(%{shown_state: :fail, error: error, step_runs: step_runs} = run, person)
       when is_binary(error) and is_list(step_runs) do
     refused =
-      Enum.find(step_runs, &(Gate.refusal?(&1.error) and String.contains?(error, &1.error)))
+      Enum.find(step_runs, &(Gate.stopped?(&1) and String.contains?(error, &1.error)))
 
     case refused || refused_tries(run) do
-      %{error: refusal} = held -> group_of(run, held) || cap_of(run, refusal, reads(run, person))
+      %{call_stopped_by: %{"group" => key}} = held -> group_of(run, held, key)
+      %{call_stopped_by: %{} = by} -> holder_of(by, reads(run, person))
+      %{} = held -> by_words(run, held, reads(run, person))
       nil -> nil
     end
   end
@@ -1284,21 +1286,33 @@ defmodule MishkaAutomationWeb.Run.Page do
     group = Map.new(steps(run), &{&1["id"], &1["group"]})
 
     with [%{type: "caught", step_id: made} | before] <- run |> step_runs() |> Enum.reverse(),
-         %{error: refusal} = failed when is_binary(refusal) <-
+         %{} = failed <-
            Enum.find(before, &(&1.state == :failed and group[&1.step_id] == group[made])),
-         true <- Gate.refusal?(refusal) do
+         true <- Gate.stopped?(failed) do
       failed
     else
       _another_end -> nil
     end
   end
 
-  # The group whose budget the refusal names, one of those the stopped step carries.
-  defp group_of(run, %{error: refusal, step_id: step_id}) do
-    budgets = Enum.find_value(steps(run), [], &(&1["id"] == step_id && &1["group_budgets"])) || []
+  # The group whose budget it was, one of those the stopped step carries.
+  defp group_of(run, held, key),
+    do: opened(run, Enum.find(group_budgets(run, held), &(&1["group"] == key)))
 
-    case Enum.find(budgets, &String.contains?(refusal, GroupCap.named(&1))) do
-      %{"group" => key} = budget ->
+  # A row written before it kept what stopped its call: its sentence names it, read in its language.
+  defp by_words(run, %{error: refusal} = held, opts) do
+    named = Enum.find(group_budgets(run, held), &String.contains?(refusal, GroupCap.named(&1)))
+
+    opened(run, named) ||
+      refused_by(refusal, [run.workflow_id, run.workflow.project_id, run.started_by_id], opts)
+  end
+
+  defp group_budgets(run, %{step_id: step_id}),
+    do: Enum.find_value(steps(run), [], &(&1["id"] == step_id && &1["group_budgets"])) || []
+
+  defp opened(run, budget) do
+    case budget do
+      %{"group" => key} ->
         run
         |> opens(key)
         |> Map.merge(%{
@@ -1326,16 +1340,33 @@ defmodule MishkaAutomationWeb.Run.Page do
     end
   end
 
-  defp cap_of(run, refusal, opts) do
-    counts = [run.workflow_id, run.workflow.project_id, run.started_by_id]
-    refused_by(refusal, counts, opts)
+  @doc """
+  What stopped a model call before it was sent, from what the row of its step keeps
+  (`t:MishkaAutomation.Spend.Gate.call_stopped_by/0`): the budget, opened on the limit of its own it says to
+  raise, or the provider's cap, as `held_by/2` gives it. nil for any other, one that is gone and one
+  the reader may not read. `opts` are the reads' `actor` and `tenant`. One query for a budget, two for a
+  provider's cap.
+  """
+  @spec holder_of(Gate.call_stopped_by(), keyword()) ::
+          %{title: String.t(), goes_on: String.t(), path: String.t()} | nil
+  def holder_of(%{"id" => id} = by, opts) do
+    case one(Budget, id, opts) do
+      nil -> one(ModelProvider, id, opts)
+      held -> on_field(held, id, field(by["field"]))
+    end
   end
 
+  def holder_of(_by, _opts), do: nil
+
+  defp field("per_run"), do: :per_run
+  defp field("per_loop"), do: :per_loop
+  defp field(_none), do: nil
+
   @doc """
-  What refused a model call before it was made, from its sentence `refusal`
-  (`MishkaAutomation.Spend.Gate.refusal?/1`): the budget of the site or of one of `counts` (a workflow,
-  a project, a person), or the provider's own cap, as `held_by/2` gives it. `opts` are the reads'
-  `actor` and `tenant`. One query for a budget, two for a provider's cap.
+  As `holder_of/2`, for a call whose row keeps only its sentence `refusal`
+  (`MishkaAutomation.Spend.Gate.refusal?/1`), written in the language it is read in: the budget of the
+  site or of one of `counts` (a workflow, a project, a person), or the provider's own cap. One query for a
+  budget, two for a provider's cap.
   """
   @spec refused_by(String.t(), [String.t() | nil], keyword()) ::
           %{title: String.t(), goes_on: String.t(), path: String.t()} | nil
@@ -1352,21 +1383,18 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp named_in(refusal, query, named, opts) do
     with {:ok, rows} <- Ash.read(query, opts),
          %{} = row <- Enum.find(rows, &String.contains?(refusal, " " <> named.(&1))) do
-      row |> holder() |> on_field(row, refusal)
+      field = if(match?(%Budget{}, row), do: Gate.names_field(refusal))
+      row |> holder() |> on_field(row.id, field)
     else
       _none -> nil
     end
   end
 
   # The link opens the budget on the field the refusal says to raise.
-  defp on_field(held, %Budget{id: id}, refusal) do
-    case Gate.names_field(refusal) do
-      nil -> held
-      field -> %{held | path: MishkaAutomationWeb.Routes.trust_path(budget: id, field: field)}
-    end
-  end
+  defp on_field(held, _id, nil), do: held
 
-  defp on_field(held, _provider, _refusal), do: held
+  defp on_field(held, id, field),
+    do: %{held | path: MishkaAutomationWeb.Routes.trust_path(budget: id, field: field)}
 
   defp one(resource, id, opts) do
     case Ash.get(resource, id, [error?: false] ++ opts) do
