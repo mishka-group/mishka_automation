@@ -36,7 +36,9 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
   site admin on their own site and a master on any.
 
   Take it back (`:take_back`) is the asker's or a decider's; Undo (`:undo`) is the decider's, for
-  ten minutes after the answer.
+  ten minutes after the answer. What an Undo or the look-again date clears, and who took a request
+  back, stays in `past` (`MishkaAutomation.Resources.Changes.KnowledgeShareLog`), so the note's
+  Sharing tab tells every answer.
 
   ## Who reads the note
 
@@ -66,7 +68,13 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
 
   alias MishkaAutomation.Knowledge.Share
   alias MishkaAutomation.Resources.Calculations.KnowledgeShareRead
-  alias MishkaAutomation.Resources.Changes.{KnowledgeShareOpen, KnowledgeShareUndo}
+
+  alias MishkaAutomation.Resources.Changes.{
+    KnowledgeShareLog,
+    KnowledgeShareOpen,
+    KnowledgeShareUndo
+  }
+
   alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -250,6 +258,7 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
       require_atomic? false
       accept []
       validate {TenantContext, require_master: false}
+      change {KnowledgeShareLog, step: :take_back}
       change {KnowledgeShareUndo, step: :take_back}
     end
 
@@ -260,6 +269,7 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
       accept []
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      change {KnowledgeShareLog, step: :take_back}
       change {KnowledgeShareUndo, step: :take_back}
     end
 
@@ -275,6 +285,7 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
       require_atomic? false
       accept []
       validate {TenantContext, require_master: false}
+      change {KnowledgeShareLog, step: :undo}
       change {KnowledgeShareUndo, step: :undo}
     end
 
@@ -285,6 +296,7 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
       accept []
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      change {KnowledgeShareLog, step: :undo}
       change {KnowledgeShareUndo, step: :undo}
     end
 
@@ -294,6 +306,7 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
       accept []
       # Its owner's ask was for the time it was asked: a note that is their own again asks anew.
       change set_attribute(:owner_asked, false)
+      change {KnowledgeShareLog, step: :again}
       change {KnowledgeShareUndo, step: :again}
     end
   end
@@ -429,6 +442,14 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
       public? true
       default 0
       description "How often its look-again date brought it back."
+    end
+
+    attribute :past, {:array, :map} do
+      allow_nil? false
+      public? false
+      default []
+
+      description "What became of it before, oldest first: `what` (approved, kept_narrow, undone, again, taken_back), `scope` of an approval, `why`, `by_id` and `at`."
     end
 
     create_timestamp :inserted_at, public?: true

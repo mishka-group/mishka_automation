@@ -565,6 +565,11 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
 
       assert %{state: :open, again: 1, to_scope: :site} = again = share_request(note)
       assert again.card_id != approved.card_id
+
+      assert [%{"what" => "approved", "scope" => "site", "by_id" => by}, %{"what" => "again"}] =
+               again.past
+
+      assert by == ctx.admin.id
       assert %{scope: :site, state: :fresh} = reload(note)
 
       assert_received {[:mishka_cms, :automation_knowledge, :share, :asked], _ref, _m,

@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- "Add a note" always offers "My notebook": a person who had none yet could only pick a shared place. The first note saved
+  in it makes it. When a saved note asks to be shared wider, the message says so, where to, and who decides.
+- The Sharing tab of a note tells every answer with who, when and why: one that was undone, one whose look-again date
+  came, each Undo, and who took a request back. Before, an Undo wiped the answer and its reason.
 - A waiting question ends with the key or the sign-in that asked it, when that is revoked, and says
   so on the card: only the client that asked can fetch the answer, so a yes would have run nothing.
   One whose key ran out by its date ends when a person opens it or says yes. An answer given before

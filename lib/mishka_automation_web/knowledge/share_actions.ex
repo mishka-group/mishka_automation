@@ -98,12 +98,12 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
   @spec handle_info(term(), Phoenix.LiveView.Socket.t()) ::
           {:ok, Phoenix.LiveView.Socket.t()} | :skip
   def handle_info({:form_saved, :create, %ShareAskForm{request: request}}, socket) do
-    decider = Ash.load!(request, [:decider_text], authorize?: false).decider_text
+    request = Ash.load!(request, [:decider_text], authorize?: false)
 
     text =
       gettext(
         "Asked. {$person} decides. It shows on Knowledge under \"Asking to be shared wider\".",
-        person: decider || gettext("A person who may share notes")
+        person: Words.share_decider(request)
       )
 
     new_socket =
