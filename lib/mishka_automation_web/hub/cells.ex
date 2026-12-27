@@ -16,16 +16,15 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   alias MishkaAutomation.People
   alias MishkaAutomation.Resources.Fragments.HubClientAdmin
   alias MishkaAutomation.Run.List, as: RunList
-  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
+  alias MishkaAutomationWeb.{Components, PersonLink}
   alias MishkaAutomationWeb.Decisions.Parts
   alias MishkaAutomationWeb.Run.Words
-  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @doc """
-  A client's state: `:revoked`, `:ended` (past `ends_at`), `:connected` (used in the last few
-  minutes) or `:idle`.
+  A client's state: `:revoked`, `:ended` (past `ends_at`), `:off_list` (its person is not on its
+  MCP's list, the client's `off_list`), `:connected` (used in the last few minutes) or `:idle`.
   """
-  @spec state(map(), DateTime.t()) :: :revoked | :ended | :connected | :idle
+  @spec state(map(), DateTime.t()) :: :revoked | :ended | :off_list | :connected | :idle
   def state(client, now \\ DateTime.utc_now())
   def state(%{revoked_at: %DateTime{}}, _now), do: :revoked
 
@@ -164,7 +163,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
 
   @doc """
   The person `id` by `name`: a link to their People page when `viewer` may open it
-  (`automation.people.person`), otherwise their name alone.
+  (`MishkaAutomationWeb.PersonLink`), otherwise their name alone.
   """
   attr(:id, :string, default: nil)
   attr(:name, :string, required: true)
@@ -172,31 +171,16 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   attr(:testid, :string, required: true)
 
   def person_link(assigns) do
-    assigns = assign(assigns, :to, person_path(assigns.id, assigns.viewer))
-
     ~H"""
-    <.link
-      :if={@to}
-      navigate={@to}
-      class="text-[#4f4bcc] no-underline hover:underline"
+    <PersonLink.name
+      id={@id}
+      name={@name}
+      viewer={@viewer}
+      link_class="text-[#4f4bcc] no-underline hover:underline"
       data-testid={@testid}
-    >
-      {@name}
-    </.link>
-    <span :if={!@to} data-testid={@testid}>{@name}</span>
+    />
     """
   end
-
-  defp person_path(id, viewer) when is_binary(id) do
-    case AccessPermissions.match?(viewer, %{},
-           permissions: SidebarMenu.permissions("automation.people.person")
-         ) do
-      true -> Routes.person_path(id)
-      false -> nil
-    end
-  end
-
-  defp person_path(_nobody, _viewer), do: nil
 
   @doc ~s(How many calls a client made today: "214 calls today".)
   @spec calls_today_text(map()) :: String.t()

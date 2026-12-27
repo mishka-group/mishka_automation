@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Control.LineFacts do
   alias MishkaAutomation.Run.{Log, SiteLines}
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
-  alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.{PersonLink, Routes}
 
   @typedoc "A link of a line: its words, its address and its icon."
   @type link :: {String.t(), String.t(), String.t()}
@@ -73,45 +73,50 @@ defmodule MishkaAutomationWeb.Control.LineFacts do
 
   defp agent(_meta), do: []
 
-  @doc "The page of each thing `line` names, as `links/1` of its row shows them after its run's and its workflow's."
-  @spec links(map()) :: [link()]
-  def links(%{meta: meta} = line) do
-    Enum.flat_map(meta || %{}, &named(&1, line)) ++ of_kind(Log.source_of(line.kind), line)
+  @doc "The page of each thing `line` names, as its row shows them after its run's and its workflow's, for `viewer`: a person only by who may open them."
+  @spec links(map(), map() | nil) :: [link()]
+  def links(%{meta: meta} = line, viewer) do
+    Enum.flat_map(meta || %{}, &named(&1, line, viewer)) ++
+      of_kind(Log.source_of(line.kind), line)
   end
 
-  defp named({"provider", "" <> slug}, %{meta: meta}),
+  defp named({"provider", "" <> slug}, %{meta: meta}, _viewer),
     do: [{meta["model"], Routes.provider_path(slug), "spark"}]
 
-  defp named({"tool", "" <> tool}, line),
+  defp named({"tool", "" <> tool}, line, _viewer),
     do: [{tool, Routes.tool_path(tool, nil, line.site_id), "plug"}]
 
-  defp named({"server_id", "" <> id}, %{meta: meta}),
+  defp named({"server_id", "" <> id}, %{meta: meta}, _viewer),
     do: [{meta["server"], Routes.hub_server_path(id), "server"}]
 
-  defp named({"wait_id", "" <> id}, _line),
+  defp named({"wait_id", "" <> id}, _line, _viewer),
     do: [{gettext("The card"), Routes.decisions_path(id), "checkc"}]
 
-  defp named({"connection_id", "" <> id}, %{meta: meta, site_id: site_id}),
+  defp named({"connection_id", "" <> id}, %{meta: meta, site_id: site_id}, _viewer),
     do: [
       {meta["connection"], Routes.connection_path(%{slug: id, site_id: site_id}, site: true),
        "plug"}
     ]
 
-  defp named({"task_id", "" <> id}, _line),
+  defp named({"task_id", "" <> id}, _line, _viewer),
     do: [{gettext("Its task"), Routes.coding_job_path(id), "code"}]
 
-  defp named({"machine_id", "" <> id}, %{meta: meta}),
+  defp named({"machine_id", "" <> id}, %{meta: meta}, _viewer),
     do: [{meta["machine"], Routes.machine_path(id), "server"}]
 
-  defp named({"budget_id", "" <> id}, _line),
+  defp named({"budget_id", "" <> id}, _line, _viewer),
     do: [{gettext("Trust and budgets"), Routes.trust_path(budget: id), "shield"}]
 
-  # A master the line leaves unnamed has no page this reader could open.
-  defp named({who, "" <> id}, %{meta: %{"person" => "" <> person} = meta})
-       when who in ["answered_by", "to_id"] and not is_map_key(meta, "unnamed"),
-       do: [{person, Routes.person_path(id), "user"}]
+  # A person the reader may not open, and a master the line leaves unnamed, is no link.
+  defp named({who, "" <> id}, %{meta: %{"person" => "" <> person} = meta}, viewer)
+       when who in ["answered_by", "to_id"] and not is_map_key(meta, "unnamed") do
+    case PersonLink.path(id, person, viewer) do
+      nil -> []
+      path -> [{person, path, "user"}]
+    end
+  end
 
-  defp named(_other, _line), do: []
+  defp named(_other, _line, _viewer), do: []
 
   defp of_kind(:check, %{workflow_id: "" <> id}),
     do: [{gettext("Checks and learning"), Routes.findings_path(id), "shield"}]

@@ -38,7 +38,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   alias MishkaAutomation.Knowledge.{Embedder, NoteForm, Share, Spaces}
   alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Spend.Words, as: CostWords
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, PersonLink, Routes}
   alias MishkaAutomationWeb.Knowledge.{Sections, Words}
   alias MishkaAutomationWeb.Trust.When
   alias Phoenix.LiveView.{AsyncResult, JS}
@@ -393,7 +393,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         rest: rest_text(note),
         written: (ok(assigns.context.numbers) || %{})[:written],
         pieces: assigns.context.blocks[:pieces],
-        space: Spaces.live(note.site_id)
+        space: Spaces.live(note.site_id),
+        viewer: assigns.context.actor
       )
 
     ~H"""
@@ -435,7 +436,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
           <.fact
             label={gettext("Added by")}
             value={Words.kept_by(@note)}
-            navigate={added_by_path(@note)}
+            navigate={added_by_path(@note, @viewer)}
           />
           <.fact label={gettext("Added")} value={day(@note.inserted_at)} />
         </div>
@@ -582,14 +583,17 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   defp source_path(_note), do: nil
 
   # A note that a run kept, by a step or by its agent, opens the run; anyone else's the person.
-  defp added_by_path(%{added_through: :person, added_by_id: id}) when is_binary(id),
-    do: Routes.person_path(id)
+  defp added_by_path(%{added_through: :person, added_by_id: id} = note, viewer)
+       when is_binary(id),
+       do: PersonLink.path(id, note.added_by_text, viewer)
 
-  defp added_by_path(%{added_in_run: %{id: run_id}}), do: Routes.run_path(run_id)
-  defp added_by_path(%{added_in_run_id: run_id}) when is_binary(run_id), do: nil
+  defp added_by_path(%{added_in_run: %{id: run_id}}, _viewer), do: Routes.run_path(run_id)
+  defp added_by_path(%{added_in_run_id: run_id}, _viewer) when is_binary(run_id), do: nil
 
-  defp added_by_path(%{added_by_id: id}) when is_binary(id), do: Routes.person_path(id)
-  defp added_by_path(_note), do: nil
+  defp added_by_path(%{added_by_id: id} = note, viewer),
+    do: PersonLink.path(id, note.added_by_text, viewer)
+
+  defp added_by_path(_note, _viewer), do: nil
 
   defp pieces_empty(%{state: :archived}), do: gettext("An archived note keeps no pieces.")
 

@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
 
   alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Hub.McpWindow
-  alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.PersonLink
   alias MishkaAutomationWeb.Settings.ConnectionCells
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
@@ -137,13 +137,15 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
       data-user={@record.user_id}
     >
       <span class="min-w-0 max-[980px]:col-span-2">
-        <.link
-          navigate={Routes.person_path(@record.user_id, "automation.person.agent_access")}
-          class="block truncate text-[13px] font-bold text-[#17161a] no-underline hover:underline"
+        <PersonLink.name
+          id={@record.person && @record.user_id}
+          name={@who.name}
+          viewer={@state.current_user}
+          tab="automation.person.agent_access"
+          class="block truncate text-[13px] font-bold text-[#17161a]"
+          link_class="no-underline hover:underline"
           data-testid="hub-mcp-person-name"
-        >
-          {@who.name}
-        </.link>
+        />
         <span
           :if={@who.address}
           class="block truncate text-[11.5px] font-medium text-[#6f6d68]"

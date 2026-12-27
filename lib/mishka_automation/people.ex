@@ -334,6 +334,13 @@ defmodule MishkaAutomation.People do
   @spec a_master() :: String.t()
   def a_master, do: gettext("A master")
 
+  @doc """
+  Whether `name`, as `shown/2` or `names/3` gave it, tells the reader who it is: false for "A master",
+  "someone" and nobody.
+  """
+  @spec named?(String.t() | nil) :: boolean()
+  def named?(name), do: name not in [nil, "", a_master(), gettext("someone")]
+
   @doc "Whether `actor` may read a master's address: a master holding the user area."
   @spec may_read_masters?(map() | nil) :: boolean()
   def may_read_masters?(actor),

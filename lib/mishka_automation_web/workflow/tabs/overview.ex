@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words, as: SpendWords
-  alias MishkaAutomationWeb.{Components, Design, Routes}
+  alias MishkaAutomationWeb.{Components, Design, PersonLink, Routes}
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.{Page, Proof, StepChecks, Uses}
@@ -467,10 +467,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
           </h2>
           <dl class="m-0 mt-3 flex flex-col">
             <.fact label={gettext("Owner")} testid="fact-owner">
-              <.link
+              <PersonLink.name
                 :if={@workflow.owner_id}
-                navigate={Routes.person_path(@workflow.owner_id)}
-                class="flex items-center gap-2 text-[#17161a] no-underline"
+                id={@workflow.owner_id}
+                name={WorkflowParts.owner_name(@workflow)}
+                viewer={@context.actor}
+                class="flex items-center gap-2 text-[#17161a]"
                 data-testid="fact-owner-link"
               >
                 <Components.avatar
@@ -478,7 +480,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                   class={WorkflowParts.avatar_class(WorkflowParts.owner_name(@workflow))}
                 />
                 {WorkflowParts.owner_name(@workflow)}
-              </.link>
+              </PersonLink.name>
               <span :if={is_nil(@workflow.owner_id)}>{WorkflowParts.owner_name(@workflow)}</span>
             </.fact>
             <.fact label={gettext("Project")} testid="fact-project">{@workflow.project.name}</.fact>
@@ -542,17 +544,19 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                 class="flex justify-end pl-[5px]"
                 title={Page.answers(@workflow)}
               >
-                <.link
+                <PersonLink.name
                   :for={person <- elem(@answerers, 1)}
-                  navigate={Routes.person_path(person.id)}
-                  class="-ml-[5px] rounded-full no-underline"
+                  id={person.id}
+                  name={person.name}
+                  viewer={@context.actor}
+                  class="-ml-[5px] rounded-full"
                   data-testid="fact-answerer"
                 >
                   <Components.avatar
                     name={person.name}
                     class={["border-2 border-white", WorkflowParts.avatar_class(person.name)]}
                   />
-                </.link>
+                </PersonLink.name>
               </span>
               <span :if={elem(@answerers, 1) == []}>{Page.answers(@workflow)}</span>
             </.fact>
