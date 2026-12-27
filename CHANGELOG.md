@@ -840,3 +840,4 @@
   the step asks on a card of its own and says what changed.
 - A workflow made from a template whose own approval asks before anything is saved or sent starts at level 2, and the
   template says so: "Describe new images", the draft post from a URL, the newsletter, the release notes and four more.
+- The page of a workflow at level 1 says once how many of its steps ask a person.

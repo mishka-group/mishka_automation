@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Scenarios.DescribeImagesTest do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.{Tools, Wait}
   alias MishkaAutomation.Triggers.{Events, OnlyWhen}
+  alias MishkaAutomationWeb.Workflow.LevelNote
   alias MishkaCmsCore.Runtime.Media
 
   @approved %{"answer" => "approved"}
@@ -82,13 +83,19 @@ defmodule MishkaAutomation.Scenarios.DescribeImagesTest do
     assert [%{purpose: :step}] = decisions(ctx, run)
   end
 
-  test "at level 1 every step asks, and nothing is saved on the way", ctx do
+  test "at level 1 as many steps ask as its page says, and nothing is saved on the way", ctx do
     answers!(ctx, %{"text" => "A blue mug on a table."})
-    run = run!(ctx, made!(ctx, "describe_images", %{}, 1), Events.fields(ctx.image))
+    workflow = made!(ctx, "describe_images", %{}, 1)
+    assert LevelNote.asking(workflow) == 2
+    run = run!(ctx, workflow, Events.fields(ctx.image))
     run = answer!(ctx, run, @approved)
     assert run.state == :waiting
     assert [%{step_id: "describe"}, %{step_id: "approve"}] = decisions(ctx, run)
     assert kept(ctx).description in [nil, ""]
+
+    assert answer!(ctx, run, @approved).state == :succeeded
+    assert [_describe, _approve] = decisions(ctx, run)
+    assert kept(ctx).description == "A blue mug on a table."
   end
 
   test "a change asked for is written again from the picture, and a no saves nothing", ctx do
