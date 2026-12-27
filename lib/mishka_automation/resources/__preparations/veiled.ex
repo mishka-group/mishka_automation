@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Resources.Preparations.Veiled do
   The words of an MCP hub card (`purpose: :hub`) are those of the record its call is about, written
   as the person it acts as reads it. Someone its `hub_lock` calculation lets answer it
   (`MishkaAutomation.Decisions.Audience.hub_lock/1`) could open that record themselves, and reads
-  the whole card. Anyone else who reads the card, open or ended, learns that an agent's card waits,
+  the whole card, its title with the agent's name as cards say it now
+  (`MishkaAutomation.Hub.Asked.titled/2`). Anyone else who reads the card, open or ended, learns that an agent's card waits,
   for whom, with which tool and who answers it:
 
     * `title` is the sentence with no record and no agent's name in it
@@ -123,6 +124,11 @@ defmodule MishkaAutomation.Resources.Preparations.Veiled do
     |> Ash.Query.load(hub_lock: args)
     |> Ash.Query.after_action(fn _query, cards -> {:ok, Enum.map(cards, &veiled/1)} end)
   end
+
+  defp veiled(
+         %{hub_lock: :none, purpose: :hub, title: "" <> title, decision: %{} = asked} = card
+       ),
+       do: %{card | title: Asked.titled(title, asked)}
 
   defp veiled(%{hub_lock: :none} = card), do: card
   defp veiled(card), do: Enum.reduce(@words, card, &said(&2, &1, Map.fetch!(&2, &1)))

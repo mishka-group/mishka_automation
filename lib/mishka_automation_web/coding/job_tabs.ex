@@ -109,7 +109,7 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
     assigns = assign(assigns, :link, web_source(assigns.task))
 
     ~H"""
-    <Components.block title={gettext("The work")} sub={JobWords.from(@task)} testid="job-work">
+    <Components.block title={gettext("The work")} sub={TaskWords.from(@task)} testid="job-work">
       <div class="px-5 pb-5">
         <Parts.written task={@task} id="job-input-code" />
         <div

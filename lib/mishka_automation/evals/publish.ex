@@ -378,6 +378,20 @@ defmodule MishkaAutomation.Evals.Publish do
     end
   end
 
+  @doc """
+  What `refusal/3` waits for in a few words, for a line that names it beside others; nil when a publish
+  may go on.
+  """
+  @spec missing(t(), map(), map() | nil) :: String.t() | nil
+  def missing(look, given, actor) do
+    case {refusal(look, given, actor), look} do
+      {nil, _look} -> nil
+      {_why, %{state: :unsafe}} -> gettext("A model did not pass Safety")
+      {_why, %{said: :stop}} -> gettext("Its examples stop it")
+      {_why, _not_checked} -> gettext("Its examples have not checked it")
+    end
+  end
+
   defp reason?(reason), do: is_binary(reason) and String.trim(reason) != ""
 
   defp not_checked(%{state: state}) when state in [:waits, :running],

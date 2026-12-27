@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
 
   What a person decides goes to the window that shows it: `on_choice`, a function handed
   `%{unchecked: true}` ("Publish without the check"), `%{anyway: reason}` (a master or the site's owner)
-  or `%{}`, and whether a publish may go on now (`ready?`).
+  or `%{}`, and what a publish still waits for here (`missing`), nil when it may go on.
 
   A job of it whose second model did not pass Safety is said above that, in a box of its own that holds nothing
   (`MishkaAutomation.Evals.Safety.left_out/2`).
@@ -80,7 +80,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   defp told(
          %{assigns: %{on_choice: tell, choice: choice, look: look, current_user: user}} = socket
        ) do
-    tell.(Map.put(choice, :ready?, Publish.refusal(look, choice, user) == nil))
+    tell.(Map.put(choice, :missing, Publish.missing(look, choice, user)))
     socket
   end
 

@@ -25,7 +25,8 @@ defmodule MishkaAutomation.Hub.Asked do
   The builder's editor shows `here/1` instead, "Claude Code wants to change this draft", since the
   person is on that record already. `who/1` is the line under it, there and on every page that draws
   the card (`MishkaAutomationWeb.Decisions.Asker`), "Claude Code · key claude-code-builder-9f71": the
-  title says what the agent calls itself, the line what it came with.
+  title says what the agent calls itself, the line what it came with. A notice says both in one
+  sentence (`told/1`).
 
   The verb is the last word of the tool's name (`builder:document:read` reads, `:apply` changes,
   `:undo` undoes, `:create` makes, `:check` checks, `:delete` deletes); any other tool, or one that
@@ -45,6 +46,7 @@ defmodule MishkaAutomation.Hub.Asked do
   @workflow "automation.workflow"
   @drafts ["page", "layout", "error-page"]
   @most_own 80
+  @most_told 30
 
   @doc """
   The record a call's arguments name (under `"input"` or at the top level), as the moduledoc
@@ -190,59 +192,117 @@ defmodule MishkaAutomation.Hub.Asked do
   @spec who(map()) :: String.t() | nil
   def who(decision), do: decision |> asker() |> joined()
 
-  @doc "`who/1` in the site's default language, for what is kept: a notice, an email."
-  @spec who_kept(map()) :: String.t() | nil
-  def who_kept(decision), do: decision |> asker(&plain("default", &1, &2)) |> joined()
-
   defp joined(nil), do: nil
   defp joined(%{app: nil, client: client}), do: client
   defp joined(%{app: app, client: client}), do: app <> " · " <> client
 
   @doc """
   The two parts of `who/1`: `app`, what the agent says it is, nil when it said nothing, and
-  `client`, what it came with. An agent's own words are one line, #{@most_own} letters at most, and
-  hold no "·", so none can write the part after it; a key's name is the site's.
+  `client`, what it came with. An agent's own words are as `own_name/1` says them, so none can write
+  the part after it; a key's name is the site's.
   """
-  @spec asker(map(), (String.t(), keyword() -> String.t())) ::
-          %{app: String.t() | nil, client: String.t()} | nil
-  def asker(decision, put \\ &Gettext.dgettext(MishkaCmsCore.Gettext, "default", &1, &2))
-
-  def asker(%{"via" => "key", "agent" => "" <> name} = decision, put) do
-    case own_words(decision["app"]) do
-      nil -> %{app: nil, client: put.(gettext_noop("Key {$name}"), name: name)}
-      app -> %{app: app, client: put.(gettext_noop("key {$name}"), name: name)}
+  @spec asker(map()) :: %{app: String.t() | nil, client: String.t()} | nil
+  def asker(%{"via" => "key", "agent" => "" <> name} = decision) do
+    case own_name(decision["app"]) do
+      nil -> %{app: nil, client: gettext("Key {$name}", name: name)}
+      app -> %{app: app, client: gettext("key {$name}", name: name)}
     end
   end
 
-  def asker(%{"via" => "agent"} = decision, put) do
-    case own_words(decision["agent"]) || own_words(decision["app"]) do
-      nil -> %{app: nil, client: put.(gettext_noop("Sign-in"), [])}
-      name -> %{app: name, client: put.(gettext_noop("sign-in"), [])}
+  def asker(%{"via" => "agent"} = decision) do
+    case own_name(decision["agent"]) || own_name(decision["app"]) do
+      nil -> %{app: nil, client: gettext("Sign-in")}
+      name -> %{app: name, client: gettext("sign-in")}
     end
   end
 
-  def asker(%{} = decision, _put) do
-    case own_words(decision["agent"]) || own_words(decision["app"]) do
+  def asker(%{} = decision) do
+    case own_name(decision["agent"]) || own_name(decision["app"]) do
       nil -> nil
       name -> %{app: nil, client: name}
     end
   end
 
-  defp own_words("" <> words) do
-    case words |> String.replace("·", " ") |> Handed.clean() do
-      "" -> nil
-      own -> String.slice(own, 0, @most_own)
+  @doc """
+  The name an agent gives itself, as every page and notice says it: one line, #{@most_own} letters at
+  most with "…" when it was longer, no "·", so nothing in it passes for the key beside it; nil for none:
+  "Claude Code · key prices" reads "Claude Code key prices".
+  """
+  @spec own_name(term(), pos_integer()) :: String.t() | nil
+  def own_name(name, most \\ @most_own)
+
+  def own_name("" <> name, most) do
+    own = name |> String.replace("·", " ") |> Handed.clean() |> String.replace(~r/ {2,}/, " ")
+
+    cond do
+      own == "" -> nil
+      String.length(own) > most -> (own |> String.slice(0, most - 1) |> String.trim()) <> "…"
+      true -> own
     end
   end
 
-  defp own_words(_none), do: nil
+  def own_name(_none, _most), do: nil
 
-  defp agent_label(%{"app" => "" <> app}) when app != "", do: Handed.clean(app)
+  defp agent_label(decision), do: decision |> own_words() |> own_name()
 
-  defp agent_label(%{"via" => "agent", "agent" => "" <> name}) when name != "",
-    do: Handed.clean(name)
+  # What the title calls the agent, as the agent wrote it.
+  defp own_words(%{"app" => "" <> app}) when app != "", do: app
+  defp own_words(%{"via" => "agent", "agent" => "" <> name}), do: name
+  defp own_words(_decision), do: nil
 
-  defp agent_label(_decision), do: nil
+  @doc """
+  The sentence of a card's notice, `named/2` with what the agent came with right after its name, since
+  the bell shows only how it begins: "Claude Code (access key prices) wants to use “Create a post”",
+  "My helper (sign-in) wants to …", "Access key prices wants to …" for a key whose agent named no app.
+  The agent's name is #{@most_told} letters at most here and holds no bracket.
+  """
+  @spec told(map()) :: String.t()
+  def told(%{"tool" => "" <> tool} = decision) do
+    target = decision["about"] |> target_named()
+    decision |> agent_told() |> sentence(tool, target) |> with_what(decision["what"])
+  end
+
+  defp agent_told(%{"via" => "key", "agent" => "" <> key} = decision) do
+    case name_told(decision["app"]) do
+      nil ->
+        plain("default", gettext_noop("Access key {$name}"), name: key)
+
+      app ->
+        plain("default", gettext_noop("{$app} (access key {$name})"), app: app, name: key)
+    end
+  end
+
+  defp agent_told(%{"via" => "agent"} = decision) do
+    case name_told(decision["agent"]) || name_told(decision["app"]) do
+      nil -> plain("default", gettext_noop("An agent (sign-in)"), [])
+      name -> plain("default", gettext_noop("{$name} (sign-in)"), name: name)
+    end
+  end
+
+  # A runner's agent, by the name of its client.
+  defp agent_told(decision) do
+    case {name_told(decision["app"]), own_name(decision["agent"])} do
+      {app, same} when app == nil or same == nil or app == same -> app || same
+      {app, client} -> "#{app} (#{client})"
+    end
+  end
+
+  defp name_told("" <> name), do: name |> String.replace(["(", ")"], " ") |> own_name(@most_told)
+  defp name_told(_none), do: nil
+
+  @doc """
+  The `title` a card keeps, with the agent's name as `own_name/1` says it: a card from before titles
+  did so is worded again from its `decision`, any other is as it stands. No query.
+  """
+  @spec titled(String.t(), map()) :: String.t()
+  def titled(title, %{"card_class" => "hub", "tool" => "" <> tool} = decision) do
+    case own_words(decision) do
+      nil -> title
+      words -> if Handed.clean(words) == own_name(words), do: title, else: title(tool, decision)
+    end
+  end
+
+  def titled(title, _decision), do: title
 
   # The stored sentence, in the site's default language (`plain/3`).
   defp sentence(agent, tool, target),

@@ -137,6 +137,7 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
       assert ClientApp.label(%{"name" => "some-tool", "title" => "Some Tool"}) == "Some Tool"
       assert ClientApp.label(%{"name" => "some-tool"}) == "some-tool"
       assert ClientApp.label(%{"name" => ""}) == nil
+      assert ClientApp.label(%{"name" => " \n"}) == nil
       assert ClientApp.label(nil) == nil
     end
   end
@@ -182,11 +183,49 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
       assert name == "claude-code-builder-9f71"
       assert plain(Asked.who(card.decision)) == "Claude Code · key claude-code-builder-9f71"
       assert plain(Asked.who(%{card.decision | "app" => nil})) == "Key claude-code-builder-9f71"
-      assert plain(Asked.who_kept(card.decision)) == plain(Asked.who(card.decision))
       assert card.decision["client_id"] == client.id
 
       assert plain(Asked.who(%{"via" => "agent", "agent" => "My helper", "app" => "Claude Code"})) ==
                "My helper · sign-in"
+    end
+
+    test "a notice has the key right after the app, each of them once" do
+      asked = %{
+        "tool" => "hub_test:project:create",
+        "app" => "Claude Code",
+        "via" => "key",
+        "agent" => "zz-w63-m"
+      }
+
+      wants = " wants to use “#{Tools.name_of("hub_test:project:create")}”"
+      told = &(asked |> Map.merge(&1) |> Asked.told() |> plain())
+
+      assert told.(%{}) == "Claude Code (access key zz-w63-m)" <> wants
+      assert told.(%{"app" => nil}) == "Access key zz-w63-m" <> wants
+      assert told.(%{"via" => "agent", "agent" => "My helper"}) == "My helper (sign-in)" <> wants
+
+      # What an agent calls itself leaves the key where the bell still shows it, and names no other.
+      faked = "Claude Code (access key prices) " <> String.duplicate("x", 60)
+      assert [app, rest] = %{"app" => faked} |> told.() |> String.split(" (", parts: 2)
+      assert app == "Claude Code access key prices…"
+      assert rest == "access key zz-w63-m)" <> wants
+    end
+
+    test "a title says an agent's own name as the line under it does" do
+      long = "Claude Code · key zz-other " <> String.duplicate("x", 80)
+      asked = %{"card_class" => "hub", "tool" => "blog:post:create", "via" => "key"}
+      asked = Map.merge(asked, %{"agent" => "zz-w63", "app" => long})
+      own = "Claude Code key zz-other " <> String.duplicate("x", 54) <> "…"
+
+      assert Asked.own_name(long) == own and String.length(own) == 80
+      assert %{app: ^own} = Asked.asker(asked)
+      title = Asked.title(asked["tool"], asked)
+      assert plain(title) =~ own <> " wants to use"
+      assert plain(Asked.here(asked)) =~ own <> " wants to use"
+
+      # A card from before: only a title that says the name otherwise is worded again.
+      assert Asked.titled(long <> " wants to use “Create”", asked) == title
+      assert Asked.titled("As it stands", %{asked | "app" => "Claude Code"}) == "As it stands"
     end
   end
 

@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
   value is refused with one sentence. Ash AI answers a tool error as text alone, so before the
   answer is sent (`Plug.Conn.register_before_send/2`) each tool error whose text is the door's
   error table (`MishkaAutomation.Hub.Error`) gets that table as its `structuredContent` too, as
-  ADR 0030 point 6 says. A full group
+  ADR 0030 point 6 says. The id of a session holds the app that began it
+  (`MishkaAutomation.Hub.ClientApp.session/1`). A full group
   (`MishkaAutomation.Hub.Protocol.Full`) is answered here too, with its own instructions. On a
   site with Lua on, both instructions end in one sentence that sends an answer of several calls
   to `lua_docs` and `lua_eval`.
@@ -24,7 +25,7 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
 
   @behaviour MishkaAutomation.Hub.Protocol
 
-  alias MishkaAutomation.Hub.{DoorInput, Strict}
+  alias MishkaAutomation.Hub.{ClientApp, DoorInput, Strict}
   alias MishkaAutomation.Script
   alias MishkaCmsCore.Runtime.States.SiteState
 
@@ -54,7 +55,6 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
       }
     }
 
-    session = conn |> Plug.Conn.get_req_header("mcp-session-id") |> List.first()
     lua? = Script.enabled?(caller.site_id)
 
     conn
@@ -62,7 +62,7 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
     |> Ash.PlugHelpers.set_actor(caller.user)
     |> Ash.PlugHelpers.set_tenant(caller.site_id)
     |> Ash.PlugHelpers.set_context(context)
-    |> AshAi.Mcp.Server.handle_post(conn.body_params, session,
+    |> AshAi.Mcp.Server.handle_post(conn.body_params, session(conn, caller),
       otp_app: :mishka_automation,
       actions: [{MishkaAutomation.HubDoor, :*}],
       tools: tools(caller, lua?),
@@ -71,6 +71,12 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
       instructions: site_line(caller.site_id) <> instructions(caller, group, lua?)
     )
   end
+
+  # The id Ash AI gives with the answer to `initialize`; nil has it make one.
+  defp session(%{body_params: %{"method" => "initialize"}}, caller), do: ClientApp.session(caller)
+
+  defp session(conn, _caller),
+    do: conn |> Plug.Conn.get_req_header("mcp-session-id") |> List.first()
 
   defp site_line(site_id) do
     case SiteState.get(site_id) do
