@@ -1538,7 +1538,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       site: row_site(line.site_id, assigns.sites),
       trace: Log.trace_id(line.run_id),
       attrs: attrs(line, assigns),
-      links: links(line),
+      links: links(line, assigns.current_user),
       json: json(line)
     }
   end
@@ -1598,7 +1598,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   defp started_by(:workflow), do: gettext("Another workflow")
   defp started_by(_source), do: gettext("A trigger")
 
-  defp links(line) do
+  defp links(line, user) do
     number = line.run_number && OverviewParts.number(line.run_number)
 
     run =
@@ -1611,7 +1611,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         {line.workflow_name || gettext("Its workflow"), Routes.workflow_path(line.workflow_id),
          "flow"}
 
-    Enum.reject([run, workflow | LineFacts.links(line)], &is_nil/1)
+    Enum.reject([run, workflow | LineFacts.links(line, user)], &is_nil/1)
   end
 
   defp run_link_label(nil, _step), do: gettext("Open the run")

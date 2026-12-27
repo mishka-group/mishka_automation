@@ -52,7 +52,7 @@ defmodule MishkaAutomation.Hub.Numbers do
   import Ash.Expr, only: [expr: 1]
 
   alias MishkaAutomation.Helpers.Reads
-  alias MishkaAutomation.Hub.OpenLog
+  alias MishkaAutomation.Hub.{Lists, OpenLog}
   alias MishkaAutomation.{HubCall, HubClient, Workflow}
   alias MishkaAutomation.Resources.Changes.HubOpenIndex
   alias MishkaAutomation.SiteClock
@@ -243,9 +243,10 @@ defmodule MishkaAutomation.Hub.Numbers do
 
   @doc """
   The numbers of each tool group of `site_id` whose key is in `keys`, by key: its live keys and
-  sign-ins (not revoked, not ended), the people they act as, and its calls today.
-  Every key is in the answer, with zeros when nothing used it. Two queries for every key at once;
-  none with no key. A master in place of the site counts every site's (see the moduledoc).
+  sign-ins (not revoked, not ended, and their person still on its list when it has one), the people
+  they act as, and its calls today. Every key is in the answer, with zeros when nothing used it. Two
+  queries for every key at once, with those of `MishkaAutomation.Hub.Lists.off/1` for the clients on
+  MCPs a site made; none with no key. A master in place of the site counts every site's (see the moduledoc).
   """
   @spec by_group(scope(), [String.t()], DateTime.t()) ::
           {:ok, %{String.t() => group_numbers()}} | {:error, term()}
@@ -498,8 +499,17 @@ defmodule MishkaAutomation.Hub.Numbers do
     HubClient
     |> scoped(scope)
     |> Ash.Query.filter(group in ^keys and is_nil(revoked_at) and ends_at > ^now)
-    |> Ash.Query.select([:group, :user_id])
+    |> Ash.Query.select([:group, :user_id, :site_id, :revoked_at])
     |> Ash.read(opts(scope))
+    |> case do
+      {:ok, clients} -> {:ok, on_their_lists(clients)}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  # One whose person is off its MCP's list is refused there, so it is not live.
+  defp on_their_lists(clients) do
+    for {client, false} <- Enum.zip(clients, Lists.off(clients)), do: client
   end
 
   defp calls_by_group(scope, keys, now) do

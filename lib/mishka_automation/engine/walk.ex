@@ -1193,10 +1193,12 @@ defmodule MishkaAutomation.Engine.Walk do
     end)
   end
 
-  # The tool failed, and the CMS kept a receipt of it.
-  defp answered({kind, %{message: message, receipt_id: id}}, step_run, piece, state)
-       when kind in [:failed, :final],
-       do: answered({kind, message}, step_run, Map.put(piece, :receipt_id, id), state)
+  # The tool failed, and the CMS kept a receipt of it, or the step's call was stopped.
+  defp answered({kind, %{message: message} = failed}, step_run, piece, state)
+       when kind in [:failed, :final] do
+    piece = failed |> Map.take([:receipt_id, :call_stopped_by]) |> Enum.into(piece)
+    answered({kind, message}, step_run, piece, state)
+  end
 
   defp answered({kind, message}, step_run, piece, state)
        when kind in [:failed, :final, :uncertain] do
@@ -1204,6 +1206,7 @@ defmodule MishkaAutomation.Engine.Walk do
       state: :failed,
       error: message,
       final: kind == :final,
+      call_stopped_by: Map.get(piece, :call_stopped_by),
       receipt_id: Map.get(piece, :receipt_id)
     }
 

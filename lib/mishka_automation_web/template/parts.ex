@@ -533,7 +533,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
       <Components.dot tone={(@open && :warn) || :ok} />
       <div class="min-w-0 flex-auto">
         <div class="text-[12.5px] font-bold text-[#17161a]">{@need.name}</div>
-        <div class="text-[11.5px] font-medium text-[#6f6d68]">{need_help(@need, @open)}</div>
+        <div class="text-[11.5px] font-medium text-[#6f6d68]">{need_help(@need, @open, @picked)}</div>
       </div>
       <span
         :if={@need.connected?}
@@ -575,11 +575,14 @@ defmodule MishkaAutomationWeb.Template.Parts do
   end
 
   # A need no model answers says why, until another job is picked for it.
-  defp need_help(%{why: _why}, false),
-    do: gettext("Another job does its work, as you picked at Fill in.")
+  defp need_help(%{why: _why} = need, false, picked),
+    do:
+      gettext("Another job does its work: {$job}. You can change that at Fill in.",
+        job: Need.stand_ins(need, picked)
+      )
 
-  defp need_help(%{why: why} = need, true), do: why(why, need.instead)
-  defp need_help(need, _open), do: need.help
+  defp need_help(%{why: why} = need, true, _picked), do: why(why, need.instead)
+  defp need_help(need, _open, _picked), do: need.help
 
   @doc "What the site lacks (`why`), what follows, and that another job may be picked when one can."
   @spec why(String.t(), [keyword()]) :: String.t()

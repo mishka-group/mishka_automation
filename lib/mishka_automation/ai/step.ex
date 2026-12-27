@@ -499,8 +499,10 @@ defmodule MishkaAutomation.AI.Step do
 
   def finish({:held, hold}, context), do: finish({:held, hold, @nothing}, context)
 
-  def finish({:held, %{said: sentence}, _kept}, %{sandbox: true}),
-    do: {:error, %{message: sentence, retryable: false}}
+  def finish({:held, %{id: id, said: sentence}, _kept}, %{sandbox: true}),
+    do:
+      {:error,
+       %{message: sentence, retryable: false, why: :stopped, call_stopped_by: %{"id" => id}}}
 
   def finish({:held, hold, kept}, _context), do: {:ok, %{wait: %{budget: hold}, kept: kept}}
 

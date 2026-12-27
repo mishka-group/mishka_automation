@@ -514,7 +514,10 @@ defmodule MishkaAutomation.AI.StepType.Compare do
     do:
       {{:ok, {:error, sentence}}, name}
       |> entry(place)
-      |> Map.put("final", to_string(error[:why] || :stopped))
+      |> Map.merge(%{
+        "final" => to_string(error[:why] || :stopped),
+        "call_stopped_by" => error[:call_stopped_by]
+      })
 
   defp entry({{:ok, {:error, sentence}}, name}, place),
     do: %{"place" => place, "name" => name, "state" => "failed", "why" => sentence}
@@ -568,11 +571,9 @@ defmodule MishkaAutomation.AI.StepType.Compare do
 
     cond do
       Enum.any?(entries, &held?/1) ->
-        entries
-        |> Enum.find(&held?/1)
-        |> Map.fetch!("why")
-        |> final(:stopped)
-        |> Step.finish(context)
+        %{"why" => why} = held = Enum.find(entries, &held?/1)
+        {:error, error} = final(why, :stopped)
+        Step.finish({:error, Map.put(error, :call_stopped_by, held["call_stopped_by"])}, context)
 
       Enum.all?(entries, &(&1["state"] == "refused")) ->
         Step.finish({:refused, said}, context)

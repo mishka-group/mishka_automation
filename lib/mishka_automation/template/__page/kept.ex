@@ -10,8 +10,8 @@ defmodule MishkaAutomation.Template.Page.Kept do
 
   It lives in this node's memory only, for an hour after the last change, and is never written to a
   row: the answers of a template hold no secret (a connection is named, never typed there). A
-  person's typing is dropped when the workflow is made (`drop/2`), when the window is closed with
-  "Discard" and when another card is chosen. What is larger than #{100} KB is not kept, and past
+  person's typing is dropped when the workflow is made (`drop/2`), when it is thrown away
+  with "Discard" and when another card is chosen. What is larger than #{100} KB is not kept, and past
   #{5_000} kept forms no new one is, until old ones end. With no table (a test that runs without the
   application) nothing is kept.
   """

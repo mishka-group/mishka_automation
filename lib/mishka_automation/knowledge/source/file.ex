@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Knowledge.Source.File do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Knowledge.Parser
+  alias MishkaAutomation.Knowledge.{Capture, Parser}
   alias MishkaAutomation.MediaFile
 
   @max_bytes 20_000_000
@@ -61,10 +61,22 @@ defmodule MishkaAutomation.Knowledge.Source.File do
   """
   @spec takes(String.t(), non_neg_integer(), String.t()) :: :ok | {:error, String.t()}
   def takes(name, size, site_id) do
-    with {:ok, type} <- type(%{format: name |> Path.extname() |> String.trim_leading(".")}),
+    with {:ok, type} <- named(name),
          :ok <- size(%{size: size}),
          do: Parser.takes(type, size, site_id)
   end
+
+  @doc """
+  Whether the `bytes` of a new file named `name` can be read, or the sentence its capture would end
+  with (`MishkaAutomation.Knowledge.Capture.readable/2`). Asked after `takes/3`, before the file is
+  stored.
+  """
+  @spec readable(String.t(), binary()) :: :ok | {:error, String.t()}
+  def readable(name, bytes) do
+    with {:ok, type} <- named(name), do: Capture.readable(type, bytes)
+  end
+
+  defp named(name), do: type(%{format: name |> Path.extname() |> String.trim_leading(".")})
 
   @doc "The formats (a media row's `format`) a file may have to be read."
   @spec formats() :: [String.t()]

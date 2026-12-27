@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
   import MishkaCmsCore.Test.Text
 
   alias MishkaAutomation.AI.Assistant
-  alias MishkaAutomation.{AssistantMessage, StepTypeSwitch}
+  alias MishkaAutomation.{AssistantMessage, StepRun, StepTypeSwitch}
   alias MishkaAutomation.Test.{AI, AssistantPage}
   alias MishkaAutomationWeb.Builder.WorkflowKind
   alias MishkaAutomationWeb.Routes
@@ -25,6 +25,8 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
   alias MishkaInstaller.Event.{Event, EventHandler}
+
+  require Ash.Query
 
   @box "[data-testid=assistant-tab] form"
   @newest "[data-testid=assistant-message][data-role=assistant]:last-of-type"
@@ -140,6 +142,8 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     |> unmarked()
     |> String.replace(~r/\s+/, " ")
   end
+
+  defp repo, do: Application.fetch_env!(:mishka_cms_core, :repo)
 
   defp messages(ctx),
     do: AssistantMessage |> Ash.read!(tenant: ctx.site.id, authorize?: false)
@@ -422,6 +426,39 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     render_async(view)
     assert has_element?(view, "#{@newest}[data-state=failed]")
     assert has_element?(view, ~s([data-testid=assistant-budget][href*="trust?budget="]))
+  end
+
+  @tag provider: [prices: %{"stand-in-small" => {"0", "10000"}}], capture_log: true
+  test "the way to the budget is there in another language, and for an answer from before", ctx do
+    was = Application.fetch_env!(:gettext, :default_locale)
+    Application.put_env(:gettext, :default_locale, "de")
+    on_exit(fn -> Application.put_env(:gettext, :default_locale, was) end)
+
+    budget = budget!(ctx.site, cap: 20)
+    usage!(ctx.site, cost: "19.99")
+    view = tab(ctx.admin, ctx.workflow)
+    asked!(view, "Say hello.")
+    render_async(view)
+    answer = ctx |> messages() |> Enum.find(&(&1.role == :assistant))
+    assert %{state: :failed, note: "[de] " <> _said} = answer
+    link = ~s([data-testid=assistant-budget][href*="budget=#{budget.id}"])
+    assert has_element?(view, link)
+
+    # Its row as one from before it kept what stopped its call, with the sentence of an English site.
+    StepRun
+    |> Ash.Query.filter(run_id == ^answer.run_id)
+    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    |> Ecto.Changeset.change(call_stopped_by: nil)
+    |> repo().update!()
+
+    refute ctx.admin |> tab(ctx.workflow) |> has_element?(link)
+
+    answer
+    |> Ecto.Changeset.change(note: String.replace(answer.note, "[de] ", ""))
+    |> repo().update!()
+
+    Application.put_env(:gettext, :default_locale, was)
+    assert ctx.admin |> tab(ctx.workflow) |> has_element?(link)
   end
 
   @tag capture_log: true

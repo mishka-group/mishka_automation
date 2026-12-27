@@ -99,7 +99,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.{Channels, Providers, SecretForm}
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Leave, Meanwhile, RecordSite, Routes, UIAdapter, Undo}
+
+  alias MishkaAutomationWeb.{
+    Components,
+    Leave,
+    Meanwhile,
+    PersonLink,
+    RecordSite,
+    Routes,
+    UIAdapter,
+    Undo
+  }
+
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
@@ -1434,7 +1445,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             {gettext("A step gets it"), gettext("Only while it runs")},
             {gettext("It never appears in"), gettext("A run row, a log, a page")},
             {gettext("Who may use it"), ConnectionCells.who_text(@connection.who)},
-            {gettext("Added by"), added_by_fact(@added_by)},
+            {gettext("Added by"), added_by_fact(@added_by, @user)},
             {gettext("Last used"), ago(@connection.last_used_at)},
             {gettext("Last test"), ago(@numbers.last_test_at)}
           ]}
@@ -1745,20 +1756,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp log_tone(:bad), do: "text-[#f08aa0]"
   defp log_tone(:warn), do: "text-[#f0b453]"
 
-  defp added_by_fact(nil), do: gettext("someone")
-  defp added_by_fact(person), do: added_by_link(%{person: person})
+  defp added_by_fact(nil, _user), do: gettext("someone")
+  defp added_by_fact(person, user), do: added_by_link(%{person: person, user: user})
 
   attr(:person, :map, required: true)
+  attr(:user, :map, required: true)
 
   defp added_by_link(assigns) do
     ~H"""
-    <.link
-      navigate={Routes.person_path(@person.id)}
-      class="underline decoration-[#d9d7d0] underline-offset-2"
+    <PersonLink.name
+      id={@person.id}
+      name={@person.name}
+      viewer={@user}
+      link_class="underline decoration-[#d9d7d0] underline-offset-2"
       data-testid="connection-added-by"
-    >
-      {@person.name}
-    </.link>
+    />
     """
   end
 

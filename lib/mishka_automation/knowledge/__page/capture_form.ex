@@ -258,10 +258,14 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
   rule), so nobody is shown an upload the library would refuse.
   """
   @spec upload?(map()) :: boolean()
-  def upload?(%{current_user: user} = state) when is_map(user),
-    do: file?(state) and AccessPermissions.match?(user, %{}, permissions: @media)
+  def upload?(state), do: file?(state) and uploads?(Map.get(state, :current_user))
 
-  def upload?(_state), do: false
+  @doc "Whether `user` may add files to the media library, so Capture offers them an upload."
+  @spec uploads?(map() | nil) :: boolean()
+  def uploads?(user) when is_map(user),
+    do: AccessPermissions.match?(user, %{}, permissions: @media)
+
+  def uploads?(_nobody), do: false
 
   defp picked(state), do: FormState.value(state, :source, "link")
 
@@ -297,8 +301,9 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
   (`MishkaCmsCore.Runtime.Media.staged_upload/2`); the capture then reads that file. A file whose
   name and size say already that it cannot be kept (a recording on a site with no model for voice
   notes, a PDF on a server that reads none) is refused before the library stores it
-  (`MishkaAutomation.Knowledge.Source.File.takes/3`). An upload wins over a file picked from the
-  library.
+  (`MishkaAutomation.Knowledge.Source.File.takes/3`), and so is one that cannot be read or holds no
+  text (`MishkaAutomation.Knowledge.Source.File.readable/2`): the file is read once here and once by
+  its capture. An upload wins over a file picked from the library.
   """
 
   use Ash.Resource.ManualCreate
@@ -400,10 +405,17 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
   defp staged(_path, _site_id),
     do: {:error, gettext("The file could not be added to the media library.")}
 
-  # What its name and size say already is said before the library stores the file.
+  # What its name, its size and its text say already is said before the library stores the file.
+  # sobelow_skip ["Traversal.FileModule"]
   defp taken(path, name, site_id) do
-    case File.stat(path) do
-      {:ok, %{size: size}} -> Source.File.takes(name || Path.basename(path), size, site_id)
+    name = name || Path.basename(path)
+
+    with {:ok, %{size: size}} <- File.stat(path),
+         :ok <- Source.File.takes(name, size, site_id),
+         {:ok, bytes} <- File.read(path) do
+      Source.File.readable(name, bytes)
+    else
+      {:error, sentence} when is_binary(sentence) -> {:error, sentence}
       {:error, _gone} -> {:error, gettext("The file could not be added to the media library.")}
     end
   end

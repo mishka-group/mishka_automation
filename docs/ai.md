@@ -359,8 +359,13 @@ provider whose cap stops its steps, a plugin that failed, a sandbox run (`Mishka
 among them), and a call that may cost more than the whole cap ("Stopped: this call could cost
 $10.24, more than the site's budget of the month holds in all ($1.00). …"). Such a step is not tried
 again, whatever its retry policy says: the call answers `t:MishkaAutomation.AI.Call.final/0` beside its
-sentence, so it holds for a site of any language. One run links the
-budget or the provider's Limits that refused it, for a person who may read them.
+sentence, so it holds for a site of any language. The row of the step keeps what stopped its call
+(`StepRun.call_stopped_by`, `t:MishkaAutomation.Spend.Gate.call_stopped_by/0`): a budget's or a provider's id,
+with the limit of a run it reached, or the group's key. By it One run and the assistant link the budget, the
+provider's Limits or the group, for a person who may read them, and a trial of an example says that a budget
+stopped it instead of calling the example wrong. A row from before it was kept is read by its sentence, which
+only a site in English wrote so. A plugin that stops a call may name what did it, `call_stopped_by` beside
+`stop`; without it the row keeps an empty map.
 
 A waiting run takes one of its workflow's runs at once, as one that waits for a person does. It ends
 when a person stops it, or when its group's own time limit passes. One run names what holds it and
@@ -1191,6 +1196,10 @@ Knowledge steps, so everything in them can be changed in the Builder.
   (`StepType` `need/0`, `AI.Template.ModelKey`), as the email step does with the mail provider and the
   message step with a channel, so each template with such a step has it, one a person saved too. The
   gallery's card and the setup window say it and lead to where it is set.
+- **A job with no model has a stand-in picked already.** "Use" and "Set up step by step" ask which job
+  does its work: Default when a model answers it, else the first job that has one, with "Leave it, a
+  model comes later" last. For a step that looks at a picture only the jobs whose model reads pictures
+  are offered. With none to offer nothing is asked, and the need says why.
 - **The model writes the summary and the tags once.** Keep a note takes them with the link from the run
   (`docs/knowledge.md`), so the note is not summarized a second time when it is indexed.
 - **A page, a transcript and a note are data:** each stands between fences (`AI.Fence`) and no step
