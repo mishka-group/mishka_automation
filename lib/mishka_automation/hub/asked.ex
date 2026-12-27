@@ -259,10 +259,16 @@ defmodule MishkaAutomation.Hub.Asked do
   @spec told(map()) :: String.t()
   def told(%{"tool" => "" <> tool} = decision) do
     target = decision["about"] |> target_named()
-    decision |> agent_told() |> sentence(tool, target) |> with_what(decision["what"])
+    decision |> came_as() |> sentence(tool, target) |> with_what(decision["what"])
   end
 
-  defp agent_told(%{"via" => "key", "agent" => "" <> key} = decision) do
+  @doc """
+  The agent and what it came with, as `told/1` begins and as a note it kept says who kept it, in the
+  site's default language: "Claude Code (access key prices)", "Access key prices"; nil when nothing
+  names it.
+  """
+  @spec came_as(map()) :: String.t() | nil
+  def came_as(%{"via" => "key", "agent" => "" <> key} = decision) do
     case name_told(decision["app"]) do
       nil ->
         plain("default", gettext_noop("Access key {$name}"), name: key)
@@ -272,7 +278,7 @@ defmodule MishkaAutomation.Hub.Asked do
     end
   end
 
-  defp agent_told(%{"via" => "agent"} = decision) do
+  def came_as(%{"via" => "agent"} = decision) do
     case name_told(decision["agent"]) || name_told(decision["app"]) do
       nil -> plain("default", gettext_noop("An agent (sign-in)"), [])
       name -> plain("default", gettext_noop("{$name} (sign-in)"), name: name)
@@ -280,7 +286,7 @@ defmodule MishkaAutomation.Hub.Asked do
   end
 
   # A runner's agent, by the name of its client.
-  defp agent_told(decision) do
+  def came_as(decision) do
     case {name_told(decision["app"]), own_name(decision["agent"])} do
       {app, same} when app == nil or same == nil or app == same -> app || same
       {app, client} -> "#{app} (#{client})"

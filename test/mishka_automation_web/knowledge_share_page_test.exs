@@ -417,7 +417,7 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
       {:ok, _back} =
         MishkaAutomation.Scope.update(ask.("Asked too early"), :take_back, %{}, ctx.writer)
 
-      ask.("It is ready now")
+      ask.("It is ready now.")
       writer = MishkaAutomation.People.display(ctx.writer)
 
       {:ok, view, _html} = open_knowledge(ctx.writer_conn, :note, note, tab: "sharing")
@@ -433,7 +433,7 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
       assert narrow =~ ~s(Asked by #{writer}: "The desk asks daily". Kept narrow by)
       assert back =~ ~s(Asked by #{writer}: "Asked too early". Taken back by #{writer})
       assert open =~ ~r/since today \d\d:\d\d/
-      assert open =~ ~s(Asked by #{writer}: "It is ready now". Whoever may share notes)
+      assert open =~ ~s(Asked by #{writer}: "It is ready now." Whoever may share notes)
 
       request = share_request(note)
       {:ok, _shared} = decide_share(request, "approved", ctx.site_admin, note: "Yes")

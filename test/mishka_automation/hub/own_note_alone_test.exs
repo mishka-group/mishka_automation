@@ -117,7 +117,7 @@ defmodule MishkaAutomation.Hub.OwnNoteAloneTest do
                  note = kept(ctx, id)
 
         assert note.owner_id == person.id
-        assert note.added_by_agent == "Claude Code · key claude-code"
+        assert note.added_by_agent == "Claude Code (access key claude-code)"
 
         assert cards(ctx) == []
         assert share_request(note) == nil

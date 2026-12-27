@@ -671,7 +671,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
 
   # The agent of a hub call and the key or sign-in it came with, by their names of now.
   defp agent(%{context: %{shared: %{hub: %{caller: %{client_name: name} = caller}}}}) do
-    Asked.who_kept(%{
+    Asked.came_as(%{
       "agent" => name,
       "app" => caller.client_app,
       "via" => caller.client_kind && Atom.to_string(caller.client_kind)

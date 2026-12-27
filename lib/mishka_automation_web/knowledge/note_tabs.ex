@@ -1054,8 +1054,16 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   defp sentences(said) do
     said
     |> Enum.reject(&(&1 in [nil, ""]))
-    |> Enum.map_join(" ", &if(String.ends_with?(&1, [".", "!", "?"]), do: &1, else: &1 <> "."))
+    |> Enum.map_join(" ", &if(ended?(&1), do: &1, else: &1 <> "."))
   end
+
+  # A quote that ends its own sentence, inside its quotation and isolate marks, ends this one too.
+  defp ended?(text),
+    do:
+      text
+      |> String.trim_trailing("\"")
+      |> String.trim_trailing("\u2069")
+      |> String.ends_with?([".", "!", "?"])
 
   defp share_line(%{state: :open} = request, actor, decides?) do
     %{

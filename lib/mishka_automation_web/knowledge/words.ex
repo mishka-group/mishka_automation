@@ -229,7 +229,7 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
 
   def kept_by(%{added_through: :agent, scope: :personal, added_by_agent: "" <> agent} = note),
     do:
-      gettext("an agent ({$agent}) as {$person}",
+      gettext("{$agent} as {$person}",
         agent: agent,
         person: person(note.added_by_text)
       )

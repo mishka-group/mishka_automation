@@ -18,6 +18,21 @@ defmodule MishkaAutomationWeb.Knowledge.WordsTest do
     assert Words.state(%{state: :old, scope: :site}).label == "Marked old"
   end
 
+  test "an agent and its key are named on the note its person alone reads, and on no other" do
+    note = %{
+      added_through: :agent,
+      added_in_run_id: nil,
+      added_by_text: "Mona",
+      added_by_agent: "Claude Code (access key prices)",
+      scope: :personal
+    }
+
+    said = &(&1 |> Words.kept_by() |> String.replace(~r/[\x{2068}\x{2069}]/u, ""))
+    assert said.(note) == "Claude Code (access key prices) as Mona"
+    assert said.(%{note | scope: :site}) == "an agent as Mona"
+    assert said.(%{note | added_by_agent: nil}) == "an agent as Mona"
+  end
+
   test "a memory's note count reads in words" do
     assert Words.notes(0) == "no notes yet"
     assert Words.notes(nil) == "no notes yet"
