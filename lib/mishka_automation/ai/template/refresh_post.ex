@@ -52,7 +52,7 @@ defmodule MishkaAutomation.AI.Template.RefreshPost do
     key: "refresh_post",
     label: "Refresh an old post",
     summary:
-      "Every week it takes the post nobody touched for the longest, writes it clearer, says what to check and asks before it changes it.",
+      "Every Monday it takes the post nobody touched for the longest, writes it clearer, says what to check and asks before it changes it.",
     settings: Asks,
     group: "Content",
     source: "Mishka Blog",

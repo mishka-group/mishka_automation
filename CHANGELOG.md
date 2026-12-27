@@ -9,6 +9,16 @@
   names the task, and a person stops it first.
 - A deleted project or memory closes the cards of the open share requests that go with it. Before, they stayed in
   Decisions with nothing behind them.
+- A time on a page stands without its time zone's technical name: every page is on its site's clock. Where the zone
+  itself is what you read, as at a schedule, it has the name people call it by.
+- An address typed as "A picture it looks at" of an AI step is refused under its field and holds the publish, in the words
+  every run refused it with. A value of the run stays free.
+- An approval sent back with "Ask for changes" says that it waits for a person again, on the workflow's page, on the
+  run's page and in the Builder, until the run comes back to it. Before, the workflow's page said "Done".
+- A template's card, its panel and its trigger say when it starts in the same words: "Every night", "Every Monday".
+- A decision card says a text with HTML in words, without its tags, each link's and picture's address behind its words,
+  and names the record by its title. Its id and the text as it is written are in the details. A text with a script, a
+  style or a tag that is not known is said as it is written, so a yes hides nothing.
 - A master on the page of one workflow, run, card, coding task, machine, bot, suite, MCP, key, server, note, skill,
   connection, provider or person who picks another site in the top bar comes to that site's list, with a line that says
   whose the record was. Before, the page said that it was deleted. Opened from a link with another site picked, the page

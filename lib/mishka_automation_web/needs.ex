@@ -218,15 +218,16 @@ defmodule MishkaAutomationWeb.Needs do
   end
 
   defp since(%{since: %DateTime{} = at, by: by}, zone) when is_binary(by),
-    do: gettext("Since {$when}, by {$who}.", when: moment(at, zone), who: by)
+    do:
+      gettext("Since {$when}, by {$who}.",
+        when: Words.day_at(at, DateTime.utc_now(), zone),
+        who: by
+      )
 
   defp since(%{since: %DateTime{} = at}, zone),
-    do: gettext("Since {$when}.", when: moment(at, zone))
+    do: gettext("Since {$when}.", when: Words.day_at(at, DateTime.utc_now(), zone))
 
   defp since(%{by: by}, _zone), do: gettext("By {$who}.", who: by)
-
-  defp moment(at, zone),
-    do: gettext("{$when} ({$zone})", when: Words.day_at(at, DateTime.utc_now(), zone), zone: zone)
 
   # What is missing opens a sentence here, and stands inside one everywhere else.
   defp capitalized(<<first::utf8, rest::binary>>), do: String.upcase(<<first::utf8>>) <> rest

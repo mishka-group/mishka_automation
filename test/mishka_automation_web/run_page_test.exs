@@ -37,7 +37,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{RunEvent, StepRun}
+  alias MishkaAutomation.{RunEvent, SiteClock, StepRun}
   alias MishkaAutomation.Test.{AtWork, StaleVersion, Work}
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.Decisions.Press
@@ -682,7 +682,11 @@ defmodule MishkaAutomationWeb.RunPageTest do
     local = Trace.clock(line.at, "Asia/Kolkata")
     refute local == Calendar.strftime(line.at, "%H:%M:%S")
 
-    assert has_element?(view, "[data-testid=run-journal-zone]", words("Times in Asia/Kolkata"))
+    assert has_element?(
+             view,
+             "[data-testid=run-journal-zone]",
+             words("Times in #{SiteClock.zone_name("Asia/Kolkata")}")
+           )
 
     assert has_element?(
              view,

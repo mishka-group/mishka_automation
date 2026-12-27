@@ -78,6 +78,19 @@ defmodule MishkaAutomation.SiteClock do
     end
   end
 
+  @doc """
+  What a person calls `zone`, where its name is what they read ("Times in Central European Time, Berlin"):
+  its name in their language where the core has one, else as it is written, `Etc/UTC` as "UTC". A time on
+  a page stands without it, since every page is on its site's clock.
+  """
+  @spec zone_name(String.t()) :: String.t()
+  def zone_name(zone) do
+    case of_core?() do
+      true -> core().name(zone)
+      false -> String.replace_prefix(zone, "Etc/", "")
+    end
+  end
+
   @doc "How many seconds the clock of `site_id` is ahead of UTC now, below zero when it is behind."
   @spec ahead(site_id()) :: integer()
   def ahead(site_id) do
@@ -189,13 +202,9 @@ defmodule MishkaAutomation.SiteClock do
   def text(%struct{} = day_or_time, format, _site_id) when struct in [Date, Time],
     do: Calendar.strftime(day_or_time, format)
 
-  @doc ~s|The whole of a moment with its zone: "3 Nov 2026, 14:05 (Europe/Berlin)".|
+  @doc ~s|The whole of a moment on the clock of `site_id`, on the page's own without one: "3 Nov 2026, 14:05".|
   @spec full(DateTime.t(), site_id() | :page) :: String.t()
-  def full(%DateTime{} = at, site_id \\ :page) do
-    zone = if site_id == :page, do: page_zone(), else: zone(site_id)
-
-    (at |> shift(zone) |> Calendar.strftime("%-d %b %Y, %H:%M")) <> " (" <> zone <> ")"
-  end
+  def full(%DateTime{} = at, site_id \\ :page), do: text(at, "%-d %b %Y, %H:%M", site_id)
 
   ## A schedule
 
@@ -232,9 +241,10 @@ defmodule MishkaAutomation.SiteClock do
   @spec options(site_id()) :: [{String.t(), String.t()}]
   def options(site_id), do: [{same_text(site_id), @same} | zones()]
 
-  @doc ~s|"Same as the site (Europe/Berlin)".|
+  @doc ~s|"Same as the site (Central European Time, Berlin)".|
   @spec same_text(site_id()) :: String.t()
-  def same_text(site_id), do: gettext("Same as the site ({$zone})", zone: zone(site_id))
+  def same_text(site_id),
+    do: gettext("Same as the site ({$zone})", zone: site_id |> zone() |> zone_name())
 
   @doc """
   Every time zone this server knows as `{label, zone}`: by its name, city and difference to UTC in the

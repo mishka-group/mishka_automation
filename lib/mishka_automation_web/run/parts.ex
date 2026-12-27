@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Schema.Field
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.StepType.Condition
   alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.Components
@@ -1584,7 +1585,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
           {gettext("Journal")}
         </h2>
         <span class="text-[11px] font-medium text-[#a9a6c9]" data-testid="run-journal-zone">
-          {gettext("Times in {$zone}", zone: @zone)}
+          {gettext("Times in {$zone}", zone: SiteClock.zone_name(@zone))}
         </span>
         <button
           type="button"

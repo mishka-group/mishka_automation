@@ -32,6 +32,7 @@ defmodule MishkaAutomationWeb.Hub.CallsBlock do
 
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.HubCall
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Templates.HubCallTable
@@ -114,7 +115,9 @@ defmodule MishkaAutomationWeb.Hub.CallsBlock do
             days: HubCall.keep_days()
           )}
           <span data-testid={@id <> "-zone"}>
-            {gettext("Times are in {$zone}.", zone: Cells.zone(%{current_user: @actor}))}
+            {gettext("Times are in {$zone}.",
+              zone: SiteClock.zone_name(Cells.zone(%{current_user: @actor}))
+            )}
           </span>
         </p>
       </Components.block>

@@ -216,7 +216,7 @@ defmodule MishkaAutomation.Triggers.HowOften do
 
       times ->
         gettext("Next starts ({$zone}): {$times}.",
-          zone: zone,
+          zone: SiteClock.zone_name(zone),
           times: Localized.list(Enum.map(times, &"#{Localized.date(&1)} #{Localized.time(&1)}"))
         )
     end

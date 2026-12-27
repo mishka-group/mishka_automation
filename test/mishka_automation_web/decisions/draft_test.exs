@@ -47,16 +47,22 @@ defmodule MishkaAutomationWeb.Decisions.DraftTest do
 
     for gone <-
           ~w(onclick onerror onload style class id= phx- <script <iframe <svg <form <input <button
-             <img alert( display:none drawn javascript data: href),
+             <img display:none drawn href),
         do: refute(html =~ gone, gone)
 
     words = page |> LazyHTML.text() |> unmarked()
+
+    refute words =~ "alert('run')"
 
     for kept <- ["Hi", "Approve", "one", "two", "three", "four", "five"],
         do: assert(words =~ kept)
 
     assert words =~ "Picture: https://evil.test/seen.png"
     assert words =~ "Picture: A teapot"
+
+    # The text keeps the address of a link that is not drawn, so it is said.
+    for address <- ["javascript:alert(1)", "/admin/dashboard/users", "//evil.test"],
+        do: assert(words =~ "(#{address})")
   end
 
   test "its opening keeps the words of a picture, a link and a paragraph apart" do
@@ -65,7 +71,7 @@ defmodule MishkaAutomationWeb.Decisions.DraftTest do
         ~s(<a href="https://tea.test">web</a><p>Hot and b<b>old</b></p><ul><li>One</li><li>Two</li></ul>)
 
     assert text |> Draft.opening() |> unmarked() ==
-             "Tea Picture: https://tea.test/pot.png badweb Hot and bold One Two"
+             "Tea Picture: https://tea.test/pot.png bad (/admin)web (https://tea.test) Hot and bold One Two"
   end
 
   test "its HTML can be read as written, escaped; a text with none is drawn line by line" do
