@@ -20,6 +20,8 @@ defmodule MishkaAutomationWeb.Routes do
 
   @behaviour MishkaCmsCore.ExtensionRouter
 
+  alias MishkaAutomationWeb.Leave
+
   @impl true
   @hub MishkaAutomationWeb.Hub.HubController
   @oauth MishkaAutomationWeb.Hub.OAuthController
@@ -649,7 +651,7 @@ defmodule MishkaAutomationWeb.Routes do
   @spec open_editor(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
   def open_editor(socket, workflow_id) do
     case link_to(editor_path(workflow_id)) do
-      %{href: path} -> Phoenix.LiveView.redirect(socket, to: path)
+      %{href: path} -> socket |> Leave.let_go() |> Phoenix.LiveView.redirect(to: path)
       %{navigate: path} -> Phoenix.LiveView.push_navigate(socket, to: path)
     end
   end

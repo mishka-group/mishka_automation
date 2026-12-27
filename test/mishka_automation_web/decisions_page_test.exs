@@ -2543,6 +2543,20 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       end
     end
 
+    test "Back asks over a typed Reject form", ctx do
+      run!(ctx, "First", [ask("ask", "Approve the first post")])
+      [card] = MishkaAutomation.deck_waiting!(ctx.opts)
+      {:ok, view, _html} = live(ctx.conn, address("waiting", card.id))
+      render_async(view)
+      view |> element("[data-testid=chosen-reject]") |> render_click()
+      refute Leaving.armed?(view)
+      view |> form("[id^=reject-form] form") |> render_change(%{"form" => %{"note" => "Too"}})
+
+      Leaving.assert_window_held(view, address("answered", nil), "[id^=reject-form] form",
+        patch: true
+      )
+    end
+
     defp close_reject(view) do
       _sent = render(view)
       render_click(view, "close_window", %{"id" => "reject-window"})

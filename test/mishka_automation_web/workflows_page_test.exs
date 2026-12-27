@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   require Ash.Query
 
   alias MishkaAutomation.{Template, Workflow}
-  alias MishkaAutomationWeb.{Components, UIAdapter}
+  alias MishkaAutomation.Test.Leaving
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index
   alias MishkaAutomationWeb.Templates.WorkflowChrome
   alias MishkaCmsCore.Layouts.SidebarStatus
@@ -1377,6 +1378,10 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert {path, flash} = assert_redirect(view)
     assert path == MishkaAutomationWeb.Routes.builder_path(made.id)
     assert flash["info"] =~ "was created as a draft."
+
+    # The builder is a page load: the guard lets go first, so the browser asks nothing.
+    assert_push_event(view, "gervaz:exec-js", %{target: "automation-leave-guard", js: js})
+    assert js =~ ~s("data-armed","false")
   end
 
   describe "the ways into the Templates page" do
@@ -1664,6 +1669,70 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert press_escape(view) =~ "Discard your changes?"
       refute_push_event(view, "gervaz:exec-js", %{target: "new-workflow-window"})
       assert has_element?(view, "[id^=new-workflow-form] input[value='Half typed']")
+    end
+
+    test "Back and a link ask over a typed form as Escape does, and Discard closes the window",
+         ctx do
+      view = open_new(ctx.conn)
+      type_name(view, "Half typed")
+      home = Routes.overview_path()
+
+      Leaving.assert_window_held(view, home, "[id^=new-workflow-form] input[value='Half typed']")
+      assert_push_event(view, "gervaz:exec-js", %{target: "new-workflow-window", js: hidden})
+      assert hidden =~ "hide"
+      refute has_element?(view, "[id^=new-workflow-form] input[value='Half typed']")
+
+      view = open_new(ctx.conn)
+      type_name(view, "Half typed")
+      Leaving.leave(view, home)
+      assert Leaving.asks?(view)
+      render_submit(view, "question_confirm", %{})
+      assert_redirect(view, home)
+    end
+
+    test "Back goes at once over a window with nothing typed, and once the window is closed",
+         ctx do
+      view = open_new(ctx.conn)
+      refute Leaving.armed?(view)
+      Leaving.leave(view, Routes.overview_path(), step: true)
+      refute Leaving.asks?(view)
+      assert_push_event(view, "pb:leave-step", %{})
+
+      type_name(view, "Half typed")
+      view |> element("[data-testid=new-workflow-cancel]") |> render_click()
+      render_submit(view, "question_confirm", %{})
+      refute Leaving.armed?(view)
+      Leaving.leave(view, Routes.overview_path(), step: true)
+      refute Leaving.asks?(view)
+      assert_push_event(view, "pb:leave-step", %{})
+    end
+
+    test "Back to the same page keeps the window and what is typed, with no question", ctx do
+      view = open_new(ctx.conn)
+      type_name(view, "Half typed")
+      Leaving.leave(view, @path <> "?scope=archived", step: true, patch: true)
+      refute Leaving.asks?(view)
+      assert_push_event(view, "pb:leave-step", %{})
+      assert has_element?(view, "[id^=new-workflow-form] input[value='Half typed']")
+
+      Leaving.leave(view, @path <> "?new=1", step: true, patch: true)
+      assert Leaving.asks?(view)
+    end
+
+    test "a second Back over the open question closes the window with it", ctx do
+      view = open_new(ctx.conn)
+      type_name(view, "Half typed")
+      Leaving.leave(view, @path <> "?new=1", step: true, patch: true)
+      assert Leaving.asks?(view)
+      render_patch(view, @path <> "?new=1")
+      refute Leaving.asks?(view)
+      refute Leaving.armed?(view)
+    end
+
+    defp type_name(view, name) do
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_change(%{"form" => %{"name" => name}})
     end
 
     test "Create the draft saves the form from any tab", ctx do

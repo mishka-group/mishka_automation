@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   alias MishkaAutomation.Hub.{Open, RuleForm}
   alias MishkaAutomation.Hub.Page.{Facts, McpPage}
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, Topics}
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter}
 
   alias MishkaAutomationWeb.Hub.{
     Actions,
@@ -93,6 +93,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
       |> assign(registration?: MishkaAutomation.Hub.Settings.registration?(user.site_id))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach()
       |> Toast.attach()
       |> load()
       |> MishkaAutomationWeb.Live.tables(&topics/1, &load/1, halt: false)
@@ -499,6 +500,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
         mcp={@mcp}
       />
 
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

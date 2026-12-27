@@ -136,7 +136,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   alias MishkaAutomation.Settings.{Installed, Store}
   alias MishkaAutomation.Trust.{BudgetForm, ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Trust
-  alias MishkaAutomationWeb.{Components, Meanwhile, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, Meanwhile, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Trust.{Budgets, Decide, Page, Parts, Rules}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, UrlNames, Windows}
@@ -196,6 +196,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(prices: Spend.Prices.state(), prices_trying?: false)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach(part: ["budget"])
       |> Toast.attach()
       |> Decide.attach(after: &head_soon/1, place: :aside)
       |> MishkaAutomationWeb.Live.tables(&head_topics/1, &head_soon/1, halt: false)
@@ -1643,6 +1644,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
         data-testid="trust-ledger-download"
       ></iframe>
 
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

@@ -47,7 +47,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
   alias MishkaAutomation.Evals.OnSkill
   alias MishkaAutomation.Library.{SkillFiles, SkillTrialForm, SkillVersionForm}
   alias MishkaAutomation.Skills.{Page, Trial}
-  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter, Undo}
+  alias MishkaAutomationWeb.{Components, Leave, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Evals.SkillCheck
   alias MishkaAutomationWeb.Library.SkillParts
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
@@ -79,6 +79,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
       |> assign(counts: @none, uses: [], files: [], versions: [], used: %{steps: [], count: 0})
       |> Ask.attach()
       |> Windows.attach(start_over: :round)
+      |> Leave.attach()
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&skill_topics/1)
 
@@ -667,6 +668,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
         navigate={Routes.library_path()}
         testid="skill-not-here"
       />
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -908,6 +910,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
         ready?={@live_choice[:ready?] == true}
       />
 
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

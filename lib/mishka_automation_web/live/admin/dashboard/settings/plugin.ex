@@ -57,7 +57,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   alias MishkaAutomation.Settings.{Installed, Pipeline, PluginSettings, StandInForm, StandIns}
   alias MishkaAutomation.Settings.Store
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Design, PageFilters, PageRead, Routes, UIAdapter, Undo}
+
+  alias MishkaAutomationWeb.{
+    Components,
+    Design,
+    Leave,
+    PageFilters,
+    PageRead,
+    Routes,
+    UIAdapter,
+    Undo
+  }
+
   alias MishkaAutomationWeb.FieldTypes.SettingFields
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Settings.Frame
@@ -147,6 +158,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         plugin_id: nil
       )
       |> Windows.attach(start_over: :round)
+      |> Leave.attach()
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&Topics.workflows/1)
 
@@ -1045,6 +1057,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
       <.event_drawer event={@event} hooks={event_hooks(@plugin, @event)} />
 
+      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

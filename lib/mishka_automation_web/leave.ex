@@ -4,19 +4,20 @@
 
 defmodule MishkaAutomationWeb.Leave do
   @moduledoc """
-  Asks "Discard your changes?" before a page is left by a link while a form of it, drawn in a tab
-  or a part with a Save bar, holds changes.
+  Asks "Discard your changes?" before a page is left while a form of it holds changes: one drawn in
+  a tab or a part with a Save bar, or one in an open window or drawer.
 
-  The page's tabs ask by themselves (`MishkaCmsCoreWeb.Live.Admin.Windows`, "An inline form on a
-  tab"); this adds the links off the page (the menu, the crumbs, a link in the text) and the
-  browser's Back and Forward. The browser's half is the page editor's own guard, `PbLeaveGuard` of
-  mishka_cms_builder: from the first change typed it hands a pressed link to the page as `leaving`
-  and holds Back, which it names with `step`; closing or reloading the tab brings the browser's own
-  question. This module answers `leaving` with the question of
-  `MishkaCmsCoreWeb.Live.Admin.Ask`: Discard opens the link, or takes the held step in the browser's
-  history (`pb:leave-step`), and Keep editing stays. A second Back while it is open goes. With no change, or for an address that keeps
-  the tab the form is on, it goes at once. A builder whose hook does not know `data-forms` holds the
-  links alone, once `guard/1` is armed.
+  The page's tabs, and the close button and Escape of its windows, ask by themselves
+  (`MishkaCmsCoreWeb.Live.Admin.Windows`); this adds the links off the page (the menu, the crumbs, a
+  link in the text) and the browser's Back and Forward. The browser's half is the page editor's own
+  guard, `PbLeaveGuard` of mishka_cms_builder: from the first change typed it hands a pressed link to
+  the page as `leaving` and holds Back, which it names with `step`; closing or reloading the tab
+  brings the browser's own question. This module answers `leaving` with the question of
+  `MishkaCmsCoreWeb.Live.Admin.Ask`, worded as the window's own when the changes are in a window:
+  Discard closes the window, then opens the link or takes the held step in the browser's history
+  (`pb:leave-step`), and Keep editing stays, with the window open. A second Back while it is open
+  goes. With no change, or for an address that keeps the tab the form is on, it goes at once. A
+  builder whose hook does not know `data-forms` holds the links alone, once `guard/1` is armed.
 
       socket
       |> Windows.attach(inline: ["site-limits"])
@@ -25,11 +26,13 @@ defmodule MishkaAutomationWeb.Leave do
       <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
       <Ask.window question={@question} />
 
-  What counts as a change is what `Windows` counts for its `inline:` forms. A form drawn anew by its
-  Discard says that it holds none any more with `forget/1`, and an address that opens another
-  record, tab or section forgets them all: their forms are gone. A page whose form may go by itself
-  says with `typed?:` whether what is counted is still drawn. A page that opens an address of its own
-  from an event of the server, another card of a list, does it with `open/2`.
+  What counts as a change is what `Windows` counts: its `inline:` forms, and the forms in its windows
+  while one is open. A form drawn anew by its Discard says that it holds none any more with
+  `forget/1`, and an address that opens another record, tab or section forgets the inline ones: their
+  forms are gone. A page whose form may go by itself says with `typed?:` whether what is counted is
+  still drawn, and one whose address opens a window names that parameter in `part:`. A page that opens
+  an address of its own from an event of the server, another card of a list, does it with `open/2`; a
+  page load after a save goes through `let_go/1`.
   """
 
   use Phoenix.Component
@@ -47,29 +50,47 @@ defmodule MishkaAutomationWeb.Leave do
 
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
 
+  alias Phoenix.LiveView.JS
+
   @decide :automation_leave
+  @guard "automation-leave-guard"
   @place ~w(id slug tab section)
   @part ~w(tab section card)
 
   @doc """
-  Puts the hooks on the page, after `Windows.attach/2`. `typed?:` is a function of the assigns that
-  says whether a form drawn on the page holds changes (`Windows.inline_dirty?/1`).
+  Puts the hooks on the page, after `Windows.attach/2`. `opts`:
+
+    * `:typed?` - a function of the assigns that says whether a form drawn on the page, outside a
+      window, holds changes (`Windows.inline_dirty?/1`)
+    * `:part` - the parameters of the address, besides `tab`, `section` and `card`, whose change
+      takes a form or a window away (`[]`)
+    * `:discarded` - a function of the socket that drops what the page keeps of a window's form
+      itself, run before Discard closes its window (none)
   """
-  @spec attach(Phoenix.LiveView.Socket.t(), typed?: (map() -> boolean())) ::
-          Phoenix.LiveView.Socket.t()
+  @spec attach(Phoenix.LiveView.Socket.t(),
+          typed?: (map() -> boolean()),
+          part: [String.t()],
+          discarded: (Phoenix.LiveView.Socket.t() -> Phoenix.LiveView.Socket.t())
+        ) :: Phoenix.LiveView.Socket.t()
   def attach(socket, opts \\ []) do
     socket
     |> assign(leave_place: nil, leave_part: %{}, leave_path: nil)
     |> assign(:leave_typed, Keyword.get(opts, :typed?, &Windows.inline_dirty?/1))
     |> assign(:leave_own?, Keyword.has_key?(opts, :typed?))
+    |> assign(:leave_names, @part ++ Keyword.get(opts, :part, []))
+    |> assign(:leave_discarded, Keyword.get(opts, :discarded, &Function.identity/1))
     |> attach_hook(:automation_leave, :handle_event, &leaving/3)
     |> attach_hook(:automation_leave, :handle_params, &moved/3)
     |> attach_hook(:automation_leave, :handle_info, &decided/2)
   end
 
-  @doc "Whether a form drawn on the page holds changes that leaving it would lose."
+  @doc "Whether a form of the page, or of a window open on it, holds changes leaving would lose."
   @spec typed?(map()) :: boolean()
-  def typed?(%{leave_typed: typed?} = assigns), do: typed?.(assigns)
+  def typed?(assigns), do: drawn_typed?(assigns) or window_typed?(assigns)
+
+  defp drawn_typed?(%{leave_typed: typed?} = assigns), do: typed?.(assigns)
+
+  defp window_typed?(%{open_windows: open} = assigns), do: open != [] and Windows.dirty?(assigns)
 
   @doc "Opens `to`, an address of this page, after its question while a form holds changes."
   @spec open(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
@@ -85,9 +106,11 @@ defmodule MishkaAutomationWeb.Leave do
 
   @spec guard(map()) :: Phoenix.LiveView.Rendered.t()
   def guard(assigns) do
+    assigns = assign(assigns, :id, @guard)
+
     ~H"""
     <span
-      id="automation-leave-guard"
+      id={@id}
       phx-hook="PbLeaveGuard"
       data-armed={to_string(@dirty? and is_nil(@question))}
       data-forms="true"
@@ -108,10 +131,20 @@ defmodule MishkaAutomationWeb.Leave do
     :ok
   end
 
+  @doc """
+  Lets the page go with no question of the browser, before a `redirect/2` that follows a save: the
+  guard may still be armed in the browser, where the save is not drawn yet.
+  """
+  @spec let_go(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def let_go(socket) do
+    js = JS.set_attribute({"data-armed", "false"}, to: "##{@guard}")
+    push_event(socket, "gervaz:exec-js", %{target: @guard, js: JSON.encode!(js.ops)})
+  end
+
   defp moved(params, uri, socket) do
-    %{leave_place: place, leave_part: part} = socket.assigns
+    %{leave_place: place, leave_part: part, leave_names: names} = socket.assigns
     now = Map.take(params, @place)
-    here = Map.take(params, @part)
+    here = Map.take(params, names)
     socket = assign(socket, leave_path: URI.parse(uri).path, leave_place: now, leave_part: here)
 
     case {now, here} do
@@ -123,9 +156,24 @@ defmodule MishkaAutomationWeb.Leave do
 
   # Back pressed over the open question goes: the question about the form that is gone goes with it.
   defp unasked(%{assigns: assigns} = socket) do
-    case typed?(assigns) do
-      true -> assign(socket, :question, nil)
+    case typed?(assigns) and assigns.question != nil do
+      true -> socket |> assign(:question, nil) |> put_away()
       false -> socket
+    end
+  end
+
+  # The windows that hold changes, closed as their own Discard closes them.
+  defp put_away(%{assigns: assigns} = socket) do
+    case window_typed?(assigns) do
+      true ->
+        Enum.reduce(
+          assigns.open_windows,
+          assigns.leave_discarded.(socket),
+          &Windows.discard(&2, &1)
+        )
+
+      false ->
+        socket
     end
   end
 
@@ -156,19 +204,26 @@ defmodule MishkaAutomationWeb.Leave do
   defp ask_or_go(socket, to, params) do
     case typed?(socket.assigns) and not stays?(socket.assigns, to, params) do
       true ->
-        Ask.discard(socket, gettext("What you typed on this page is lost."), &go(&1, to, params))
+        Ask.discard(socket, lost(socket.assigns), &(&1 |> put_away() |> go(to, params)))
 
       false ->
         go(socket, to, params)
     end
   end
 
+  defp lost(assigns) do
+    case drawn_typed?(assigns) do
+      true -> gettext("What you typed on this page is lost.")
+      false -> gettext("What you typed in this window is lost.")
+    end
+  end
+
   # Another page of a table on the same tab, say: the form stays drawn.
-  defp stays?(%{leave_path: path, leave_part: part}, to, %{"patch" => true}) do
+  defp stays?(%{leave_path: path, leave_part: part, leave_names: names}, to, %{"patch" => true}) do
     uri = URI.parse(to)
     query = URI.decode_query(uri.query || "")
 
-    uri.path == path and Map.take(query, @part) == part
+    uri.path == path and Map.take(query, names) == part
   end
 
   defp stays?(_assigns, _to, _params), do: false
