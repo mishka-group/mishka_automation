@@ -28,6 +28,9 @@
   bell and by email. What changed since it was asked is told while it is open, and not on an ended card.
 - Decisions puts the card that ends soonest first among those that end by themselves, before and next follow the same
   order, and a line above the list says it.
+- A script an agent runs on the MCP hub that calls a tool of a wrong or closed name ends with the sentence a direct call
+  gets, and the name as written, in place of "attempt to call a nil value". A tool that asks a person first is told with
+  the call that reaches it.
 - The waiting cards of an agent end by themselves when the person it acts for can no longer use the hub, with one line in
   Activity, and the agent reads why. Hosts run `mix ash.codegen` and `mix ash.migrate` for a new column and index.
 - An archived workflow's page rests every button that would start or change something, with the reason on hover, and the

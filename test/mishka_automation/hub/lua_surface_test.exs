@@ -249,6 +249,110 @@ defmodule MishkaAutomation.Hub.LuaSurfaceTest do
     end
   end
 
+  describe "a name that is not under cms" do
+    test "a closed tool and one that is nowhere end the script with a direct call's sentence",
+         ctx do
+      reads = staff(ctx, read_only: true)
+      direct = refused(reads, @create)
+
+      for name <- ~w(cms.hub_ledger.entry.create cms.hub_ledger.entry.creat) do
+        assert stopped(reads, "return #{name}{ input = { title = 'x' } }") ==
+                 "The script failed at #{name}. #{direct}"
+      end
+
+      assert %{"status" => "ok"} =
+               lua_eval(
+                 staff(ctx),
+                 "return cms.hub_ledger.entry.create{ input = { title = 'x' } }"
+               )
+    end
+
+    test "it is named as the script wrote it: a namespace, a local, brackets, over lines", ctx do
+      for {code, name} <- [
+            {"cms.nowhere.entry.read{}", "cms.nowhere.entry.read"},
+            {~S|cms["hub_ledger"].entry["creat"]{}|, "cms.hub_ledger.entry.creat"},
+            {"cms.hub_ledger.entry:creat{}", "cms.hub_ledger.entry.creat"},
+            {"local e = cms.hub_ledger.entry\ne.read{}\nreturn e.creat{}", "e.creat"},
+            {"local make = cms.hub_ledger.entry.creat\nreturn make{}", "make"},
+            {"local old = cms.nowhere\nreturn old.read{}", "old.read"},
+            {"local e = cms.hub_ledger.entry\nlocal function go() return e.creat{} end\nreturn go()",
+             "e.creat"},
+            {"return cms.hub_ledger\n  .entry\n  .creat({\n  })", "cms.hub_ledger.entry.creat"}
+          ] do
+        assert String.starts_with?(
+                 stopped(staff(ctx), code),
+                 "The script failed at #{name}. No tool of this name"
+               ),
+               code
+      end
+    end
+
+    test "another nil the script calls or reads keeps the words of the language", ctx do
+      for code <- [
+            "local mine = {}\nreturn mine.creat{}",
+            "return nothing()",
+            "local cms = { entry = {} }\nreturn cms.entry.creat{}",
+            "local e = cms.hub_ledger.entry\ne = {}\nreturn e.creat{}",
+            "if cms.hub_ledger.entry.creat then return 1 end\nlocal entry = {}\nreturn entry.creat{}",
+            "local r = cms.hub_ledger.entry.read{}\nreturn r.nope.title"
+          ] do
+        said = stopped(staff(ctx), code)
+        assert said =~ "nil value", code
+        refute said =~ "No tool of this name", code
+      end
+    end
+
+    test "a script still asks whether a tool is there, walks the tree and catches the error",
+         ctx do
+      assert %{"status" => "ok", "result" => result, "calls" => []} =
+               lua_eval(staff(ctx, read_only: true), ~S"""
+               local entry = cms.hub_ledger.entry
+               local found = {}
+               for name, call in pairs(entry) do found[#found + 1] = name .. " " .. type(call) end
+               table.sort(found)
+               local ran, said = pcall(function() return entry.create{} end)
+               return {
+                 asked = entry.create == nil and cms.nowhere == nil,
+                 there = entry.read ~= nil,
+                 plain = getmetatable(entry) == nil,
+                 found = found,
+                 ran = ran,
+                 said = type(said)
+               }
+               """)
+
+      assert %{"asked" => true, "there" => true, "plain" => true, "ran" => false} = result
+      assert result["said"] == "string"
+      assert "read function" in result["found"]
+      refute Enum.any?(result["found"], &(&1 =~ "create"))
+    end
+
+    test "the calls before it are told, and it is logged as a failed script, no call of its own",
+         ctx do
+      answer =
+        lua_eval(staff(ctx), ~S"""
+        cms.hub_ledger.entry.read{}
+        return cms.hub_ledger.entry.creat{}
+        """)
+
+      assert %{"errors" => [%{"code" => "script"}], "calls" => [%{"tool" => @read}]} = answer
+      assert [%{outcome: :failed}] = rows(ctx, "lua_eval")
+      assert [_one_read] = rows(ctx, @read)
+    end
+
+    test "a tool that asks a person first is told with the call that reaches it", ctx do
+      {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :ask)
+      Docs.forget()
+
+      said = stopped(staff(ctx), "return cms.hub_ledger.entry.create{ input = { title = 'x' } }")
+      assert said =~ ~s|hub.call("#{@create}", { … })|
+      refute said =~ "No tool of this name"
+
+      reads = stopped(staff(ctx, read_only: true), "return cms.hub_ledger.entry.create{}")
+      assert reads =~ "No tool of this name"
+    end
+  end
+
   describe "a master's site" do
     test "a master names another site per call; the namespace reads that site", ctx do
       answer =
@@ -301,6 +405,19 @@ defmodule MishkaAutomation.Hub.LuaSurfaceTest do
                """)
     end
   end
+
+  # The sentence a script that failed ends with.
+  defp stopped(caller, code) do
+    assert %{"errors" => [%{"code" => "script", "message" => said}]} = lua_eval(caller, code)
+    said
+  end
+
+  # The sentence a direct call of `tool` is refused with.
+  defp refused(caller, tool),
+    do:
+      lua_eval(caller, "local _, err = hub.call('#{tool}', {})\nreturn err.errors[1].message")[
+        "result"
+      ]
 
   defp find(entries, name), do: Enum.find(entries, &(&1["name"] == name))
 end
