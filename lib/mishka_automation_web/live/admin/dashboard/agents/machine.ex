@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   alias MishkaAutomation.{Coding, CodingMachine, Topics}
   alias MishkaAutomation.Coding.Dispatch.Ready
   alias MishkaAutomation.Coding.Machines
-  alias MishkaAutomation.Coding.Machines.{EditForm, Steps, UnpairForm, Work}
+  alias MishkaAutomation.Coding.Machines.{Download, EditForm, Steps, UnpairForm, Work}
   alias MishkaAutomationWeb.Coding.{MachineTabs, MachineWords, Pairing, Parts}
   alias MishkaAutomationWeb.{Components, Leave, Live, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.Calls
@@ -806,10 +806,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
           title: gettext("It gets no tasks yet"),
           text: why
         }
+        |> Map.merge(newer(machine))
     end
   end
 
   defp says(_machine), do: nil
+
+  # Only a released runner can be put over an old one.
+  defp newer(machine) do
+    if Ready.old_runner?(machine) && Download.released(),
+      do: %{act: gettext("Get the new runner"), event: "machine_runner"},
+      else: %{}
+  end
 
   attr(:machine, :map, required: true)
   attr(:work, :map, required: true)
@@ -1014,22 +1022,35 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   attr(:machine, :map, required: true)
 
   defp runner_drawer(assigns) do
+    assigns = assign(assigns, :release, Download.released())
+
     ~H"""
     <UIAdapter.drawer
       id="machine-runner-drawer"
-      title={gettext("Add the runner to \"{$name}\"", name: @machine.name)}
-      sub={gettext("With the runner, steps can run here when nobody is there.")}
+      title={runner_title(@machine)}
+      sub={runner_sub(@machine)}
       icon="plug"
       request_close={Windows.ask_close("machine-runner-drawer")}
       data-testid="machine-runner-drawer"
     >
       <div class="flex flex-col gap-4">
-        <Components.drawer_note>
+        <Components.drawer_note :if={is_nil(@release)}>
           {gettext(
             "The runner's download is not released yet. Once it is, pair it as a machine of its own, of the kind \"A runner takes signed tasks\"."
           )}
         </Components.drawer_note>
-        <Components.drawer_section title={gettext("What changes")}>
+        <Components.drawer_note :if={@release && @machine.kind == :mcp}>
+          {gettext(
+            "Pair it as a machine of its own, of the kind \"A runner takes signed tasks\": press \"Pair a machine\" on the page Coding agents. The window then shows how to download it."
+          )}
+        </Components.drawer_note>
+        <Components.drawer_section
+          :if={@release && @machine.kind != :mcp}
+          title={gettext("On the machine")}
+        >
+          <Pairing.update_steps release={@release} />
+        </Components.drawer_section>
+        <Components.drawer_section :if={@machine.kind == :mcp} title={gettext("What changes")}>
           <Components.drawer_list items={runner_changes()} />
         </Components.drawer_section>
       </div>
@@ -1041,6 +1062,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     </UIAdapter.drawer>
     """
   end
+
+  defp runner_title(%{kind: :mcp, name: name}),
+    do: gettext("Add the runner to \"{$name}\"", name: name)
+
+  defp runner_title(%{name: name}), do: gettext("The new runner for \"{$name}\"", name: name)
+
+  defp runner_sub(%{kind: :mcp}),
+    do: gettext("With the runner, steps can run here when nobody is there.")
+
+  defp runner_sub(%{version: nil}), do: gettext("It says no version now.")
+
+  defp runner_sub(%{version: version}),
+    do: gettext("It has the runner {$version} now.", version: version)
 
   defp runner_changes,
     do: [

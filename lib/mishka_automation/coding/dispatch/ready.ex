@@ -99,18 +99,15 @@ defmodule MishkaAutomation.Coding.Dispatch.Ready do
   defp stand(%{paused_at: %DateTime{}}), do: {:error, gettext("It is paused.")}
   defp stand(machine), do: with({:ok, _ready} <- of(machine), do: :ok)
 
-  defp runner(%{version: version}) do
-    with true <- is_binary(version),
-         {:ok, version} <- Version.parse(version),
-         :lt <- Version.compare(version, @least_runner) do
-      {:error, too_old()}
-    else
-      order when order in [:eq, :gt] -> :ok
-      _no_version -> {:error, too_old()}
-    end
-  end
+  @doc "Whether the runner of `machine` is older than this site needs, or says no version."
+  @spec old_runner?(CodingMachine.t()) :: boolean()
+  def old_runner?(%{version: version}), do: older?(version, @least_runner)
 
-  defp too_old, do: gettext("Its runner is older than this site needs. Add the new one.")
+  defp runner(machine) do
+    if old_runner?(machine),
+      do: {:error, gettext("Its runner is older than this site needs. Add the new one.")},
+      else: :ok
+  end
 
   defp boxes(%{boxes: []}),
     do:

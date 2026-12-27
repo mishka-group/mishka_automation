@@ -40,7 +40,7 @@ defmodule MishkaRunner.MixProject do
     [
       mishka_runner: [
         include_executables_for: [:unix],
-        steps: [:assemble, &put_command/1]
+        steps: [:assemble, &put_command/1, &put_image/1, &put_licenses/1, &drop_cookie/1]
       ]
     ]
   end
@@ -50,6 +50,30 @@ defmodule MishkaRunner.MixProject do
     to = Path.join([release.path, "bin", "mishka-runner"])
     File.cp!("rel/mishka-runner.sh", to)
     File.chmod!(to, 0o755)
+    release
+  end
+
+  # The image to begin with stands at the top, so nobody needs the repository for it.
+  defp put_image(release) do
+    File.cp_r!("priv/image", Path.join(release.path, "image"))
+    release
+  end
+
+  defp put_licenses(release) do
+    for {app, path} <- Mix.Project.deps_paths(),
+        Map.has_key?(release.applications, app),
+        text <- Path.wildcard(Path.join(path, "{LICENSE,LICENCE,NOTICE,COPYING}*")) do
+      to = Path.join([release.path, "licenses", to_string(app)])
+      File.mkdir_p!(to)
+      File.cp!(text, Path.join(to, Path.basename(text)))
+    end
+
+    release
+  end
+
+  # The same secret in every download would be none. The command of the release opens no port for other nodes.
+  defp drop_cookie(release) do
+    File.rm!(Path.join(release.path, "releases/COOKIE"))
     release
   end
 
