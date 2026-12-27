@@ -130,7 +130,7 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
         Plug.Conn.send_resp(conn, 200, "ok")
       end)
 
-      run = run!(ctx, made!(ctx, "share_post", ctx.answers, 4), @post)
+      run = run!(ctx, made!(ctx, "share_post", ctx.answers, :as_made), @post)
       text = ~s(The "blue" mug is back\n\nhttps://example.com/blog/blue-mug)
       assert card!(ctx, run).decision["body"] == text
       refute_received {:sent, _path, _body}
@@ -184,9 +184,7 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
       posts!(ctx)
       answers!(ctx, %{"subject" => "Mugs and hours", "text" => "Two news this week."})
 
-      workflow =
-        made!(ctx, "newsletter_draft", %{"to" => "list@example.org"}, 4)
-
+      workflow = made!(ctx, "newsletter_draft", %{"to" => "list@example.org"}, :as_made)
       run = run!(ctx, workflow, @since)
       {wrote, _system} = asked(ctx)
 

@@ -70,8 +70,9 @@ defmodule MishkaAutomationWeb.Template.Parts do
   @doc """
   What a workflow made from the template begins with, two soft boxes side by side, each its label
   over its value: "Usual cost" ("About $0.02 a run"), left out when the template declares none, and
-  "Starts at" (its level).
+  "Starts at" (its level, `MishkaAutomation.Template.start_level/3`).
   """
+  attr(:level, :integer, default: 1)
   attr(:cost, :string, default: nil)
   attr(:class, :string, default: nil)
 
@@ -88,12 +89,17 @@ defmodule MishkaAutomationWeb.Template.Parts do
       <Components.soft class="px-[11px] py-[9px]" testid="template-level">
         <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Starts at")}</div>
         <div class="mt-0.5 text-[12.5px] font-bold text-[#17161a]">
-          {gettext("Level 1, asks every time")}
+          {starts_at(@level)}
         </div>
       </Components.soft>
     </div>
     """
   end
+
+  defp starts_at(1), do: gettext("Level 1, asks every time")
+
+  defp starts_at(_level),
+    do: gettext("Level 2: its own approval step asks you before anything is saved or sent")
 
   @doc """
   What a run of a template costs, as the panel and the Use window say it: what the last runs of the

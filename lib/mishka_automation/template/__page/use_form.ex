@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Template.Page.UseForm do
   (`MishkaAutomation.Template.Page.AnswersForm.keys/1`, checked live by its `Answers`
   validation), and what to use in place of what the site lacks, such as another job of its AI steps
   (`instead`, `MishkaAutomation.Template.Need.keys/1`). The resource has no table: `:use` makes the workflow with
-  `MishkaAutomation.create_from_template/3` (`try: false`, a draft at level 1 with no sandbox
+  `MishkaAutomation.create_from_template/3` (`try: false`, a draft with no sandbox
   try) and answers this form with the new workflow's id in `workflow_id`, so the page opens it in
   the builder. A name or an answer the workflow refuses stays under its field.
 
@@ -123,7 +123,7 @@ defmodule MishkaAutomation.Template.Page.UseForm do
     defaults [:read]
 
     create :use do
-      description "Makes a draft at level 1 on the person's own site from a template, named as given, with no sandbox try."
+      description "Makes a draft on the person's own site from a template, named as given, with no sandbox try."
       accept [:template, :name, :answers, :instead]
       validate {TenantContext, require_master: false}
       validate AnswersForm.Answers
@@ -131,7 +131,7 @@ defmodule MishkaAutomation.Template.Page.UseForm do
     end
 
     create :master_use do
-      description "Makes a draft at level 1 from a template on the site a master picks, named as given, with no sandbox try."
+      description "Makes a draft from a template on the site a master picks, named as given, with no sandbox try."
       accept [:template, :site_id, :name, :answers, :instead]
 
       validate present(:site_id),

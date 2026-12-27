@@ -217,7 +217,7 @@ defmodule MishkaAutomation.Scenarios.OutsideTemplatesTest do
       })
 
       answers!(ctx, @notes)
-      run = run!(ctx, made!(ctx, "release_notes", ctx.answers, 4), @tagged)
+      run = run!(ctx, made!(ctx, "release_notes", ctx.answers, :as_made), @tagged)
 
       {wrote, _system} = asked(ctx)
       assert wrote =~ "\nfeat: a blue mug (#12)\nfix: size\n"

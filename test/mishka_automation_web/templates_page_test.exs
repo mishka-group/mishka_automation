@@ -207,11 +207,33 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert unmarked(flash["info"]) =~
              ~s("#{workflow.name}" was created as a draft from the template.)
 
-    assert workflow.level == 1
+    assert workflow.level == 2
     refute workflow.template_try
 
     assert [_check, %{"settings" => %{"answered_by" => ["role:publisher"]}}] =
              workflow.draft["steps"]
+  end
+
+  test "the window and the set-up say at which level it starts, and why", ctx do
+    said = "its own approval step asks you before anything is saved or sent"
+
+    for {template, starts, made} <- [
+          {"watch_site", "Level 2: " <> said, "a draft at level 2: " <> said},
+          {"check_addresses", "Level 1, asks every time",
+           "a draft at level 1: every step asks you"}
+        ] do
+      {window, _html} = open(ctx, "?template=#{template}&use=1")
+      assert has_element?(window, "[data-testid=template-use-window]", made)
+
+      assert has_element?(
+               window,
+               "[data-testid=template-use-window] [data-testid=template-level]",
+               starts
+             )
+
+      {setup, _html} = open(ctx, "?template=#{template}")
+      assert has_element?(setup, "[data-testid=template-level]", starts)
+    end
   end
 
   test "the window asks A few questions only of a template that has questions", ctx do
@@ -251,7 +273,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert flash["info"] =~ "Watch the shop"
     assert workflow.name == "Watch the shop"
     assert workflow.state == :draft
-    assert workflow.level == 1
+    assert workflow.level == 2
     refute workflow.template_try
     assert workflow.template_key == "watch_site"
 

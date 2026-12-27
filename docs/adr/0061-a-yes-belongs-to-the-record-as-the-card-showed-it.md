@@ -48,6 +48,10 @@ query on the id, with no way to add a condition), and `after_transaction` hooks 
    what the site keeps for a person or never allows, a risk class, a step's Guard and a line of the
    blocklist are never covered. Neither is a write the card did not list: one of a value made after the
    card, one behind a split, the sixth one, or one of a card older than this.
+   At level 1 every step still asks, so a shipped template that asks a person before anything changes
+   starts at level 2 and says so (`Template.StartLevel`). Its steps decide that, not a list of names: one
+   that changes something first, asks nobody or takes silence for a yes starts at level 1, and so does a
+   template a person saved.
 
 7. **A card says to each reader what they may open** (2026-12-26). Its words are the record's, so
    whoever could answer it (`Decisions.Audience.hub_lock/1` is `:none`) reads all of it. Everyone

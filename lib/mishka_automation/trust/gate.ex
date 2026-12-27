@@ -277,8 +277,10 @@ defmodule MishkaAutomation.Trust.Gate do
   end
 
   # The steps after `from`, nearest first, none past one `stops?` names.
-  defp after_of(from, steps, edges, stops?),
-    do: reach({edges, steps, stops?}, [from], MapSet.new([from]), [])
+  defp after_of(from, steps, edges, stops?) do
+    from = List.wrap(from)
+    reach({edges, steps, stops?}, from, MapSet.new(from), [])
+  end
 
   defp reach(_ways, [], _seen, found), do: found
 
@@ -293,6 +295,33 @@ defmodule MishkaAutomation.Trust.Gate do
           do: to
 
     reach(ways, queue ++ next, Enum.into(next, seen), found ++ next)
+  end
+
+  @doc """
+  The ways of a compiled `definition` as `lets/3`, `covered?/4` and `before_yes/4` read them: its edges,
+  with the way out of a loop that ran its rounds beside the way back.
+  """
+  @spec ways(map()) :: [map()]
+  def ways(definition) do
+    for %{"from" => from} = edge <- definition["edges"] || [],
+        {to, on} <- [{edge["to"], edge["on"]}, {edge["exhausted_to"], nil}],
+        is_binary(to),
+        do: %{from: from, to: to, on: on}
+  end
+
+  @doc """
+  The ids of the steps a run may reach from the steps `from` along `edges` before any person said yes:
+  the yes of a step that `asks?` is a way it does not take.
+  """
+  @spec before_yes([String.t()], %{String.t() => map()}, [map()], (map() -> boolean())) ::
+          [String.t()]
+  def before_yes(from, steps, edges, asks?) do
+    asking = for {id, step} <- steps, asks?.(step), into: MapSet.new(), do: id
+
+    open =
+      Enum.reject(edges, &(&1.from in asking and approved?(Map.fetch!(steps, &1.from), &1.on)))
+
+    from ++ after_of(from, steps, open, fn _step -> false end)
   end
 
   defp human?(step) do

@@ -58,8 +58,7 @@ defmodule MishkaAutomation.Test.UrlToDraft do
   end
 
   @doc """
-  The template made from the gallery with `answers`, published, at level 2: at level 1, where
-  every template starts, each step waits for a person first.
+  The template made from the gallery with `answers`, published, at level 2, where it starts.
   """
   @spec made!(map(), map()) :: struct()
   def made!(ctx, answers \\ %{}) do
@@ -67,8 +66,7 @@ defmodule MishkaAutomation.Test.UrlToDraft do
     workflow = MishkaAutomation.create_from_template!(@key, %{answers: answers}, opts(ctx))
     assert workflow.draft_problems == []
     {:ok, published} = MishkaAutomation.publish_workflow(workflow, %{}, opts(ctx))
-    # At level 1, where every template starts, each step waits for a person first.
-    at_level!(published, 2)
+    published
   end
 
   @doc "A run of `workflow` started with `url`, once the engine did what it can."

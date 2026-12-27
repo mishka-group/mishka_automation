@@ -100,6 +100,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
        step: 1,
        done: [],
        answers: %{},
+       level: 1,
        meta: %{},
        projects: [],
        round: 0,
@@ -199,6 +200,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
       created: false,
       try_error: nil
     )
+    |> put_level()
     |> assign(:lacking, Template.lacking(entry, site_id(socket), actor))
     |> assign(:try_steps, Try.steps(entry, nil, []))
     |> assign(:meta, %{
@@ -321,12 +323,16 @@ defmodule MishkaAutomationWeb.Template.Setup do
       socket
       |> stale(answers != socket.assigns.answers)
       |> assign(:answers, answers)
+      |> put_level()
 
     case renewed do
       true -> read_needs(new_socket, answers)
       false -> new_socket
     end
   end
+
+  defp put_level(%{assigns: %{entry: entry, answers: answers}} = socket),
+    do: assign(socket, :level, Template.start_level(entry, answers, site_id(socket)))
 
   # A try made from other answers, name or project is dropped, so the workflow kept at the end is
   # always made from what the form shows; one already created stays.
@@ -554,7 +560,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
             <Parts.step_row :for={{step, n} <- Enum.with_index(@entry.steps, 1)} step={step} n={n} />
           </div>
           <Parts.lacking sentences={@lacking} class="mt-3.5" />
-          <Parts.begins cost={Parts.cost_of(@entry, @usual)} class="mt-3.5" />
+          <Parts.begins level={@level} cost={Parts.cost_of(@entry, @usual)} class="mt-3.5" />
           <div
             :if={@projects == [] and @context.site_id != nil}
             class="mt-3.5 rounded-[10px] border border-[#f3e3b8] bg-[#fdf8ea] px-[11px] py-2 text-[11.5px] font-semibold leading-normal text-[#6b4a00]"
@@ -647,9 +653,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
             {gettext("This template has no question. It is plain automation with fixed steps.")}
           </Components.soft>
           <Components.soft class="mt-2.5 px-3 py-2.5 text-xs font-medium text-[#3a382f]">
-            {gettext(
-              "It starts at level 1: every step asks you. It earns more freedom from its own record."
-            )}
+            {starts(@level)}
           </Components.soft>
         </div>
 
@@ -723,7 +727,8 @@ defmodule MishkaAutomationWeb.Template.Setup do
             data-testid="template-created"
           >
             {gettext(
-              "The workflow was created as a draft at level 1. Publish it from its page when you are ready."
+              "The workflow was created as a draft at level {$level}. Publish it from its page when you are ready.",
+              level: @workflow.level
             )}
           </div>
         </div>
@@ -800,6 +805,18 @@ defmodule MishkaAutomationWeb.Template.Setup do
   defp worked_text(for_real),
     do:
       gettext("It worked.") <> " " <> MishkaAutomationWeb.Builder.Parts.sandbox_promise(for_real)
+
+  defp starts(1),
+    do:
+      gettext(
+        "It starts at level 1: every step asks you. It earns more freedom from its own record."
+      )
+
+  defp starts(_level),
+    do:
+      gettext(
+        "Starts at level 2: its own approval step asks you before anything is saved or sent. At level 1 every step asks: you can lower it on its page."
+      )
 
   defp try_text(:none, for_real),
     do:

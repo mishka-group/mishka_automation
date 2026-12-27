@@ -834,6 +834,9 @@
 - A recording that no model writes out, and a file that cannot be read, is refused before it is stored: Capture left it
   in the media library.
 - "Add a note" leads to Capture to upload a file, and an upload says in words what a file may be.
-- The card of an approval says what its yes also lets through: the changes the steps after it make, value by value. Who could not answer the tool's own card, or may not open its record, reads the tool's name alone.
-  That yes counts for a tool that asks first too, so nobody is asked twice about the same change. When a value or the
-  record changed since, the step asks on a card of its own and says what changed.
+- The card of an approval says what its yes also lets through: the changes the steps after it make, value by value.
+  Who could not answer the tool's own card, or may not open its record, reads the tool's name alone. That yes counts for
+  a tool that asks first too, so nobody is asked twice about the same change. When a value or the record changed since,
+  the step asks on a card of its own and says what changed.
+- A workflow made from a template whose own approval asks before anything is saved or sent starts at level 2, and the
+  template says so: "Describe new images", the draft post from a URL, the newsletter, the release notes and four more.

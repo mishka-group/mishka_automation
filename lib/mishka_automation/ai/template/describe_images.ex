@@ -189,6 +189,7 @@ defmodule MishkaAutomation.AI.Template.DescribeImages do
         "name" => gettext("Save it with the image"),
         "settings" => %{
           "tool" => @tool,
+          "answered_by" => [answers.approver],
           "args" => %{
             "id" => "{{input.id}}",
             "description" => "{{steps.describe.output.text}}"
