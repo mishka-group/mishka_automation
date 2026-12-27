@@ -155,6 +155,23 @@ defmodule MishkaAutomation.AI.Said do
   def turned_down?(_other), do: false
 
   @doc """
+  What the provider answered when `sentence` (`heard/2`) says that nothing answers this kind of call
+  at the address (404, 405 or 501), as `"404: Not Found"`; nil for any other failure.
+
+      iex> MishkaAutomation.AI.Said.nothing_there("The provider answered 404: Not Found")
+      "404: Not Found"
+      iex> MishkaAutomation.AI.Said.nothing_there("The provider answered 400: Bad input.")
+      nil
+  """
+  @spec nothing_there(String.t()) :: String.t() | nil
+  def nothing_there(sentence) do
+    case Regex.run(~r/The provider answered ((?:404|405|501): .*)/s, sentence) do
+      [_all, answered] -> answered
+      nil -> nil
+    end
+  end
+
+  @doc """
   Logs that a call failed with `error`, one warning for each time it was sent. `call` names its
   `provider` (the slug), its `model` and its `site_id`.
   """
@@ -204,7 +221,7 @@ defmodule MishkaAutomation.AI.Said do
     do:
       plain("default", gettext_noop("The provider answered {$status}: {$message}"),
         status: status,
-        message: said(error.response_body) || error.reason
+        message: said(error.response_body) || reason(error)
       )
 
   defp why(%API.Request{cause: cause}, opts) when is_exception(cause), do: why(cause, opts)
@@ -227,6 +244,14 @@ defmodule MishkaAutomation.AI.Said do
     do: could_not(opts, Exception.message(error))
 
   defp why(error, opts), do: could_not(opts, inspect(error))
+
+  # ReqLLM names the wire ("Openai API error") for an answer that gives no reason.
+  defp reason(%{reason: reason}) do
+    case is_binary(reason) and not String.ends_with?(reason, " API error") do
+      true -> reason
+      false -> gettext("no reason given")
+    end
+  end
 
   defp could_not(opts, reason) do
     case Keyword.get(opts, :could_not) do
@@ -293,12 +318,14 @@ defmodule MishkaAutomation.AI.Said do
 
   @doc """
   The message of a provider's error answer: the `error.message` of OpenAI's and Anthropic's
-  shape, a plain `error` or `message`, or the first of a list; nil when it has none.
+  shape, a plain `error`, `message` or `detail` (a server written with FastAPI), or the first of a
+  list; nil when it has none.
   """
   @spec said(term()) :: String.t() | nil
   def said(%{"error" => %{"message" => message}}) when is_binary(message), do: message
   def said(%{"error" => message}) when is_binary(message), do: message
   def said(%{"message" => message}) when is_binary(message), do: message
+  def said(%{"detail" => message}) when is_binary(message), do: message
   def said([first | _rest]), do: said(first)
 
   def said(body) when is_binary(body) do

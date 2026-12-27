@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
   import MishkaAutomation.Test.Spend, only: [usage!: 2]
 
   alias MishkaAutomation.AI.Hooks.KeyCheck
+  alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Knowledge.{Reranker, Spaces, VoiceModel}
   alias MishkaAutomation.KnowledgeSpace
   alias MishkaAutomation.Spend.Budgets
@@ -920,6 +921,52 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
         assert VoiceModel.site(ctx.site.id) == nil
         assert text(view, "[data-testid=settings-knowledge-voice-state]") == ["Off"]
       end
+    end
+
+    test "offers what a server of the site's own has, but a model that chats or is off", ctx do
+      own =
+        on_provider!(ctx.site,
+          actor: ctx.keeper,
+          kind: "local",
+          name: "Whisper here",
+          base_url: "http://localhost:4998/v1"
+        )
+
+      model = fn id, more ->
+        [
+          provider_id: own.id,
+          model_id: id,
+          name: id,
+          added_by_hand?: true,
+          actor: ctx.keeper,
+          tenant: ctx.site.id
+        ]
+        |> Keyword.merge(more)
+        |> Generator.model()
+        |> Generator.generate()
+      end
+
+      model.("base.en", [])
+      "chats" |> model.([]) |> Generator.conformed()
+
+      "stopped"
+      |> model.([])
+      |> Ash.Changeset.for_update(:update, %{off: true}, actor: ctx.keeper, tenant: ctx.site.id)
+      |> Ash.update!()
+
+      view = open(ctx.keeper_conn)
+      view |> element("[data-testid=settings-knowledge-voice-turn-on]") |> render_click()
+      form = element(view, "#knowledge-voice-1-form")
+      render_change(form, %{"form" => %{"provider" => own.slug}})
+      assert offered(view, "model") == ["base.en"]
+
+      render_submit(form, %{"form" => %{"provider" => own.slug, "model" => "base.en"}})
+      settled(view)
+      assert %{model: "base.en"} = VoiceModel.site(ctx.site.id)
+
+      # An id it does not have as a row is still taken as typed.
+      picked = %{"provider" => own.slug, "model" => "large-v3", "price_minute" => nil}
+      assert :ok = VoiceModel.pick(ctx.keeper, ctx.site.id, picked)
     end
 
     test "one that is turned on elsewhere shows at once, and leaves another site's off", ctx do

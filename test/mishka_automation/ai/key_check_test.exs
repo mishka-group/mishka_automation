@@ -84,6 +84,24 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheckTest do
     end
   end
 
+  test "a server with no list of its models says so beside the key it takes" do
+    for {status, listed?} <- [{404, false}, {405, false}, {429, nil}, {200, nil}] do
+      answer(status)
+
+      data = %{
+        kind: "anthropic",
+        wire: nil,
+        base_url: nil,
+        headers: %{},
+        key: @key,
+        checked: nil
+      }
+
+      assert {:reply, %{checked: :ok} = answered} = KeyCheck.call(data)
+      assert answered[:listed?] == listed?
+    end
+  end
+
   test "a refused key, another error and no answer each say why, without the key" do
     answer(401)
     assert checked(%{kind: "anthropic"}) == {:refused, "The provider refused the key."}

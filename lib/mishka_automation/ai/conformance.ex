@@ -277,6 +277,7 @@ defmodule MishkaAutomation.AI.Conformance do
           {:passed, sentence} -> {:passed, sentence, nil}
           {:passed, sentence, answer} -> {:passed, sentence, answer}
           {:failed, sentence} -> {:failed, sentence, nil}
+          {:no_chat, sentence} -> {:no_chat, sentence, nil}
           {:not_run, sentence} -> {:not_run, sentence, nil}
           {:stopped, sentence} -> {:stopped, sentence}
         end
@@ -287,6 +288,9 @@ defmodule MishkaAutomation.AI.Conformance do
 
   defp kept_answer(ctx, check, answer),
     do: put_in(ctx, [:answers, Plugins.key(check)], answer)
+
+  defp result(check, model, :no_chat, sentence),
+    do: %{result(check, model, :failed, sentence) | chat?: false}
 
   defp result(check, model, state, sentence) do
     {:ok, result} =

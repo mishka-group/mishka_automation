@@ -263,8 +263,8 @@ and ogg, from a file of the media library up to 20 MB (a video is read for its s
 - **The model is the site's choice.** "Model for voice notes" in Settings, Knowledge
   (`Knowledge.VoiceModel`, `Knowledge.Page.VoiceForm`) works as the reranker's part does: off until a
   person picks a provider and a model of it (`c:AI.Provider.transcribes/1`: OpenAI, Groq and
-  OpenRouter by their lists, any other OpenAI-compatible address or an own server by the id), then
-  Turn it on, and Turn off. It is kept under `automation.knowledge.voice_model`, read from memory.
+  OpenRouter by their lists, any other OpenAI-compatible address or an own server by the models the
+  site added to it, but those that chat, or by any id), then Turn it on, and Turn off. It is kept under `automation.knowledge.voice_model`, read from memory.
 - **With none it is refused:** "Set a model for voice notes in Settings, Knowledge, to keep a
   recording." It is never read as a text, and nothing is sent. One over the model's size (25 MB at
   OpenAI and Groq) is refused with that limit; it is not cut in pieces.

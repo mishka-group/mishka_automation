@@ -32,7 +32,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   (`MishkaAutomation.Settings.ProviderKeyForm`): Add a key, Add an address, Replace the key and Add
   a second key. "Seal it and test" seals the key, starts the conformance test and keeps the window
   open until the test's first call answers: a key refused there keeps it open with the provider's
-  sentence. Turn it off asks why.
+  sentence. A server that has no chat (the first check's `chat?` is false) is added
+  all the same, so the window closes and says so, and one that gives no list of its models says
+  that each is added by its id. Turn it off asks why.
 
   "Add a model by its id" is a window with the models its plugin lists and the provider has not
   added (a gervaz table with a search, 20 at a time, `MishkaAutomation.ProviderCatalogModel`) and
@@ -1053,22 +1055,42 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp key_heard(%{assigns: %{awaiting: nil}} = socket, _state, _sentence), do: socket
   defp key_heard(socket, :passed, _sentence), do: key_works(socket)
 
+  defp key_heard(%{assigns: %{awaiting: awaiting, provider: provider}} = socket, :no_chat, _why),
+    do: key_done(socket, added_text(awaiting, provider))
+
   defp key_heard(%{assigns: %{awaiting: awaiting}} = socket, state, sentence)
        when state in [:failed, :stopped],
        do: key_refused(socket, sentence, awaiting.kept)
 
   defp key_heard(socket, _state, _sentence), do: socket
 
-  defp key_works(%{assigns: %{awaiting: %{face: face}, provider: provider}} = socket) do
+  defp key_works(%{assigns: %{awaiting: awaiting, provider: provider}} = socket) do
     text =
-      case face do
-        "replace" ->
+      case awaiting do
+        %{face: "replace"} ->
           gettext("The key was replaced. Testing it now.")
+
+        %{unlisted: true} ->
+          added_text(awaiting, provider)
 
         _added ->
           gettext("{$provider} is connected. Testing its models now.", provider: provider.name)
       end
 
+    key_done(socket, text)
+  end
+
+  defp added_text(%{unlisted: true}, provider),
+    do:
+      gettext(
+        "{$provider} is added. It gives no list of its models, so type the id of each one you add under Models.",
+        provider: provider.name
+      )
+
+  defp added_text(_awaiting, provider),
+    do: gettext("{$provider} is added.", provider: provider.name)
+
+  defp key_done(socket, text) do
     socket
     |> assign(:awaiting, nil)
     |> Windows.close(@key_window)
@@ -1215,7 +1237,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     new_socket =
       socket
       |> update(:round, &(&1 + 1))
-      |> assign(awaiting: %{face: saved.face, kept: kept(saved)}, key_refused: nil)
+      |> assign(
+        awaiting: %{face: saved.face, kept: kept(saved), unlisted: saved.unlisted},
+        key_refused: nil
+      )
       |> moved(saved.slug)
 
     {:noreply, new_socket}
@@ -1294,7 +1319,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       state: result.state,
       sentence: result.sentence
     })
-    |> key_heard(result.state, result.sentence)
+    |> key_heard((result.chat? && result.state) || :no_chat, result.sentence)
   end
 
   defp heard(socket, {:ended, outcome}) do

@@ -384,6 +384,12 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
       description "The provider's conformance test started after the save."
     end
 
+    attribute :unlisted, :boolean do
+      public? true
+      default false
+      description "The address gives no list of its models, so each is added by its id."
+    end
+
     attribute :refused, :string do
       public? true
 
@@ -515,7 +521,13 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm.Save do
     row =
       typed
       |> Map.drop([:key, :address_key])
-      |> Map.merge(%{id: Ash.UUID.generate(), slug: nil, connection_name: nil, tested: false})
+      |> Map.merge(%{
+        id: Ash.UUID.generate(),
+        slug: nil,
+        connection_name: nil,
+        tested: false,
+        unlisted: false
+      })
       |> Map.merge(saved)
 
     struct(changeset.resource, row)

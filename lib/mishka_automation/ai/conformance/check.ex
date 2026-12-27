@@ -47,7 +47,8 @@ defmodule MishkaAutomation.AI.Conformance.Check do
       failed;
     * `run/1` the check itself, handed `t:MishkaAutomation.AI.Conformance.ctx/0`; it answers
       `{:passed, sentence}`, `{:passed, sentence, answer}` (the answer is kept for a later check,
-      as `usage` reads `text`'s), `{:failed, sentence}`, `{:not_run, sentence}` (it needed an
+      as `usage` reads `text`'s), `{:failed, sentence}`, `{:no_chat, sentence}` (failed, since
+      nothing answers a chat at the address), `{:not_run, sentence}` (it needed an
       earlier answer that failed) or `{:stopped, sentence}` (the provider asked to slow down: the
       rest of the test stops);
     * `stand_in/1` (optional) the turns a stand-in provider answers for it, in order
@@ -62,6 +63,7 @@ defmodule MishkaAutomation.AI.Conformance.Check do
           {:passed, String.t()}
           | {:passed, String.t(), struct()}
           | {:failed, String.t()}
+          | {:no_chat, String.t()}
           | {:not_run, String.t()}
           | {:stopped, String.t()}
 
