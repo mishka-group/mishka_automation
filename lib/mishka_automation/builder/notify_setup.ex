@@ -70,6 +70,10 @@ defmodule MishkaAutomation.Builder.NotifySetup do
         on_validate &Typed.changed/2
       end
 
+      data_loader do
+        relation MishkaAutomationWeb.PersonSearch
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end

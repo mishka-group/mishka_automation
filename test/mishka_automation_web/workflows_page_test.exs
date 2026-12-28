@@ -796,6 +796,31 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
              Enum.sort([person(ctx.admin, ctx), person(editor, ctx)])
   end
 
+  test "Owner finds a person by the words of the name the list says", ctx do
+    named = "lena.fischer@site.test"
+    lena = create_user_with_permissions!([@area], site_id: ctx.site.id, email: named)
+
+    MishkaAutomation.add_member!(%{project_id: ctx.project.id, user_id: lena.id, role: :editor},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    view = open(log_in(build_conn_for_host(), ctx.admin))
+
+    search = fn words ->
+      view
+      |> element("#search-select-#{Index.table_id()}-owner")
+      |> render_hook("relation_search", %{"filter" => "owner", "value" => words})
+
+      filter_options(view, "owner")
+    end
+
+    open_filter(view, "owner")
+    assert search.("Lena Fischer") == [person(lena, ctx)]
+    assert search.("fischer@site") == [person(lena, ctx)]
+    assert search.("nobody here") == []
+  end
+
   test "a site's viewer sees the rows and none of the actions a publisher has", ctx do
     workflow(ctx, "Digest")
     viewer = create_user_with_permissions!([@area], site_id: ctx.site.id)

@@ -457,6 +457,10 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         before_save &__MODULE__.before_save/2
       end
 
+      data_loader do
+        relation MishkaAutomationWeb.PersonSearch
+      end
+
       presentation do
         template MishkaAutomationWeb.Templates.AskedForm
         ui_adapter MishkaAutomationWeb.UIAdapter

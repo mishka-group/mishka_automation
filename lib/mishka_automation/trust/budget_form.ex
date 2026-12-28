@@ -346,6 +346,10 @@ defmodule MishkaAutomation.Trust.BudgetForm do
         on_validate &MishkaAutomationWeb.Pickers.site_picked/2
       end
 
+      data_loader do
+        relation MishkaAutomationWeb.PersonSearch
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end

@@ -491,7 +491,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
     view
     |> element(picker)
-    |> render_hook("relation_search", %{"filter" => "to", "value" => "mate"})
+    |> render_hook("relation_search", %{"filter" => "to", "value" => "one mate"})
 
     assert render(view) =~ "Mate One"
     refute render(view) =~ "Mate Two"

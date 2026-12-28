@@ -466,6 +466,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
       error_state message: dgettext_noop("mishka_gervaz", "The workflows could not be read."),
                   retry_label: dgettext_noop("mishka_gervaz", "Try again")
 
+      data_loader do
+        relation MishkaAutomationWeb.PersonFilterSearch
+      end
+
       presentation do
         template MishkaAutomationWeb.Templates.WorkflowLanes
         ui_adapter MishkaAutomationWeb.UIAdapter
@@ -1075,6 +1079,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           label fn -> dgettext("mishka_gervaz", "Create the draft") end
           loading_label fn -> dgettext("mishka_gervaz", "Creating…") end
         end
+      end
+
+      data_loader do
+        relation MishkaAutomationWeb.PersonSearch
       end
 
       # A tab of the window opens when the server answers, so a typed name is one change, not one a letter.

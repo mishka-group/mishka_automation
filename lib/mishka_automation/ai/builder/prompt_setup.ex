@@ -649,6 +649,10 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
         relation PicksHandler
       end
 
+      data_loader do
+        relation MishkaAutomationWeb.PersonSearch
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end

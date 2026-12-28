@@ -3,7 +3,9 @@
 ## 0.0.1
 
 - Initial version
-- Automation runs on mishka_cms_core 0.0.11-alpha.4 and mishka_cms_builder 0.0.6-alpha.3. What an admin sees of it:
+- Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
+  - Each search for people finds them by the words of their name or address ("lena fischer"): who is told, who answers,
+    who is asked instead, an alert, a budget, a role, the owner of a workflow. Before, some searched the address alone.
   - A loop set to fail the run after its last round says so on the canvas and in the Outline: "Redo, at most 3 runs,
     then fails". Before, only its card in the group's panel did.
   - A step's Logs, the run line under the canvas and a note's "Read by" name a run by its number, as the Runs page does

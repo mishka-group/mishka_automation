@@ -387,6 +387,10 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
         end
       end
 
+      data_loader do
+        relation MishkaAutomationWeb.PersonSearch
+      end
+
       presentation do
         debounce 300
         ui_adapter MishkaAutomationWeb.UIAdapter
