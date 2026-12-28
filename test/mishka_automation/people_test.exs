@@ -126,7 +126,7 @@ defmodule MishkaAutomation.PeopleTest do
       MishkaAutomation.Scope.update(ctx.workflow, :pause, %{reason: "A break"}, ctx.master)
 
     {:ok, _archived} =
-      MishkaAutomation.Scope.update(paused, :archive, %{reason: "Done"}, ctx.master)
+      MishkaAutomation.Scope.archive(paused, %{reason: "Done"}, ctx.master)
 
     assert read(Workflow, ctx.workflow.id, :archived_by_text, ctx.admin, ctx.site) == "A master"
     assert read(Workflow, ctx.workflow.id, :paused_by_text, ctx.admin, ctx.site) == "A master"

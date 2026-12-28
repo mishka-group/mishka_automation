@@ -158,8 +158,6 @@ defmodule MishkaAutomation.WorkflowLanesTest do
       :master_pause,
       :resume,
       :master_resume,
-      :archive,
-      :master_archive,
       :unarchive,
       :master_unarchive,
       :move,
@@ -270,7 +268,7 @@ defmodule MishkaAutomation.WorkflowLanesTest do
       do: Ash.Seed.update!(workflow, %{unreadable_since: DateTime.utc_now()})
 
     defp ready_for(workflow, :end_archived),
-      do: Ash.Seed.update!(workflow, %{archived_at: DateTime.utc_now()})
+      do: Ash.Seed.update!(workflow, %{state: :archived, archived_at: DateTime.utc_now()})
 
     defp ready_for(workflow, action)
          when action in [:drop_level, :drop_for_checks, :drop_for_failures],

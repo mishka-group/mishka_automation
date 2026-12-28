@@ -747,6 +747,13 @@
   under an older rule, a wrong email address for one, read "Healthy" until its next start failed. The
   banner names the step and the problem in the Audit's words, as the start does, and the pill says
   "Starts nothing". And "Or an address" of a Send an email step says under the field why it is refused
+- An archive of a workflow is Ash's own soft delete now. On the pages nothing changed. For an agent and an extension:
+  - An agent's `workflows.list` holds no archived workflow, and the new `automation:workflow:archived` holds
+    them. The Library says of the archive that `automation:workflow:unarchive` takes it back. It asks a person first, as
+    before, and a delete for good stays a person's.
+  - An extension that listens hears `after_archive` of a workflow, and `after_save` no more for an archive.
+  - The database keeps the archived state and its time together. Before you migrate a database that has rows of its own,
+    look for workflows where only one of the two is set: `(state = 'archived') <> (archived_at IS NOT NULL)`.
 - An archived workflow ends the runs it still has, a minute after the archive, so an Undo loses nothing.
   None of its cards can be answered from the archive on, and the question before it says how many runs
   and cards end.

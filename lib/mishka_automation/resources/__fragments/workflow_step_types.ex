@@ -84,10 +84,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
         constraints max_length: 120
       end
 
-      filter expr(
-               fragment("? @> ARRAY[?]::text[]", step_types, ^arg(:key)) and state != :archived and
-                 listed
-             )
+      filter expr(fragment("? @> ARRAY[?]::text[]", step_types, ^arg(:key)) and listed)
 
       prepare build(sort: [updated_at: :desc])
     end
@@ -117,7 +114,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       end
 
       filter expr(
-               state != :archived and listed and
+               listed and
                  (^arg(:every) or fragment("? && ?::text[]", step_types, ^arg(:step_types)) or
                     (fragment("cardinality(?::text[]) > 0", ^arg(:trigger_types)) and
                        plugin_trigger_count(types: ^arg(:trigger_types)) > 0))
@@ -135,10 +132,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
         constraints max_length: 40
       end
 
-      filter expr(
-               fragment("? @> ARRAY[lower(?)]::text[]", connections, ^arg(:name)) and
-                 state != :archived
-             )
+      filter expr(fragment("? @> ARRAY[lower(?)]::text[]", connections, ^arg(:name)))
 
       prepare build(sort: [updated_at: :desc])
     end
@@ -152,10 +146,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
         constraints max_length: 200
       end
 
-      filter expr(
-               fragment("? @> ARRAY[?]::text[]", tools, ^arg(:name)) and state != :archived and
-                 listed
-             )
+      filter expr(fragment("? @> ARRAY[?]::text[]", tools, ^arg(:name)) and listed)
 
       prepare build(sort: [updated_at: :desc])
     end
@@ -169,7 +160,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
         constraints max_length: 80
       end
 
-      filter expr(fragment("? @> ARRAY[?]::text[]", channels, ^arg(:key)) and state != :archived)
+      filter expr(fragment("? @> ARRAY[?]::text[]", channels, ^arg(:key)))
 
       prepare build(sort: [updated_at: :desc])
     end
@@ -185,7 +176,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       end
 
       filter expr(
-               state != :archived and listed and
+               listed and
                  (fragment(
                     "? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('skills', jsonb_build_array(?::text)))))",
                     draft,
@@ -211,7 +202,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       end
 
       filter expr(
-               state != :archived and listed and
+               listed and
                  (fragment(
                     "EXISTS (SELECT 1 FROM unnest(?::text[]) AS asked(id) WHERE ? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('model_id', asked.id)))) OR ? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('candidates', jsonb_build_array(jsonb_build_object('model_id', asked.id)))))))",
                     ^arg(:models),
@@ -238,7 +229,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       argument :server, :boolean, default: false
 
       filter expr(
-               state != :archived and listed and
+               listed and
                  (fragment(
                     "? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('machine', ?::text))))",
                     draft,

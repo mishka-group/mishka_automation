@@ -9,8 +9,9 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
   ## The table
 
-  It reads with `:lanes` (one site) or `:master_list` (every site, a master on All sites), which
-  load what a row draws (`MishkaAutomation.Workflow.Page.Lanes.loads/0`). Its two templates are the
+  It reads with `:lanes` (one site) or `:master_list` (every site, a master on All sites), and the
+  archived ones with `:archived` or `:master_archived` (`MishkaAutomation.Workflow.Page.ArchivedScope`),
+  which load what a row draws (`MishkaAutomation.Workflow.Page.Lanes.loads/0`). Its two templates are the
   design's Lanes (`MishkaAutomationWeb.Templates.WorkflowLanes`) and Board
   (`MishkaAutomationWeb.Templates.WorkflowBoard`); the Board reads the newest four of each column
   (`per_state`), and a column's "<n> more" reads its next cards in place (`on_load_group`). The
@@ -23,7 +24,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   the reader sees (`MishkaAutomationWeb.Pickers.seen_projects/2`, `seen_people/2`); a pick is
   handed to the page, which writes it into the address (`MishkaAutomationWeb.PageFilters`).
   `state` and `scope` are `:tabs` filters whose counts follow the search and the other filters
-  (`Lanes.state_counts/1`, `Lanes.scope_counts/1`, one aggregate read each), read again after
+  (`Lanes.state_counts/1`, `ArchivedScope.count/2`, one aggregate read each), read again after
   every load and every burst of changes; the Board's columns and their "<n> more" are the state
   counts.
 
@@ -64,7 +65,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Triggers.HowOften
-  alias MishkaAutomation.Workflow.Page.Lanes
+  alias MishkaAutomation.Workflow.Page.{ArchivedScope, Lanes}
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.FormState
   alias MishkaAutomationWeb.Pickers
@@ -90,6 +91,15 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           read {:master_list, :lanes}
           get {:master_list, :lanes}
           destroy {:master_destroy, :destroy}
+        end
+
+        # The page draws its own switch (the `scope` filter).
+        archive do
+          visible false
+          read_action {:master_archived, :archived}
+          get_action {:master_archived, :archived}
+          restore_action {:master_unarchive, :unarchive}
+          destroy_action {:master_destroy, :destroy}
         end
       end
 
@@ -247,13 +257,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
         filter :scope, :tabs do
           include_all false
-          counts &Lanes.scope_counts/1
+          counts &ArchivedScope.count/2
           options [{"active", "active"}, {"archived", "archived"}]
-
-          apply fn
-            query, "archived", _assigns -> Ash.Query.filter(query, state == :archived)
-            query, _active, _assigns -> Ash.Query.filter(query, state != :archived)
-          end
+          # The read is the scope's own (`ArchivedScope`).
+          apply fn query, _scope, _assigns -> query end
         end
       end
 
@@ -397,6 +404,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
             label fn -> dgettext("mishka_gervaz", "Archive") end
           end
         end
+      end
+
+      data_loader do
+        tenant ArchivedScope
       end
 
       hooks do

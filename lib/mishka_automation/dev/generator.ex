@@ -392,16 +392,6 @@ defmodule MishkaAutomation.Dev.Generator do
     )
   end
 
-  @doc "`workflow` archived (`:archive`)."
-  @spec archive(Workflow.t(), keyword()) :: Ash.Generator.stream_data()
-  def archive(%Workflow{} = workflow, opts \\ []) do
-    changeset_generator(
-      subject(workflow, opts),
-      twin(Workflow, :archive, opts),
-      options(opts, [reason: nil], workflow)
-    )
-  end
-
   @doc "`workflow`'s level lowered (`:lower_level`): `level` and `reason` are given."
   @spec lower_level(Workflow.t(), keyword()) :: Ash.Generator.stream_data()
   def lower_level(%Workflow{} = workflow, opts \\ []) do

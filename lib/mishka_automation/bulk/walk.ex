@@ -216,6 +216,8 @@ defmodule MishkaAutomation.Bulk.Walk do
   defp do_to(:move, %{"project_id" => id}, %{project_id: id}, _person),
     do: refuse(gettext("It is in that project already. Nothing was changed."))
 
+  defp do_to(:archive, params, workflow, person), do: Scope.archive(workflow, params, person)
+
   defp do_to(kind, params, workflow, person),
     do: Scope.update(workflow, kind, Map.delete(params, "project"), person)
 

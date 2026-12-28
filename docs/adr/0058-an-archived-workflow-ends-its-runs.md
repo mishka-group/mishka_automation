@@ -28,6 +28,24 @@ weeks after its workflow was put away, and did steps nobody expected any more.
 A paused workflow is another thing: it starts nothing new, what is under way goes on, and its cards are
 answered.
 
+## How an archive is written (2026-12-28)
+
+`:archive` is a destroy that keeps the row: AshArchival's soft destroy, under the name it always had. It
+writes `archived_at`, and the state, the reason and who in the same `UPDATE`; a check constraint of the
+table holds the state and the date together.
+
+- **A read holds no archived workflow unless `Workflow`'s `archive` block names it.** Named are the
+  primary read, the engine's, the site check's, the search of the pickers, and `:archived` and
+  `:master_archived`, which hold nothing else. So a run, a card, a version and a person keep their
+  workflow, and a new list leaves the archived ones out without a clause of its own.
+- **The real deletes stay real**, each named in the same block.
+- **Everybody who follows a workflow hears an archive as `destroyed`**, with the row in it. An extension
+  hears `after_archive`, and `after_save` no more.
+- **A trigger's removal stays an update** (`removed_at`). Its row is read for the history of runs, by the
+  builder's sync, which brings it back with its secret, and by a webhook, which says that it was removed.
+  So its primary read would stay unfiltered, and with it eleven of the fourteen `is_nil(removed_at)`,
+  for a `destroyed` topic, a policy and a second action in the sync more.
+
 ## The cost
 
 Two reads for the question, one job an archive, and one query for all sites every five minutes. An

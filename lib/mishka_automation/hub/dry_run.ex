@@ -23,7 +23,8 @@ defmodule MishkaAutomation.Hub.DryRun do
 
   The answer:
 
-    * `{:ok, preview}`, with `"would"` (`"create"`, `"update"`, `"destroy"`, `"read"` or `"run"`),
+    * `{:ok, preview}`, with `"would"` (`"create"`, `"update"`, an archive too, `"destroy"`,
+      `"read"` or `"run"`),
       the record's `"id"` as `"record"` for an update or a removal, and `"changes"`: each public
       field it would set (`%{"name" => "New"}` for a create, `%{"name" => %{"from" => "Old", "to"
       => "New"}}` for an update); a sensitive field shows `"•••"`, the site's own field none;
@@ -92,7 +93,7 @@ defmodule MishkaAutomation.Hub.DryRun do
   def preview(%Tool{} = tool, args, opts) do
     with {:ok, action, subject, record} <- built(tool, args, opts),
          :ok <- may(subject, opts, false) do
-      {:ok, shown(action.type, subject, record)}
+      {:ok, shown(kind(action), subject, record)}
     end
   end
 
@@ -579,6 +580,10 @@ defmodule MishkaAutomation.Hub.DryRun do
       {:error, _error} -> {:refused, :forbidden}
     end
   end
+
+  # A destroy that keeps the row (AshArchival) changes it, so it is shown as the change it is.
+  defp kind(%{type: :destroy, soft?: true}), do: :update
+  defp kind(%{type: type}), do: type
 
   defp shown(:create, changeset, nil),
     do: %{"would" => "create", "changes" => changes(changeset, nil)}

@@ -1358,14 +1358,10 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       tick(view, :rows, workflows)
       view |> element("[data-testid=workflows-bulk-#{unquote(action)}]") |> render_click()
 
+      move = unquote(action)
+
       for workflow <- workflows,
-          do:
-            MishkaAutomation.Scope.update(
-              workflow,
-              unquote(action),
-              %{reason: "First"},
-              ctx.admin
-            )
+          do: {:ok, _moved} = moved(workflow, move, %{reason: "First"}, ctx.admin)
 
       render_submit(view, "question_confirm", %{"reason" => "Again"})
 
@@ -1387,6 +1383,12 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     refute has_element?(view, "[data-role=gervaz-toast-undo]")
     assert stored(ctx, workflow).archived_reason == "First"
   end
+
+  defp moved(workflow, :archive, params, person),
+    do: MishkaAutomation.Scope.archive(workflow, params, person)
+
+  defp moved(workflow, action, params, person),
+    do: MishkaAutomation.Scope.update(workflow, action, params, person)
 
   defp stored(ctx, workflow), do: MishkaAutomation.get_workflow!(workflow.id, opts(ctx))
 

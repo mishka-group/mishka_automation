@@ -207,9 +207,19 @@ the real tables' tests: `KnowledgePiece`'s (#231, `index_test.exs`) and `Knowled
   moves safe is `change filter(expr(state ...))`, which the database checks in the same `UPDATE`.
   A new move of either gets that filter, and a test that moves one read record twice.
 - **AshEvents** against our PubSub plus mishka_installer events.
-- **AshArchival** (2.0.5, 2026-12-12): **not used for workflows.** It turns every destroy into an
-  archive (`archived_at`) and filters archived rows out of reads. Here a destroy is the real
-  delete after the site's wait (`MayDelete`), an archive is an update that keeps a reason and
-  who, and `archived` is a state the lists, the Board and `shown_state` read. Using it would add
-  `exclude_destroy_actions` and `exclude_read_actions` lists and remove nothing. The core uses it
-  for its runtime resources, where a destroy is an archive.
+- **AshArchival** (2.0.5): **used on `Workflow`** (2026-12-28, ADR 0058), `KnowledgeNote`, `HubRule` and
+  the hub's MCPs. It makes a destroy an archive: the action writes `archived_at` and the row stays.
+  What to know before the next one:
+  - Every destroy not in `exclude_destroy_actions` becomes soft. Name each real delete there, a sweep's too.
+  - Every read not in `exclude_read_actions` leaves the archived rows out, in `for_read`, so no later
+    filter brings them back. Relationships load through the primary read: exclude it when a run or a
+    card must still name an archived row, and give the archived ones a read of their own.
+  - A soft destroy answers the row only with `return_destroyed?: true` (`MishkaAutomation.Scope.archive/3`,
+    and `default_options` on a code interface).
+  - AshStateMachine moves nothing on a destroy: set the state with `set_attribute`, refuse a second
+    archive with a validation, and hold it in the `UPDATE` with `change filter(expr(is_nil(archived_at)))`.
+  - A resource's own `changes` run on creates and updates only. Name in the archive what it needs, such as
+    `GuardedStruct.AshResource.Change`, which trims its reason.
+  - It broadcasts `destroyed` and fires no `after_save`.
+  - Beside a state column, a check constraint holds the two together.
+  - The class of a tool comes from the action's `soft?` (`MishkaAutomation.Tools`), never from the resource.

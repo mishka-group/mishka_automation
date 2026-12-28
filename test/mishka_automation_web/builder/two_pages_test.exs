@@ -678,6 +678,9 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
     end
   end
 
+  defp moved(ctx, :archive, args),
+    do: {:ok, _done} = MishkaAutomation.Scope.archive(stored(ctx), args, ctx.master)
+
   defp moved(ctx, action, args),
     do: {:ok, _done} = MishkaAutomation.Scope.update(stored(ctx), action, args, ctx.master)
 

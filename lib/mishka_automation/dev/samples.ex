@@ -111,6 +111,7 @@ defmodule MishkaAutomation.Dev.Samples do
     Provision,
     Removal,
     Run,
+    Scope,
     Trigger,
     Version,
     Wait,
@@ -586,8 +587,11 @@ defmodule MishkaAutomation.Dev.Samples do
   defp after_runs({:pause, reason}, workflow, who),
     do: workflow |> Generator.pause(reason: reason, actor: who.owner) |> Generator.generate()
 
-  defp after_runs({:archive, reason}, workflow, who),
-    do: workflow |> Generator.archive(reason: reason, actor: who.master) |> Generator.generate()
+  # An archive is a destroy that keeps the row, which `Ash.Generator` has no changeset for.
+  defp after_runs({:archive, reason}, workflow, who) do
+    {:ok, archived} = Scope.archive(workflow, %{reason: reason}, who.master)
+    archived
+  end
 
   ## Its level
 

@@ -63,13 +63,26 @@ defmodule MishkaAutomation.Scope do
   `return_notifications?: true` inside a transaction, which then answers `{:ok, notifications}`.
   """
   @spec destroy(Ash.Resource.Record.t(), atom(), map() | nil, map(), keyword()) ::
-          :ok | {:ok, [Ash.Notifier.Notification.t()]} | {:error, term()}
+          :ok
+          | {:ok, Ash.Resource.Record.t() | [Ash.Notifier.Notification.t()]}
+          | {:error, term()}
   def destroy(record, action, actor, params \\ %{}, opts \\ []) do
     record
     |> data(actor)
     |> Ash.Changeset.for_destroy(action(actor, action), params, opts(actor, record.site_id))
     |> Ash.destroy(opts)
   end
+
+  @doc """
+  Runs the twin of the `:archive` of `record` as `actor`, a destroy that keeps the row
+  (`AshArchival`), and answers the archived record.
+
+      Scope.archive(workflow, %{reason: "Replaced"}, actor)
+  """
+  @spec archive(Ash.Resource.Record.t(), map(), map() | nil) ::
+          {:ok, Ash.Resource.Record.t()} | {:error, term()}
+  def archive(record, params \\ %{}, actor),
+    do: destroy(record, :archive, actor, params, return_destroyed?: true)
 
   @doc """
   Runs the twin of the create `action` of `resource` as `actor` on the site `site_id`: a master's

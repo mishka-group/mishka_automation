@@ -129,7 +129,7 @@ defmodule MishkaAutomationWeb.Coding.MachineStepsTest do
       _heard = render_async(view)
       assert %{"work" => "api"} = settings(workflow, :live)
 
-      Ash.Seed.update!(workflow, %{state: :archived})
+      Ash.Seed.update!(workflow, %{state: :archived, archived_at: DateTime.utc_now()})
     end
   end
 
