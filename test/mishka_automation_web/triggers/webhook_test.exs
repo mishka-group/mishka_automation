@@ -62,6 +62,38 @@ defmodule MishkaAutomationWeb.Triggers.WebhookTest do
 
   defp runs(ctx), do: MishkaAutomation.list_runs!(actor: ctx.admin, tenant: ctx.site.id)
 
+  describe "a form, which GitHub can send too" do
+    defp post_form(ctx, body) do
+      timestamp = to_string(System.system_time(:second))
+
+      build_conn_for_host()
+      |> put_req_header("content-type", "application/x-www-form-urlencoded")
+      |> put_req_header("x-mishka-timestamp", timestamp)
+      |> put_req_header(
+        "x-mishka-signature",
+        "sha256=" <> Secret.signature(ctx.secret, timestamp, body)
+      )
+      |> post(path(ctx.trigger), body)
+    end
+
+    test "starts a run with the JSON object its payload field holds", ctx do
+      event = %{"action" => "opened", "issue" => %{"number" => 7, "title" => "50% off & more"}}
+      body = URI.encode_query(%{"payload" => JSON.encode!(event)})
+
+      assert json_response(post_form(ctx, body), 202)["result"] == "started"
+      assert [%{input: ^event}] = runs(ctx)
+    end
+
+    test "arrives as its text when the field holds no object, or is not there", ctx do
+      for body <- ["payload=hello", "payload=%5B1%5D", "order=42"] do
+        assert json_response(post_form(ctx, body), 202)["result"] == "started"
+      end
+
+      assert ctx |> runs() |> Enum.map(& &1.input["body"]) |> Enum.sort() ==
+               ["order=42", "payload=%5B1%5D", "payload=hello"]
+    end
+  end
+
   test "a signed call starts a run with its body as the input", ctx do
     conn = post_signed(ctx, ~s({"order": 42}), event_id: "evt-1")
 

@@ -31,8 +31,9 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
 
   The body is the one `MishkaCmsCore.Runtime.Plugs.RawBody` keeps for a `/webhooks/` request, or
   the body itself when no parser read it; a JSON body a parser read without keeping it is answered
-  `400`, and the log says what the endpoint is missing. A JSON object becomes the run's input;
-  anything else arrives as `%{"body" => text}`.
+  `400`, and the log says what the endpoint is missing. A JSON object becomes the run's input, and
+  so does the one in the `payload` field of a form (`application/x-www-form-urlencoded`), the other
+  way GitHub sends an event; anything else arrives as `%{"body" => text}`.
 
   | Answer | When |
   |---|---|
@@ -156,7 +157,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   defp token?(_trigger, _secret, _token), do: false
 
   defp answer(conn, %{trigger: trigger} = entry, secret, body) do
-    payload = payload(body)
+    payload = payload(conn, body)
 
     case verified(conn, trigger, secret, body) do
       {:ok, event_id} ->
@@ -301,12 +302,23 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
 
   defp refusal(:wrong), do: gettext("Refused: the signature does not match.")
 
-  defp payload(body) do
-    case Jason.decode(body) do
-      {:ok, %{} = map} -> map
-      _not_an_object -> %{"body" => body}
+  defp payload(conn, body) do
+    with :error <- object(body),
+         :error <- object(conn.body_params) do
+      %{"body" => body}
     end
   end
+
+  defp object(%{"payload" => text}) when is_binary(text), do: object(text)
+
+  defp object(text) when is_binary(text) do
+    case JSON.decode(text) do
+      {:ok, %{} = map} -> map
+      _not_an_object -> :error
+    end
+  end
+
+  defp object(_no_form), do: :error
 
   defp payload_id(%{"id" => id}) when is_binary(id) or is_integer(id), do: to_string(id)
   defp payload_id(_payload), do: nil
