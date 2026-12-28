@@ -580,7 +580,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   @doc """
   Whether `settings` are all a step of `type` needs: they build with its settings module and pass
   its own check, as `build_step/1` asks. A type that is not installed answers `true`; the draft's
-  problems say the rest. The step's card (`MishkaAutomationWeb.Builder.Library.line/1`) reads it,
+  problems say the rest. The step's card (`MishkaAutomationWeb.Builder.Library.line/2`) reads it,
   so the card and the Audit never disagree.
   """
   @spec settings_ok?(String.t(), map() | nil) :: boolean()

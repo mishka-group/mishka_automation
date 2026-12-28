@@ -22,8 +22,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
       sandbox run, which waits for nothing, the step fails;
     * what a rule refuses to this one person, to these values, or never allows a run already under
       way fails the step with the rule's line, never tried again;
-    * "Ask first" opens a card for the person the run acts as (or the people `answered_by`
-      names) and calls the tool only once it is approved; refused, the step ends `rejected`, also
+    * "Ask first" opens a card for the people `answered_by` names, else those of the workflow
+      (`MishkaAutomation.Workflow.Answerers`), else the person the run acts as, and calls the tool only once it is approved; refused, the step ends `rejected`, also
       when the tool was set to run without asking while the card waited;
     * "Without asking" calls it at once.
 
@@ -152,7 +152,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
       field :answered_by, list(String.t()),
         derives: "validate(optional=[list])",
         doc:
-          "Who answers its card when the tool asks first, and sees what this step hands the tool; empty: the person the run acts as."
+          "Who answers its card when the tool asks first, and sees what this step hands the tool; empty: the people the workflow names, else the person the run acts as."
 
       field :about, String.t(),
         derives: "sanitize(trim) validate(optional=[string, max_len=2000])",

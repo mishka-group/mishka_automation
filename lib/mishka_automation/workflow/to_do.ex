@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Workflow.ToDo do
     * `steps`: "Add at least one step", done once the draft has a step (action `builder`);
     * `set_up`: "Its steps are set up", done when the draft builds (action `builder`);
     * `answers`: "Someone answers its cards", done when no step asks a person, or someone is
-      named for each one that does;
+      named for each one that does, by the step or by the workflow;
     * `sandbox`: "Try it once in the sandbox", done once a sandbox run of it started (action
       `try`); left out when "Try it in the sandbox first" was turned off in the "New workflow"
       form (`sandbox_first?/1`).
@@ -69,7 +69,7 @@ defmodule MishkaAutomation.Workflow.ToDo do
   require Logger
 
   alias MishkaAutomation.Resources.Changes.Draft
-  alias MishkaAutomation.Workflow.Readable
+  alias MishkaAutomation.Workflow.{Answerers, Readable}
 
   @event MishkaAutomation.Events.workflow_to_do()
   @listed [:mishka_cms, :automation_to_do, :listed]
@@ -245,20 +245,20 @@ defmodule MishkaAutomation.Workflow.ToDo do
 
   @doc """
   The steps of `draft` that ask a person and name no one to answer, in the draft's order, or `[]`
-  when the draft names who answers every card (`metadata.cards.answered_by`). The `answers` item
-  is open while this is not empty; the builder pins it on each of these steps.
+  when the workflow names its people, whom such a step asks (`MishkaAutomation.Workflow.Answerers`).
+  The `answers` item is open while this is not empty; the builder pins it on each of these steps.
   """
   @spec unanswered(map()) :: [map()]
   def unanswered(draft) do
-    case Draft.get(draft, ["metadata", "cards", "answered_by"]) do
-      named when named not in [nil, []] ->
+    case Answerers.of(draft) do
+      [_one | _more] ->
         []
 
-      _none ->
+      [] ->
         draft
         |> Draft.get(["steps"])
         |> List.wrap()
-        |> Enum.filter(&(asks?(&1) and get_in(&1, ["settings", "answered_by"]) in [nil, []]))
+        |> Enum.filter(&(asks?(&1) and Answerers.unnamed?(&1)))
     end
   end
 

@@ -142,7 +142,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.Defaults
-  alias MishkaAutomation.Workflow.{Draft, OwnWords, Readable, RunsOn, TypedKeys}
+  alias MishkaAutomation.Workflow.{Answerers, Draft, OwnWords, Readable, RunsOn, TypedKeys}
   alias MishkaAutomationWeb.Builder.Helpers
 
   alias MishkaAutomationWeb.Builder.Audit
@@ -316,7 +316,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     %{
       containers: Enum.map(groups, &container(&1, keys, leads(triggers))),
-      nodes: triggers ++ Enum.map(steps, &step_node/1),
+      nodes: triggers ++ Enum.map(steps, &step_node(&1, Answerers.of(plain_draft))),
       edges: edges(pipes, get_in(plain_draft, ["metadata", "pipe_ids"]), taken, places),
       meta: %{
         "draft" =>
@@ -593,13 +593,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
     }
   end
 
-  defp step_node(step) do
+  defp step_node(step, people) do
     %{
       id: step["id"],
       container: step["group"],
       type: step["type"],
       label: step["name"] || step["id"],
-      line: Library.line(step),
+      line: Library.line(step, people),
       icon: Library.icon(step["type"]),
       tone: Library.tone(step["type"]),
       data:
@@ -1716,6 +1716,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
     do: not MapSet.member?(Audit.start_groups(document), Helpers.field(container, :id))
 
   @doc """
+  The people the workflow of `document` names to answer its cards, whom a step that names nobody asks
+  (`MishkaAutomation.Workflow.Answerers.of/1`).
+  """
+  @spec answerers(map()) :: [String.t()]
+  def answerers(document),
+    do: Answerers.of(get_in(plain(Helpers.field(document, :meta) || %{}), ["draft"]) || %{})
+
+  @doc """
   What the group `id` of `document`, or the nearest one around it, says under "Runs on", with that group's name
   (`MishkaAutomation.Workflow.RunsOn.of/2`); nil for none, and for no group.
   """
@@ -1985,7 +1993,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # The settings an agent writes on a step or a trigger build with its type's settings, as a
   # publish asks; a new step that keeps the library's seed is set up later.
   defp built_rule(%{kind: :set_data, id: id, path: ["settings" | _rest]}, next),
-    do: next |> node_of(id) |> step_built()
+    do: next |> node_of(id) |> step_built(next)
 
   defp built_rule(%{kind: :set_data, id: id, path: ["trigger", "settings" | _rest]}, next),
     do: next |> node_of(id) |> trigger_built()
@@ -1996,7 +2004,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     case {node, type && Plugins.fetch(:step_types, type)} do
       {nil, _type} -> :ok
-      {_node, {:ok, module}} -> if seeded?(node, module), do: :ok, else: step_built(node)
+      {_node, {:ok, module}} -> if seeded?(node, module), do: :ok, else: step_built(node, next)
       _other -> :ok
     end
   end
@@ -2013,15 +2021,17 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp node_of(graph, id), do: Enum.find(graph.nodes, &(Helpers.field(&1, :id) == id))
 
-  defp step_built(nil), do: :ok
+  defp step_built(nil, _document), do: :ok
 
-  defp step_built(node) do
+  defp step_built(node, document) do
     case TriggerPart.trigger?(plain(node)) do
       true ->
         trigger_built(node)
 
       false ->
-        case MishkaAutomation.Workflow.Definition.build_step(step(node)) do
+        step = node |> step() |> Answerers.fill(answerers(document))
+
+        case MishkaAutomation.Workflow.Definition.build_step(step) do
           {:ok, _built} -> :ok
           {:error, [%{} = error | _rest]} -> {:error, setting_words(error)}
           {:error, _errors} -> {:error, gettext("These settings are not valid.")}
@@ -2774,13 +2784,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
       {:ok, module} ->
         settings = MishkaAutomation.StepType.seed(module)
         label = free_label(entry[:label] || type, document)
+        step = %{"type" => type, "name" => label, "settings" => settings}
 
         {:ok,
          %{
            "id" => step_id(type, document),
            "type" => type,
            "label" => label,
-           "line" => Library.line(%{"type" => type, "name" => label, "settings" => settings}),
+           "line" => Library.line(step, answerers(document)),
            "icon" => Library.icon(type),
            "tone" => Library.tone(type),
            "data" => %{"settings" => settings, "retry" => %{}}

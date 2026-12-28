@@ -45,6 +45,7 @@ defmodule MishkaAutomation.Builder.Typed do
   }
 
   alias MishkaAutomation.Builder.{
+    AskSetup,
     PipeRule,
     PipeSetup,
     Rows,
@@ -1120,7 +1121,8 @@ defmodule MishkaAutomation.Builder.Typed do
 
   @doc """
   Whether a Setup form's `state` has a line under its fields: what the site lacks for one of them
-  (`MishkaAutomation.Builder.SetupNeed`), else the step type's own note (`setup_note/0`).
+  (`MishkaAutomation.Builder.SetupNeed`), else the step type's own note (`setup_note/0`), with the
+  people of the workflow it asks while it names nobody (`MishkaAutomation.Builder.AskSetup.left_empty/1`).
   """
   @spec setup_note?(map()) :: boolean()
   def setup_note?(%{defaults: %{step_type: type}} = state)
@@ -1132,7 +1134,11 @@ defmodule MishkaAutomation.Builder.Typed do
   @doc "The line of `setup_note?/1`."
   @spec setup_note(map()) :: String.t()
   def setup_note(%{defaults: %{step_type: type}} = state),
-    do: SetupNeed.said(state) || type.setup_note()
+    do:
+      SetupNeed.said(state) ||
+        [type.setup_note(), AskSetup.left_empty(state)]
+        |> Enum.reject(&is_nil/1)
+        |> Enum.join(" ")
 
   # guarded_struct keeps the choices of an optional field as the text they were written in.
   defp listed_choices(key) do
