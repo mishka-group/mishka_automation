@@ -55,9 +55,7 @@ defmodule MishkaAutomation.Builder.AskSetup do
             placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
             empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
 
-            description fn ->
-              dgettext("mishka_gervaz", "Any one of them can answer. The first answer counts.")
-            end
+            description &AskSetup.answer_words/1
           end
         end
 
@@ -214,6 +212,26 @@ defmodule MishkaAutomation.Builder.AskSetup do
   end
 
   def people(query, _state), do: Ash.Query.filter(query, false)
+
+  @doc "What stands under Who answers: any of them may, and whom the step asks while it is empty."
+  @spec answer_words(map()) :: String.t()
+  def answer_words(state) do
+    any = dgettext("mishka_gervaz", "Any one of them can answer. The first answer counts.")
+    [any, left_empty(state)] |> Enum.reject(&is_nil/1) |> Enum.join(" ")
+  end
+
+  @doc """
+  That a step whose people picker is left empty asks the people of its workflow, by name (the defaults'
+  `workflow_people`, `MishkaAutomation.Workflow.Answerers`); nil when the workflow names nobody.
+  """
+  @spec left_empty(map()) :: String.t() | nil
+  def left_empty(%{defaults: %{workflow_people: "" <> who}}) when who != "",
+    do:
+      dgettext("mishka_gervaz", "Left empty, the people of the workflow answer: {$who}.",
+        who: who
+      )
+
+  def left_empty(_state), do: nil
 
   @doc "Whether the form is a question's, which builds its form field by field."
   @spec question?(map()) :: boolean()

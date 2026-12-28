@@ -229,8 +229,10 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   end
 
   # Its steps with the lines the canvas draws now, not those they were made with.
-  defp as_drawn(%{document: %{nodes: nodes}} = answer),
-    do: put_in(answer.document.nodes, Enum.map(nodes, &Nodes.face/1))
+  defp as_drawn(%{document: %{nodes: nodes} = document} = answer) do
+    people = Document.answerers(document)
+    put_in(answer.document.nodes, Enum.map(nodes, &Nodes.face(&1, people)))
+  end
 
   defp as_drawn(answer), do: answer
 

@@ -10,7 +10,9 @@ defmodule MishkaAutomation.StepType.Human do
   `MishkaAutomation.Schema`.
 
   `answered_by` names who may answer, each as `user:<id>`, `role:<name>` or
-  `permission:<area>`; the Decisions page (#30) shows the card only to them. A step that sets no
+  `permission:<area>`; the Decisions page (#30) shows the card only to them. A step that names nobody
+  asks the people of its workflow (`MishkaAutomation.Workflow.Answerers`), and is not published when that
+  names nobody either. A step that sets no
   `timeout_hours` leaves `expires_at` empty, and the card takes the workflow's or the site's time
   when its wait opens (`MishkaAutomation.Resources.Changes.PutCard`).
 
@@ -97,7 +99,7 @@ defmodule MishkaAutomation.StepType.Human do
       derives:
         "sanitize(uniq) validate(list, not_empty, max_len=20, each=[string, regex=^(user|role|permission):[A-Za-z0-9_:*.-]{1,120}$])",
       doc:
-        "Who may answer: a list of `user:<id>`, `role:<name>` (viewer, runner, editor or publisher) or `permission:<name>`; one of them is enough."
+        "Who may answer: a list of `user:<id>`, `role:<name>` (viewer, runner, editor or publisher) or `permission:<name>`; one of them is enough. Empty asks the people the workflow names."
 
     field :timeout_hours, integer(),
       derives: "validate(optional=[integer, min_len=1, max_len=720])",

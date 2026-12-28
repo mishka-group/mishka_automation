@@ -278,6 +278,38 @@ defmodule MishkaAutomation.Builder.AgentTest do
       assert [%{id: ^change_id, agent: "Claude Code", label: "Agent's change"} | _] = session.past
     end
 
+    test "a step that asks names nobody only where the workflow names its people", ctx do
+      ask = %{
+        "op" => "add_step",
+        "type" => "approval",
+        "group" => "main",
+        "id" => "ask",
+        "name" => "Ask",
+        "settings" => %{"prompt" => "Go?"}
+      }
+
+      assert ctx |> apply!([ask]) |> refusal() =~ "ops.0.answered_by"
+
+      cards = %{"cards" => %{"answered_by" => [ctx.admin.id]}}
+      draft = Map.put(saved(ctx.workflow).draft, "metadata", cards)
+
+      other =
+        create_workflow!(%{project_id: ctx.project.id, name: "Asks", draft: draft}, opts(ctx))
+
+      ctx = %{ctx | workflow: other}
+      on!(ctx)
+
+      assert {:ok, %{document: tried}} = apply!(ctx, [ask], %{dry_run: true})
+      assert %{line: "Ask for approval"} = Enum.find(tried.nodes, &(&1.id == "ask"))
+      assert {:ok, _landed} = apply!(ctx, [ask])
+      assert %{"settings" => %{"prompt" => "Go?"} = settings} = step(other, "ask")
+      assert settings["answered_by"] in [nil, []]
+
+      again = %{"op" => "set_up_step", "step" => "ask", "settings" => %{"prompt" => "Sure?"}}
+      assert {:ok, _landed} = apply!(ctx, [again])
+      assert %{"settings" => %{"prompt" => "Sure?"}} = step(other, "ask")
+    end
+
     test "a step's setup takes its checks beside its Guard, and says what is wrong with one",
          ctx do
       check = %{"check" => "rule.answer_shape", "options" => %{}, "when_fails" => "hold"}

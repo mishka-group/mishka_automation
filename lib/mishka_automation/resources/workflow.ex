@@ -398,7 +398,11 @@ defmodule MishkaAutomation.Workflow do
         description "Who owns it; the person who makes it when none is given."
       end
 
-      argument :answered_by, {:array, :uuid}
+      argument :answered_by, {:array, :uuid} do
+        description "Who answers the cards of its steps that name nobody themselves."
+        constraints max_length: 20
+      end
+
       argument :card_wait, :string, constraints: [match: ~r/^(1h|4h|24h|3d)$/]
       argument :card_then, :string, constraints: [match: ~r/^(stop|next|owner)$/]
 
@@ -488,7 +492,11 @@ defmodule MishkaAutomation.Workflow do
         description "Who owns it; the person who makes it when none is given."
       end
 
-      argument :answered_by, {:array, :uuid}
+      argument :answered_by, {:array, :uuid} do
+        description "Who answers the cards of its steps that name nobody themselves."
+        constraints max_length: 20
+      end
+
       argument :card_wait, :string, constraints: [match: ~r/^(1h|4h|24h|3d)$/]
       argument :card_then, :string, constraints: [match: ~r/^(stop|next|owner)$/]
 

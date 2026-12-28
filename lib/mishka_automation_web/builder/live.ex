@@ -96,7 +96,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   @doc "The overlay after `message`, or `:ignore`."
   @spec overlay(term(), map(), map()) :: {:ok, map()} | :ignore
   def overlay(:opened, overlay, %{id: id, actor: actor} = ctx) do
-    overlay = Map.put(overlay, :called, called(ctx))
+    overlay = Map.merge(overlay, of_document(ctx))
 
     Run
     |> Ash.Query.filter(workflow_id == ^id)
@@ -135,7 +135,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
   # A "Run another workflow" step names another one: the cards say it by name.
   def overlay(:automation_called, overlay, ctx),
-    do: {:ok, Map.put(overlay, :called, called(ctx))}
+    do: {:ok, Map.merge(overlay, of_document(ctx))}
 
   # A rail tab drawn in this page that follows more than the page draws names itself once.
   def overlay({:automation_listens, {module, id}}, overlay, _ctx) when is_atom(module),
@@ -147,22 +147,27 @@ defmodule MishkaAutomationWeb.Builder.Live do
     :ignore
   end
 
-  # The names of the workflows the drawn steps run, one query and only when a step runs one.
-  defp called(%{token: token, actor: actor} = ctx) when is_binary(token) do
+  # What the cards of the steps say of the whole document: the names of the workflows they run, one
+  # query and only when a step runs one, and the people the workflow names to answer its cards.
+  defp of_document(%{token: token} = ctx) when is_binary(token) do
     case DocumentSession.fetch(token) do
       {:ok, %{document: document}} ->
-        document.nodes
-        |> Enum.map(&Called.of_node/1)
-        |> Enum.reject(&is_nil/1)
-        |> Enum.uniq()
-        |> Called.names(Document.site_of(ctx), actor)
+        %{called: called(document, ctx), answerers: Document.answerers(document)}
 
       :error ->
-        %{}
+        %{called: %{}, answerers: []}
     end
   end
 
-  defp called(_no_session), do: %{}
+  defp of_document(_no_session), do: %{called: %{}, answerers: []}
+
+  defp called(document, %{actor: actor} = ctx) do
+    document.nodes
+    |> Enum.map(&Called.of_node/1)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+    |> Called.names(Document.site_of(ctx), actor)
+  end
 
   # The talk with the assistant and the turns of its run, for the tab that asked. A tab that is
   # closed is not there to hear one, and the message ends here.

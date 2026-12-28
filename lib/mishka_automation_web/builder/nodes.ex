@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       dot (grey until a run is shown over it), and for a step with outcomes of its own (a Classify
       step's labels) a title that says where they go; the trigger (`MishkaAutomationWeb.Builder.TriggerPart`)
       the same, in the Triggers colour, with what it starts on as its line. A line is read from the
-      node's data each time it is drawn (`MishkaAutomationWeb.Builder.Library.line/1`), so it follows
+      node's data each time it is drawn (`MishkaAutomationWeb.Builder.Library.line/2`), so it follows
       what the Step tab saves;
     * `group/1`: a group's grip (on a group placed on the canvas, the one that drags), its name, the badge of its mode with its rules in words, and its dashed note;
     * `pipe_label/1`: the words on a pipe after its kind's mark (`label_text/1`, its name or its
@@ -47,7 +47,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   when it comes back to that line (an undo) and stay as it was drawn.
   """
   def step(assigns) do
-    face = assigns.node |> face() |> naming(assigns.overlay)
+    face = assigns.node |> face(assigns.overlay[:answerers] || []) |> naming(assigns.overlay)
     {tile, ink} = Library.colours(face.tone || "action")
 
     assigns =
@@ -131,10 +131,13 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   `node` with the icon, the tone and the small line it is drawn with, read from its data: those it
   holds are of the time it was made, so whoever tells of a node without drawing it, such as an
   agent's `read_graph`, asks here. A trigger's follow the trigger it holds, which the library sets
-  with ops on its data (`MishkaAutomationWeb.Builder.TriggerPart`).
+  with ops on its data (`MishkaAutomationWeb.Builder.TriggerPart`). `people` are those the workflow
+  names to answer its cards (`MishkaAutomationWeb.Builder.Document.answerers/1`).
   """
-  @spec face(map()) :: map()
-  def face(%{type: "trigger"} = node) do
+  @spec face(map(), [String.t()]) :: map()
+  def face(node, people \\ [])
+
+  def face(%{type: "trigger"} = node, _people) do
     trigger = TriggerPart.of_node(node)
 
     %{
@@ -146,7 +149,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   end
 
   # A step's line follows its name and its data too, so it changes as its Setup and Guard are typed.
-  def face(%{type: type, data: data} = node) when is_binary(type) do
+  def face(%{type: type, data: data} = node, people) when is_binary(type) do
     data = data || %{}
 
     step = %{
@@ -156,7 +159,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       "retry" => data["retry"]
     }
 
-    face = %{node | line: Library.line(step)}
+    face = %{node | line: Library.line(step, people)}
 
     case Library.installed?(type) do
       true -> face
@@ -164,7 +167,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     end
   end
 
-  def face(node), do: node
+  def face(node, _people), do: node
 
   # The dot of a step: grey until a run is drawn over the canvas (`MishkaAutomationWeb.Builder.Live`).
   defp dot(%{shown?: true, steps: steps}, id) when is_map_key(steps, id), do: dot_of(steps[id])

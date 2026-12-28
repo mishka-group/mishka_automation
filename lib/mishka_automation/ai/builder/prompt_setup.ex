@@ -510,8 +510,9 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
             placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
             empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
 
-            description fn ->
-              dgettext("mishka_gervaz", "Left empty, the person the run acts as answers.")
+            description fn state ->
+              AskSetup.left_empty(state) ||
+                dgettext("mishka_gervaz", "Left empty, the person the run acts as answers.")
             end
           end
         end

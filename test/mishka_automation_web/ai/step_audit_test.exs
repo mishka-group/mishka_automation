@@ -200,6 +200,22 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     assert rules([agent(alone)], ctx) == [], "a read runs alone at level 2, so no card is opened"
   end
 
+  test "the workflow's people, whom an agent that names nobody asks, are judged the same", ctx do
+    tool = "automation:run:read"
+    stranger = create_user!(site_id: create_site!().id, email: "away@elsewhere.test")
+
+    asks = fn people, names ->
+      [agent(%{"tools" => [tool], "ask_before" => [tool], "answered_by" => names})]
+      |> dumped(%{"metadata" => %{"cards" => %{"answered_by" => people}}})
+      |> StepAudit.findings(ctx_of(ctx))
+      |> Enum.map(& &1.rule)
+    end
+
+    assert asks.([stranger.id], []) == ["ai_nobody_answers"]
+    assert asks.([stranger.id, ctx.admin.id], []) == []
+    assert asks.([stranger.id], ["user:" <> ctx.admin.id]) == []
+  end
+
   test "a tool the site never allows in a workflow is named, once a step", ctx do
     tools = ["automation:run:read", "runtime:page:read", "runtime:page:update"]
 
