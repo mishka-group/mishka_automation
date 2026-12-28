@@ -243,8 +243,6 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
       view
     end
 
-    defp told_window_and_form_again(view), do: for(_message <- 1..3, do: render(view))
-
     defp start_chosen?(view, key),
       do:
         has_element?(
@@ -415,17 +413,24 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
       end
     end
 
+    @form_updated [:phoenix, :live_component, :update, :stop]
+
     test "another start picked fills the boxes for that one and keeps why", ctx do
       workflow = workflow!(ctx, called())
       {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
       window = "[data-testid=builder-preview-window]"
       try_window(view)
+      updated = :telemetry_test.attach_event_handlers(self(), [@form_updated])
 
       view
       |> form(window <> " form", %{"form" => %{"reason" => "A look", "start_key" => "trigger_2"}})
       |> render_change(%{"_target" => ["form", "start_key"]})
 
-      told_window_and_form_again(view)
+      assert_receive {@form_updated, ^updated, _took,
+                      %{
+                        component: MishkaGervaz.Form.Web.Live,
+                        assigns_sockets: [{%{build_create: true}, _socket}]
+                      }}
 
       assert start_chosen?(view, "trigger_2")
       assert has_element?(view, window <> " [name='form[input][held]']")
@@ -437,6 +442,8 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
 
       assert %{start_key: "trigger_2", input: %{"held" => %{"number" => 1}}, reason: "A look"} =
                started(ctx, workflow)
+
+      :telemetry.detach(updated)
     end
 
     test "a name of the input with a default shows it as the placeholder", ctx do

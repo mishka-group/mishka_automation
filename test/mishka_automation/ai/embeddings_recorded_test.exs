@@ -12,6 +12,9 @@ defmodule MishkaAutomation.AI.EmbeddingsRecordedTest do
   everyday sentences a small space is measured against are English
   (`MishkaAutomation.Knowledge.Spaces.sentences/0`).
 
+  A recorded answer holds the vectors of the notes by their place, and notes indexed together may be taken
+  in any order, so each note is indexed before the next is written.
+
   Every run replays `test/fixtures/ai/opencode_go/embeddings/<model>/*.json` through the stand-in provider,
   with no key and no network. A recording run (`MISHKA_AI_RECORD=1`, `MISHKA_AI_TEST_ENV` naming the
   env file outside the repository) asks once for each fixture that is not there and writes it, scrubbed,
@@ -184,13 +187,11 @@ defmodule MishkaAutomation.AI.EmbeddingsRecordedTest do
   defp written!(ctx, notes) do
     memory = memory!(ctx.site, actor: ctx.admin)
 
-    ids =
-      Map.new(notes, fn {name, {title, text}} ->
-        {name, note!(memory, title: title, text: text, actor: ctx.admin).id}
-      end)
-
-    index!(ctx.site)
-    ids
+    Map.new(notes, fn {name, {title, text}} ->
+      note = note!(memory, title: title, text: text, actor: ctx.admin)
+      index!(ctx.site)
+      {name, note.id}
+    end)
   end
 
   defp on_model!(ctx, stand_in) do
