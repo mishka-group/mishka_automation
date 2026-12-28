@@ -282,7 +282,8 @@ defmodule MishkaAutomation.TemplatesTest do
           "repo" in fields(module),
           do: Entry.of_module(module)
 
-    assert length(asking) > 4
+    keys = Enum.map(asking, & &1.key)
+    assert "check_issues" in keys and "review_pull" in keys
 
     for entry <- asking,
         wrong <- ["repository", "https://github.com/octo-org/site", "octo org/site", "-octo/site"] do

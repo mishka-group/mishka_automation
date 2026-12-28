@@ -130,7 +130,7 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
 
     theirs = titles(MishkaAutomation.deck_waiting!(actor: other, tenant: ctx.site.id))
     assert Enum.take(theirs, 5) == ["Called", "Coding", "Ends sooner", "Ends soon", card.title]
-    assert Enum.take(theirs, -2) == ["Given", "Given later"]
+    assert ["Given later", "Given" | _theirs] = Enum.reverse(theirs)
   end
 
   test "a card the person can only read comes last, one of a master's agent for a site's admin",

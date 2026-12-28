@@ -24,6 +24,13 @@ SPDX-License-Identifier: Apache-2.0
   error, and `Engine.Sandbox` writes a "sample answer" line. A name the steps read into
   (`input.pull_request.title`) is typed as JSON (`Schema.read_groups/2`), filled with the template's
   `sample_input`.
+- A template whose try must speak of what the person answered builds its sample from the answers
+  (`sample_input/1`, for GitHub `Template.GitHub.sample/2`). The draft keeps it (`metadata.sample`,
+  `Template.sample_of/1`), so a later try in the builder starts with it too.
+- A step that asks GitHub goes on with its own sample when the sandbox's repository has no such issue
+  (`GitHub.Signed.in_a_try/4`). One through "Call a web address" does not (#401).
+- "Connect it" in the Audit is `web/builder/connect_window.ex`. A refused question is brought into sight
+  by `Helpers.to_refused/2`, for each form whose questions are the keys of a map.
 - What a person typed in a template's questions is kept on the node for an hour, per person and
   template, until the workflow is made or the window is closed with Discard (`template/__page/kept.ex`), so a
   reload opens the window with it.

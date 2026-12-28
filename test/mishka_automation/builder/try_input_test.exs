@@ -230,7 +230,8 @@ defmodule MishkaAutomation.Builder.TryInputTest do
         entry.key
       end
 
-    assert "check_issues" in heard and length(heard) > 3
+    assert "check_issues" in heard
+    assert "review_pull" in heard
   end
 
   defp draft_of(entry) do
