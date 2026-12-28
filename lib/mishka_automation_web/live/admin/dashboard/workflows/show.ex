@@ -69,7 +69,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   alias MishkaAutomation.Decisions.RejectForm
   alias MishkaAutomation.Engine.Needs
-  alias MishkaAutomation.{Project, Run, Scope, Signal, SiteClock, Topics}
+  alias MishkaAutomation.{Project, Run, Scope, Signal, Topics}
   alias MishkaAutomation.Settings.{StandIns, Switch}
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, RaiseForm, SettingsForm}
@@ -82,6 +82,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Decide
   alias MishkaAutomationWeb.Workflow.{Actions, LevelNote, MemoryPanel, Page, Parts, RaiseWindow}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.JS
@@ -680,7 +681,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         gettext("\"{$name}\" is at level {$n} now, until the end of {$day}.",
           name: socket.assigns.workflow.name,
           n: raised.to,
-          day: SiteClock.text(raised.until, "%-d %b %Y")
+          day: Localized.date(raised.until, :yMMMd)
         ),
         undo: {:raise_undo, raised.workflow_id},
         ms: Trust.undo_toast_ms()

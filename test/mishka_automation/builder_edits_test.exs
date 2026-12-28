@@ -243,11 +243,12 @@ defmodule MishkaAutomation.Builder.EditsTest do
       assert unmarked(item["data"]["at_cap"]) == "pipe"
       assert unmarked(edit.said) =~ ~s(The loop "Redo" was added to the draft.)
 
-      too_many = make(AddPipe, :add, Map.put(loop, :rounds, 6))
+      for rounds <- [1, 6] do
+        refused = make(AddPipe, :add, Map.put(loop, :rounds, rounds))
 
-      assert Enum.any?(messages(too_many), fn {_f, m} ->
-               unmarked(m) =~ "At least 2, at most 5."
-             end)
+        assert [{:rounds, sentence}] = messages(refused)
+        assert unmarked(sentence) =~ "A loop runs its group from 2 to 5 times"
+      end
     end
 
     test "a loop that goes round while a Lua expression is true is a Lua loop with its script" do

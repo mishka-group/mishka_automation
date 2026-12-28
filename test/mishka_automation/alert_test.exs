@@ -363,7 +363,7 @@ defmodule MishkaAutomation.AlertTest do
                quiet_to: ~T[06:30:00],
                quiet_days: ~w(mon tue wed thu fri),
                quiet_until: ~D[2026-12-31]
-             }) == "Quiet between 23:00 and 06:30, on weekdays, until 31 Dec 2026"
+             }) == "Quiet between 23:00 and 06:30, on weekdays, until Dec 31, 2026"
 
       assert Watch.quiet_words(%{
                quiet_from: ~T[08:00:00],

@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   Its status says "Active now" for `MishkaAutomationWeb.Hub.Cells.active_seconds/0` after its
   last call (`config :mishka_automation, :hub_active_seconds`, 120 by default; the hub keeps no
-  open line, so a call is the only sign an agent is there), then "Last call 12 min ago", or
+  open line, so a call is the only sign an agent is there), then "Last call 12 min. ago", or
   "Never called"; Revoked and Ended stay as they are, and a client whose person is not on its
   MCP's list says so (`MishkaAutomation.Hub.Lists`). One timer, set only while it is active,
   turns it into "Last call …" when that time is up; a call sets it again.

@@ -187,7 +187,7 @@ defmodule MishkaAutomationWeb.Trust.Request do
         count: n
       )
 
-  @doc ~s(When a request expires unanswered, in the site's time zone: "Expires 4 Jan", or nil.)
+  @doc ~s(When a request expires unanswered, in the site's time zone: "Expires Jan 4, 14:05", or nil.)
   @spec expires_text(t()) :: String.t() | nil
   def expires_text(%{expires_at: %DateTime{} = at, site_id: site_id}),
     do: gettext("Expires {$day}", day: MishkaAutomationWeb.Trust.When.text(at, site_id))

@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
   import MishkaAutomation.Test.EditorSession
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Builder.{PipeRule, PipeSetup}
+  alias MishkaAutomation.Builder.{AddPipe, AgentOp, Edits, PipeRule, PipeSetup}
   alias MishkaAutomationWeb.Builder.{PipeRail, WorkflowKind}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
@@ -447,6 +447,52 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
                defaults: %{defaults | kind: "script_loop"} |> Map.put(:script_writer?, false)
              })
            ) == 2
+  end
+
+  test "\"Add a loop\", the loop's card and an agent take the rounds the app allows, as the Pipe tab" do
+    loops = Application.fetch_env(:mishka_automation, :loops)
+
+    on_exit(fn ->
+      case loops do
+        {:ok, kept} -> Application.put_env(:mishka_automation, :loops, kept)
+        :error -> Application.delete_env(:mishka_automation, :loops)
+      end
+    end)
+
+    add = fn rounds ->
+      AddPipe
+      |> Ash.Changeset.for_create(:add, %{
+        from: "call",
+        to: "pause",
+        rounds: rounds,
+        value: "input.ok",
+        compared_with: "yes"
+      })
+      |> Ash.create(authorize?: false)
+    end
+
+    Application.put_env(:mishka_automation, :loops, default: 2, max: 8)
+    assert {:ok, _edit} = add.(8)
+    assert {:error, %{errors: [%{field: :rounds, message: sentence}]}} = add.(9)
+    assert unmarked(sentence) =~ "from 2 to 8 times"
+    assert inspect(AgentOp.ops()) =~ "2 to 8: a loop"
+
+    Application.put_env(:mishka_automation, :loops, default: 2, max: 2)
+    assert {:error, _over} = add.(3)
+    assert {:ok, _edit} = add.(Edits.loop_defaults().rounds)
+  end
+
+  test "a loop's card says what the run does when its rounds are used up" do
+    rule = fn at_cap ->
+      draft = put_in(@draft, ["pipes", Access.at(1), "at_cap"], at_cap)
+      {:ok, graph} = draft |> MishkaAutomationWeb.Builder.Document.to_graph() |> Graph.builder()
+      loop = Enum.find(graph.edges, & &1.max_visits)
+      PipeRail.describe(graph, loop).rule |> unmarked()
+    end
+
+    assert rule.("pipe") =~ "at most 2 times, the first run counted, then takes the other pipe"
+    assert rule.("fail") =~ "at most 2 times, the first run counted, then fails the run"
+    refute rule.("fail") =~ "other pipe"
   end
 
   test "a loop's rounds stepped by anything but one more or one fewer change nothing" do

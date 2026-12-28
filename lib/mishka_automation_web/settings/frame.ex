@@ -308,18 +308,4 @@ defmodule MishkaAutomationWeb.Settings.Frame do
     do: gettext("Switched off by {$by}.", by: by)
 
   def why_line(_why), do: nil
-
-  @doc "A number with a comma between its thousands, as the design writes them (14,194)."
-  @spec number(integer()) :: String.t()
-  def number(value) when is_integer(value) and value < 0, do: "-" <> number(-value)
-
-  def number(value) when is_integer(value) do
-    value
-    |> Integer.to_string()
-    |> String.graphemes()
-    |> Enum.reverse()
-    |> Enum.chunk_every(3)
-    |> Enum.map_join(",", &Enum.join/1)
-    |> String.reverse()
-  end
 end

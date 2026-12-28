@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index
   alias MishkaAutomationWeb.Templates.WorkflowChrome
   alias MishkaCmsCore.Layouts.SidebarStatus
+  alias MishkaCmsCore.Localized
 
   @path "/admin/dashboard/automation/workflows"
   @area "admin:dashboard:automation:workflow"
@@ -436,10 +437,10 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       })
 
       for {sort, said} <- [
-            {"changed", "changed 10 min ago"},
-            {"created", "created 3 h ago"},
-            {"name", "created 3 h ago"},
-            {"needs", "created 3 h ago"}
+            {"changed", "changed 10 min. ago"},
+            {"created", "created 3 hr. ago"},
+            {"name", "created 3 hr. ago"},
+            {"needs", "created 3 hr. ago"}
           ] do
         view = open(ctx.conn, @path <> "?q=alpha&sort=" <> sort)
         assert {sort, times(view)} == {sort, [said]}
@@ -1294,6 +1295,59 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view |> element("[data-role=gervaz-toast-undo]") |> render_click()
     render(view)
     assert %{"Lane 1" => :active, "Lane 2" => :active, "Lane 3" => :active} = states.()
+  end
+
+  test "the selection bar offers only what fits the open view, and says how many ticked rows it hides",
+       ctx do
+    on = workflow(ctx, "On")
+    off = ctx |> workflow("Off") |> MishkaAutomation.pause_workflow!(%{}, opts(ctx))
+    draft = workflow(ctx, "Idea", false)
+
+    offered = fn view ->
+      for kind <- ~w(run_now pause resume move archive),
+          has_element?(view, "[data-testid=workflows-bulk-#{kind}]"),
+          do: kind
+    end
+
+    view = open(ctx.conn)
+    tick(view, :rows, [on, off, draft])
+    assert has_element?(view, "[data-testid=workflows-selection-count]", words("3 selected"))
+    assert offered.(view) == ~w(run_now pause resume move archive)
+
+    for {chip, fitting} <- [
+          paused: ~w(resume move archive),
+          draft: ~w(move archive),
+          healthy: ~w(run_now pause move archive)
+        ] do
+      view |> element("[data-testid=workflows-chip-#{chip}]") |> render_click()
+      settled(view)
+      assert offered.(view) == fitting
+
+      assert has_element?(
+               view,
+               "[data-testid=workflows-selection-count]",
+               words("1 selected, 2 hidden by the filters")
+             )
+    end
+  end
+
+  test "the rows a page are the sizes the table declares, and another one is not taken", ctx do
+    workflow(ctx, "Lane")
+    view = open(ctx.conn, @path <> "?per=50")
+    sizes = view |> element("[data-testid=workflows-per]") |> render() |> LazyHTML.from_fragment()
+
+    declared = MishkaGervaz.Resource.Info.Table.page_size_options(Workflow)
+
+    assert sizes |> LazyHTML.query("option") |> LazyHTML.attribute("value") ==
+             Enum.map(declared, &to_string/1)
+
+    assert has_element?(view, "[data-testid=workflows-per] option[value='50'][selected]")
+    view |> form("#workflows-per-form", %{"per" => "20"}) |> render_change()
+    settled(view)
+    assert has_element?(view, "[data-testid=workflows-per] option[value='20'][selected]")
+
+    view = open(ctx.conn, @path <> "?per=7")
+    assert has_element?(view, "[data-testid=workflows-per] option[value='20'][selected]")
   end
 
   for {filter, path} <- [search: "?q=Lane", state: "?state=healthy", none: ""],
@@ -2602,7 +2656,13 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     test "who owns it and who answers its cards search the site's people, many answerers at once",
          ctx do
-      mate = create_user!(site_id: ctx.site.id, email: "mate.one@site.test")
+      mate =
+        create_user_with_permissions!(["admin:dashboard:automation:decision"],
+          site_id: ctx.site.id,
+          email: "mate.one@site.test"
+        )
+
+      buyer = create_user!(site_id: ctx.site.id, email: "mate.buyer@site.test")
       elsewhere = create_site!(name: "elsewhere")
       stranger = create_user!(site_id: elsewhere.id, email: "mate.two@elsewhere.test")
 
@@ -2625,11 +2685,13 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
                MishkaAutomation.People.display(mate.email)
              )
 
-      refute has_element?(
-               view,
-               "#new-workflow-form-0-field-answered_by",
-               MishkaAutomation.People.display(stranger.email)
-             )
+      for left_out <- [stranger, buyer] do
+        refute has_element?(
+                 view,
+                 "#new-workflow-form-0-field-answered_by",
+                 MishkaAutomation.People.display(left_out.email)
+               )
+      end
     end
 
     test "a master in one site reads the owner by name, and finds that site's people and the masters",
@@ -2973,7 +3035,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
          ctx do
       never = archived!(ctx, "Never ran", 0)
       waits = archived!(ctx, "Ran twice", 2, 3)
-      until = waits.archived_at |> DateTime.add(90, :day) |> Calendar.strftime("%-d %b")
+      until = waits.archived_at |> DateTime.add(90, :day) |> Localized.date(:MMMd)
       reason = "It has 2 runs. It can be deleted on #{until}."
       editor = create_user_with_permissions!([@area], site_id: ctx.site.id)
 

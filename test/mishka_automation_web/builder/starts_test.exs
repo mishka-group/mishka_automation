@@ -178,6 +178,11 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     assert has_element?(view, scrolls <> " [data-testid=builder-remove-start-line]")
     refute has_element?(view, scrolls <> " button"), "its buttons always show"
 
+    window = "[data-testid=builder-remove-start][data-pb-modal]"
+
+    assert has_element?(view, window, "the Audit names them"),
+           "no key reaches the canvas behind it"
+
     view |> element("[data-testid=builder-remove-start-keep]") |> render_click()
     refute has_element?(view, "[data-testid=builder-remove-start]")
     assert part(workflow, "trigger_2")

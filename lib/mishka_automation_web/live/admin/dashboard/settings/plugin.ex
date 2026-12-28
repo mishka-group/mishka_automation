@@ -64,6 +64,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Settings.Plugins, as: PluginsPart
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
@@ -670,7 +671,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="plugin-stats">
         <Frame.stat
           label={gettext("Used by")}
-          value={Frame.number(@used_count)}
+          value={Localized.number(@used_count)}
           note={used_note(@plugin)}
         />
         <Frame.stat
@@ -972,9 +973,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
           >
             <span>
               {gettext("{$first}–{$last} of {$count}",
-                first: Frame.number((@used_page - 1) * per() + min(1, length(found.workflows))),
-                last: Frame.number((@used_page - 1) * per() + length(found.workflows)),
-                count: Frame.number(found.count)
+                first: Localized.number((@used_page - 1) * per() + min(1, length(found.workflows))),
+                last: Localized.number((@used_page - 1) * per() + length(found.workflows)),
+                count: Localized.number(found.count)
               )}
             </span>
             <span :if={found.count > per()} class="flex gap-[5px]">
@@ -1174,7 +1175,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp value_text(%{type: :number, unit: unit}, value) do
     case Integer.parse(to_string(value)) do
-      {number, ""} -> String.trim(Frame.number(number) <> " " <> (unit || ""))
+      {number, ""} -> String.trim(Localized.number(number) <> " " <> (unit || ""))
       _not_a_number -> to_string(value)
     end
   end

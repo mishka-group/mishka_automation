@@ -110,6 +110,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Settings.{CatalogCells, ConnectionCells, Frame}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.{AsyncResult, JS}
@@ -1697,7 +1698,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               ]}
               data-testid={"provider-job-calls-" <> job.id}
             >
-              {(@reads? && Frame.number(Map.get(@job_calls, job.id, 0))) || "—"}
+              {(@reads? && Localized.number(Map.get(@job_calls, job.id, 0))) || "—"}
             </span>
           </div>
           <div
@@ -1850,7 +1851,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
                     data-testid="provider-model-calls"
                   >
                     <Components.card_label>{gettext("Calls today")}</Components.card_label>
-                    {(@reads? && Frame.number(model.calls)) || "—"}
+                    {(@reads? && Localized.number(model.calls)) || "—"}
                   </span>
                   <span
                     class={[Components.pinned_actions(:row), "gap-3"]}
@@ -2323,7 +2324,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
             <Components.drawer_rows rows={[
               {gettext("Does the job"), jobs_of(@model, @jobs)},
               {gettext("Calls today"),
-               (@reads? && Frame.number(Map.get(@model_calls, @model.id, 0))) || "—"},
+               (@reads? && Localized.number(Map.get(@model_calls, @model.id, 0))) || "—"},
               {gettext("Price for 1M tokens in"), price_row(@model.price_in, @own_hardware?)},
               {gettext("Price for 1M tokens out"), price_row(@model.price_out, @own_hardware?)},
               {gettext("Price for 1M cached tokens in"),
@@ -2788,13 +2789,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       %{
         label: gettext("Calls today"),
         testid: "provider-stat-calls",
-        value: Frame.number(numbers.calls),
+        value: Localized.number(numbers.calls),
         note: calls_note(provider, numbers)
       },
       %{
         label: gettext("Refused this week"),
         testid: "provider-stat-refused",
-        value: Frame.number(numbers.refused),
+        value: Localized.number(numbers.refused),
         note: refused_note(numbers.refused)
       },
       %{

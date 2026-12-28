@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
   alias MishkaAutomationWeb.Evals.{CaseDrawer, Words}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.{Proof, StepChecks}
+  alias MishkaCmsCoreWeb.Live.Admin.Panel
 
   @impl true
   def update(%{heard: %{topic: "automation:eval_" <> _rest}}, socket), do: {:ok, read(socket)}
@@ -212,8 +213,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
     assigns =
       assigns
       |> assign(found)
-      |> assign(:reading?, not assigns.proof.ok? and is_nil(assigns.proof.failed))
-      |> assign(:failed?, not assigns.proof.ok? and not is_nil(assigns.proof.failed))
       |> assign(:running, running(found.suite))
 
     ~H"""
@@ -255,49 +254,46 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
         </div>
         <div class="mt-1.5 text-xs font-medium text-[#6f6d68]">{Words.result(@running)}</div>
       </div>
-      <div :if={@reading?} class="mk-late flex flex-col gap-1 px-5 pb-4">
-        <span :for={_ <- 1..4} class="mk-skel h-8 rounded-lg"></span>
-      </div>
-      <div
-        :if={@failed?}
-        class="border-t border-[#f0efea] px-5 py-7 text-center text-xs font-medium text-[#6f6d68]"
-        role="alert"
-        data-testid="checks-suite-failed"
+      <Panel.panel
+        async={@proof}
+        key={:proof}
+        rows={4}
+        error={gettext("Its eval suite could not be read.")}
+        class={!@proof.ok? && "px-5 pb-4"}
       >
-        {gettext("Its eval suite could not be read. Open the tab again.")}
-      </div>
-      <.link
-        :for={{kase, {mark, said}} <- standing(@suite, @cases)}
-        navigate={Routes.eval_suite_path(@suite.id) <> "?case=" <> kase.id}
-        class="mk-row flex items-center gap-2.5 border-t border-[#f0efea] px-5 py-[9px] no-underline"
-        data-testid="checks-case"
-        data-state={mark}
-      >
-        <CaseDrawer.mark status={mark} />
-        <span class="min-w-0 flex-auto text-[12.5px] font-semibold text-[#17161a] [overflow-wrap:anywhere]">
-          {kase.name}
-        </span>
-        <span class="flex-none text-[11.5px] font-medium text-[#6f6d68]">{said}</span>
-      </.link>
-      <div
-        :if={@proof.ok? and is_nil(@suite)}
-        class="flex flex-col items-center gap-1 border-t border-[#f0efea] px-5 py-7 text-center"
-        data-testid="checks-no-suite"
-      >
-        <div class="text-[13.5px] font-bold text-[#17161a]">{gettext("No eval suite")}</div>
-        <div class="text-xs font-medium text-[#6f6d68]">
-          {gettext("It has no AI part, so there is nothing to prove with cases.")}
-        </div>
-      </div>
-      <div :if={@suite} class="border-t border-[#f0efea] px-5 py-3">
         <.link
-          navigate={Routes.eval_suite_path(@suite.id)}
-          class="text-xs font-extrabold whitespace-nowrap text-[#4f4bcc] no-underline"
-          data-testid="checks-open-suite"
+          :for={{kase, {mark, said}} <- standing(@suite, @cases)}
+          navigate={Routes.eval_suite_path(@suite.id) <> "?case=" <> kase.id}
+          class="mk-row flex items-center gap-2.5 border-t border-[#f0efea] px-5 py-[9px] no-underline"
+          data-testid="checks-case"
+          data-state={mark}
         >
-          {gettext("Open the suite")}
+          <CaseDrawer.mark status={mark} />
+          <span class="min-w-0 flex-auto text-[12.5px] font-semibold text-[#17161a] [overflow-wrap:anywhere]">
+            {kase.name}
+          </span>
+          <span class="flex-none text-[11.5px] font-medium text-[#6f6d68]">{said}</span>
         </.link>
-      </div>
+        <div
+          :if={is_nil(@suite)}
+          class="flex flex-col items-center gap-1 border-t border-[#f0efea] px-5 py-7 text-center"
+          data-testid="checks-no-suite"
+        >
+          <div class="text-[13.5px] font-bold text-[#17161a]">{gettext("No eval suite")}</div>
+          <div class="text-xs font-medium text-[#6f6d68]">
+            {gettext("It has no AI part, so there is nothing to prove with cases.")}
+          </div>
+        </div>
+        <div :if={@suite} class="border-t border-[#f0efea] px-5 py-3">
+          <.link
+            navigate={Routes.eval_suite_path(@suite.id)}
+            class="text-xs font-extrabold whitespace-nowrap text-[#4f4bcc] no-underline"
+            data-testid="checks-open-suite"
+          >
+            {gettext("Open the suite")}
+          </.link>
+        </div>
+      </Panel.panel>
     </section>
     """
   end

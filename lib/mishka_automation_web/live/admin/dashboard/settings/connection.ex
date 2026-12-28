@@ -110,6 +110,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -925,7 +927,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         />
         <Frame.stat
           label={gettext("Calls today")}
-          value={Frame.number(@numbers.calls_today)}
+          value={Localized.number(@numbers.calls_today)}
           note={refused_note(@connection, @numbers, @zone)}
           tone={@connection.health == :refused && :bad}
         />
@@ -1629,7 +1631,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         data-testid="connection-used-more"
       >
         {gettext("And {$count} more. The list shows the ones that used it last.",
-          count: Frame.number(@used.count - length(@used.workflows))
+          count: Localized.number(@used.count - length(@used.workflows))
         )}
       </div>
     </Frame.part>
@@ -2035,33 +2037,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp ago(nil), do: gettext("never yet")
 
-  defp ago(at) do
-    case DateTime.diff(DateTime.utc_now(), at, :minute) do
-      minutes when minutes < 1 ->
-        gettext("just now")
-
-      minutes when minutes < 60 ->
-        gettext(
-          ".input {$count :number}\n.match $count\none {{1 min ago}}\n* {{{$count} min ago}}",
-          count: minutes
-        )
-
-      minutes when minutes < 1440 ->
-        gettext(".input {$count :number}\n.match $count\none {{1 h ago}}\n* {{{$count} h ago}}",
-          count: div(minutes, 60)
-        )
-
-      minutes ->
-        gettext(
-          ".input {$count :number}\n.match $count\none {{1 day ago}}\n* {{{$count} days ago}}",
-          count: div(minutes, 1440)
-        )
-    end
-  end
+  defp ago(at), do: WorkflowParts.ago(at)
 
   # A day and a clock time, said in the time zone of the connection's site.
   defp day(nil, _zone), do: ""
-  defp day(at, zone), do: at |> Words.local(zone) |> Calendar.strftime("%d %b %Y")
+  defp day(at, zone), do: Localized.date(at, :yMMMd, time_zone: zone)
 
   defp clock(nil, _zone), do: ""
   defp clock(at, zone), do: at |> Words.local(zone) |> Calendar.strftime("%H:%M")

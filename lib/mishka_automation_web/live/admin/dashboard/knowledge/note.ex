@@ -63,6 +63,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
   alias MishkaAutomationWeb.{Components, RecordSite, Routes, UIAdapter}
   alias MishkaAutomationWeb.Knowledge.{NoteActions, NoteTabs, ShareActions, Words}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
@@ -406,7 +407,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
         <:sub>
           {gettext("{$source} · kept {$day} by {$person}",
             source: Words.source(@note),
-            day: SiteClock.text(@note.inserted_at, "%-d %b", @note),
+            day: Localized.date(@note.inserted_at, :MMMd, time_zone: SiteClock.zone(@note)),
             person: Words.kept_by(@note)
           )}
         </:sub>

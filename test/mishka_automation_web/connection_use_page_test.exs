@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.Connection.Calls
+  alias MishkaCmsCore.Localized
 
   @base "https://93.184.215.14"
 
@@ -102,7 +103,7 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
     end
 
     test "of another day says the day, on its page and in the list", ctx do
-      day = Calendar.strftime(ctx.at, "%d %b %H:%M")
+      day = Localized.datetime(ctx.at, :MMMdHm)
 
       {:ok, _view, html} = live(ctx.site_conn, path(ctx.connection, "calls"))
       assert unmarked(html) =~ "Refused since #{day}"

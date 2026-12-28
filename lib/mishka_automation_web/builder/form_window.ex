@@ -295,6 +295,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
     <div
       id={@id}
       data-testid={"builder-form-#{@form}"}
+      data-pb-over={@close != nil}
       class={[
         @close &&
           "fixed inset-0 z-[90] flex items-center justify-center bg-(--pb-scrim)/[.42] px-6 py-8 max-[560px]:p-0"
@@ -501,6 +502,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RemoveStart do
     <div
       id={@id}
       data-testid="builder-remove-start"
+      data-pb-modal
       class="fixed inset-0 z-[90] flex items-center justify-center bg-(--pb-scrim)/[.42] px-6 py-8 max-[560px]:p-0"
       phx-window-keydown={JS.push("close_form", target: @rail_id)}
       phx-key="Escape"
@@ -542,7 +544,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RemoveStart do
           </ul>
           <p class="m-0 px-6 pb-4 text-[11.5px] font-medium text-(--pb-text-hint)">
             {gettext(
-              "The steps only this start reaches stay in the draft, unreached, and the Checks tab names them. Press ⌘Z to bring the start back."
+              "The steps only this start reaches stay in the draft, unreached, and the Audit names them. Press ⌘Z to bring the start back."
             )}
           </p>
         </div>

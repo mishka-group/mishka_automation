@@ -123,6 +123,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.{PersonLink, RecordSite, Routes}
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaCmsCore.Accounts.AdminSite
@@ -1773,6 +1774,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp lately_waited(card), do: Parts.waited(card.waited_seconds)
 
+  # `until` is when it ended: what takes a card back or ends it writes the moment there.
   # A card an extension asked holds no call.
   defp never_answered(%{decision: %{"withdrawn" => _why}}, times),
     do: gettext("It ended {$ago}, after {$waited}. Nobody has to answer it any more.", times)
@@ -1817,7 +1819,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     do: if(drawer_title(drawer) == card.title, do: made_by(card), else: said_by(card))
 
   defp drawer_sub({:card, %{state: :answered, answered_by_id: me} = card}, me),
-    do: gettext("Answered by you {$ago}", ago: Parts.ago(card.answered_at))
+    do: gettext("Answered by you {$ago}", ago: WorkflowParts.ago(card.answered_at))
 
   defp drawer_sub({:card, card}, _me), do: made_by(card)
   defp drawer_sub(_none, _me), do: ""
@@ -1949,7 +1951,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       <Components.drawer_section title={gettext("What happened")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f] [overflow-wrap:anywhere]">
           {lately_then(@card)}. {never_answered(@card,
-            ago: Parts.ago(@card.until),
+            ago: WorkflowParts.ago(@card.until),
             waited: Parts.waited(@card.until && DateTime.diff(@card.until, @card.inserted_at))
           )}
         </p>
@@ -1974,7 +1976,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       <Components.drawer_section title={gettext("What happened")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f]">
           {gettext("Nobody answered in time: it ended {$ago}, after {$waited}.",
-            ago: Parts.ago(@card.until),
+            ago: WorkflowParts.ago(@card.until),
             waited: Parts.waited(@card.until && DateTime.diff(@card.until, @card.inserted_at))
           )}
           <span data-testid="drawer-expired-then">{Card.expired_text(@card.decision)}.</span>

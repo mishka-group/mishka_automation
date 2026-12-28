@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
   alias MishkaAutomationWeb.Control.Map, as: ControlMap
   alias MishkaAutomationWeb.Control.{Page, Parts, Trace}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index
+  alias MishkaCmsCore.Localized
 
   @path "/admin/dashboard/automation/control"
 
@@ -1582,7 +1583,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       view |> form("#control-alert-form-1-form") |> render_change(%{"form" => window})
 
-      until = Calendar.strftime(Date.add(Date.utc_today(), 30), "%d %b %Y")
+      until = Localized.date(Date.add(Date.utc_today(), 30), :yMMMd)
 
       assert text(view, @quiet_label) ==
                "Quiet between 23:30 and 06:00, on weekdays, until #{until}"

@@ -153,7 +153,11 @@ defmodule MishkaAutomationWeb.Builder.SettingsHomeTest do
 
   describe "who answers its cards, set there while the builder is open" do
     setup ctx do
-      ann = create_user!(site_id: ctx.site.id, email: "ann.one@site.test")
+      ann =
+        create_user_with_permissions!(["admin:dashboard:automation:decision"],
+          site_id: ctx.site.id,
+          email: "ann.one@site.test"
+        )
 
       ask = %{
         "id" => "ask",

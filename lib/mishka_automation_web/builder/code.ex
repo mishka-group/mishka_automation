@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
   read with one fixed pattern, so no pattern is ever made from the text. The
   sentence never repeats the line: the builder's row says "Line 14" beside it. What
   the draft would not publish with (a step not set up yet, a group with no way in) is not a
-  finding here: the canvas allows it while it is drawn, and the Checks tab lists it after Apply.
+  finding here: the canvas allows it while it is drawn, and the Audit lists it after Apply.
 
   `part_code/3` and `from_part_code/4` do the same for one chosen part, for the code drawer under
   the canvas: a step, a group, a pipe or a trigger as JSON, read back into the smallest ops

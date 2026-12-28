@@ -79,10 +79,10 @@ defmodule MishkaAutomation.Workflow do
 
   ## When it was last changed
 
-  `updated_at` is when a person or an agent last changed it: "changed 3 h ago" on its page and in the
-  list. What the engine writes on it by itself, such as a start that waits, runs skipped while a
-  connection is refused or a level that drops, leaves the time as it is. A new update action belongs
-  to one of the two, and `MishkaAutomation.WorkflowLanesTest` asks which.
+  `updated_at` is when a person or an agent last changed it: "changed 3 hr. ago" in the list. What the
+  engine writes on it by itself, such as a start that waits, runs skipped while a connection is refused or
+  a level that drops, leaves the time as it is. A new update action belongs to one of the two, and
+  `MishkaAutomation.WorkflowLanesTest` asks which.
 
   ## The menu count
 
@@ -432,7 +432,9 @@ defmodule MishkaAutomation.Workflow do
                 resource: MishkaAutomation.Project,
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
-      validate {MishkaAutomation.Resources.Validations.SitePeople, field: :answered_by}
+      validate {MishkaAutomation.Resources.Validations.SitePeople,
+                field: :answered_by, answer: true}
+
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       validate MishkaAutomation.Resources.Validations.MachinePicker
       change Changes.StartDraft
@@ -528,7 +530,9 @@ defmodule MishkaAutomation.Workflow do
                 resource: MishkaAutomation.Project,
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
-      validate {MishkaAutomation.Resources.Validations.SitePeople, field: :answered_by}
+      validate {MishkaAutomation.Resources.Validations.SitePeople,
+                field: :answered_by, answer: true}
+
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       validate MishkaAutomation.Resources.Validations.MachinePicker
       change Changes.StartDraft

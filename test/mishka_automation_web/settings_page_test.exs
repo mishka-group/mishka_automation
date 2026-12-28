@@ -243,8 +243,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       drawer =
         view |> element("[data-testid=settings-model-fact-drawer]") |> render() |> unmarked()
 
-      assert drawer =~ "21 Dec, 1 of 1 model passed"
-      assert drawer =~ "22 Dec: The provider refused the key."
+      assert drawer =~ "Dec 21, 1 of 1 model passed"
+      assert drawer =~ "Dec 22: The provider refused the key."
     end
   end
 

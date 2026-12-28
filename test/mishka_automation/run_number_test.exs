@@ -144,7 +144,7 @@ defmodule MishkaAutomation.RunNumberTest do
 
     assert unmarked(Words.day_at(~U[2026-12-07 09:41:00Z], now)) == "today at 09:41"
     assert unmarked(Words.day_at(~U[2026-12-06 18:02:00Z], now)) == "yesterday at 18:02"
-    assert unmarked(Words.day_at(~U[2026-10-02 07:15:00Z], now)) == "2 Oct at 07:15"
+    assert unmarked(Words.day_at(~U[2026-10-02 07:15:00Z], now)) == "Oct 2 at 07:15"
 
     assert unmarked(Words.day_at(~U[2026-12-06 20:41:00Z], now, "Asia/Kolkata")) ==
              "today at 02:11"
@@ -156,7 +156,7 @@ defmodule MishkaAutomation.RunNumberTest do
     assert unmarked(Words.clock(~U[2026-12-06 18:02:00Z], now)) == "yesterday at 18:02"
     assert unmarked(Words.day(~U[2026-12-07 09:41:00Z], now)) == "today 09:41"
     assert unmarked(Words.day(~U[2026-12-06 18:02:00Z], now)) == "yesterday 18:02"
-    assert unmarked(Words.day(~U[2026-10-21 07:15:00Z], now)) == "21 Oct"
+    assert unmarked(Words.day(~U[2026-10-21 07:15:00Z], now)) == "Oct 21"
   end
 
   test "a waiting row says how long it has waited in minutes" do

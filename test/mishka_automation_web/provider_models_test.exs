@@ -263,7 +263,7 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       )
 
       view = open(ctx.site_conn, "anthropic", "overview")
-      assert unmarked(render(view)) =~ "Did not pass on 9 Nov"
+      assert unmarked(render(view)) =~ "Did not pass on Nov 9"
     end
 
     test "turning a model off asks in the board's words", ctx do

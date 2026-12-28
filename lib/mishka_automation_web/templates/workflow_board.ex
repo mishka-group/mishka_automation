@@ -38,6 +38,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
   alias MishkaAutomationWeb.Templates.WorkflowChrome, as: Chrome
   alias MishkaAutomationWeb.Templates.WorkflowLanes
   alias MishkaAutomationWeb.Templates.WorkflowParts, as: Parts
+  alias MishkaCmsCore.Localized
   alias MishkaGervaz.Table.Templates.Shared
 
   @first 4
@@ -111,7 +112,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
               </span>
               <Components.count_loading :if={is_nil(column.count)} />
               <span :if={column.count} class={[Components.mono_font(), "text-[11px] text-[#5c5a54]"]}>
-                {Chrome.number(column.count)}
+                {Localized.number(column.count)}
               </span>
             </div>
           </div>
@@ -152,7 +153,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
               >
                 <span :if={column.reading?}>{gettext("Loading…")}</span>
                 <span :if={!column.reading?} class="max-[640px]:hidden">
-                  {gettext("{$count} more", count: Chrome.number(column.left))}
+                  {gettext("{$count} more", count: Localized.number(column.left))}
                 </span>
                 <span
                   :if={!column.reading?}
@@ -160,7 +161,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
                   data-testid={"board-more-phone-#{column.key}"}
                 >
                   {gettext("{$count} more: {$column}",
-                    count: Chrome.number(column.left),
+                    count: Localized.number(column.left),
                     column: column.name
                   )}
                 </span>
