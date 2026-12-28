@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
   ## Test ids
 
   `workflow-raise-window`, `raise-anyway-missing` (each line), `raise-anyway-steps` (each line, with
-  `data-way` and `data-count`), `raise-anyway-dropped`, `raise-anyway-cancel`, `raise-anyway-save`.
+  `data-way` and `data-count`), `raise-anyway-no-steps`, `raise-anyway-dropped`, `raise-anyway-cancel`, `raise-anyway-save`.
   """
 
   use Phoenix.Component
@@ -205,7 +205,17 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
           <h3 class="m-0 text-[12.5px] font-bold text-[#17161a]">
             {gettext("Its live version at level {$n}", n: @raising.to)}
           </h3>
-          <ul class="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">
+          <p
+            :if={@raising.steps == %{}}
+            class="m-0 mt-1.5"
+            data-testid="raise-anyway-no-steps"
+          >
+            {gettext("Its steps only steer the run, so no level asks a person about them.")}
+          </p>
+          <ul
+            :if={@raising.steps != %{}}
+            class="m-0 mt-1.5 flex list-none flex-col gap-1 p-0"
+          >
             <li
               :for={way <- @ways}
               :if={count = @raising.steps[way] || (way in [:alone, :ask] && 0)}
@@ -255,7 +265,7 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
   defp way_text(:alone, count),
     do:
       gettext(
-        ".input {$count :number}\n.match $count\none {{1 step runs alone.}}\n* {{{$count} steps run alone.}}",
+        ".input {$count :number}\n.match $count\n0 {{No step runs alone.}}\none {{1 step runs alone.}}\n* {{{$count} steps run alone.}}",
         count: count
       )
 
@@ -269,7 +279,7 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
   defp way_text(:ask, count),
     do:
       gettext(
-        ".input {$count :number}\n.match $count\none {{1 step still asks a person.}}\n* {{{$count} steps still ask a person.}}",
+        ".input {$count :number}\n.match $count\n0 {{No step asks a person any more.}}\none {{1 step still asks a person.}}\n* {{{$count} steps still ask a person.}}",
         count: count
       )
 

@@ -48,6 +48,14 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
   defp refusal(%{state: state}, _level, _until) when state != :active,
     do: gettext("Only a live workflow can go up a level.")
 
+  defp refusal(%{level: current}, level, _until) when level <= current,
+    do:
+      plain(
+        "default",
+        gettext_noop("It is at level {$n} already: somebody changed its level meanwhile."),
+        n: current
+      )
+
   defp refusal(%{level: current}, level, _until) when level != current + 1,
     do:
       plain("default", gettext_noop("A level goes up one step at a time, from {$from} to {$to}."),

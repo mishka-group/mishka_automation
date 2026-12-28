@@ -2816,8 +2816,31 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       Ash.Seed.update!(MishkaAutomation.get_workflow!(workflow.id, ctx.opts), %{level: 3})
       raise_form(view, "Launch week")
 
-      assert unmarked(render(view)) =~ "A level goes up one step at a time, from 3 to 4."
+      assert unmarked(render(view)) =~
+               "It is at level 3 already: somebody changed its level meanwhile."
+
       assert level(ctx, workflow).level == 3
+    end
+
+    test "the window says so when no step of the live version acts", ctx do
+      workflow = live!(ctx)
+      steps = [%{"id" => "if", "type" => "condition", "name" => "If", "group" => "main"}]
+
+      Repo.query!(
+        "UPDATE mishka_automation_versions SET definition = jsonb_set(definition, '{steps}', $1) WHERE id = $2",
+        [steps, Ecto.UUID.dump!(workflow.live_version_id)]
+      )
+
+      view = open(ctx.conn, workflow, "?tab=trust")
+      anyway(view)
+
+      assert has_element?(
+               view,
+               "[data-testid=raise-anyway-no-steps]",
+               words("Its steps only steer the run")
+             )
+
+      refute has_element?(view, "[data-testid=raise-anyway-steps]")
     end
 
     test "the window counts each step of the live version by the engine's gate", ctx do
