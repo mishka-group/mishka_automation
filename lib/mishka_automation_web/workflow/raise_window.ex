@@ -93,7 +93,9 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
   never lets them run). A step that only steers the run is in none, and a step whose own person asks is
   in `:ask`.
   """
-  @spec steps(map(), 1..4) :: %{(:alone | :covered | :ask | :blocked) => non_neg_integer()}
+  @spec steps(map(), 1..4) :: %{
+          optional(:alone | :covered | :ask | :blocked) => non_neg_integer()
+        }
   def steps(%{live_version: %{definition: %{} = live}, site_id: site_id}, level) do
     steps = Map.new(live["steps"] || [], &{&1["id"], &1})
     yes = Map.new(steps, fn {id, _step} -> {id, %{"outcome" => "approved"}} end)
