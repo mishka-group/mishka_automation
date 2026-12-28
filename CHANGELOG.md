@@ -3,6 +3,11 @@
 ## 0.0.1
 
 - Initial version
+- An approval, a question or a tool that asks first, whose step names nobody, asks the people picked under "Who answers
+  its cards" as the workflow was made. The step's Setup says so with their names, the workflow's page, the Audit and a
+  publish agree, and they hear of a new version when you tell them. A step that names its own people keeps them, and a
+  published version asks the people it was published with. Before, the picked people were asked by no step, and a publish
+  was refused.
 - A webhook takes an event sent as a form too, the other content type GitHub offers. Before, the run started with the
   event as one long text, and every workflow made for GitHub ended with "nothing to do".
 - "Try it" of "First review of a pull request" and "Write release notes" reads a small sample change, or a sample release

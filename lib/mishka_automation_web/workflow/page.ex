@@ -17,12 +17,13 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   alias MishkaAutomation.{Budget, ConnectionCall, Plugins, Run, StepRun, Version, Wait, Workflow}
   alias MishkaAutomation.Builder.{Publishing, WhatChanged}
+  alias MishkaAutomation.Decisions.People, as: Named
   alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.Resources.Calculations.VersionChanges
-  alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
+  alias MishkaAutomation.Resources.Changes.AskLevel
   alias MishkaAutomation.StepType
-  alias MishkaAutomation.Workflow.{Definition, Readable, RunsOn, Trust, Unreadable}
+  alias MishkaAutomation.Workflow.{Answerers, Definition, Readable, RunsOn, Trust, Unreadable}
   alias MishkaAutomation.Workflow.Draft, as: WorkflowDraft
   alias MishkaAutomationWeb.{Design, Needs, Routes}
   alias MishkaAutomationWeb.Run.Page, as: RunPage
@@ -374,18 +375,14 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   @doc "Who answers its cards, as the workflow names them, or \"Nobody named yet\"."
   @spec answers(Workflow.t()) :: String.t()
   def answers(%{draft: draft}) do
-    case Draft.get(draft || %{}, [
-           "metadata",
-           "cards",
-           "answered_by"
-         ]) do
+    case Answerers.of(draft || %{}) do
       [_ | _] = people ->
         gettext(
           ".input {$count :number}\n.match $count\none {{One person}}\n* {{{$count} people}}",
           count: length(people)
         )
 
-      _none ->
+      [] ->
         gettext("As each step names them")
     end
   end
@@ -733,40 +730,16 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   @doc """
-  The names of the people the draft names to answer its cards (`metadata.cards.answered_by` and
-  each step's `settings.answered_by`), at most five, for `actor`, each as `%{id:, name:}` with
+  The names of the people the draft names to answer its cards, for the whole workflow and in its steps
+  (`MishkaAutomation.Workflow.Answerers.all/1`), at most five, for `actor`, each as `%{id:, name:}` with
   the name `MishkaAutomation.People` says; `[]` when it names nobody. One query, none when nobody
   is named.
   """
   @spec answerers(Workflow.t(), map()) :: [%{id: String.t(), name: String.t()}]
   def answerers(workflow, actor) do
-    draft = Readable.of(workflow)
-    steps = draft |> Draft.get(["steps"]) |> List.wrap()
-
-    ids =
-      [
-        Draft.get(draft, ["metadata", "cards", "answered_by"])
-        | Enum.map(steps, &get_in(&1, ["settings", "answered_by"]))
-      ]
-      |> Enum.flat_map(&List.wrap/1)
-      |> Enum.map(&person_id/1)
-      |> Enum.reject(&is_nil/1)
-      |> Enum.uniq()
-      |> Enum.take(5)
-
-    names(ids, actor)
+    asked = workflow |> Readable.of() |> Answerers.all()
+    %{asked: asked} |> Named.named_ids() |> Enum.take(5) |> names(actor)
   end
-
-  defp person_id("user:" <> id), do: person_id(id)
-
-  defp person_id(id) when is_binary(id) do
-    case Ecto.UUID.cast(id) do
-      {:ok, uuid} -> uuid
-      :error -> nil
-    end
-  end
-
-  defp person_id(_named), do: nil
 
   # Each person once, in the order the steps name them; an account that is gone is left out.
   defp names(ids, actor) do

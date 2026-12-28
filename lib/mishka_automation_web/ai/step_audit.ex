@@ -62,7 +62,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   alias MishkaAutomation.Skills.Access
   alias MishkaAutomation.StepType.Helpers
   alias MishkaAutomation.Trust.Gate
-  alias MishkaAutomation.Workflow.{Definition, Draft}
+  alias MishkaAutomation.Workflow.{Answerers, Definition, Draft}
   alias MishkaAutomationWeb.AI.StepInspector
   alias MishkaAutomationWeb.Builder.{Document, WorkflowKind}
   alias MishkaCmsBuilder.DocumentSession
@@ -79,7 +79,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   @doc "The findings on the AI steps of the workflow `document` for the editor's `ctx`, see the moduledoc."
   @spec findings(map(), map()) :: [map()]
   def findings(document, ctx) do
-    draft = Document.to_draft(document)
+    draft = document |> Document.to_draft() |> Answerers.put()
 
     steps =
       for step <- List.wrap(draft["steps"]),

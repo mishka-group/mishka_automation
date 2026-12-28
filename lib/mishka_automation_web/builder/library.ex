@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.Builder.Library do
 
   alias MishkaAutomation.{Plugins, StepFamily, StepType}
   alias MishkaAutomation.Resources.Validations.ScriptWriter
+  alias MishkaAutomation.Workflow.Answerers
   alias MishkaAutomationWeb.Builder.TriggerPart
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Design.Icons
@@ -304,14 +305,16 @@ defmodule MishkaAutomationWeb.Builder.Library do
   The small line under a step's name, read from the step as the draft holds it (`"type"`,
   `"settings"`, `"retry"`): `Missing step type: gone.step` when no installed extension runs its
   type (`installed?/1`), `new · not set up yet` while its settings are not all it needs
-  (`set_up?/1`), then its type's name, and how often it is tried again when it fails only when the
+  (`set_up?/2`, `people` those the workflow names to answer its cards), then its type's name, and how often it is tried again when it fails only when the
   step sets that itself (`Wait · 2 retries`); otherwise the workflow's "When a step fails" decides. A
   type whose outcomes come from its settings says how many go on (`Classify · 3 answers go on`). A step
   still named as its type says what the type does instead.
   """
-  @spec line(map()) :: String.t()
-  def line(step) do
-    case {installed?(step["type"]), set_up?(step), get_in(step, ["retry", "max_attempts"])} do
+  @spec line(map(), [String.t()]) :: String.t()
+  def line(step, people \\ []) do
+    set_up? = set_up?(step, people)
+
+    case {installed?(step["type"]), set_up?, get_in(step, ["retry", "max_attempts"])} do
       {false, _set_up?, _attempts} ->
         gettext("Missing step type: {$type}", type: step["type"])
 
@@ -380,10 +383,13 @@ defmodule MishkaAutomationWeb.Builder.Library do
 
   @doc """
   Whether `step` (as the draft holds it) is set up: the check the Audit's draft makes of its
-  settings (`MishkaAutomation.Workflow.Definition.settings_ok?/2`). A step type that is not
-  installed counts as set up; the draft's problems say the rest.
+  settings (`MishkaAutomation.Workflow.Definition.settings_ok?/2`), where one that names nobody to
+  answer its cards asks `people`, the workflow's (`MishkaAutomation.Workflow.Answerers`). A step
+  type that is not installed counts as set up; the draft's problems say the rest.
   """
-  @spec set_up?(map()) :: boolean()
-  def set_up?(%{"type" => type} = step),
-    do: MishkaAutomation.Workflow.Definition.settings_ok?(type, step["settings"] || %{})
+  @spec set_up?(map(), [String.t()]) :: boolean()
+  def set_up?(%{"type" => type} = step, people \\ []) do
+    settings = Answerers.fill(step, people)["settings"] || %{}
+    MishkaAutomation.Workflow.Definition.settings_ok?(type, settings)
+  end
 end

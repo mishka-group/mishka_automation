@@ -118,7 +118,17 @@ defmodule MishkaAutomation.Workflow.Draft do
   alias MishkaAutomation.Spend.GroupCap
   alias MishkaAutomation.StepType.Page.Fields
   alias MishkaAutomation.Tools.{Arguments, Use}
-  alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Readable, RunsOn, Step, Trigger}
+
+  alias MishkaAutomation.Workflow.{
+    Answerers,
+    Definition,
+    GroupRules,
+    Parts,
+    Readable,
+    RunsOn,
+    Step,
+    Trigger
+  }
 
   @made "__"
   @tried "tries_from_workflow"
@@ -1271,13 +1281,21 @@ defmodule MishkaAutomation.Workflow.Draft do
   without them. A step that sets its own keeps it; without the option, a step takes
   `MishkaAutomation.Workflow.Step.Retry`'s default.
 
+  A step that asks a person and names nobody asks the people the draft names for the whole workflow
+  (`MishkaAutomation.Workflow.Answerers.put/1`), marked in the `metadata` the same way.
+
   `run_mode:` is the workflow's own `run_mode` ("How it runs", ADR 0017). The workflow holds it and
   its draft never does, so whatever builds the draft as the next version would keep it gives it here.
   """
   @spec definition(map() | t(), String.t() | nil, keyword()) ::
           {:ok, Definition.t()} | {:error, [map()]}
   def definition(draft, site_id \\ nil, opts \\ []) do
-    draft = draft |> RunsOn.put() |> tried(opts[:step_retries]) |> moded(opts[:run_mode])
+    draft =
+      draft
+      |> RunsOn.put()
+      |> Answerers.put()
+      |> tried(opts[:step_retries])
+      |> moded(opts[:run_mode])
 
     case compile(draft, site_id) do
       {:ok, attrs} ->
@@ -1646,13 +1664,15 @@ defmodule MishkaAutomation.Workflow.Draft do
   steps a person made. Publishing and restoring put it back on the workflow. A limit the person
   left empty stays out of it, so the draft never holds a value nobody typed: a run limit left
   empty keeps taking the site's (`MishkaAutomation.Settings.Defaults.run_limit/2`), and a step's
-  tries filled from the workflow's "When a step fails" (`definition/3`) keep taking it.
+  tries filled from the workflow's "When a step fails" (`definition/3`) keep taking it, as a step that
+  names nobody to answer its cards keeps asking the workflow's people (`MishkaAutomation.Workflow.Answerers`).
   """
   @spec of(Definition.t() | map()) :: map()
   def of(definition) do
     data = Shapes.to_data(definition)
     filled = get_in(data, ["metadata", @tried]) || []
     of_groups = get_in(data, ["metadata", RunsOn.mark()]) || []
+    of_workflow = get_in(data, ["metadata", Answerers.mark()]) || []
 
     data
     |> Map.take([
@@ -1677,6 +1697,7 @@ defmodule MishkaAutomation.Workflow.Draft do
           step
           |> untried(filled)
           |> RunsOn.out(of_groups)
+          |> Answerers.out(of_workflow)
           |> Map.drop(["keep_rounds", "group_budgets"])
       )
     )
@@ -1687,7 +1708,9 @@ defmodule MishkaAutomation.Workflow.Draft do
   @spec tried_mark() :: String.t()
   def tried_mark, do: @tried
 
-  defp untried_metadata(%{} = metadata), do: Map.drop(metadata, [@tried, RunsOn.mark()])
+  defp untried_metadata(%{} = metadata),
+    do: Map.drop(metadata, [@tried, RunsOn.mark(), Answerers.mark()])
+
   defp untried_metadata(metadata), do: metadata
 
   defp untried(%{"id" => id, "retry" => %{} = retry} = step, filled) do

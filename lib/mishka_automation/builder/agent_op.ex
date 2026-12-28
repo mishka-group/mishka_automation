@@ -52,7 +52,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
   alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.{Plugins, Shapes}
   alias MishkaAutomation.StepType.{Condition, ForEach}
-  alias MishkaAutomation.Workflow.Definition
+  alias MishkaAutomation.Workflow.{Answerers, Definition}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op, as: GraphOp
@@ -286,7 +286,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
     with {:ok, group} <- container(document, op.group, :group),
          {:ok, item} <- new_step(op, document, ctx),
          {:ok, item} <- named(item, fitting(op), "step"),
-         {:ok, item} <- settled(item, op.settings),
+         {:ok, item} <- settled(item, op.settings, document),
          {:ok, at} <- slot(document, group, op.after, nil) do
       {:ok, [Map.merge(%{"kind" => "add_node", "item" => item, "container" => group}, at)]}
     end
@@ -295,7 +295,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
   def graph_ops(%{op: "set_up_step"} = op, document, _ctx) do
     with {:ok, node} <- step(document, op.step),
          :ok <- given(op.settings || op.setup, :settings),
-         {:ok, settings} <- settings_ops(node, op.settings),
+         {:ok, settings} <- settings_ops(node, op.settings, document),
          {:ok, guard} <- guard_ops(op.step, op.setup && Shapes.to_data(op.setup)) do
       {:ok, settings ++ guard}
     end
@@ -503,19 +503,20 @@ defmodule MishkaAutomation.Builder.AgentOp do
     end
   end
 
-  defp settled(item, nil), do: {:ok, item}
+  defp settled(item, nil, _document), do: {:ok, item}
 
-  defp settled(item, settings) do
-    with {:ok, _ops} <- settings_ops(item, settings) do
+  defp settled(item, settings, document) do
+    with {:ok, _ops} <- settings_ops(item, settings, document) do
       {:ok, put_in(item, ["data", "settings"], Shapes.to_data(settings))}
     end
   end
 
   # A STEP'S SETTINGS build with its type's settings and pass its own check, as a publish asks
-  # (`Definition.build_step/1`): the field and the sentence of the first that does not.
-  defp settings_ops(_node, nil), do: {:ok, []}
+  # (`Definition.build_step/1`): the field and the sentence of the first that does not. One that names
+  # nobody to answer its cards asks the workflow's people.
+  defp settings_ops(_node, nil, _document), do: {:ok, []}
 
-  defp settings_ops(node, settings) do
+  defp settings_ops(node, settings, document) do
     id = Helpers.field(node, :id)
     data = Shapes.to_data(settings)
 
@@ -526,7 +527,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
       "settings" => data
     }
 
-    case Definition.build_step(raw) do
+    case raw |> Answerers.fill(Document.answerers(document)) |> Definition.build_step() do
       {:ok, _built} ->
         {:ok, [%{"kind" => "set_data", "id" => id, "path" => ["settings"], "value" => data}]}
 

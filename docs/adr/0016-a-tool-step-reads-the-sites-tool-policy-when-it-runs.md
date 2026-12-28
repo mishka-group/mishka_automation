@@ -20,8 +20,9 @@ Two places could hold the rule: the publish (refuse a workflow whose tool is off
    way, and what only the call's own input or person decides still fails the step, never tried again.
 3. **Ask first is a decision card**, the same `%{wait: %{decision: ...}}` an approval step opens
    (`StepType.Human.decision/3`), answered by the run's person unless the step names others
-   (`answered_by`). Approved, the step calls the tool; anything else ends it `rejected`. A sandbox
-   run with an "ask" stand-in asks only the person who started it, as an approval does.
+   (`answered_by`), or the workflow does for a step that names nobody (#405, `Workflow.Answerers`).
+   Approved, the step calls the tool; anything else ends it `rejected`. A sandbox run with an "ask"
+   stand-in asks only the person who started it, as an approval does.
 4. **The call is the person's**: `actor` and `tenant` of the run, and the run's origin
    (`Origin.opts/2`, ADR 0015), so the CMS's policies hold and the event the write fires does not
    start its own workflow again. The step says which resource it may write (`writes_for/1`) unless

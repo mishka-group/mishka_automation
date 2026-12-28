@@ -60,7 +60,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.Page.Fields
-  alias MishkaAutomation.Workflow.{Draft, OwnWords, Readable, Trigger}
+  alias MishkaAutomation.Workflow.{Answerers, Draft, OwnWords, Readable, Trigger}
   alias MishkaAutomationWeb.Builder.{Document, TriggerPart, WorkflowKind}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
@@ -362,10 +362,11 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   defp installed(data, text, current) do
     before = Map.new(current["steps"] || [], &{&1["id"], &1["settings"] || %{}})
+    people = Answerers.of(data)
 
     steps =
       for %{} = step <- items(data, "steps"),
-          message = step_problem(step, before),
+          message = step_problem(step, before, people),
           do: finding(message, line_of(text, "id", step["id"]), {:node, step["id"]})
 
     case steps ++ start_problems(data, text, current) do
@@ -420,7 +421,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   defp palette_types(_ctx), do: MapSet.new()
 
-  defp step_problem(%{"type" => type} = step, before) do
+  defp step_problem(%{"type" => type} = step, before, people) do
     name = step["name"] || step["id"]
     settings = step["settings"] || %{}
 
@@ -437,12 +438,12 @@ defmodule MishkaAutomationWeb.Builder.Code do
       {:ok, module} ->
         case Map.get(before, step["id"]) == settings do
           true -> nil
-          false -> settings_problem(module, settings, name)
+          false -> settings_problem(module, Answerers.fill(step, people)["settings"], name)
         end
     end
   end
 
-  defp step_problem(_step, _before), do: nil
+  defp step_problem(_step, _before, _people), do: nil
 
   defp settings_problem(module, settings, name) do
     case Plugins.values(module).settings do

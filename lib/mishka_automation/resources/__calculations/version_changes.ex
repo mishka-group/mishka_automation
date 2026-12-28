@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
 
   alias MishkaAutomation.{PipeKind, Plugins, StepType}
   alias MishkaAutomation.Trust.Gate
-  alias MishkaAutomation.Workflow.{Definition, Draft, OwnWords, Parts, RunsOn}
+  alias MishkaAutomation.Workflow.{Answerers, Definition, Draft, OwnWords, Parts, RunsOn}
 
   # The parts `named/2` says under a kind of their own, and the edges, which follow from the pipes.
   @told ~w(steps groups triggers pipes edges meta)
@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   # things, how the workflow was started, the template it is from with the budgets and the sample
   # that came with it, and what a build marks of a step it filled itself.
   @drawn ["placed", "pipe_ids", "started", "template", "template_name", "budgets", "sample"] ++
-           ["step_type_try", Draft.tried_mark(), RunsOn.mark()]
+           ["step_type_try", Draft.tried_mark(), RunsOn.mark(), Answerers.mark()]
 
   @impl true
   def load(_query, _opts, _context), do: [:workflow_id, :number, :definition]
