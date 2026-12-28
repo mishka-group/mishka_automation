@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Triggers.Words
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
 
@@ -386,7 +387,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
                   "text-lg font-semibold tracking-[-0.02em] text-[#17161a]",
                   Components.space_font()
                 ]}>
-                  {kind.count}
+                  {Localized.number(kind.count)}
                 </span>
               </span>
               <span class="mt-[9px] block text-[13px] font-bold text-[#17161a]">{kind.label}</span>

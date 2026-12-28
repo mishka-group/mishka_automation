@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
   alias MishkaAutomation.Resources.Fragments.LevelChangeTable
   alias MishkaAutomationWeb.{FormState, Routes}
   alias MishkaAutomationWeb.Trust.{History, Request, When}
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.JS
 
   @muted "text-[11.5px] font-medium text-[#6f6d68]"
@@ -129,7 +130,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
       <span class="flex items-baseline justify-between gap-1.5" aria-hidden="true">
         <span class="truncate text-[10.5px] font-bold text-[#6f6d68]">{@label}</span>
         <span class="text-[11.5px] font-bold whitespace-nowrap text-[#17161a]">
-          {@have}<span class="text-[10px] font-semibold text-[#8a877f]">/{@need}</span>
+          {Localized.number(@have)}<span class="text-[10px] font-semibold text-[#8a877f]">/{@need}</span>
         </span>
       </span>
       <span class="block h-[5px] overflow-hidden rounded-full bg-[#efede7]" aria-hidden="true">

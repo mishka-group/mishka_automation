@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
   alias MishkaAutomation.Scope
   alias MishkaAutomation.Test.{HubPageCase, Knowledge}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Show
-  alias MishkaAutomationWeb.People.Page
+  alias MishkaAutomationWeb.People.{Page, Parts}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -1222,6 +1222,17 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert {:ok, _archived} = Scope.archive(kept, %{reason: "Done"}, ctx.admin)
       makers = open(as(ctx.admin), @path <> "?filter=makers")
       refute has_element?(makers, "[data-testid=people-row][data-person=\"#{writer.id}\"]")
+    end
+
+    test "a thousand and more of a person's numbers has its separator", ctx do
+      person = %{runs: 2046, own_steps: 1310, answered: 12}
+
+      assert Enum.map(Page.usage(person, nil, ctx.admin).tiles, & &1.value) ==
+               ["2,046", "1,310", "12"]
+
+      tile = %{key: "runs", label: "Runs started", value: 2046, note: "this month", class: nil}
+      html = render_component(&Parts.person_stats/1, tiles: [tile])
+      assert html =~ ~r/data-role="value">\s*2,046/
     end
 
     test "the notes chip counts the notes they added, live, and opens Knowledge on them", ctx do

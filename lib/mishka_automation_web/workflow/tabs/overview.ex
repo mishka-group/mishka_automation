@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.{Page, Proof, StepChecks, Uses}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel}
 
   @impl true
@@ -702,7 +703,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
         "mt-[3px] text-[19px] font-semibold tracking-[-0.02em] text-[#17161a]",
         Components.space_font()
       ]}>
-        {@value}
+        {(is_integer(@value) && Localized.number(@value)) || @value}
       </div>
       <div :if={@note} class="mt-px text-[11px] font-medium text-[#6f6d68]">{@note}</div>
     </div>

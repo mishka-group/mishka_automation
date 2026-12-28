@@ -829,13 +829,13 @@ defmodule MishkaAutomationWeb.People.Page do
       spend: spend,
       limit: limit_text(spend),
       tiles: [
-        %{value: Integer.to_string(Map.get(person, :runs, 0)), label: gettext("runs started")},
+        %{value: Localized.number(Map.get(person, :runs, 0)), label: gettext("runs started")},
         %{
-          value: Integer.to_string(Map.get(person, :own_steps, 0)),
+          value: Localized.number(Map.get(person, :own_steps, 0)),
           label: gettext("steps on their own agent")
         },
         %{
-          value: Integer.to_string(Map.get(person, :answered, 0)),
+          value: Localized.number(Map.get(person, :answered, 0)),
           label: gettext("cards answered")
         }
       ],

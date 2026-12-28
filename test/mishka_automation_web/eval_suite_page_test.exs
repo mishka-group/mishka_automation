@@ -111,7 +111,7 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     {runs, _html} = open(ctx.site_admin_conn, Routes.eval_suite_path("knowledge", "runs"))
     assert has_element?(runs, "[data-testid=eval-run][data-passed=true]")
     runs |> element("[data-testid=eval-run]") |> render_click()
-    assert text(runs, "[data-testid=eval-run-drawer-body]") =~ "Cases that pass1 / 1"
+    assert text(runs, "[data-testid=eval-run-drawer-body]") =~ "Cases that pass 1 / 1"
 
     # With its only case removed its last run says nothing of today.
     view |> element("[data-testid=eval-case]") |> render_click()

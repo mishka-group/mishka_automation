@@ -103,6 +103,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Library.Page
   alias MishkaAutomationWeb.Templates.SectionsPick
+  alias MishkaCmsCore.Localized
   alias Phoenix.HTML.Form, as: HtmlForm
   alias Phoenix.LiveView.JS
 
@@ -657,7 +658,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
             data-testid="tools-pick-source"
             data-source=""
           >
-            {gettext("All")} <span class="text-[10.5px] opacity-70">{@listed}</span>
+            {gettext("All")} <span class="text-[10.5px] opacity-70">{Localized.number(@listed)}</span>
           </button>
           <button
             :for={{source, count} <- @sources}
@@ -671,7 +672,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
             data-source={source}
           >
             {Map.get(@names, source, source)}
-            <span class="text-[10.5px] opacity-70">{count}</span>
+            <span class="text-[10.5px] opacity-70">{Localized.number(count)}</span>
           </button>
         </div>
       </div>

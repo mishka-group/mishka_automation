@@ -128,6 +128,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.Media.Derivatives
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, RecordPage, Windows}
@@ -1731,7 +1732,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         count - 1
       )
 
-  defp count_words(count), do: to_string(count)
+  defp count_words(count), do: Localized.number(count)
 
   defp within(seconds) when seconds < 60,
     do:

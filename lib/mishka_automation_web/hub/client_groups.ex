@@ -33,6 +33,7 @@ defmodule MishkaAutomationWeb.Hub.ClientGroups do
 
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomationWeb.Components
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.JS
 
   @per 10
@@ -181,7 +182,7 @@ defmodule MishkaAutomationWeb.Hub.ClientGroups do
               Components.card_mode(:cell)
             ]}>
               <Components.card_label>{gettext("Tools")}</Components.card_label>
-              {group.tools}
+              {Localized.number(group.tools)}
             </span>
             <span class={[
               "min-w-0 text-[11.5px] font-medium text-[#6f6d68]",

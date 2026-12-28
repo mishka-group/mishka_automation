@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
   alias MishkaAutomationWeb.Checks.Words
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
   @doc "Asks before a finding is marked as known."
@@ -176,7 +177,7 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
       {gettext("Step"), finding.step_name || finding.step_id},
       finding.about && {gettext("Record"), finding.about},
       finding.place && {gettext("Where"), finding.place},
-      finding.times > 1 && {gettext("Times"), to_string(finding.times)},
+      finding.times > 1 && {gettext("Times"), Localized.number(finding.times)},
       {gettext("First seen"), WorkflowParts.ago(finding.inserted_at)},
       {gettext("Last seen"), WorkflowParts.ago(finding.last_at)},
       finding.last_run && {gettext("Run"), "##{finding.last_run.number}"}

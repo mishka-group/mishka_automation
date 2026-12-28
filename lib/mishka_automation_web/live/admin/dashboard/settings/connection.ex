@@ -1040,7 +1040,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
               {gettext("Who"), who_text(@call)},
               {gettext("What"), what_text(@call)},
               {gettext("Result"), result_text(@call)},
-              {gettext("Time taken"), (@call.ms && "#{@call.ms} ms") || "—"}
+              {gettext("Time taken"), (@call.ms && Localized.number(@call.ms) <> " ms") || "—"}
             ]} />
           </Components.drawer_section>
           <Components.drawer_section :if={@call.message} title={gettext("What it said")}>

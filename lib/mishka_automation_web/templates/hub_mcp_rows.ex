@@ -44,6 +44,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.McpWindow
   alias MishkaAutomationWeb.Templates.Helpers
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
@@ -131,7 +132,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
                     "bg-[#ebeae5] text-[#6f6d68]"
                 ]}
               >
-                {@counts[value]}
+                {Localized.number(@counts[value])}
               </span>
             </label>
             <button
@@ -315,7 +316,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
         data-count={@reach.tools}
         data-mode={@reach.mode}
       >
-        {@reach.tools}
+        {Localized.number(@reach.tools)}
         <span
           class="block text-[10.5px] font-bold text-[#6f6d68]"
           data-testid="hub-mcp-mode"
@@ -344,7 +345,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
         class={[Components.mono_font(), "text-right text-[12px] text-[#3a382f] max-[980px]:text-left"]}
         data-testid="hub-mcp-calls"
       >
-        {(@numbers && @numbers.calls) || "—"}
+        {(@numbers && Localized.number(@numbers.calls)) || "—"}
       </span>
       <span>
         <span
@@ -452,7 +453,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
   defp listed(_mcp), do: nil
 
   defp keys_text(%{keys: 0}), do: gettext("none")
-  defp keys_text(%{keys: keys}), do: to_string(keys)
+  defp keys_text(%{keys: keys}), do: Localized.number(keys)
   defp keys_text(_unread), do: "—"
 
   defp access_class(:people), do: "bg-[#f2f1fc] text-[#4f4bcc]"

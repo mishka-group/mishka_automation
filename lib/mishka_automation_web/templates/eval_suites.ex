@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.Templates.EvalSuites do
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Evals.{Parts, Words}
   alias MishkaAutomationWeb.Templates.Helpers
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -244,7 +245,7 @@ defmodule MishkaAutomationWeb.Templates.EvalSuites do
           ]}
           data-role="cases"
         >
-          {(@record.cases_count == 0 && gettext("none")) || @record.cases_count}
+          {(@record.cases_count == 0 && gettext("none")) || Localized.number(@record.cases_count)}
         </span>
       </span>
       <span class={["min-w-0", Components.card_mode(:cell)]}>

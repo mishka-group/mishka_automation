@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Coding.ChangesTab do
 
   alias MishkaAutomationWeb.Coding.{ChecksWords, Parts}
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @most 200
@@ -68,10 +69,10 @@ defmodule MishkaAutomationWeb.Coding.ChangesTab do
                 {file["path"]}
               </span>
               <span class={[Components.mono_font(), "flex-none text-[11px] text-[#177a53]"]}>
-                +{file["added"]}
+                +{Localized.number(file["added"])}
               </span>
               <span class={[Components.mono_font(), "flex-none text-[11px] text-[#a23a52]"]}>
-                −{file["removed"]}
+                −{Localized.number(file["removed"])}
               </span>
             </.link>
             <p

@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.ThumbBar do
 
   alias MishkaAutomationWeb.{Components, SidebarMenu}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Sidebar
   alias MishkaCmsCore.Sidebar.Counts
   alias Phoenix.LiveView.JS
@@ -81,7 +82,7 @@ defmodule MishkaAutomationWeb.ThumbBar do
           class="absolute top-0.5 left-[calc(50%+6px)] flex h-4 min-w-4 items-center justify-center rounded-lg bg-[#e0a23a] px-1 text-[9.5px] font-extrabold text-white"
           data-testid="thumb-decisions-count"
         >
-          {@waiting}
+          {Localized.number(@waiting)}
         </span>
       </.link>
       <button
