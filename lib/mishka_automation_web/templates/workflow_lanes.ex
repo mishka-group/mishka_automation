@@ -328,7 +328,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
                 name={SiteCell.name(@record)}
                 testid="workflow-site"
               />
-              <span class="min-w-0 flex-[1_1_130px] truncate">
+              <span class="min-w-0 flex-[1_1_200px] truncate">
                 <span data-testid="workflow-time">{@time}</span> · {@about}
               </span>
             </span>
