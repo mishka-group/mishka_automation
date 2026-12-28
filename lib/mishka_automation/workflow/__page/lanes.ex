@@ -19,6 +19,9 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
       their "<n> more", and on Archived: the workflows the read finds under its search and its
       other filters (gervaz leaves out the counted filter's own value), all of them one aggregate
       read.
+    * `order/2`, `order_word/1`, `turned/1` and `sort/1`, the orders a person picks the list in:
+      their word in the address (`changed`, `changed:asc`) and the fields the table sorts by, each
+      ending with the id so that no page repeats or loses a row.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -29,6 +32,14 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
   alias MishkaAutomation.Resources.Fragments.WorkflowNeeds
 
   @states [:healthy, :failing, :waiting, :running, :paused, :draft]
+  # Each order's word, the field it sorts by and the direction it starts with.
+  @orders [
+    created: {:inserted_at, :desc},
+    changed: {:updated_at, :desc},
+    name: {:name_in_order, :asc},
+    needs: {:urgency, :asc}
+  ]
+  @newest {:created, :desc}
 
   @doc "The shown states of a workflow that is not archived, as the chips list them."
   @spec states() :: [atom()]
@@ -116,6 +127,82 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
 
   def of_version(query, "never"), do: Ash.Query.filter(query, is_nil(live_version_id))
   def of_version(query, _other), do: query
+
+  @typedoc "An order of the list: what it is sorted by, and which way."
+  @type order :: {:created | :changed | :name | :needs, :asc | :desc}
+
+  @doc """
+  What a list may be sorted by, in the order the page offers it. The archived ones are all of one
+  state, so without `states?` there is no `:needs`.
+  """
+  @spec orders(boolean()) :: [atom()]
+  def orders(true), do: Keyword.keys(@orders)
+  def orders(false), do: @orders |> Keyword.keys() |> List.delete(:needs)
+
+  @doc """
+  The order an address's `sort` names, `<word>` for the direction it starts with or
+  `<word>:asc|desc`: the newest first for none, for words that name none and for `needs` where it is
+  not offered (`orders/1`).
+
+      iex> MishkaAutomation.Workflow.Page.Lanes.order("changed:asc", true)
+      {:changed, :asc}
+      iex> MishkaAutomation.Workflow.Page.Lanes.order("level", true)
+      {:created, :desc}
+  """
+  @spec order(term(), boolean()) :: order()
+  def order(text, states?) when is_binary(text) do
+    states?
+    |> orders()
+    |> Enum.flat_map(&[start(&1), turned(start(&1))])
+    |> Enum.find(@newest, &(text in words(&1)))
+  end
+
+  def order(_none, _states?), do: @newest
+
+  @doc """
+  The words of `order` in the address, nil for the newest first, which needs none.
+
+      iex> MishkaAutomation.Workflow.Page.Lanes.order_word({:name, :desc})
+      "name:desc"
+  """
+  @spec order_word(order()) :: String.t() | nil
+  def order_word(@newest), do: nil
+  def order_word(order), do: order |> words() |> hd()
+
+  @doc "`order` the other way round. What needs a person first has one way only."
+  @spec turned(order()) :: order()
+  def turned({:needs, _asc}), do: {:needs, :asc}
+  def turned({by, :asc}), do: {by, :desc}
+  def turned({by, :desc}), do: {by, :asc}
+
+  defp start(by), do: {by, elem(@orders[by], 1)}
+
+  defp words({by, direction} = order) do
+    full = "#{by}:#{direction}"
+    if order == start(by), do: [to_string(by), full], else: [full]
+  end
+
+  @doc """
+  The fields the table sorts by for `order`, each a `sort_field` of its columns, and
+  `sorted_by/1` the order of a table's fields. What needs a person first has the newest first in
+  each state.
+
+  `updated_at` is a person's or an agent's change: what the engine writes on a workflow leaves it
+  (`MishkaAutomation.Workflow`).
+
+      iex> MishkaAutomation.Workflow.Page.Lanes.sort({:changed, :asc})
+      [updated_at: :asc, id: :asc]
+  """
+  @spec sort(order()) :: [{atom(), :asc | :desc}]
+  def sort({:needs, _asc}), do: [urgency: :asc, inserted_at: :desc, id: :desc]
+  def sort({by, direction}), do: [{elem(@orders[by], 0), direction}, {:id, direction}]
+
+  @doc "The order `sort/1` made these fields for."
+  @spec sorted_by([{atom(), :asc | :desc}]) :: order()
+  def sorted_by([{field, direction} | _rest]) do
+    {by, _field} = Enum.find(@orders, &match?({_by, {^field, _start}}, &1))
+    {by, direction}
+  end
 
   @doc """
   The number of workflows `query` finds in each shown state, by its word: under its search and

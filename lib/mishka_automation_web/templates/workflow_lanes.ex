@@ -254,6 +254,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
       |> assign(:checked?, checked?)
       |> assign(:new?, TableTemplate.just_arrived?(record))
       |> assign(:owner, owner)
+      |> assign(:time, Parts.time(record, state))
+      |> assign(:about, Parts.where(record) <> " · " <> Parts.owner_short(record))
       |> assign(:entry, Parts.state(record))
       |> assign(:moving?, Parts.moving?(record))
       |> assign(:path, "/admin/dashboard/automation/workflows/#{record.id}")
@@ -309,7 +311,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
           >
             {MishkaAutomation.People.initials(@owner)}
           </span>
-          <span class="min-w-0">
+          <span class="min-w-0 flex-1">
             <.link
               navigate={@path}
               class="block truncate text-[13.5px] font-bold text-[#17161a] no-underline after:absolute after:inset-0 after:content-['']"
@@ -317,17 +319,18 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
             >
               {@record.name}
             </.link>
-            <span class="mt-0.5 block truncate text-[11.5px] font-medium text-[#6f6d68]">
-              <span class="mr-1.5 inline-flex items-center rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-[7px] py-px text-[10.5px] font-semibold text-[#3a382f]">
+            <span class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 whitespace-nowrap text-[11.5px] font-medium text-[#6f6d68]">
+              <span class="max-w-full truncate rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-[7px] py-px text-[10.5px] font-semibold text-[#3a382f]">
                 {@record.project && Pickers.project_name(@record.project)}
               </span>
               <Components.site_label
                 :if={SiteCell.shown?(@state)}
                 name={SiteCell.name(@record)}
                 testid="workflow-site"
-                class="mr-1.5"
               />
-              {Parts.where(@record)} · {Parts.owner_short(@record)}
+              <span class="min-w-0 flex-[1_1_200px] truncate">
+                <span data-testid="workflow-time">{@time}</span> · {@about}
+              </span>
             </span>
             <span
               :if={Parts.unpublished?(@record)}
@@ -492,6 +495,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
       |> assign(
         :sub,
         ((record.project && record.project.name) || "") <>
+          " · " <>
+          Parts.time(record, assigns.state) <>
           " · " <> MishkaAutomationWeb.Design.trigger_text(record.trigger)
       )
       |> assign(:not_yet, not_yet(MayDelete.check(record, assigns.state.current_user)))

@@ -8,6 +8,7 @@ defmodule MishkaAutomation.WorkflowLanesTest do
   require Ash.Query
 
   alias MishkaAutomation.Workflow
+  alias MishkaAutomation.Workflow.Page.Lanes
 
   @draft %{
     "triggers" => [%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}}],
@@ -120,6 +121,187 @@ defmodule MishkaAutomation.WorkflowLanesTest do
     assert rows["Live"].step_count == 2
     assert rows["Draft"].trigger_kind == "schedule"
     assert rows["Draft"].step_count == 2
+  end
+
+  describe "when it was last changed" do
+    # What the engine writes on a workflow by itself, with what each takes: `updated_at` stays.
+    @engine [
+      keep_unpublished: %{},
+      set_candidate: %{},
+      skip_runs: %{name: "Shop", count: 1},
+      stop_skipping: %{},
+      start_waiting: %{},
+      end_archived: %{},
+      turning_away: %{},
+      turned_away_over: %{},
+      too_old_told: %{on: ~D[2026-01-01]},
+      wait_for: %{needs: ["shop"]},
+      needs_back: %{needs: ["shop"]},
+      cannot_read: %{why: "A step is gone."},
+      reads_again: %{},
+      drop_level: %{},
+      drop_for_checks: %{checks: ["tone"], evidence: %{"held_runs" => [%{"number" => 7}]}},
+      drop_for_failures: %{failed: 3}
+    ]
+
+    # What a person or an agent changes: `updated_at` moves.
+    @person [
+      :save_draft,
+      :master_save_draft,
+      :publish,
+      :master_publish,
+      :go_live,
+      :master_go_live,
+      :restore,
+      :master_restore,
+      :pause,
+      :master_pause,
+      :resume,
+      :master_resume,
+      :archive,
+      :master_archive,
+      :unarchive,
+      :master_unarchive,
+      :move,
+      :master_move,
+      :hand_over,
+      :update_settings,
+      :master_update_settings,
+      :keep_for_bot,
+      :keep_template,
+      :master_keep_template,
+      :control_memory,
+      :master_control_memory,
+      :lower_level,
+      :master_lower_level,
+      :ask_level,
+      :master_ask_level,
+      :raise_level,
+      :master_raise_level,
+      :undo_raise,
+      :master_undo_raise
+    ]
+
+    test "every update action is a person's or the engine's" do
+      updates = for %{type: :update, name: name} <- Ash.Resource.Info.actions(Workflow), do: name
+
+      assert updates -- (@person ++ Keyword.keys(@engine)) == [],
+             "Say in this test whether a person or the engine calls it, and add an engine's to " <>
+               "@engine_writes in MishkaAutomation.Workflow, so that it leaves updated_at."
+
+      assert (@person ++ Keyword.keys(@engine)) -- updates == []
+
+      assert [%{where: [{_action_is, action: kept}]}] =
+               for(
+                 %{change: {Ash.Resource.Change.Atomic, [attribute: :updated_at] ++ _expr}} =
+                   change <-
+                   Ash.Resource.Info.changes(Workflow),
+                 do: change
+               )
+
+      assert Enum.sort(kept) == @engine |> Keyword.keys() |> Enum.sort()
+    end
+
+    for {action, input} <- @engine do
+      test "stays at #{action}", ctx do
+        workflow = ready_for(ctx |> workflow("Restock") |> stale(), unquote(action))
+        input = with_connection(ctx, unquote(action), unquote(Macro.escape(input)))
+
+        written =
+          workflow
+          |> Ash.Changeset.for_update(unquote(action), input,
+            tenant: ctx.site.id,
+            authorize?: false
+          )
+          |> Ash.update!()
+
+        assert written.updated_at == workflow.updated_at
+        assert Ash.get!(Workflow, workflow.id, opts(ctx)).updated_at == workflow.updated_at
+      end
+    end
+
+    test "stays when it runs, and moves when a person changes it", ctx do
+      workflow = ctx |> workflow("Restock") |> stale()
+      run(ctx, workflow, :failed)
+
+      assert %{updated_at: at} = read = Ash.get!(Workflow, workflow.id, opts(ctx))
+      assert at == workflow.updated_at
+
+      for change <- [
+            &MishkaAutomation.update_workflow_settings!(
+              &1,
+              %{name: "Restock shelves"},
+              opts(ctx)
+            ),
+            &MishkaAutomation.pause_workflow!(&1, opts(ctx))
+          ] do
+        assert DateTime.after?(change.(read).updated_at, at)
+      end
+    end
+
+    defp stale(workflow),
+      do: Ash.Seed.update!(workflow, %{updated_at: ~U[2026-01-01 10:00:00.000000Z]})
+
+    defp with_connection(ctx, :skip_runs, input) do
+      connection =
+        MishkaAutomation.create_connection!(
+          %{
+            name: "Shop",
+            kind: "bearer",
+            base_url: "https://93.184.215.14",
+            secret: "made-up-secret"
+          },
+          opts(ctx)
+        )
+
+      Map.put(input, :connection_id, connection.id)
+    end
+
+    defp with_connection(_ctx, _action, input), do: input
+
+    # What each needs to find before it writes.
+    defp ready_for(workflow, :keep_unpublished),
+      do: Ash.Seed.update!(workflow, %{unpublished: nil})
+
+    defp ready_for(workflow, :turned_away_over),
+      do: Ash.Seed.update!(workflow, %{turning_away_since: DateTime.utc_now()})
+
+    defp ready_for(workflow, :reads_again),
+      do: Ash.Seed.update!(workflow, %{unreadable_since: DateTime.utc_now()})
+
+    defp ready_for(workflow, :end_archived),
+      do: Ash.Seed.update!(workflow, %{archived_at: DateTime.utc_now()})
+
+    defp ready_for(workflow, action)
+         when action in [:drop_level, :drop_for_checks, :drop_for_failures],
+         do: Ash.Seed.update!(workflow, %{level: 3, level_until: DateTime.utc_now()})
+
+    defp ready_for(workflow, _action), do: workflow
+  end
+
+  test "each order reads every workflow once over its pages, ties included", ctx do
+    ids = for n <- 1..9, do: workflow(ctx, "Same #{rem(n, 3)}", false).id
+    same = DateTime.utc_now()
+
+    for id <- ids do
+      Workflow
+      |> Ash.get!(id, opts(ctx))
+      |> Ash.Seed.update!(%{inserted_at: same, updated_at: same})
+    end
+
+    for by <- Lanes.orders(true), order <- Enum.uniq([{by, :asc}, Lanes.turned({by, :asc})]) do
+      read =
+        for page <- 0..4 do
+          Workflow
+          |> Ash.Query.for_read(:lanes, %{}, opts(ctx))
+          |> Ash.Query.sort(Lanes.sort(order))
+          |> Ash.read!(page: [limit: 2, offset: page * 2])
+          |> Map.fetch!(:results)
+          |> Enum.map(& &1.id)
+        end
+
+      assert {order, read |> List.flatten() |> Enum.sort()} == {order, Enum.sort(ids)}
+    end
   end
 
   test "at most the last 20 runs come with a workflow", ctx do

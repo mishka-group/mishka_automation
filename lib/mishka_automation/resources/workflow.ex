@@ -76,6 +76,13 @@ defmodule MishkaAutomation.Workflow do
   every site and `automation:workflow:<site_id>:created|updated|destroyed` for one, and
   `automation:workflow:<id>` for one workflow's page.
 
+  ## When it was last changed
+
+  `updated_at` is when a person or an agent last changed it: "changed 3 h ago" on its page and in the
+  list. What the engine writes on it by itself, such as a start that waits, runs skipped while a
+  connection is refused or a level that drops, leaves the time as it is. A new update action belongs
+  to one of the two, and `MishkaAutomation.WorkflowLanesTest` asks which.
+
   ## The menu count
 
   The number beside "Workflows" in the admin menu is the site's workflows that are not archived,
@@ -132,6 +139,25 @@ defmodule MishkaAutomation.Workflow do
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+  # What the engine writes on a workflow by itself: no change a person or an agent made.
+  @engine_writes [
+    :keep_unpublished,
+    :set_candidate,
+    :skip_runs,
+    :stop_skipping,
+    :start_waiting,
+    :end_archived,
+    :turning_away,
+    :turned_away_over,
+    :too_old_told,
+    :wait_for,
+    :needs_back,
+    :cannot_read,
+    :reads_again,
+    :drop_level,
+    :drop_for_checks,
+    :drop_for_failures
+  ]
   @archived dgettext_noop(
               "errors",
               "It is archived, so it can't be changed. Bring it back first."
@@ -282,8 +308,6 @@ defmodule MishkaAutomation.Workflow do
       require_atomic? false
       # A save that said it meanwhile knows better.
       change filter(expr(is_nil(unpublished)))
-      # It is no change of the workflow, so "changed 3 h ago" stays.
-      change atomic_update(:updated_at, expr(updated_at))
     end
 
     read :lanes do
@@ -956,6 +980,10 @@ defmodule MishkaAutomation.Workflow do
   changes do
     change Changes.StillThere, on: [:update]
     change Changes.PutUnpublished, on: [:update]
+
+    change atomic_update(:updated_at, expr(updated_at)),
+      on: [:update],
+      where: action_is(@engine_writes)
   end
 
   multitenancy do
@@ -1199,7 +1227,7 @@ defmodule MishkaAutomation.Workflow do
               ) do
       public? true
 
-      description "Where it sits in the Workflows list's order (#28): failing, waiting for a person, running, then the rest."
+      description "What needs a person first, on the Overview, in the Control room and as the Workflows list's \"Needs you first\": failing, waiting for a person, running, then the rest."
     end
 
     calculate :trigger,

@@ -15,6 +15,11 @@
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
   - A person's agents are signed out also when an admin or a master sets a new password for them or removes it.
+- The Workflows list shows the newest first and says how it is sorted: "Sort by" Created, Last changed, Name or Needs you
+  first, with a button beside it that turns the order round, and each row says when it was created or last changed. Before,
+  failing workflows always came first, nothing on the page said so, and one you had just made could be on the second page.
+- "Changed 3 h ago" is when a person or an agent changed the workflow. Before, what the engine writes on it, such as runs
+  that wait or a level that drops by itself, counted as a change too.
 - An approval, a question or a tool that asks first, whose step names nobody, asks the people picked under "Who answers
   its cards" as the workflow was made. The step's Setup says so with their names, the workflow's page, the Audit and a
   publish agree, and they hear of a new version when you tell them. A step that names its own people keeps them, and a
