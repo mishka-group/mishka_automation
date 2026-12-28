@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Decisions.People do
   alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Knowledge.OwnCall
   alias MishkaAutomation.PlainWords
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @areas ["admin:dashboard:automation:decision", "admin:dashboard:automation:workflow"]
 
@@ -74,7 +75,7 @@ defmodule MishkaAutomation.Decisions.People do
   defp area_holder do
     covering =
       @areas
-      |> Enum.map(&Audience.covers(expr(name), &1))
+      |> Enum.map(&AccessPermissions.covers_expr(expr(name), &1))
       |> Enum.reduce(&expr(^&2 or ^&1))
 
     expr(exists(permissions, ^covering))

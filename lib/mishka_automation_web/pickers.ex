@@ -59,7 +59,6 @@ defmodule MishkaAutomationWeb.Pickers do
 
   alias MishkaAutomation.Bots.Account
   alias MishkaAutomation.{CodingMachine, People, ProjectMember}
-  alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Resources.Changes.KeepWish
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Workflow
@@ -123,7 +122,7 @@ defmodule MishkaAutomationWeb.Pickers do
 
     allowed =
       CodingMachine.readers()
-      |> Enum.map(&Audience.covers(expr(name), &1))
+      |> Enum.map(&AccessPermissions.covers_expr(expr(name), &1))
       |> Enum.reduce(&expr(^&2 or ^&1))
 
     query

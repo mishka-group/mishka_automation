@@ -638,7 +638,7 @@ defmodule MishkaAutomation.People.Roster do
     under =
       expr(
         fragment("? LIKE 'admin:dashboard:automation:%'", name) or
-          ^Audience.covers(expr(name), "admin:dashboard:automation:*")
+          ^AccessPermissions.covers_expr(expr(name), "admin:dashboard:automation:*")
       )
 
     expr(

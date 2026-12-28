@@ -18,9 +18,9 @@ defmodule MishkaAutomation.Decisions.Audience do
     * a level card (`purpose: :level`) for a member of its workflow's project whose ceiling
       (`raise_to`) reaches the level it asks for (`to`, 4 when unset);
     * any other card when it names them (`asked`): `user:<id>`; `permission:<name>` they hold as
-      the CMS's checks match it (`covers/2`, on the dashboard: a required `admin:api:…` name never
-      counts); `role:<role>` a role at least that high in the project of the card's run, with
-      "May answer" on and the role holding `answer` on the site
+      the CMS's checks match it (`AccessPermissions.covers_expr/2` of the core, on the dashboard: a
+      required `admin:api:…` name never counts); `role:<role>` a role at least that high in the
+      project of the card's run, with "May answer" on and the role holding `answer` on the site
       (`MishkaAutomation.Resources.Checks.ProjectRole.answering/2`; a role name it does not know
       counts as `publisher`). A master holds no role.
 
@@ -91,6 +91,7 @@ defmodule MishkaAutomation.Decisions.Audience do
 
   alias MishkaAutomation.Knowledge.OwnCall
   alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.{Permission, UserPermission}
 
   @reads_all "admin:dashboard:automation:*"
@@ -131,7 +132,7 @@ defmodule MishkaAutomation.Decisions.Audience do
   @doc """
   As `person/2`, with whether the person reads every card of their site (`reads_all/1`) already
   known, as a reader's own loaded permissions say it (`MishkaCmsCore.Accounts.Checks.AccessPermissions`,
-  the check the database's `covers/2` follows): the rule then leaves out the part it decides, so
+  the check its `covers_expr/2` asks the database): the rule then leaves out the part it decides, so
   a read of the deck or an answer's check carries the smaller rule. nil asks the database.
   """
   @spec person(String.t(), String.t() | nil, boolean() | nil) :: person()
@@ -192,27 +193,6 @@ defmodule MishkaAutomation.Decisions.Audience do
     end
   end
 
-  @doc """
-  Whether the held permission name `held` covers the required name `required`, both expressions
-  of text, as `MishkaCmsCore.Accounts.Checks.AccessPermissions.covers?/2` decides it: a whole
-  segment `*` matches one segment, or everything left when it is the last one; anything else
-  matches only itself.
-  """
-  @spec covers(Ash.Expr.t() | String.t(), Ash.Expr.t() | String.t()) :: Ash.Expr.t()
-  def covers(held, required) do
-    expr(
-      fragment(
-        "(? = ? OR ? = '*' OR (strpos(?, '*') > 0 AND ? ~ ('^' || regexp_replace(regexp_replace(regexp_replace(?, '([.^$|()\\[\\]{}*+\\?\\\\])', '\\\\\\1', 'g'), '(^|:)\\\\\\*(\\?=:)', '\\1[^:]*', 'g'), '(^|:)\\\\\\*$', '\\1.*') || '$')))",
-        ^held,
-        ^required,
-        ^held,
-        ^held,
-        ^required,
-        ^held
-      )
-    )
-  end
-
   @doc "Whether `person` holds a permission covering `name`."
   @spec holds(person(), String.t()) :: Ash.Expr.t()
   def holds(person, name),
@@ -221,7 +201,10 @@ defmodule MishkaAutomation.Decisions.Audience do
         exists(
           UserPermission,
           user_id == ^person.in and
-            exists(Permission, id == parent(permission_id) and ^covers(expr(name), name))
+            exists(
+              Permission,
+              id == parent(permission_id) and ^AccessPermissions.covers_expr(expr(name), name)
+            )
         )
       )
 
@@ -284,12 +267,9 @@ defmodule MishkaAutomation.Decisions.Audience do
   defp asked_covered(asked, held) do
     expr(
       fragment(
-        "EXISTS (SELECT 1 FROM unnest(?) AS n WHERE n LIKE 'permission:%' AND substr(n, 12) NOT LIKE 'admin:api:%' AND (? = substr(n, 12) OR ? = '*' OR (strpos(?, '*') > 0 AND substr(n, 12) ~ ('^' || regexp_replace(regexp_replace(regexp_replace(?, '([.^$|()\\[\\]{}*+\\?\\\\])', '\\\\\\1', 'g'), '(^|:)\\\\\\*(\\?=:)', '\\1[^:]*', 'g'), '(^|:)\\\\\\*$', '\\1.*') || '$'))))",
+        "EXISTS (SELECT 1 FROM unnest(?) AS n WHERE n LIKE 'permission:%' AND substr(n, 12) NOT LIKE 'admin:api:%' AND ?)",
         ^asked,
-        ^held,
-        ^held,
-        ^held,
-        ^held
+        ^AccessPermissions.covers_expr(held, expr(fragment("substr(n, 12)")))
       )
     )
   end
@@ -878,7 +858,8 @@ defmodule MishkaAutomation.Decisions.Audience do
           user_id == ^person.in and
             exists(
               Permission,
-              id == parent(permission_id) and ^covers(expr(name), expr(fragment("kept.n")))
+              id == parent(permission_id) and
+                ^AccessPermissions.covers_expr(expr(name), expr(fragment("kept.n")))
             )
         )
       )
@@ -896,7 +877,7 @@ defmodule MishkaAutomation.Decisions.Audience do
           not exists(
             UserPermission,
             user_id == ^person.deep and
-              ^covers(expr(permission.name), expr(parent(permission.name)))
+              ^AccessPermissions.covers_expr(expr(permission.name), expr(parent(permission.name)))
           )
       )
     )
