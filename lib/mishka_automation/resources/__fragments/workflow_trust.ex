@@ -37,9 +37,12 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       (`MishkaAutomation.Resources.Changes.RaiseLevel`), and a publisher of its project up to the
       level their role allows (`raise_to`, `MishkaAutomation.Workflow.Trust.ceiling/2`), with
       the lines its move needs on record; a master or the site's owner may raise it anyway with
-      a reason (`anyway`). Approving a level card does it, as the person who approved.
-    * `:undo_raise` (`:master_undo_raise`): a raise taken back a moment after it, as the undo of
-      its request's answer (`MishkaAutomation.Wait :undo_level_answer`): back one level, with the
+      a reason (`anyway`). A workflow that is failing now is raised by nobody. Approving a level card
+      does it, as the person who approved, and so does "Raise anyway" on its Trust tab
+      (`MishkaAutomation.Workflow.Page.RaiseForm`).
+    * `:undo_raise` (`:master_undo_raise`): a raise taken back a moment after it
+      (`MishkaAutomation.Workflow.RaiseBack`), as the undo of its request's answer
+      (`MishkaAutomation.Wait :undo_level_answer`) or of "Raise anyway": back one level, with the
       end of the raise that ran before it (`MishkaAutomation.Resources.Changes.UndoRaise`). The
       same people as `:raise_level` run it.
     * `:drop_level`: the engine drops it one level once its raise ended (`level_until`), every

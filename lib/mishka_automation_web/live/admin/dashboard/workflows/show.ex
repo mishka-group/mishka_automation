@@ -69,11 +69,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   alias MishkaAutomation.Decisions.RejectForm
   alias MishkaAutomation.Engine.Needs
-  alias MishkaAutomation.{Project, Run, Scope, Signal, Topics}
+  alias MishkaAutomation.{Project, Run, Scope, Signal, SiteClock, Topics}
   alias MishkaAutomation.Settings.{StandIns, Switch}
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
-  alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, SettingsForm}
-  alias MishkaAutomation.Workflow.Readable
+  alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, RaiseForm, SettingsForm}
+  alias MishkaAutomation.Workflow.{RaiseBack, Readable, Trust}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Memory, as: ControlMemory
   alias MishkaAutomationWeb.Leave
@@ -82,7 +82,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomationWeb.Template.Origin
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Decide
-  alias MishkaAutomationWeb.Workflow.{Actions, LevelNote, MemoryPanel, Page, Parts}
+  alias MishkaAutomationWeb.Workflow.{Actions, LevelNote, MemoryPanel, Page, Parts, RaiseWindow}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.JS
@@ -114,7 +114,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         step_numbers: nil,
         version: nil,
         moving: nil,
-        ask: nil
+        ask: nil,
+        raising: nil
       )
       |> Windows.attach(
         start_over: :form_round,
@@ -426,6 +427,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     {:noreply, open_ask(socket, workflow, Page.evidence(workflow))}
   end
 
+  def handle_event("raise_anyway", _params, %{assigns: %{workflow: workflow}} = socket)
+      when workflow != nil do
+    {:noreply,
+     open_raise(socket, workflow, RaiseWindow.offer(workflow, socket.assigns.current_user))}
+  end
+
   def handle_event("archive", _params, socket),
     do: {:noreply, Actions.ask_archive(socket, socket.assigns.workflow)}
 
@@ -663,6 +670,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   def handle_info({:form_cancelled, AskForm}, socket),
     do: {:noreply, Windows.close(socket, Parts.ask_window_id())}
+
+  def handle_info({:form_saved, :create, %RaiseForm{} = raised}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(RaiseWindow.id())
+      |> assign(:raising, nil)
+      |> Toast.push(
+        :ok,
+        gettext("\"{$name}\" is at level {$n} now, until the end of {$day}.",
+          name: socket.assigns.workflow.name,
+          n: raised.to,
+          day: SiteClock.text(raised.until, "%-d %b %Y")
+        ),
+        undo: {:raise_undo, raised.workflow_id},
+        ms: Trust.undo_toast_ms()
+      )
+      |> reload()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, RaiseForm}, socket),
+    do: {:noreply, Windows.close(socket, RaiseWindow.id())}
+
+  def handle_info({:toast_undo, {:raise_undo, id}}, socket),
+    do: {:noreply, socket |> take_back(id) |> reload()}
 
   def handle_info({:workflow_settings_move, values}, socket),
     do: {:noreply, ask_move(socket, values)}
@@ -932,6 +965,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         form_id={"workflow-ask-form-#{@form_round}"}
         user={@current_user}
       />
+      <RaiseWindow.window
+        :if={@raising}
+        workflow={@workflow}
+        raising={@raising}
+        form_id={"workflow-raise-form-#{@form_round}"}
+        user={@current_user}
+      />
       <Parts.step_drawer workflow={@workflow} step={@step} numbers={@step_numbers} />
       <Parts.version_drawer workflow={@workflow} open={@version} />
       <Decide.windows
@@ -957,6 +997,36 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   defp open_ask(socket, _workflow, evidence),
     do: Toast.push(socket, :warn, Page.why_not(evidence), ms: 8000)
+
+  # "Raise anyway": the window for who may, else why not. The page may have changed since it was drawn.
+  defp open_raise(socket, workflow, :open) do
+    socket
+    |> update(:form_round, &(&1 + 1))
+    |> assign(:raising, RaiseWindow.opened(workflow, socket.assigns.current_user))
+    |> Windows.open(RaiseWindow.id())
+  end
+
+  defp open_raise(socket, _workflow, :failing),
+    do: Toast.push(socket, :warn, Trust.failing_text())
+
+  defp open_raise(socket, _workflow, _not_offered), do: socket
+
+  defp take_back(socket, id) do
+    case RaiseBack.straight(id, socket.assigns.current_user) do
+      {:ok, workflow} ->
+        Toast.push(
+          socket,
+          :ok,
+          gettext("Taken back. \"{$name}\" is at level {$n} again.",
+            name: workflow.name,
+            n: workflow.level
+          )
+        )
+
+      {:error, why} ->
+        Toast.push(socket, :warn, RaiseWindow.refused(why))
+    end
+  end
 
   defp label(part), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)
 

@@ -53,6 +53,9 @@ defmodule MishkaAutomation.Workflow.Trust do
   record, by giving why (`anyway`, `raiser?/1`, `raise_check/3`). The ledger keeps the
   raise with that reason (`MishkaAutomation.LevelChange`'s `anyway`) and the missing lines
   (`evidence["missing"]`). Everyone else, a publisher with a ceiling among them, needs every line.
+  They do it on a request's answer, or straight from the workflow's Trust tab
+  (`MishkaAutomation.Workflow.Page.RaiseForm`), one level at a time and always with an end day.
+  A workflow that is failing now is raised by nobody (`failing_text/0`).
 
   ## Who may raise
 
@@ -407,6 +410,10 @@ defmodule MishkaAutomation.Workflow.Trust do
   @doc "The lines a person puts on record; the others are measured."
   @spec person_lines() :: [String.t()]
   def person_lines, do: @person_lines
+
+  @doc "Why a workflow that is failing now is not raised, whoever asks and with whatever reason."
+  @spec failing_text() :: String.t()
+  def failing_text, do: gettext("It is failing now. Fix it first.")
 
   @doc """
   Whether `workflow` (its `evidence`, `shown_state` and `open_request_id` loaded) may ask to go up:

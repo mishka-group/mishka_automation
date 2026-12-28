@@ -15,6 +15,17 @@
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
+- "Raise anyway" on a workflow's Trust tab: a master or the site's owner raises it one level without its full evidence,
+  with a reason and an end day (7 days unless you pick another, 3 months at most). The window says first what is missing
+  and how many steps then run alone, and the message after it has Undo. Before, this was only in the panel of a request
+  somebody had sent.
+- A workflow that is failing now can't be raised, not with a reason and not by approving its request: "It is failing now.
+  Fix it first."
+- A lowered level holds for runs already started: from their next step on they ask as the lower level says, also when the
+  level drops by itself. Raising it changes no run that is going, and a run that waits its turn takes the level its
+  workflow has when it starts.
+- The Level drawer of the builder says what the engine does with each kind of step at its level, as the Trust tab does.
+  Before, it had a list of its own, which said other things about payments and deletes.
 - "Who answers its cards" is in a workflow's Settings too, so its people can be changed after it is made: search and pick
   up to 20 people of the site, or take out somebody who left. The change is one of the draft: it counts from the next
   publish, which the field and the page say, and a published version keeps its people. The builder open elsewhere takes

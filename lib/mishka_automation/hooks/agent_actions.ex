@@ -406,6 +406,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Workflow.Page.SettingsForm, "Workflow :update_settings"},
     {MishkaAutomation.Workflow.Page.LowerForm, "Workflow :lower_level"},
     {MishkaAutomation.Workflow.Page.AskForm, "Workflow :ask_level"},
+    {MishkaAutomation.Workflow.Page.RaiseForm, "Workflow :raise_level"},
     {MishkaAutomation.Workflow.Page.MemoryCapForm, "Workflow :control_memory"},
     {MishkaAutomation.Workflow.Page.MemoryLimitsForm, "Workflow :control_memory"},
     {MishkaAutomation.Settings.SecretForm, "Connection :update"},

@@ -569,6 +569,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Settings.NodeCapForm
     resource MishkaAutomation.Settings.OpenLimitsForm
     resource MishkaAutomation.Workflow.Page.AskForm
+    resource MishkaAutomation.Workflow.Page.RaiseForm
     resource MishkaAutomation.Trust.RecordForm
     resource MishkaAutomation.Trust.ExpiryForm
     resource MishkaAutomation.Trust.BudgetForm

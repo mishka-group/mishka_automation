@@ -2611,6 +2611,247 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert unmarked(render(view)) =~ "It is already at level 1, the lowest."
     end
 
+    @anyway "[data-testid=trust-raise-anyway]"
+
+    defp anyway(view), do: view |> element("button#{@anyway}") |> render_click()
+
+    defp raise_form(view, reason) do
+      view
+      |> form("[id^=workflow-raise-form] form", %{"form" => %{"reason" => reason}})
+      |> render_submit()
+    end
+
+    # Opens the form's calendar at the month of `day`; the days of it are buttons.
+    defp calendar(view, shown, day) do
+      view |> element("[id^=workflow-raise-form] button[id$=form_until]") |> render_click()
+      months = (day.year - shown.year) * 12 + day.month - shown.month
+
+      for _month <- Enum.take(1..12, months) do
+        view
+        |> element(
+          "[id^=workflow-raise-form] button[phx-click*=picker_month][phx-click*='\"1\"']"
+        )
+        |> render_click()
+      end
+
+      view
+    end
+
+    defp day(date), do: "[id^=workflow-raise-form] button[id$=day-#{date}]"
+
+    defp level(ctx, workflow),
+      do: Map.take(MishkaAutomation.get_workflow!(workflow.id, ctx.opts), [:level, :level_until])
+
+    defp publisher!(ctx, raise_to) do
+      person =
+        create_user_with_permissions!(
+          ["admin:dashboard:automation:workflow", "admin:dashboard:automation:project"],
+          site_id: ctx.site.id
+        )
+
+      member =
+        MishkaAutomation.add_member!(
+          %{project_id: ctx.project.id, user_id: person.id, role: :publisher},
+          ctx.opts
+        )
+
+      Ash.Seed.update!(member, %{raise_to: raise_to})
+      person
+    end
+
+    test "the site's owner raises it without full evidence, with why and an end day, and takes it back",
+         ctx do
+      workflow = live!(ctx)
+      view = build_conn_for_host() |> log_in(ctx.admin) |> open(workflow, "?tab=trust")
+      anyway(view)
+
+      window = "#workflow-raise-window"
+      assert has_element?(view, window, words("From level 2 to level 3"))
+      rule = MishkaAutomation.Workflow.Trust.rule(nil)
+
+      for line <- [
+            "0 runs at this level (needs #{rule.runs})",
+            "Not on record: What it may touch",
+            "Not on record: What can go wrong",
+            "Not on record: Undo was tested"
+          ] do
+        assert has_element?(view, "[data-testid=raise-anyway-missing]", words(line))
+      end
+
+      assert has_element?(
+               view,
+               "[data-testid=raise-anyway-steps][data-way=alone][data-count='1']"
+             )
+
+      assert has_element?(view, "[data-testid=raise-anyway-steps][data-way=ask][data-count='1']")
+      refute has_element?(view, "[data-testid=raise-anyway-dropped]")
+
+      today = MishkaAutomation.SiteClock.today(ctx.site.id)
+      week = Date.add(today, 7)
+      assert all_attr(view, "[name='form[until]']", "value") == [Date.to_iso8601(week)]
+
+      raise_form(view, "")
+      assert has_element?(view, window, words("Please say why, in a few words."))
+      assert level(ctx, workflow).level == 2
+
+      last = Date.shift(today, month: 3)
+      calendar(view, week, last)
+      assert has_element?(view, day(last) <> ":not([disabled])")
+
+      if Date.add(last, 1).month == last.month,
+        do: assert(has_element?(view, day(Date.add(last, 1)) <> "[disabled]"))
+
+      view |> element(day(last)) |> render_click()
+
+      raise_form(view, "Launch week")
+      assert unmarked(render(view)) =~ "is at level 3 now, until the end of"
+      assert %{level: 3, level_until: until} = level(ctx, workflow)
+
+      assert MishkaAutomation.SiteClock.text(until, "%Y-%m-%d %H:%M", ctx.site.id) ==
+               "#{last} 23:59"
+
+      [entry | _older] = MishkaAutomation.level_history!(workflow.id, ctx.opts)
+      assert {entry.kind, entry.anyway, entry.by_id} == {:raised, "Launch week", ctx.admin.id}
+      assert ~w(runs scope failures undo) -- entry.evidence["missing"] == []
+
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      assert unmarked(render(view)) =~ "is at level 2 again."
+      assert level(ctx, workflow) == %{level: 2, level_until: nil}
+
+      assert [%{kind: :undone, evidence: %{"undoes" => undone}} | _older] =
+               MishkaAutomation.level_history!(workflow.id, ctx.opts)
+
+      assert undone == entry.id
+    end
+
+    test "Raise anyway is offered to nobody but a master or the owner, and says so to a publisher",
+         ctx do
+      workflow = live!(ctx)
+
+      for raise_to <- [nil, 4] do
+        conn = log_in(build_conn_for_host(), publisher!(ctx, raise_to))
+        view = open(conn, workflow, "?tab=trust")
+
+        refute has_element?(view, @anyway)
+
+        assert has_element?(
+                 view,
+                 "[data-testid=trust-raise-anyway-who]",
+                 words("Only a master or the site's owner may raise it without full evidence.")
+               )
+
+        render_click(view, "raise_anyway", %{})
+        refute has_element?(view, "#workflow-raise-window")
+      end
+
+      reader =
+        create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+          site_id: ctx.site.id
+        )
+
+      view = build_conn_for_host() |> log_in(reader) |> open(workflow, "?tab=trust")
+      refute has_element?(view, @anyway)
+      refute has_element?(view, "[data-testid=trust-raise-anyway-who]")
+    end
+
+    test "a master raises it anyway on its own page", ctx do
+      workflow = live!(ctx)
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      view = build_conn_for_host() |> log_in(master) |> open(workflow, "?tab=trust")
+      anyway(view)
+
+      raise_form(view, "Launch week")
+      assert level(ctx, workflow).level == 3
+    end
+
+    test "Raise anyway rests while it is failing, and is not there with a request open, at level 4 or paused",
+         ctx do
+      failing = live!(ctx)
+      run!(ctx, failing, %{"state" => "failed"})
+      view = open(ctx.conn, failing, "?tab=trust")
+
+      assert has_element?(
+               view,
+               "[title='It is failing now. Fix it first.'] button#{@anyway}[disabled]"
+             )
+
+      render_click(view, "raise_anyway", %{})
+      refute has_element?(view, "#workflow-raise-window")
+
+      asked = live!(ctx)
+      level_card!(ctx, asked, "Ready for more")
+
+      top = ctx |> live!() |> at_level!(4)
+      paused = live!(ctx)
+      {:ok, _paused} = MishkaAutomation.pause_workflow(paused, %{reason: "Busy"}, ctx.opts)
+
+      for workflow <- [asked, top, paused] do
+        refute ctx.conn |> open(workflow, "?tab=trust") |> has_element?(@anyway)
+      end
+    end
+
+    test "the window warns of a drop by itself in the last day, and a raise its page did not see is refused",
+         ctx do
+      workflow =
+        ctx
+        |> live!()
+        |> Ash.Seed.update!(%{
+          level: 3,
+          level_until: DateTime.add(DateTime.utc_now(), -1, :minute)
+        })
+
+      workflow
+      |> Ash.Changeset.for_update(:drop_level, %{}, tenant: ctx.site.id, authorize?: false)
+      |> Ash.update!()
+
+      view = open(ctx.conn, workflow, "?tab=trust")
+      anyway(view)
+
+      assert has_element?(
+               view,
+               "[data-testid=raise-anyway-dropped]",
+               words("It dropped from level 3 to level 2 in the last 24 hours.")
+             )
+
+      Ash.Seed.update!(MishkaAutomation.get_workflow!(workflow.id, ctx.opts), %{level: 3})
+      raise_form(view, "Launch week")
+
+      assert unmarked(render(view)) =~ "A level goes up one step at a time, from 3 to 4."
+      assert level(ctx, workflow).level == 3
+    end
+
+    test "the window counts each step of the live version by the engine's gate", ctx do
+      post = fn id, fields ->
+        Map.merge(
+          %{
+            "id" => id,
+            "type" => "http",
+            "name" => id,
+            "group" => "main",
+            "settings" => %{"url" => "https://example.com", "method" => "POST"}
+          },
+          fields
+        )
+      end
+
+      steps = [
+        post.("send", %{}),
+        post.("pay", %{"risk_class" => "payments"}),
+        post.("look", %{"review" => "before"}),
+        post.("low", %{"level" => 2}),
+        %{"id" => "if", "type" => "condition", "name" => "If", "group" => "main"}
+      ]
+
+      workflow = %{site_id: ctx.site.id, live_version: %{definition: %{"steps" => steps}}}
+      steps = &MishkaAutomationWeb.Workflow.RaiseWindow.steps(workflow, &1)
+
+      assert steps.(3) == %{ask: 4}
+      assert steps.(4) == %{alone: 1, ask: 3}
+
+      {:ok, _rule} = MishkaAutomation.block_step("http", "Never.", ctx.opts)
+      assert steps.(4) == %{blocked: 4}
+    end
+
     test "its open request opens the Trust page's panel, and Refuse with Undo works there",
          ctx do
       workflow = live!(ctx)

@@ -759,7 +759,10 @@ out as one message after it (`MishkaAutomation.Alert.Watch`).
 _Avoid_: quiet hours setting, do-not-disturb
 
 **Autonomy level**:
-A level from 1 to 4 on a workflow or bot that decides which steps wait for a person.
+A level from 1 to 4 on a workflow or bot that decides which steps wait for a person. A run keeps the
+level it began at (`level_at_start`; a held run, the level of the moment it is let go) and goes by its
+workflow's level of now when that is lower: a lowered level holds for runs already started, a raised one
+only for the next ones.
 _Avoid_: trust level, mode
 
 **Look at a step**:
@@ -800,8 +803,10 @@ site's `request_days`.
 _Avoid_: promotion request, trust request
 
 **Raise anyway**:
-A raise of a level request with checks not on record, with a reason the History keeps beside the
-missing lines; only a master or the site's owner may (`MishkaAutomation.Workflow.Trust.may_raise_anyway?/1`).
+A raise of one level without its full evidence, with a reason the History keeps beside the missing
+lines and a day it ends: of a level request, or straight from the workflow's Trust tab while no request is
+open. Only a master or the site's owner may (`MishkaAutomation.Workflow.Trust.raiser?/1`, `raise_check/3`),
+and nobody while the workflow is failing.
 _Avoid_: force raise, override
 
 **Level history**:

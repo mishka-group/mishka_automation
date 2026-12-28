@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
   alias MishkaAutomation.{LevelChange, RunEvent, Scope, Wait, Workflow}
   alias MishkaAutomation.Test.Receipts
   alias MishkaAutomation.Trust.AnswerNotice
-  alias MishkaAutomation.Workflow.Trust
+  alias MishkaAutomation.Workflow.{RaiseBack, Trust}
 
   @reader ["admin:dashboard:automation:workflow"]
   @lines ~w(scope failures silent undo)
@@ -719,6 +719,67 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert [%{kind: :raised, anyway: "Migration weekend"} = entry | _rest] = ledger(ctx)
       assert entry.by_id == ctx.master.id
       assert "runs" in entry.evidence["missing"]
+    end
+
+    test "a workflow that is failing now is not raised, with a reason or on a request's answer",
+         ctx do
+      earned(ctx)
+      card = ctx |> ask!() |> record_all!(ctx.publisher)
+      ran!(ctx.workflow, "r")
+      until = DateTime.add(DateTime.utc_now(), 10, :day)
+      params = %{level: 3, until: until, anyway: "It must go out"}
+
+      for {record, action, asked} <- [
+            {fresh(ctx), :raise_level, params},
+            {card, :answer, %{answer: %{"answer" => "approved"}, anyway: "It must go out"}}
+          ] do
+        assert {:error, error} = Scope.update(record, action, asked, ctx.admin)
+        assert Exception.message(error) =~ "It is failing now. Fix it first."
+      end
+
+      assert {fresh(ctx).level, request(ctx).state} == {2, :open}
+
+      ran!(ctx.workflow, "g")
+      assert {:ok, %{level: 3}} = Scope.update(fresh(ctx), :raise_level, params, ctx.admin)
+    end
+
+    test "only a master or its own site's owner raises it anyway", ctx do
+      until = DateTime.add(DateTime.utc_now(), 10, :day)
+      params = %{level: 3, until: until, anyway: "It must go out"}
+      other = live_workflow()
+
+      for person <- [ctx.publisher, ctx.viewer, other.admin] do
+        assert {:error, _refused} = Scope.update(fresh(ctx), :raise_level, params, person)
+      end
+
+      assert fresh(ctx).level == 2
+    end
+
+    test "taking a raise made anyway back needs the same person, in time, at the level it made",
+         ctx do
+      until = DateTime.add(DateTime.utc_now(), 10, :day)
+
+      raise = fn ->
+        {:ok, raised} =
+          Scope.update(
+            fresh(ctx),
+            :raise_level,
+            %{level: 3, until: until, anyway: "It must go out"},
+            ctx.admin
+          )
+
+        raised
+      end
+
+      id = raise.().id
+      late = DateTime.add(DateTime.utc_now(), Trust.undo_seconds() + 5, :second)
+
+      assert {:error, "It is too late" <> _} = RaiseBack.straight(id, ctx.admin, late)
+      assert {:error, "Its level changed" <> _} = RaiseBack.straight(id, ctx.master)
+      assert {:error, _hidden} = RaiseBack.straight(id, live_workflow().admin)
+      assert {:ok, %{level: 2}} = RaiseBack.straight(id, ctx.admin)
+      assert {:error, "Its level changed" <> _} = RaiseBack.straight(id, ctx.admin)
+      assert [%{kind: :undone}, %{kind: :raised} | _older] = ledger(ctx)
     end
 
     test "a raise with its evidence full keeps no reason to go anyway", ctx do
