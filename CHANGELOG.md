@@ -33,7 +33,7 @@
 - The Workflows list shows the newest first and says how it is sorted: "Sort by" Created, Last changed, Name or Needs you
   first, with a button beside it that turns the order round, and each row says when it was created or last changed. Before,
   failing workflows always came first, nothing on the page said so, and one you had just made could be on the second page.
-- "Changed 3 h ago" is when a person or an agent changed the workflow. Before, what the engine writes on it, such as runs
+- "Changed 3 hr. ago" is when a person or an agent changed the workflow. Before, what the engine writes on it, such as runs
   that wait or a level that drops by itself, counted as a change too.
 - An approval, a question or a tool that asks first, whose step names nobody, asks the people picked under "Who answers
   its cards" as the workflow was made. The step's Setup says so with their names, the workflow's page, the Audit and a
@@ -942,3 +942,13 @@
 - The test kit has `settled/1`: a page test waits until the page is done, with no message waiting and none of its reads
   running, whatever the length of the chain. `open_hub`, `open_knowledge` and `settled/2` wait with it. Before, they
   rendered twice, and a page with a longer chain was read too early on a busy machine.
+- How long ago something was reads the same on the pages of workflows, runs, decisions, people, machines and the hub:
+  "5 min. ago", "3 hr. ago", "yesterday", "on Nov 9". Those words, a workflow's days and the numbers follow the reader's
+  language.
+- Ticked workflows are offered only what fits the open list: no Pause among the paused ones, no Run now among the drafts.
+  The bar says how many of the ticked ones the filters hide ("1 selected, 2 hidden by the filters").
+- A workflow's Versions tab takes in a version published meanwhile by itself, and "Show older versions" reads only the
+  next ones.
+- An eval suite that could not be read has "Try again" on the Checks and evals tab.
+- A run that waits for another workflow to be published goes on at once when that one is published from its own page.
+  Before, it went on up to five minutes later.
