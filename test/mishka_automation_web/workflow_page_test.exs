@@ -38,6 +38,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Test.{Leaving, StaleVersion}
   alias MishkaAutomationWeb.Workflow.Page
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
 
@@ -2326,7 +2327,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       ran = live!(ctx)
       run!(ctx, ran, %{})
       archived = MishkaAutomation.archive_workflow!(ran, %{reason: "Old"}, ctx.opts)
-      until = archived.archived_at |> DateTime.add(90, :day) |> Calendar.strftime("%-d %b")
+      until = archived.archived_at |> DateTime.add(90, :day) |> Localized.date(:MMMd)
 
       publisher =
         create_user_with_permissions!(["admin:dashboard:automation:workflow"],

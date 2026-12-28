@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index
   alias MishkaAutomationWeb.Templates.WorkflowChrome
   alias MishkaCmsCore.Layouts.SidebarStatus
+  alias MishkaCmsCore.Localized
 
   @path "/admin/dashboard/automation/workflows"
   @area "admin:dashboard:automation:workflow"
@@ -2973,7 +2974,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
          ctx do
       never = archived!(ctx, "Never ran", 0)
       waits = archived!(ctx, "Ran twice", 2, 3)
-      until = waits.archived_at |> DateTime.add(90, :day) |> Calendar.strftime("%-d %b")
+      until = waits.archived_at |> DateTime.add(90, :day) |> Localized.date(:MMMd)
       reason = "It has 2 runs. It can be deleted on #{until}."
       editor = create_user_with_permissions!([@area], site_id: ctx.site.id)
 

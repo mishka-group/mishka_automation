@@ -353,11 +353,11 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     end
   end
 
-  @doc ~s(A day of the Activity axis, "30 Oct".)
+  @doc ~s(A day of the Activity axis, "Oct 30".)
   @spec day_label(map() | nil) :: String.t()
   def day_label(%{"day" => day}) when is_binary(day) do
     case Date.from_iso8601(String.slice(day, 0, 10)) do
-      {:ok, date} -> Calendar.strftime(date, "%-d %b")
+      {:ok, date} -> Localized.date(date, :MMMd)
       _error -> ""
     end
   end
