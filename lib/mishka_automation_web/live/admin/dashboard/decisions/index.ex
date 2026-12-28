@@ -1774,6 +1774,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp lately_waited(card), do: Parts.waited(card.waited_seconds)
 
+  # `until` is when it ended: what takes a card back or ends it writes the moment there.
   # A card an extension asked holds no call.
   defp never_answered(%{decision: %{"withdrawn" => _why}}, times),
     do: gettext("It ended {$ago}, after {$waited}. Nobody has to answer it any more.", times)
@@ -1950,7 +1951,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       <Components.drawer_section title={gettext("What happened")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f] [overflow-wrap:anywhere]">
           {lately_then(@card)}. {never_answered(@card,
-            ago: if(@card.until, do: WorkflowParts.ago(@card.until), else: "—"),
+            ago: WorkflowParts.ago(@card.until),
             waited: Parts.waited(@card.until && DateTime.diff(@card.until, @card.inserted_at))
           )}
         </p>

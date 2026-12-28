@@ -2976,6 +2976,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
              )
     end
 
+    defp asked_ago!(card, hours),
+      do: Ash.Seed.update!(card, %{inserted_at: DateTime.add(DateTime.utc_now(), -hours, :hour)})
+
     defp agent_writes!(card, action, words) do
       card
       |> Ash.Changeset.for_update(action, Map.put(words, :agent, "Claude Code"),
@@ -3017,7 +3020,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
             {ctx.conn, ctx.admin},
             {log_in(build_conn_for_host(), master), master}
           ] do
-        card = hub_card!(ctx, %{"id" => Ecto.UUID.generate()}, person)
+        card = ctx |> hub_card!(%{"id" => Ecto.UUID.generate()}, person) |> asked_ago!(2)
         {:ok, view, _html} = live(conn, @path)
         render_async(view)
         assert has_element?(view, "#row-#{card.id}")
@@ -3042,6 +3045,13 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
                  "[data-testid=drawer-taken-back]",
                  "nobody can answer it any more"
                )
+
+        # When it was taken back, not when it was due an hour later.
+        assert has_element?(
+                 view,
+                 "[data-testid=drawer-taken-back]",
+                 words("It ended just now, after 2 h.")
+               )
       end
     end
 
@@ -3055,6 +3065,10 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
           question: "The buyer asks for $40 back.",
           asks: ["user:" <> ctx.admin.id]
         })
+
+      MishkaAutomation.Wait
+      |> Ash.get!(card.id, authorize?: false, tenant: ctx.site.id)
+      |> asked_ago!(2)
 
       :ok =
         MishkaAutomation.API.withdraw(
@@ -3071,6 +3085,14 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert html =~ "The order was cancelled"
       assert html =~ "Nobody has to answer it any more."
       refute html =~ "The call never ran"
+
+      view |> element("#lately-#{card.id}") |> render_click()
+
+      assert has_element?(
+               view,
+               "[data-testid=drawer-gone]",
+               words("It ended just now, after 2 h.")
+             )
     end
 
     test "names the call, never a run, in its reject form and its answers", ctx do
