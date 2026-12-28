@@ -1,0 +1,238 @@
+# Editor guide coverage
+
+- [x] open: opening from the workflow page
+- [x] open: refusal: not one you may open
+- [x] open: refusal: see but not change
+- [x] open: refusal: archived
+- [x] open: refusal: two parts same name
+- [x] open: step with no group goes to Start
+- [x] open: group key renamed on open
+- [x] tour: back and breadcrumb
+- [x] tour: title rename
+- [x] tour: project and site chips
+- [x] tour: saved state line
+- [x] tour: version pill
+- [x] tour: level chip
+- [x] tour: ready / to fix chip
+- [x] tour: view switch
+- [x] tour: try button
+- [x] tour: history button
+- [x] tour: publish button
+- [x] tour: library panel
+- [x] tour: inspector tabs
+- [x] tour: toolbar
+- [x] tour: layers, assistant, audit tabs
+- [x] tour: run line
+- [x] tour: mini map
+- [x] topbar: saved states
+- [x] topbar: last change written on close
+- [x] topbar: undo redo
+- [x] topbar: history go back
+- [x] topbar: history when editor opened
+- [x] topbar: level drawer
+- [x] topbar: lower level
+- [x] topbar: rename limits
+- [x] topbar: save as template
+- [x] topbar: command palette
+- [x] topbar: shortcuts sheet
+- [x] topbar: download code
+- [x] canvas: pan
+- [x] canvas: space/middle drag
+- [x] canvas: wheel and pinch zoom
+- [x] canvas: minimap zoom
+- [x] canvas: fit
+- [x] canvas: fit chosen
+- [x] canvas: multi select
+- [x] canvas: box select
+- [x] canvas: select all
+- [x] canvas: enter/leave group
+- [x] canvas: move group, snapping, esc
+- [x] canvas: arrow nudge
+- [x] canvas: nest by holding
+- [x] canvas: drag step
+- [x] canvas: tidy up
+- [x] canvas: group/ungroup
+- [x] canvas: rename F2
+- [x] canvas: copy paste across workflows
+- [x] canvas: delete one/many
+- [x] canvas: right click menus
+- [x] canvas: remove last step removes group
+- [x] canvas: layers find fold
+- [x] canvas: layers drag reorder alt
+- [x] canvas: keys list
+- [x] canvas: keys: apply code
+- [x] add: drag from library
+- [x] add: click to pick
+- [x] add: quick add
+- [x] add: plus on pipe / group
+- [x] add: + Group
+- [x] add: library search, tools, skills
+- [x] add: muted entries
+- [x] add: families
+- [x] add: drawing tiles
+- [x] add: not set up note
+- [x] add: missing step type
+- [x] add: limits
+- [x] connect-steps: draw pipe
+- [x] connect-steps: keyboard connect
+- [x] connect-steps: reroute / move end
+- [x] connect-steps: pipe menu
+- [x] connect-steps: remove pipe
+- [x] connect-steps: reorder steps
+- [x] connect-steps: kinds
+- [x] connect-steps: condition operators
+- [x] connect-steps: condition order
+- [x] connect-steps: add condition window
+- [x] connect-steps: add loop window
+- [x] connect-steps: loop rounds used
+- [x] connect-steps: choose a path rules
+- [x] connect-steps: refusals
+- [x] connect-steps: group to inner group
+- [x] groups: rename
+- [x] groups: modes
+- [x] groups: inside group
+- [x] groups: fail rule
+- [x] groups: retry group
+- [x] groups: level
+- [x] groups: budget
+- [x] groups: runs on
+- [x] groups: note
+- [x] groups: send result
+- [x] groups: done when etc
+- [x] groups: remove group disabled
+- [x] step: head and buttons
+- [x] step: remove confirm and undo
+- [x] step: chips
+- [x] step: stale warning
+- [x] step: nothing to set up
+- [x] step: missing extension
+- [x] step: uses / gives
+- [x] step: value chips and window
+- [x] step: what can be read
+- [x] step: knowledge read/write
+- [x] step: who answers
+- [x] step: question form
+- [x] step: timeout action
+- [x] step: connection
+- [x] step: key in header refused
+- [x] step: connect window
+- [x] step: guard box
+- [x] step: when person looks
+- [x] step: timeout and tries
+- [x] step: still fails
+- [x] step: checks
+- [x] step: good answer box
+- [x] step: logs
+- [x] step: sandbox chip pointer
+- [x] step: AI chips
+- [x] step: lua script, test run
+- [x] workflow-tab: counts
+- [x] workflow-tab: starts
+- [x] workflow-tab: run limit
+- [x] workflow-tab: tell owner
+- [x] workflow-tab: inputs
+- [x] workflow-tab: knowledge
+- [x] workflow-tab: from template
+- [x] workflow-tab: memory mode
+- [x] start: what it is
+- [x] start: ways
+- [x] start: remove start
+- [x] start: time limit
+- [x] start: publish refused for missing value
+- [x] views: outline
+- [x] views: apply, copy, download, discard
+- [x] views: part drawer
+- [x] views: read only
+- [x] views: not taken keys
+- [x] views: stricter only
+- [x] views: refused ids
+- [x] views: json errors
+- [x] views: unapplied prompt
+- [x] audit: levels and filters
+- [x] audit: rerun
+- [x] audit: from its runs card
+- [x] audit: fix buttons
+- [x] audit: assistant fix
+- [x] audit: fix refusals
+- [x] audit: checklist
+- [x] audit: sandbox finding
+- [x] audit: outside action finding
+- [x] audit: receiver twice
+- [x] audit: mail finding
+- [x] audit: AI findings warn
+- [x] audit: knowledge findings
+- [x] audit: script findings
+- [x] assistant: may
+- [x] assistant: may not
+- [x] assistant: no screenshot
+- [x] assistant: composer
+- [x] assistant: restore/undo
+- [x] assistant: clear talk
+- [x] assistant: next steps
+- [x] assistant: limits
+- [x] assistant: model
+- [x] assistant: refusals
+- [x] assistant: agents card
+- [x] sandbox: draft saved and audit gate
+- [x] sandbox: promise
+- [x] sandbox: before you try
+- [x] sandbox: fields
+- [x] sandbox: answers
+- [x] sandbox: start and stop
+- [x] sandbox: reading result
+- [x] sandbox: sample answers
+- [x] sandbox: step sandbox choices
+- [x] publish: versions never edited
+- [x] publish: rights
+- [x] publish: stops vs warns
+- [x] publish: to do items
+- [x] publish: unsaved/unchanged
+- [x] publish: window parts
+- [x] publish: note 160
+- [x] publish: bell checkbox
+- [x] publish: menu
+- [x] publish: drafts 20
+- [x] publish: draft name clash
+- [x] publish: compare
+- [x] publish: look/use/rollback
+- [x] together: one editor, watching
+- [x] together: idle release
+- [x] together: take over
+- [x] together: hand over
+- [x] together: stale save
+- [x] together: outside change reload
+- [x] together: refused messages
+- [x] together: leaving
+- [x] phone: covered under 560
+- [x] phone: drawers 900
+- [x] phone: minimap 720
+- [x] who: roles
+- [x] who: script permission
+- [x] empty: empty canvas
+- [x] empty: nothing chosen
+- [x] empty: no run yet
+- [x] empty: empty history
+- [x] empty: no drafts
+- [x] empty: never published
+- [x] empty: deleted record
+- [x] empty: jobs unreadable
+- [x] empty: nothing to paste
+- [x] empty: off screen
+- [x] empty: old version
+- [x] connect: links to other guides
+- [x] help: questions
+- [x] help: words
+- [x] help: known gaps
+- [x] canvas: start card rules
+- [x] audit: show me
+- [x] audit: start and event findings
+- [x] audit: inside address, never allowed
+- [x] audit: answer the caller
+- [x] audit: memory run findings
+- [x] audit: no way out
+- [x] publish: watcher / editor cannot publish
+- [x] publish: trial share on a version
+- [x] together: outside changes arrive as history
+- [x] assistant: advanced settings, earlier messages
+- [x] empty: publish failed
+- [x] empty: script permission refusal
