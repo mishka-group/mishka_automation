@@ -187,7 +187,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         scripts(draft, ctx) ++
         script_loops(document, ctx) ++
         paths(document) ++
-        memory(draft, ctx, run_mode(workflow)) ++
+        memory(draft, ctx, workflow) ++
         answers ++
         starter_permission(workflow) ++
         before_publish(document, draft, to_do, ctx, workflow)
@@ -1121,7 +1121,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   # Run mode (#142, ADR 0017): a workflow that runs in memory, every step that may not, with the
   # sentence `MishkaAutomation.Memory.Plan.findings/3` gives, and the site's switch. A publish
   # refuses the same. A draft that does not build has its own findings already.
-  defp memory(draft, ctx, :memory) do
+  defp memory(draft, ctx, %{run_mode: :memory, level: level}) do
     site_id = Document.site_of(ctx)
 
     found =
@@ -1130,7 +1130,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           definition
           |> MishkaAutomation.Workflow.Definition.dump()
           |> MishkaAutomation.Memory.Plan.findings(site_id,
-            level: get_in(draft, ["limits", "level"]),
+            level: level,
             retry: own_retries(draft)
           )
 
@@ -1141,7 +1141,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     memory_off(site_id) ++ memory_pipeline(site_id) ++ Enum.map(found, &memory_row/1)
   end
 
-  defp memory(_draft, _ctx, _durable), do: []
+  defp memory(_draft, _ctx, _workflow), do: []
 
   # How it runs is the workflow's own, set on its Settings tab: the draft never says it.
   defp run_mode(%{run_mode: mode}), do: mode

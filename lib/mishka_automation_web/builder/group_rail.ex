@@ -35,7 +35,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.{GroupRules, RunsOn}
-  alias MishkaAutomationWeb.Builder.{Document, FormWindow, PipeRail, Snapshot}
+  alias MishkaAutomationWeb.Builder.{Document, FormWindow, Live, PipeRail, Snapshot}
   alias MishkaCmsBuilder.Graph
 
   @impl true
@@ -75,7 +75,8 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
        ) do
     placed? =
       kept.parent == group.parent and kept.parents == parents(session.document, group) and
-        kept.looked == Snapshot.looked(session) and kept.around == around(session, group)
+        kept.looked == Snapshot.looked(session) and kept.around == around(session, group) and
+        kept.workflow_level == Live.level(socket.assigns)
 
     case {placed?, Typed.edited(session, kept.mark, group.data)} do
       {true, :same} ->
@@ -140,7 +141,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         note: data["note"],
         level: data["level"],
         budget: data["budget"],
-        workflow_level: (session.meta || %{})[:level]
+        workflow_level: Live.level(socket.assigns)
       }
 
     assign(socket, :kept, Map.merge(defaults, runs_on(session, group, data["runs_on"])))

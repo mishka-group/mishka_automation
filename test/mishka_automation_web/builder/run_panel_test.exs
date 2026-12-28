@@ -10,8 +10,11 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaAutomation.Test.EditorSession, only: [session: 1]
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaAutomation.Workflow.RaiseBack
+  alias MishkaAutomationWeb.Builder.Code
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.States.EditorSessionState
@@ -298,6 +301,39 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
 
       assert has_element?(view, "[data-testid=builder-level-lower]", words("already at level 1"))
       refute has_element?(view, "[data-testid=builder-level-lower-open]")
+    end
+
+    test "a builder opened again shows the level now, not the one its session began at", ctx do
+      shows = fn level, chip ->
+        {:ok, view, _html} =
+          live(ctx.conn, Routes.builder_path(ctx.workflow.id, view: "code"))
+
+        render_async(view)
+        assert unmarked(render(view)) =~ chip
+        code = ctx.workflow |> session() |> Map.fetch!(:document) |> Code.code(%{})
+        assert code =~ ~s("limits")
+        refute code =~ ~s("level")
+
+        {:ok, view, _html} =
+          live(ctx.conn, Routes.builder_path(ctx.workflow.id, group: "main"))
+
+        render_async(view)
+        assert unmarked(render(view)) =~ "Same as the workflow (#{level})"
+      end
+
+      shows.(2, "L2 · asks before outside actions")
+
+      raised =
+        MishkaAutomation.raise_workflow_level!(
+          ctx.workflow,
+          %{level: 3, until: DateTime.add(DateTime.utc_now(), 9, :day), anyway: "Launch week"},
+          ctx.opts
+        )
+
+      shows.(3, "L3 · asks only when unsure")
+
+      {:ok, _back} = RaiseBack.straight(raised.id, ctx.admin)
+      shows.(2, "L2 · asks before outside actions")
     end
   end
 
