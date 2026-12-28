@@ -25,8 +25,8 @@ SPDX-License-Identifier = "Apache-2.0"
 path = [
   "docs/artifacts/**/images/*.webp",
   "docs/artifacts/**/img/*.webp",
-  "docs/artifacts/automation-test-guide/index.html",
-  "docs/artifacts/mcp-hub-real-agent-test/index.html",
+  "docs/artifacts/archive/automation-test-guide/index.html",
+  "docs/artifacts/archive/mcp-hub-real-agent-test/index.html",
   "lib/mishka_automation_web/live/admin/dashboard/runs/show.html.heex",
 ]
 SPDX-FileCopyrightText = "2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>"
