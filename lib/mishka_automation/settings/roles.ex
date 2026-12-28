@@ -43,6 +43,7 @@ defmodule MishkaAutomation.Settings.Roles do
 
   alias MishkaAutomation.Bots.Account
   alias MishkaAutomation.Settings.Store
+  alias MishkaCmsCore.Settings
 
   @key "automation.roles"
   @abilities ~w(see run answer edit publish raise settings)
@@ -110,8 +111,7 @@ defmodule MishkaAutomation.Settings.Roles do
     default = holding("answer", nil)
 
     sites =
-      for {{site_id, @key}, _value} <- MishkaCmsCore.Runtime.States.SettingsState.snapshot(),
-          is_binary(site_id),
+      for {site_id, _own} <- Settings.per_site(@key),
           roles = holding("answer", site_id),
           roles != default,
           into: %{},
