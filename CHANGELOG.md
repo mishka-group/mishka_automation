@@ -38,8 +38,9 @@
   the new people at once, as one step to undo. Before, they could be changed only in the Code view.
 - "Who answers its cards" offers only people who can open Decisions, in a workflow's Settings, in the New workflow window
   and in a step's Setup, and "Who approves its tools" of an agent step too. Settings and the New workflow window refuse
-  anybody else. Somebody named who loses that access stays named, and the field says so and how many they are. Before,
-  every account of the site could be picked, and a card that asked only such a person waited until somebody else answered.
+  anybody else. Somebody named who loses that access stays named, and the field says so and how many they are; the
+  Audit warns of an approval or a question that names only such people. Before, every account of the site could be
+  picked, and a card that asked only such a person waited until somebody else answered.
 - "Version" on a workflow's page tells when its live version was published and whether the draft has changes. Before, it
   told when the workflow itself was last changed, so raising its level read as a new version.
 - The Workflows list shows the newest first and says how it is sorted: "Sort by" Created, Last changed, Name or Needs you
