@@ -240,6 +240,30 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       %{workflow: MishkaAutomation.save_draft!(workflow, changed, ctx.opts)}
     end
 
+    test "says that its settings changed when only who answers its cards did, and Compare names it",
+         ctx do
+      %{definition: live} = Ash.load!(ctx.workflow, :live_version, ctx.opts).live_version
+      people = %{"cards" => %{"answered_by" => ["user:" <> ctx.admin.id]}}
+      draft = Map.merge(ctx.workflow.draft, %{"steps" => live["steps"], "metadata" => people})
+      workflow = MishkaAutomation.save_draft!(ctx.workflow, draft, ctx.opts)
+
+      view = open(ctx.conn, workflow)
+      view |> element("[data-testid=workflow-publish]") |> render_click()
+      assert drawer_text(view, "publish-changes") =~ "Changes its settings"
+
+      view = open(ctx.conn, workflow)
+      view |> element("[data-testid=workflow-unpublished]") |> render_click()
+      change = "[data-testid=version-drawer-live] [data-testid=version-change]"
+      assert has_element?(view, change, words("Its settings"))
+      assert has_element?(view, change, words("Who answers its cards"))
+
+      MishkaAutomation.publish_workflow!(workflow, ctx.opts)
+      view = open(ctx.conn, workflow, "?tab=versions")
+      render_async(view)
+      chips = "[data-testid=version-2] [data-testid=version-changes]"
+      assert has_element?(view, chips, words("its settings changed"))
+    end
+
     for who <- [:site_admin, :master] do
       test "is published from its own page by a #{who}: what changed, what is open, then v2",
            ctx do

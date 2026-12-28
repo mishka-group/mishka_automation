@@ -38,6 +38,8 @@
   up to 20 people of the site, or take out somebody who left. The change is one of the draft: it counts from the next
   publish, which the field and the page say, and a published version keeps its people. The builder open elsewhere takes
   the new people at once, as one step to undo. Before, they could be changed only in the Code view.
+- The Publish window says "Changes its settings" and Compare "Its settings" when any setting of a workflow changed, as its
+  Versions do. Before, they named its limits and inputs, also when only who answers its cards had changed.
 - "Who answers its cards" offers only people who can open Decisions, in a workflow's Settings, in the New workflow window
   and in a step's Setup, and "Who approves its tools" of an agent step too. Settings and the New workflow window refuse
   anybody else. Somebody named who loses that access stays named, and the field says so and how many they are; the

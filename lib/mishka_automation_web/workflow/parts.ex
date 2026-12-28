@@ -1548,9 +1548,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   defp version_word(%{version: %{number: number}}), do: "v#{number}"
   defp version_word(_draft), do: gettext("Draft")
 
-  defp change_title(%{kind: :settings_changed}),
-    do: gettext("Its limits and what it is started with")
-
+  defp change_title(%{kind: :settings_changed}), do: gettext("Its settings")
   defp change_title(%{kind: :about_changed}), do: gettext("Its name and description")
 
   defp change_title(%{kind: :ways_changed, name: name}),
