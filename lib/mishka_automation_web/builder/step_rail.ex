@@ -102,7 +102,6 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def open_chip(id \\ @rail, chip), do: send_update(__MODULE__, id: id, open_chip: chip)
 
   @impl true
-  def update(%{form: nil}, socket), do: {:ok, assign(socket, :form, nil)}
   def update(%{open_chip: chip}, socket), do: {:ok, socket |> chosen(chip) |> known_chip()}
 
   def update(%{reopen: true}, socket),
@@ -619,8 +618,10 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def handle_event("chip", %{"chip" => chip}, socket),
     do: {:noreply, socket |> chosen(chip) |> assign(:removing?, false)}
 
-  def handle_event("open", %{"form" => form}, socket) when form in ["move_step", "value_pick"],
-    do: {:noreply, if_editing(socket, &assign(&1, :form, String.to_existing_atom(form)))}
+  def handle_event("open", %{"form" => form}, socket) when form in ["move_step", "value_pick"] do
+    FormWindow.open(String.to_existing_atom(form), socket.assigns.step.id)
+    {:noreply, socket}
+  end
 
   def handle_event("rename", _params, socket),
     do: {:noreply, if_editing(socket, &Function.identity/1)}
@@ -1245,17 +1246,6 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           current_user={@current_user}
         />
       </div>
-
-      <.live_component
-        :if={is_atom(@form) and not is_nil(@form)}
-        module={FormWindow}
-        id={"#{@id}-form"}
-        form={@form}
-        subject={@step.id}
-        session={@session}
-        current_user={@current_user}
-        close={{__MODULE__, @id}}
-      />
     </div>
     """
   end

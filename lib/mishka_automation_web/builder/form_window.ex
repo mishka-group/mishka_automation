@@ -7,7 +7,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   One of the workflow builder's forms (#33) in a window: its head, the gervaz form
   (`MishkaAutomation.Builder.Edits`) and its footer. It is opened by a toolbar button (`AddPipe`,
   `AddLoop` below, a `{:window, module}` of `MishkaAutomationWeb.Builder.WorkflowKind`) or by the
-  Step and Group rail tabs (`:rename_step`, `:move_step`, `:rename_group`). A line dragged back to
+  Step and Group rail tabs (`open/2`). A line dragged back to
   an earlier group on the canvas opens `AddLoop` (`MishkaAutomationWeb.Builder.Document.new_edge/4`);
   the builder hands the line's ends as `params: %{from: from, to: to}`, and the form starts on
   them.
@@ -42,6 +42,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   alias MishkaAutomationWeb.Components
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaGervaz.UIAdapters.Tailwind
   alias Phoenix.LiveView.JS
 
@@ -54,6 +55,11 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
     add_loop: MishkaAutomation.Builder.AddPipe
   }
 
+  @doc "Opens the form `form` about the part `subject` in the builder's window, for a button of a rail tab."
+  @spec open(atom(), String.t()) :: :ok
+  def open(form, subject),
+    do: KindHost.open_window(__MODULE__, %{form: form, subject: subject})
+
   @impl true
   def update(%{saved: record}, socket), do: {:ok, made(socket, record)}
 
@@ -61,9 +67,9 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
     new_socket =
       socket
       |> assign(assigns)
+      |> assign(Map.take(assigns[:params] || %{}, [:form, :subject]))
       |> assign_new(:subject, fn -> nil end)
       |> assign_new(:params, fn -> nil end)
-      |> assign_new(:close, fn -> nil end)
       |> assign_new(:module, fn -> __MODULE__ end)
 
     {:ok, new_socket}
@@ -86,7 +92,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       {:ok, _session} ->
         if record.select, do: DocumentSession.select(session.token, record.select, :canvas)
         reveal(record.select)
-        close(socket)
+        KindHost.close_window()
         Parts.say(socket, :info, record.said)
 
       {:error, reason} ->
@@ -96,11 +102,8 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
 
   # A change can move what it chose (a new loop widens the gap its pipe runs under), so the canvas
   # is asked to keep it in view once the change is drawn.
-  defp reveal({_type, id}) when is_binary(id), do: MishkaCmsBuilderWeb.Live.KindHost.reveal(id)
+  defp reveal({_type, id}) when is_binary(id), do: KindHost.reveal(id)
   defp reveal(_none), do: :ok
-
-  defp close(%{assigns: %{close: {module, id}}}), do: send_update(module, id: id, form: nil)
-  defp close(_socket), do: MishkaCmsBuilderWeb.Live.KindHost.close_window()
 
   defp refusal(reason) when is_binary(reason), do: reason
   defp refusal(_reason), do: gettext("That change could not be made.")
@@ -292,21 +295,8 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       )
 
     ~H"""
-    <div
-      id={@id}
-      data-testid={"builder-form-#{@form}"}
-      data-pb-over={@close != nil}
-      class={[
-        @close &&
-          "fixed inset-0 z-[90] flex items-center justify-center bg-(--pb-scrim)/[.42] px-6 py-8 max-[560px]:p-0"
-      ]}
-    >
-      <div class={[
-        "group/window flex max-h-[calc(100dvh-64px)] w-full flex-col bg-(--pb-float)",
-        !@close && "max-[680px]:h-dvh max-[680px]:max-h-none",
-        @close &&
-          "max-w-[620px] rounded-[20px] shadow-[0_30px_80px_rgba(23,22,26,0.32)] max-[560px]:h-full max-[560px]:max-h-none max-[560px]:rounded-none"
-      ]}>
+    <div id={@id} data-testid={"builder-form-#{@form}"}>
+      <div class="group/window flex max-h-[calc(100dvh-64px)] w-full flex-col bg-(--pb-float) max-[680px]:h-dvh max-[680px]:max-h-none">
         <div class="flex flex-none items-start gap-[13px] px-6 pt-5 pb-3.5">
           <span class="grid size-[42px] flex-none place-items-center rounded-[13px] bg-(--pb-focus-soft) text-(--pb-focus)">
             <Components.glyph name={@head.icon} size={19} />
@@ -338,7 +328,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
               resource={@resource}
               current_user={@current_user}
               submit={:external}
-              notify_dirty={@close == nil}
+              notify_dirty
               defaults={@defaults}
             />
           </Parts.form_ground>
@@ -357,7 +347,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
           <button
             type="button"
             data-testid="builder-form-cancel"
-            phx-click={cancel(@close)}
+            phx-click={KindHost.leave_window()}
             class="h-10 rounded-[11px] border border-(--pb-border) bg-(--pb-float) px-3.5 text-[12.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle)"
           >
             {gettext("Cancel")}
@@ -390,10 +380,6 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   defp chosen({:container, id}), do: id
   defp chosen({:node, id}), do: id
   defp chosen(_selection), do: nil
-
-  # A window the rail opened closes through the rail; one the toolbar opened through the page.
-  defp cancel({module, id}), do: JS.push("close_form", target: "##{id}", value: %{module: module})
-  defp cancel(nil), do: Frame.leave_window()
 
   defp head(:rename_step, _item) do
     %{
@@ -586,16 +572,9 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
   use Phoenix.Component
 
   alias MishkaAutomationWeb.Components
-  alias MishkaCmsCoreWeb.Live.Admin.Windows
+  alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaGervaz.UIAdapters.Tailwind
   alias Phoenix.LiveView.JS
-
-  @doc """
-  What Cancel of a builder window runs: the page hears what the focused field holds, then closes
-  the window, asking first when something typed would go with it.
-  """
-  @spec leave_window() :: JS.t()
-  def leave_window, do: "pb-kind-window" |> Windows.send_typing() |> JS.push("close_window")
 
   attr(:id, :string, required: true)
   attr(:icon, :string, required: true)
@@ -662,7 +641,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
         <button
           type="button"
           data-testid="builder-window-cancel"
-          phx-click={leave_window()}
+          phx-click={KindHost.leave_window()}
           class="h-10 rounded-[11px] border border-(--pb-border) bg-(--pb-float) px-3.5 text-[12.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle)"
         >
           {if @button,

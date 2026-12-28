@@ -39,11 +39,9 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   alias MishkaCmsBuilder.Graph
 
   @impl true
-  def mount(socket), do: {:ok, assign(socket, form: nil, removing?: false, kept: nil)}
+  def mount(socket), do: {:ok, assign(socket, removing?: false, kept: nil)}
 
   @impl true
-  def update(%{form: nil}, socket), do: {:ok, assign(socket, :form, nil)}
-
   def update(%{reopen: true}, socket),
     do: {:ok, Parts.reopened(socket, &keep_defaults/2)}
 
@@ -53,7 +51,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
       |> assign(assigns)
       |> assign(:group, chosen(assigns.session))
       |> keep_defaults()
-      |> Parts.close_when_watching(form: nil, removing?: false)
+      |> Parts.close_when_watching(removing?: false)
 
     {:ok, new_socket}
   end
@@ -204,13 +202,13 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
   @impl true
   def handle_event("open", %{"form" => form}, socket)
-      when form in ~w(add_pipe add_loop),
-      do: {:noreply, if_editing(socket, &assign(&1, :form, Map.fetch!(@forms, form)))}
+      when form in ~w(add_pipe add_loop) do
+    FormWindow.open(@forms[form], socket.assigns.group.id)
+    {:noreply, socket}
+  end
 
   def handle_event("rename", _params, socket),
     do: {:noreply, if_editing(socket, &Function.identity/1)}
-
-  def handle_event("close_form", _params, socket), do: {:noreply, assign(socket, :form, nil)}
 
   def handle_event("ask_remove", _params, socket),
     do: {:noreply, if_editing(socket, &assign(&1, :removing?, true))}
@@ -374,17 +372,6 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
           </Parts.small>
         </div>
       </div>
-
-      <.live_component
-        :if={@form}
-        module={FormWindow}
-        id={"#{@id}-form"}
-        form={@form}
-        subject={@group.id}
-        session={@session}
-        current_user={@current_user}
-        close={{__MODULE__, @id}}
-      />
     </div>
     """
   end

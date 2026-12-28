@@ -23,6 +23,8 @@ defmodule MishkaAutomationWeb.Builder.ConnectWindow do
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCoreWeb.Live.Admin.Windows
+  alias Phoenix.LiveView.JS
 
   @settings ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
 
@@ -46,6 +48,9 @@ defmodule MishkaAutomationWeb.Builder.ConnectWindow do
   def update(%{step: step}, %{assigns: %{wanted: wanted, chosen: first}} = socket),
     do: {:ok, assign(socket, :chosen, Enum.find(wanted, first, &(step in &1.steps)))}
 
+  def update(%{choose: name}, %{assigns: %{wanted: wanted, chosen: first}} = socket),
+    do: {:ok, assign(socket, :chosen, Enum.find(wanted, first, &(&1.name == name)))}
+
   def update(assigns, socket) do
     new_socket =
       socket
@@ -61,8 +66,15 @@ defmodule MishkaAutomationWeb.Builder.ConnectWindow do
 
   @impl true
   def handle_event("choose", %{"name" => name}, socket) do
-    chosen = Enum.find(socket.assigns.wanted, socket.assigns.chosen, &(&1.name == name))
-    {:noreply, assign(socket, :chosen, chosen)}
+    %{id: window} = socket.assigns
+
+    asked =
+      Windows.before_loss(socket, gettext("What you typed here is lost."), fn page ->
+        send_update(__MODULE__, id: window, choose: name)
+        page
+      end)
+
+    {:noreply, asked}
   end
 
   # Somebody made it meanwhile: nothing to send, so no button.
@@ -112,9 +124,8 @@ defmodule MishkaAutomationWeb.Builder.ConnectWindow do
           <button
             :for={%{name: name} <- @wanted}
             type="button"
-            phx-click="choose"
+            phx-click={"#{@id}-frame" |> Windows.send_typing() |> JS.push("choose", target: @myself)}
             phx-value-name={name}
-            phx-target={@myself}
             aria-pressed={to_string(name == @chosen.name)}
             class="h-8 rounded-[10px] border border-(--pb-border) bg-(--pb-float) px-3 text-[12.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle) aria-pressed:border-(--pb-focus) aria-pressed:text-(--pb-focus)"
           >

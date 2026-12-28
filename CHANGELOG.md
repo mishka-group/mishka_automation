@@ -15,6 +15,8 @@
   - Windows that lost what was typed ask "Discard your changes?" first: "Use for a job", "Test it" of a channel, "Try its
     form" of a step, "Try" of a tool, "Where does it belong?" of a capture, "Run this case on another model", and a
     project's People.
+  - So do the workflow editor's windows: "Try in the sandbox", "Publish", "+ Condition", "+ Loop", "Rename", "Connect",
+    "Save as a template", the forms of the Step and Group tabs, "Lower the level" and the note of a roll back.
   - The Audit counts what stops a publish, such as a missing connection or the first try, as "to fix" and no more as a
     warning. "Saved" and History tell the time on the site's own clock.
   - The numbers beside Workflows, Decisions and Bots are shown to who reads all they count. They and those of the band

@@ -130,7 +130,10 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
     view = opened(view)
 
     window = "[data-testid=builder-form-value_pick]"
-    assert has_element?(view, window <> "[data-pb-over]"), "no key reaches the canvas behind it"
+
+    assert has_element?(view, "#pb-kind-window[data-pb-modal] " <> window),
+           "no key reaches the canvas behind it"
+
     assert has_element?(view, @picker, "Fetch the price · steps.fetch.output.status · number")
     assert has_element?(view, @picker, "By hand · input · {…}")
     refute has_element?(view, @picker, "steps.note.output")

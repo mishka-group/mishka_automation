@@ -1058,8 +1058,9 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   alias MishkaAutomationWeb.Workflow.Tabs.Trust
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsCore.Localized
-  alias MishkaCmsCoreWeb.Live.Admin.Panel
+  alias MishkaCmsCoreWeb.Live.Admin.{Panel, Windows}
   alias MishkaGervaz.UIAdapters.Tailwind
+  alias Phoenix.LiveView.JS
 
   @cells [:run, :after, :unsure, :wait]
 
@@ -1081,6 +1082,8 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
 
     {:ok, new_socket}
   end
+
+  def update(%{lowering?: lowering?}, socket), do: {:ok, assign(socket, :lowering?, lowering?)}
 
   def update(assigns, socket) do
     new_socket =
@@ -1148,7 +1151,14 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   end
 
   def handle_event("lower_cancel", _params, socket),
-    do: {:noreply, assign(socket, :lowering?, false)}
+    do: {:noreply, before_loss(socket)}
+
+  defp before_loss(%{assigns: %{id: window}} = socket) do
+    Windows.before_loss(socket, gettext("What you typed here is lost."), fn page ->
+      send_update(__MODULE__, id: window, lowering?: false)
+      page
+    end)
+  end
 
   @impl true
   def render(assigns) do
@@ -1171,7 +1181,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
         </h2>
         <button
           type="button"
-          phx-click="close_window"
+          phx-click={KindHost.leave_window()}
           class="h-8 rounded-[9px] border border-(--pb-border) px-3 text-[11.5px] font-bold"
         >
           {gettext("Close")}
@@ -1295,6 +1305,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
               resource={MishkaAutomation.Workflow.Page.LowerForm}
               current_user={@current_user}
               submit={:external}
+              notify_dirty
               defaults={
                 Map.merge(
                   WorkflowParts.lower_defaults(%{id: @session.resource_id, level: @level}),
@@ -1306,8 +1317,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
           <div class="mt-3 flex justify-end gap-2">
             <button
               type="button"
-              phx-click="lower_cancel"
-              phx-target={@myself}
+              phx-click={@id |> Windows.send_typing() |> JS.push("lower_cancel", target: @myself)}
               data-testid="builder-level-lower-cancel"
               class="h-9 rounded-[10px] border border-(--pb-border) bg-(--pb-float) px-3 text-[12px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle)"
             >
