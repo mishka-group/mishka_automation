@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
   ## Test ids
 
   `workflow-raise-window`, `raise-anyway-start` (where the focus starts), `raise-anyway-missing` (each line), `raise-anyway-steps` (each line, with
-  `data-way` and `data-count`), `raise-anyway-no-steps`, `raise-anyway-dropped`, `raise-anyway-until`, `raise-anyway-cancel`, `raise-anyway-save`.
+  `data-way` and `data-count`), `raise-anyway-dropped`, `raise-anyway-until`, `raise-anyway-cancel`, `raise-anyway-save`.
   """
 
   use Phoenix.Component
@@ -94,8 +94,8 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
   @doc """
   How many steps of `workflow`'s live version each way of the engine takes at `level`: `:alone`,
   `:covered` (they run after a person's yes on their way), `:ask` and `:blocked` (a rule of the site
-  never lets them run). A step that only steers the run is in none, and a step whose own person asks is
-  in `:ask`.
+  never lets them run). Together they are all of its steps: one that only steers the run or writes to the
+  log runs alone at every level, and one whose own person asks is in `:ask`.
   """
   @spec steps(map(), 1..4) :: %{
           optional(:alone | :covered | :ask | :blocked) => non_neg_integer()
@@ -113,10 +113,9 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
       cond do
         Enum.any?(rules, &BlockRule.blocks_step?(&1.pattern, step)) -> :blocked
         facts.kind == :human or Walk.review(step) == "before" -> :ask
-        true -> decide(level, step, facts, Gate.covered?(id, steps, ways, yes))
+        true -> decide(level, step, facts, Gate.covered?(id, steps, ways, yes)) || :alone
       end
     end)
-    |> Enum.reject(&is_nil/1)
     |> Enum.frequencies()
   end
 
@@ -179,7 +178,10 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
       <div data-panel-focus data-testid="raise-anyway-start">
         <span tabindex="-1" class="block outline-none"></span>
       </div>
-      <div class="flex flex-col gap-3 px-6 pt-[18px] text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
+      <div
+        class="mb-[15px] flex flex-col gap-3 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]"
+        data-testid="raise-anyway-says"
+      >
         <p
           :if={@raising.dropped}
           class="m-0 rounded-xl border border-[#f1dfb5] bg-[#fdf8ec] px-3 py-2.5 font-semibold text-[#8a5a00]"
@@ -220,17 +222,7 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
           <h3 class="m-0 text-[12.5px] font-bold text-[#17161a]">
             {gettext("Its live version at level {$n}", n: @raising.to)}
           </h3>
-          <p
-            :if={@raising.steps == %{}}
-            class="m-0 mt-1.5"
-            data-testid="raise-anyway-no-steps"
-          >
-            {gettext("Its steps only steer the run, so no level asks a person about them.")}
-          </p>
-          <ul
-            :if={@raising.steps != %{}}
-            class="m-0 mt-1.5 flex list-none flex-col gap-1 p-0"
-          >
+          <ul class="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">
             <li
               :for={way <- @ways}
               :if={count = @raising.steps[way] || (way in [:alone, :ask] && 0)}

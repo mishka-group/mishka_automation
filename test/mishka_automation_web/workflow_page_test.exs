@@ -3230,9 +3230,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert level(ctx, waiting).level == 2
     end
 
-    test "the window says so when no step of the live version acts", ctx do
+    test "the window counts a step that only steers the run or writes to the log as one that runs alone",
+         ctx do
       workflow = live!(ctx)
-      steps = [%{"id" => "if", "type" => "condition", "name" => "If", "group" => "main"}]
+
+      steps =
+        for {id, type} <- [{"if", "condition"}, {"say", "flow.log"}],
+            do: %{"id" => id, "type" => type, "name" => id, "group" => "main"}
 
       Repo.query!(
         "UPDATE mishka_automation_versions SET definition = jsonb_set(definition, '{steps}', $1) WHERE id = $2",
@@ -3244,11 +3248,12 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert has_element?(
                view,
-               "[data-testid=raise-anyway-no-steps]",
-               words("Its steps only steer the run")
+               "[data-testid=raise-anyway-steps][data-way=alone]",
+               words("2 steps run alone.")
              )
 
-      refute has_element?(view, "[data-testid=raise-anyway-steps]")
+      # Its boxes stand at the form's own edge: the window's body has the padding.
+      refute has_element?(view, "[data-testid=raise-anyway-says][class*='px-']")
     end
 
     test "the window counts each step of the live version by the engine's gate", ctx do
@@ -3276,11 +3281,11 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       workflow = %{site_id: ctx.site.id, live_version: %{definition: %{"steps" => steps}}}
       steps = &MishkaAutomationWeb.Workflow.RaiseWindow.steps(workflow, &1)
 
-      assert steps.(3) == %{ask: 4}
-      assert steps.(4) == %{alone: 1, ask: 3}
+      assert steps.(3) == %{alone: 1, ask: 4}
+      assert steps.(4) == %{alone: 2, ask: 3}
 
       {:ok, _rule} = MishkaAutomation.block_step("http", "Never.", ctx.opts)
-      assert steps.(4) == %{blocked: 4}
+      assert steps.(4) == %{alone: 1, blocked: 4}
     end
 
     test "its open request opens the Trust page's panel, and Refuse with Undo works there",

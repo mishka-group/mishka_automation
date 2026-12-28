@@ -17,8 +17,8 @@
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
 - "Raise anyway" on a workflow's Trust tab: a master or the site's owner raises it one level without its full evidence,
   with a reason and an end day (7 days unless you pick another, 3 months at most). The window says first what is missing
-  and how many steps then run alone, and the message after it has Undo. Before, this was only in the panel of a request
-  somebody had sent.
+  and how many of its steps then run alone, those that only steer the run or write to the log too, and the message after
+  it has Undo. Before, this was only in the panel of a request somebody had sent.
 - A workflow made from a template goes to the project named like the template's group, else to General, as the New
   workflow window picks it, and the Use window says in which project the draft is made. "Set up step by step", the try of
   a step type and a channel's first workflow pick the same one. Before, they took the first project by name.
