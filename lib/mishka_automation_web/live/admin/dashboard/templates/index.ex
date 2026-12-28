@@ -87,6 +87,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Plugins, SavedTemplate, Scope, Template, TemplateFeature, Topics}
+  alias MishkaAutomation.Resources.Changes.FromTemplate
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Template.Need
   alias MishkaAutomation.Template.Page.{Kept, SiteForm, UseForm}
@@ -128,6 +129,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         use_answers: %{},
         use_first: %{},
         use_level: 1,
+        use_project: nil,
         use_instead: %{},
         use_typed: Kept.nothing(),
         renaming: nil,
@@ -203,6 +205,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
           use_answers: answers,
           use_first: answers,
           use_level: Template.start_level(entry, answers, context[:site_id]),
+          use_project: use_project(entry, context),
           use_instead: Need.picked(needs, typed.meta["instead"]),
           use_needs: needs,
           use_lacking: Template.lacking(entry, context[:site_id], context.actor)
@@ -220,6 +223,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       true -> Windows.close(socket, UseWindow.window())
       false -> socket
     end
+  end
+
+  # The name of the project its draft is made in, nil with no site picked or no project to make it in.
+  defp use_project(entry, context) do
+    {projects, picked} = FromTemplate.projects(context[:site_id], entry.group, context.actor)
+    Enum.find_value(projects, fn {name, id} -> id == picked && name end)
   end
 
   # Its form of the last time would show what was typed then, not since then in the panel.
@@ -254,6 +263,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
           use_first: answers,
           use_instead: instead,
           use_needs: needs,
+          use_project: use_project(entry, context),
           use_lacking: Template.lacking(entry, site_id, context.actor)
         )
         |> feature_state()
@@ -795,6 +805,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         instead={@use_instead}
         lacking={@use_lacking}
         level={@use_level}
+        project={@use_project}
         usual={@usual}
         context={@use_context}
         typed={@use_typed}

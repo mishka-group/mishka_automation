@@ -6,6 +6,8 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
   # `register!/2` rebuilds the global "automation:templates" event.
   use MishkaAutomation.Test.Case, async: false
 
+  alias MishkaAutomation.Resources.Changes.FromTemplate
+
   @area "admin:dashboard:automation:workflow"
 
   setup do
@@ -29,6 +31,7 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
 
     %{
       site: site,
+      admin: admin,
       editor: editor,
       other_editor: other_editor,
       alpha: alpha,
@@ -91,6 +94,27 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
 
     assert {:ok, at_limit} = make(ctx, %{name: String.duplicate("a", 120)})
     assert String.length(at_limit.name) == 120
+  end
+
+  test "with no project named like its group it goes to General, two of one name told apart",
+       ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    projects = fn group -> FromTemplate.projects(ctx.site.id, group, ctx.admin) end
+    assert {_projects, first} = projects.("Shipping")
+    assert first == ctx.alpha.id
+
+    general = create_project!(%{name: "General"}, opts)
+    assert {_projects, picked} = projects.("Shipping")
+    assert picked == general.id
+    assert {_projects, ^picked} = projects.(nil)
+    assert {_projects, named} = projects.("testing")
+    assert named == ctx.testing.id
+
+    twin_project!(general, opts)
+    assert {all, _picked} = projects.(nil)
+
+    assert all |> Enum.map(&elem(&1, 0)) |> Enum.sort() ==
+             ["Alpha", "General", "General (2)", "Testing"]
   end
 
   test "the project given wins, and the person needs to edit it", ctx do

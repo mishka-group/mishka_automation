@@ -14,8 +14,7 @@ defmodule MishkaAutomation.Resources.Changes.FromStepType do
   The workflow is a try (`template_try`): never listed, dropped with its runs when the window
   runs it again, and with the page otherwise. It is named for the try, at level 1, with the step
   type's key in the draft's `metadata.step_type_try`, and goes to the project a template with no
-  group would go to (`MishkaAutomation.Resources.Changes.FromTemplate.projects/3`): the first the
-  person may edit. A site with none is told to make one, on `:project_id`; a key no step type has
+  group would go to (`MishkaAutomation.Resources.Changes.FromTemplate.projects/3`). A site with none is told to make one, on `:project_id`; a key no step type has
   is refused on `:step_type`; a person who may not make workflows at all (no workflow permission,
   as the Workflow policy asks) is refused as the policy would refuse them, before any project is
   looked for. `MishkaAutomation.Resources.Changes.StartDraft` then keeps the draft

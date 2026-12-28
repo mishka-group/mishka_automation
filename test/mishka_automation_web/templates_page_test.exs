@@ -334,6 +334,23 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     refute render(view) =~ "was created"
   end
 
+  test "the Use window says in which project the draft is made, and makes it there", ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    create_project!(%{name: "Bloom Shop Blog"}, opts)
+    general = create_project!(%{name: "General"}, opts)
+
+    {view, _html} = open(ctx, "?template=welcome_email&use=1")
+    said = view |> element("[data-testid=template-use-project]") |> render() |> unmarked()
+    assert said =~ "The draft is made in the project General."
+
+    view
+    |> element("[data-testid=template-use-window] form[phx-submit=save]")
+    |> render_submit(%{"form" => %{"name" => "Mine"}})
+
+    assert [%{project_id: id}] = MishkaAutomation.list_workflows!(opts)
+    assert id == general.id
+  end
+
   test "This is needed. leaves a field as soon as it is filled", ctx do
     {view, _html} = open(ctx, "?template=watch_site&use=1")
     form = "[data-testid=template-use-window] form[phx-submit=save]"

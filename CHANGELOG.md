@@ -19,6 +19,9 @@
   with a reason and an end day (7 days unless you pick another, 3 months at most). The window says first what is missing
   and how many steps then run alone, and the message after it has Undo. Before, this was only in the panel of a request
   somebody had sent.
+- A workflow made from a template goes to the project named like the template's group, else to General, as the New
+  workflow window picks it, and the Use window says in which project the draft is made. "Set up step by step", the try of
+  a step type and a channel's first workflow pick the same one. Before, they took the first project by name.
 - A raise says how long it holds, "until the end of 4 Jan 2027", under the level on the Trust tab and in the level's
   history, where every reason is there in full. Before, the day was in the message after the raise only.
   A level raised for a while keeps its own end when a second raise over it ends, or when the workflow is lowered to it
