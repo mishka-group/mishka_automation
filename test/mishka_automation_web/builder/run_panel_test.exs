@@ -280,7 +280,7 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
       |> render_submit(%{"form" => %{"level" => "1", "reason" => "A check started to fail"}})
 
       assert MishkaAutomation.get_workflow!(ctx.workflow.id, ctx.opts).level == 1
-      html = render(view)
+      html = view |> settled() |> render()
       assert unmarked(html) =~ "The level is 1 now."
       assert unmarked(html) =~ "L1 · asks every time"
       assert has_element?(view, "[data-testid=builder-level][data-level='1']")
