@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Hub.SignInsTest do
   @moduledoc """
   A person's agent sign-ins end with their other sessions (`MishkaAutomation.Hub.SignIns`): when
-  they change their password, set a first one, choose a new one from a reset link, or their site
-  signs them out everywhere. Each says why. Their access keys, another person's sign-ins and a write
+  they change their password, set a first one, choose a new one from a reset link, an admin or a
+  master sets one for them, or their site signs them out everywhere. Each says why. Their access keys, another person's sign-ins and a write
   that changes no password leave them as they are.
   """
   # The site's hub switches are the node's settings.
@@ -15,8 +15,10 @@ defmodule MishkaAutomation.Hub.SignInsTest do
   import MishkaAutomation.Test.Hub
   import MishkaCmsCore.Test.Admin
 
+  alias AshAuthentication.Info
+  alias AshAuthentication.Strategy.Password
   alias MishkaAutomation.HubClient
-  alias MishkaCmsCore.Accounts.AuthGate
+  alias MishkaCmsCore.Accounts.{AuthGate, User}
   alias MishkaCmsCore.Install.Extensions
   alias MishkaInstaller.Event.Hook
 
@@ -95,6 +97,45 @@ defmodule MishkaAutomation.Hub.SignInsTest do
     assert {401, _refused} = listed(token)
   end
 
+  test "a new password from a reset link ends them", ctx do
+    person = had_password!(ctx.person, "the-old-one-1")
+    token = agent!(person, ctx.site)
+
+    {:ok, reset} =
+      User |> Info.strategy!(:password) |> Password.reset_token_for(person)
+
+    write!(person, :reset_password_with_token, Map.put(@new, :reset_token, reset))
+
+    assert [%{revoked_why: why}] = agents(person, ctx.site)
+    assert why =~ "Its person has a new password."
+    assert {401, _refused} = listed(token)
+  end
+
+  test "a password somebody else sets ends them, an admin of the site or a master", ctx do
+    admin = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+    master = create_user_with_permissions!(["*"])
+
+    for {setter, action} <- [{admin, :tenant_update}, {master, :master_form_update}] do
+      tenant = if action == :tenant_update, do: ctx.site.id
+      person = create_user_with_permissions!(ctx.held, site_id: ctx.site.id)
+      token = agent!(person, ctx.site)
+
+      set! =
+        &(person
+          |> Ash.Resource.put_metadata(:tenant, tenant)
+          |> Ash.Changeset.for_update(action, &1, actor: setter, tenant: tenant)
+          |> Ash.update!())
+
+      set!.(%{name: "Ada"})
+      assert {200, _tools} = listed(token)
+
+      set!.(@new)
+      assert [%{revoked_why: why}] = agents(person, ctx.site)
+      assert why =~ "Somebody else set a new password for its person."
+      assert {401, _refused} = listed(token)
+    end
+  end
+
   test "signed out everywhere by the site ends them", ctx do
     token = agent!(ctx.person, ctx.site)
     :ok = AuthGate.sign_out(ctx.person, ctx.site.id)
@@ -104,7 +145,7 @@ defmodule MishkaAutomation.Hub.SignInsTest do
     assert {401, _refused} = listed(token)
   end
 
-  # As the CMS tells it, by hand: the core in use may not fire it yet.
+  # As the CMS tells it, by hand, for each reason it gives.
   defp told!(user, reason) do
     data = %{user_id: user.id, site_id: user.site_id, reason: reason}
     Hook.call("auth:account:signed_out", data, return: false)
