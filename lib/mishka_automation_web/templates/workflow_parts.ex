@@ -499,6 +499,13 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   defp paused_by(%{paused_by_text: name}) when is_binary(name), do: name
   defp paused_by(workflow), do: Map.get(workflow, :paused_by)
 
+  @doc ~s(Who archived `workflow`, as `viewer` may see them: "you" for themselves, "someone" for nobody known.)
+  @spec archived_by(map(), map() | nil) :: String.t()
+  def archived_by(workflow, viewer) do
+    name = Map.get(workflow, :archived_by_text) || Map.get(workflow, :archived_by)
+    person(workflow.archived_by_id, viewer, name)
+  end
+
   @doc """
   Who published `version`: its `published_by_text` when loaded (a master's included,
   `MishkaAutomation.People`), else the name of the loaded `published_by`, or "someone".

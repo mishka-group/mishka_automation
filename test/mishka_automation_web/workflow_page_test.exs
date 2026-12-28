@@ -2632,6 +2632,42 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       end
     end
 
+    test "archived, its banner says who, when and why, also in a tab that was open, and brings it back",
+         ctx do
+      [never, ran] = [live!(ctx), live!(ctx)]
+      start_run!(%{workflow_id: ran.id}, ctx.opts)
+
+      member =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      [local, _domain] = ctx.admin.email |> to_string() |> String.split("@")
+
+      [view, other_tab] =
+        for person <- [ctx.admin, member],
+            do: person |> then(&log_in(build_conn_for_host(), &1)) |> open(ran)
+
+      render_click(view, "archive", %{})
+      render_submit(view, "question_confirm", %{"reason" => "Replaced by a newer one"})
+
+      for {tab, who} <- [{view, "you"}, {settled(other_tab), String.capitalize(local)}] do
+        assert banner(tab, "archived")
+        said = tab |> element("[data-testid=workflow-banner]") |> render() |> unmarked()
+        assert said =~ "Archived by #{who} just now"
+        assert said =~ "Replaced by a newer one. Nothing starts it while it is archived."
+        assert said =~ "Its runs are kept."
+      end
+
+      MishkaAutomation.archive_workflow!(never, %{}, ctx.opts)
+      quiet = open(ctx.conn, never)
+      said = quiet |> element("[data-testid=workflow-banner]") |> render() |> unmarked()
+      assert said =~ "No reason was given. Nothing starts it while it is archived."
+      refute said =~ "runs"
+
+      view |> element("[data-testid=workflow-banner-restore]") |> render_click()
+      assert banner(view, "paused")
+      assert other_tab |> settled() |> banner("paused")
+    end
+
     test "archived, its page says so and offers only Restore, which brings it back paused", ctx do
       workflow = live!(ctx)
       view = open(ctx.conn, workflow)
