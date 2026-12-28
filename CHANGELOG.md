@@ -38,6 +38,8 @@
   workflow's level, which is changed on the Trust tab alone. Before, it showed the level it was first opened at.
 - A workflow that is failing now can't be raised, not with a reason and not by approving its request: "It is failing now.
   Fix it first."
+- The question before a raise and the line of its end date name the level the workflow goes back to. Before, they said
+  "until someone looks at it again", which nobody has to do.
 - A lowered level holds for runs already started: from their next step on they ask as the lower level says, also when the
   level drops by itself. Raising it changes no run that is going, and a run that waits its turn takes the level its
   workflow has when it starts.

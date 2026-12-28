@@ -100,10 +100,9 @@ defmodule MishkaAutomation.Resources.Changes.PutEvidence do
       "text" =>
         plain(
           "default",
-          gettext_noop(
-            "The raise ends on {$day}. Then it drops back until someone looks at it again."
-          ),
-          day: SiteClock.text(until, "%-d %b %Y", changeset.data)
+          gettext_noop("The raise ends on {$day}. Then it goes back to level {$from}."),
+          day: SiteClock.text(until, "%-d %b %Y", changeset.data),
+          from: changeset.data.decision["from"]
         )
     })
   end

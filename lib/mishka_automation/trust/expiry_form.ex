@@ -44,10 +44,7 @@ defmodule MishkaAutomation.Trust.ExpiryForm do
             label fn -> dgettext("mishka_gervaz", "The raise ends on") end
 
             note fn ->
-              dgettext(
-                "mishka_gervaz",
-                "After this day it drops back until someone looks at it again."
-              )
+              dgettext("mishka_gervaz", "After this day it goes back to the level it has now.")
             end
           end
         end
