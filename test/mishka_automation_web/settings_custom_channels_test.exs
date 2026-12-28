@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
   # serve_localhost!/1 caches the master site for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaAutomation.Test.Leaving, only: [asks?: 1, assert_close_asks: 2]
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
@@ -260,6 +261,18 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
 
       calls = Ash.read!(MishkaAutomation.ConnectionCall, ctx.opts)
       assert [%{source: :test}, %{source: :test}] = calls
+    end
+
+    test "a test message typed is asked about, and nothing is asked once it was sent", ctx do
+      stub_net(&Req.Test.json(&1, %{}))
+      view = edit(ctx.site_conn)
+      typed = %{"form" => %{"to" => "ops", "text" => "Half a sen"}}
+      view |> element("[data-testid=channel-trial] form") |> render_change(typed)
+      assert_close_asks(view, "channel-window")
+
+      send_test(view, "Hello there")
+      render_click(view, "close_window", %{"id" => "channel-window"})
+      refute asks?(view)
     end
 
     test "a service that is not there, and an empty text, are said in the window", ctx do

@@ -527,6 +527,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
           "This is the form the builder shows for a step of this type. It is built from the schema of the step."
         )
       }
+      request_close={Windows.ask_close(@id)}
     >
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
@@ -534,6 +535,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         resource={TryForm}
         current_user={@user}
         submit={:external}
+        notify_dirty
         defaults={
           Map.merge(
             %{

@@ -644,6 +644,11 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   attr(:typed, :map, default: %{})
   attr(:key, :string, default: nil, doc: "The kind of key to call with, when the page asks.")
 
+  attr(:notify_dirty, :boolean,
+    default: false,
+    doc: "In a window: typed fields are asked about before it closes."
+  )
+
   @doc """
   The fields of what `tool` takes (`MishkaAutomation.Hub.Page.ToolArgs`). Its buttons stand
   outside it, as `<id>-form`'s submits.
@@ -657,6 +662,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
       current_user={@user}
       submit={:external}
       notify_failed
+      notify_dirty={@notify_dirty}
       defaults={
         %{tool: @tool, site_id: @site_id, keys: @keys, args: @typed}
         |> Map.merge((@key && %{key: @key}) || %{})

@@ -2280,6 +2280,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           resource={UseForJobForm}
           current_user={@current_user}
           submit={:external}
+          notify_dirty
           defaults={job_defaults(@job_model, @jobs)}
         />
         <:footer>

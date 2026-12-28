@@ -571,6 +571,9 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       for effort <- ~w(low medium high max),
           do: assert(has_element?(view, efforts, effort))
 
+      view |> form("#provider-job-1-form") |> render_change(%{"form" => %{"effort" => "3"}})
+      Leaving.assert_close_asks(view, "provider-job-window")
+
       view
       |> form("#provider-job-1-form")
       |> render_submit(%{"form" => %{"job" => "writing", "effort" => "3"}})

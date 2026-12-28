@@ -514,6 +514,14 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
 
     assert has_element?(view, "[id^=knowledge-capture-place-form] form")
 
+    picked = %{"memory_id" => project_memory_id(ctx, project)}
+
+    view
+    |> form("[id^=knowledge-capture-place-form] form")
+    |> render_change(%{"form" => picked})
+
+    Leaving.assert_close_asks(view, "knowledge-capture-place-window")
+
     view
     |> form("[id^=knowledge-capture-place-form] form")
     |> render_submit(%{

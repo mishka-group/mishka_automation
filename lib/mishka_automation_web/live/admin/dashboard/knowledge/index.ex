@@ -1073,6 +1073,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           defaults={@place_defaults}
           navigation={:free}
           submit={:external}
+          notify_dirty
         />
         <:footer>
           <span class="flex-auto"></span>

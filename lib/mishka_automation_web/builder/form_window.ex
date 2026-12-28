@@ -338,6 +338,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
               resource={@resource}
               current_user={@current_user}
               submit={:external}
+              notify_dirty={@close == nil}
               defaults={@defaults}
             />
           </Parts.form_ground>
@@ -392,7 +393,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
 
   # A window the rail opened closes through the rail; one the toolbar opened through the page.
   defp cancel({module, id}), do: JS.push("close_form", target: "##{id}", value: %{module: module})
-  defp cancel(nil), do: JS.push("close_window")
+  defp cancel(nil), do: Frame.leave_window()
 
   defp head(:rename_step, _item) do
     %{
@@ -585,8 +586,16 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
   use Phoenix.Component
 
   alias MishkaAutomationWeb.Components
+  alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.UIAdapters.Tailwind
   alias Phoenix.LiveView.JS
+
+  @doc """
+  What Cancel of a builder window runs: the page hears what the focused field holds, then closes
+  the window, asking first when something typed would go with it.
+  """
+  @spec leave_window() :: JS.t()
+  def leave_window, do: "pb-kind-window" |> Windows.send_typing() |> JS.push("close_window")
 
   attr(:id, :string, required: true)
   attr(:icon, :string, required: true)
@@ -653,7 +662,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
         <button
           type="button"
           data-testid="builder-window-cancel"
-          phx-click="close_window"
+          phx-click={leave_window()}
           class="h-10 rounded-[11px] border border-(--pb-border) bg-(--pb-float) px-3.5 text-[12.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle)"
         >
           {if @button,
@@ -1030,6 +1039,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
             resource={MishkaAutomation.Builder.PublishNote}
             current_user={@current_user}
             submit={:external}
+            notify_dirty
             defaults={%{notify: {__MODULE__, @id}, note: @note, tell: @tell}}
           />
         </Parts.form_ground>
@@ -1113,6 +1123,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RenameWorkflow do
             resource={MishkaAutomation.Builder.RenameWorkflow}
             current_user={@current_user}
             submit={:external}
+            notify_dirty
             defaults={Map.merge(@start, %{token: @session.token, notify: {__MODULE__, @id}})}
           />
         </Parts.form_ground>

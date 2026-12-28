@@ -1817,6 +1817,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         resource={CaseModelForm}
         current_user={@user}
         submit={:external}
+        notify_dirty
         defaults={%{suite_id: @suite.id, site_id: @suite.site_id, case_id: @kase.id, models: @models}}
       />
       <Components.drawer_note :if={@models == []} tone={:info} testid="eval-case-model-none">

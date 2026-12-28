@@ -128,6 +128,7 @@ defmodule MishkaAutomationWeb.Builder.ConnectWindow do
             resource={Connection}
             current_user={@actor}
             submit={:external}
+            notify_dirty
             defaults={defaults(@chosen)}
           />
         </Parts.form_ground>

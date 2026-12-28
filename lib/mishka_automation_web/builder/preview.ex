@@ -276,6 +276,7 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
             resource={MishkaAutomation.Builder.TryDraft}
             current_user={@current_user}
             submit={:external}
+            notify_dirty
             defaults={@defaults}
           />
         </Parts.form_ground>

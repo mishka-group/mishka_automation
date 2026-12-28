@@ -4,6 +4,9 @@
 
 - Initial version
 - Automation runs on mishka_cms_core 0.0.11-alpha.4 and mishka_cms_builder 0.0.6-alpha.3. What an admin sees of it:
+  - Windows that lost what was typed ask "Discard your changes?" first: "Use for a job", "Test it" of a channel, "Try its
+    form" of a step, "Try" of a tool, "Where does it belong?" of a capture, "Run this case on another model", and a
+    project's People.
   - The Audit counts what stops a publish, such as a missing connection or the first try, as "to fix" and no more as a
     warning. "Saved" and History tell the time on the site's own clock.
   - The numbers beside Workflows, Decisions and Bots are shown to who reads all they count. They and those of the band

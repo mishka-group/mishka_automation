@@ -49,6 +49,7 @@ defmodule MishkaAutomationWeb.Settings.ChannelWindow do
         resource={ChannelTestForm}
         current_user={@actor}
         submit={:external}
+        notify_dirty
         defaults={
           %{
             channel_id: @channel.id,

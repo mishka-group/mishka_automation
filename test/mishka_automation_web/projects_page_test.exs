@@ -6,6 +6,7 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaAutomation.Test.Leaving, only: [asks?: 1, assert_close_asks: 2]
   import MishkaCmsCore.Test.Admin
 
   require Ash.Query
@@ -306,8 +307,10 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     assert has_element?(view, "[id^=multi-select-project-people-form]", words("Ann Lee"))
     refute has_element?(view, "[id^=multi-select-project-people-form]", words("Ann Ray"))
 
+    pick_people(view, [ann, bob])
+    assert_close_asks(view, "project-drawer")
+
     view
-    |> pick_people([ann, bob])
     |> form("[id^=project-people-form] form")
     |> render_submit(%{"form" => %{"role" => "editor"}})
 
@@ -322,6 +325,10 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     |> render_click()
 
     render_async(view)
+
+    chosen = %{"form" => %{"role" => "viewer"}}
+    view |> form("[id^=project-role-form] form") |> render_change(chosen)
+    assert_close_asks(view, "project-drawer")
 
     view
     |> form("[id^=project-role-form] form")
@@ -338,6 +345,10 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     render_click(view, "question_confirm", %{})
 
     assert role(ctx, ctx.project, bob) == nil
+
+    # Nothing of the forms saved above is left to ask about.
+    render_click(view, "close_window", %{"id" => "project-drawer"})
+    refute asks?(view)
   end
 
   test "a master on All sites gives, changes and takes roles through the master's actions", ctx do

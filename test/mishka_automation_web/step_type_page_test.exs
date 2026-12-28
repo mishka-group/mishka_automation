@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
   # test registers a page parts plugin, and Req.Test's stub is shared with the engine's job process.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaAutomation.Test.Leaving, only: [assert_close_asks: 2]
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
@@ -422,6 +423,9 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     view |> element("[data-testid=step-type-header-try]") |> render_click()
 
     form = "#step-type-try-form-1-form"
+
+    view |> element(form) |> render_change(%{"form" => %{"name" => "Fetch the page"}})
+    assert_close_asks(view, "step-type-try-window")
 
     html =
       view

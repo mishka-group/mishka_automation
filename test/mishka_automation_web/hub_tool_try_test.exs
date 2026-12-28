@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  import MishkaAutomation.Test.Leaving, only: [assert_close_asks: 2]
   import MishkaAutomation.ConnCase, only: [after_submit: 2, attribute_words: 3]
 
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, TriedCard}
@@ -109,7 +110,11 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
         render(view)
       end
 
-      assert try_it.(%{}, "call") =~ "question is required."
+      typed = %{args: %{question: "Now?"}, key: "change"}
+      view |> form("#tool-try-args-form", form: typed) |> render_change()
+      assert_close_asks(view, "tool-try-window")
+
+      assert try_it.(%{question: ""}, "call") =~ "question is required."
       refute has_element?(view, "[data-testid=tool-try-result]")
 
       try_it.(%{question: "Now?"}, "dry")
