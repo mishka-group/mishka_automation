@@ -949,4 +949,5 @@
   running, whatever the length of the chain. `open_hub`, `open_knowledge` and `settled/2` wait with it. Before, they
   rendered twice, and a page with a longer chain was read too early on a busy machine.
 - "Discard your changes?" is the CMS's own now, one for every admin page of it. For what was typed on a page, outside a
-  window, it says "What you typed or chose on this page is lost."
+  window, it says "What you typed or chose on this page is lost." Where a chat account is connected, it also asks before
+  the browser's Back or a link opens another address of the page while a token is typed there.
