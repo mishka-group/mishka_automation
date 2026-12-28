@@ -105,8 +105,16 @@ defmodule MishkaAutomation.Workflow.HandedTest do
       "steps" => [say, Map.merge(say, %{"id" => "also", "group" => "h"})]
     }
 
-    assert [{1, "say", true}, {2, nil, false}] =
-             @nightly |> found("", two) |> Enum.map(&{&1.trigger, &1.id, &1.holds?})
+    told = fn more ->
+      @nightly |> found("", Map.merge(two, more)) |> Enum.map(&{&1.trigger, &1.id, &1.reads})
+    end
+
+    # Only a call of the webhook gets to "also", which was written for what it brings.
+    assert told.(%{}) == [{1, "say", ["post"]}]
+
+    # Once its line joins the other's, a step both reach has to do with what either hands.
+    meet = %{"pipes" => [%{"from" => "h", "to" => "g", "kind" => "meet"}]}
+    assert told.(meet) == [{1, "say", ["post"]}, {2, nil, ["post"]}]
   end
 
   test "every kind of start says what it hands" do

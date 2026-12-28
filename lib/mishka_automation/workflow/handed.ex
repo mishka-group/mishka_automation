@@ -20,7 +20,9 @@ defmodule MishkaAutomation.Workflow.Handed do
       asks whether the value is there is fine.
     * A start nobody knows the values of before they come, such as a webhook: one warning, for the
       names the workflow does not write down in its inputs. One whose line has a rule about its
-      input sorts its calls itself, as the templates that hear GitHub do, and is not named.
+      input sorts its calls itself, as the templates that hear GitHub do, and is not named. Beside other
+      starts, only what a step they reach too reads is named: a step on this line alone was written for
+      what this start brings, and the workflow's inputs would ask the others for it as well.
     * A start by hand asks the person for each name the steps read, so it is never named.
   """
 
@@ -70,29 +72,38 @@ defmodule MishkaAutomation.Workflow.Handed do
     pairs = Definition.pairs(definition.edges)
     declared = declared(definition.inputs)
 
-    for {%{entry: entry} = start, n} <- Enum.with_index(triggers, 1),
-        is_binary(entry) and start.type not in ["event", "manual"],
-        line = Definition.reach(pairs, [entry]),
-        steps = Enum.filter(data["steps"], &MapSet.member?(line, &1["id"])),
-        found <- of_start(start, n, steps, declared),
+    lines =
+      for {%{entry: entry} = start, n} <- Enum.with_index(triggers, 1), is_binary(entry) do
+        {start, n, Definition.reach(pairs, [entry])}
+      end
+
+    for {start, n, line} <- lines,
+        start.type not in ["event", "manual"],
+        steps = Enum.filter(data["steps"], &(&1["id"] in line)),
+        others = for({_start, m, other} <- lines, m != n, do: other),
+        found <- of_start(start, n, steps, declared, others),
         do: found
   end
 
   defp declared(%{fields: fields}), do: Enum.map(fields, & &1.name)
   defp declared(_no_shape), do: []
 
-  defp of_start(start, n, steps, declared) do
+  defp of_start(start, n, steps, declared, others) do
     known = names(start)
     asked = Enum.flat_map(steps, &asked/1)
 
     read =
       for step <- steps,
+          known != [] or shared?(step, others),
           paths = step |> read() |> Enum.reject(&(head(&1) in (known ++ declared ++ asked))),
           paths != [],
           do: {step, paths}
 
     if known == [] and Enum.any?(steps, &sorts?/1), do: [], else: said(start, n, known, read)
   end
+
+  defp shared?(_step, []), do: true
+  defp shared?(%{"id" => id}, others), do: Enum.any?(others, &(id in &1))
 
   # A rule about the input: which calls go on is the workflow's own to say.
   defp sorts?(%{"type" => "condition", "settings" => %{"rules" => [_one | _more] = rules}}),

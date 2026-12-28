@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- The Audit names a value a webhook may not bring only when a step another start reaches too reads it. A step that only the
+  webhook reaches was written for what the webhook brings, and the workflow's inputs would ask the other starts for it.
 - Decisions shows your own cards first also to somebody who sees every card of the site, and among them the urgent ones.
   A card is your own when it was given to you, or when it names you, a role or a permission you hold. Before, only a card
   given to you was, so somebody else's urgent card could stand before yours.
