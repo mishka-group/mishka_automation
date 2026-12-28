@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Workflow.Answerers do
   @moduledoc """
   Who answers the cards of a workflow's steps (#405). A step names them in its `answered_by`; one that names
   nobody asks the people of its workflow, those picked under "Who answers its cards" as the workflow was made
-  (`metadata.cards.answered_by` of the draft: ids of people, or names as a step has them).
+  or in its settings (`metadata.cards.answered_by` of the draft: ids of people, or names as a step has them).
 
   It counts for every step whose settings have `answered_by`: one that asks a person (an approval, a
   question), and one that asks only sometimes (a tool that asks first, an agent's tools), whose own default,
@@ -62,6 +62,59 @@ defmodule MishkaAutomation.Workflow.Answerers do
   end
 
   defp name(_value), do: []
+
+  @doc """
+  The ids of the people `draft` names one by one for the whole workflow, in an order of their own, so two
+  lists of the same people are equal.
+
+      iex> MishkaAutomation.Workflow.Answerers.people(%{
+      ...>   "metadata" => %{"cards" => %{"answered_by" => ["role:editor", "Ann"]}}
+      ...> })
+      []
+  """
+  @spec people(map()) :: [String.t()]
+  def people(draft), do: draft |> parted() |> elem(0)
+
+  @doc "What `draft` names for the whole workflow beside its people: roles and permissions, as a step has them."
+  @spec groups(map()) :: [String.t()]
+  def groups(draft), do: draft |> parted() |> elem(1)
+
+  defp parted(draft) do
+    {people, groups} = draft |> of() |> Enum.split_with(&match?("user:" <> _id, &1))
+    {people |> Enum.map(&String.replace_prefix(&1, "user:", "")) |> Enum.sort(), groups}
+  end
+
+  @doc """
+  `draft` asking the people `ids` for the whole workflow, and the roles and permissions it names already.
+
+      iex> draft = %{"metadata" => %{"cards" => %{"answered_by" => ["role:editor"]}, "placed" => true}}
+      iex> MishkaAutomation.Workflow.Answerers.put_people(draft, [])
+      draft
+  """
+  @spec put_people(map(), [String.t()]) :: map()
+  def put_people(draft, ids) do
+    metadata = Draft.get(draft, ["metadata"]) || %{}
+    others = metadata |> Draft.get(["cards"]) |> then(&if(is_map(&1), do: &1, else: %{}))
+
+    case {ids ++ groups(draft), Map.delete(others, "answered_by")} do
+      {[], none} when none == %{} ->
+        put_in_metadata(draft, metadata, &Map.delete(&1, "cards"))
+
+      {[], others} ->
+        put_in_metadata(draft, metadata, &Map.put(&1, "cards", others))
+
+      {names, others} ->
+        put_in_metadata(
+          draft,
+          metadata,
+          &Map.put(&1, "cards", Map.put(others, "answered_by", names))
+        )
+    end
+  end
+
+  # Metadata of the wrong kind stays as it was stored: the check says it until someone mends it.
+  defp put_in_metadata(draft, %{} = metadata, put), do: Map.put(draft, "metadata", put.(metadata))
+  defp put_in_metadata(draft, _wrong_kind, _put), do: draft
 
   @doc """
   Everyone a definition or a draft names to answer a card, the workflow's people first, each once.

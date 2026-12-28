@@ -1497,6 +1497,16 @@ defmodule MishkaAutomation.CrossSiteTest do
            actor
          )
        end},
+      {Workflow, [:update_settings, :master_update_settings],
+       "has a person of another site answer the cards",
+       fn actor, home, there ->
+         Scope.update(
+           fresh(home, Workflow, home.workflow.id),
+           :update_settings,
+           %{answered_by: [there.helper.id]},
+           actor
+         )
+       end},
       {Workflow, [:duplicate, :master_duplicate], "copies a workflow of another site",
        fn actor, home, there ->
          Scope.create(

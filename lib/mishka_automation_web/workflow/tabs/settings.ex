@@ -23,12 +23,13 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Decisions.People, as: Named
   alias MishkaAutomation.Memory.Stats
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Triggers
+  alias MishkaAutomation.Workflow.{Answerers, Readable}
   alias MishkaAutomation.Workflow.Page.SettingsForm
-  alias MishkaAutomation.Workflow.Readable
   alias MishkaAutomationWeb.{Components, Leave, Meanwhile}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.MemoryPanel
@@ -355,14 +356,19 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   """
   @spec defaults(map(), map()) :: map()
   def defaults(workflow, choices) do
+    draft = Readable.of(workflow)
+
     %{
       workflow_id: workflow.id,
       opened: workflow |> SettingsForm.kept() |> MishkaAutomation.Meanwhile.opened(),
       site_id: workflow.site_id,
       name: workflow.name,
-      description: get_in(Readable.of(workflow), ["meta", "description"]),
+      description: get_in(draft, ["meta", "description"]),
       project_id: workflow.project_id,
       owner_id: workflow.owner_id,
+      answered_by: Answerers.people(draft),
+      also: also(Answerers.groups(draft)),
+      live?: workflow.live_version_id != nil,
       remind_after_minutes: value(workflow.remind_after_minutes),
       card_wait_hours: value(workflow.card_wait_hours),
       tell_owner: value(workflow.tell_owner),
@@ -381,6 +387,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
       site: choices
     }
   end
+
+  defp also([]), do: nil
+  defp also(groups), do: Named.who(groups, %{})
 
   defp value(nil), do: ""
   defp value(value), do: to_string(value)

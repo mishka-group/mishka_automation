@@ -218,6 +218,141 @@ defmodule MishkaAutomation.Workflow.AnswerersTest do
     assert settings["answered_by"] in [nil, []]
   end
 
+  describe "people changed in the settings" do
+    defp set(ctx, workflow, people, person \\ nil),
+      do: update(workflow, %{answered_by: Enum.map(people, & &1.id)}, person || ctx.admin)
+
+    defp update(workflow, params, person),
+      do: Scope.update(workflow, :update_settings, params, person)
+
+    defp kept(workflow), do: Answerers.people(workflow.draft)
+
+    test "hold from the next publish: until then a card asks the people of the live version",
+         ctx do
+      live = live!(ctx, with_steps(ctx, made!(ctx, [ctx.ann]), [approval()]))
+      before = Ash.load!(live, [:live_version], opts(ctx)).live_version
+
+      assert {:ok, changed} = set(ctx, live, [ctx.bob])
+      assert kept(changed) == [ctx.bob.id]
+      assert changed.unpublished
+      assert changed.draft_revision == live.draft_revision + 1
+
+      still = Ash.load!(changed, [:live_version], opts(ctx)).live_version
+      assert {still.id, still.definition} == {before.id, before.definition}
+      assert card!(ctx, changed).asked == named([ctx.ann])
+
+      card = card!(ctx, live!(ctx, changed))
+      assert card.asked == named([ctx.bob])
+      refute card.id in deck(ctx, ctx.ann)
+      assert {:ok, %{state: :answered}} = answer(card, ctx.bob)
+    end
+
+    test "may be nobody, which the to-do list then says", ctx do
+      workflow = with_steps(ctx, made!(ctx, [ctx.ann]), [approval()])
+      assert {:ok, emptied} = set(ctx, workflow, [])
+
+      assert Answerers.of(emptied.draft) == []
+      refute is_map_key(emptied.draft["metadata"], "cards")
+      assert %{"answers" => false} = to_do(ctx, emptied)
+    end
+
+    test "leave the steps, the other settings and the roles beside them as they were", ctx do
+      workflow = with_steps(ctx, made!(ctx, [ctx.ann]), [approval()])
+      roles = ["role:editor", "permission:admin:dashboard:automation:decision"]
+      workflow = naming(ctx, workflow, ["user:" <> ctx.ann.id | roles])
+
+      assert {:ok, changed} = set(ctx, workflow, [ctx.bob])
+      assert Answerers.of(changed.draft) == ["user:" <> ctx.bob.id | roles]
+      assert Map.delete(changed.draft, "metadata") == Map.delete(workflow.draft, "metadata")
+
+      others = &(&1.draft["metadata"] |> Map.delete("cards"))
+      assert others.(changed) == others.(workflow)
+    end
+
+    test "are not moved by a save of the other settings, nor by the same people again", ctx do
+      workflow = with_steps(ctx, made!(ctx, [ctx.ann, ctx.bob]), [approval()])
+
+      for params <- [
+            %{keep_days: 90},
+            %{name: "Ask them first"},
+            %{answered_by: [ctx.bob.id, ctx.ann.id]}
+          ] do
+        assert {:ok, saved} = update(workflow, params, ctx.admin)
+        assert saved.draft_revision == workflow.draft_revision
+        assert saved.draft["metadata"] == workflow.draft["metadata"]
+      end
+    end
+
+    test "are refused over a draft saved since, and an older draft's save over them", ctx do
+      workflow = with_steps(ctx, made!(ctx, [ctx.ann]), [approval()])
+      newer = with_steps(ctx, workflow, [approval(%{"prompt" => "Really?"})])
+
+      assert {:error, %{errors: [%Ash.Error.Changes.StaleRecord{}]}} =
+               set(ctx, workflow, [ctx.bob])
+
+      assert reload(ctx, workflow).draft == newer.draft
+
+      assert {:ok, changed} = set(ctx, newer, [ctx.bob])
+
+      assert {:error, %{errors: [%Ash.Error.Changes.StaleRecord{}]}} =
+               Scope.update(
+                 newer,
+                 :save_draft,
+                 %{draft: newer.draft, stamp: newer.draft_revision},
+                 ctx.admin
+               )
+
+      assert kept(reload(ctx, changed)) == [ctx.bob.id]
+    end
+
+    test "are people of the site, at most 20, set by who may change its settings", ctx do
+      stranger = create_user_with_permissions!([@reader], site_id: create_site!().id)
+      workflow = made!(ctx, [ctx.ann])
+
+      for people <- [[stranger], [ctx.ann, stranger], for(_n <- 1..21, do: %{id: uuid()})] do
+        assert {:error, %{errors: [%{field: :answered_by} | _more]}} = set(ctx, workflow, people)
+      end
+
+      member = create_user_with_permissions!([@reader], site_id: ctx.site.id)
+
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.project.id, user_id: member.id, role: :editor},
+        opts(ctx)
+      )
+
+      for person <- [member, ctx.bob, stranger] do
+        assert {:error, %Ash.Error.Forbidden{}} = set(ctx, workflow, [ctx.bob], person)
+      end
+
+      assert kept(reload(ctx, workflow)) == [ctx.ann.id]
+    end
+
+    test "keep somebody who left until they are taken out, and take nobody new who is not here",
+         ctx do
+      workflow = with_steps(ctx, made!(ctx, [ctx.ann, ctx.bob]), [approval()])
+      Ash.destroy!(ctx.ann, authorize?: false, tenant: ctx.site.id)
+
+      assert {:ok, more} = set(ctx, workflow, [ctx.ann, ctx.bob, ctx.cleo])
+      assert ctx.ann.id in kept(more)
+      assert {:ok, without} = set(ctx, more, [ctx.bob, ctx.cleo])
+      assert {:error, _refused} = set(ctx, without, [ctx.ann, ctx.bob, ctx.cleo])
+    end
+
+    test "are set by a master too, and an archived workflow keeps its own", ctx do
+      master = create_user_with_permissions!(["*"])
+      workflow = with_steps(ctx, made!(ctx, [ctx.ann]), [approval()])
+
+      assert {:ok, changed} = set(ctx, workflow, [ctx.bob], master)
+      assert kept(changed) == [ctx.bob.id]
+
+      archived = MishkaAutomation.archive_workflow!(changed, opts(ctx))
+      assert {:error, _refused} = set(ctx, archived, [ctx.ann])
+      assert kept(reload(ctx, archived)) == [ctx.bob.id]
+    end
+
+    defp uuid, do: Ash.UUID.generate()
+  end
+
   describe "the workflow's page, the Audit and a publish agree" do
     test "when the workflow names its people", ctx do
       workflow = with_steps(ctx, made!(ctx, [ctx.ann]), [approval()])

@@ -239,6 +239,29 @@ defmodule MishkaAutomationWeb.Pickers do
   end
 
   @doc """
+  What a person who answers the cards of a workflow reads as in its settings (`person_label/2`), and one
+  who is of another site by now as such: they are asked no more, and only a master reads who they are.
+  """
+  @spec answerer_label(map(), map()) :: String.t()
+  def answerer_label(%{site_id: theirs} = person, state) do
+    own = site_id(state)
+
+    case is_binary(theirs) and is_binary(own) and theirs != own do
+      true -> gettext("{$name}, no longer of this site", name: left(person, state))
+      false -> person_label(person, state)
+    end
+  end
+
+  defp left(person, state) do
+    viewer = Map.get(state, :current_user)
+
+    case People.shown_address(person, viewer) do
+      nil -> People.shown(person, viewer)
+      _read -> person_label(person, state)
+    end
+  end
+
+  @doc """
   A picker of a workflow's owner: the people who hold a role in the form's project (`defaults`,
   `project_id`) and the owner it has now (`defaults`, `owner_id`); for a master, who may give it to
   anyone, `people/2`.

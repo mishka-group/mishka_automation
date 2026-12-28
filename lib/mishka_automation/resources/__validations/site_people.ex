@@ -13,6 +13,9 @@ defmodule MishkaAutomation.Resources.Validations.SitePeople do
   `field` names the attribute or argument that holds the ids, one or a list (`:people` when none
   is given); none passes.
 
+  `held` is a function of the changeset that answers the ids the row names already: they may stay,
+  though one of them left the site since, so a change of the others is not refused for them.
+
   `masters: :to_masters` lets only a master actor (`MishkaCmsCore.Accounts.AdminSite.master?/1`,
   one acting for a site too) name a master: a site's own admin may name only people of its site,
   as the picker offers them (`MishkaAutomationWeb.Pickers.people/2`), so a forged id of a master
@@ -47,6 +50,7 @@ defmodule MishkaAutomation.Resources.Validations.SitePeople do
     site_id = Ash.Changeset.get_attribute(changeset, :site_id) || changeset.to_tenant
 
     masters? = masters?(opts[:masters], Map.get(context, :actor))
+    people = people -- held(opts[:held], changeset)
 
     cond do
       people == [] -> :ok
@@ -54,6 +58,9 @@ defmodule MishkaAutomation.Resources.Validations.SitePeople do
       true -> {:error, field: opts[:field], message: gettext("Pick people of this site.")}
     end
   end
+
+  defp held(nil, _changeset), do: []
+  defp held(held, changeset), do: held.(changeset)
 
   defp masters?(:always, _actor), do: true
   defp masters?(:to_masters, nil), do: true

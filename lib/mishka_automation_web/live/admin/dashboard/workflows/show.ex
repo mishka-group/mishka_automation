@@ -482,10 +482,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
     with {:ok, moved} <-
            Scope.update(workflow, :move, %{project_id: values["project_id"]}, actor),
-         {:ok, _changed?} <- SettingsForm.save(moved, values, opts) do
+         {:ok, changed} <- SettingsForm.save(moved, values, opts) do
       socket
       |> assign(:moving, nil)
-      |> settings_saved()
+      |> settings_saved(changed)
     else
       {:error, error} -> socket |> assign(:moving, nil) |> Actions.refused(error)
     end
@@ -494,14 +494,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   defp move(socket), do: socket
 
   # The toast names the workflow as the save left it, read back by the reload, so a rename shows
-  # the new name.
-  defp settings_saved(socket) do
+  # the new name. On a live workflow it says that who answers its cards waits for a publish.
+  defp settings_saved(socket, changed) do
     new_socket = reload(socket)
-    name = new_socket.assigns.workflow && new_socket.assigns.workflow.name
 
     new_socket
-    |> Toast.push(:ok, gettext("The settings of \"{$name}\" are saved.", name: name))
+    |> Toast.push(:ok, saved_words(new_socket.assigns.workflow, changed))
     |> settings_clean()
+  end
+
+  defp saved_words(nil, _changed), do: gettext("The settings are saved.")
+
+  defp saved_words(%{name: name} = workflow, changed) do
+    case SettingsForm.next_publish?(workflow, changed) do
+      true ->
+        gettext(
+          "The settings of \"{$name}\" are saved. Who answers its cards changes with the next publish.",
+          name: name
+        )
+
+      false ->
+        gettext("The settings of \"{$name}\" are saved.", name: name)
+    end
   end
 
   defp settings_clean(socket) do
@@ -609,11 +623,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   def handle_info({:publish_choice, choice}, socket),
     do: {:noreply, assign(socket, :publish, choice)}
 
-  def handle_info({:form_saved, :create, %SettingsForm{changed?: false}}, socket),
+  def handle_info({:form_saved, :create, %SettingsForm{changed: []}}, socket),
     do: {:noreply, Toast.push(socket, :info, gettext("Nothing changed."))}
 
-  def handle_info({:form_saved, :create, %SettingsForm{}}, socket),
-    do: {:noreply, settings_saved(socket)}
+  def handle_info({:form_saved, :create, %SettingsForm{changed: changed}}, socket),
+    do: {:noreply, settings_saved(socket, changed)}
 
   def handle_info({:form_saved, :create, %LowerForm{level: level}}, socket) do
     new_socket =

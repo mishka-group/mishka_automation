@@ -9,7 +9,11 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   (`run_modes/1`) and the refused calls before its runs are skipped (ADR 0020, empty for the
   site's), whether they wait instead (`while_refused`, ADR 0065), how many of its triggers' starts may wait and for how long. It holds nothing of its
   own: `:save` (`MishkaAutomation.Workflow.Page.SettingsForm.Save`) saves the workflow through
-  `:update_settings`, as the person, and says whether anything changed.
+  `:update_settings`, as the person, and says what changed.
+
+  Who answers its cards is the one field kept in the draft that a version freezes
+  (`MishkaAutomation.Workflow.Answerers`), so on a live workflow the field and the page's word after
+  the save (`next_publish?/2`) say that it holds from the next publish.
 
   The page opens it with `defaults`: the workflow's id, site (`site_id`) and current values, and
   `run_limits` (the run limit's choices). Project and Owner are search comboboxes that read one
@@ -22,11 +26,12 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias Ash.Error.Changes.{InvalidAttribute, StaleRecord}
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Triggers
-  alias MishkaAutomation.Workflow.Readable
+  alias MishkaAutomation.Workflow.{Answerers, Readable}
   alias MishkaAutomationWeb.{FormState, Pickers}
   alias MishkaAutomationWeb.Workflow.Tabs.Settings, as: Tab
   alias MishkaCmsCore.Localized
@@ -47,7 +52,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     :starts_wait_most,
     :starts_wait_hours,
     :starter_permission,
-    :run_mode
+    :run_mode,
+    :answered_by
   ]
 
   mishka_gervaz do
@@ -73,6 +79,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
             :description,
             :project_id,
             :owner_id,
+            :answered_by,
             :remind_after_minutes,
             :card_wait_hours,
             :tell_owner,
@@ -155,6 +162,23 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
             placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
             empty_text fn -> dgettext("mishka_gervaz", "Nobody of its project matches") end
             description fn -> dgettext("mishka_gervaz", "Hears about failures.") end
+          end
+        end
+
+        field :answered_by, :relation do
+          resource MishkaCmsCore.Accounts.User
+          display_field &Pickers.answerer_label/2
+          search_field :email
+          mode :search_multi
+          load_action :picker_read
+          load &Pickers.people/2
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Who answers its cards") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
+            empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
+            description &__MODULE__.answered_words/1
           end
         end
 
@@ -470,10 +494,12 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     attribute :starter_permission, :string, public?: true
     attribute :run_mode, :atom, public?: true, constraints: [one_of: [:durable, :memory]]
 
-    attribute :changed?, :boolean do
+    attribute :answered_by, {:array, :uuid}, public?: true
+
+    attribute :changed, {:array, :atom} do
       public? true
-      default false
-      description "Whether the save changed anything."
+      default []
+      description "The fields the save changed."
     end
   end
 
@@ -678,6 +704,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   """
   @spec before_save(map(), map()) :: map() | {:halt, String.t()}
   def before_save(%{"form" => form} = params, state) do
+    # A picker with nobody in it posts nothing, so an emptied one says so here.
+    form = Map.put_new(form, "answered_by", [])
     values = Map.merge(form, picks(state))
     project = values["project_id"]
 
@@ -687,7 +715,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         {:halt, MishkaAutomationWeb.Templates.AskedForm.asked()}
 
       false ->
-        params
+        %{params | "form" => form}
     end
   end
 
@@ -702,38 +730,111 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   end
 
   @doc """
+  The line under "Who answers its cards": which steps ask these people, the roles the draft names
+  beside them (`also` of the page's `defaults`), and, on a live workflow, when it holds.
+  """
+  @spec answered_words(map()) :: String.t()
+  def answered_words(state) do
+    defaults = state.defaults || %{}
+
+    [
+      dgettext(
+        "mishka_gervaz",
+        "Steps that name nobody ask these people. A step with its own people keeps them."
+      ),
+      defaults[:also] && dgettext("mishka_gervaz", "Also asked: {$who}.", who: defaults[:also]),
+      defaults[:live?] && dgettext("mishka_gervaz", "A change here counts from the next publish.")
+    ]
+    |> Enum.filter(&is_binary/1)
+    |> Enum.join(" ")
+  end
+
+  @doc "Whether a save that `changed` these fields of `workflow` holds in its runs only from the next publish."
+  @spec next_publish?(MishkaAutomation.Workflow.t(), [atom()]) :: boolean()
+  def next_publish?(%{live_version_id: live}, changed),
+    do: live != nil and :answered_by in changed
+
+  @doc """
   Saves `values` (the form's, string keys) on `workflow` through `:update_settings` as `opts`'
-  actor, `:master_update_settings` for a master (`MishkaAutomation.Scope`), and answers whether
-  anything changed. What somebody else changed since the form opened stays, and a field both changed
-  is refused (`MishkaAutomation.Meanwhile`).
+  actor, `:master_update_settings` for a master (`MishkaAutomation.Scope`), and answers the fields
+  that changed. What somebody else changed since the form opened stays, and a field both changed
+  is refused (`MishkaAutomation.Meanwhile`). A draft saved while this ran is read once more, as what
+  the builder changed in it is none of this form's fields.
   """
   @spec save(MishkaAutomation.Workflow.t(), map(), keyword()) ::
-          {:ok, boolean()} | {:error, term()}
+          {:ok, [atom()]} | {:error, term()}
   def save(workflow, values, opts) do
     values = Map.new(values, fn {key, value} -> {to_string(key), value} end)
-    typed = Map.new(@fields, &{&1, Value.blank(values[to_string(&1)])})
-    now = kept(workflow)
 
-    with {:ok, params} <- Meanwhile.mine(values["opened"], typed, now) do
-      case Enum.any?(@fields, &(to_string(params[&1]) != to_string(now[&1]))) do
-        true -> written(workflow, params, opts[:actor])
-        false -> {:ok, false}
-      end
+    case written(workflow, values, opts[:actor]) do
+      {:stale, _error} -> again(workflow.id, values, opts[:actor])
+      done -> done
     end
   end
 
-  defp written(workflow, params, actor) do
-    with {:ok, _saved} <-
-           MishkaAutomation.Scope.update(workflow, :update_settings, params, actor),
-         do: {:ok, true}
+  defp again(id, values, actor) do
+    with {:ok, fresh} <- read(id, actor),
+         {:stale, _error} <- written(fresh, values, actor),
+         do: {:error, meanwhile()}
   end
+
+  defp meanwhile do
+    InvalidAttribute.exception(
+      field: :base,
+      message: gettext("Somebody saved this workflow at the same moment. Save again.")
+    )
+  end
+
+  @doc false
+  @spec read(String.t(), map() | nil) :: {:ok, MishkaAutomation.Workflow.t()} | {:error, term()}
+  def read(id, actor),
+    do: Ash.get(MishkaAutomation.Workflow, id, action: :read_any, actor: actor)
+
+  defp written(workflow, values, actor) do
+    now = kept(workflow)
+
+    typed =
+      @fields
+      |> Map.new(&{&1, Value.blank(values[to_string(&1)])})
+      |> Map.update!(:answered_by, &people(&1, now))
+
+    with {:ok, params} <- Meanwhile.mine(values["opened"], typed, now),
+         changed = params |> Meanwhile.changed(now) |> Map.keys(),
+         {:ok, _saved} <- update(workflow, params, changed, actor) do
+      {:ok, changed}
+    end
+  end
+
+  # In an order of their own, as the draft's are read; a form that did not send them leaves them.
+  defp people(nil, %{answered_by: now}), do: now
+
+  defp people(ids, _now),
+    do: ids |> List.wrap() |> Enum.reject(&(&1 in [nil, ""])) |> Enum.uniq() |> Enum.sort()
+
+  defp update(workflow, _params, [], _actor), do: {:ok, workflow}
+
+  defp update(workflow, params, changed, actor) do
+    params = if :answered_by in changed, do: params, else: Map.delete(params, :answered_by)
+
+    with {:error, error} <-
+           MishkaAutomation.Scope.update(workflow, :update_settings, params, actor),
+         do: {if(stale?(error), do: :stale, else: :error), error}
+  end
+
+  defp stale?(%{errors: errors}), do: Enum.any?(errors, &is_struct(&1, StaleRecord))
+  defp stale?(_error), do: false
 
   @doc "What `workflow` has for each field the form saves."
   @spec kept(MishkaAutomation.Workflow.t()) :: map()
   def kept(workflow) do
+    draft = Readable.of(workflow)
+
     workflow
     |> Map.take(@fields)
-    |> Map.put(:description, get_in(Readable.of(workflow), ["meta", "description"]))
+    |> Map.merge(%{
+      description: get_in(draft, ["meta", "description"]),
+      answered_by: Answerers.people(draft)
+    })
   end
 
   defmodule Save do
@@ -752,15 +853,14 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
 
       id = Ash.Changeset.get_attribute(changeset, :workflow_id)
 
-      with {:ok, workflow} <-
-             Ash.get(MishkaAutomation.Workflow, id, action: :read_any, actor: context.actor),
-           {:ok, changed?} <-
+      with {:ok, workflow} <- SettingsForm.read(id, context.actor),
+           {:ok, changed} <-
              SettingsForm.save(workflow, values, actor: context.actor, tenant: workflow.site_id) do
         {:ok,
          struct(changeset.resource, %{
            id: Ash.UUID.generate(),
            workflow_id: id,
-           changed?: changed?
+           changed: changed
          })}
       end
     end

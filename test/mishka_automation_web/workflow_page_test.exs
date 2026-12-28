@@ -1764,6 +1764,182 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert {saved.keep_days, saved.tell_owner} == {30, :chat}
     end
 
+    @answered "[id^=workflow-settings][id$=-field-answered_by]"
+    @chips @answered <> " [data-role=gervaz-multi-selected]"
+
+    defp person!(ctx, email, site \\ nil),
+      do: create_user!(site_id: (site || ctx.site).id, email: email)
+
+    # A press on a person of the picker's list, which puts them in or takes them out.
+    defp toggle(view, id, label) do
+      view
+      |> element("[id^=multi-select-workflow-settings][id$=-answered_by]")
+      |> render_hook("relation_toggle", %{
+        "filter" => "answered_by",
+        "id" => id,
+        "label" => label
+      })
+
+      view
+    end
+
+    defp answering!(ctx, people) do
+      workflow = live!(ctx)
+
+      {:ok, workflow} =
+        MishkaAutomation.Scope.update(
+          workflow,
+          :update_settings,
+          %{answered_by: Enum.map(people, & &1.id)},
+          ctx.admin
+        )
+
+      MishkaAutomation.publish_workflow!(workflow, ctx.opts)
+    end
+
+    defp answerers(ctx, workflow) do
+      MishkaAutomation.get_workflow!(workflow.id, ctx.opts).draft
+      |> MishkaAutomation.Workflow.Answerers.people()
+    end
+
+    test "who answers its cards shows today's people, changes, and says it holds from the next publish",
+         ctx do
+      [ann, bob, cleo] =
+        for name <- ~w(ann.one bob.two cleo.three), do: person!(ctx, name <> "@site.test")
+
+      stranger = person!(ctx, "sam.far@site.test", create_site!())
+      workflow = answering!(ctx, [ann])
+      master = create_user_with_permissions!(["*"], site_id: nil)
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+      for {person, now, next} <- [{ctx.admin, ann, bob}, {master, bob, cleo}] do
+        view = build_conn_for_host() |> log_in(person) |> settings(workflow)
+
+        assert has_element?(view, @chips, now.email |> to_string())
+        said = field_text(view, "answered_by")
+        assert said =~ "Steps that name nobody ask these people."
+        assert said =~ "A change here counts from the next publish."
+
+        view
+        |> element("[id^=multi-select-workflow-settings][id$=-answered_by]")
+        |> render_hook("relation_search", %{"filter" => "answered_by", "value" => "site.test"})
+
+        assert has_element?(view, @answered <> " [role=option]", next.email |> to_string())
+        refute has_element?(view, @answered <> " [role=option]", stranger.email |> to_string())
+
+        view |> toggle(next.id, "Next") |> toggle(now.id, "Now") |> save_settings(%{})
+
+        assert unmarked(render(view)) =~
+                 "The settings of &quot;Weekly digest&quot; are saved. Who answers its cards changes with the next publish."
+
+        assert unmarked(render(view)) =~ "Changes not published"
+        assert answerers(ctx, workflow) == [next.id]
+        assert has_element?(view, @chips, next.email |> to_string())
+        refute has_element?(view, @chips, now.email |> to_string())
+      end
+    end
+
+    test "who answers its cards can be emptied, and a draft says nothing of a publish", ctx do
+      ann = person!(ctx, "ann.one@site.test")
+
+      {:ok, workflow} =
+        ctx
+        |> draft!()
+        |> MishkaAutomation.Scope.update(:update_settings, %{answered_by: [ann.id]}, ctx.admin)
+
+      view = settings(ctx.conn, workflow)
+      refute field_text(view, "answered_by") =~ "next publish"
+
+      view |> toggle(ann.id, "Ann") |> save_settings(%{})
+      assert unmarked(render(view)) =~ "The settings of &quot;Weekly digest&quot; are saved."
+      refute unmarked(render(view)) =~ "Who answers its cards changes"
+      assert answerers(ctx, workflow) == []
+
+      save_settings(view, %{})
+      assert unmarked(render(view)) =~ "Nothing changed."
+    end
+
+    test "somebody who left is shown as such, holds no other save up, and can be taken out",
+         ctx do
+      [ann, bob] = for email <- ~w(ann.one@site.test bob.two@site.test), do: person!(ctx, email)
+      workflow = answering!(ctx, [ann, bob])
+      other = create_site!()
+
+      Ash.destroy!(ann, authorize?: false, tenant: ctx.site.id)
+
+      MishkaAutomation.Repo.query!("UPDATE users SET site_id = $1 WHERE id = $2", [
+        Ecto.UUID.dump!(other.id),
+        Ecto.UUID.dump!(bob.id)
+      ])
+
+      view = build_conn_for_host() |> log_in(ctx.admin) |> settings(workflow)
+      assert has_element?(view, @chips, "No longer here")
+      assert has_element?(view, @chips, words("no longer of this site"))
+
+      # Only a master reads who a person of another site is.
+      for told <- ["bob.two", "Bob Two"], do: refute(has_element?(view, @chips, told))
+      master = settings(ctx.conn, workflow)
+      assert has_element?(master, @chips, "bob.two@site.test")
+      assert has_element?(master, @chips, words("no longer of this site"))
+
+      save_settings(view, %{"keep_days" => "365"})
+      assert Enum.sort(answerers(ctx, workflow)) == Enum.sort([ann.id, bob.id])
+      assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).keep_days == 365
+
+      render_async(view)
+      view |> toggle(ann.id, "Ann") |> toggle(bob.id, "Bob") |> save_settings(%{})
+      assert answerers(ctx, workflow) == []
+    end
+
+    test "who answers its cards is read only in an archived workflow and for a lower role", ctx do
+      ann = person!(ctx, "ann.one@site.test")
+      workflow = answering!(ctx, [ann])
+
+      member =
+        create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+          site_id: ctx.site.id
+        )
+
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.project.id, user_id: member.id, role: :editor},
+        ctx.opts
+      )
+
+      shut = "fieldset[disabled] " <> @chips
+      view = build_conn_for_host() |> log_in(member) |> settings(workflow)
+      assert has_element?(view, shut, "ann.one@site.test")
+      refute has_element?(view, "[data-testid=settings-save]")
+
+      refute has_element?(settings(ctx.conn, workflow), shut)
+      archived = MishkaAutomation.archive_workflow!(workflow, ctx.opts)
+      view = settings(ctx.conn, archived)
+      assert has_element?(view, shut, "ann.one@site.test")
+      assert has_element?(view, "[data-testid=settings-save][disabled]")
+    end
+
+    test "two tabs that change who answers its cards ask, and one that did not takes theirs",
+         ctx do
+      [ann, bob, cleo] =
+        for name <- ~w(ann.one bob.two cleo.three), do: person!(ctx, name <> "@site.test")
+
+      workflow = answering!(ctx, [ann])
+      [view, tab, other] = for _tab <- 1..3, do: settings(ctx.conn, workflow)
+
+      type_settings(tab, %{"name" => "Monthly digest"})
+      toggle(view, bob.id, "Bob")
+      other |> toggle(cleo.id, "Cleo") |> save_settings(%{})
+
+      save_settings(tab, %{"name" => "Monthly digest"})
+      assert Enum.sort(answerers(ctx, workflow)) == Enum.sort([ann.id, cleo.id])
+
+      save_settings(view, %{})
+      assert field_text(view, "answered_by") =~ "Somebody changed this meanwhile."
+      assert Enum.sort(answerers(ctx, workflow)) == Enum.sort([ann.id, cleo.id])
+
+      save_settings(view, %{})
+      assert Enum.sort(answerers(ctx, workflow)) == Enum.sort([ann.id, bob.id])
+    end
+
     test "How it runs offers memory only where a master turned it on, says what it gives up, and saves",
          ctx do
       field = "[id^=workflow-settings][id$=-field-run_mode]"

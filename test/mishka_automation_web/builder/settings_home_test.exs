@@ -79,12 +79,22 @@ defmodule MishkaAutomationWeb.Builder.SettingsHomeTest do
     view
   end
 
-  # The Settings tab in a window of its own.
-  defp set(ctx, who, values) do
+  # The Settings tab in a window of its own, with `people` picked as who answers its cards.
+  defp set(ctx, who, values, people \\ []) do
     {:ok, view, _html} =
       build_conn_for_host()
       |> log_in(ctx.people[who])
       |> live("/admin/dashboard/automation/workflows/#{ctx.workflow.id}?tab=settings")
+
+    for person <- people do
+      view
+      |> element("[id^=multi-select-workflow-settings][id$=-answered_by]")
+      |> render_hook("relation_toggle", %{
+        "filter" => "answered_by",
+        "id" => person.id,
+        "label" => to_string(person.email)
+      })
+    end
 
     view |> form("[id^=workflow-settings] form") |> render_submit(%{"form" => values})
   end
@@ -139,6 +149,121 @@ defmodule MishkaAutomationWeb.Builder.SettingsHomeTest do
 
     :ok = written!(ctx.workflow)
     assert stored(ctx).max_run_seconds == 60
+  end
+
+  describe "who answers its cards, set there while the builder is open" do
+    setup ctx do
+      ann = create_user!(site_id: ctx.site.id, email: "ann.one@site.test")
+
+      ask = %{
+        "id" => "ask",
+        "group" => "main",
+        "type" => "approval",
+        "name" => "Ask",
+        "settings" => %{"prompt" => "Go?"}
+      }
+
+      draft = %{
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => [ask]
+      }
+
+      workflow =
+        create_workflow!(%{name: "Asks", project_id: ctx.project.id, draft: draft},
+          actor: ctx.people.master,
+          tenant: ctx.site.id
+        )
+
+      %{ctx | workflow: workflow} |> Map.put(:ann, ann)
+    end
+
+    defp line(view, step),
+      do: view |> element("#pb-graph-node-#{step} [data-testid=automation-step]") |> render()
+
+    defp newer?(view), do: has_element?(view, "[data-testid=builder-newer-draft]")
+
+    # The people picked in the Settings tab, and the open session once it holds them.
+    defp answering!(ctx, who, people, token) do
+      set(ctx, who, %{}, people)
+      assert_receive {:builder_session, ^token, {:saved, _how}}
+    end
+
+    for who <- [:master, :admin] do
+      test "shows at once, and the next save there keeps it (#{who})", ctx do
+        view = build(ctx, unquote(who), "ask")
+        token = session(ctx.workflow).token
+        :ok = DocumentSession.subscribe(token)
+        assert line(view, "ask") =~ "not set up yet"
+
+        answering!(ctx, unquote(who), [ctx.ann], token)
+        refute line(view, "ask") =~ "not set up yet"
+        refute newer?(view)
+        refute session(ctx.workflow).dirty?
+        setup = view |> element("#step-setup-ask-form") |> render() |> unmarked()
+        assert setup =~ "Left empty, the people of the workflow answer: Ann One."
+
+        typed(view, "form[id^=step-setup-ask]", %{"prompt" => "Really?"}, "prompt")
+        :ok = written!(ctx.workflow)
+
+        draft = stored(ctx).draft
+        assert Workflow.Answerers.people(draft) == [ctx.ann.id]
+        assert [%{"settings" => %{"prompt" => "Really?"}}] = draft["steps"]
+        refute newer?(view)
+      end
+    end
+
+    test "is one step to undo there, and holds what was typed before it", ctx do
+      view = build(ctx, :admin, "ask")
+      token = session(ctx.workflow).token
+      typed(view, "form[id^=step-setup-ask]", %{"prompt" => "Really?"}, "prompt")
+      :ok = written!(ctx.workflow)
+      :ok = DocumentSession.subscribe(token)
+
+      answering!(ctx, :admin, [ctx.ann], token)
+      {:ok, _session} = DocumentSession.undo(token)
+      :ok = written!(ctx.workflow)
+
+      draft = stored(ctx).draft
+      assert Workflow.Answerers.people(draft) == []
+      assert [%{"settings" => %{"prompt" => "Really?"}}] = draft["steps"]
+    end
+
+    test "comes with a run limit of the same save", ctx do
+      view = build(ctx, :admin, "trigger")
+      token = session(ctx.workflow).token
+      :ok = DocumentSession.subscribe(token)
+
+      set(ctx, :admin, %{"max_run_seconds" => "3600"}, [ctx.ann])
+      assert_receive {:builder_session, ^token, {:saved, _how}}
+      :ok = written!(ctx.workflow)
+      render(view)
+
+      limit = "[data-testid=trigger-run-limit] [name='form[max_run_seconds]'][value='3600']"
+      assert has_element?(view, limit)
+      assert %{max_run_seconds: 3600, draft: draft} = stored(ctx)
+      assert Workflow.Answerers.people(draft) == [ctx.ann.id]
+      refute newer?(view)
+    end
+
+    test "asks to reload where the session was behind already, and writes over nothing", ctx do
+      view = build(ctx, :admin, "ask")
+      opts = [actor: ctx.people.master, tenant: ctx.site.id]
+      :erlang.trace(view.pid, true, [:receive])
+
+      elsewhere = put_in(stored(ctx).draft, ["steps", Access.at(0), "name"], "Elsewhere")
+      behind = MishkaAutomation.save_draft!(stored(ctx), elsewhere, opts).draft_revision
+      assert_receive {:trace, _page, :receive, {:automation_newer_draft, ^behind}}
+
+      set(ctx, :admin, %{}, [ctx.ann])
+      revision = behind + 1
+      assert_receive {:trace, _page, :receive, {:automation_newer_draft, ^revision}}
+
+      assert newer?(view)
+      assert %{draft: draft, draft_revision: ^revision} = stored(ctx)
+      assert Workflow.Answerers.people(draft) == [ctx.ann.id]
+      assert [%{"name" => "Elsewhere"}] = draft["steps"]
+    end
   end
 
   test "a start that waits for an answer asks for each thing as the one it hangs on is picked",

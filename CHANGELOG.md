@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- "Who answers its cards" is in a workflow's Settings too, so its people can be changed after it is made: search and pick
+  up to 20 people of the site, or take out somebody who left. The change is one of the draft: it counts from the next
+  publish, which the field and the page say, and a published version keeps its people. The builder open elsewhere takes
+  the new people at once, as one step to undo. Before, they could be changed only in the Code view.
 - An approval, a question or a tool that asks first, whose step names nobody, asks the people picked under "Who answers
   its cards" as the workflow was made. The step's Setup says so with their names, the workflow's page, the Audit and a
   publish agree, and they hear of a new version when you tell them. A step that names its own people keeps them, and a
