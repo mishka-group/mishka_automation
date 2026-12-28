@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
 
   @draft %{
     "triggers" => [%{"type" => "manual"}],
+    "inputs" => %{"fields" => [%{"name" => "sku", "type" => "string", "label" => "Its SKU"}]},
     "groups" => [
       %{"key" => "collect", "name" => "Collect", "x" => 40, "y" => 40},
       %{"key" => "tell", "name" => "Tell", "x" => 400, "y" => 40}
@@ -168,6 +169,16 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
              view,
              "#{window} [data-testid=builder-form-foot] [data-testid=builder-form-save]"
            )
+  end
+
+  test "an input the workflow declares is offered by its name, in the window and as a chip", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "fetch"))
+    assert has_element?(view, "[data-testid=step-value]", "input.sku")
+
+    assert view |> opened() |> element(@picker) |> render() =~ "input.sku"
   end
 
   test "a path that starts nowhere a run holds is refused in words", %{
