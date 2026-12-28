@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Hub.Page.ToolArgs do
   person, on a site they may act on, and checks what was typed, by its schema and then by the
   tool's own action (`MishkaAutomation.Hub.DryRun.refused/3`). A refused field has one sentence
   under it, and the page brings the person to the first one
-  (`MishkaAutomationWeb.Hub.Tryout.refused/2`); else the record carries the checked arguments (`checked`) and the page calls the tool
+  (`MishkaAutomationWeb.Helpers.to_refused/2`); else the record carries the checked arguments (`checked`) and the page calls the tool
   through the hub's door, the one place that decides.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]

@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- When a template's question is refused, in its setup or in the Use window, the page goes to the first refused one and
+  puts the cursor there, also under "More options". Before, it stayed at the first question, so a refused one further down
+  was not seen.
 - A try of a workflow made from a template opens with the template's own sample, all of it, and with the answers given in
   the setup: a GitHub template tries with the repository you named, so its steps run instead of saying that the call is
   about another one. Another start picked fills the values of that start.

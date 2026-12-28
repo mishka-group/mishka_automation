@@ -218,18 +218,6 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   def to_result(socket, target, result),
     do: Helpers.after_submit(socket, target, JS.focus(to: "#" <> result))
 
-  @doc """
-  The page's answer to a refused form (`{:form_failed, id, failure}`): brings the person to its first
-  refused field, which the browser scrolls to. The form's own move ends at the first field, since all
-  of them are the keys of one map.
-  """
-  @spec refused(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
-  def refused(socket, form_id) do
-    target = form_id <> "-form-wrapper"
-    first = "##{target} :not(:has(> [data-invalid]) ~ *) > [data-invalid]"
-    Helpers.after_submit(socket, target, JS.focus_first(to: first))
-  end
-
   defp standing(socket, name) do
     case caller(socket) do
       {:ok, caller} -> Catalog.standing(caller, @group, name)

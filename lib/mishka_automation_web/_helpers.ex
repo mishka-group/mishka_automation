@@ -124,4 +124,23 @@ defmodule MishkaAutomationWeb.Helpers do
   @doc "Gives the focus to the element `id`, which also scrolls to it, once the answer is drawn (`after_submit/3`)."
   @spec focus_after_submit(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
   def focus_after_submit(socket, id), do: after_submit(socket, id, JS.focus(to: "#" <> id))
+
+  @doc """
+  A page's answer to a refused Gervaz form (`{:form_failed, form_id, failure}` of its
+  `notify_failed`) whose questions are the keys of a map: gives the focus to the first refused
+  question, which the browser scrolls to. The form's own move ends at the map's first question,
+  refused or not, so a refused one further down stays out of sight.
+  """
+  @spec to_refused(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def to_refused(socket, form_id) do
+    target = form_id <> "-form-wrapper"
+    after_submit(socket, target, JS.focus_first(to: first_refused("#" <> target)))
+  end
+
+  # The first refused question in `form`: none is inside it, and none stands before it.
+  defp first_refused(form) do
+    before = "#{form} :is([data-invalid], :has([data-invalid])) ~ *"
+
+    "#{form} [data-invalid]:not(:has([data-invalid])):not(#{before}, #{before} *)"
+  end
 end

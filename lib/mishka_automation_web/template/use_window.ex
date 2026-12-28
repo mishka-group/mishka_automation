@@ -141,6 +141,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
           resource={UseForm}
           current_user={@context.actor}
           submit={:external}
+          notify_failed
           defaults={
             %{
               template: @entry.key,

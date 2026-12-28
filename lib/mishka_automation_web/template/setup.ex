@@ -645,6 +645,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
               resource={AnswersForm}
               current_user={@context.actor}
               submit={:external}
+              notify_failed
               defaults={
                 %{
                   template: @entry.key,

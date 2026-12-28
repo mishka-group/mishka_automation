@@ -1258,6 +1258,50 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
         refute unmarked(render(view)) =~ "The minimum number"
       end
     end
+
+    # The one question the browser gives the focus to when the form `at` is refused.
+    defp brought_to(view, at) do
+      wrapper = view |> element(at) |> render() |> attribute("id")
+      assert [["focus_first", %{"to" => to}]] = after_submit(view, wrapper <> "-wrapper")
+
+      [question] =
+        view |> render() |> LazyHTML.from_document() |> LazyHTML.query(to) |> Enum.to_list()
+
+      question |> LazyHTML.query("[name]") |> LazyHTML.attribute("name") |> hd()
+    end
+
+    defp attribute(html, name) do
+      [value | _inside] = html |> LazyHTML.from_fragment() |> LazyHTML.attribute(name)
+      value
+    end
+
+    test "is brought into sight, the first of them, in the setup and in the Use window, for a site admin and a master",
+         ctx do
+      MishkaAutomation.Test.BlogDesk.install!()
+      good = %{"approver" => "role:editor", "budget" => "20", "day_limit" => "5"}
+      setup = "[data-testid=template-questions] form"
+      window = "[data-testid=template-use-window] form[phx-submit=save]"
+
+      # The second is wrong alone; in the setup it is one of "More options", which opens for it.
+      late = %{"answers" => good, "more" => %{"words" => "x"}}
+      later = %{"answers" => %{good | "day_limit" => "x"}}
+
+      for {conn, site} <- [{ctx.site_conn, ""}, {ctx.conn, "&site=#{ctx.site.id}"}],
+          {query, at, second, name} <- [
+            {"step=3", setup, late, "form[more][words]"},
+            {"use=1", window, later, "form[answers][day_limit]"}
+          ] do
+        {:ok, view, _html} = live(conn, @root <> "?template=url_to_draft&" <> query <> site)
+        render_async(view)
+
+        both = put_in(second, ["answers", "budget"], "x")
+        view |> element(at) |> render_submit(%{"form" => both})
+        assert brought_to(view, at) == "form[answers][budget]"
+
+        view |> element(at) |> render_submit(%{"form" => second})
+        assert brought_to(view, at) == name
+      end
+    end
   end
 
   describe "a reload" do

@@ -675,6 +675,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     {:noreply, assign(socket, :use_instead, picked)}
   end
 
+  def handle_info({:form_failed, "template-" <> _form = form_id, _failure}, socket),
+    do: {:noreply, Helpers.to_refused(socket, form_id)}
+
   def handle_info(message, socket) do
     send_update(Setup, id: Setup.panel(), heard: message)
     {:noreply, socket}
