@@ -2443,6 +2443,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     end
   end
 
+  defp rename!(from, to), do: Repo.query!("ALTER TABLE #{from} RENAME TO #{to}")
+
   describe "the Checks and evals tab of a workflow with an AI step" do
     test "its suite has no case yet, says so, and opens on its own page", ctx do
       step = %{
@@ -2478,8 +2480,35 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=checks-suite-sub]", "No case yet")
       refute has_element?(view, "[data-testid=checks-run-suite]")
       assert has_element?(view, "[data-testid=checks-open-suite][href*='/automation/evals/']")
+
+      # Cases that can't be read say so, and are read again in place.
+      suite =
+        MishkaAutomation.EvalSuite
+        |> Ash.Query.filter(workflow_id == ^workflow.id)
+        |> Ash.read_one!(ctx.opts)
+
+      Ash.Seed.seed!(MishkaAutomation.EvalCase, %{
+        suite_id: suite.id,
+        site_id: ctx.site.id,
+        name: "The mugs"
+      })
+
+      rename!("mishka_automation_eval_results", "mishka_automation_eval_results_gone")
+      ExUnit.CaptureLog.capture_log(fn -> send(self(), {:view, checks(ctx, workflow)}) end)
+      assert_received {:view, view}
+      failed = "[data-testid=checks-suite] [data-testid=panel-proof-error]"
+      assert has_element?(view, failed, "Its eval suite could not be read.")
+      refute has_element?(view, "[data-testid=checks-case]")
+
+      rename!("mishka_automation_eval_results_gone", "mishka_automation_eval_results")
+      view |> element("[data-testid=panel-proof-retry]", "Try again") |> render_click()
+      render_async(view)
+      refute has_element?(view, failed)
+      assert has_element?(view, "[data-testid=checks-case]", "The mugs")
     end
   end
+
+  defp checks(ctx, workflow), do: ctx.conn |> open(workflow, "?tab=checks") |> settled()
 
   # Earns the site's rule for level 3 with finished runs, then asks for it with `reason`.
   defp level_card!(ctx, workflow, reason) do
