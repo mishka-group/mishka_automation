@@ -497,6 +497,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       socket
       |> assign(:moving, nil)
       |> settings_saved(changed)
+      |> settings_anew()
     else
       {:error, error} -> socket |> assign(:moving, nil) |> Actions.refused(error)
     end
@@ -533,6 +534,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     send_update(MishkaAutomationWeb.Workflow.Tabs.Settings,
       id: "workflow-tab-settings",
       dirty: false
+    )
+
+    socket
+  end
+
+  # A move saves what the form holds after the form stopped its own save (`SettingsForm.before_save/2`),
+  # so it does not know that it is saved.
+  defp settings_anew(socket) do
+    send_update(MishkaAutomationWeb.Workflow.Tabs.Settings,
+      id: "workflow-tab-settings",
+      anew: true
     )
 
     socket

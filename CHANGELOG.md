@@ -56,6 +56,8 @@
   anybody else. Somebody named who loses that access stays named, and the field says so and how many they are; the
   Audit warns of an approval or a question that names only such people. Before, every account of the site could be
   picked, and a card that asked only such a person waited until somebody else answered.
+- Settings that move a workflow to another project are saved as any others: the form holds no changes after it. Before,
+  it still said "Changes not saved" and the next link asked whether to leave.
 - "Version" on a workflow's page tells when its live version was published and whether the draft has changes. Before, it
   told when the workflow itself was last changed, so raising its level read as a new version.
 - The Workflows list shows the newest first and says how it is sorted: "Sort by" Created, Last changed, Name or Needs you

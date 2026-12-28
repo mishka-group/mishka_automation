@@ -2460,6 +2460,17 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       render_submit(view, "question_confirm", %{})
       moved = MishkaAutomation.get_workflow!(workflow.id, ctx.opts)
       assert {moved.project_id, moved.keep_days} == {other.id, 30}
+
+      # Saved, so nothing is left to lose, and the form begins again from what is kept.
+      refute view |> settled() |> has_element?("[data-testid=settings-dirty]")
+      refute Leaving.armed?(view)
+
+      view
+      |> form("[id^=workflow-settings] form", %{"form" => %{"keep_days" => "365"}})
+      |> render_change()
+
+      assert has_element?(view, "[data-testid=settings-dirty]")
+      assert Leaving.armed?(view)
     end
 
     test "a move between two projects of one name says which is which", ctx do
