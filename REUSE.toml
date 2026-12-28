@@ -24,6 +24,7 @@ SPDX-License-Identifier = "Apache-2.0"
 [[annotations]]
 path = [
   "docs/artifacts/**/images/*.webp",
+  "docs/artifacts/**/images/*.gif",
   "docs/artifacts/**/img/*.webp",
   "docs/artifacts/archive/automation-test-guide/index.html",
   "docs/artifacts/archive/mcp-hub-real-agent-test/index.html",

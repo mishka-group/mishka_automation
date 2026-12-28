@@ -49,6 +49,7 @@ whether it is current.
 | [adr/](adr/), [adr/adr-template.md](adr/adr-template.md) | one decision per file, and the template of a new one | current |
 | [handoffs/](handoffs/), [handoffs/README.md](handoffs/README.md) | one file per finished task; the newest is the handoff; how one is written | current |
 | [artifacts/](artifacts/README.md) | illustrated guides, one folder per slug; optional reading | current |
+| [artifacts/guides/workflows/](artifacts/guides/workflows/index.html) | slug workflows: the Workflows page for a CMS admin on the first day, with a developer part in each section | current |
 | [artifacts/workflow-builder-guide/](artifacts/workflow-builder-guide/index.html) | slug workflow-builder-guide: an illustrated guide to every builder option | current |
 | [artifacts/mcp-hub-guide/](artifacts/mcp-hub-guide/index.html) | slug mcp-hub-guide: an illustrated first-day guide to the MCP hub, section by section | current |
 | [artifacts/archive/automation-test-guide/](artifacts/archive/automation-test-guide/index.html) | slug automation-test-guide, old, kept for reference: test every page that is not AI, step by step, as master and site admin | current |
