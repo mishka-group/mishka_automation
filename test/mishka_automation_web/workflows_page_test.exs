@@ -1297,6 +1297,59 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert %{"Lane 1" => :active, "Lane 2" => :active, "Lane 3" => :active} = states.()
   end
 
+  test "the selection bar offers only what fits the open view, and says how many ticked rows it hides",
+       ctx do
+    on = workflow(ctx, "On")
+    off = ctx |> workflow("Off") |> MishkaAutomation.pause_workflow!(%{}, opts(ctx))
+    draft = workflow(ctx, "Idea", false)
+
+    offered = fn view ->
+      for kind <- ~w(run_now pause resume move archive),
+          has_element?(view, "[data-testid=workflows-bulk-#{kind}]"),
+          do: kind
+    end
+
+    view = open(ctx.conn)
+    tick(view, :rows, [on, off, draft])
+    assert has_element?(view, "[data-testid=workflows-selection-count]", words("3 selected"))
+    assert offered.(view) == ~w(run_now pause resume move archive)
+
+    for {chip, fitting} <- [
+          paused: ~w(resume move archive),
+          draft: ~w(move archive),
+          healthy: ~w(run_now pause move archive)
+        ] do
+      view |> element("[data-testid=workflows-chip-#{chip}]") |> render_click()
+      settled(view)
+      assert offered.(view) == fitting
+
+      assert has_element?(
+               view,
+               "[data-testid=workflows-selection-count]",
+               words("1 selected, 2 hidden by the filters")
+             )
+    end
+  end
+
+  test "the rows a page are the sizes the table declares, and another one is not taken", ctx do
+    workflow(ctx, "Lane")
+    view = open(ctx.conn, @path <> "?per=50")
+    sizes = view |> element("[data-testid=workflows-per]") |> render() |> LazyHTML.from_fragment()
+
+    declared = MishkaGervaz.Resource.Info.Table.page_size_options(Workflow)
+
+    assert sizes |> LazyHTML.query("option") |> LazyHTML.attribute("value") ==
+             Enum.map(declared, &to_string/1)
+
+    assert has_element?(view, "[data-testid=workflows-per] option[value='50'][selected]")
+    view |> form("#workflows-per-form", %{"per" => "20"}) |> render_change()
+    settled(view)
+    assert has_element?(view, "[data-testid=workflows-per] option[value='20'][selected]")
+
+    view = open(ctx.conn, @path <> "?per=7")
+    assert has_element?(view, "[data-testid=workflows-per] option[value='20'][selected]")
+  end
+
   for {filter, path} <- [search: "?q=Lane", state: "?state=healthy", none: ""],
       ticked <- [:rows, :page] do
     test "archived together, the ticked rows leave the list and nothing stays ticked (#{filter}, #{ticked})",

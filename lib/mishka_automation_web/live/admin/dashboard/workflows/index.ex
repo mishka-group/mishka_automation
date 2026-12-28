@@ -224,7 +224,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   def handle_event("clear", _params, socket),
     do: {:noreply, patch(socket, Map.new(@filters, &{&1, nil}))}
 
-  def handle_event("per", %{"per" => per}, socket) when per in ["20", "50"],
+  def handle_event("per", %{"per" => per}, socket) when is_binary(per),
     do: {:noreply, patch(socket, %{"per" => per})}
 
   def handle_event("page", %{"page" => page}, socket),

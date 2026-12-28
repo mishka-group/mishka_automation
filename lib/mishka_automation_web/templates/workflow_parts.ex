@@ -94,6 +94,19 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     end
   end
 
+  @doc """
+  Whether the bulk action `kind` can change a row of the open view: under the chip Paused or Draft
+  nothing runs and nothing is paused, and only a paused workflow is turned on.
+  """
+  @spec fits_view?(:run_now | :pause | :resume, map()) :: boolean()
+  def fits_view?(kind, %{filter_values: %{state: chip}}) when chip in ["paused", "draft"],
+    do: kind == :resume and chip == "paused"
+
+  def fits_view?(kind, %{filter_values: %{state: "" <> chip}}) when chip != "",
+    do: kind != :resume
+
+  def fits_view?(_kind, _every_state), do: true
+
   ## The view
 
   @doc """

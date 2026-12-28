@@ -311,8 +311,9 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
   end
 
   @doc """
-  The dark selection bar, while a row is ticked: how many, "Select all <total> that match", the
-  bulk actions, the rule of levels and the close button.
+  The dark selection bar, while a row is ticked: how many, and how many more the filters hide,
+  "Select all <total> that match", the bulk actions that fit the open view (their `visible`), the
+  rule of levels and the close button.
   """
   attr(:state, :map, required: true)
   attr(:static, :map, required: true)
@@ -327,6 +328,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     assigns =
       assigns
       |> assign(:count, count)
+      |> assign(:hidden, hidden(state, count))
+      |> assign(:actions, Enum.filter(assigns.static.bulk_actions, &fits?(&1, state)))
       |> assign(:show?, state.select_all? or count > 0)
       |> assign(:all_match?, state.select_all?)
       |> assign(:total, total)
@@ -342,9 +345,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
       data-testid="workflows-selection"
     >
       <span class="text-[12.5px] font-bold" data-testid="workflows-selection-count">
-        {if @all_match?,
-          do: gettext("All {$count} that match are selected", count: Localized.number(@count)),
-          else: gettext("{$count} selected", count: Localized.number(@count))}
+        {selected_text(@count, @hidden, @all_match?)}
       </span>
       <button
         :if={@offer_all?}
@@ -358,7 +359,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
       </button>
       <span class="h-[18px] w-px bg-white/20"></span>
       <button
-        :for={action <- @static.bulk_actions}
+        :for={action <- @actions}
         type="button"
         phx-click="bulk_action"
         phx-value-action={action.name}
@@ -386,6 +387,26 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     """
   end
 
+  defp selected_text(count, _hidden, true),
+    do: gettext("All {$count} that match are selected", count: Localized.number(count))
+
+  defp selected_text(count, 0, false),
+    do: gettext("{$count} selected", count: Localized.number(count))
+
+  defp selected_text(count, hidden, false),
+    do:
+      gettext("{$count} selected, {$hidden} hidden by the filters",
+        count: Localized.number(count),
+        hidden: Localized.number(hidden)
+      )
+
+  # The ticked rows the list doesn't hold now: a bulk action leaves them out.
+  defp hidden(%{select_all?: true}, _count), do: 0
+  defp hidden(state, count), do: MapSet.size(state.selected_ids) - count
+
+  defp fits?(%{visible: visible}, state) when is_function(visible, 1), do: visible.(state)
+  defp fits?(%{visible: visible}, state), do: visible in [nil, state.archive_status]
+
   @doc "Whether every row on the page is ticked."
   @spec page_ticked?(map()) :: boolean()
   def page_ticked?(%{shown_ids: shown} = state) do
@@ -407,8 +428,12 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     Enum.reduce(ids, %JS{}, &JS.push(&2, "toggle_select", value: %{id: &1}, target: myself))
   end
 
-  @doc "The pages under the lanes: \"Show 20 / 50 a page\" and the page buttons of #28."
+  @doc """
+  The pages under the lanes: "Show 20 / 50 a page" (the table's `page_size_options`) and the page
+  buttons of #28.
+  """
   attr(:state, :map, required: true)
+  attr(:static, :map, required: true)
 
   def pages(assigns) do
     state = assigns.state
@@ -438,7 +463,13 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
           data-testid="workflows-per"
           class="h-7 cursor-pointer rounded-lg border border-[#ecebe6] bg-[#faf9f6] px-1.5 text-[11.5px] font-bold text-[#3a382f] outline-none"
         >
-          <option :for={size <- [20, 50]} value={size} selected={size == @per}>{size}</option>
+          <option
+            :for={size <- @static.page_size_options}
+            value={size}
+            selected={size == @per}
+          >
+            {size}
+          </option>
         </select>
         {gettext("a page")}
       </form>

@@ -343,6 +343,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
       bulk_actions do
         action :run_now do
+          visible &WorkflowParts.fits_view?(:run_now, &1)
           handler &WorkflowParts.picked(:run_now, &1, &2)
 
           ui do
@@ -351,6 +352,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         end
 
         action :pause do
+          visible &WorkflowParts.fits_view?(:pause, &1)
           handler &WorkflowParts.picked(:pause, &1, &2)
 
           ui do
@@ -359,6 +361,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         end
 
         action :resume do
+          visible &WorkflowParts.fits_view?(:resume, &1)
           handler &WorkflowParts.picked(:resume, &1, &2)
 
           ui do
