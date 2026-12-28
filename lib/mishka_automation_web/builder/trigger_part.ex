@@ -338,8 +338,8 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
 
   @doc """
   The ops that remove the start whose trigger node is `id`, as one undo step: the trigger node,
-  and its start group too when it holds nothing else (no step, no group inside it, no pipe).
-  Otherwise the group stays with its steps, which no start reaches any more, as the Audit says,
+  and its start group too when it holds nothing else (no step, no group inside it), with the
+  pipes of that group. Otherwise the group stays with its steps, which no start reaches any more, as the Audit says,
   and every pipe that joins another line into or out of the start's line goes with the trigger:
   that line is in no start's line any more, so such a pipe would join nothing. Nothing else is
   removed. The main start is never removed. The ops go through the editor's
@@ -373,9 +373,20 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
     trigger_op = %{"kind" => "remove_node", "id" => id}
 
     case alone?(document, id, group) do
-      true -> [trigger_op, %{"kind" => "remove_container", "id" => group}]
-      false -> [trigger_op | meet_ops(document, id)]
+      true ->
+        pipes = Enum.uniq(own_ops(document, group) ++ meet_ops(document, id))
+        [trigger_op | pipes] ++ [%{"kind" => "remove_container", "id" => group}]
+
+      false ->
+        [trigger_op | meet_ops(document, id)]
     end
+  end
+
+  # The pipes that leave or enter the start's own group.
+  defp own_ops(document, group) do
+    for edge <- edges(document),
+        group in [Helpers.field(edge, :from), Helpers.field(edge, :to)],
+        do: %{"kind" => "remove_edge", "id" => Helpers.field(edge, :id)}
   end
 
   # The pipes that join another line into or out of the line of the start `id`.
@@ -394,11 +405,7 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
       nodes(document),
       &(Helpers.field(&1, :container) == group and Helpers.field(&1, :id) != id)
     ) and
-      not Enum.any?(containers(document), &(Helpers.field(&1, :parent) == group)) and
-      not Enum.any?(
-        edges(document),
-        &(group in [Helpers.field(&1, :from), Helpers.field(&1, :to)])
-      )
+      not Enum.any?(containers(document), &(Helpers.field(&1, :parent) == group))
   end
 
   defp removed_words(document, node),

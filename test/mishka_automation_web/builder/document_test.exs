@@ -474,7 +474,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
       assert [%{node: "trigger_2"}] =
                MishkaAutomationWeb.Builder.Audit.pinned(
-                 [%{"message" => "Trigger 2 has no step to start at.", "trigger" => 2}],
+                 [%{"message" => "\"Start 2\" has no step to start at.", "trigger" => 2}],
                  plain
                )
     end

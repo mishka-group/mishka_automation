@@ -157,6 +157,38 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     assert part(workflow, "trigger_2") && group(workflow, "start_2")
   end
 
+  test "a start alone in its group takes the group and its line away, and the steps it led to stay",
+       ctx do
+    draft = two_starts([%{"from" => "start_2", "to" => "back", "kind" => "always"}])
+    alone = %{"key" => "start_2", "name" => "Start 2", "x" => 40, "y" => 700}
+    [main, second] = draft["triggers"]
+
+    workflow =
+      workflow!(ctx, %{
+        draft
+        | "groups" => draft["groups"] ++ [alone],
+          "triggers" => [main, %{second | "group" => "start_2"}]
+      })
+
+    assert {:error, errors} = Draft.definition(%{workflow.draft | "pipes" => []})
+    assert [%{message: said}] = Enum.filter(errors, &(&1[:trigger] == 2))
+    assert unmarked(said) == ~s("Start 2" has no step to start at.)
+
+    {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+    before = length(session(workflow).past)
+    choose(view, "trigger_2")
+    view |> element("#trigger-remove-start") |> render_click()
+
+    assert is_nil(part(workflow, "trigger_2")) and is_nil(group(workflow, "start_2"))
+    assert session(workflow).document.edges == []
+    assert part(workflow, "refund").container == "back"
+    assert length(session(workflow).past) == before + 1
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert part(workflow, "trigger_2") && group(workflow, "start_2")
+    assert match?([_line], session(workflow).document.edges)
+  end
+
   test "removing a start another line meets into names that line first", ctx do
     workflow = workflow!(ctx, two_starts([%{"from" => "main", "to" => "back", "kind" => "meet"}]))
     {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))

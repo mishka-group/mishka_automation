@@ -374,7 +374,7 @@ defmodule MishkaAutomation.Workflow.Definition do
         graph
         |> Kernel.++(line_reads(graph, %{parts | triggers: triggers}, by_id))
         |> Kernel.++(input_reads(graph, %{parts | triggers: triggers}))
-        |> Kernel.++(entry_errors(triggers, by_id))
+        |> Kernel.++(entry_errors(triggers, parts.groups, by_id))
         |> Kernel.++(paths)
         |> checked(Map.merge(attrs, %{parts | triggers: triggers}))
 
@@ -459,24 +459,32 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp entered([main | others], [first | _steps]),
     do: [%{main | key: Trigger.main_key(), entry: main.entry || first.id} | others]
 
-  defp entry_errors(triggers, by_id) do
+  # A start is called by its group's name, as the canvas calls it.
+  defp entry_errors(triggers, groups, by_id) do
     triggers
+    |> Draft.start_names(groups)
+    |> Enum.zip_with(triggers, fn {_key, name}, trigger -> {name, trigger} end)
     |> Enum.with_index(1)
-    |> Enum.flat_map(fn {trigger, n} -> found(entry_error(trigger, n, by_id)) end)
+    |> Enum.flat_map(fn {{name, trigger}, n} -> found(entry_error(trigger, {name, n}, by_id)) end)
   end
 
-  defp entry_error(%{entry: nil}, n, _by_id),
-    do: error(:triggers, gettext("Trigger {$n} has no step to start at.", n: n), trigger: n)
-
-  defp entry_error(%{entry: id}, n, by_id) when not is_map_key(by_id, id),
+  defp entry_error(%{entry: nil}, {name, n}, _by_id),
     do:
       error(
         :triggers,
-        gettext("Trigger {$n} starts at {$id}, which is not a step.", n: n, id: id),
+        gettext("\"{$start}\" has no step to start at.", start: name),
         trigger: n
       )
 
-  defp entry_error(_trigger, _n, _by_id), do: nil
+  defp entry_error(%{entry: id}, {name, n}, by_id) when not is_map_key(by_id, id),
+    do:
+      error(
+        :triggers,
+        gettext("\"{$start}\" starts at {$id}, which is not a step.", start: name, id: id),
+        trigger: n
+      )
+
+  defp entry_error(_trigger, _start, _by_id), do: nil
 
   @doc """
   Builds one part of a shape with its own module: the built part as it is, or a map (or nothing,

@@ -4,6 +4,8 @@
 
 - Initial version
 - Automation runs on mishka_cms_core 0.0.11-alpha.4 and mishka_cms_builder 0.0.6-alpha.3. What an admin sees of it:
+  - "Remove this start" takes a start's group away with it when nothing but the start is in it, also when a line leaves it:
+    the empty group stopped the publish. The Audit names a start as the canvas does ("Start 2" has no step to start at.).
   - Windows that lost what was typed ask "Discard your changes?" first: "Use for a job", "Test it" of a channel, "Try its
     form" of a step, "Try" of a tool, "Where does it belong?" of a capture, "Run this case on another model", and a
     project's People.
