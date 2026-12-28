@@ -337,18 +337,18 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
       text =
         document
         |> Code.code(%{})
-        |> edit(~s("level": 2), ~s("level": 3))
+        |> edit(~s("limits": {), ~s("limits": {"level": 3, ))
         |> edit(~s("Fetch the page"), ~s("Fetch it"))
 
       assert {:ok, read} = Code.from_code(text, document, %{})
       draft = Document.to_draft(read)
-      assert draft["limits"]["level"] == 2
+      refute Map.has_key?(draft["limits"], "level")
       assert "Fetch it" in Enum.map(draft["steps"], & &1["name"])
 
       assert_received {:kind_flash, :info, said}
 
       assert unmarked(said) ==
-               ~s("limits.level" stays 2: a level is raised and lowered on the workflow's Trust tab, never in the code.)
+               ~s("limits.level" is not taken over: a level is raised and lowered on the workflow's Trust tab, never in the code.)
     end
 
     test "each key another place writes is said with its step or group and why" do

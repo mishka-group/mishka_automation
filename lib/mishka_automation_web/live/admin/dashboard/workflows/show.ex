@@ -73,7 +73,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomation.Settings.{StandIns, Switch}
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, RaiseForm, SettingsForm}
-  alias MishkaAutomation.Workflow.{RaiseBack, Readable, Trust}
+  alias MishkaAutomation.Workflow.{Readable, Trust}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Memory, as: ControlMemory
   alias MishkaAutomationWeb.Leave
@@ -696,7 +696,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     do: {:noreply, Windows.close(socket, RaiseWindow.id())}
 
   def handle_info({:toast_undo, {:raise_undo, id}}, socket),
-    do: {:noreply, socket |> take_back(id) |> reload()}
+    do: {:noreply, socket |> RaiseWindow.take_back(id) |> reload()}
 
   def handle_info({:workflow_settings_move, values}, socket),
     do: {:noreply, ask_move(socket, values)}
@@ -1011,23 +1011,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     do: Toast.push(socket, :warn, Trust.failing_text())
 
   defp open_raise(socket, _workflow, _not_offered), do: socket
-
-  defp take_back(socket, id) do
-    case RaiseBack.straight(id, socket.assigns.current_user) do
-      {:ok, workflow} ->
-        Toast.push(
-          socket,
-          :ok,
-          gettext("Taken back. \"{$name}\" is at level {$n} again.",
-            name: workflow.name,
-            n: workflow.level
-          )
-        )
-
-      {:error, why} ->
-        Toast.push(socket, :warn, RaiseWindow.refused(why))
-    end
-  end
 
   defp label(part), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)
 

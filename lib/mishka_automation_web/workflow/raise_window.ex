@@ -19,8 +19,8 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
 
   ## Test ids
 
-  `workflow-raise-window`, `raise-anyway-missing` (each line), `raise-anyway-steps` (each line, with
-  `data-way` and `data-count`), `raise-anyway-dropped`, `raise-anyway-cancel`, `raise-anyway-save`.
+  `workflow-raise-window`, `raise-anyway-start` (where the focus starts), `raise-anyway-missing` (each line), `raise-anyway-steps` (each line, with
+  `data-way` and `data-count`), `raise-anyway-no-steps`, `raise-anyway-dropped`, `raise-anyway-cancel`, `raise-anyway-save`.
   """
 
   use Phoenix.Component
@@ -33,10 +33,11 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Trust.{Checklist, Gate}
   alias MishkaAutomation.Workflow.Page.RaiseForm
-  alias MishkaAutomation.Workflow.{States, Trust}
+  alias MishkaAutomation.Workflow.{RaiseBack, States, Trust}
   alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaAutomationWeb.Workflow.Page
   alias MishkaCmsCoreWeb.Live.Admin.Windows
+  alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
 
   @id "workflow-raise-window"
@@ -171,6 +172,10 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
       request_close={Windows.ask_close(@id)}
       class="sm:w-[min(640px,calc(100vw-48px))]"
     >
+      <%!-- The focus starts here, above the text, and not in the form's first field below it. --%>
+      <div data-panel-focus data-testid="raise-anyway-start">
+        <span tabindex="-1" class="block outline-none"></span>
+      </div>
       <div class="flex flex-col gap-3 px-6 pt-[18px] text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
         <p
           :if={@raising.dropped}
@@ -205,7 +210,17 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
           <h3 class="m-0 text-[12.5px] font-bold text-[#17161a]">
             {gettext("Its live version at level {$n}", n: @raising.to)}
           </h3>
-          <ul class="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">
+          <p
+            :if={@raising.steps == %{}}
+            class="m-0 mt-1.5"
+            data-testid="raise-anyway-no-steps"
+          >
+            {gettext("Its steps only steer the run, so no level asks a person about them.")}
+          </p>
+          <ul
+            :if={@raising.steps != %{}}
+            class="m-0 mt-1.5 flex list-none flex-col gap-1 p-0"
+          >
             <li
               :for={way <- @ways}
               :if={count = @raising.steps[way] || (way in [:alone, :ask] && 0)}
@@ -255,7 +270,7 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
   defp way_text(:alone, count),
     do:
       gettext(
-        ".input {$count :number}\n.match $count\none {{1 step runs alone.}}\n* {{{$count} steps run alone.}}",
+        ".input {$count :number}\n.match $count\n0 {{No step runs alone.}}\none {{1 step runs alone.}}\n* {{{$count} steps run alone.}}",
         count: count
       )
 
@@ -269,7 +284,7 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
   defp way_text(:ask, count),
     do:
       gettext(
-        ".input {$count :number}\n.match $count\none {{1 step still asks a person.}}\n* {{{$count} steps still ask a person.}}",
+        ".input {$count :number}\n.match $count\n0 {{No step asks a person any more.}}\none {{1 step still asks a person.}}\n* {{{$count} steps still ask a person.}}",
         count: count
       )
 
@@ -280,8 +295,28 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
         count: count
       )
 
-  @doc "Why a raise was not taken back, as its toast says it."
-  @spec refused(term()) :: String.t()
-  def refused(why) when is_binary(why), do: why
-  def refused(error), do: States.message(error)
+  @doc """
+  Takes back the raise the reader made of the workflow `id` with no request
+  (`MishkaAutomation.Workflow.RaiseBack.straight/3`) and says in a toast where it stands, or why not.
+  """
+  @spec take_back(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def take_back(socket, id) do
+    case RaiseBack.straight(id, socket.assigns.current_user) do
+      {:ok, workflow} ->
+        Toast.push(
+          socket,
+          :ok,
+          gettext("Taken back. \"{$name}\" is at level {$n} again.",
+            name: workflow.name,
+            n: workflow.level
+          )
+        )
+
+      {:error, why} ->
+        Toast.push(socket, :warn, refused(why))
+    end
+  end
+
+  defp refused(why) when is_binary(why), do: why
+  defp refused(error), do: States.message(error)
 end

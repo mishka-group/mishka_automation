@@ -8,6 +8,9 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   transaction. With `source: :draft` it publishes the draft; with `source: :version` it publishes
   the version named by the `:version_id` argument again, which also becomes the draft.
 
+  Neither moves the workflow's level: the version and the draft take the one the workflow has now, so
+  an earlier version never brings back the level it was published at, up or down, past the ledger.
+
   A draft is compiled and built with `MishkaAutomation.Workflow.Draft.definition/3`, a step that
   sets no tries taking the workflow's `step_retries` ("When a step fails"), a version
   again with `MishkaAutomation.Workflow.Definition.builder/1`; when it does not build, the action
@@ -164,7 +167,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   defp outcome(%Changeset{}), do: :refused
 
   defp source(:draft, changeset),
-    do: {:ok, changeset.data.draft, Changeset.get_argument(changeset, :note)}
+    do: {:ok, at_level(changeset.data.draft, changeset), Changeset.get_argument(changeset, :note)}
 
   defp source(:version, changeset) do
     version_id = Changeset.get_argument(changeset, :version_id)
@@ -174,6 +177,10 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
     |> Ash.read_one(tenant: changeset.tenant, authorize?: false)
     |> restored(changeset)
   end
+
+  # No publish moves the level: only its own recorded actions do.
+  defp at_level(stored, changeset),
+    do: Draft.in_block(stored, "limits", "level", Changeset.get_attribute(changeset, :level))
 
   defp restored({:ok, %Version{candidate: true}}, changeset) do
     message = gettext("This version was never live, so there is nothing to go back to.")
@@ -185,7 +192,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
       Changeset.get_argument(changeset, :note) ||
         plain("default", gettext_noop("Restored from version {$number}."), number: version.number)
 
-    {:ok, version.definition, note}
+    {:ok, at_level(version.definition, changeset), note}
   end
 
   defp restored(_read, changeset) do

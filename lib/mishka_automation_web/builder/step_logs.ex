@@ -5,8 +5,8 @@
 defmodule MishkaAutomationWeb.Builder.StepLogs do
   @moduledoc """
   The Logs chip of a step (#33): what the step did in its latest runs, newest first, streamed, ten
-  at a time with "Show more", and three numbers over them: how many finished well, the usual time
-  and the cost of a run (none is recorded yet). One read per page.
+  at a time with "Show more", and two numbers over them: how many finished well and the usual time.
+  They count the first page, and a line says so once there are more. One read per page.
   """
   use Phoenix.LiveComponent
   alias MishkaAutomation.Engine.Errors
@@ -42,7 +42,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
 
     socket
     |> assign(loaded: socket.assigns.step.id, more?: more?, offset: length(rows))
-    |> assign(:counts, counts(rows))
+    |> assign(:counts, rows |> counts() |> Map.put(:of, if(more?, do: length(rows))))
     |> stream(:rows, rows, reset: true)
   end
 
@@ -148,13 +148,19 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
       <p class="m-0 mb-2 text-[11.5px] font-medium text-(--pb-text-hint)">
         {gettext("What this step did in its latest runs. Open one to read its full log.")}
       </p>
-      <div class="mb-2.5 grid grid-cols-3 gap-1.5 text-center">
+      <div class="mb-2.5 grid grid-cols-2 gap-1.5 text-center">
         <.number label={gettext("Finished well")} value={"#{@counts.well}/#{@counts.finished}"} />
         <.number
           label={gettext("Usual time")}
           value={@counts.usual && gettext("{$s} s", s: @counts.usual)}
         />
-        <.number label={gettext("Cost a run")} value={nil} />
+        <span
+          :if={@counts.of}
+          data-testid="step-logs-of"
+          class="col-span-2 text-[10.5px] font-medium text-(--pb-text-hint)"
+        >
+          {gettext("Of its latest {$n} tries.", n: @counts.of)}
+        </span>
       </div>
       <div id={"#{@id}-rows"} phx-update="stream" class="space-y-1.5">
         <div

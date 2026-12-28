@@ -782,6 +782,41 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert [%{kind: :undone}, %{kind: :raised} | _older] = ledger(ctx)
     end
 
+    test "no publish moves the level: not the next one, nor an earlier version published again",
+         ctx do
+      until = DateTime.add(DateTime.utc_now(), 10, :day)
+      params = %{level: 3, until: until, anyway: "It must go out"}
+      %{live_version_id: at_two} = fresh(ctx)
+      {:ok, _raised} = Scope.update(fresh(ctx), :raise_level, params, ctx.admin)
+
+      stands = fn ->
+        workflow = fresh(ctx)
+
+        {workflow.level, workflow.draft["limits"]["level"], workflow.level_until == until,
+         length(ledger(ctx))}
+      end
+
+      kept = stands.()
+      assert {3, 3, true, _lines} = kept
+
+      {:ok, published} = Scope.update(fresh(ctx), :publish, %{}, ctx.admin)
+      assert stands.() == kept
+      at_three = published.live_version_id
+      refute at_three == at_two
+
+      {:ok, _back} = Scope.update(fresh(ctx), :restore, %{version_id: at_two}, ctx.admin)
+      assert stands.() == kept
+
+      {:ok, _lowered} =
+        Scope.update(fresh(ctx), :lower_level, %{level: 1, reason: "Too early"}, ctx.admin)
+
+      lowered = stands.()
+      assert {1, 1, false, _lines} = lowered
+
+      {:ok, _back} = Scope.update(fresh(ctx), :restore, %{version_id: at_three}, ctx.admin)
+      assert stands.() == lowered
+    end
+
     test "a raise with its evidence full keeps no reason to go anyway", ctx do
       earned(ctx)
       card = ctx |> ask!() |> record_all!(ctx.publisher)

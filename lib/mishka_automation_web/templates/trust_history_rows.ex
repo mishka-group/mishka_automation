@@ -10,8 +10,9 @@ defmodule MishkaAutomationWeb.Templates.TrustHistoryRows do
   at on a badge tinted by its kind (green raised, rose lowered, amber refused, grey the rest),
   what happened and to which workflow (a master on All sites sees its site), why and by whom, and
   when in the site's time zone with Undo under an answer the reader gave a moment ago
-  (`MishkaAutomationWeb.Trust.Cells.history_when/2`). One workflow's Trust tab draws the same
-  rows.
+  (`MishkaAutomationWeb.Trust.Cells.history_when/2`). One workflow's Trust tab, a narrow column,
+  draws the same rows with why and by whom on a line of their own under what happened. Every text is
+  there in full, on as many lines as it takes.
 
   While a read that starts the list afresh runs, the rows fade and four grey rows take their place
   after 0.2 s; the first read shows only those grey rows. More than a page ends with "Load more
@@ -36,6 +37,7 @@ defmodule MishkaAutomationWeb.Templates.TrustHistoryRows do
   alias MishkaGervaz.Table.Templates.Shared
 
   @grid "36px minmax(0,1.6fr) minmax(0,1.4fr) 112px"
+  @narrow "36px minmax(0,1fr) auto"
   @skeleton ["64%", "52%", "70%", "46%"]
 
   @badges %{
@@ -62,14 +64,14 @@ defmodule MishkaAutomationWeb.Templates.TrustHistoryRows do
 
     assigns =
       assigns
-      |> assign(:grid, @grid)
+      |> assign(grid: @grid, narrow: @narrow)
       |> assign(:loading?, state.loading == :loading and state.loading_type != :more)
       |> assign(:skeleton, @skeleton)
       |> assign(:q, Helpers.filter_value(state, :q))
       |> assign(:kind, Helpers.filter_value(state, :kind))
       |> assign(:kept?, Enum.any?([:q, :kind, :by_itself], &Helpers.filter_value(state, &1)))
       |> assign(:kinds, Cells.kind_options())
-      |> assign(:fixed?, Map.has_key?(state.filter_values, :workflow))
+      |> assign(:fixed?, fixed?(state))
 
     ~H"""
     <div id={@static.id} data-testid="trust-history-table">
@@ -128,7 +130,8 @@ defmodule MishkaAutomationWeb.Templates.TrustHistoryRows do
             record={record}
             static={@static}
             state={@state}
-            grid={@grid}
+            grid={if @fixed?, do: @narrow, else: @grid}
+            fixed?={@fixed?}
           />
         </div>
 
@@ -216,7 +219,10 @@ defmodule MishkaAutomationWeb.Templates.TrustHistoryRows do
         {Cells.history_what(@record)}
         <Components.site_label :if={@site} name={@site} testid="trust-history-site" />
       </span>
-      <span class={Components.card_mode(:cell)}>
+      <span class={[
+        Components.card_mode(:cell),
+        @fixed? && "min-[981px]:col-span-2 min-[981px]:col-start-2 min-[981px]:row-start-2"
+      ]}>
         <Components.card_label>{gettext("Why, and who")}</Components.card_label>
         {Cells.history_why(@record, @state)}
       </span>
@@ -262,6 +268,9 @@ defmodule MishkaAutomationWeb.Templates.TrustHistoryRows do
     </div>
     """
   end
+
+  # One workflow's own table, on its Trust tab.
+  defp fixed?(state), do: Map.has_key?(state.filter_values, :workflow)
 
   @doc false
   def empty_text(true, _fixed?),

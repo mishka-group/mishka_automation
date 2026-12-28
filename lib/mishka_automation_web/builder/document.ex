@@ -19,7 +19,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   session read them, which is refused the same way. The run limit is the workflow's too, on its
   Settings tab and beside the trigger here: a new one saved there comes into the open session as one
   undo step (`overlay/3`), and a save writes it only when the session changed it. How the workflow runs
-  (`run_mode`) is never in the document: the Audit reads it from the workflow. A restore moves the stamp, and so do
+  (`run_mode`) and its level are never in the document, which outlives a page: the Audit reads them
+  from the workflow, and the Level chip shows the live one (`MishkaAutomationWeb.Builder.Live.level/1`). A restore moves the stamp, and so do
   new people who answer its cards on the Settings tab, which the open session takes with it; a rename, a level change or a publish leaves
   it, so none of them makes a save stale, and a save writes the workflow's own `meta` (its name
   and what it does), so it never puts back the name a rename replaced.
@@ -324,7 +325,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
         "draft" =>
           plain_draft
           |> Map.take(~w(meta inputs knowledge limits metadata unread))
-          |> without_run_mode()
+          |> without_own()
       }
     }
   end
@@ -357,12 +358,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
     Map.put(draft, list, items)
   end
 
-  # How it runs is the workflow's own, never its draft's: a version's definition carries it, and so
-  # may a draft written by hand or by an agent.
-  defp without_run_mode(%{"limits" => %{} = limits} = draft),
-    do: Map.put(draft, "limits", Map.delete(limits, "run_mode"))
+  # How it runs and its level are the workflow's own, never its draft's: a version's definition
+  # carries them, and so may a draft written by hand or by an agent.
+  defp without_own(%{"limits" => %{} = limits} = draft),
+    do: Map.put(draft, "limits", Map.drop(limits, ["run_mode", "level"]))
 
-  defp without_run_mode(draft), do: draft
+  defp without_own(draft), do: draft
 
   # One node per start (`MishkaAutomation.Workflow.Draft.starts/1`), in its start group, the main
   # one with the workflow's run limit. A start whose group is not among `groups` gets one.
