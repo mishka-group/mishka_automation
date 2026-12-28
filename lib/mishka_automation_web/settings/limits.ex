@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Settings.Limits do
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Leave
   alias MishkaGervaz.Toast
 
@@ -178,6 +179,8 @@ defmodule MishkaAutomationWeb.Settings.Limits do
   defp shown(_row, true), do: gettext("on")
   defp shown(_row, false), do: gettext("off")
   defp shown(_row, nil), do: gettext("none")
+
+  defp shown(row, value) when is_integer(value), do: shown(row, Localized.number(value))
   defp shown(%{unit: "" <> unit}, value), do: "#{value} #{said(unit)}"
   defp shown(_row, value), do: to_string(value)
 

@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   alias MishkaAutomation.{PlainWords, Plugins}
   alias MishkaAutomationWeb.Checks.Words
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
   @doc "Where a pack comes from: a package, or this site."
@@ -326,8 +327,8 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
           :if={is_map(@week)}
           rows={[
             {gettext("Asked"), times(@week.asked)},
-            {gettext("Failed"), to_string(@week.failed)},
-            {gettext("Gave no answer"), to_string(@week.unknown)}
+            {gettext("Failed"), Localized.number(@week.failed)},
+            {gettext("Gave no answer"), Localized.number(@week.unknown)}
           ]}
         />
       </Components.drawer_section>

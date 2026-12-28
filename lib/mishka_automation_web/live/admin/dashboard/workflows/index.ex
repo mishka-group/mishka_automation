@@ -96,6 +96,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.{Actions, BulkBand}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, UrlNames, Windows}
   alias MishkaGervaz.Form.Web.Live
@@ -848,7 +849,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
         class="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f2f1fc] px-1.5 text-[11px] font-extrabold text-[#4f4bcc]"
         data-testid="workflows-more-filters-on"
       >
-        {@on}
+        {Localized.number(@on)}
       </span>
     </button>
     <div id="workflows-more-filters" class="contents max-[640px]:hidden [&>div>div]:min-w-0">

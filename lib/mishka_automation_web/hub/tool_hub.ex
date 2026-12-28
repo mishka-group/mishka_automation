@@ -33,6 +33,7 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCore.Localized
 
   @impl true
   def update(assigns, socket) do
@@ -187,7 +188,7 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
     ]
   end
 
-  defp number(%{ok?: true, result: numbers}, key), do: to_string(Map.fetch!(numbers, key))
+  defp number(%{ok?: true, result: numbers}, key), do: Localized.number(Map.fetch!(numbers, key))
   defp number(%{failed: failed}, _key) when failed not in [nil, false], do: "—"
   defp number(_loading, _key), do: "…"
 end

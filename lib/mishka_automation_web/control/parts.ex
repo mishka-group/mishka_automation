@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   alias MishkaAutomationWeb.Control.MapZoom
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.RecordSite
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
 
@@ -620,7 +621,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
         style={"background: #{@dot}"}
       ></span>
       {@label}
-      <span class="text-[10.5px] font-medium opacity-75" data-role="count">{@count}</span>
+      <span class="text-[10.5px] font-medium opacity-75" data-role="count">{Localized.number(@count)}</span>
     </button>
     """
   end
@@ -1158,7 +1159,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           {option.label}
           <Components.count_loading :if={option.count == :loading} />
           <span :if={option.count not in [nil, :loading]} class="text-[10.5px] opacity-75">
-            {option.count}
+            {Localized.number(option.count)}
           </span>
         </button>
       </div>
@@ -1201,7 +1202,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           class={["text-[10px] font-medium opacity-75", Components.mono_font()]}
           data-role="count"
         >
-          {source.count}
+          {Localized.number(source.count)}
         </span>
       </button>
       <button

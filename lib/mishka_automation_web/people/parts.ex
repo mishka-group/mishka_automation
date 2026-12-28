@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.People.Parts do
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.People.Page
+  alias MishkaCmsCore.Localized
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
   @title "m-0 text-base font-semibold tracking-[-0.01em] text-[#17161a]"
@@ -149,7 +150,7 @@ defmodule MishkaAutomationWeb.People.Parts do
             Components.space_font()
           ]}>
             <span class="mk-tick" id={"people-tick-#{tile.key}-#{tile.value}"} data-role="value">
-              {tile.value}
+              {(is_integer(tile.value) && Localized.number(tile.value)) || tile.value}
             </span>
             <Components.sample_chip :if={tile[:sample]} title={tile.sample} />
           </div>
@@ -634,7 +635,9 @@ defmodule MishkaAutomationWeb.People.Parts do
           "mt-[3px] text-xl font-semibold tracking-[-0.02em] text-[#17161a]",
           Components.space_font()
         ]}>
-          <span data-role="value">{tile.value}</span>
+          <span data-role="value">
+            {(is_integer(tile.value) && Localized.number(tile.value)) || tile.value}
+          </span>
         </div>
         <div class="text-[11px] font-medium text-[#6f6d68]">{tile.note}</div>
       </div>
@@ -1283,7 +1286,7 @@ defmodule MishkaAutomationWeb.People.Parts do
               Components.card_mode(:cell)
             ]}>
               <Components.card_label>{gettext("Runs")}</Components.card_label>
-              {workflow.runs}
+              {Localized.number(workflow.runs)}
             </span>
           </.link>
         </div>

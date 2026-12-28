@@ -41,6 +41,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   alias MishkaAutomation.Settings.{Roles, StandInForm}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
 
@@ -255,7 +256,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
                 "text-right text-[13px] font-semibold tracking-[-0.02em] text-[#17161a]",
                 Components.space_font()
               ]}>
-                {role.people}
+                {Localized.number(role.people)}
               </span>
               <span class="flex justify-end">
                 <Components.action_button

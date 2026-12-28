@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Hub.SiteServerTabs do
 
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Hub.{CallsBlock, ServerCells, ServerTabs, ServerTools}
+  alias MishkaCmsCore.Localized
 
   @doc "The Overview tab."
   def overview(assigns) do
@@ -57,9 +58,9 @@ defmodule MishkaAutomationWeb.Hub.SiteServerTabs do
       {gettext("Kind"), gettext("Inside, in the same process")},
       {gettext("How callers sign in"), gettext("with their own account of this site")},
       {gettext("Signed in"), gettext("everyone with an account")},
-      {gettext("Tools an agent finds"), to_string(server.tools)},
-      server.off > 0 && {gettext("Off on this site"), to_string(server.off)},
-      server.person > 0 && {gettext("Kept for a person"), to_string(server.person)},
+      {gettext("Tools an agent finds"), Localized.number(server.tools)},
+      server.off > 0 && {gettext("Off on this site"), Localized.number(server.off)},
+      server.person > 0 && {gettext("Kept for a person"), Localized.number(server.person)},
       server.dropped > 0 && {gettext("Left out"), ServerCells.dropped_text(server.dropped)},
       server.elsewhere != [] &&
         {gettext("Also in"), Enum.map_join(server.elsewhere, ", ", & &1.label)}

@@ -279,6 +279,101 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     refute has_element?(view, "[data-testid=deck-more]")
   end
 
+  test "the second page of Expired holds each card once, in order, with one that ended meanwhile",
+       ctx do
+    now = DateTime.utc_now()
+    card = many_cards!(ctx, 60, &%{state: :expired, until: DateTime.add(now, -&1, :minute)})
+    {:ok, view, _html} = live(ctx.conn, @path <> "?tab=expired")
+    render_async(view)
+
+    first = deck_ids(view)
+    assert length(first) == 50
+    assert first == card |> ended_first() |> Enum.take(50)
+
+    late = clone!(card, %{state: :expired, until: now})
+    view |> element("[data-testid=deck-more]") |> render_click()
+
+    assert [newest | rest] = deck_ids(view)
+    assert newest == late.id
+    assert Enum.take(rest, 50) == first
+    assert [newest | rest] == ended_first(card)
+    assert length(rest) == 60
+    assert rest == Enum.uniq(rest)
+    refute has_element?(view, "[data-testid=deck-more]")
+  end
+
+  test "the second page of Waiting holds each card once, in order, without those that left meanwhile",
+       ctx do
+    now = DateTime.utc_now()
+    card = many_cards!(ctx, 60, &%{until: DateTime.add(now, 100 + &1, :minute)})
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+
+    first = deck_ids(view)
+    assert length(first) == 50
+    assert first == card |> waiting_first() |> Enum.take(50)
+
+    [answered, expired] = [Enum.at(first, 10), Enum.at(first, 20)]
+
+    MishkaAutomation.Wait
+    |> Ash.get!(answered, tenant: card.site_id, authorize?: false)
+    |> Ash.Seed.update!(%{state: :answered, answer: %{"answer" => "approved"}, answered_at: now})
+
+    MishkaAutomation.Wait
+    |> Ash.get!(expired, tenant: card.site_id, authorize?: false)
+    |> Ash.Seed.update!(%{state: :expired, until: now})
+
+    view |> element("[data-testid=deck-more]") |> render_click()
+
+    all = deck_ids(view)
+    assert all == Enum.uniq(all)
+    refute expired in all
+
+    # The answered one may still show its answer in its place for a moment.
+    waiting = List.delete(all, answered)
+    assert waiting == waiting_first(card)
+    assert length(waiting) == 58
+    refute has_element?(view, "[data-testid=deck-more]")
+  end
+
+  # `count` cards of one site, the first asked by a real run and the others like it, each with what
+  # `attrs` gives for its place.
+  defp many_cards!(ctx, count, attrs) do
+    run!(ctx, "Many", [ask("ask", "Approve a post")])
+
+    card =
+      MishkaAutomation.Wait
+      |> Ash.Query.filter(kind == :decision)
+      |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+      |> Ash.Seed.update!(attrs.(1))
+
+    Enum.each(2..count, &clone!(card, attrs.(&1)))
+    card
+  end
+
+  defp clone!(card, attrs) do
+    fields = Ash.Resource.Info.attribute_names(MishkaAutomation.Wait)
+
+    card
+    |> Map.take(MapSet.to_list(fields))
+    |> Map.delete(:id)
+    |> Map.reject(&match?({_field, %Ash.NotLoaded{}}, &1))
+    |> Map.put(:key, "ask-" <> Ecto.UUID.generate())
+    |> Map.merge(attrs)
+    |> then(&Ash.Seed.seed!(MishkaAutomation.Wait, &1, tenant: card.site_id))
+  end
+
+  defp ended_first(card), do: ids_by_end(card, :expired, :desc)
+  defp waiting_first(card), do: ids_by_end(card, :open, :asc)
+
+  defp ids_by_end(card, state, order) do
+    MishkaAutomation.Wait
+    |> Ash.Query.filter(kind == :decision and state == ^state)
+    |> Ash.read!(tenant: card.site_id, authorize?: false)
+    |> Enum.sort_by(& &1.until, {order, DateTime})
+    |> Enum.map(& &1.id)
+  end
+
   test "approving a card answers it, picks the next one and offers to follow the run", ctx do
     first = run!(ctx, "First", [ask("ask", "Approve the first post")])
     run!(ctx, "Second", [ask("ask", "Approve the second post")])

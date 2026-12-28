@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Hub.McpUsers do
   alias MishkaAutomation.People
   alias MishkaAutomationWeb.Hub.McpTabs
   alias MishkaAutomationWeb.Settings.ConnectionCells
+  alias MishkaCmsCore.Localized
 
   @impl true
   def update(assigns, socket) do
@@ -65,7 +66,7 @@ defmodule MishkaAutomationWeb.Hub.McpUsers do
             {People.shown_address(row.user, @viewer)}
           </span>
         </span>
-        <span class="text-[13px] font-semibold text-[#17161a]">{row.keys}</span>
+        <span class="text-[13px] font-semibold text-[#17161a]">{Localized.number(row.keys)}</span>
         <span class="text-xs font-medium text-[#3a382f]">
           {(row.last_used_at && ConnectionCells.last_used_text(row.last_used_at)) ||
             gettext("never")}

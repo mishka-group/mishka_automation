@@ -22,7 +22,7 @@ defmodule MishkaAutomation.People.Roster do
   `query/3` is one read of the core's accounts, with no tenant and no policy check (a page's
   reader may not read accounts; the page itself is gated), whose filter and numbers are unrelated
   `exists` and aggregates over Automation's own tables, each held to the site: workflows owned
-  (`made`, a template's try left out as the Workflows list leaves it out), the notes they added to
+  (`made`, a template's try and an archived one left out as the Workflows list leaves them out), the notes they added to
   Knowledge that others may read (`notes`: not the ones kept for them alone, waiting or archived),
   the bots they answer for (`bots`, archived ones left out),
   runs started this month
@@ -140,7 +140,7 @@ defmodule MishkaAutomation.People.Roster do
         query,
         :made,
         Workflow,
-        expr(owner_id == parent(id) and listed),
+        expr(owner_id == parent(id) and listed and is_nil(archived_at)),
         site_id
       )
 
@@ -342,7 +342,7 @@ defmodule MishkaAutomation.People.Roster do
       )
 
   defp kind(query, site_id, "makers"),
-    do: Ash.Query.filter(query, ^in_site(expr(exists(Workflow, owner_id == parent(id))), site_id))
+    do: Ash.Query.filter(query, ^maker_expr(site_id))
 
   defp kind(query, site_id, "approvers"), do: Ash.Query.filter(query, ^approver_expr(site_id))
   defp kind(query, _site_id, _all), do: query
@@ -659,12 +659,12 @@ defmodule MishkaAutomation.People.Roster do
   def removed_expr(site_id),
     do: in_site(expr(exists(Removal, user_id == parent(id) and is_nil(given_back_at))), site_id)
 
-  @doc "A filter of the accounts: the user owns a workflow of `site_id`, a template's try left out."
+  @doc "A filter of the accounts: the user owns a workflow of `site_id`, a template's try and an archived one left out."
   @spec maker_expr(String.t() | nil) :: Ash.Expr.t()
   def maker_expr(site_id),
     do:
       in_site(
-        expr(exists(Workflow, owner_id == parent(id) and listed)),
+        expr(exists(Workflow, owner_id == parent(id) and listed and is_nil(archived_at))),
         site_id
       )
 

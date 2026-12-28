@@ -216,21 +216,21 @@ defmodule MishkaAutomationWeb.Run.Costs do
       %{
         key: "model",
         label: gettext("Model calls"),
-        value: to_string(sums.model_calls),
+        value: Localized.number(sums.model_calls),
         note: call_tokens(step, sums),
         title: nil
       },
       %{
         key: "tools",
         label: gettext("Tool calls"),
-        value: to_string(sums.tool_calls + tool_tries(step)),
+        value: Localized.number(sums.tool_calls + tool_tries(step)),
         note: gettext("through the hub"),
         title: nil
       },
       %{
         key: "tries",
         label: gettext("Attempts"),
-        value: to_string(length(tries)),
+        value: Localized.number(length(tries)),
         note: retries(tries),
         title: nil
       },

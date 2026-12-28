@@ -20,10 +20,11 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.{People, ProjectMember, Removal, Wait}
-  alias MishkaAutomation.People.AccessForm
+  alias MishkaAutomation.People.{AccessForm, Roster}
+  alias MishkaAutomation.Scope
   alias MishkaAutomation.Test.{HubPageCase, Knowledge}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Show
-  alias MishkaAutomationWeb.People.Page
+  alias MishkaAutomationWeb.People.{Page, Parts}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -1192,6 +1193,46 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       view |> element("[data-testid=person-tabs-made]") |> render_click()
       render_async(view)
       assert has_element?(view, "[data-testid=person-made-row]", ctx.workflow.name)
+    end
+
+    test "Workflows made, their tab and the Makers count the workflows not archived", ctx do
+      writer = person!(ctx, :editor)
+      scope = [actor: writer, tenant: ctx.site.id]
+      kept = MishkaAutomation.create_workflow!(%{name: "Kept", project_id: ctx.project_id}, scope)
+      gone = MishkaAutomation.create_workflow!(%{name: "Gone", project_id: ctx.project_id}, scope)
+      made = fn -> Roster.one(ctx.site.id, writer.id).made end
+      assert made.() == 2
+
+      assert {:ok, _archived} = Scope.archive(gone, %{reason: "Done"}, ctx.admin)
+      assert made.() == 1
+
+      view = open(as(ctx.admin), @path <> "/" <> writer.id <> "?tab=made")
+      assert texts(view, "[data-testid=person-stat-made] [data-role=value]") == ["1"]
+      assert [tab] = texts(view, "[data-testid=person-tabs-made]")
+      assert tab =~ ~r/Made by them\s+1$/
+      assert has_element?(view, "[data-testid=person-made-row]", "Kept")
+      refute has_element?(view, "[data-testid=person-made-row]", "Gone")
+
+      assert has_element?(
+               view,
+               "[data-testid=person-made-foot]",
+               "Everything they made is shown."
+             )
+
+      assert {:ok, _archived} = Scope.archive(kept, %{reason: "Done"}, ctx.admin)
+      makers = open(as(ctx.admin), @path <> "?filter=makers")
+      refute has_element?(makers, "[data-testid=people-row][data-person=\"#{writer.id}\"]")
+    end
+
+    test "a thousand and more of a person's numbers has its separator", ctx do
+      person = %{runs: 2046, own_steps: 1310, answered: 12}
+
+      assert Enum.map(Page.usage(person, nil, ctx.admin).tiles, & &1.value) ==
+               ["2,046", "1,310", "12"]
+
+      tile = %{key: "runs", label: "Runs started", value: 2046, note: "this month", class: nil}
+      html = render_component(&Parts.person_stats/1, tiles: [tile])
+      assert html =~ ~r/data-role="value">\s*2,046/
     end
 
     test "the notes chip counts the notes they added, live, and opens Knowledge on them", ctx do

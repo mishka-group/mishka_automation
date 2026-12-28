@@ -1127,7 +1127,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp took(%{ms: nil, result: :asked}), do: gettext("waiting for a person")
   defp took(%{ms: nil, result: :waits}), do: gettext("not sent yet")
   defp took(%{ms: nil}), do: gettext("running")
-  defp took(%{ms: ms}), do: "#{ms} ms"
+  defp took(%{ms: ms}), do: Localized.number(ms) <> " ms"
 
   defp blocked_path, do: Routes.trust_path(tab: "never")
 
@@ -1843,7 +1843,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               Components.card_mode(:cell)
             ]}>
               <Components.card_label>{gettext("Calls today")}</Components.card_label>
-              {user.calls}
+              {Localized.number(user.calls)}
             </span>
             <span class={Components.card_mode(:cell)}>
               <Components.card_label>{gettext("There it")}</Components.card_label>
@@ -1917,7 +1917,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               Components.card_mode(:cell)
             ]}>
               <Components.card_label>{gettext("Calls, 30 days")}</Components.card_label>
-              {agent.calls}
+              {Localized.number(agent.calls)}
             </span>
             <span class={["text-xs font-medium text-[#5c5a54]", Components.card_mode(:cell)]}>
               <Components.card_label>{gettext("Last call")}</Components.card_label>

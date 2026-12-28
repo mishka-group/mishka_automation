@@ -275,7 +275,7 @@ defmodule MishkaAutomationWeb.Trust.Charts do
         text-anchor="middle"
         class="fill-[#17161a] font-['JetBrains_Mono',ui-monospace,monospace] text-[12px] font-bold"
       >
-        {@have}
+        {Localized.number(@have)}
       </text>
     </svg>
     """

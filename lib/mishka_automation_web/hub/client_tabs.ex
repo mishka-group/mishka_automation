@@ -411,7 +411,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       {gettext("Made"), day(client.inserted_at)},
       {gettext("Ends"), day(client.ends_at)},
       {gettext("Last seen"), Cells.used_text(client)},
-      {gettext("Calls a minute, at most"), to_string(client.calls_a_minute)},
+      {gettext("Calls a minute, at most"), Localized.number(client.calls_a_minute)},
       {gettext("Key starts"), (client.prefix && client.prefix <> "…") || "—"}
     ]
   end

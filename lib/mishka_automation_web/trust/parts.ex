@@ -41,6 +41,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   alias MishkaAutomation.{BlockRule, PlainWords}
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Trust.{Cells, Charts, Page}
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.AsyncResult
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
@@ -167,7 +168,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
             class={[chip(), "border-[#c6e6d3] bg-[#e8f5ee] text-[#177a53]"]}
             data-testid="trust-chip-raised"
           >
-            <b class="font-extrabold">{Map.get(@month, :raised_month, 0)}</b>
+            <b class="font-extrabold">{Localized.number(Map.get(@month, :raised_month, 0))}</b>
             {gettext("raised this month")}
           </.link>
           <.link
@@ -175,7 +176,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
             class={[chip(), "border-[#f0d5dc] bg-[#fbeef1] text-[#a23a52]"]}
             data-testid="trust-chip-dropped"
           >
-            <b class="font-extrabold">{Map.get(@month, :dropped_alone_month, 0)}</b>
+            <b class="font-extrabold">{Localized.number(Map.get(@month, :dropped_alone_month, 0))}</b>
             {gettext("dropped by themselves this month")}
           </.link>
           <.link
@@ -245,7 +246,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
                 class={["text-[28px] font-semibold tracking-[-0.02em]", Components.space_font()]}
                 data-testid={"trust-level-#{level}-count"}
               >
-                {Map.get(@ladder, level, 0)}
+                {Localized.number(Map.get(@ladder, level, 0))}
               </span>
               <span :if={@read?} class={["text-[11.5px] font-semibold", dim(level)]}>
                 {gettext(".input {$count :number}\n.match $count\none {{workflow}}\n* {{workflows}}",
@@ -287,7 +288,9 @@ defmodule MishkaAutomationWeb.Trust.Parts do
                 stroke-linejoin="round"
               />
             </svg>
-            <b class="text-[13px] font-extrabold text-[#17161a]">{Map.get(@moves, level, 0)}</b>
+            <b class="text-[13px] font-extrabold text-[#17161a]">
+              {Localized.number(Map.get(@moves, level, 0))}
+            </b>
             <span class="text-[9.5px] font-semibold text-[#8a877f]">
               {gettext("ask {$from}→{$to}", from: level, to: level + 1)}
             </span>
@@ -303,7 +306,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
           data-testid={"trust-move-#{level}-phone"}
         >
           <Cells.move_chips from={level} to={level + 1} />
-          <b class="font-extrabold">{Map.get(@moves, level, 0)}</b>
+          <b class="font-extrabold">{Localized.number(Map.get(@moves, level, 0))}</b>
         </.link>
       </div>
 
@@ -404,7 +407,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       (@drops && "border-[#f0d5dc] bg-[#fdf8f8] text-[#a23a52]") ||
         "border-[#ecebe6] bg-[#faf9f6] text-[#3a382f]"
     ]}>
-      <b class="font-extrabold">{@count}</b> {@words}
+      <b class="font-extrabold">{Localized.number(@count)}</b> {@words}
     </span>
     """
   end
@@ -468,7 +471,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
           :if={tab == "requests" and is_integer(@asking) and @asking > 0}
           class="ml-1 rounded-[10px] bg-[#fdf3dc] px-1.5 py-px text-[11px] text-[#8a5a00]"
         >
-          {@asking}
+          {Localized.number(@asking)}
         </span>
       </.link>
     </nav>
@@ -537,7 +540,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
             data-testid={"trust-history-30-#{key}"}
           >
             <b class={["w-10 text-[22px] font-semibold", Components.space_font(), text]}>
-              {Map.fetch!(@sums, String.to_existing_atom(key))}
+              {Localized.number(Map.fetch!(@sums, String.to_existing_atom(key)))}
             </b>
             <span class="w-[52px] text-[11.5px] font-semibold text-[#5c5a54]">{words}</span>
             <Charts.spark
@@ -575,7 +578,8 @@ defmodule MishkaAutomationWeb.Trust.Parts do
           data-testid="trust-history-chip-all"
           data-count={@history.counts.all}
         >
-          {gettext("Everything")} <em class="not-italic opacity-70">{@history.counts.all}</em>
+          {gettext("Everything")}
+          <em class="not-italic opacity-70">{Localized.number(@history.counts.all)}</em>
         </.link>
         <.link
           :for={kind <- @kinds}
@@ -587,7 +591,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
         >
           {MishkaAutomationWeb.Trust.History.kind_name(kind)}
           <em class="not-italic opacity-70">
-            {Map.get(@history.counts, String.to_existing_atom(kind), 0)}
+            {Localized.number(Map.get(@history.counts, String.to_existing_atom(kind), 0))}
           </em>
         </.link>
       </div>

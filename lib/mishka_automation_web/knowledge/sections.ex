@@ -371,7 +371,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
           ]}
           data-testid="knowledge-find-ms"
         >
-          {(@finding? && "…") || (@ms && "#{@ms} ms")}
+          {(@finding? && "…") || (@ms && Localized.number(@ms) <> " ms")}
         </span>
       </form>
       <p
@@ -393,7 +393,9 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
             data-count={count}
           >
             {Words.scope_name(scope)}
-            <span :if={count} class={["text-[10.5px]", Components.mono_font()]}>{count}</span>
+            <span :if={count} class={["text-[10.5px]", Components.mono_font()]}>
+              {Localized.number(count)}
+            </span>
           </span>
           <span :if={!last?} class="text-[11px] text-[#a8a5a0]">›</span>
         </span>

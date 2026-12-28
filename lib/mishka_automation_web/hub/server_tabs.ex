@@ -58,6 +58,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Hub.{CallsBlock, Cells, Sections, ServerCells, ServerTools}
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.Idna
   alias Phoenix.LiveView.JS
 
@@ -752,7 +753,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         {(@mine? && gettext("You are signed in here.")) ||
           gettext("You are not signed in here. Press Sign in at the top.")}
       </Components.drawer_note>
-      <Components.drawer_rows rows={[{gettext("People signed in"), to_string(@count)}]} />
+      <Components.drawer_rows rows={[{gettext("People signed in"), Localized.number(@count)}]} />
       <.live_component
         module={MishkaGervaz.Table.Web.Live}
         id="hub-server-sign-ins-table"
@@ -910,7 +911,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       assigns
       |> assign(:edit?, "edit" in (assigns.context[:heads] || []))
       |> assign(:rows, [
-        {gettext("Calls a minute, for one caller"), to_string(server.calls_a_minute)},
+        {gettext("Calls a minute, for one caller"), Localized.number(server.calls_a_minute)},
         {gettext("Give up after"), seconds(server.give_up_after)},
         {gettext("Stop calling it after"), ServerCells.failures_text(server.stop_after)},
         {gettext("Then try again after"), seconds(server.try_again_after)},

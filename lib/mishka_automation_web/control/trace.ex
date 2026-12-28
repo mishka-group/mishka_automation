@@ -37,6 +37,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Page, as: RunPage
+  alias MishkaCmsCore.Localized
 
   @doc """
   The trace of `read` (`Control.Page.trace/2`) at `now`: `%{id:, run_id:, title:, state:,
@@ -495,7 +496,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
       stat(gettext("Started"), clock(run.inserted_at, zone)),
       stat(gettext("Took"), took(run, finish)),
       stat(gettext("Steps"), steps(run)),
-      stat(gettext("Calls"), to_string(calls)),
+      stat(gettext("Calls"), Localized.number(calls)),
       stat(gettext("Tokens"), spent && OverviewParts.number(spent.tokens)),
       stat(gettext("Cost"), spent && Words.cost(spent.cost, spent.unpriced_calls, 4)),
       stat(gettext("Project"), project(run)),

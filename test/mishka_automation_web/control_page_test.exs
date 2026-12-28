@@ -148,6 +148,22 @@ defmodule MishkaAutomationWeb.ControlPageTest do
                ~r/^#{read.runs.running} runs?, #{read.pulse.busy} of #{read.pulse.at_once} places in use$/
     end
 
+    test "a box of the map writes a thousand and more with its separator", ctx do
+      read = Page.read(ctx.admin)
+      looked = %{total: 1229, ok: 1229, untested: 0, look: 0, paused: 0}
+      servers = [%{id: nil, key: "cms", name: "CMS", tools: 1117, health: :healthy}]
+
+      boxes =
+        Map.new(
+          ControlMap.graph(%{read | knowledge: 2554, connections: looked, hub_servers: servers}).nodes,
+          &{&1.id, &1}
+        )
+
+      assert %{n: "2,554", rows: [{_read, "2,554"}]} = boxes["knowledge"]
+      assert %{n: "1,229", rows: [{_all, "1,229"}, {_healthy, "1,229"} | _]} = boxes["conns"]
+      assert %{n: "1,117", rows: [{_tools, "1,117"}]} = boxes["srv:cms:cms"]
+    end
+
     test "Models are the site's providers with their calls today, and Skills the Library's",
          ctx do
       opts = [actor: ctx.admin, tenant: ctx.site.id]

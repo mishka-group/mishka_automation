@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.{Actions, Page, StepChecks, Uses}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{RecordPage, Windows}
   alias MishkaGervaz.UIAdapters.Tailwind
   alias Phoenix.LiveView.JS
@@ -217,7 +218,9 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             data-testid={"phone-tab-#{tab.key}"}
           >
             {tab.label}
-            <span :if={tab.count not in [nil, 0]} class="ml-1 text-[#6f6d68]">{tab.count}</span>
+            <span :if={tab.count not in [nil, 0]} class="ml-1 text-[#6f6d68]">
+              {Localized.number(tab.count)}
+            </span>
           </button>
         </RecordPage.more>
       </div>
@@ -1327,7 +1330,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             <div class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2">
               <dt class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Tried again")}</dt>
               <dd class="m-0 mt-0.5 text-[14px] font-semibold">
-                {(@numbers && @numbers["again"]) || 0}
+                {Localized.number((@numbers && @numbers["again"]) || 0)}
               </dd>
             </div>
           </dl>

@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
@@ -94,7 +95,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
             ]}
             data-role="value"
           >
-            {tile.value}
+            {(is_integer(tile.value) && Localized.number(tile.value)) || tile.value}
           </span>
           <span class="block text-[11px] font-medium text-[#6f6d68]" data-role="note">
             {tile.note}
@@ -1456,7 +1457,9 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       </div>
       <div class="mt-2.5 grid grid-cols-3 gap-2">
         <div :for={{count, words} <- sources(@cases)}>
-          <div class={["text-lg font-semibold text-white", Components.space_font()]}>{count}</div>
+          <div class={["text-lg font-semibold text-white", Components.space_font()]}>
+            {Localized.number(count)}
+          </div>
           <div class="text-[11px] font-medium text-[#a8a5a0]">{words}</div>
         </div>
       </div>
