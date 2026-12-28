@@ -13,7 +13,6 @@ defmodule MishkaAutomation.Scenarios.EvalsWrongTest do
   """
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Evals
 
   require Ash.Query

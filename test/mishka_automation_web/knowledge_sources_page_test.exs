@@ -10,7 +10,6 @@ defmodule MishkaAutomationWeb.KnowledgeSourcesPageTest do
   """
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Knowledge, only: [run_sources!: 0, serve_site: 1, source!: 3]
 
   alias MishkaAutomation.KnowledgeSource

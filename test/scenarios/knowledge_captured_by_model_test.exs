@@ -15,7 +15,6 @@ defmodule MishkaAutomation.Scenarios.KnowledgeCapturedByModelTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Knowledge, except: [note!: 1, note!: 2]
 
   alias MishkaAutomation.Knowledge.Capture

@@ -15,8 +15,6 @@ defmodule MishkaAutomation.Scenarios.EvalsReadRunsPageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
-
   import MishkaAutomation.Test.Evals,
     only: [examples: 1, workflow_suite!: 2]
 

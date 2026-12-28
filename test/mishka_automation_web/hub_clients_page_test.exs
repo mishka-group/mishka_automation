@@ -12,8 +12,6 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
-
   alias MishkaAutomation.HubClient
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite

@@ -11,7 +11,6 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
   # A page test serves `localhost`, which the node caches.
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.StandInRunner, only: [runner!: 1]
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 

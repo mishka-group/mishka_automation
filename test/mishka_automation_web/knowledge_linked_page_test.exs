@@ -13,8 +13,6 @@ defmodule MishkaAutomationWeb.KnowledgeLinkedPageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
-
   require Ash.Query
 
   alias MishkaAutomation.Knowledge.{NoteForm, Source}

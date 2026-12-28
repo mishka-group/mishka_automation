@@ -17,7 +17,7 @@ on. Every snippet below ran as a test before it was written here.
 | `MishkaAutomation.Test.AI` | a model provider on a local port that answers scripted turns (`stand_in!/1`), its rows on a site (`provider!/2`), and waits on a call's telemetry: no key, no network |
 | `MishkaAutomation.Test.Spend` | a budget, a call already paid for and what a site spent (`budget!/2`, `usage!/2`, `assert_spent/4`) |
 | `MishkaAutomation.Test.Engine` | `drain/1` runs the engine's queued jobs, `step_runs/2` reads what a run did, `crash_after_step/2` kills a run's job once its first step answered (a step run again) |
-| helpers of `Test.Case` | `automation_site/1`, `opts/1,2`, `plug_in/2,3`, `stub_net/1`, `watch_telemetry/1`, `queries/1` |
+| helpers of `Test.Case` | `automation_site/1`, `opts/1,2`, `plug_in/2,3`, `stub_net/1`, `watch_telemetry/1`, `settled/1`, `queries/1` |
 
 ## Set up the project's suite
 
@@ -1300,6 +1300,8 @@ module with `async: false`.
 
 - No sleeps, retries or longer timeouts: a test waits on a message, a telemetry event
   (`watch_telemetry/1`) or a sync call (`drain/0` runs the jobs in the test's process).
+- A page is never waited for by a count of renders: match the event you wait for, or call `settled(view)`,
+  which answers the page once no message waits in it and none of its reads runs.
 - A rule that must not touch the database proves it with `queries/1`, which answers the queries the
   test's own process made.
 - A row made with an actor is made as that person makes it, their permissions checked; the call

@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
-  import MishkaAutomation.ConnCase, only: [press_escape: 1, settled: 1]
+  import MishkaAutomation.ConnCase, only: [press_escape: 1]
   import MishkaAutomation.Test.Knowledge, only: [stub_embedder: 2]
 
   require Ash.Query

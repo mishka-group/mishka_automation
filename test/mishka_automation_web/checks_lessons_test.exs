@@ -10,7 +10,6 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
   """
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Knowledge, only: [memory!: 1, share_request: 1]
 
   alias MishkaAutomation.{EvalRun, KnowledgeNote, Learning, People, Wait}

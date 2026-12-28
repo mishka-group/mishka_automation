@@ -11,8 +11,6 @@ defmodule MishkaAutomationWeb.PersonAgentAccessTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
-
   alias MishkaAutomation.{HubClient, HubServer, HubSignIn}
   alias MishkaCmsCore.Accounts.AdminSite
 

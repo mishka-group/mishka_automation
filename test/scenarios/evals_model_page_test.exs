@@ -13,7 +13,6 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Evals, only: [examples: 1, suite!: 3, tried!: 1]
   import MishkaAutomation.Test.Titles, except: [draft: 2, draft: 1]
   import Req.Test, only: [set_req_test_to_shared: 1]

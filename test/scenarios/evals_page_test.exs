@@ -15,7 +15,6 @@ defmodule MishkaAutomation.Scenarios.EvalsPageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Knowledge, only: [index!: 1]
   import MishkaAutomation.Test.KnowledgeEval, only: [case!: 3, suite!: 2, run!: 1]
   import MishkaAutomation.Test.UrlToDraft, only: [made!: 1, models!: 2]

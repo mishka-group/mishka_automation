@@ -18,8 +18,6 @@ defmodule MishkaAutomation.Scenarios.KnowledgeFeedTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
-
   import MishkaAutomation.Test.Knowledge,
     only: [
       search: 3,

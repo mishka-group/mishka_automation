@@ -13,7 +13,6 @@ defmodule MishkaAutomationWeb.KnowledgeBuiltInDrawerTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Knowledge, only: [index!: 1, embed!: 1, stub_embedder: 2]
 
   defp text(view, selector) do

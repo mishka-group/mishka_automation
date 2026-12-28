@@ -76,8 +76,8 @@ defmodule MishkaAutomationWeb.RefusedToolPageTest do
   defp seen(ctx) do
     for person <- ctx.people, page <- ctx.pages do
       {:ok, view, _html} = build_conn_for_host() |> log_in(person) |> live(page)
-      render_async(view)
-      {page, view |> render() |> LazyHTML.from_document() |> LazyHTML.text() |> unmarked()}
+      html = view |> settled() |> render()
+      {page, html |> LazyHTML.from_document() |> LazyHTML.text() |> unmarked()}
     end
   end
 

@@ -12,8 +12,6 @@ defmodule MishkaAutomationWeb.HubRealTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
-
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Numbers, Servers}
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Settings, as: HubSettings

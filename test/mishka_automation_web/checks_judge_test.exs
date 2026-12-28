@@ -11,7 +11,6 @@ defmodule MishkaAutomationWeb.ChecksJudgeTest do
   # A page test serves `localhost`, which the node caches.
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Judge, only: [record!: 4, unread!: 4]
 
   alias MishkaAutomation.Evals.{Bench, JudgeRules}

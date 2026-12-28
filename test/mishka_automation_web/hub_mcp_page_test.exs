@@ -11,8 +11,6 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
-
   require Ash.Query
 
   alias MishkaAutomation.Hub.{Call, Caller}

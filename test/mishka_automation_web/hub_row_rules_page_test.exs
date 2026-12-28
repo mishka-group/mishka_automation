@@ -12,8 +12,6 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
-
   alias MishkaAutomation.Hub.{Rule, Rules}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.{HubClient, HubMcp, HubRule, ToolChange}

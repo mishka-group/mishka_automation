@@ -903,3 +903,6 @@
 - A workflow made from a template whose own approval asks before anything is saved or sent starts at level 2, and the
   template says so: "Describe new images", the draft post from a URL, the newsletter, the release notes and four more.
 - The page of a workflow at level 1 says once how many of its steps ask a person.
+- The test kit has `settled/1`: a page test waits until the page is done, with no message waiting and none of its reads
+  running, whatever the length of the chain. `open_hub`, `open_knowledge` and `settled/2` wait with it. Before, they
+  rendered twice, and a page with a longer chain was read too early on a busy machine.

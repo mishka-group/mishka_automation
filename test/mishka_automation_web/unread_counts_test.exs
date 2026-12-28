@@ -153,8 +153,7 @@ defmodule MishkaAutomationWeb.UnreadCountsTest do
     conn = get(conn, address)
     first = conn |> html_response(200) |> page()
     {:ok, view, html} = live(conn)
-    render_async(view)
-    {[first, page(html)], view |> render() |> page()}
+    {[first, page(html)], view |> settled() |> render() |> page()}
   end
 
   defp unread(conn, address, known) do

@@ -69,7 +69,7 @@ end
 
 defmodule MishkaAutomationWeb.SettledTest do
   @moduledoc """
-  `MishkaAutomation.ConnCase.settled/1` waits for a chain of messages and reads of any length, in the
+  `MishkaAutomation.Test.Case.settled/1` waits for a chain of messages and reads of any length, in the
   page and in its components, and says so when a page is never done.
   """
   use MishkaAutomation.ConnCase, async: true

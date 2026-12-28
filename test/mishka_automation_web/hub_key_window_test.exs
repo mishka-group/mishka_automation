@@ -12,8 +12,6 @@ defmodule MishkaAutomationWeb.HubKeyWindowTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
-
   require Ash.Query
 
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]

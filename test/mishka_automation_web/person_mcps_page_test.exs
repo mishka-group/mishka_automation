@@ -11,8 +11,6 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
-
   import MishkaAutomation.Test.Hub,
     only: [hub_mcp!: 1, hub_mcp_person!: 3, close_to_site_users!: 1, open_to_site_users!: 2]
 

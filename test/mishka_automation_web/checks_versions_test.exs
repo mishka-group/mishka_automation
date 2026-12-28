@@ -9,7 +9,6 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
   """
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Evals, only: [shadowed!: 1, tried!: 1]
 
   import MishkaAutomation.Test.Titles,

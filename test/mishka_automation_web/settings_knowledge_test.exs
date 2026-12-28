@@ -14,9 +14,8 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
   import ExUnit.CaptureLog, only: [capture_log: 1]
-  import MishkaAutomation.Test.Case, only: [plug_in: 2, queries: 1]
+  import MishkaAutomation.Test.Case, only: [plug_in: 2, queries: 1, settled: 1]
   import MishkaAutomation.Test.Knowledge, only: [index!: 1, embed!: 1, on_provider!: 2]
   import MishkaAutomation.Test.Spend, only: [usage!: 2]
 

@@ -4,15 +4,18 @@
 
 defmodule MishkaAutomation.CountedRendersTest do
   @moduledoc """
-  No test waits for a page by counting renders (`MishkaAutomation.Test.CountedRenders`).
+  No test waits for a page by counting renders, and neither does the test kit that ships in
+  `lib/mishka_automation/test/` (`MishkaAutomation.Test.CountedRenders`).
   """
   use ExUnit.Case, async: true
 
   alias MishkaAutomation.Test.CountedRenders
 
+  @code ["test/**/*.{ex,exs}", "lib/mishka_automation/test/**/*.ex"]
+
   test "a test waits for a page until it is done, not for a count of renders" do
     found =
-      for file <- Path.wildcard("test/**/*.{ex,exs}"),
+      for file <- Enum.flat_map(@code, &Path.wildcard/1),
           line <- file |> File.read!() |> CountedRenders.lines(),
           do: "#{file}:#{line}"
 
@@ -22,7 +25,7 @@ defmodule MishkaAutomation.CountedRendersTest do
     #{Enum.join(found, "\n")}
 
     Wait for the event itself, with assert_receive and a pattern on the message or the telemetry
-    event, or call settled/1 (MishkaAutomation.ConnCase) for a page that has to be done.
+    event, or call settled/1 (MishkaAutomation.Test.Case) for a page that has to be done.
     """
   end
 
@@ -36,6 +39,11 @@ defmodule MishkaAutomation.CountedRendersTest do
           {"with a comment and a blank line", "render(view)\n\n# again\nrender(view)"},
           {"in a pipe", "render_async(view)\nview |> render_async() |> unmarked()"},
           {"a field of a map", "render(ctx.view)\nrender(ctx.view)"},
+          {"in the tuple a helper answers",
+           "_first = render_async(view)\n{:ok, view, render_async(view)}"},
+          {"in a pair", "render(view)\n{view, render(view)}"},
+          {"written in full",
+           "Phoenix.LiveViewTest.render(view)\nPhoenix.LiveViewTest.render_async(view)"},
           {"a loop", "for _read <- 1..4, do: render_async(view)"},
           {"a loop with a body", "for _ <- 1..count do\n  render(a)\n  render(b)\nend"}
         ] do
@@ -67,6 +75,7 @@ defmodule MishkaAutomation.CountedRendersTest do
           {"two pages", "render(first)\nrender(second)"},
           {"a render before and after a step", "render(view)\ndrain()\nrender(view)"},
           {"what a test reads", "render_async(view)\nassert render(view) =~ row"},
+          {"the render of a component", "Card.render(assigns)\nCard.render(assigns)"},
           {"two elements",
            "a = view |> element(x) |> render()\nb = view |> element(y) |> render()"},
           {"a loop over pages", "for page <- pages, do: render(page)"},

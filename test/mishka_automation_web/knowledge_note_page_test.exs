@@ -11,8 +11,6 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
-
   require Ash.Query
 
   import MishkaAutomation.Test.Knowledge,

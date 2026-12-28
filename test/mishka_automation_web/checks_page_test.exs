@@ -21,7 +21,6 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
   # `plug_in/2` rebuilds a node-wide event, and the page's host is the node's.
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Knowledge, only: [share_request: 1, decide_share: 3]
 
   require Ash.Query

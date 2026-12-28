@@ -53,8 +53,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
   defp open(ctx, query \\ "") do
     {:ok, view, _html} = live(ctx.site_conn, @root <> query)
-    render_async(view)
-    {view, render(view)}
+    {view, view |> settled() |> render()}
   end
 
   test "a card says what a template needs inside its sentence, a connection by its name" do

@@ -10,7 +10,6 @@ defmodule MishkaAutomationWeb.ChecksEvalSetTest do
   # A page test serves `localhost`, and the kinds of suites are the node's.
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Evals
 
   alias MishkaAutomation.{EvalFullRun, Scope}

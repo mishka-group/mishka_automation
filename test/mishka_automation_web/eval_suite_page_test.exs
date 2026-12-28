@@ -12,8 +12,6 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.ConnCase, only: [settled: 1]
-
   require Ash.Query
 
   import MishkaAutomation.Test.Knowledge, only: [index!: 1, embed!: 1, stub_embedder: 2]
@@ -27,8 +25,7 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
 
   defp open(conn, path \\ Routes.eval_suite_path("knowledge")) do
     {:ok, view, _html} = live(conn, path)
-    _first = render_async(view)
-    {view, render_async(view)}
+    {view, view |> settled() |> render()}
   end
 
   defp text(view, selector) do
