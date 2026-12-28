@@ -1372,6 +1372,18 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     end
   end
 
+  defp shown_versions(view) do
+    for card <-
+          view
+          |> render()
+          |> LazyHTML.from_fragment()
+          |> LazyHTML.query("[data-testid=workflow-versions] section") do
+      [id] = LazyHTML.attribute(card, "data-testid")
+      tag = card |> LazyHTML.query("[data-testid=version-tag]") |> LazyHTML.text()
+      {id, String.trim(tag)}
+    end
+  end
+
   describe "the Versions tab" do
     test "a change of its description or settings is a chip of its own" do
       before = %{"meta" => %{"description" => "Old"}, "limits" => %{}, "steps" => []}
@@ -1460,10 +1472,81 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
                words("Showing the newest 6 of 7 versions.")
              )
 
-      view |> element("[data-testid=versions-older]") |> render_click()
+      ref = watch_telemetry([Repo.config()[:telemetry_prefix] ++ [:query]])
+      view |> element("[data-testid=versions-older] button") |> render_click()
       render_async(view)
       assert has_element?(view, "[data-testid=version-1]", words("2 steps added"))
+      assert length(shown_versions(view)) == 7
       refute has_element?(view, "[data-testid=versions-older]")
+
+      # Only the seventh was read, not the six shown with it.
+      versions = "mishka_automation_versions"
+      assert_received {_query, ^ref, _took, %{source: ^versions, result: {:ok, %{num_rows: 1}}}}
+      refute_received {_query, ^ref, _took, %{source: ^versions, result: {:ok, %{num_rows: 7}}}}
+    end
+
+    test "a version published or restored elsewhere comes in at the top, live, while the tab is open",
+         ctx do
+      workflow = live!(ctx)
+      view = ctx.conn |> open(workflow, "?tab=versions") |> settled()
+      assert shown_versions(view) == [{"version-1", "Live"}]
+
+      MishkaAutomation.publish_workflow!(workflow, ctx.opts)
+      settled(view)
+      assert shown_versions(view) == [{"version-2", "Live"}, {"version-1", "Older"}]
+
+      assert has_element?(
+               view,
+               "[data-testid=versions-foot]",
+               words("the newest 2 of 2 versions")
+             )
+
+      assert has_element?(view, "[data-testid=version-1-back]")
+      refute has_element?(view, "[data-testid=version-2-back]")
+    end
+
+    test "a master on All sites reads the same cards: what changed, who and when", ctx do
+      workflow = live!(ctx)
+      MishkaAutomation.publish_workflow!(workflow, ctx.opts)
+      master = create_user_with_permissions!(["*"], site_id: nil)
+
+      [card, theirs] =
+        for conn <- [ctx.conn, log_in(build_conn_for_host(), master)] do
+          view = conn |> open(workflow, "?tab=versions") |> settled()
+          assert shown_versions(view) == [{"version-2", "Live"}, {"version-1", "Older"}]
+          assert has_element?(view, "[data-testid=version-1-back]")
+          view |> element("[data-testid=version-1]") |> render() |> unmarked()
+        end
+
+      assert card =~ "2 steps added"
+      assert card =~ MishkaAutomation.People.display(ctx.admin)
+      assert theirs == card
+    end
+
+    test "who may not publish it reads the cards and gets no Roll back; of an archived one it rests",
+         ctx do
+      workflow = live!(ctx)
+      workflow = MishkaAutomation.publish_workflow!(workflow, ctx.opts)
+      view = ctx.conn |> open(workflow, "?tab=versions") |> settled()
+      assert has_element?(view, "[data-testid=version-1-back]:not([disabled])")
+
+      MishkaAutomation.archive_workflow!(workflow, %{reason: "Old"}, ctx.opts)
+      settled(view)
+      assert has_element?(view, "[data-testid=version-1-back][disabled]")
+
+      areas = ["admin:dashboard:automation:workflow"]
+      reader = create_user_with_permissions!(areas, site_id: ctx.site.id)
+      member = %{project_id: ctx.project.id, user_id: reader.id, role: :viewer}
+      MishkaAutomation.add_member!(member, ctx.opts)
+
+      view =
+        build_conn_for_host()
+        |> log_in(reader)
+        |> open(workflow, "?tab=versions")
+        |> settled()
+
+      assert [_, _] = shown_versions(view)
+      refute has_element?(view, "[data-testid=version-1-back]")
     end
 
     test "a version of before an update of Automation says only what a person changed", ctx do
