@@ -516,9 +516,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           count: length(workflows)
         ),
       body:
-        gettext(
-          "They leave this list and start nothing. Their runs are kept, and you can restore them."
-        ) <>
+        archive_body(Enum.any?(workflows, &((&1.run_count || 0) > 0))) <>
           Actions.ended_with(workflows) <>
           Actions.run_by(socket, workflows) <> in_background_sentence(workflows),
       tone: :danger,
@@ -559,6 +557,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     |> update(:form_round, &(&1 + 1))
     |> Windows.open(@bulk_window)
   end
+
+  defp archive_body(true),
+    do:
+      gettext(
+        "They leave this list and start nothing. Their runs are kept, and you can restore them."
+      )
+
+  defp archive_body(false),
+    do: gettext("They leave this list and start nothing. You can restore them.")
 
   defp bulk_answered(socket, kind, answer) do
     case socket.assigns.picked do

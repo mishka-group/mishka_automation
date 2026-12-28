@@ -138,10 +138,8 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
     confirm = [
       title: gettext("Archive \"{$name}\"?", name: workflow.name),
       body:
-        gettext(
-          ".input {$count :number}\n.match $count\none {{It leaves this list and starts nothing. Its run is kept. You can restore it from the Archived view.}}\n* {{It leaves this list and starts nothing. Its {$count} runs are kept. You can restore it from the Archived view.}}",
-          count: workflow.run_count || 0
-        ) <> ended_with([workflow]) <> run_by(socket, [workflow]),
+        archive_body(workflow.run_count || 0) <>
+          ended_with([workflow]) <> run_by(socket, [workflow]),
       tone: :danger,
       confirm_label: gettext("Archive it"),
       reason: [
@@ -153,6 +151,19 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
     Ask.ask(socket, confirm, workflow, "do_archive", %{"id" => workflow.id})
   end
+
+  defp archive_body(0),
+    do:
+      gettext(
+        "It leaves this list and starts nothing. You can restore it from the Archived view."
+      )
+
+  defp archive_body(runs),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{It leaves this list and starts nothing. Its run is kept. You can restore it from the Archived view.}}\n* {{It leaves this list and starts nothing. Its {$count} runs are kept. You can restore it from the Archived view.}}",
+        count: runs
+      )
 
   @doc "What the question before an archive adds about the runs of `workflows` it ends, if any."
   @spec ended_with([Workflow.t()]) :: String.t()

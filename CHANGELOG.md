@@ -26,6 +26,8 @@
   template's Project and a new memory's, and in the question and the message of a move.
 - The page of an archived workflow says who archived it, when and why, that nothing starts it and that its runs are kept,
   with Restore beside it, as a paused one does. Before, it said "Archived" only.
+- The question before an archive speaks of the runs that are kept only when there are some. Before, it said "Its 0 runs
+  are kept".
 - A raise says how long it holds, "until the end of 4 Jan 2027", under the level on the Trust tab and in the level's
   history, where every reason is there in full. Before, the day was in the message after the raise only.
   A level raised for a while keeps its own end when a second raise over it ends, or when the workflow is lowered to it

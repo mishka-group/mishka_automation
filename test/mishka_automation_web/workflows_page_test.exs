@@ -1378,6 +1378,21 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
   end
 
+  test "a bulk archive asks of the runs only when one of them ran", ctx do
+    [_quiet, ran] = workflows = for name <- ["Quiet", "Ran"], do: workflow(ctx, name)
+
+    asked = fn ->
+      view = open(ctx.conn)
+      tick(view, :rows, workflows)
+      view |> element("[data-testid=workflows-bulk-archive]") |> render_click()
+      render(view)
+    end
+
+    assert asked.() =~ "They leave this list and start nothing. You can restore them."
+    start_run!(%{workflow_id: ran.id}, opts(ctx))
+    assert asked.() =~ "Their runs are kept, and you can restore them."
+  end
+
   test "a bulk archive leaves the one another tab archived while it asked, names it, and undoes only its own",
        ctx do
     for conn <- [ctx.conn, log_in(build_conn_for_host(), ctx.admin)] do

@@ -2553,6 +2553,14 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert render(view) =~ "Its run is kept."
     end
 
+    test "the question before an archive says nothing of runs when it never ran", ctx do
+      view = open(ctx.conn, live!(ctx))
+      render_click(view, "archive", %{})
+      asked = render(view)
+      assert asked =~ "starts nothing. You can restore it from the Archived view."
+      refute asked =~ "runs are kept"
+    end
+
     test "archived with runs, a publisher waits for the day while a full admin and a master delete it at once",
          ctx do
       ran = live!(ctx)
