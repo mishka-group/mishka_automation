@@ -344,8 +344,16 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     test "a #{type} step's Who answers searches the site's people by email and keeps the picked",
          %{conn: conn, workflow: workflow, site: site} do
       type = unquote(type)
-      mate = create_user!(site_id: site.id, email: "mate.one@site.test")
-      stranger = create_user!(site_id: create_site!().id, email: "mate.two@elsewhere.test")
+      opens = ["admin:dashboard:automation:decision"]
+      mate = create_user_with_permissions!(opens, site_id: site.id, email: "mate.one@site.test")
+      create_user!(site_id: site.id, email: "mate.buyer@site.test")
+
+      stranger =
+        create_user_with_permissions!(opens,
+          site_id: create_site!().id,
+          email: "mate.two@elsewhere.test"
+        )
+
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
 
       view
@@ -361,6 +369,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
       assert render(view) =~ "Mate One"
       refute render(view) =~ "Mate Two"
+      refute render(view) =~ "Mate Buyer"
 
       view
       |> element(picker)
@@ -374,6 +383,17 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       assert saved_step(workflow, type)["settings"]["answered_by"] == ["user:" <> mate.id]
       refute ("user:" <> stranger.id) in saved_step(workflow, type)["settings"]["answered_by"]
       assert has_element?(view, "#step-setup-#{type}-form", "mate.one@site.test")
+      refute said(view, "#step-setup-#{type}-form") =~ "cannot open Decisions now"
+
+      mate
+      |> Ash.Changeset.for_update(:assign_permissions, %{permission_ids: []},
+        authorize?: false,
+        tenant: site.id
+      )
+      |> Ash.update!()
+
+      {:ok, view, _html} = reopened(conn, workflow, type)
+      assert said(view, "#step-setup-#{type}-form") =~ "1 of them cannot open Decisions now"
     end
   end
 

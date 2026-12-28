@@ -171,13 +171,20 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
           search_field :email
           mode :search_multi
           load_action :picker_read
-          load &Pickers.people/2
+          load &Pickers.card_people/2
 
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Who answers its cards") end
             placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
-            empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
+
+            empty_text fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Nobody who can open Decisions matches. Give a person access on People first."
+              )
+            end
+
             description &__MODULE__.answered_words/1
           end
         end
@@ -743,6 +750,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         "Steps that name nobody ask these people. A step with its own people keeps them."
       ),
       defaults[:also] && dgettext("mishka_gervaz", "Also asked: {$who}.", who: defaults[:also]),
+      Pickers.shut_out(state, :answered_by),
       defaults[:live?] && dgettext("mishka_gervaz", "A change here counts from the next publish.")
     ]
     |> Enum.filter(&is_binary/1)

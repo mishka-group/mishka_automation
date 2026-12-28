@@ -25,6 +25,7 @@ defmodule MishkaAutomation.Builder.Edits do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaCmsBuilder.DocumentSession
 
   @doc "The op, the sentence and what the editor selects after it, for one saved form."
@@ -102,10 +103,11 @@ defmodule MishkaAutomation.Builder.Edits do
 
   @doc """
   What a new loop starts with, the "+ Loop" form's and the line menu's "Make it a loop" alike: its
-  name ("Redo") and its runs, the first counted (3).
+  name ("Redo") and its runs, the first counted (`MishkaAutomation.Settings.Defaults.loop_runs/0`,
+  3 unless the app says another).
   """
   @spec loop_defaults() :: %{name: String.t(), rounds: pos_integer()}
-  def loop_defaults, do: %{name: gettext("Redo"), rounds: 3}
+  def loop_defaults, do: %{name: gettext("Redo"), rounds: Defaults.loop_runs()}
 
   defp added(%{"label" => label}) when is_binary(label),
     do: gettext("The pipe \"{$name}\" was added to the draft.", name: label)
@@ -244,6 +246,21 @@ defmodule MishkaAutomation.Builder.Edits.Fragment do
     attribute :select, :term, public?: true
     attribute :subject, :string, public?: true
     attribute :name, :string, public?: true
+  end
+end
+
+defmodule MishkaAutomation.Builder.Edits.Capped do
+  @moduledoc "A new loop's cap is one a loop may have (`MishkaAutomation.PipeKind.Loop.capped/1`)."
+  use Ash.Resource.Validation
+
+  @impl true
+  def validate(changeset, _opts, _context) do
+    case changeset
+         |> Ash.Changeset.get_argument(:rounds)
+         |> MishkaAutomation.PipeKind.Loop.capped() do
+      :ok -> :ok
+      {:error, sentence} -> {:error, field: :rounds, message: sentence}
+    end
   end
 end
 

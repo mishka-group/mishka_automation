@@ -48,8 +48,8 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   alias MishkaAutomation.{HubCall, People}
   alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Decisions.Parts
   alias MishkaAutomationWeb.Hub.{CallsBlock, Cells, RowRules, ServerTabs}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias Phoenix.LiveView.JS
 
   @doc """
@@ -370,7 +370,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
           {Cells.outcome_text(call)}
         </span>
         <span class="w-[74px] flex-none text-right text-[11px] font-medium text-[#8a877f]">
-          {Parts.ago(call.inserted_at)}
+          {WorkflowParts.ago(call.inserted_at)}
         </span>
       </button>
     </div>

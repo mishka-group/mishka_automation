@@ -342,6 +342,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
       bulk_actions do
         action :run_now do
+          visible &WorkflowParts.fits_view?(:run_now, &1)
           handler &WorkflowParts.picked(:run_now, &1, &2)
 
           ui do
@@ -350,6 +351,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         end
 
         action :pause do
+          visible &WorkflowParts.fits_view?(:pause, &1)
           handler &WorkflowParts.picked(:pause, &1, &2)
 
           ui do
@@ -358,6 +360,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         end
 
         action :resume do
+          visible &WorkflowParts.fits_view?(:resume, &1)
           handler &WorkflowParts.picked(:resume, &1, &2)
 
           ui do
@@ -1010,18 +1013,24 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         field :answered_by, :relation do
           virtual true
           resource MishkaCmsCore.Accounts.User
-          display_field &Pickers.person_label/2
+          display_field &Pickers.answerer_label/2
           search_field :email
           mode :search_multi
           load_action :picker_read
           depends_on :site_id
-          load &Pickers.people/2
+          load &Pickers.card_people/2
 
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Who answers its cards") end
             placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
-            empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
+
+            empty_text fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Nobody who can open Decisions matches. Give a person access on People first."
+              )
+            end
 
             description fn ->
               dgettext("mishka_gervaz", "Any one of them can answer. The first answer counts.")

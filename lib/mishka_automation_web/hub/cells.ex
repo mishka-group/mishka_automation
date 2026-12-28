@@ -17,8 +17,8 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   alias MishkaAutomation.Resources.Fragments.HubClientAdmin
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.{Components, PersonLink}
-  alias MishkaAutomationWeb.Decisions.Parts
   alias MishkaAutomationWeb.Run.Words
+  alias MishkaAutomationWeb.Templates.WorkflowParts
 
   @doc """
   A client's state: `:revoked`, `:ended` (past `ends_at`), `:off_list` (its person is not on its
@@ -110,13 +110,16 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   defp newest(one, other), do: if(DateTime.after?(one, other), do: one, else: other)
 
   @doc """
-  The words of `status/3` for `client`: "Active now", "Last call 12 min ago", "Never called", and
+  The words of `status/3` for `client`: "Active now", "Last call 12 min. ago", "Never called", and
   why one that no longer works does not (`state_text/2`).
   """
   @spec status_text(atom() | {:last, DateTime.t()}, map()) :: String.t()
   def status_text(:active, _client), do: gettext("Active now")
   def status_text(:never, _client), do: gettext("Never called")
-  def status_text({:last, at}, _client), do: gettext("Last call {$ago}", ago: Parts.ago(at))
+
+  def status_text({:last, at}, _client),
+    do: gettext("Last call {$ago}", ago: WorkflowParts.ago(at))
+
   def status_text(stopped, client), do: state_text(stopped, client)
 
   @doc "The states the Clients list is kept to, each as `{label, value}`: the choices of its State filter."
@@ -194,9 +197,11 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   defp client_calls(%{calls_today: calls}) when is_integer(calls), do: calls
   defp client_calls(_client), do: 0
 
-  @doc ~s(When a client was last used: "used 3 min ago", or "not used yet".)
+  @doc ~s(When a client was last used: "used 3 min. ago", or "not used yet".)
   @spec used_text(map()) :: String.t()
-  def used_text(%{last_used_at: %DateTime{} = at}), do: gettext("used {$ago}", ago: Parts.ago(at))
+  def used_text(%{last_used_at: %DateTime{} = at}),
+    do: gettext("used {$ago}", ago: WorkflowParts.ago(at))
+
   def used_text(_client), do: gettext("not used yet")
 
   @doc ~s"""

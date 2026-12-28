@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
   alias MishkaAutomation.Coding.Workspace
   alias MishkaAutomationWeb.Coding.{JobHead, JobPress, JobWords, Parts, TaskParts, TaskWords}
   alias MishkaAutomationWeb.{Components, Design, PersonLink, Routes}
-  alias MishkaAutomationWeb.Templates.RunRows
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @form "job-say-"
@@ -463,7 +463,7 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
           {JobWords.answered_by(request)}
         </span>
         <span class={["text-right text-[11px] text-[#6f6d68]", Components.mono_font()]}>
-          {RunRows.ago(request.inserted_at)}
+          {WorkflowParts.ago(request.inserted_at)}
         </span>
       </button>
       <div :if={@job.more?} class="flex border-t border-[#f0efea] p-3"><.earlier /></div>

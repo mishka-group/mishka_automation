@@ -108,7 +108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomation.Tools.{AsksWhen, Use}
   alias MishkaAutomationWeb.Bots.Words, as: BotWords
   alias MishkaAutomationWeb.{Components, Leave, PageRead, Routes, UIAdapter, Undo}
-  alias MishkaAutomationWeb.Decisions.Parts, as: Ago
+  alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Hub.{ToolTry, Tried}
   alias MishkaAutomationWeb.Library.{Page, Parts, ToolChanges, ToolNeeds}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
@@ -118,8 +118,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomationWeb.Needs, as: Story
   alias MishkaAutomationWeb.People.Parts, as: PeopleParts
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Cells
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
@@ -929,7 +931,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             compact
             testid="tool-stat-calls"
             label={gettext("Calls today")}
-            value={(@scope && Frame.number(@use.calls)) || "—"}
+            value={(@scope && Localized.number(@use.calls)) || "—"}
             note={(@scope && calls_note(@off?, @here.agent.cap, @use)) || "—"}
           />
           <Frame.stat
@@ -1728,7 +1730,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         {gettext(
           "Showing the latest {$n} calls; {$total} today. Secrets are hidden before a call is kept.",
           n: length(@calls),
-          total: Frame.number(@use.calls)
+          total: Localized.number(@use.calls)
         )}
       </p>
     </Frame.part>
@@ -1919,7 +1921,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             </span>
             <span class={["text-xs font-medium text-[#5c5a54]", Components.card_mode(:cell)]}>
               <Components.card_label>{gettext("Last call")}</Components.card_label>
-              {Ago.ago(agent.last_at)}
+              {WorkflowParts.ago(agent.last_at)}
             </span>
           </div>
         </div>
@@ -2331,7 +2333,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           data-testid="tool-claim-by"
         >
           {gettext("Confirmed by {$who}, {$when}.",
-            who: Ago.person(@by),
+            who: DecisionParts.person(@by),
             when: confirmed_at(@claim.at)
           )}
         </span>

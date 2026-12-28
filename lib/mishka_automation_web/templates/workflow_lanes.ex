@@ -173,7 +173,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
             </div>
           </div>
         </div>
-        <Chrome.pages state={@state} />
+        <Chrome.pages state={@state} static={@static} />
       </section>
 
       <section
@@ -224,7 +224,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
             {gettext("Archive a workflow from its row or from its page.")}
           </div>
         </div>
-        <Chrome.pages :if={(@state.total_pages || 1) > 1} state={@state} />
+        <Chrome.pages :if={(@state.total_pages || 1) > 1} state={@state} static={@static} />
       </section>
 
       {Shared.render_overlays(assigns)}

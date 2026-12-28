@@ -13,6 +13,11 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
   `:in_builder` reads one workflow's versions a page at a time, and `:master_for_workflow` the same
   in any site, for a master on All sites.
 
+  The view `:cards` is the Versions tab of a workflow's page (`MishkaAutomationWeb.Workflow.Tabs.Versions`,
+  drawn by `MishkaAutomationWeb.Templates.VersionCards`): its own read (`:cards`) and its own pages
+  (`MishkaAutomationWeb.Workflow.VersionReads` and `VersionPages`), kept to the hidden `workflow` and
+  `site` filters its mount fixes.
+
   A row names who published it by `published_by_text`. A master reads across sites with no tenant,
   where the calculation's own load would read the versions again without one, so the read fills
   the text itself with one query for the page (`Preparations.PublisherText`), a master's name
@@ -35,6 +40,18 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
       argument :workflow_id, :uuid, allow_nil?: false
       filter expr(workflow_id == ^arg(:workflow_id))
       prepare build(sort: [number: :desc])
+    end
+
+    read :cards do
+      description "One workflow's versions, the newest first, a page at a time, each with what it changed, its share, and what the reader may do: the Versions tab of a workflow's page."
+      pagination offset?: true, countable: true, default_limit: 6, required?: false
+      argument :workflow_id, :uuid, allow_nil?: false
+      filter expr(workflow_id == ^arg(:workflow_id))
+
+      prepare build(
+                sort: [number: :desc],
+                load: [:changes, :published_by_text, :share, :actor_role, :workflow_state]
+              )
     end
 
     read :master_for_workflow do
@@ -60,6 +77,14 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
     calculate :live?, :boolean, expr(workflow.live_version_id == id) do
       public? true
       description "Whether new runs of its workflow use it."
+    end
+
+    calculate :actor_role, :atom, expr(workflow.actor_role) do
+      description "The role the reader holds in the project of its workflow, nil for none."
+    end
+
+    calculate :workflow_state, :atom, expr(workflow.state) do
+      description "The state of its workflow: nothing starts or changes an archived one."
     end
   end
 
@@ -115,6 +140,26 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
             Ash.Query.set_argument(query, :workflow_id, value)
           end
         end
+
+        filter :site, :text do
+          visible false
+          apply fn query, _value, _assigns -> query end
+        end
+      end
+
+      view :cards do
+        show_total true
+
+        columns do
+          column :number do
+            label fn -> dgettext("mishka_gervaz", "Version") end
+          end
+        end
+      end
+
+      data_loader do
+        pagination MishkaAutomationWeb.Workflow.VersionPages
+        tenant MishkaAutomationWeb.Workflow.VersionReads
       end
 
       row_actions do

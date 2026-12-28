@@ -51,6 +51,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
   alias MishkaAutomation.Builder.WorkflowInputs
   alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.{Plugins, Shapes}
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.{Condition, ForEach}
   alias MishkaAutomation.Workflow.{Answerers, Definition}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
@@ -211,7 +212,8 @@ defmodule MishkaAutomation.Builder.AgentOp do
       "compared_with" => "the value it is compared with",
       "on" =>
         "the outcome a success pipe follows, or a failure pipe for one of the step's failures, left out for all of them; an always or a condition pipe follows ok, or each label of a step such as ai.classify that no success pipe takes, never a refusal or an error. A group that runs together or for_each ends as one, ok or error, whatever one of its steps ended with",
-      "rounds" => "2 to 5: a loop, back to an earlier group, while the condition holds"
+      "rounds" =>
+        "2 to #{Defaults.loop_ceiling()}: a loop, back to an earlier group, while the condition holds"
     }
 
   # What each mode does and what a later group reads of it, a line each, from the modes themselves.

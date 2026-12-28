@@ -28,9 +28,9 @@ defmodule MishkaAutomationWeb.Templates.HubSignInRows do
   end
 
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Decisions.Parts
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Templates.Helpers
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
@@ -178,11 +178,11 @@ defmodule MishkaAutomationWeb.Templates.HubSignInRows do
   defp since_text(%{inserted_at: %DateTime{} = since} = sign_in) do
     used =
       case sign_in.last_used_at do
-        %DateTime{} = at -> gettext("used {$ago}", ago: Parts.ago(at))
+        %DateTime{} = at -> gettext("used {$ago}", ago: WorkflowParts.ago(at))
         nil -> gettext("not used yet")
       end
 
-    gettext("signed in {$ago}", ago: Parts.ago(since)) <> " · " <> used
+    gettext("signed in {$ago}", ago: WorkflowParts.ago(since)) <> " · " <> used
   end
 
   defp since_text(_sign_in), do: ""

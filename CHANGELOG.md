@@ -36,10 +36,16 @@
   up to 20 people of the site, or take out somebody who left. The change is one of the draft: it counts from the next
   publish, which the field and the page say, and a published version keeps its people. The builder open elsewhere takes
   the new people at once, as one step to undo. Before, they could be changed only in the Code view.
+- "Who answers its cards" offers only people who can open Decisions, in a workflow's Settings, in the New workflow window
+  and in a step's Setup, and "Who approves its tools" of an agent step too. Settings and the New workflow window refuse
+  anybody else. Somebody named who loses that access stays named, and the field says so and how many they are. Before,
+  every account of the site could be picked, and a card that asked only such a person waited until somebody else answered.
+- "Version" on a workflow's page tells when its live version was published and whether the draft has changes. Before, it
+  told when the workflow itself was last changed, so raising its level read as a new version.
 - The Workflows list shows the newest first and says how it is sorted: "Sort by" Created, Last changed, Name or Needs you
   first, with a button beside it that turns the order round, and each row says when it was created or last changed. Before,
   failing workflows always came first, nothing on the page said so, and one you had just made could be on the second page.
-- "Changed 3 h ago" is when a person or an agent changed the workflow. Before, what the engine writes on it, such as runs
+- "Changed 3 hr. ago" is when a person or an agent changed the workflow. Before, what the engine writes on it, such as runs
   that wait or a level that drops by itself, counted as a change too.
 - An approval, a question or a tool that asks first, whose step names nobody, asks the people picked under "Who answers
   its cards" as the workflow was made. The step's Setup says so with their names, the workflow's page, the Audit and a
@@ -959,3 +965,22 @@
 - The test kit has `settled/1`: a page test waits until the page is done, with no message waiting and none of its reads
   running, whatever the length of the chain. `open_hub`, `open_knowledge` and `settled/2` wait with it. Before, they
   rendered twice, and a page with a longer chain was read too early on a busy machine.
+- How long ago something was reads the same on the pages of workflows, runs, decisions, people, machines and the hub:
+  "5 min. ago", "3 hr. ago", "yesterday", "on Nov 9". Those words, a workflow's days and the numbers follow the reader's
+  language.
+- Ticked workflows are offered only what fits the open list: no Pause among the paused ones, no Run now among the drafts.
+  The bar says how many of the ticked ones the filters hide ("1 selected, 2 hidden by the filters").
+- A workflow's Versions tab takes in a version published meanwhile by itself, and "Show older versions" reads only the
+  next ones.
+- An eval suite that could not be read has "Try again" on the Checks and evals tab.
+- A run that waits for another workflow to be published goes on at once when that one is published from its own page.
+  Before, it went on up to five minutes later.
+- A loop whose end is "Fail the run" says so on its card in the group's tab. Before, every loop said that it then takes
+  the other pipe.
+- "Add a loop" allows as many rounds as the Pipe tab and the site do, and starts with the site's own number. Before, it
+  stopped at 5 whatever the site allowed.
+- A step's Logs say which tries their numbers count ("Of its latest 10 tries.") once there are more, and no longer show a
+  cost that was always empty.
+- Removing a start whose line another one needs sends you to the Audit, by its name on the screen.
+- With a window of the step's or the group's panel open over the builder, Delete, undo and the other keys leave the
+  canvas behind it alone. It needs the builder that knows the mark `data-pb-over`.

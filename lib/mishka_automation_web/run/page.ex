@@ -1480,21 +1480,6 @@ defmodule MishkaAutomationWeb.Run.Page do
   def done_before(lane, step),
     do: Enum.count(lane, &(&1.position < step.position and &1.state in [:done, :kept]))
 
-  @doc ~s(How long ago `at` was, in a few words: "just now", "5 min ago", "2 h ago".)
-  @spec ago(DateTime.t() | nil) :: String.t()
-  def ago(nil), do: ""
-
-  def ago(at) do
-    seconds = max(DateTime.diff(DateTime.utc_now(), at), 0)
-
-    cond do
-      seconds < 60 -> gettext("just now")
-      seconds < 3600 -> gettext("{$n} min ago", n: div(seconds, 60))
-      seconds < 86_400 -> gettext("{$n} h ago", n: div(seconds, 3600))
-      true -> gettext("{$n} days ago", n: div(seconds, 86_400))
-    end
-  end
-
   @doc """
   What the waiting panel says about the run's open card for `person` (#57): whether they may answer
   it (`MishkaAutomation.Decisions.Audience.may?/2`, one query, as the answer itself is checked),
