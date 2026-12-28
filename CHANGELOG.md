@@ -7,6 +7,11 @@
   up to 20 people of the site, or take out somebody who left. The change is one of the draft: it counts from the next
   publish, which the field and the page say, and a published version keeps its people. The builder open elsewhere takes
   the new people at once, as one step to undo. Before, they could be changed only in the Code view.
+- The Workflows list shows the newest first and says how it is sorted: "Sort by" Created, Last changed, Name or Needs you
+  first, with a button beside it that turns the order round, and each row says when it was created or last changed. Before,
+  failing workflows always came first, nothing on the page said so, and one you had just made could be on the second page.
+- "Changed 3 h ago" is when a person or an agent changed the workflow. Before, what the engine writes on it, such as runs
+  that wait or a level that drops by itself, counted as a change too.
 - An approval, a question or a tool that asks first, whose step names nobody, asks the people picked under "Who answers
   its cards" as the workflow was made. The step's Setup says so with their names, the workflow's page, the Audit and a
   publish agree, and they hear of a new version when you tell them. A step that names its own people keeps them, and a

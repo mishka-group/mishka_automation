@@ -8,7 +8,8 @@ defmodule MishkaAutomationWeb.Design.Icons do
   the `d` of one 24 by 24 stroked path each. `MishkaAutomationWeb.Components.glyph/1` draws them.
 
   Copied from the design, never drawn by hand: when the design adds an icon, regenerate this map
-  from `icons.json`.
+  from `icons.json`. Three are not in it: "minus", "reply", and "down", the arrow of "download"
+  without its tray, for the way a list is sorted.
   """
 
   @icons %{
@@ -42,6 +43,7 @@ defmodule MishkaAutomationWeb.Design.Icons do
     "doc" => "M7 3h7l5 5v13H7zM14 3v5h5",
     "docs" => "M8 3h8l4 4v10H8zM16 3v4h4M4 7v14h12",
     "dots" => "M5 12h.01M12 12h.01M19 12h.01",
+    "down" => "M12 5v14M7 14l5 5 5-5",
     "download" => "M12 4v11M7 11l5 5 5-5M5 19h14",
     "edit" => "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
     "ext" => "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",

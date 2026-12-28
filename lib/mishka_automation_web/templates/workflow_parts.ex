@@ -23,12 +23,15 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.SiteClock
+  alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaAutomation.Workflow.Unreadable
-  alias MishkaAutomationWeb.{Design, FormState, Needs, Pickers, Routes}
+  alias MishkaAutomationWeb.{Design, FormState, Live, Needs, Pickers, Routes}
   alias MishkaAutomationWeb.Run.{Costs, Words}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.Picked
+  alias MishkaGervaz.Table.Web.DataLoader
+  alias MishkaGervaz.Table.Web.Live, as: Table
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
@@ -103,6 +106,64 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     send(self(), {:view_picked, name})
     {:halt, socket}
   end
+
+  ## The order
+
+  @doc "The order the table's rows are in (`MishkaAutomation.Workflow.Page.Lanes.sort/1`)."
+  @spec order(map()) :: Lanes.order()
+  def order(%{sort_fields: fields}), do: Lanes.sorted_by(fields)
+
+  @doc """
+  The time a row says: when it was last changed where the rows are sorted by that, else when it was
+  made.
+  """
+  @spec time(map(), map()) :: String.t()
+  def time(workflow, state) do
+    case order(state) do
+      {:changed, _direction} -> gettext("changed {$when}", when: ago(workflow.updated_at))
+      _other -> gettext("created {$when}", when: ago(workflow.inserted_at))
+    end
+  end
+
+  @doc """
+  The table's `on_realtime` hook: keeps the lanes in their order while workflows are made and changed
+  elsewhere. A new row goes to its place, on top only where the newest come first, and a changed one
+  moves where the order is by its name or its last change; the table reads its rows once for it, as
+  for any change it hears. A run that moves on moves no row.
+
+  Past the first page the rows stay as they are (`MishkaAutomationWeb.Live.on_realtime/2`), and a new
+  one that "Go to the top" may not show is only counted in the total. The Board and the archived ones
+  follow as before.
+  """
+  @spec on_realtime(Ash.Notifier.Notification.t(), Phoenix.LiveView.Socket.t()) ::
+          {:halt | :cont, Phoenix.LiveView.Socket.t()}
+  def on_realtime(%{action: %{type: type}, data: workflow} = notification, socket) do
+    state = socket.assigns.table_state
+
+    cond do
+      not lanes?(state) or not placed?(type, order(state)) ->
+        Live.on_realtime(notification, socket)
+
+      state.page == 1 and is_nil(workflow.archived_at) ->
+        Table.reorder(socket.assigns.id, workflow)
+        {:cont, socket}
+
+      type == :create ->
+        {:halt, DataLoader.refresh_total(socket)}
+
+      true ->
+        Live.on_realtime(notification, socket)
+    end
+  end
+
+  # Whether a workflow made or changed may belong elsewhere than on top, or than where it stands.
+  defp placed?(:create, {by, :desc}) when by in [:created, :changed], do: false
+  defp placed?(:create, _order), do: true
+  defp placed?(:update, {by, _direction}), do: by in [:changed, :name]
+  defp placed?(_destroy, _order), do: false
+
+  defp lanes?(%{template: template, filter_values: filters}),
+    do: template.name() == :workflow_lanes and filters[:scope] != "archived"
 
   ## A row
 
