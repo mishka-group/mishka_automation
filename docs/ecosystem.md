@@ -1,7 +1,7 @@
-# The suggested ecosystem: Ash and Jido libraries to look at first
+# The suggested ecosystem: Mishka, Ash and Jido libraries to look at first
 
 Before you write a piece yourself or add a dependency, look here. The lists hold what is kept up today in
-[ash-project](https://github.com/ash-project), [team-alembic](https://github.com/team-alembic) and
+[mishka-group](https://github.com/mishka-group), [ash-project](https://github.com/ash-project), [team-alembic](https://github.com/team-alembic) and
 [agentjido](https://github.com/agentjido). What is deprecated is not suggested.
 
 Read in each repo's README and `mix.exs` on 2026-12-28. A list is a hint, not a proof: read the newest README, CHANGELOG and
@@ -11,8 +11,7 @@ Read in each repo's README and `mix.exs` on 2026-12-28. A list is a hint, not a 
 
 1. **Our own docs first**: [agents/ash.md](agents/ash.md) for Ash, and `jido.md` beside it when the project builds on Jido. They say what is used,
    what was tried, and why something does not fit.
-2. **What is already there**: a dependency in `mix.exs`, then our own libraries (`guarded_struct`, `mishka_gervaz`,
-   `mishka_installer`, `mishka_slug`, `mishka_cms_core`).
+2. **What is already there**: a dependency in `mix.exs`, then our own libraries, from the first list below.
 3. **Ash**, from the lists below.
 4. **Jido 3**, from the lists below.
 5. **A library of another author** has no priority. Never add one yourself: suggest it to the owner, who decides. It must be very
@@ -21,6 +20,41 @@ Read in each repo's README and `mix.exs` on 2026-12-28. A list is a hint, not a 
 
 A new dependency fits only when it works with many sites in one database (tenant and actor), and at its newest release. When one
 of these does not fit, write why in `ash.md` or `jido.md`, with the date and the version.
+
+## Mishka: our own, before any other
+
+What each repo holds and who depends on whom: [STRUCTURE.md](STRUCTURE.md). A gap in one of these is fixed there, never copied or
+worked around here.
+
+### Necessary: always this one when the need is there
+
+| Library | For | State |
+|---|---|---|
+| [mishka_cms_core](https://github.com/mishka-group/mishka_cms_core) | what every extension of the CMS needs: sites, accounts, permissions, settings, pages, translations, mail, notifications | on Hex |
+| [mishka_installer](https://github.com/mishka-group/mishka_installer) | plugins, events and hooks: every extension point | on Hex |
+| [mishka_gervaz](https://github.com/mishka-group/mishka_gervaz) | every admin table and form, as a DSL on Ash resources | on Hex |
+| [guarded_struct](https://github.com/mishka-group/guarded_struct) | the shape of every input, option and answer: checked, cleaned, nested | on Hex |
+| [mishka_slug](https://github.com/mishka-group/mishka_slug) | an address made from a title, in the script of its language | on Hex |
+| [mishka_chelekom](https://github.com/mishka-group/mishka_chelekom) | UI components for Phoenix and LiveView | on Hex, a `dev` dependency: it writes the components into the project |
+| [mishka_pay](https://github.com/mishka-group/mishka_pay) | every payment: Stripe, PayPal, others as plugins | on Hex |
+
+### Suggested: when the project needs what they do
+
+One extension reaches another as an optional dependency only, through its events.
+
+| Extension | For | State |
+|---|---|---|
+| [mishka_cms](https://github.com/mishka-group/mishka_cms) | the app people run: where an extension is wired in and tried | tagged on GitHub, not a package |
+| [mishka_cms_builder](https://github.com/mishka-group/mishka_cms_builder) | the visual editor of pages, layouts and components | on Hex |
+| [mishka_blog](https://github.com/mishka-group/mishka_blog) | posts, comments, ratings, feeds; an extension to copy patterns from | on Hex |
+| [mishka_document](https://github.com/mishka-group/mishka_document) | versioned docs in many languages, with reviews; an extension to copy patterns from | on Hex |
+| [mishka_automation](https://github.com/mishka-group/mishka_automation) | workflows, AI models and agents, MCP, knowledge: ask it for anything with AI | not on Hex yet |
+| [mishka_commerce](https://github.com/mishka-group/mishka_commerce) | the shop: products, stock, carts, orders | at its first stage, not on Hex |
+| [mishka_cms_migration](https://github.com/mishka-group/mishka_cms_migration) | a WordPress site brought into the CMS | on Hex |
+| [mishka_cms_auth_google](https://github.com/mishka-group/mishka_cms_auth_google), [mishka_cms_auth_github](https://github.com/mishka-group/mishka_cms_auth_github), [mishka_cms_auth_slack](https://github.com/mishka-group/mishka_cms_auth_slack), [mishka_cms_auth_discord](https://github.com/mishka-group/mishka_cms_auth_discord) | one way to sign in each; the smallest plugins to read | on Hex |
+
+`mishka_developer_tools` is not suggested: it takes only pull requests now, and `guarded_struct` moved out of it. Private repos are not
+named here, since this page is public.
 
 ## Ash
 
@@ -170,6 +204,7 @@ above. The single chat packages (`jido_chat_slack` and the like) are the old lin
 Look again when a task needs a piece, and at each bump of Ash or Jido:
 
 ```bash
+gh repo list mishka-group --visibility public --no-archived --limit 200 --json name,description,pushedAt
 gh repo list ash-project --no-archived --limit 200 --json name,description,pushedAt
 gh repo list team-alembic --no-archived --limit 200 --json name,description,pushedAt
 gh repo list agentjido --no-archived --limit 200 --json name,description,pushedAt

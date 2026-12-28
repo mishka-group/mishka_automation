@@ -20,7 +20,7 @@ whether it is current.
 | [agents/usage-rules.md](agents/usage-rules.md) | a link to the usage rules of every library, written by `mix usage_rules.sync` | generated |
 | [agents/admin-pages.md](agents/admin-pages.md) | how an admin page, its table, its form and its live topics are built | current |
 | [agents/ash.md](agents/ash.md) | what we use of the Ash ecosystem, and why not yet | current |
-| [ecosystem.md](ecosystem.md) | which Ash and Jido libraries to look at first, what is inside Jido 3 already, and how another author's library is suggested | current |
+| [ecosystem.md](ecosystem.md) | which Mishka, Ash and Jido libraries to look at first, what is inside Jido 3 already, and how another author's library is suggested | current |
 | [agents/insider.md](agents/insider.md) | watching a running dev node: slow requests, stalled runs, error signatures | current |
 | [agents/recon.md](agents/recon.md) | one question to a running node, the calls of a function | current |
 | [agents/debugging-tools.md](agents/debugging-tools.md) | which tool for which problem: insider, recon, PhoenixReplay, LiveDebugger, Argus | current |
