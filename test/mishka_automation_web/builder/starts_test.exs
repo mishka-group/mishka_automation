@@ -243,6 +243,8 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
       view
     end
 
+    defp told_window_and_form_again(view), do: for(_message <- 1..3, do: render(view))
+
     defp start_chosen?(view, key),
       do:
         has_element?(
@@ -422,6 +424,8 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
       view
       |> form(window <> " form", %{"form" => %{"reason" => "A look", "start_key" => "trigger_2"}})
       |> render_change(%{"_target" => ["form", "start_key"]})
+
+      told_window_and_form_again(view)
 
       assert start_chosen?(view, "trigger_2")
       assert has_element?(view, window <> " [name='form[input][held]']")
