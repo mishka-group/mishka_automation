@@ -37,6 +37,20 @@ defmodule MishkaAutomationWeb.Trust.When do
     end
   end
 
+  @doc """
+  How long something that ends at `at` holds, in the time zone of `site_id`: "until the end of 4 Jan
+  2027" when it ends with that day, else "until 4 Jan 2027".
+  """
+  @spec until(DateTime.t(), String.t() | nil) :: String.t()
+  def until(%DateTime{} = at, site_id) do
+    day = SiteClock.text(at, "%-d %b %Y", site_id)
+
+    case SiteClock.today(site_id, at) == SiteClock.today(site_id, DateTime.add(at, 1, :second)) do
+      true -> gettext("until {$day}", day: day)
+      false -> gettext("until the end of {$day}", day: day)
+    end
+  end
+
   @doc ~s|The full time of `at` with its zone, for a title: "3 Nov 2026, 14:05 (Europe/Berlin)".|
   @spec title(DateTime.t() | nil, String.t() | nil) :: String.t() | nil
   def title(nil, _site_id), do: nil

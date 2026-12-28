@@ -46,6 +46,21 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
 
   @kinds ~w(raised dropped refused undone closed expired)
 
+  # What the first and the last column read, in both views.
+  @what [
+    :id,
+    :site_id,
+    :kind,
+    :from,
+    :level,
+    :until,
+    :anyway,
+    :workflow_id,
+    :workflow,
+    :workflow_name
+  ]
+  @at [:id, :site_id, :inserted_at, :kind, :by_id, :workflow_id, :evidence]
+
   actions do
     read :history do
       description "One site's level history, the newest first, a page at a time, kept by kind and workflow and found by words: the Trust page's History."
@@ -117,7 +132,7 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
       columns do
         column :what do
           static true
-          requires [:id, :kind, :from, :level, :anyway, :workflow_id, :workflow, :workflow_name]
+          requires @what
           label fn -> dgettext("mishka_gervaz", "What happened") end
           render &Cells.history_what/1
 
@@ -148,7 +163,7 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
 
         column :inserted_at do
           static true
-          requires [:id, :site_id, :inserted_at, :kind, :by_id, :workflow_id]
+          requires @at
           label fn -> dgettext("mishka_gervaz", "When") end
           render &Cells.history_when/2
 
@@ -162,7 +177,7 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
         columns do
           column :what do
             static true
-            requires [:id, :kind, :from, :level, :anyway, :workflow_id, :workflow, :workflow_name]
+            requires @what
             label fn -> dgettext("mishka_gervaz", "What happened") end
             render &Cells.history_what/1
 
@@ -197,7 +212,7 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
 
           column :inserted_at do
             static true
-            requires [:id, :site_id, :inserted_at, :kind, :by_id, :workflow_id]
+            requires @at
             label fn -> dgettext("mishka_gervaz", "When") end
             render &Cells.history_when/2
 

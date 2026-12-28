@@ -45,6 +45,9 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
     end
   end
 
+  defp refusal(%{state: :paused}, _level, _until),
+    do: gettext("It is paused. Turn it on again first.")
+
   defp refusal(%{state: state}, _level, _until) when state != :active,
     do: gettext("Only a live workflow can go up a level.")
 

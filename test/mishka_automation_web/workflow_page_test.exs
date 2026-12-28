@@ -2667,6 +2667,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       window = "#workflow-raise-window"
       assert has_element?(view, window, words("From level 2 to level 3"))
+
+      # It opens at its top: the focus starts above the text, never in the form's first field.
+      assert has_element?(
+               view,
+               "#{window}-body > [data-panel-focus]:nth-child(2) > [tabindex='-1']"
+             )
+
       rule = MishkaAutomation.Workflow.Trust.rule(nil)
 
       for line <- [
@@ -2684,7 +2691,6 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
              )
 
       assert has_element?(view, "[data-testid=raise-anyway-steps][data-way=ask][data-count='1']")
-      refute has_element?(view, "[data-testid=raise-anyway-dropped]")
 
       today = MishkaAutomation.SiteClock.today(ctx.site.id)
       week = Date.add(today, 7)
@@ -2710,6 +2716,14 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert MishkaAutomation.SiteClock.text(until, "%Y-%m-%d %H:%M", ctx.site.id) ==
                "#{last} 23:59"
 
+      day = MishkaAutomation.SiteClock.text(until, "%-d %b %Y", ctx.site.id)
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-level-until]",
+               words("It has this level until the end of #{day}.")
+             )
+
       [entry | _older] = MishkaAutomation.level_history!(workflow.id, ctx.opts)
       assert {entry.kind, entry.anyway, entry.by_id} == {:raised, "Launch week", ctx.admin.id}
       assert ~w(runs scope failures undo) -- entry.evidence["missing"] == []
@@ -2718,10 +2732,67 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert unmarked(render(view)) =~ "is at level 2 again."
       assert level(ctx, workflow) == %{level: 2, level_until: nil}
 
-      assert [%{kind: :undone, evidence: %{"undoes" => undone}} | _older] =
-               MishkaAutomation.level_history!(workflow.id, ctx.opts)
+      raised = entry.id
 
-      assert undone == entry.id
+      assert [%{kind: :undone, evidence: %{"undoes" => ^raised}} | _older] =
+               MishkaAutomation.level_history!(workflow.id, ctx.opts)
+    end
+
+    test "the history's Undo takes back a raise made with no request, and its whole reason is there to read",
+         ctx do
+      workflow = live!(ctx)
+      why = String.duplicate("The launch needs it, a person watches each run, ", 5) <> "so be it."
+      until = DateTime.add(DateTime.utc_now(), 9, :day)
+      day = MishkaAutomation.SiteClock.text(until, "%-d %b %Y", ctx.site.id)
+
+      raised =
+        MishkaAutomation.raise_workflow_level!(
+          workflow,
+          %{level: 3, until: until, anyway: why},
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      view = build_conn_for_host() |> log_in(ctx.admin) |> open(raised, "?tab=trust")
+      history = "#workflow-trust-history"
+
+      assert has_element?(
+               view,
+               "#{history} [data-testid=trust-history-title]",
+               words("Raised from level 2 to level 3 without full evidence, until #{day}")
+             )
+
+      assert has_element?(
+               view,
+               "#{history} [data-testid=trust-history-why]",
+               words(why <> " Not on")
+             )
+
+      refute has_element?(view, "#{history} [class*=line-clamp]")
+      refute has_element?(view, "#{history} [data-testid=trust-history-title][class*=truncate]")
+
+      view |> element("#{history} [data-testid=trust-history-undo]") |> render_click()
+      assert unmarked(render(view)) =~ "is at level 2 again."
+      assert level(ctx, workflow) == %{level: 2, level_until: nil}
+      refute has_element?(view, "[data-testid=trust-level-until]")
+
+      # The line that it was taken back hides the raise's Undo as it comes in.
+      settled(view)
+
+      [_undone, %{id: entry_id, kind: :raised} | _older] =
+        MishkaAutomation.level_history!(workflow.id, ctx.opts)
+
+      undo = "trust-history-undo-#{entry_id}"
+      assert has_element?(view, "button##{undo}")
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-history-row][data-kind=undone] [phx-mounted*='hide'][phx-mounted*='##{undo}']"
+             )
+
+      view |> element("#{history} [data-testid=trust-history-undo]") |> render_click()
+      assert unmarked(render(view)) =~ "Its level changed since."
+      assert level(ctx, workflow).level == 2
     end
 
     test "Raise anyway is offered to nobody but a master or the owner, and says so to a publisher",
@@ -2820,6 +2891,15 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
                "It is at level 3 already: somebody changed its level meanwhile."
 
       assert level(ctx, workflow).level == 3
+
+      waiting = live!(ctx)
+      view = open(ctx.conn, waiting, "?tab=trust")
+      anyway(view)
+      refute has_element?(view, "[data-testid=raise-anyway-dropped]")
+      {:ok, _paused} = MishkaAutomation.pause_workflow(waiting, %{reason: "Busy"}, ctx.opts)
+      raise_form(view, "Launch week")
+      assert unmarked(render(view)) =~ "It is paused. Turn it on again first."
+      assert level(ctx, waiting).level == 2
     end
 
     test "the window says so when no step of the live version acts", ctx do

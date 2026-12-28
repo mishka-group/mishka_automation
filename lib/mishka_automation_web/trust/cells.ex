@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
   alias MishkaAutomation.Resources.Fragments.LevelChangeTable
   alias MishkaAutomationWeb.{FormState, Routes}
   alias MishkaAutomationWeb.Trust.{History, Request, When}
+  alias Phoenix.LiveView.JS
 
   @muted "text-[11.5px] font-medium text-[#6f6d68]"
   @value "text-[12.5px] font-semibold text-[#3a382f]"
@@ -307,7 +308,9 @@ defmodule MishkaAutomationWeb.Trust.Cells do
         </span>
         <span class="truncate text-[13px] font-bold text-[#17161a]">{@name}</span>
       </span>
-      <span class={["truncate", muted()]}>{@title}</span>
+      <span class={["[overflow-wrap:anywhere]", muted()]} data-testid="trust-history-title">
+        {@title}
+      </span>
     </span>
     """
   end
@@ -319,7 +322,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
     assigns = %{text: History.note(entry, me), runs: History.held_runs(entry)}
 
     ~H"""
-    <span class={["line-clamp-2", value()]} data-testid="trust-history-why">{@text}</span>
+    <span class={["[overflow-wrap:anywhere]", value()]} data-testid="trust-history-why">{@text}</span>
     <span :if={@runs != []} class="flex flex-wrap gap-x-2" data-testid="trust-history-runs">
       <.link
         :for={run <- @runs}
@@ -340,6 +343,8 @@ defmodule MishkaAutomationWeb.Trust.Cells do
   refusal the reader gave less than `MishkaAutomation.Workflow.Trust.undo_seconds/0` ago, **Undo**
   (`trust_undo_entry`, `MishkaAutomationWeb.Trust.Decide`), which takes the answer back and hides
   itself when that window closes (`mk-stale` of `MishkaAutomationWeb.Components.design_styles/1`).
+  The line that says an answer was taken back hides the Undo of the line it names
+  (`evidence["undoes"]`) as it comes in, since that line is drawn once.
   """
   @spec history_when(map(), map()) :: Phoenix.LiveView.Rendered.t()
   def history_when(entry, state) do
@@ -350,18 +355,21 @@ defmodule MishkaAutomationWeb.Trust.Cells do
       title: When.title(entry.inserted_at, entry.site_id),
       undo?: undo?(entry, state |> Map.get(:current_user) |> id_of(), now),
       left: undo_left(entry, now),
-      entry: entry
+      entry: entry,
+      over: over(entry)
     }
 
     ~H"""
-    <span class="flex flex-col items-start gap-1">
+    <span class="flex flex-col items-start gap-1" phx-mounted={@over}>
       <span class={["whitespace-nowrap", muted()]} title={@title} data-testid="trust-history-when">
         {@at}
       </span>
       <button
         :if={@undo?}
+        id={undo_id(@entry.id)}
         type="button"
         phx-click="trust_undo_entry"
+        phx-value-kind={@entry.kind}
         phx-value-workflow={@entry.workflow_id}
         phx-value-site={@entry.site_id}
         class="cursor-pointer rounded-lg border border-[#ecebe6] bg-white px-2 py-0.5 text-[11.5px] font-bold text-[#3a382f]"
@@ -373,6 +381,11 @@ defmodule MishkaAutomationWeb.Trust.Cells do
     </span>
     """
   end
+
+  defp over(%{kind: :undone, evidence: %{"undoes" => id}}), do: JS.hide(to: "#" <> undo_id(id))
+  defp over(_entry), do: nil
+
+  defp undo_id(id), do: "trust-history-undo-#{id}"
 
   @doc """
   Whether History offers Undo on `entry` to the reader `me` at `now`: a raise or a refusal they

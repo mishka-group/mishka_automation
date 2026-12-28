@@ -37,7 +37,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
 
   ## Test ids
 
-  `workflow-trust`, `trust-level`, `trust-lower`, `trust-raise`, `trust-raise-anyway`,
+  `workflow-trust`, `trust-level`, `trust-level-until` (while a raise runs), `trust-lower`, `trust-raise`, `trust-raise-anyway`,
   `trust-raise-anyway-who` (who may, for a person who may not), `trust-ladder-<n>`,
   `trust-evidence`, `trust-checks`, `trust-check`, `trust-receipts`, `trust-step-checks`, `trust-group-levels`, `workflow-trust-requests`
   (the request table), `workflow-trust-matrix` (with `trust-cell` each, `data-current` on the
@@ -56,7 +56,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Budgets.{Cells, Form}
-  alias MishkaAutomationWeb.Trust.{History, Parts, Rules}
+  alias MishkaAutomationWeb.Trust.{History, Parts, Rules, When}
   alias MishkaAutomationWeb.Workflow.{Page, RaiseWindow, StepChecks}
   alias MishkaCmsCoreWeb.Live.Admin.Panel
 
@@ -150,6 +150,15 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
                   rule: Design.level(@workflow.level).rule
                 )}
               </h2>
+              <div
+                :if={@workflow.level_until}
+                class="mt-[3px] text-[12.5px] font-semibold text-[#3a382f]"
+                data-testid="trust-level-until"
+              >
+                {gettext("It has this level {$until}. Then it drops one level by itself.",
+                  until: When.until(@workflow.level_until, @workflow.site_id)
+                )}
+              </div>
               <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
                 {gettext(
                   "Freedom is earned from evidence. Going up needs a person, going down is instant."

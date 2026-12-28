@@ -19,6 +19,12 @@
   with a reason and an end day (7 days unless you pick another, 3 months at most). The window says first what is missing
   and how many steps then run alone, and the message after it has Undo. Before, this was only in the panel of a request
   somebody had sent.
+- A raise says how long it holds, "until the end of 4 Jan 2027", under the level on the Trust tab and in the level's
+  history, where every reason is there in full. Before, the day was in the message after the raise only.
+- An earlier version published again keeps the level its workflow has now. Before, it brought back the level it was once
+  published at, higher or lower, and the history did not say so.
+- A builder opened again shows the workflow's level as it is now, also in "Level for this group". Its code no more has the
+  workflow's level, which is changed on the Trust tab alone. Before, it showed the level it was first opened at.
 - A workflow that is failing now can't be raised, not with a reason and not by approving its request: "It is failing now.
   Fix it first."
 - A lowered level holds for runs already started: from their next step on they ask as the lower level says, also when the
