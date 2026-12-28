@@ -36,11 +36,11 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.{Embedder, NoteForm, Share, Spaces}
-  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Spend.Words, as: CostWords
   alias MishkaAutomationWeb.{Components, PersonLink, Routes}
   alias MishkaAutomationWeb.Knowledge.{Sections, Words}
   alias MishkaAutomationWeb.Trust.When
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.{AsyncResult, JS}
 
   @h2 "m-0 text-[15px] font-semibold tracking-[-0.01em] text-[#17161a]"
@@ -1327,7 +1327,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   defp first_words(text) when is_binary(text), do: String.slice(text, 0, 140)
   defp first_words(_text), do: ""
 
-  defp day(%DateTime{} = at), do: SiteClock.text(at, "%-d %b %Y")
+  defp day(%DateTime{} = at), do: Localized.date(at, :yMMMd)
   defp day(_at), do: "–"
 
   defp pill(tone),

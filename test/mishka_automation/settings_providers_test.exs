@@ -77,9 +77,9 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
       assert unmarked(note.title) =~ "OpenAI and Google did not pass"
 
       said = said(note)
-      assert said[ctx.anthropic.name] =~ "22 Dec, 2 of 2 models passed"
-      assert said[ctx.openai.name] =~ "21 Dec, 1 of 2 models passed"
-      assert said[ctx.google.name] =~ "20 Dec: The provider refused the key."
+      assert said[ctx.anthropic.name] =~ "Dec 22, 2 of 2 models passed"
+      assert said[ctx.openai.name] =~ "Dec 21, 1 of 2 models passed"
+      assert said[ctx.google.name] =~ "Dec 20: The provider refused the key."
     end
 
     test "it is green once each one that is on passed; one turned off is not asked", ctx do
@@ -96,7 +96,7 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
       ended!(ctx, ctx.openai, "passed", "2026-12-21T09:00:00.000000Z")
       passed = note(ctx)
       assert passed.ok?
-      assert unmarked(passed.title) =~ "The provider test passed 22 Dec"
+      assert unmarked(passed.title) =~ "The provider test passed Dec 22"
       refute Map.has_key?(said(passed), ctx.google.name)
     end
   end

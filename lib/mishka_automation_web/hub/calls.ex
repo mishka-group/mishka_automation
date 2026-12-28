@@ -49,6 +49,7 @@ defmodule MishkaAutomationWeb.Hub.Calls do
   alias MishkaAutomation.{HubCall, HubClient, SiteClock}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.Cells
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
 
@@ -369,7 +370,8 @@ defmodule MishkaAutomationWeb.Hub.Calls do
   defp ran_row(_call), do: nil
 
   # On the clock of the call's own site.
-  defp at(time, site_id), do: SiteClock.text(time, "%-d %b %Y, %H:%M:%S", site_id)
+  defp at(time, site_id),
+    do: Localized.datetime(time, :yMMMdHms, time_zone: SiteClock.zone(site_id))
 
   defp key?(%{client: %HubClient{}}), do: true
   defp key?(_call), do: false

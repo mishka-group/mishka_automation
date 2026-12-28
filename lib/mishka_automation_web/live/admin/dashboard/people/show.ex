@@ -118,6 +118,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Follows
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.People.{Page, Parts}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -1387,7 +1388,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
             day:
               person.site_id
               |> SiteClock.month_start()
-              |> SiteClock.text("%-d %b", person.site_id)
+              |> Localized.date(:MMMd, time_zone: SiteClock.zone(person.site_id))
           ),
         class: "bg-[#f2f1fc] text-[#4f4bcc]"
       },
@@ -1457,7 +1458,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   defp entry_rows(entry, person) do
     [
       {gettext("Who"), (person.me? && gettext("You")) || person.name},
-      {gettext("When"), SiteClock.text(entry.at, "%d %b %Y, %H:%M")},
+      {gettext("When"), SiteClock.full(entry.at)},
       {gettext("Kind"), Parts.kind_word(entry.kind)},
       {gettext("Entry"), entry.ref}
     ]

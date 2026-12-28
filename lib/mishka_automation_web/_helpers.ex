@@ -9,6 +9,7 @@ defmodule MishkaAutomationWeb.Helpers do
   """
 
   alias MishkaAutomation.SiteClock
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView
   alias Phoenix.LiveView.JS
 
@@ -66,9 +67,9 @@ defmodule MishkaAutomationWeb.Helpers do
   or either kept as ISO text.
 
       iex> MishkaAutomationWeb.Helpers.short_day(~U[2026-11-11 09:05:30Z])
-      "11 Nov"
+      "Nov 11"
       iex> MishkaAutomationWeb.Helpers.short_day("2026-12-09T09:05:30.123456Z")
-      "9 Dec"
+      "Dec 9"
   """
   @spec short_day(Date.t() | DateTime.t() | String.t()) :: String.t()
   def short_day(kept) when is_binary(kept) do
@@ -78,7 +79,7 @@ defmodule MishkaAutomationWeb.Helpers do
     end
   end
 
-  def short_day(at), do: SiteClock.text(at, "%-d %b")
+  def short_day(at), do: Localized.date(at, :MMMd)
 
   @doc """
   Runs `js` in the browser on the element with the id `target`, once this update is drawn, over the

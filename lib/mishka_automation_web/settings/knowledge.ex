@@ -279,7 +279,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     do:
       gettext("{$why} It last answered on {$day}.",
         why: why,
-        day: Calendar.strftime(day, "%-d %b %Y")
+        day: Localized.date(day, :yMMMd)
       )
 
   # A model kept without a provider is picked all the same, so it is said of this model, not that

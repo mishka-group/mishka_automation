@@ -27,11 +27,11 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
     features [:paginate]
   end
 
-  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Hub.McpWindow
   alias MishkaAutomationWeb.PersonLink
   alias MishkaAutomationWeb.Settings.ConnectionCells
   alias MishkaAutomationWeb.Templates.Helpers
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -177,7 +177,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
         {@numbers.calls}
       </span>
       <span class="text-xs font-medium text-[#6f6d68]">
-        {SiteClock.text(@record.inserted_at, "%-d %b")}
+        {Localized.date(@record.inserted_at, :MMMd)}
       </span>
       <span class="flex justify-end max-[980px]:col-span-2 max-[980px]:justify-start">
         <button

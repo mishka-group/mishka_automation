@@ -33,6 +33,7 @@ defmodule MishkaAutomation.SiteClock do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.TimeZones
   alias MishkaCmsCore.Settings
 
@@ -160,8 +161,11 @@ defmodule MishkaAutomation.SiteClock do
   one. A `NaiveDateTime` is read as UTC, as the database keeps it; a `Date` and a `Time` are on no
   clock and are written as they are; nothing reads as an empty text.
 
-      iex> MishkaAutomation.SiteClock.text(~D[2026-07-03], "%-d %b")
-      "3 Jul"
+  For clock times, file names and what is written into a record. A day on a page is
+  `MishkaCmsCore.Localized.date/3`'s, in the order of the reader's language.
+
+      iex> MishkaAutomation.SiteClock.text(~D[2026-07-03], "%Y-%m-%d")
+      "2026-07-03"
       iex> MishkaAutomation.SiteClock.text(nil, "%H:%M")
       ""
   """
@@ -179,9 +183,13 @@ defmodule MishkaAutomation.SiteClock do
   def text(%struct{} = day_or_time, format, _site_id) when struct in [Date, Time],
     do: Calendar.strftime(day_or_time, format)
 
-  @doc ~s|The whole of a moment on the clock of `site_id`, on the page's own without one: "3 Nov 2026, 14:05".|
+  @doc ~s|The whole of a moment on the clock of `site_id`, on the page's own without one: "Nov 3, 2026, 14:05".|
   @spec full(DateTime.t(), site_id() | :page) :: String.t()
-  def full(%DateTime{} = at, site_id \\ :page), do: text(at, "%-d %b %Y, %H:%M", site_id)
+  def full(at, site_id \\ :page)
+  def full(%DateTime{} = at, :page), do: Localized.datetime(at, :yMMMdHm)
+
+  def full(%DateTime{} = at, site_id),
+    do: Localized.datetime(at, :yMMMdHm, time_zone: zone(site_id))
 
   ## A schedule
 

@@ -49,9 +49,9 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.{NoteForm, Numbers, Systems}
-  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Knowledge.Words
+  alias MishkaCmsCore.Localized
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
   @h2 "m-0 text-[15px] font-semibold tracking-[-0.01em] text-[#17161a]"
@@ -773,7 +773,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   defp trail_line(note, _index),
     do: gettext("Added {$day} · replaced by a newer note", day: day(note.inserted_at))
 
-  defp day(%DateTime{} = at), do: SiteClock.text(at, "%-d %b")
+  defp day(%DateTime{} = at), do: Localized.date(at, :MMMd)
 
   ## Notes
 

@@ -54,6 +54,7 @@ defmodule MishkaAutomationWeb.People.Page do
   alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
 
   @per 10
@@ -872,7 +873,7 @@ defmodule MishkaAutomationWeb.People.Page do
 
   defp bars(nil), do: List.duplicate(2, 14)
 
-  defp first_day(%{first: first}), do: SiteClock.text(first, "%-d %b")
+  defp first_day(%{first: first}), do: Localized.date(first, :MMMd)
   defp first_day(nil), do: gettext("14 days ago")
 
   defp seconds(%{usual: nil}), do: nil

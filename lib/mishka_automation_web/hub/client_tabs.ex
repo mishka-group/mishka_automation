@@ -50,6 +50,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.{CallsBlock, Cells, RowRules, ServerTabs}
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.JS
 
   @doc """
@@ -422,7 +423,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
 
   defp made_by(_client), do: "—"
 
-  defp day(%DateTime{} = at), do: SiteClock.text(at, "%-d %b %Y")
+  defp day(%DateTime{} = at), do: Localized.date(at, :yMMMd)
   defp day(_none), do: "—"
 
   @doc "The Calls tab: the call log kept to this client, with its filter."

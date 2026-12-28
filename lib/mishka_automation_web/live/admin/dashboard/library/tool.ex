@@ -1742,7 +1742,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
     case DateTime.to_date(at) == SiteClock.page_today() do
       true -> Calendar.strftime(at, "%H:%M:%S")
-      false -> Calendar.strftime(at, "%-d %b, %H:%M:%S")
+      false -> Localized.datetime(at, :MMMdHms)
     end
   end
 

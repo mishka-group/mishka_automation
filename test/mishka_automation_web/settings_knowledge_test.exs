@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
   alias MishkaAutomation.KnowledgeSpace
   alias MishkaAutomation.Spend.Budgets
   alias MishkaAutomation.Test.{AI, Leaving}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Test.Factory
 
   @path "/admin/dashboard/automation/settings?section=knowledge"
@@ -731,7 +732,7 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
     )
 
     usage!(ctx.site, kind: :knowledge, model: "openai:text-embedding-3-small", cost: "0.01")
-    today = Calendar.strftime(Date.utc_today(), "%-d %b %Y")
+    today = Localized.date(Date.utc_today(), :yMMMd)
 
     for conn <- [ctx.master_conn, ctx.keeper_conn] do
       view = open(conn)

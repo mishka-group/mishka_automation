@@ -2940,7 +2940,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert MishkaAutomation.SiteClock.text(until, "%Y-%m-%d %H:%M", ctx.site.id) ==
                "#{last} 23:59"
 
-      day = MishkaAutomation.SiteClock.text(until, "%-d %b %Y", ctx.site.id)
+      day = Localized.date(until, :yMMMd, time_zone: MishkaAutomation.SiteClock.zone(ctx.site.id))
 
       assert has_element?(
                view,
@@ -2967,7 +2967,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       workflow = live!(ctx)
       why = String.duplicate("The launch needs it, a person watches each run, ", 5) <> "so be it."
       until = DateTime.add(DateTime.utc_now(), 9, :day)
-      day = MishkaAutomation.SiteClock.text(until, "%-d %b %Y", ctx.site.id)
+      day = Localized.date(until, :yMMMd, time_zone: MishkaAutomation.SiteClock.zone(ctx.site.id))
 
       raised =
         MishkaAutomation.raise_workflow_level!(

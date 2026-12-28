@@ -2042,7 +2042,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   # A day and a clock time, said in the time zone of the connection's site.
   defp day(nil, _zone), do: ""
-  defp day(at, zone), do: at |> Words.local(zone) |> Calendar.strftime("%d %b %Y")
+  defp day(at, zone), do: Localized.date(at, :yMMMd, time_zone: zone)
 
   defp clock(nil, _zone), do: ""
   defp clock(at, zone), do: at |> Words.local(zone) |> Calendar.strftime("%H:%M")

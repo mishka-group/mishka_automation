@@ -99,6 +99,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.Actions, as: Starts
   alias MishkaCmsCore.Agent.Receipts, as: CoreReceipts
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
@@ -906,7 +907,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         key: "kept_until",
         label: gettext("Kept until"),
         value:
-          gettext("{$date}, {$days} days", date: SiteClock.text(until, "%d %b", run), days: days)
+          gettext("{$date}, {$days} days",
+            date: Localized.date(until, :MMMd, time_zone: SiteClock.zone(run)),
+            days: days
+          )
       },
       restarted(run),
       parent(run)
