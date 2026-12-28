@@ -18,14 +18,13 @@ defmodule MishkaAutomation.Resources.Changes.PutSettings do
 
   use Ash.Resource.Change
 
-  require Ash.Expr
-
   alias Ash.Changeset
+  alias Ash.Resource.Change.OptimisticLock
   alias MishkaAutomation.Resources.Changes.Draft
   alias MishkaAutomation.Workflow.Answerers
 
   @impl true
-  def change(changeset, _opts, _context) do
+  def change(changeset, _opts, context) do
     draft = changeset.data.draft || %{}
 
     meta =
@@ -38,7 +37,8 @@ defmodule MishkaAutomation.Resources.Changes.PutSettings do
     answered(
       changeset,
       Map.put(draft, "meta", meta),
-      Changeset.get_argument(changeset, :answered_by)
+      Changeset.get_argument(changeset, :answered_by),
+      context
     )
   end
 
@@ -50,20 +50,19 @@ defmodule MishkaAutomation.Resources.Changes.PutSettings do
   defp described(meta, {:ok, text}), do: Map.put(meta, "description", text)
   defp described(meta, :error), do: meta
 
-  defp answered(changeset, draft, nil), do: Draft.put(changeset, draft)
+  defp answered(changeset, draft, nil, _context), do: Draft.put(changeset, draft)
 
-  defp answered(changeset, draft, ids) do
+  defp answered(changeset, draft, ids, context) do
     ids = Enum.uniq(ids)
 
     case Enum.sort(ids) == Answerers.people(draft) do
-      true -> Draft.put(changeset, draft)
-      false -> changeset |> Draft.put(Answerers.put_people(draft, ids)) |> moved()
-    end
-  end
+      true ->
+        Draft.put(changeset, draft)
 
-  defp moved(%{data: %{draft_revision: read}} = changeset) do
-    changeset
-    |> Changeset.filter(Ash.Expr.expr(draft_revision == ^read))
-    |> Changeset.atomic_update(:draft_revision, Ash.Expr.expr(draft_revision + 1))
+      false ->
+        changeset
+        |> Draft.put(Answerers.put_people(draft, ids))
+        |> OptimisticLock.change([attribute: :draft_revision], context)
+    end
   end
 end
