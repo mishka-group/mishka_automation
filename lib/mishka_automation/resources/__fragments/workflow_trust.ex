@@ -46,7 +46,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       end of the raise that ran before it (`MishkaAutomation.Resources.Changes.UndoRaise`). The
       same people as `:raise_level` run it.
     * `:drop_level`: the engine drops it one level once its raise ended (`level_until`), every
-      ten minutes (the `:level_ended` trigger), by itself. Only AshOban runs it and its read
+      ten minutes (the `:level_ended` trigger), by itself. Every way down gives the level it arrives
+      at the end that level had (`MishkaAutomation.Workflow.RaiseBack.put_end/2`). Only AshOban runs it and its read
       (the bypass sits first among the resource's own policies, so no other policy hides a row).
     * `:drop_after_checks`: a check held one of its live steps (`:check_held`, after commit); when they held
       its last runs at this level in a row as often as its site says (`drop_checks`), it drops one level by

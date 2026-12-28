@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Scope
   alias MishkaAutomation.Trust.AnswerNotice
-  alias MishkaAutomation.Workflow.{RaiseBack, Trust}
+  alias MishkaAutomation.Workflow.Trust
 
   @impl true
   def change(%{data: %{purpose: :level}} = changeset, _opts, context) do
@@ -72,7 +72,7 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
           level: to_level,
           until: Trust.raise_until(decision["evidence"]),
           reason: decision["prompt"],
-          evidence: RaiseBack.keep_until(snapshot, workflow.level_until),
+          evidence: snapshot,
           request_id: wait.id,
           anyway: anyway
         }

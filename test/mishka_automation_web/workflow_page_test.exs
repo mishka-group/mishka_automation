@@ -2962,6 +2962,29 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
                MishkaAutomation.level_history!(workflow.id, ctx.opts)
     end
 
+    test "the window says when the level it is at is itself raised until a day, and only then",
+         ctx do
+      workflow = live!(ctx)
+      line = "[data-testid=raise-anyway-until]"
+      view = open(ctx.conn, workflow, "?tab=trust")
+      anyway(view)
+      refute has_element?(view, line)
+
+      until = DateTime.add(DateTime.utc_now(), 9, :day)
+      Ash.Seed.update!(workflow, %{level_until: until})
+      view = open(ctx.conn, workflow, "?tab=trust")
+      anyway(view)
+      day = MishkaAutomationWeb.Trust.When.until(until, ctx.site.id)
+
+      assert has_element?(
+               view,
+               line,
+               words(
+                 "Level 2 is itself raised #{unmarked(day)}. When this raise ends, the workflow goes back to level 2 until then, or lower if that day has passed."
+               )
+             )
+    end
+
     test "the history's Undo takes back a raise made with no request, and its whole reason is there to read",
          ctx do
       workflow = live!(ctx)

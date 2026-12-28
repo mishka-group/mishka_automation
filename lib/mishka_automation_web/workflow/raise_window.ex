@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
       lines a person puts on record for the move (`MishkaAutomation.Trust.Checklist.required/2`);
     * how many steps of the live version run alone after it, and how many still ask or never run
       (`steps/2`, the engine's own gate);
-    * that it dropped a level by itself in the last 24 hours, when it did.
+    * that it dropped a level by itself in the last 24 hours, when it did;
+    * that the level it is at is itself raised until a day, when it is.
 
   Its form is `MishkaAutomation.Workflow.Page.RaiseForm`. What the window says is read once, as it opens
   (`opened/2`): the site's rule and blocklist, both kept, and one read of the level history.
@@ -20,7 +21,7 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
   ## Test ids
 
   `workflow-raise-window`, `raise-anyway-start` (where the focus starts), `raise-anyway-missing` (each line), `raise-anyway-steps` (each line, with
-  `data-way` and `data-count`), `raise-anyway-no-steps`, `raise-anyway-dropped`, `raise-anyway-cancel`, `raise-anyway-save`.
+  `data-way` and `data-count`), `raise-anyway-no-steps`, `raise-anyway-dropped`, `raise-anyway-until`, `raise-anyway-cancel`, `raise-anyway-save`.
   """
 
   use Phoenix.Component
@@ -35,6 +36,7 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
   alias MishkaAutomation.Workflow.Page.RaiseForm
   alias MishkaAutomation.Workflow.{RaiseBack, States, Trust}
   alias MishkaAutomationWeb.{Components, UIAdapter}
+  alias MishkaAutomationWeb.Trust.When
   alias MishkaAutomationWeb.Workflow.Page
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
@@ -77,6 +79,7 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
       missing: missing(workflow, to),
       steps: steps(workflow, to),
       dropped: dropped(workflow, actor),
+      until: workflow.level_until,
       defaults:
         workflow.site_id |> RaiseForm.days() |> Map.merge(%{workflow_id: workflow.id, to: to})
     }
@@ -186,6 +189,13 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
             from: @raising.dropped.from,
             to: @raising.dropped.level,
             why: @raising.dropped.reason || ""
+          )}
+        </p>
+        <p :if={@raising.until} class="m-0" data-testid="raise-anyway-until">
+          {gettext(
+            "Level {$n} is itself raised {$until}. When this raise ends, the workflow goes back to level {$n} until then, or lower if that day has passed.",
+            n: @raising.from,
+            until: When.until(@raising.until, @workflow.site_id)
           )}
         </p>
         <section class="rounded-xl border border-[#f0d5dc] bg-[#fdf4f6] px-3 py-2.5">

@@ -21,6 +21,8 @@
   somebody had sent.
 - A raise says how long it holds, "until the end of 4 Jan 2027", under the level on the Trust tab and in the level's
   history, where every reason is there in full. Before, the day was in the message after the raise only.
+  A level raised for a while keeps its own end when a second raise over it ends, or when the workflow is lowered to it
+  or drops to it by itself. Before, the workflow then stayed at that level with no end.
 - An earlier version published again keeps the level its workflow has now. Before, it brought back the level it was once
   published at, higher or lower, and the history did not say so.
 - A builder opened again shows the workflow's level as it is now, also in "Level for this group". Its code no more has the
