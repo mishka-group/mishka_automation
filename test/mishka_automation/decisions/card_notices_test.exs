@@ -300,10 +300,6 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
       assert [_first, _second] = reminder(ctx, ctx.named)
     end
 
-    # A row that is replaced and taken back came to the core with `withdraw/1`.
-    @notify Code.ensure_loaded!(Notify)
-    @no_kept_row not function_exported?(@notify, :withdraw, 1)
-
     defp said(ctx, person),
       do: for(row <- reminder(ctx, person), do: {row.title, unmarked(row.body), row.link})
 
@@ -331,14 +327,12 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
         )
     end
 
-    @tag skip: @no_kept_row
     test "the next reminder takes the place of an unread one", ctx do
       remind!(ctx, ctx.first, ctx.now)
       remind!(ctx, ctx.second, DateTime.add(ctx.now, 31, :minute))
       assert [_one] = reminder(ctx, ctx.named)
     end
 
-    @tag skip: @no_kept_row
     test "a reminder says how many wait after each answer, then goes", ctx do
       third = card!(ctx, ["user:" <> ctx.named.id], "Third")
       remind!(ctx, ctx.first, ctx.now)
@@ -361,7 +355,6 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
       assert {said(ctx, ctx.named), said(ctx, ctx.publisher)} == {[], []}
     end
 
-    @tag skip: @no_kept_row
     test "a reminder that was read stays as it is once its card is answered", ctx do
       remind!(ctx, ctx.second, ctx.now)
       :ok = Notify.mark_all_read(ctx.publisher)
@@ -372,7 +365,6 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
                reminder(ctx, ctx.named)
     end
 
-    @tag skip: @no_kept_row
     test "a refusal is one line in the log, without a card's title", ctx do
       remind!(ctx, ctx.first, ctx.now)
       quoting_refusal!()
@@ -385,7 +377,6 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
       assert [{"2 decisions wait for you", "First and others", _deck}] = said(ctx, ctx.named)
     end
 
-    @tag skip: @no_kept_row
     test "with nobody reminded an answer costs one read more", ctx do
       {_done, sources} =
         MishkaAutomation.Test.Memory.queries_anywhere(fn ->

@@ -42,8 +42,7 @@ defmodule MishkaAutomation.Decisions.Notices do
 
   A person has one unread reminder of a site: the next takes its place, and after any change of a
   card `settle_reminders/1` says the new number in it, or takes it back once no card waits for them.
-  This needs a core that keeps such a row (`MishkaCmsCore.Notify.withdraw/1`); with an older one each
-  reminder is a row of its own and stays until it is read.
+  A reminder that was read stays as it was.
 
   ## By email
 
@@ -281,11 +280,7 @@ defmodule MishkaAutomation.Decisions.Notices do
   the reminder taken back. One read when nobody has one, and no email.
   """
   @spec settle_reminders(String.t()) :: :ok
-  def settle_reminders(site_id) do
-    if Code.ensure_loaded?(Notify) and function_exported?(Notify, :withdraw, 1),
-      do: site_id |> unread_reminders() |> settle(site_id),
-      else: :ok
-  end
+  def settle_reminders(site_id), do: site_id |> unread_reminders() |> settle(site_id)
 
   defp settle([], _site_id), do: :ok
 
@@ -323,14 +318,14 @@ defmodule MishkaAutomation.Decisions.Notices do
   defp still(%{waiting: 1, title: "" <> _title} = card), do: of_the_one(card, whole(card))
   defp still(%{waiting: waiting} = cards), do: of_many(waiting, whole(cards))
 
-  defp say(:nothing, rows, site_id), do: core(:withdraw, [of_rows(rows, site_id)])
+  defp say(:nothing, rows, site_id), do: Notify.withdraw(of_rows(rows, site_id))
 
   defp say(said, rows, site_id) do
     said = Map.take(said, [:title, :body, :link])
 
     case Enum.reject(rows, &says?(&1, said)) do
       [] -> :ok
-      stale -> core(:restate, [said, of_rows(stale, site_id)])
+      stale -> Notify.restate(said, of_rows(stale, site_id))
     end
   end
 
@@ -346,9 +341,6 @@ defmodule MishkaAutomation.Decisions.Notices do
       users: Enum.map(rows, & &1.user_id)
     ]
   end
-
-  # The released core has neither function yet, so the compiler must not look for them.
-  defp core(name, args), do: Notify |> Function.capture(name, length(args)) |> apply(args)
 
   # Of `people`, those more than `wait` waits for, by their id, as `cards_of/3` reads them.
   defp oldest_of_more(people, %{id: wait_id, site_id: site_id}),
