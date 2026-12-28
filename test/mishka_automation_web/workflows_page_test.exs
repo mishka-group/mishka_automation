@@ -1378,6 +1378,21 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
   end
 
+  test "a bulk archive asks of the runs only when one of them ran", ctx do
+    [_quiet, ran] = workflows = for name <- ["Quiet", "Ran"], do: workflow(ctx, name)
+
+    asked = fn ->
+      view = open(ctx.conn)
+      tick(view, :rows, workflows)
+      view |> element("[data-testid=workflows-bulk-archive]") |> render_click()
+      render(view)
+    end
+
+    assert asked.() =~ "They leave this list and start nothing. You can restore them."
+    start_run!(%{workflow_id: ran.id}, opts(ctx))
+    assert asked.() =~ "Their runs are kept, and you can restore them."
+  end
+
   test "a bulk archive leaves the one another tab archived while it asked, names it, and undoes only its own",
        ctx do
     for conn <- [ctx.conn, log_in(build_conn_for_host(), ctx.admin)] do
@@ -1555,7 +1570,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
 
     test "Move picks the project in a combobox of the site's projects, then moves them", ctx do
-      ops = create_project!(%{name: "Ops"}, opts(ctx))
+      ops = %{name: "Ops"} |> create_project!(opts(ctx)) |> twin_project!(opts(ctx))
       workflows = for n <- 1..2, do: workflow(ctx, "Lane #{n}")
       view = open(ctx.conn)
 
@@ -1575,14 +1590,14 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       |> render_hook("relation_select", %{
         "filter" => "project_id",
         "id" => ops.id,
-        "label" => "Ops"
+        "label" => "Ops (2)"
       })
 
       bulk_form(view) |> render_submit(%{})
       render(view)
 
       assert Workflow |> Ash.read!(opts(ctx)) |> Enum.map(& &1.project_id) == [ops.id, ops.id]
-      assert unmarked(render(view)) =~ "2 workflows moved to Ops."
+      assert unmarked(render(view)) =~ "2 workflows moved to Ops (2)."
     end
 
     test "Cancel closes the window and changes nothing", ctx do

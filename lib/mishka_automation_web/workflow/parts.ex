@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.{Actions, Page, StepChecks, Uses}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{RecordPage, Windows}
   alias MishkaGervaz.UIAdapters.Tailwind
   alias Phoenix.LiveView.JS
@@ -71,7 +72,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   @doc """
   The buttons right of the title (#56): Run now and Pause for a workflow that runs, Turn on again
   for a paused one, Open the builder and Publish for a draft, else Edit in the builder, with Publish
-  while it has changes that are not live; an archived one has only Restore. `may` says what the person's role lets them do (`:run`, `:edit`,
+  while it has changes that are not live; an archived one has only Restore, which on a phone is in its
+  banner alone (`banner/1`), as Turn on again is. `may` says what the person's role lets them do (`:run`, `:edit`,
   `:publish`); with a `refusal` (`MishkaAutomationWeb.Workflow.Actions.start_refusal/2`) Run now
   cannot be pressed and says why.
   """
@@ -86,6 +88,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       variant={:primary}
       icon="refresh"
       phx-click="restore"
+      class={Components.wide_only()}
       data-testid="workflow-restore"
     >
       {gettext("Restore")}
@@ -215,7 +218,9 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             data-testid={"phone-tab-#{tab.key}"}
           >
             {tab.label}
-            <span :if={tab.count not in [nil, 0]} class="ml-1 text-[#6f6d68]">{tab.count}</span>
+            <span :if={tab.count not in [nil, 0]} class="ml-1 text-[#6f6d68]">
+              {Localized.number(tab.count)}
+            </span>
           </button>
         </RecordPage.more>
       </div>
@@ -545,17 +550,18 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     """
   end
 
-  def banner(%{banner: %{kind: :paused}} = assigns) do
-    assigns = styled(assigns)
+  def banner(%{banner: %{kind: kind}} = assigns) when kind in [:paused, :archived] do
+    {icon, event, verb} = rests(kind)
+    assigns = assigns |> styled() |> assign(icon: icon, event: event, verb: verb)
 
     ~H"""
     <section
       class="flex flex-wrap items-center gap-3 rounded-2xl border border-[#e4e2dc] bg-[#f7f6f3] px-[18px] py-3.5"
       data-testid="workflow-banner"
-      data-kind="paused"
+      data-kind={@banner.kind}
     >
       <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-[#eceae4] text-[#5c5a54]">
-        <Components.glyph name="pause" size={17} />
+        <Components.glyph name={@icon} size={17} />
       </span>
       <div class="min-w-0 flex-[1_1_380px]">
         <div class={[@title_class, Components.space_font()]}>{@banner.title}</div>
@@ -564,11 +570,11 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       <button
         :if={@may.publish}
         type="button"
-        phx-click="resume"
+        phx-click={@event}
         class={[@b2, "border-[#cfe9dc] bg-[#edf7f1] text-[#177a53]"]}
-        data-testid="workflow-banner-resume"
+        data-testid={"workflow-banner-#{@event}"}
       >
-        {gettext("Turn on again")}
+        {@verb}
       </button>
     </section>
     """
@@ -661,6 +667,10 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   defp calm_class(:warned), do: "border-[#f0e1b8] bg-[#fffdf6]"
   defp calm_class(kind) when kind in [:last_run, :stopped], do: "border-[#e4e2dc] bg-[#f7f6f3]"
   defp calm_class(:healthy), do: "border-[#cfe9dc] bg-[#f3f8f4]"
+
+  # The mark of a workflow that rests, and the event and the words of the button that brings it back.
+  defp rests(:paused), do: {"pause", "resume", gettext("Turn on again")}
+  defp rests(:archived), do: {"inbox", "restore", gettext("Restore")}
 
   defp calm_tone(:warned), do: :warn
   defp calm_tone(kind) when kind in [:last_run, :stopped], do: :mute
@@ -1320,7 +1330,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             <div class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2">
               <dt class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Tried again")}</dt>
               <dd class="m-0 mt-0.5 text-[14px] font-semibold">
-                {(@numbers && @numbers["again"]) || 0}
+                {Localized.number((@numbers && @numbers["again"]) || 0)}
               </dd>
             </div>
           </dl>

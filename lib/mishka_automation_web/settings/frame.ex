@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Settings.Frame do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Components
+  alias MishkaCmsCore.Localized
 
   @given [:id, :part, :record, :context]
 
@@ -275,7 +276,7 @@ defmodule MishkaAutomationWeb.Settings.Frame do
         Components.space_font(),
         (@tone == :bad && "text-[#a23a52]") || "text-[#17161a]"
       ]}>
-        {@value}
+        {(is_integer(@value) && Localized.number(@value)) || @value}
       </div>
       <div :if={@note} class="mt-0.5 text-[11.5px] font-medium text-[#6f6d68]">{@note}</div>
     </div>

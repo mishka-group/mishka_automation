@@ -103,6 +103,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, Windows}
 
@@ -1259,7 +1260,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         key: "models",
         label: gettext("Model calls a minute"),
         short: gettext("Model calls a min"),
-        value: (calls && to_string(calls.count)) || "—",
+        value: (calls && Localized.number(calls.count)) || "—",
         note: calls_note(calls),
         ink: "#6d69e6",
         fill: "rgba(109,105,230,0.12)",
@@ -1273,7 +1274,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         key: "tools",
         label: gettext("Tool calls a minute"),
         short: gettext("Tool calls a min"),
-        value: to_string(tools.count),
+        value: Localized.number(tools.count),
         note: gettext("{$count} refused or failed", count: tools.bad),
         ink: "#3d55b8",
         fill: "rgba(61,85,184,0.12)",
@@ -1451,7 +1452,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         value: to_string(source),
         label: Parts.source_label(source),
         icon: Parts.source_icon(source),
-        count: (is_integer(count) && OverviewParts.number(count)) || count,
+        count: count,
         on?: source in picked
       }
     end

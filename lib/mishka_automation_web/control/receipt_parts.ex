@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
   alias MishkaAutomationWeb.Control.Parts
   alias MishkaAutomationWeb.Control.ReceiptTrace
   alias MishkaAutomationWeb.Run.Page, as: RunPage
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
 
@@ -261,7 +262,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
           <span class="h-2 w-2 rounded-[2px]" style={"background: #{kind.color}"}></span>
           {kind.word}
           <span class={["font-semibold text-[#17161a]", Components.mono_font()]} data-role="count">
-            {kind.count}
+            {Localized.number(kind.count)}
           </span>
         </span>
         <span :if={@median} class="font-medium text-[#6f6d68]" data-role="median">
@@ -360,7 +361,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
     >
       {@label}
       <span class={["text-[10px] font-medium opacity-75", Components.mono_font()]} data-role="count">
-        {@count}
+        {Localized.number(@count)}
       </span>
     </button>
     """

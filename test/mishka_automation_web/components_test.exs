@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.ComponentsTest do
   import Phoenix.LiveViewTest
 
   alias MishkaAutomationWeb.Components, as: C
+  alias MishkaAutomationWeb.Settings.Frame
 
   defp find(html, selector), do: html |> LazyHTML.from_fragment() |> LazyHTML.query(selector)
   defp attr_of(html, selector, name), do: html |> find(selector) |> LazyHTML.attribute(name)
@@ -240,6 +241,30 @@ defmodule MishkaAutomationWeb.ComponentsTest do
       )
 
     assert attr_of(html, "[data-testid=filters-fail]", "aria-pressed") == ["true"]
+  end
+
+  test "a count of a thousand has its separator on a tab, a segment, a chip and a tile" do
+    options = [%{value: "answered", label: "Answered", count: 2282, on: false}]
+    picked = [options: options, value: "answered", event: "tab"]
+
+    drawn = [
+      text(render_component(&C.tabs/1, picked), "[data-testid=tabs-answered]"),
+      text(
+        render_component(&C.segmented/1, picked ++ [label: "Show"]),
+        "[data-testid=segmented-answered]"
+      ),
+      text(
+        render_component(&C.filter_chips/1, options: options, event: "toggle"),
+        "[data-testid=filters-answered]"
+      ),
+      text(render_component(&C.stat_tile/1, label: "Answered", value: 2282), "div"),
+      text(render_component(&Frame.stat/1, label: "Answered", value: 2282), "div")
+    ]
+
+    for words <- drawn, do: assert(words =~ ~r/Answered\s+2,282/)
+
+    assert text(render_component(&C.stat_tile/1, label: "Bots", value: "-"), "div") =~
+             ~r/Bots\s+-/
   end
 
   test "the states of a list say why, and the error never shows a raw error" do

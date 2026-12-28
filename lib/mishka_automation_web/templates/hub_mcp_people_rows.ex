@@ -162,7 +162,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
           {gettext("no key yet")}
         </span>
         <span :if={@numbers.keys > 0} class="text-[13px] font-semibold text-[#17161a]">
-          {@numbers.keys}
+          {Localized.number(@numbers.keys)}
         </span>
       </span>
       <span class="text-xs font-medium text-[#3a382f]" data-testid="hub-mcp-person-used">
@@ -174,7 +174,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
         data-testid="hub-mcp-person-calls"
         data-calls={@numbers.calls}
       >
-        {@numbers.calls}
+        {Localized.number(@numbers.calls)}
       </span>
       <span class="text-xs font-medium text-[#6f6d68]">
         {Localized.date(@record.inserted_at, :MMMd)}

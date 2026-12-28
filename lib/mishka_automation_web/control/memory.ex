@@ -48,6 +48,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Templates.MemoryRows
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.Ask
   alias Phoenix.LiveView.JS
@@ -831,7 +832,9 @@ defmodule MishkaAutomationWeb.Control.Memory do
         "mt-1.5 text-[24px] leading-none font-semibold tracking-[-0.02em] text-[#17161a]",
         Components.space_font()
       ]}>
-        <span class="mk-tick" id={"control-memory-#{@key}-#{@value}"} data-role="value">{@value}</span>
+        <span class="mk-tick" id={"control-memory-#{@key}-#{@value}"} data-role="value">
+          {(is_integer(@value) && Localized.number(@value)) || @value}
+        </span>
       </div>
       <div
         :if={@share}

@@ -32,6 +32,7 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Frame}
   alias MishkaAutomationWeb.Templates.Helpers
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaCmsCoreWeb.Templates.SiteCell
   alias MishkaGervaz.Table.Templates.Shared
@@ -122,7 +123,7 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
                 segment_count(value, @look)
               ]}
             >
-              {@counts[value]}
+              {Localized.number(@counts[value])}
             </span>
           </label>
         </fieldset>

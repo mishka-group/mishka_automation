@@ -172,6 +172,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :step_count,
       :owner_text,
       :paused_by_text,
+      :archived_by_text,
       :evidence,
       :open_request_id,
       :needs_text,
@@ -181,9 +182,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :live_needs,
       :last_number,
       site: [:name],
-      project: [:name],
+      project: [:name, :slug],
       owner: [:email, :name],
       paused_by: [:email, :name],
+      archived_by: [:email, :name],
       live_version: [:number, :published_at, :definition],
       candidate_version: [:number, :definition],
       latest_run: run_loads(),
@@ -954,11 +956,31 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       kind: :paused,
       title: WorkflowParts.latest_line(workflow, viewer),
       text:
-        paused_reason(workflow.paused_reason, mine?) <>
+        reason_said(workflow.paused_reason, mine?) <>
           " " <>
           gettext(
             "Nothing starts until it is turned on again. Its triggers and its version stay as they are."
           )
+    }
+  end
+
+  def banner(%{shown_state: :archived} = workflow, viewer) do
+    %{
+      kind: :archived,
+      title:
+        gettext("Archived by {$who} {$when}",
+          who: WorkflowParts.archived_by(workflow, viewer),
+          when: WorkflowParts.ago(workflow.archived_at)
+        ),
+      text:
+        Enum.join(
+          [
+            reason_said(workflow.archived_reason, false),
+            WorkflowParts.latest_line(workflow, viewer)
+          ] ++
+            runs_kept(workflow),
+          " "
+        )
     }
   end
 
@@ -1179,9 +1201,14 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         when: WorkflowParts.ago(run.finished_at || run.updated_at)
       )
 
-  defp paused_reason(reason, true) when reason in [nil, ""], do: gettext("You paused it.")
-  defp paused_reason(reason, _mine?) when reason in [nil, ""], do: gettext("No reason was given.")
-  defp paused_reason(reason, _mine?), do: sentence(reason)
+  defp runs_kept(%{run_count: count}) when is_integer(count) and count > 0,
+    do: [gettext("Its runs are kept.")]
+
+  defp runs_kept(_never_ran), do: []
+
+  defp reason_said(reason, true) when reason in [nil, ""], do: gettext("You paused it.")
+  defp reason_said(reason, _mine?) when reason in [nil, ""], do: gettext("No reason was given.")
+  defp reason_said(reason, _mine?), do: sentence(reason)
 
   ## The evidence for the next level
 

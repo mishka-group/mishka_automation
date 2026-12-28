@@ -326,7 +326,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       title: gettext("Raise \"{$name}\" to level {$n}?", name: request.name, n: request.to),
       body:
         gettext(
-          "It is written to the history with your name and what was measured. The raise ends on {$day}; then it goes back to level {$from} until someone looks at it again.",
+          "It is written to the history with your name and what was measured. The raise ends on {$day}; then it goes back to level {$from}.",
           day: Page.day(request.ends),
           from: request.from
         ) <> " " <> drops_text(request.rule.drop_checks),

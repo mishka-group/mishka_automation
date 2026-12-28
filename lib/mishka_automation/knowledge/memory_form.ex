@@ -49,10 +49,10 @@ defmodule MishkaAutomation.Knowledge.MemoryForm do
 
       site_id ->
         MishkaAutomation.Project
-        |> Ash.Query.select([:id, :name])
-        |> Ash.Query.sort(name: :asc)
+        |> Ash.Query.select([:id, :name, :slug])
+        |> Ash.Query.sort(name: :asc, id: :asc)
         |> Ash.read!(actor: Map.get(state, :current_user), tenant: site_id)
-        |> Enum.map(&{&1.name, &1.id})
+        |> Enum.map(&{Pickers.project_name(&1), &1.id})
     end
   end
 

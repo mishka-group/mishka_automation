@@ -38,6 +38,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Library.Page
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.AsyncResult
 
   @per 20
@@ -232,7 +233,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
             data-testid="hub-mcp-tool-calls"
             data-calls={Map.get(@calls_of, tool.name)}
           >
-            {Map.get(@calls_of, tool.name) || "—"}
+            {(@calls_of[tool.name] && Localized.number(@calls_of[tool.name])) || "—"}
           </span>
         </.link>
         <div

@@ -113,7 +113,9 @@ defmodule MishkaAutomationWeb.Library.Parts do
           :if={@read.ok?}
           class={[Components.mono_font(), "text-[10.5px] text-[#4f4bcc]"]}
         >
-          {if @q, do: gettext("{$shown} of {$all}", shown: shown, all: all), else: all}
+          {if @q,
+            do: gettext("{$shown} of {$all}", shown: shown, all: all),
+            else: Localized.number(all)}
         </span>
       </a>
       <button

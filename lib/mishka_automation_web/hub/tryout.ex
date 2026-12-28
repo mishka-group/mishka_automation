@@ -53,6 +53,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   alias MishkaAutomation.Hub.{Rules, ToolVectors}
   alias MishkaAutomationWeb.{Components, Helpers, Routes}
   alias MishkaAutomationWeb.Hub.{Cells, Tried}
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.JS
 
   @shown 3
@@ -626,7 +627,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
           data-testid={"hub-more-" <> key}
         >
           {label}
-          <span :if={is_integer(count)} class="ml-0.5 text-[#8a877f]">{count}</span>
+          <span :if={is_integer(count)} class="ml-0.5 text-[#8a877f]">{Localized.number(count)}</span>
         </button>
       </div>
     </section>

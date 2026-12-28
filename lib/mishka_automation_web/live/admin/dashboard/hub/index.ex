@@ -124,6 +124,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, Windows}
   alias MishkaGervaz.Toast
   alias MishkaInstaller.Event.Hook
@@ -1151,7 +1152,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     <Components.drawer_rows rows={[
       {gettext("Agents may register themselves"),
        (@ways.registration && gettext("On")) || gettext("Off")},
-      {gettext("Agents registered on this site"), to_string(@ways.registered)}
+      {gettext("Agents registered on this site"), Localized.number(@ways.registered)}
     ]} />
     <Components.drawer_section title={gettext("Signed in")}>
       <.live_component

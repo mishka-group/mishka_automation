@@ -94,8 +94,8 @@ defmodule MishkaAutomation.Channel.Listening do
     }
 
   @doc """
-  The project a workflow of `channel` is made in: the first of its site `actor` may add one to, or
-  nil. One read.
+  The project a workflow of `channel` is made in: the one a new workflow of `actor` starts in on its
+  site (`MishkaAutomation.Resources.Changes.FromTemplate.projects/3`), or nil. One read.
   """
   @spec project(Channel.t(), map()) :: String.t() | nil
   def project(channel, actor) do

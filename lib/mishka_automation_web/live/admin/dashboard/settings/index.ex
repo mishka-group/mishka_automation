@@ -75,6 +75,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Windows}
   alias MishkaGervaz.Toast
@@ -579,7 +580,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
                 ]}
                 data-testid={"settings-menu-" <> part.key <> "-count"}
               >
-                {@counts[part.key]}
+                {(is_integer(@counts[part.key]) && Localized.number(@counts[part.key])) ||
+                  @counts[part.key]}
               </span>
             </button>
             <div

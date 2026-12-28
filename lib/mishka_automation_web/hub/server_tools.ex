@@ -42,6 +42,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTools do
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.ServerCells
   alias MishkaAutomationWeb.Library.Page
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.AsyncResult
 
   @per 20
@@ -285,7 +286,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTools do
                 data-testid="hub-server-tool-calls"
                 data-calls={Map.get(@calls_of, row.tool.name)}
               >
-                {Map.get(@calls_of, row.tool.name) || "—"}
+                {(@calls_of[row.tool.name] && Localized.number(@calls_of[row.tool.name])) || "—"}
               </span>
             </span>
             <span class={Components.card_mode(:cell)}>

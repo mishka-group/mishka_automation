@@ -449,6 +449,11 @@ defmodule MishkaAutomation.Workflow.TrustTest do
 
       assert Exception.message(error) =~ "Three months"
 
+      until = DateTime.add(DateTime.utc_now(), 30, :day)
+      {:ok, put} = Scope.update(card, :put_evidence, %{line: "expiry", until: until}, ctx.admin)
+      said = put.decision["evidence"]["expiry"]["text"]
+      assert unmarked(said) =~ ~r/^The raise ends on .+ Then it goes back to level 2\.$/
+
       {:ok, put} =
         Scope.update(card, :put_evidence, %{line: "scope", text: "Own records"}, ctx.admin)
 

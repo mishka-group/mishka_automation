@@ -126,6 +126,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
+  alias MishkaCmsCore.Localized
+
   alias MishkaCmsCoreWeb.Live.Admin.{
     Ask,
     Leave,
@@ -2084,9 +2086,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           {gettext("Without the reranker")}
         </dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("Cases that pass")}</dt>
-        <dd class="m-0 font-bold">{@run.passing} / {@run.cases - @run.no_result}</dd>
-        <dd class="m-0">{@words && "#{@words["passing"]} / #{@words["cases"]}"}</dd>
-        <dd :if={@unranked} class="m-0">{"#{@unranked["passing"]} / #{@unranked["cases"]}"}</dd>
+        <dd class="m-0 font-bold">
+          {Localized.number(@run.passing)} / {Localized.number(@run.cases - @run.no_result)}
+        </dd>
+        <dd class="m-0">
+          {@words && "#{Localized.number(@words["passing"])} / #{Localized.number(@words["cases"])}"}
+        </dd>
+        <dd :if={@unranked} class="m-0">
+          {"#{Localized.number(@unranked["passing"])} / #{Localized.number(@unranked["cases"])}"}
+        </dd>
         <dt :if={@ranks} class="font-medium text-[#6f6d68]">{gettext("Recall at three")}</dt>
         <dd :if={@ranks} class="m-0 font-bold">{Words.share(@ranks["recall_3"])}</dd>
         <dd :if={@ranks} class="m-0">{@words && Words.share(@words["recall_3"])}</dd>
@@ -2100,7 +2108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         <dd :if={@ranks} class="m-0">{@words && Words.mrr(@words["mrr"])}</dd>
         <dd :if={@unranked} class="m-0">{Words.mrr(@unranked["mrr"])}</dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("Got worse")}</dt>
-        <dd class="m-0 font-bold">{@run.worse}</dd>
+        <dd class="m-0 font-bold">{Localized.number(@run.worse)}</dd>
         <dd class="m-0"></dd>
         <dd :if={@unranked} class="m-0"></dd>
       </dl>

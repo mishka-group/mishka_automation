@@ -30,8 +30,17 @@
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
 - "Raise anyway" on a workflow's Trust tab: a master or the site's owner raises it one level without its full evidence,
   with a reason and an end day (7 days unless you pick another, 3 months at most). The window says first what is missing
-  and how many steps then run alone, and the message after it has Undo. Before, this was only in the panel of a request
-  somebody had sent.
+  and how many of its steps then run alone, those that only steer the run or write to the log too, and the message after
+  it has Undo. Before, this was only in the panel of a request somebody had sent.
+- A workflow made from a template goes to the project named like the template's group, else to General, as the New
+  workflow window picks it, and the Use window says in which project the draft is made. "Set up step by step", the try of
+  a step type and a channel's first workflow pick the same one. Before, they took the first project by name.
+- Two projects of one name from before a site refused that read "General" and "General (2)" in every picker, also in a
+  template's Project and a new memory's, and in the question and the message of a move.
+- The page of an archived workflow says who archived it, when and why, that nothing starts it and that its runs are kept,
+  with Restore beside it, as a paused one does. Before, it said "Archived" only.
+- The question before an archive speaks of the runs that are kept only when there are some. Before, it said "Its 0 runs
+  are kept".
 - A raise says how long it holds, "until the end of 4 Jan 2027", under the level on the Trust tab and in the level's
   history, where every reason is there in full. Before, the day was in the message after the raise only.
   A level raised for a while keeps its own end when a second raise over it ends, or when the workflow is lowered to it
@@ -42,6 +51,8 @@
   workflow's level, which is changed on the Trust tab alone. Before, it showed the level it was first opened at.
 - A workflow that is failing now can't be raised, not with a reason and not by approving its request: "It is failing now.
   Fix it first."
+- The question before a raise and the line of its end date name the level the workflow goes back to. Before, they said
+  "until someone looks at it again", which nobody has to do.
 - A lowered level holds for runs already started: from their next step on they ask as the lower level says, also when the
   level drops by itself. Raising it changes no run that is going, and a run that waits its turn takes the level its
   workflow has when it starts.
@@ -58,6 +69,8 @@
   anybody else. Somebody named who loses that access stays named, and the field says so and how many they are; the
   Audit warns of an approval or a question that names only such people. Before, every account of the site could be
   picked, and a card that asked only such a person waited until somebody else answered.
+- Settings that move a workflow to another project are saved as any others: the form holds no changes after it. Before,
+  it still said "Changes not saved" and the next link asked whether to leave.
 - "Version" on a workflow's page tells when its live version was published and whether the draft has changes. Before, it
   told when the workflow itself was last changed, so raising its level read as a new version.
 - The Workflows list shows the newest first and says how it is sorted: "Sort by" Created, Last changed, Name or Needs you
@@ -1008,3 +1021,7 @@
   canvas behind it alone. It needs the builder that knows the mark `data-pb-over`.
 - Every page writes a day in the order of the reader's language: "Nov 3", "Nov 3, 2026, 14:05". A text kept in a record,
   such as a reminder or why a level dropped, still says "3 Nov".
+- Every count from 1,000 up has the separator of the reader's language, on tabs, chips, tiles and lists: "Answered 2,282".
+  Before, some showed "2282".
+- "Workflows made" of a person and the Makers of People count the workflows that are not archived, as the tab "Made by
+  them" lists them. Before, the archived ones were in the number and not in the list.

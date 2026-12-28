@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
 
   alias MishkaAutomation.Hub.Servers
   alias MishkaAutomationWeb.Components
+  alias MishkaCmsCore.Localized
 
   @grid "grid-cols-[minmax(0,1.8fr)_110px_130px_96px_minmax(0,1.2fr)_90px_170px]"
   @pills %{
@@ -384,7 +385,7 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
           class={["block text-[13.5px] font-semibold", Components.space_font()]}
           data-testid="hub-server-tools"
         >
-          {@tools}
+          {Localized.number(@tools)}
         </span>
         <span
           :for={group <- @elsewhere}

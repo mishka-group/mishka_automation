@@ -96,6 +96,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.{Actions, BulkBand}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, UrlNames, Windows}
   alias MishkaGervaz.Form.Web.Live
@@ -516,9 +517,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           count: length(workflows)
         ),
       body:
-        gettext(
-          "They leave this list and start nothing. Their runs are kept, and you can restore them."
-        ) <>
+        archive_body(Enum.any?(workflows, &((&1.run_count || 0) > 0))) <>
           Actions.ended_with(workflows) <>
           Actions.run_by(socket, workflows) <> in_background_sentence(workflows),
       tone: :danger,
@@ -559,6 +558,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     |> update(:form_round, &(&1 + 1))
     |> Windows.open(@bulk_window)
   end
+
+  defp archive_body(true),
+    do:
+      gettext(
+        "They leave this list and start nothing. Their runs are kept, and you can restore them."
+      )
+
+  defp archive_body(false),
+    do: gettext("They leave this list and start nothing. You can restore them.")
 
   defp bulk_answered(socket, kind, answer) do
     case socket.assigns.picked do
@@ -841,7 +849,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
         class="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f2f1fc] px-1.5 text-[11px] font-extrabold text-[#4f4bcc]"
         data-testid="workflows-more-filters-on"
       >
-        {@on}
+        {Localized.number(@on)}
       </span>
     </button>
     <div id="workflows-more-filters" class="contents max-[640px]:hidden [&>div>div]:min-w-0">
@@ -885,7 +893,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           &%{
             id: &1.id,
             label: Pickers.seen_project(&1, %{current_user: user}),
-            name: &1.name,
+            name: Pickers.project_name(&1),
             site_id: &1.site_id
           }
         ),

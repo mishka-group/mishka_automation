@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Run.Costs
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.RecordPage
   alias Phoenix.LiveView.JS
@@ -198,7 +199,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
       ]}
     >
       {@chip.label}
-      <span class={["text-[10.5px]", Components.mono_font()]}>{@chip.count}</span>
+      <span class={["text-[10.5px]", Components.mono_font()]}>{Localized.number(@chip.count)}</span>
     </button>
     """
   end

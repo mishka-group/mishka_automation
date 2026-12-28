@@ -17,8 +17,8 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   `name` given wins over the template's; given blank, or longer than a workflow's name may be
   (the `:name` attribute's `max_length`), it is refused on `:name`.
 
-  With no project given it goes to the project named like the template's group, else to the
-  first project (by name) the person may edit; a person with none is told what to do
+  With no project given it goes to the project named like the template's group, else to the one a
+  new workflow starts in (`projects/3`); a person with none is told what to do
   (`MishkaAutomation.Project.Own.missing/2`). A key no
   template has, one whose extension is not installed, or an answer its questions refuse, is
   refused on `:template` or `:answers` with the page's sentence. `MishkaAutomation.Resources.Changes.StartDraft` then keeps the draft as a
@@ -32,11 +32,13 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   require Ash.Query
 
   alias Ash.Changeset
+  alias MishkaAutomation.Project
   alias MishkaAutomation.Project.Own
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Page.AnswersForm
   alias MishkaAutomation.Workflow.Readable
+  alias MishkaAutomationWeb.Pickers
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -196,21 +198,25 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
 
   @doc """
   The projects of `site_id` `actor` may add a workflow to, by name (one read), as `{name, id}`
-  pairs, and the one a template of `group` goes to when none is picked: the project named like
-  the group, else the first. `{[], nil}` when there is none, or no site.
+  pairs (`MishkaAutomationWeb.Pickers.project_name/1`), and the one a template of `group` goes to
+  when none is picked: the project named like the group, else the site's default one
+  (`MishkaAutomation.Project.default_name/0`), else the first, as the New workflow form picks it.
+  `{[], nil}` when there is none, or no site.
   """
   @spec projects(String.t() | nil, String.t() | nil, map()) ::
           {[{String.t(), String.t()}], String.t() | nil}
   def projects(site_id, group, actor) when is_binary(site_id) do
-    MishkaAutomation.Project
-    |> Ash.Query.sort(name: :asc)
-    |> Ash.Query.select([:id, :name])
+    Project
+    |> Ash.Query.sort(name: :asc, id: :asc)
+    |> Ash.Query.select([:id, :name, :slug])
     |> editable(actor)
     |> Ash.read(tenant: site_id, actor: actor)
     |> case do
       {:ok, [_ | _] = projects} ->
-        named = Enum.find(projects, &same_name?(&1.name, group)) || hd(projects)
-        {Enum.map(projects, &{to_string(&1.name), &1.id}), named.id}
+        picked =
+          called(projects, group) || called(projects, Project.default_name()) || hd(projects)
+
+        {Enum.map(projects, &{Pickers.project_name(&1), &1.id}), picked.id}
 
       _none ->
         {[], nil}
@@ -230,8 +236,9 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
     end
   end
 
-  defp same_name?(name, group) when is_binary(group),
-    do: String.downcase(to_string(name)) == String.downcase(group)
+  defp called(projects, name) when is_binary(name) do
+    Enum.find(projects, &(String.downcase(to_string(&1.name)) == String.downcase(name)))
+  end
 
-  defp same_name?(_name, _group), do: false
+  defp called(_projects, _no_name), do: nil
 end

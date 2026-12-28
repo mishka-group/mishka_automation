@@ -2460,6 +2460,30 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       render_submit(view, "question_confirm", %{})
       moved = MishkaAutomation.get_workflow!(workflow.id, ctx.opts)
       assert {moved.project_id, moved.keep_days} == {other.id, 30}
+
+      # Saved, so nothing is left to lose, and the form begins again from what is kept.
+      refute view |> settled() |> has_element?("[data-testid=settings-dirty]")
+      refute Leaving.armed?(view)
+
+      view
+      |> form("[id^=workflow-settings] form", %{"form" => %{"keep_days" => "365"}})
+      |> render_change()
+
+      assert has_element?(view, "[data-testid=settings-dirty]")
+      assert Leaving.armed?(view)
+    end
+
+    test "a move between two projects of one name says which is which", ctx do
+      general = create_project!(%{name: "General"}, ctx.opts)
+      twin = twin_project!(general, ctx.opts)
+      workflow = live!(ctx)
+      MishkaAutomation.move_workflow!(workflow, general.id, ctx.opts)
+      view = settings(ctx.conn, workflow)
+
+      view |> pick("project_id", twin.id, "General (2)") |> save_settings(%{})
+      asked = unmarked(render(view))
+      assert asked =~ "Move &quot;Weekly digest&quot; to General (2)?"
+      assert asked =~ "People who have a role only in General lose access to it."
     end
 
     test "Project and Owner search their records; a site admin's owner is one of its project's people, a master's anyone of the site",
@@ -2540,6 +2564,14 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert render(view) =~ "Its run is kept."
     end
 
+    test "the question before an archive says nothing of runs when it never ran", ctx do
+      view = open(ctx.conn, live!(ctx))
+      render_click(view, "archive", %{})
+      asked = render(view)
+      assert asked =~ "starts nothing. You can restore it from the Archived view."
+      refute asked =~ "runs are kept"
+    end
+
     test "archived with runs, a publisher waits for the day while a full admin and a master delete it at once",
          ctx do
       ran = live!(ctx)
@@ -2617,6 +2649,42 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         assert view |> element("[data-testid=workflow-banner]") |> render() |> unmarked() =~
                  "Paused by #{who} just now"
       end
+    end
+
+    test "archived, its banner says who, when and why, also in a tab that was open, and brings it back",
+         ctx do
+      [never, ran] = [live!(ctx), live!(ctx)]
+      start_run!(%{workflow_id: ran.id}, ctx.opts)
+
+      member =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      [local, _domain] = ctx.admin.email |> to_string() |> String.split("@")
+
+      [view, other_tab] =
+        for person <- [ctx.admin, member],
+            do: person |> then(&log_in(build_conn_for_host(), &1)) |> open(ran)
+
+      render_click(view, "archive", %{})
+      render_submit(view, "question_confirm", %{"reason" => "Replaced by a newer one"})
+
+      for {tab, who} <- [{view, "you"}, {settled(other_tab), String.capitalize(local)}] do
+        assert banner(tab, "archived")
+        said = tab |> element("[data-testid=workflow-banner]") |> render() |> unmarked()
+        assert said =~ "Archived by #{who} just now"
+        assert said =~ "Replaced by a newer one. Nothing starts it while it is archived."
+        assert said =~ "Its runs are kept."
+      end
+
+      MishkaAutomation.archive_workflow!(never, %{}, ctx.opts)
+      quiet = open(ctx.conn, never)
+      said = quiet |> element("[data-testid=workflow-banner]") |> render() |> unmarked()
+      assert said =~ "No reason was given. Nothing starts it while it is archived."
+      refute said =~ "runs"
+
+      view |> element("[data-testid=workflow-banner-restore]") |> render_click()
+      assert banner(view, "paused")
+      assert other_tab |> settled() |> banner("paused")
     end
 
     test "archived, its page says so and offers only Restore, which brings it back paused", ctx do
@@ -3173,9 +3241,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert level(ctx, waiting).level == 2
     end
 
-    test "the window says so when no step of the live version acts", ctx do
+    test "the window counts a step that only steers the run or writes to the log as one that runs alone",
+         ctx do
       workflow = live!(ctx)
-      steps = [%{"id" => "if", "type" => "condition", "name" => "If", "group" => "main"}]
+
+      steps =
+        for {id, type} <- [{"if", "condition"}, {"say", "flow.log"}],
+            do: %{"id" => id, "type" => type, "name" => id, "group" => "main"}
 
       Repo.query!(
         "UPDATE mishka_automation_versions SET definition = jsonb_set(definition, '{steps}', $1) WHERE id = $2",
@@ -3187,11 +3259,12 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert has_element?(
                view,
-               "[data-testid=raise-anyway-no-steps]",
-               words("Its steps only steer the run")
+               "[data-testid=raise-anyway-steps][data-way=alone]",
+               words("2 steps run alone.")
              )
 
-      refute has_element?(view, "[data-testid=raise-anyway-steps]")
+      # Its boxes stand at the form's own edge: the window's body has the padding.
+      refute has_element?(view, "[data-testid=raise-anyway-says][class*='px-']")
     end
 
     test "the window counts each step of the live version by the engine's gate", ctx do
@@ -3219,11 +3292,11 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       workflow = %{site_id: ctx.site.id, live_version: %{definition: %{"steps" => steps}}}
       steps = &MishkaAutomationWeb.Workflow.RaiseWindow.steps(workflow, &1)
 
-      assert steps.(3) == %{ask: 4}
-      assert steps.(4) == %{alone: 1, ask: 3}
+      assert steps.(3) == %{alone: 1, ask: 4}
+      assert steps.(4) == %{alone: 2, ask: 3}
 
       {:ok, _rule} = MishkaAutomation.block_step("http", "Never.", ctx.opts)
-      assert steps.(4) == %{blocked: 4}
+      assert steps.(4) == %{alone: 1, blocked: 4}
     end
 
     test "its open request opens the Trust page's panel, and Refuse with Undo works there",

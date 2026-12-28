@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   (`MishkaAutomationWeb.Workflow.MemoryPanel`); and the Danger zone, Archive and Delete, which the
   page asks about first. A person who may not change it reads the same values without the form's buttons.
 
-  The page tells it when the form holds changes (`send_update/2` with `dirty:`), and hands it what
+  The page tells it when the form holds changes (`send_update/2` with `dirty:`) and when it begins again
+  from what is kept (`anew:`, after a move the page saved itself), and hands it what
   it hears (`heard:`): "How it runs" takes its workflow's numbers each second (`{:memory_numbers,
   row}`, from `MishkaAutomationWeb.Control.Memory`) and is drawn again when its site's memory runs
   are turned on or off or its site's memory state changes (`{:automation_settings, site, key}`);
@@ -89,6 +90,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   def update(%{dirty: true}, socket), do: {:ok, assign(socket, :dirty, true)}
   def update(%{dirty: false}, socket), do: {:ok, assign(socket, dirty: false, saved_by: nil)}
 
+  def update(%{anew: true}, socket), do: {:ok, anew(socket)}
+
   def update(%{saved_by: person}, %{assigns: %{dirty: true}} = socket),
     do:
       {:ok,
@@ -159,14 +162,19 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
 
   @impl true
   def handle_event("discard", _params, %{assigns: %{dirty: true}} = socket) do
-    Leave.forget(form_id(socket.assigns))
     Toast.send_toast(:info, gettext("Your changes were discarded."))
-    {:noreply, socket |> update(:round, &(&1 + 1)) |> assign(dirty: false, saved_by: nil)}
+    {:noreply, anew(socket)}
   end
 
   def handle_event("discard", _params, socket) do
     Toast.send_toast(:info, gettext("There is nothing to discard."))
     {:noreply, socket}
+  end
+
+  # The form drawn once more under another id, with no changes.
+  defp anew(socket) do
+    Leave.forget(form_id(socket.assigns))
+    socket |> update(:round, &(&1 + 1)) |> assign(dirty: false, saved_by: nil)
   end
 
   @impl true

@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Components do
 
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Design.Icons
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @space "font-['Space_Grotesk',sans-serif]"
@@ -611,7 +612,9 @@ defmodule MishkaAutomationWeb.Components do
       "mt-1 h-[27px] overflow-hidden text-[22px] font-semibold tracking-[-0.02em] text-[#17161a]",
       space_font()
     ]}>
-      <span class="mk-tick" id={"tick-#{:erlang.phash2({@label, @value})}"}>{@value}</span>
+      <span class="mk-tick" id={"tick-#{:erlang.phash2({@label, @value})}"}>
+        {(is_integer(@value) && Localized.number(@value)) || @value}
+      </span>
     </div>
     <div :if={@note} class="mt-0.5 text-[11.5px] font-medium text-[#6f6d68]">{@note}</div>
     """
@@ -1362,7 +1365,7 @@ defmodule MishkaAutomationWeb.Components do
       >
         {option.label}
         <span :if={option[:count] != nil} class={[!option.on && "text-[#8a877f]"]}>
-          {option.count}
+          {Localized.number(option.count)}
         </span>
       </button>
     </div>
@@ -1390,7 +1393,7 @@ defmodule MishkaAutomationWeb.Components do
       @on && "bg-[#eeedfb] text-[#4f4bcc]",
       !@on && "bg-[#eceae4] text-[#5c5a54]"
     ]}>
-      {@value}
+      {Localized.number(@value)}
     </span>
     """
   end

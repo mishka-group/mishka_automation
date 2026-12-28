@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
       or 2 when its own approval asks before anything changes
       (`MishkaAutomation.Resources.Changes.FromTemplate`), named as given or as the
       template, in the project given, else
-      the project named like the template's group, else the person's first project they may edit.
+      the project named like the template's group, else the one the person's new workflows start in.
       `template_key` keeps which template it came from, and the budgets the template gives it are
       set once it is made, or kept (`MishkaAutomation.Resources.Changes.TemplateBudgets`).
     * The Templates page tries the draft once in the sandbox before the person creates it, and a
