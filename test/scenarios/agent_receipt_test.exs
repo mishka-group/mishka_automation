@@ -58,7 +58,7 @@ defmodule MishkaAutomation.Scenarios.AgentReceiptTest do
     AI.expect_call(
       ctx.stand_in,
       {:tool_call, "runtime-redirect-create",
-       %{"input" => %{"from_path" => "/old", "to" => "/new"}}}
+       %{"input" => %{"from_path" => "/old", "to" => "/new", "active" => false}}}
     )
 
     AI.expect_call(ctx.stand_in, {:by, &reads_the_receipt/1})

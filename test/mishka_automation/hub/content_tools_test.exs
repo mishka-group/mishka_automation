@@ -149,6 +149,14 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
     end
   end
 
+  # A change of what visitors see asks first, whatever the Library says (the core's own rule); once a
+  # person approved it, it runs. A draft's words, which nobody sees, run at once.
+  defp approved!(hub, name, args) do
+    assert {:asked, _card} = Call.run(hub, name, args), "#{name} did not ask first"
+    assert {:ok, done} = Call.run(hub, name, args, asked: true), "#{name} did not run"
+    done
+  end
+
   test "marking one's own notifications read is a change that runs alone, and a read-only key is refused",
        ctx do
     name = "notify:notification:mark_all_read"
@@ -185,8 +193,6 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
 
   describe "the runtime's pages" do
     test "a site admin and a master read and change the key site's page", ctx do
-      alone!(ctx, ctx.site.id, "runtime:page:update")
-
       for user <- [ctx.admin, ctx.master] do
         assert {:ok, read} = Call.run(caller(user, ctx.site.id), "runtime:page:read", %{})
         assert ctx.page.id in ids(read)
@@ -194,8 +200,8 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
 
         title = "Changed by #{user.id}"
 
-        assert {:ok, %{"title" => ^title}} =
-                 Call.run(caller(user, ctx.site.id), "runtime:page:update", %{
+        assert %{"title" => ^title} =
+                 approved!(caller(user, ctx.site.id), "runtime:page:update", %{
                    "id" => ctx.page.id,
                    "input" => %{"title" => title}
                  })
@@ -209,11 +215,10 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
       names = Tool.schema(read)["properties"]["fields"]["items"]["enum"]
       assert Enum.all?(~w(version_count latest_version recent_versions), &(&1 in names))
 
-      assert {:ok, _changed} =
-               Call.run(hub, "runtime:page:update", %{
-                 "id" => ctx.page.id,
-                 "input" => %{"title" => "Versioned"}
-               })
+      approved!(hub, "runtime:page:update", %{
+        "id" => ctx.page.id,
+        "input" => %{"title" => "Versioned"}
+      })
 
       fields = ~w(title version_count latest_version)
 
@@ -330,8 +335,19 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
 
     defp kind(name), do: name |> String.split(":") |> Enum.at(1)
 
+    defp wrote!(hub, name, args) do
+      case kind(name) =~ "draft" and not String.ends_with?(name, ":publish") do
+        true ->
+          assert {:ok, done} = Call.run(hub, name, args), "#{name} did not run"
+          done
+
+        false ->
+          approved!(hub, name, args)
+      end
+    end
+
     # Each write of the catalogue, run through the door as `user` on `site_id`: every create,
-    # then an update of what it made, then a publish of each draft, once a person approved it.
+    # then an update of what it made, then a publish of each draft.
     # Answers the ids it made.
     defp wrote_all!(user, site_id) do
       hub = caller(user, site_id)
@@ -340,30 +356,18 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
       made =
         for name <- names, String.ends_with?(name, ":create"), into: %{} do
           kind = kind(name)
-
-          assert {:ok, %{"id" => id}} = Call.run(hub, name, %{"input" => inputs(kind)}),
-                 "#{name} did not run for #{user.email}"
-
+          %{"id" => id} = wrote!(hub, name, %{"input" => inputs(kind)})
           {kind, id}
         end
 
       for name <- names, String.ends_with?(name, ":update") do
         kind = kind(name)
-
-        assert {:ok, %{"id" => _id}} =
-                 Call.run(hub, name, %{"id" => made[kind], "input" => changed(kind)}),
-               "#{name} did not run for #{user.email}"
+        wrote!(hub, name, %{"id" => made[kind], "input" => changed(kind)})
       end
 
-      # A draft's publish asks first, whatever the Library says (the core's rule on it, kept on
-      # its hand-written operation, ADR 0026 point 2); approved, it runs.
-      for name <- names, String.ends_with?(name, ":publish") do
-        args = %{"id" => made[kind(name)]}
-        assert {:asked, _card} = Call.run(hub, name, args), "#{name} did not ask first"
-
-        assert {:ok, _published} = Call.run(hub, name, args, asked: true),
-               "#{name} did not run for #{user.email}"
-      end
+      for name <- names,
+          String.ends_with?(name, ":publish"),
+          do: wrote!(hub, name, %{"id" => made[kind(name)]})
 
       made
     end

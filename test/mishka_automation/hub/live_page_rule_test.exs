@@ -15,31 +15,15 @@ defmodule MishkaAutomation.Hub.LivePageRuleTest do
   alias MishkaAutomation.Hub.{Rule, Rules, Tool}
   alias MishkaAutomation.Test.{BlogDesk, DefaultsThing}
   alias MishkaAutomation.Tools
-  alias MishkaCmsCore.Agent.Actions
   alias MishkaCmsCore.Runtime.Page
 
   require Ash.Query
-
-  defmodule LiveRule do
-    @moduledoc "The rules of a page's `create` and `update` as the core declares them from its next release on, for the core in `mix.lock`."
-    use MishkaInstaller.Event.Hook, event: "agent:actions", initial: %{priority: 90}
-
-    @impl true
-    def call(%{actions: actions} = state),
-      do: {:reply, %{state | actions: Enum.map(actions, &ruled/1)}}
-
-    defp ruled(%{name: name} = map) when name in ["runtime:page:create", "runtime:page:update"],
-      do: %{map | rule: :ask, rule_when: %{active: [true]}}
-
-    defp ruled(map), do: map
-  end
 
   @moduletag :capture_log
   @create "runtime:page:create"
   @update "runtime:page:update"
 
   setup do
-    :ok = plug_in(Actions.event(), LiveRule)
     BlogDesk.install!()
     people = people!(["*"], apps: [:mishka_blog])
 

@@ -41,10 +41,7 @@ defmodule MishkaAutomation.Hub.LiveAloneTest do
     defp ruled(%{name: "hub_ledger:entry:touch"} = map),
       do: Map.merge(map, %{rule: :ask, rule_when: nil, rule_on: %{status: ["final"]}})
 
-    # The core has a tool of its own over the second.
-    defp ruled(%{name: name} = map)
-         when name in ~w(hub_ledger:entry:archive runtime:page_draft:update),
-         do: Map.put(map, :alone, true)
+    defp ruled(%{name: "hub_ledger:entry:archive"} = map), do: Map.put(map, :alone, true)
 
     defp ruled(map), do: map
   end

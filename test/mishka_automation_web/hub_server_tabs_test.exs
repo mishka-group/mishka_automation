@@ -119,7 +119,7 @@ defmodule MishkaAutomationWeb.HubServerTabsTest do
         {:ok, view, _html} = open_hub(conn, :server, server, tab: "calls")
         said = Calendar.strftime(earlier, "%-d %b 00:30")
         assert has_element?(view, "[data-testid=hub-call-time]", said)
-        assert has_element?(view, "[data-testid=hub-server-calls-zone]", "Asia/Tokyo")
+        assert has_element?(view, "[data-testid=hub-server-calls-zone]", "Tokyo")
 
         render_click(view, "hub_call_open", %{"id" => old.id})
         said = Calendar.strftime(earlier, "%-d %b %Y, 00:30:00")
