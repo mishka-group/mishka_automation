@@ -134,6 +134,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Coding.Machines.Named
+  alias MishkaAutomation.Connection
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hooks.SaveTemplate
   alias MishkaAutomation.{PipeColour, PipeKind, Plugins, Shapes, StepType, Topics, Workflow}
@@ -2909,6 +2910,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   def overlay({:automation_newer_draft, revision}, overlay, _ctx),
     do: {:ok, overlay |> outside(revision) |> Map.put(:newer_draft, revision)}
+
+  # The window the Audit's "Connect it" opened made its connection, so the finding is gone.
+  def overlay({:form_saved, :create, %Connection{name: name}}, overlay, _ctx) do
+    KindHost.close_window()
+    KindHost.flash(:info, gettext("{$name} is connected.", name: to_string(name)))
+    {:ok, overlay, :audit}
+  end
 
   def overlay(message, overlay, ctx),
     do: Live.overlay(message, overlay, ctx)

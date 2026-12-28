@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- "Connect it" in the Audit: a step whose connection the site does not have opens the connection form there and then, with
+  its name and kind filled in, for a site admin and a master, and the Audit reads itself again once it is made. Before, it
+  spoke of the settings with no way there, and "Fix" asked the assistant, which cannot make one.
 - When a template's question is refused, in its setup or in the Use window, the page goes to the first refused one and
   puts the cursor there, also under "More options". Before, it stayed at the first question, so a refused one further down
   was not seen.

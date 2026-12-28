@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `tool_stopped`: a "Use a CMS tool" step's tool no run may use as the site stands (`MishkaAutomation.StepType.ToolCall.stands/3`): turned off in the Library, set to Never, a person's only, or nothing installed has it, so the run fails there every time: a publish is held and refused (`MishkaAutomation.Tools.Stopped`). One a rule under Never allowed stops is `never_allowed`'s | warning | Steps | — |
   | `tool_values`: a rule about what a "Use a CMS tool" step hands its tool asks a person first, or stops it (`MishkaAutomation.StepType.ToolCall.by_input/4`): named when the value is written in the step, "may" when the run gives it or the tool's own rule holds for the record the step changes. One that stops the written value holds the publish (`MishkaAutomation.Tools.Stopped`). One the tool meets whatever it is handed is `tool_stopped`'s | note when it asks, warning when it stops | Steps | — |
   | `inside_address`: a step calls `localhost` or an IP address inside this network, which every real run refuses, so neither a publish nor a try starts with it (`MishkaAutomation.StepType.Net.Inside`) | error | Steps | — |
-  | `no_connection`: a step names a connection the site does not have, so it would fail in every real run: a publish is held and refused, a try is not (`MishkaAutomation.Connection.Missing`) | warning | Steps | — |
+  | `no_connection`: a step names a connection the site does not have, so it would fail in every real run: a publish is held and refused, a try is not (`MishkaAutomation.Connection.Missing`) | warning | Steps | "Connect it": a window with the connection form, its name and kind filled in (`MishkaAutomationWeb.Builder.ConnectWindow`) |
   | `called_stopped`: a "Run another workflow" step runs one that starts nothing (`MishkaAutomation.Workflow.Called`): archived, never published or gone, where a publish is held and refused, or paused, where what starts waits for it | warning | Steps | — |
   | `machine_off`: the machine a step names (`MishkaAutomation.Coding.Machines.Named`) takes no work of this project any more, where a publish is held unless an API model may do the step, or is off, paused, closed, busy or not ready now | warning | Steps | — |
   | `called_circle`: a "Run another workflow" step runs this workflow itself, or one whose live version leads back to it (`MishkaAutomation.Workflow.Circle`), so it starts itself until a condition or the site's limit ends it | warning | Steps | — |
@@ -132,7 +132,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Triggers.{Answering, Events, OnlyWhen}
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.{Called, Circle, Draft, Handed, StarterPermission}
-  alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{ConnectWindow, Document, Helpers, TriggerPart}
   alias MishkaAutomationWeb.Evals.PublishCheck
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Localized
@@ -1579,9 +1579,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             " " <> held_back(workflow),
         suggestion:
           gettext(
-            "Pick a connection of this site in the step's Setup, or add one with this name in Settings, Connections."
+            "Add a connection with this name, or pick another one of this site in the step's Setup."
           ),
-        fixes: []
+        fixes: [%{fix: "connect", label: gettext("Connect it")}]
       }
     end
   end
@@ -2504,7 +2504,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   `MishkaCmsCore.Builder.Kind.Document`): the ops that clear it, as one History row, for every
   target whose finding still stands and still offers that fix; a sentence when none does, or when
   the fix is not one this Audit offers. "Try it now" opens the Preview window, "Run it in memory" the
-  one that sets how the workflow runs.
+  one that sets how the workflow runs, and "Connect it" the one that makes the connection.
   """
   @spec fix(String.t(), String.t(), [MishkaCmsCore.Builder.Kind.Document.target()], map(), map()) ::
           {:ops, [map()], String.t()} | {:window, module()} | {:error, String.t()}
@@ -2695,6 +2695,20 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       end)
 
     {:ops, ops, gettext("Fixed: starts once it is done")}
+  end
+
+  defp fixed("no_connection", "connect", [%{node: step} | _same], _document, %{actor: actor}) do
+    case ConnectWindow.may?(actor) do
+      true ->
+        ConnectWindow.start_with(step)
+        {:window, ConnectWindow}
+
+      false ->
+        {:error,
+         gettext(
+           "Only a person who may change this site's settings can add a connection. Ask one."
+         )}
+    end
   end
 
   defp fixed("answer_durable", "memory", _found, _document, _ctx),

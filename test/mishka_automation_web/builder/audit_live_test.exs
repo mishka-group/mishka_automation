@@ -5,13 +5,14 @@
 defmodule MishkaAutomationWeb.Builder.AuditLiveTest do
   @moduledoc """
   The Audit follows the workflow's runs while the builder is open: a sandbox run that starts clears
-  "Never tried in the sandbox" without a reload, and "Run it in memory" clears that a durable
-  workflow cannot answer.
+  "Never tried in the sandbox" without a reload, "Run it in memory" clears that a durable
+  workflow cannot answer, and "Connect it" that a connection is missing.
   """
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
   import MishkaCmsCore.Test.Admin
+  import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.Test.AnswerDesk
   alias MishkaAutomationWeb.Builder.TriggerPart
@@ -34,6 +35,7 @@ defmodule MishkaAutomationWeb.Builder.AuditLiveTest do
   }
 
   setup :serve_localhost!
+  setup :set_req_test_to_shared
 
   setup %{site: site} do
     admin = create_admin("automation@example.com")
@@ -158,6 +160,117 @@ defmodule MishkaAutomationWeb.Builder.AuditLiveTest do
              )
 
       assert mode(ctx) == :durable
+    end
+  end
+
+  describe "Connect it" do
+    setup ctx do
+      steps =
+        for {id, name} <- [{"ask", "Help desk"}, {"read", "Orders"}, {"again", "help desk"}] do
+          settings = %{"url" => "/tickets", "connection" => name}
+
+          %{
+            "id" => id,
+            "group" => "main",
+            "type" => "http",
+            "name" => "Call " <> id,
+            "settings" => settings
+          }
+        end
+
+      workflow =
+        create_workflow!(
+          %{
+            name: "Desk",
+            project_id: ctx.workflow.project_id,
+            draft: %{@draft | "steps" => steps}
+          },
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      master =
+        create_admin("master-#{System.unique_integer([:positive])}@example.com", nil, ["*"])
+
+      Map.merge(ctx, %{desk: workflow, master: master})
+    end
+
+    @window "[data-testid=builder-connect]"
+
+    defp open_connect(view, node) do
+      render_hook(view, "audit_fix", %{
+        "rule" => "no_connection",
+        "fix" => "connect",
+        "targets" => "node:" <> node,
+        "id" => node
+      })
+    end
+
+    defp save(view) do
+      view
+      |> form(@window <> " form", %{
+        "form" => %{"base_url" => "https://93.184.216.34", "secret" => "a-long-enough-secret"}
+      })
+      |> render_submit()
+
+      render(view)
+    end
+
+    defp audit_text(view),
+      do: view |> audit_read() |> LazyHTML.from_fragment() |> LazyHTML.text() |> unmarked()
+
+    defp names(site),
+      do:
+        MishkaAutomation.Connection
+        |> Ash.read!(tenant: site.id, authorize?: false)
+        |> Enum.map(&to_string(&1.name))
+        |> Enum.sort()
+
+    # The window opens on the pressed finding's connection, and the other can be chosen in it.
+    defp makes_orders(conn, ctx) do
+      Req.Test.stub(MishkaAutomation.StepType.Net, &Req.Test.json(&1, %{"ok" => true}))
+      {:ok, view, _html} = live(conn, Routes.builder_path(ctx.desk.id))
+      render_hook(view, "set_rail_tab", %{"tab" => "audit"})
+      missing = ~s(The connection "Orders" is not connected yet.)
+      read = audit_text(view)
+      assert read =~ missing
+      assert read =~ "Connect it"
+
+      open_connect(view, "read")
+      assert has_element?(view, @window <> "[data-name=Orders]")
+
+      for name <- ["Orders", "Help desk", "Orders"] do
+        view |> element(~s(#{@window} button[phx-value-name="#{name}"])) |> render_click()
+        assert has_element?(view, ~s(#{@window} input[name="form[name]"][value="#{name}"]))
+      end
+
+      refute has_element?(view, ~s(#{@window} [name="form[site_id]"]))
+      save(view)
+
+      refute has_element?(view, @window)
+      assert view |> render() |> unmarked() =~ "Orders is connected."
+      left = audit_text(view)
+      refute left =~ missing
+      assert left =~ ~s(The connection "Help desk" is not connected yet.)
+      assert names(ctx.site) == ["Orders"]
+    end
+
+    test "opens the site's connection form, and the finding goes once it is made", ctx do
+      makes_orders(ctx.conn, ctx)
+    end
+
+    test "makes it on the workflow's site for a master", ctx do
+      build_conn_for_host() |> log_in(ctx.master) |> makes_orders(ctx)
+    end
+
+    test "a refused check keeps the window and says why, and nothing is saved", ctx do
+      Req.Test.stub(MishkaAutomation.StepType.Net, &Plug.Conn.send_resp(&1, 401, "no"))
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(ctx.desk.id))
+      open_connect(view, "ask")
+
+      assert save(view) =~ "The check failed"
+      assert has_element?(view, @window)
+      assert names(ctx.site) == []
     end
   end
 
