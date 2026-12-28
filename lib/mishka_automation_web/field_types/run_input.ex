@@ -28,6 +28,7 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Helpers.RunStart
   alias MishkaGervaz.Form.Types.Field.KeyMap
   alias Phoenix.LiveView.JS
 
@@ -257,6 +258,13 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
   defp row_id(id, _name, 0), do: id
   defp row_id(id, name, _index), do: "#{id}_#{name}"
 
-  defp held_value(%{} = held, name) when not is_struct(held), do: Map.get(held, name)
+  # A save that was refused holds what its boxes stood for, which is not always text.
+  defp held_value(%{} = held, name) when not is_struct(held) do
+    case held do
+      %{^name => value} when not is_nil(value) -> RunStart.boxed(value)
+      _empty -> nil
+    end
+  end
+
   defp held_value(_held, _name), do: nil
 end

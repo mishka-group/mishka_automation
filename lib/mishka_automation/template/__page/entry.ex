@@ -86,7 +86,7 @@ defmodule MishkaAutomation.Template.Page.Entry do
       needs: Enum.map(info.needs, &Map.from_struct/1),
       questions: info.settings,
       keys_from: if(function_exported?(module, :setup_keys, 1), do: module),
-      sample_input: sample_input(module),
+      sample_input: sample_input(module, info.settings),
       usual_cost: info.usual_cost,
       refused: refused(info.needs),
       origin: {:module, module}
@@ -105,10 +105,11 @@ defmodule MishkaAutomation.Template.Page.Entry do
     end)
   end
 
-  defp sample_input(module) do
-    case function_exported?(module, :sample_input, 0) do
-      true -> module.sample_input()
-      false -> %{}
+  defp sample_input(module, questions) do
+    cond do
+      function_exported?(module, :sample_input, 1) -> module.sample_input(defaults(questions))
+      function_exported?(module, :sample_input, 0) -> module.sample_input()
+      true -> %{}
     end
   end
 

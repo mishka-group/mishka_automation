@@ -569,4 +569,58 @@ defmodule MishkaAutomation.Scenarios.CheckIssuesTest do
     assert UrlToDraft.reload(ctx, run).state == :succeeded
     assert arrivals(ctx) == []
   end
+
+  describe "a try of what the template made, with GitHub connected" do
+    # What the setup's last step and the editor's sandbox start it with.
+    defp tried!(ctx) do
+      workflow = made(ctx)
+      input = Template.sample_of(workflow.draft)
+      run = start_run!(%{workflow_id: workflow.id, sandbox: true, input: input}, opts(ctx))
+      drain()
+      run = UrlToDraft.reload(ctx, run)
+      assert run.state == :succeeded
+      assert arrivals(ctx) == []
+      nothing_written()
+
+      said =
+        run.id |> MishkaAutomation.run_journal!(opts(ctx)) |> Enum.map_join("\n", & &1.message)
+
+      {run, unmarked(said)}
+    end
+
+    defp found(run), do: run.data["steps"]["look"]
+
+    test "checks the sample's issue where the repository has one", ctx do
+      shelf([issue(12)])
+      assert {run, _log} = tried!(ctx)
+
+      assert %{"outcome" => "check", "output" => %{"number" => 12, "by" => "mallory"}} =
+               found(run)
+    end
+
+    test "takes a sample where it has none, and goes on with a closed one, saying so", ctx do
+      there = %{"GET #{@repo}" => CodeShelf.repository()}
+
+      shelf([], there)
+      assert {run, log} = tried!(ctx)
+      assert %{"outcome" => "check", "output" => %{"sample" => true}} = found(run)
+      assert log =~ "A sample answer: octo-org/site has no issue #12."
+
+      shelf([issue(12, %{"state" => "closed"})], there)
+      assert {run, log} = tried!(ctx)
+      assert %{"outcome" => "check", "output" => %{"number" => 12}} = found(run)
+      assert log =~ "It is closed. A real run would check nothing here."
+    end
+
+    test "says so where the token is shown no such repository", ctx do
+      shelf([])
+      workflow = made(ctx)
+      input = Template.sample_of(workflow.draft)
+      run = start_run!(%{workflow_id: workflow.id, sandbox: true, input: input}, opts(ctx))
+      drain()
+      run = UrlToDraft.reload(ctx, run)
+      assert run.state == :failed
+      assert unmarked(run.error) =~ "GitHub shows this token no issue #12 of octo-org/site"
+    end
+  end
 end

@@ -27,8 +27,9 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.NewIssue do
   is none.
 
   The webhook sends the events "Issues" and "Pull requests". The token may read Metadata, Issues and
-  Pull requests. A try in the sandbox reads for real and counts nothing, and takes a sample while the
-  connection is not there.
+  Pull requests. A try in the sandbox reads for real and counts nothing. It takes a sample while the
+  connection is not there or the repository has no such issue, and goes on with a closed one, so the
+  steps after this one are tried; its line in the log says so.
   """
 
   use MishkaAutomation.StepType,
@@ -173,7 +174,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.NewIssue do
       {_way, _number} = news ->
         if context[:sandbox] == true and
              Missing.missing?(settings.connection, context[:site_id]),
-           do: {:ok, sampled(settings)},
+           do: {:ok, sampled(settings, not_connected(settings.connection))},
            else: looked(news, settings, context)
     end
   end
@@ -242,12 +243,13 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.NewIssue do
 
   defp nothing(why), do: {:ok, %{outcome: "none", output: %{"why" => why}}}
 
-  defp sampled(%{connection: name, repository: repository}) do
-    said =
+  defp not_connected(name),
+    do:
       plain("default", gettext_noop("A sample answer: \"{$name}\" is not connected yet."),
         name: name
       )
 
+  defp sampled(%{repository: repository}, said) do
     %{
       outcome: "check",
       output: %{
@@ -269,8 +271,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.NewIssue do
 
   defp looked({way, number}, settings, context) do
     with {:ok, answer} <-
-           Signed.ask(settings, context, &read(&1, settings.repository, way, number)) do
+           Signed.ask(settings, context, &read(&1, settings.repository, way, number, context)) do
       case answer do
+        :not_there -> {:ok, sampled(settings, Signed.no_such(settings.repository, number))}
+        {:closed, issue} -> {:ok, tried_closed(issue, settings)}
         {:none, why} -> nothing(why)
         {:known, issue} -> {:ok, %{outcome: "known", output: output(issue, settings)}}
         {:check, issue} -> counted(way, issue, settings, context)
@@ -278,8 +282,29 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.NewIssue do
     end
   end
 
-  defp read(client, repository, way, number) do
+  # A real run stops at a closed one.
+  defp tried_closed(issue, settings),
+    do: %{
+      outcome: "check",
+      output: output(issue, settings),
+      log: [
+        %{
+          level: "warn",
+          message:
+            plain(
+              "default",
+              gettext_noop("It is closed. A real run would check nothing here."),
+              []
+            )
+        }
+      ]
+    }
+
+  defp read(client, repository, way, number, context) do
     case Repository.opened(client, repository, number) do
+      {:ok, %{open?: false} = issue} when context.sandbox == true ->
+        {:ok, {:closed, issue}}
+
       {:ok, %{open?: false}} ->
         {:ok, {:none, gettext("It is closed.")}}
 
@@ -293,8 +318,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.NewIssue do
         with {:ok, writer?} <- Pulls.writer?(client, repository, issue.by),
              do: {:ok, {if(writer?, do: :known, else: :check), issue}}
 
-      {:error, failure} ->
-        {:error, failure}
+      {:error, _failure} = failed ->
+        Signed.in_a_try(failed, client, repository, context)
     end
   end
 

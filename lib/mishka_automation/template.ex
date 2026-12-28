@@ -63,6 +63,11 @@ defmodule MishkaAutomation.Template do
   needs an extension the CMS does not have is shown with that sentence and cannot be used
   (`MishkaAutomation.Template.Page.Entry` `refused`): its steps could never run. A connection can be made later, and so can a set up, so they only warn.
 
+  The sandbox tries the workflow with `sample_input/0`. A template whose steps look at the call and at
+  an answer together, such as whose repository it is about, says `sample_input/1` instead, which gets
+  the built answers, so the try is of what the person typed. The workflow keeps the sample it was made
+  with in its draft's `metadata` (`sample`), for a later try (`sample_of/1`).
+
   An optional `budgets/1` gives the workflow made from it its own caps, a month's and a day's
   (`MishkaAutomation.Budget`), from the answers.
 
@@ -180,6 +185,11 @@ defmodule MishkaAutomation.Template do
     callback :sample_input, [], map(),
       doc:
         "The input of its one sandbox try, its words in the caller's locale; `%{}` when left out.",
+      optional: true
+
+    callback :sample_input, [answers :: struct() | nil], map(),
+      doc:
+        "`sample_input/0` made from the built answers, for a template whose try depends on them.",
       optional: true
 
     callback :setup_keys, [context :: map()], [keyword()],
@@ -515,6 +525,45 @@ defmodule MishkaAutomation.Template do
     do: Questions.saved_draft(row.draft, asks, answers)
 
   def draft(%Entry{origin: {:step_type, module}}, _answers), do: Entry.one_step(module)
+
+  @doc """
+  The input of `entry`'s sandbox try with the built `answers`: its module's `sample_input/1`, else the
+  one sample it has.
+  """
+  @spec sample_input(Entry.t(), struct() | nil) :: map()
+  def sample_input(%Entry{origin: {:module, module}} = entry, answers) do
+    if function_exported?(module, :sample_input, 1),
+      do: module.sample_input(answers),
+      else: entry.sample_input
+  end
+
+  def sample_input(entry, _answers), do: entry.sample_input
+
+  @doc "`draft`, made by `entry` from the built `answers`, with the sample input of its tries (`sample_of/1`)."
+  @spec put_sample(map(), Entry.t(), struct() | nil) :: map()
+  def put_sample(draft, entry, answers) do
+    case sample_input(entry, answers) do
+      sample when sample == %{} ->
+        draft
+
+      sample ->
+        Map.put(draft, "metadata", Map.put(draft["metadata"] || %{}, "sample", sample))
+    end
+  end
+
+  @doc """
+  The sample input of a workflow's stored `draft`: the one it was made with (`put_sample/3`), else its
+  template's own; `%{}` for a draft of no template.
+  """
+  @spec sample_of(map()) :: map()
+  def sample_of(%{"metadata" => %{"sample" => %{} = sample}}), do: sample
+
+  def sample_of(draft) do
+    case fetch(get_in(draft, ["metadata", "template"]), %{}) do
+      {:ok, entry} -> entry.sample_input
+      :error -> %{}
+    end
+  end
 
   @doc """
   The level a workflow made from `entry` starts at on `site_id`, from the `draft` it makes

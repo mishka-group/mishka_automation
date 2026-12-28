@@ -68,6 +68,13 @@ defmodule MishkaAutomation.Template.GitHub do
       "what was wrong, what you changed and why. Write nothing in it about commits, the branch or pushing."
   end
 
+  @doc """
+  The sample input of a template's try: `call`, what GitHub's webhook sends, about the repository the
+  person named, as GitHub says it. A template hands it on from `c:MishkaAutomation.Template.sample_input/1`.
+  """
+  @spec sample(struct(), map()) :: map()
+  def sample(answers, call), do: Map.put(call, "repository", %{"full_name" => answers.repo})
+
   @doc "The start both take: GitHub's webhook, its secret in the address."
   @spec trigger() :: map()
   def trigger, do: %{"type" => "webhook", "settings" => %{"verify" => "address"}}

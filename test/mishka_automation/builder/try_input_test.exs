@@ -6,15 +6,19 @@ defmodule MishkaAutomation.Builder.TryInputTest do
   @moduledoc """
   What the boxes of "Try the draft in the sandbox" open with: the newest record of the site for an
   event that hands one, what the last run was started with, or an example, each under its name in
-  words; and never a record the person may not read.
+  words; a template's sample is the whole call of its webhook, of the repository the person named; and
+  never a record the person may not read.
   """
 
   # `BlogDesk.install!/0` adds the blog to the node.
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Builder.TryInput
+  alias MishkaAutomation.Helpers.RunStart
+  alias MishkaAutomation.Template
   alias MishkaAutomation.Test.BlogDesk
   alias MishkaAutomation.Triggers.Events
+  alias MishkaAutomationWeb.Workflow.Actions
 
   setup :automation_site
 
@@ -164,6 +168,74 @@ defmodule MishkaAutomation.Builder.TryInputTest do
     assert %{filled: :nothing, input: input, input_rows: [%{optional?: true}]} = filled
     assert input == %{}
     assert unmarked(TryInput.said(%{defaults: filled})) =~ "may stay empty"
+  end
+
+  describe "a template that hears a webhook" do
+    @call %{
+      "action" => "opened",
+      "issue" => %{"number" => 12, "title" => "The cart loses its lines on a reload"},
+      "repository" => %{"full_name" => "octo-org/site"}
+    }
+
+    setup ctx do
+      workflow =
+        MishkaAutomation.create_from_template!(
+          "check_issues",
+          %{answers: %{"repo" => "octo-org/site", "approver" => "role:publisher"}},
+          opts(ctx)
+        )
+
+      %{draft: workflow.draft, workflow: workflow}
+    end
+
+    test "opens on the whole call of its sample, with the repository the person named", ctx do
+      filled = TryInput.fill(ctx.draft, nil, who(ctx, %{workflow_id: ctx.workflow.id}))
+      assert {filled.input_given, filled.filled} == {@call, :template}
+      assert Enum.map(filled.input_rows, & &1.name) == ~w(action issue repository)
+
+      # What the form sends of boxes nobody changed is the call itself.
+      assert RunStart.sent(%{"input" => filled.input}, filled) == %{"input" => @call}
+    end
+
+    test "asks its other start for what the steps on that line read, and for nothing of the call",
+         ctx do
+      filled = TryInput.fill(ctx.draft, nil, who(ctx, %{start_key: "all_the_same"}))
+      assert %{input_given: %{"held" => %{"number" => 1}}, input_rows: [%{name: "held"}]} = filled
+    end
+
+    test "opens so where its page runs it too, but not once it is live", ctx do
+      workflow = Ash.load!(ctx.workflow, :live_version, opts(ctx))
+      assert %{sandbox: true, input_given: @call} = Actions.run_defaults(workflow)
+
+      webhook = %{"type" => "webhook", "settings" => %{"verify" => "none"}}
+      draft = webhook |> draft("{{input}}") |> Map.put("metadata", %{"sample" => @call})
+      attrs = %{name: "Calls", project_id: ctx.project.id, draft: draft}
+      live = attrs |> published_workflow!(opts(ctx)) |> Ash.load!(:live_version, opts(ctx))
+      assert %{sandbox: false, input_given: given, input_rows: rows} = Actions.run_defaults(live)
+      assert given == %{}
+      assert Enum.map(rows, & &1.name) == ~w(action issue repository)
+    end
+  end
+
+  test "each template of a repository tries with the one the person named", ctx do
+    BlogDesk.install!()
+
+    heard =
+      for entry <- Template.list(%{site_id: ctx.site.id, actor: ctx.admin}),
+          Enum.any?(entry.needs, &(&1[:name] == "GitHub")),
+          %{"type" => "webhook"} <- [hd(draft_of(entry)["triggers"])] do
+        {:ok, answers} = Template.answers(entry, %{"repo" => "octo-org/site"})
+        sample = Template.sample_input(entry, answers)
+        assert {entry.key, sample["repository"]} == {entry.key, %{"full_name" => "octo-org/site"}}
+        entry.key
+      end
+
+    assert "check_issues" in heard and length(heard) > 3
+  end
+
+  defp draft_of(entry) do
+    {:ok, answers} = Template.answers(entry, %{})
+    Template.draft(entry, answers)
   end
 
   defp plain(values), do: Map.new(values, fn {name, value} -> {name, unmarked(value)} end)

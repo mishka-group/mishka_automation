@@ -128,11 +128,11 @@ defmodule MishkaAutomationWeb.Builder.Preview do
   choices (`{name, key}`, the main one first), which it asks only when there are more than one,
   and whether its draft has a step that asks a person (`asks_people?`), when it asks how such
   steps are answered.
-  The start chosen first is the one of the trigger or start group selected on the canvas
-  (`session.selection`), else the main one.
+  The start chosen first is `start_key` when it is one of them, else the one of the trigger or start
+  group selected on the canvas (`session.selection`), else the main one.
   """
-  @spec defaults(map(), map() | nil) :: map()
-  def defaults(%{resource_id: id, document: document} = session, actor \\ nil) do
+  @spec defaults(map(), map() | nil, String.t() | nil) :: map()
+  def defaults(%{resource_id: id, document: document} = session, actor \\ nil, start_key \\ nil) do
     draft = Document.to_draft(document)
     asks_people? = Enum.any?(document.nodes, &(Library.kind(&1.type) == :human))
 
@@ -140,7 +140,11 @@ defmodule MishkaAutomationWeb.Builder.Preview do
       for {key, name} <- Document.start_names(document), do: {name, key}
 
     keys = Enum.map(starts, &elem(&1, 1))
-    start_key = chosen_start(Map.get(session, :selection), document, keys) || List.first(keys)
+
+    start_key =
+      if start_key in keys,
+        do: start_key,
+        else: chosen_start(Map.get(session, :selection), document, keys) || List.first(keys)
 
     draft
     |> TryInput.fill(get_in(document.meta, ["draft", "inputs"]), %{
@@ -185,7 +189,8 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
   The window the workflow builder's Preview opens first (`preview form {:window, …}`): "Try the
   draft in the sandbox", the Gervaz form of `MishkaAutomation.Builder.TryDraft` (sample input,
   how people's steps are answered when the draft has any, why), the sandbox stated in its head, and over it what to set up before the try
-  (`MishkaAutomation.Engine.Sandbox.Ready`), warnings first. When the form saves, its input, reason, start and people choice go to the
+  (`MishkaAutomation.Engine.Sandbox.Ready`), warnings first. Another start picked in the form fills its
+  boxes for that one and keeps the rest that was typed. When the form saves, its input, reason, start and people choice go to the
   builder (`MishkaCmsBuilderWeb.Live.KindHost.preview/1`), which starts the preview.
   """
   use Phoenix.LiveComponent
@@ -208,6 +213,24 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
     {:ok, socket}
   end
 
+  def update(%{started: form}, %{assigns: %{session: session, id: id}} = socket) do
+    typed =
+      for name <- ~w(people reason)a, given = form[to_string(name)], into: %{}, do: {name, given}
+
+    filled =
+      session
+      |> Preview.defaults(socket.assigns[:current_user], form["start_key"])
+      |> Map.merge(typed)
+
+    send_update(MishkaGervaz.Form.Web.Live,
+      id: form_id(id),
+      reset: true,
+      defaults: form_defaults(filled, id)
+    )
+
+    {:ok, assign(socket, :filled, filled)}
+  end
+
   # The boxes are filled once, as the window opens: a value read again would be a query a draw.
   def update(assigns, socket) do
     new_socket =
@@ -224,10 +247,10 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
 
     assigns =
       assign(assigns,
-        form_id: "#{assigns.id}-try",
+        form_id: form_id(assigns.id),
         ready: Ready.lines(draft, site_id: Preview.site_id(assigns.session)),
         promise: draft |> Ready.for_real() |> Parts.sandbox_promise(),
-        defaults: Map.put(assigns.filled, :notify, {__MODULE__, assigns.id})
+        defaults: form_defaults(assigns.filled, assigns.id)
       )
 
     ~H"""
@@ -260,4 +283,7 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
     </div>
     """
   end
+
+  defp form_id(id), do: "#{id}-try"
+  defp form_defaults(filled, id), do: Map.put(filled, :notify, {__MODULE__, id})
 end

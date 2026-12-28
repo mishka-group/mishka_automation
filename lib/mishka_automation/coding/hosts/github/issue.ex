@@ -25,7 +25,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
 
   It signs in with a connection of the kind `github`
   (`MishkaAutomation.Coding.Hosts.GitHub.Token`), and each call is kept on the connection's page. A try in
-  the sandbox reads for real, and takes a sample while the connection is not there.
+  the sandbox reads for real, and takes a sample while the connection is not there or the repository
+  has no such issue.
   """
 
   use MishkaAutomation.StepType,
@@ -147,7 +148,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
         {:ok, %{outcome: "none", output: %{}}}
 
       context[:sandbox] == true and Missing.missing?(settings.connection, context[:site_id]) ->
-        {:ok, sampled(settings)}
+        {:ok, sampled(settings, not_connected(settings.connection))}
 
       true ->
         read(settings, issue, seen, context)
@@ -158,12 +159,13 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
   defp seen(seen, _data) when seen in [nil, ""], do: nil
   defp seen(seen, data), do: seen |> Helpers.written(data) |> String.trim()
 
-  defp sampled(%{connection: name, repository: repository}) do
-    said =
+  defp not_connected(name),
+    do:
       plain("default", gettext_noop("A sample answer: \"{$name}\" is not connected yet."),
         name: name
       )
 
+  defp sampled(%{repository: repository}, said) do
     %{
       outcome: "ok",
       output: %{
@@ -180,8 +182,16 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
   end
 
   defp read(settings, issue, seen, context) do
-    with {:ok, answer} <- Signed.ask(settings, context, &asked(&1, settings, issue, seen)),
-         do: {:ok, said(answer)}
+    case Signed.ask(settings, context, &asked(&1, settings, issue, seen, context)) do
+      {:ok, {:not_there, number}} ->
+        {:ok, sampled(settings, Signed.no_such(settings.repository, number))}
+
+      {:ok, answer} ->
+        {:ok, said(answer)}
+
+      {:error, failure} ->
+        {:error, failure}
+    end
   end
 
   defp said({:changed, why}), do: %{outcome: "changed", output: %{"why" => why}}
@@ -202,9 +212,18 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
     }
   end
 
-  defp asked(client, %{repository: repository}, issue, seen) do
+  defp asked(client, %{repository: repository}, issue, seen, context) do
     with {:ok, number} <- Repository.number(client.connection, repository, issue),
-         :same <- same(client, repository, number, seen),
+         {:ok, read} <-
+           client
+           |> work(repository, number, seen)
+           |> Signed.in_a_try(client, repository, context) do
+      {:ok, if(read == :not_there, do: {:not_there, number}, else: read)}
+    end
+  end
+
+  defp work(client, repository, number, seen) do
+    with :same <- same(client, repository, number, seen),
          {:ok, work} <- Repository.work(client, repository, number) do
       {:ok, {number, work}}
     else

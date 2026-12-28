@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Builder.TryInput
   alias MishkaAutomation.Evals
   alias MishkaAutomation.Evals.Check.Read
   alias MishkaAutomation.Evals.{Judged, Trial}
@@ -257,9 +258,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
       hooks do
         on_error &MishkaAutomationWeb.Meanwhile.on_error/2
 
-        before_save fn %{"form" => values} = params, state ->
-          Map.put(params, "form", RunStart.unchanged(values, state.defaults))
-        end
+        before_save &RunStart.before_save/2
       end
 
       presentation do
@@ -388,6 +387,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
       starts: starts,
       start_key: input["start_key"] || starts |> List.first({nil, nil}) |> elem(1),
       input_rows: rows,
+      free?: TryInput.free?(draft["inputs"]),
       input: Map.new(start, fn {name, value} -> {name, RunStart.boxed(value)} end),
       input_given: start,
       file_id: Enum.find_value(rows, &(&1[:kind] == :file && start[&1.name])),
@@ -478,9 +478,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
     named = MapSet.new(rows, & &1.name)
 
     rows ++
-      for {name, _value} <- Enum.sort(start),
-          name not in named,
-          do: %{name: name, placeholder: "value"}
+      for {name, value} <- Enum.sort(start), name not in named, do: RunStart.row(name, value)
   end
 
   # A path a rule reads that no step offers now stays one of the choices, as it is written.

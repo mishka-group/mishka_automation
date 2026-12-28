@@ -147,12 +147,9 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
       end
 
       hooks do
-        before_save fn %{"form" => values} = params, state ->
-          Map.put(
-            params,
-            "form",
-            values |> RunStart.unchanged(state.defaults) |> RunStart.stand_ins()
-          )
+        before_save fn params, state ->
+          with %{"form" => values} = sent <- RunStart.before_save(params, state),
+               do: %{sent | "form" => RunStart.stand_ins(values)}
         end
       end
 

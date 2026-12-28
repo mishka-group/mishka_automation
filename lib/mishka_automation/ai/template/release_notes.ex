@@ -81,7 +81,8 @@ defmodule MishkaAutomation.AI.Template.ReleaseNotes do
   """
 
   @impl true
-  def sample_input, do: %{"ref" => "v1.2.0", "ref_type" => "tag"}
+  def sample_input(answers),
+    do: GitHub.sample(answers, %{"ref" => "v1.2.0", "ref_type" => "tag"})
 
   @impl true
   def setup_keys(context) do

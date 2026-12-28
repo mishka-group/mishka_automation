@@ -152,14 +152,9 @@ defmodule MishkaAutomation.AI.ReadyTemplatesTest do
       {:ok, entry} = Template.fetch(key, %{site_id: ctx.site.id, actor: ctx.admin})
       assert entry.usual_cost =~ "model call"
 
-      input =
-        if function_exported?(module, :sample_input, 0), do: module.sample_input(), else: %{}
-
-      run =
-        start_run!(
-          %{workflow_id: made!(ctx, ctx.admin, module).id, sandbox: true, input: input},
-          opts(ctx)
-        )
+      workflow = made!(ctx, ctx.admin, module)
+      input = Template.sample_of(workflow.draft)
+      run = start_run!(%{workflow_id: workflow.id, sandbox: true, input: input}, opts(ctx))
 
       drain()
       run = Ash.get!(Run, run.id, opts(ctx))

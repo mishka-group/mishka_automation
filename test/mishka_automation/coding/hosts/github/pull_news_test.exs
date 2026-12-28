@@ -196,6 +196,13 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullNewsTest do
     end
   end
 
+  test "a try takes a sample of a comment the repository has not", ctx do
+    connection!(opts(ctx))
+    stand!(%{"GET /repos/octo-org/site" => repository()})
+    step = look!(ctx, @talk, true)
+    assert {step.outcome, step.output["sample"]} == {"comment", true}
+  end
+
   test "a try takes a sample while GitHub is not connected", ctx do
     silent!()
     step = look!(ctx, @talk, true)

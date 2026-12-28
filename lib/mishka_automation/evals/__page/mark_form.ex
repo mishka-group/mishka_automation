@@ -123,9 +123,7 @@ defmodule MishkaAutomation.Evals.Page.MarkForm do
       end
 
       hooks do
-        before_save fn %{"form" => values} = params, state ->
-          Map.put(params, "form", RunStart.unchanged(values, state.defaults))
-        end
+        before_save &RunStart.before_save/2
       end
 
       presentation do
@@ -188,7 +186,7 @@ defmodule MishkaAutomation.Evals.Page.MarkForm do
       input_rows:
         for(
           {name, value} <- Enum.sort(start),
-          do: %{name: name, kind: lines(value), placeholder: ""}
+          do: Map.merge(%{kind: lines(value)}, %{RunStart.row(name, value) | placeholder: ""})
         ),
       input: Map.new(start, fn {name, value} -> {name, RunStart.boxed(value)} end)
     }

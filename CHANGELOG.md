@@ -3,6 +3,13 @@
 ## 0.0.1
 
 - Initial version
+- A try of a workflow made from a template opens with the template's own sample, all of it, and with the answers given in
+  the setup: a GitHub template tries with the repository you named, so its steps run instead of saying that the call is
+  about another one. Another start picked fills the values of that start.
+- A value of a run's input typed as a JSON object or list is sent as one. Before, one added by hand was sent as text. One
+  that is no valid JSON is refused with what is wrong in it.
+- In the sandbox, a GitHub step whose sample names an issue the repository does not have goes on with a sample answer and
+  says so. "Read the new issue" goes on with a closed one, and says that a real run would check nothing there.
 - The Audit names a value a webhook may not bring only when a step another start reaches too reads it. A step that only the
   webhook reaches was written for what the webhook brings, and the workflow's inputs would ask the other starts for it.
 - Decisions shows your own cards first also to somebody who sees every card of the site, and among them the urgent ones.

@@ -335,6 +335,106 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
         ]
       }
 
+    # A webhook whose step reads the whole call, and a start by hand beside it.
+    defp called do
+      say = fn id, group, message ->
+        %{
+          "id" => id,
+          "group" => group,
+          "type" => "flow.log",
+          "name" => id,
+          "settings" => %{"message" => message}
+        }
+      end
+
+      two_starts([])
+      |> put_in(["triggers", Access.at(0)], %{
+        "type" => "webhook",
+        "settings" => %{"verify" => "none"}
+      })
+      |> Map.put("steps", [
+        say.("whole", "main", "{{input}}"),
+        say.("one", "back", "{{input.held.number}}")
+      ])
+      |> Map.put("metadata", %{
+        "sample" => %{"action" => "opened", "issue" => %{"number" => 12}}
+      })
+    end
+
+    defp started(ctx, workflow) do
+      [run] =
+        Run
+        |> Ash.Query.filter(workflow_id == ^workflow.id)
+        |> Ash.read!(actor: ctx.admin, tenant: ctx.site.id)
+
+      run
+    end
+
+    test "opens on the template's whole sample, and a value added as JSON is sent as JSON", ctx do
+      window = "[data-testid=builder-preview-window]"
+
+      for {conn, admin} <- [
+            {ctx.conn, ctx.admin},
+            {narrow_conn(ctx.site, ["admin:dashboard:automation:*"]), ctx.admin}
+          ] do
+        workflow = workflow!(%{ctx | admin: admin}, called())
+        {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+        try_window(view)
+
+        assert has_element?(view, window <> " [name='form[input][issue]']")
+        refute has_element?(view, window <> " [name='form[input][held]']")
+
+        send_with = fn value ->
+          view
+          |> form(window <> " form")
+          |> render_submit(%{
+            "form" => %{
+              "input" => %{
+                "__extra" => %{"0" => %{"name" => "repository", "value" => value}}
+              }
+            }
+          })
+        end
+
+        send_with.(~s({"full_name": "octo-org/site"))
+
+        assert view |> element(window) |> render() |> unmarked() =~
+                 "repository is not valid JSON: it ends too early"
+
+        assert has_element?(view, window <> " [name='form[input][issue]']")
+        send_with.(~s({"full_name": "octo-org/site"}))
+        render(view)
+
+        assert started(ctx, workflow).input == %{
+                 "action" => "opened",
+                 "issue" => %{"number" => 12},
+                 "repository" => %{"full_name" => "octo-org/site"}
+               }
+      end
+    end
+
+    test "another start picked fills the boxes for that one and keeps why", ctx do
+      workflow = workflow!(ctx, called())
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+      window = "[data-testid=builder-preview-window]"
+      try_window(view)
+
+      view
+      |> form(window <> " form", %{"form" => %{"reason" => "A look", "start_key" => "trigger_2"}})
+      |> render_change(%{"_target" => ["form", "start_key"]})
+
+      assert start_chosen?(view, "trigger_2")
+      assert has_element?(view, window <> " [name='form[input][held]']")
+      refute has_element?(view, window <> " [name='form[input][issue]']")
+      assert has_element?(view, window <> " input[name='form[reason]'][value='A look']")
+
+      view |> form(window <> " form") |> render_submit()
+      render(view)
+
+      assert %{start_key: "trigger_2", input: %{"held" => %{"number" => 1}}, reason: "A look"} =
+               started(ctx, workflow)
+    end
+
     test "a name of the input with a default shows it as the placeholder", ctx do
       draft =
         Map.put(two_starts([]), "inputs", %{

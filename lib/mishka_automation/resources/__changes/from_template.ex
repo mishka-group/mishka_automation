@@ -60,6 +60,7 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
       draft =
         draft
         |> titled(entry, named, level)
+        |> Template.put_sample(entry, answers)
         |> budgeted(Template.budgets(entry, answers))
 
       changeset

@@ -52,11 +52,12 @@ defmodule MishkaAutomation.Coding.Template.Dedupe do
   alias MishkaAutomation.Template.Questions
 
   @impl true
-  def sample_input,
-    do: %{
-      "action" => "opened",
-      "issue" => %{"number" => 12, "title" => "The cart loses its lines on a reload"}
-    }
+  def sample_input(answers),
+    do:
+      GitHub.sample(answers, %{
+        "action" => "opened",
+        "issue" => %{"number" => 12, "title" => "The cart loses its lines on a reload"}
+      })
 
   @impl true
   def setup_keys(context) do

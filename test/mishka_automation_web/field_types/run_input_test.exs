@@ -44,6 +44,11 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInputTest do
     assert Enum.empty?(LazyHTML.query(half, "[data-role=fields]"))
   end
 
+  test "a value a refused save holds as an object is drawn as the JSON it was typed as" do
+    page = drawn(%{@assigns | value: %{"url" => %{"title" => "A post"}}})
+    assert page |> LazyHTML.query("textarea") |> LazyHTML.text() == ~s({"title":"A post"})
+  end
+
   test "a blank value is left out, and an added row joins the input by its name" do
     params = %{
       "url" => "https://example.com",

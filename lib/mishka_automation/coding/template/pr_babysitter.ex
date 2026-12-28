@@ -124,12 +124,12 @@ defmodule MishkaAutomation.Coding.Template.PrBabysitter do
   """
 
   @impl true
-  def sample_input do
-    %{
+  def sample_input(answers) do
+    GitHub.sample(answers, %{
       "action" => "created",
       "issue" => %{"number" => 12, "pull_request" => %{"url" => ""}},
       "comment" => %{"id" => 1, "body" => "Please round the price up."}
-    }
+    })
   end
 
   @impl true

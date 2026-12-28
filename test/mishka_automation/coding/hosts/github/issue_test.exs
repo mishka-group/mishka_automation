@@ -170,6 +170,17 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.IssueTest do
     end
   end
 
+  test "a try takes a sample of an issue the repository has not, a real run fails on it", ctx do
+    connection!(opts(ctx))
+    stand!(%{"GET /repos/octo-org/site" => repository()})
+
+    step = read!(ctx, %{"issue" => "12"}, true)
+    assert {step.outcome, step.output["sample"]} == {"ok", true}
+
+    step = read!(ctx, %{"issue" => "12"})
+    assert {step.state, step.outcome} == {:failed, nil}
+  end
+
   test "a try takes a sample while GitHub is not connected", ctx do
     silent!()
     step = read!(ctx, %{"issue" => "12"}, true)

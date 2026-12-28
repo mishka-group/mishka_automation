@@ -88,8 +88,8 @@ defmodule MishkaAutomation.AI.Template.ReviewPull do
   """
 
   @impl true
-  def sample_input do
-    %{
+  def sample_input(answers) do
+    GitHub.sample(answers, %{
       "action" => "opened",
       "number" => 12,
       "pull_request" => %{
@@ -97,7 +97,7 @@ defmodule MishkaAutomation.AI.Template.ReviewPull do
         "body" => "Prices with a third decimal were cut.",
         "draft" => false
       }
-    }
+    })
   end
 
   @impl true

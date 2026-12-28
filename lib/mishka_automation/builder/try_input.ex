@@ -7,13 +7,18 @@ defmodule MishkaAutomation.Builder.TryInput do
   What the boxes of "Try the draft in the sandbox" (`MishkaAutomation.Builder.TryDraft`) open with, so
   one press on "Start the try" runs the draft and nobody has to know what an "id" is.
 
-  `fill/3` finds a value for each name the draft reads, from the first of these that has one:
+  A try begins at one start, so it is asked for what the steps on that start's line read (`asked/3`),
+  and another start picked in the form fills the boxes anew (`picked/2`). Where nobody knows what a call
+  brings, as with a webhook, a template's sample stands for the whole call: its steps may read the call
+  as one value, and then no path of theirs names what is in it.
+
+  `fill/3` finds a value for each name, from the first of these that has one:
 
     1. a record of the site, when the start is a CMS event that hands one
        (`MishkaAutomation.Triggers.Events.record/1`): the newest one the person may read, with the
        fields the steps read. The others are offered by title (`records`), and `picked/2` fills the
        boxes from the one picked;
-    2. the sample of the template the draft was made from;
+    2. the sample of the template the draft was made from (`MishkaAutomation.Template.sample_of/1`);
     3. what the workflow's last run was started with, less a password or a token
        (`MishkaAutomation.Engine.Lines.hides?/1`);
     4. an example made for the field's type, or for its name. A name that may stay empty gets none.
@@ -52,7 +57,8 @@ defmodule MishkaAutomation.Builder.TryInput do
   @typedoc """
   The form's `defaults`: its rows, its boxes (`input`) and the values they stand for (`input_given`),
   the records on offer (`{title, id}`, newest first) with the one filled in, where they are read
-  (`from`), what filled the boxes (`filled`), and the values a start of the draft never hands
+  (`from`), what filled the boxes (`filled`), whether the draft has no input shape (`free?`, read by
+  `MishkaAutomation.Helpers.RunStart.sent/2`), and the values a start of the draft never hands
   (`not_handed`), each start by its name.
   """
   @type filled :: %{
@@ -64,14 +70,14 @@ defmodule MishkaAutomation.Builder.TryInput do
           from: map() | nil,
           file_id: String.t() | nil,
           filled: :record | :template | :run | :made | :nothing,
+          free?: boolean(),
           not_handed: [{String.t(), [String.t()]}]
         }
 
   @doc "What the form opens with for `draft`, whose input shape is `shape`, tried by `who`."
   @spec fill(map(), map() | nil, who()) :: filled()
   def fill(draft, shape, who) do
-    groups = Definition.input_groups(draft)
-    rows = Schema.input_rows(shape, Definition.input_names(draft), groups)
+    %{rows: rows, groups: groups, sample: sample} = asked(draft, shape, who[:start_key])
     from = from(draft, rows, groups, who)
     records = records(from, who[:actor])
     {record, handed} = first(records, from, who[:actor])
@@ -80,7 +86,7 @@ defmodule MishkaAutomation.Builder.TryInput do
       Enum.reduce(
         [
           record: fn _missing -> handed end,
-          template: fn _missing -> template(draft) end,
+          template: fn _missing -> sample end,
           run: &last(who, &1),
           made: &made(shape, groups, &1)
         ],
@@ -97,9 +103,76 @@ defmodule MishkaAutomation.Builder.TryInput do
       from: from,
       file_id: file(rows, who),
       filled: filled,
+      free?: free?(shape),
       not_handed: not_handed(draft)
     }
   end
+
+  @doc """
+  What a run of `data` (a draft or a definition, with string keys) that begins at the start `key`, `nil`
+  the main one, asks a person for: its `rows`, the names whose inner values the steps read (`groups`,
+  `MishkaAutomation.Workflow.Definition.input_groups/1`), and the `sample` of the template it was made
+  from. With an input shape the rows are the shape's.
+  """
+  @spec asked(map(), map() | nil, String.t() | nil) :: %{
+          rows: [Schema.input_row()],
+          groups: %{String.t() => [String.t()]},
+          sample: map()
+        }
+  def asked(data, shape, key \\ nil) do
+    on_line = on_line(data, key)
+    groups = Definition.input_groups(on_line)
+    sample = Template.sample_of(data)
+
+    %{
+      rows: rows(shape, Definition.input_names(on_line), groups, brought(data, key, sample)),
+      groups: groups,
+      sample: sample
+    }
+  end
+
+  @doc "Whether an input `shape`, as a draft keeps it, names no value, so a run takes what it is given."
+  @spec free?(map() | nil) :: boolean()
+  def free?(%{"fields" => [_one | _more]}), do: false
+  def free?(_shape), do: true
+
+  defp rows(shape, read, groups, brought) do
+    if brought == %{} or not free?(shape) do
+      Schema.input_rows(shape, read, groups)
+    else
+      asked = if read == [], do: [], else: Schema.input_rows(shape, read, groups)
+
+      asked ++
+        for {name, value} <- Enum.sort(brought), name not in read, do: RunStart.row(name, value)
+    end
+  end
+
+  # The sample is of the main start. One that says what it hands, a person or an event brings no more
+  # than what the steps read.
+  defp brought(data, key, sample) do
+    [%{key: main, trigger: trigger} | _others] = Draft.starts(data)
+    type = trigger["type"]
+
+    if key in [nil, main] and type not in ["manual", "event"] and
+         Handed.names(%{type: type}) == [],
+       do: sample,
+       else: %{}
+  end
+
+  # `data` with no step but those on the line of the start `key`; as it is while it has one start only,
+  # or does not build.
+  defp on_line(data, key) do
+    with [_main, _other | _more] <- Draft.starts(data),
+         {:ok, definition} <- built(data) do
+      line = Definition.line(definition, key)
+      %{"steps" => Enum.filter(Definition.dump(definition)["steps"], &(&1["id"] in line))}
+    else
+      _one_line -> data
+    end
+  end
+
+  defp built(%{"edges" => _edges} = definition), do: Definition.builder(definition)
+  defp built(draft), do: Draft.definition(draft)
 
   defp not_handed(draft) do
     case Draft.definition(draft) do
@@ -149,7 +222,8 @@ defmodule MishkaAutomation.Builder.TryInput do
 
   @doc """
   The form's `on_validate` hook: the record picked in "Take the values from" fills the boxes it has a
-  value for. Anything else leaves the params as they are.
+  value for, and another start is told to the window that opened the form (`notify` of its `defaults`),
+  which fills them for that one. Anything else leaves the params as they are.
   """
   @spec picked(map(), map()) :: map()
   def picked(
@@ -160,6 +234,14 @@ defmodule MishkaAutomation.Builder.TryInput do
     boxes = Map.new(handed(id, from, state.current_user), &boxed/1)
     input = Map.merge(form["input"] || %{}, boxes)
     %{params | "form" => Map.put(form, "input", input)}
+  end
+
+  def picked(
+        %{"_target" => ["form", "start_key"], "form" => %{} = form} = params,
+        %{defaults: %{notify: {window, id}}}
+      ) do
+    Phoenix.LiveView.send_update(window, id: id, started: form)
+    params
   end
 
   def picked(params, _state), do: params
@@ -215,21 +297,18 @@ defmodule MishkaAutomation.Builder.TryInput do
 
   ## A record of the site
 
-  # The first start that is an event with a record, the chosen one before the others, and what the
-  # steps read of that record.
+  # When the start the try begins at is an event with a record: what the steps read of that record.
   defp from(draft, rows, groups, %{site_id: site_id} = who) when is_binary(site_id) do
-    draft
-    |> Draft.starts()
-    |> Enum.sort_by(&(&1.key != who[:start_key]))
-    |> Enum.find_value(fn %{trigger: trigger} ->
-      with %{"type" => "event", "settings" => %{"event" => event}} <- trigger,
-           {resource, path} <- Events.record(event),
-           true <- of_site?(resource) do
-        reads(%{resource: resource, path: path, event: event, site_id: site_id}, rows, groups)
-      else
-        _no_record -> nil
-      end
-    end)
+    [main | _others] = starts = Draft.starts(draft)
+
+    with %{"type" => "event", "settings" => %{"event" => event}} <-
+           Enum.find(starts, main, &(&1.key == who[:start_key])).trigger,
+         {resource, path} <- Events.record(event),
+         true <- of_site?(resource) do
+      reads(%{resource: resource, path: path, event: event, site_id: site_id}, rows, groups)
+    else
+      _no_record -> nil
+    end
   end
 
   defp from(_draft, _rows, _groups, _who), do: nil
@@ -323,13 +402,6 @@ defmodule MishkaAutomation.Builder.TryInput do
     do: path |> Enum.reverse() |> Enum.reduce(values, &%{&1 => &2})
 
   ## What else is known
-
-  defp template(draft) do
-    case Template.fetch(get_in(draft, ["metadata", "template"]), %{}) do
-      {:ok, entry} -> entry.sample_input
-      :error -> %{}
-    end
-  end
 
   defp last(%{workflow_id: workflow_id, site_id: site_id} = who, _missing)
        when is_binary(workflow_id) do

@@ -11,6 +11,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Signed do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Coding
   alias MishkaAutomation.Coding.Hosts.GitHub.{Api, Repository, Token}
@@ -164,6 +165,34 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Signed do
       {:error, reason} -> {:error, reason}
       sentence -> {:error, %{message: sentence, retryable: false}}
     end
+  end
+
+  @doc """
+  `answer`, what GitHub said about a thing of `repository`: in a try in the sandbox `{:ok, :not_there}`
+  when the repository is there and the thing is not, since a sample names one by a number it made up, so
+  the step takes a sample of its own. Any other answer is handed back as it is.
+  """
+  @spec in_a_try({:ok, term()} | {:error, Api.failure()}, Api.client(), String.t(), map()) ::
+          {:ok, term()} | {:error, Api.failure()}
+  def in_a_try({:error, %{status: status}} = answer, client, repository, %{sandbox: true})
+      when status in [404, 410] do
+    case Repository.facts(client, repository) do
+      {:ok, _there} -> {:ok, :not_there}
+      {:error, _not_there_either} -> answer
+    end
+  end
+
+  def in_a_try(answer, _client, _repository, _context), do: answer
+
+  @doc "Why a step of a try in the sandbox takes a sample: `number` is no issue of `repository`."
+  @spec no_such(String.t(), String.t() | pos_integer()) :: String.t()
+  def no_such(repository, number) do
+    plain(
+      "default",
+      gettext_noop("A sample answer: {$repository} has no issue {$number}."),
+      repository: repository,
+      number: "#" <> to_string(number)
+    )
   end
 
   defp answered({:ok, answer}), do: {:ok, answer}
