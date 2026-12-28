@@ -200,10 +200,14 @@ defmodule MishkaAutomation.Hub.CatalogMcpTest do
   end
 
   describe "what it reads" do
+    # A test before this one may have changed a rule of All sites, so the next read takes them anew.
+    setup ctx do
+      _rules = Rules.of(ctx.site.id)
+      :ok
+    end
+
     test "a group in code reads nothing; a made MCP its one row", ctx do
       ref = watch_telemetry([HubMadeGroups.event()])
-      # The node's first read of the rules takes every scope's, whichever test asks first.
-      _rules = Rules.of(ctx.site.id)
 
       assert {%Group{key: "content"}, []} = queries(fn -> Catalog.at(ctx.site.id, "content") end)
 
