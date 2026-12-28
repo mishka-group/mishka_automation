@@ -40,7 +40,19 @@ The reader is a CMS admin whose English may be simple and who never saw the page
 
 **Each section has its real example,** in the same place and look: a small story of an admin with a real need, 2 to 5 numbered steps with the exact labels, what they get, and its own picture. Do it on a running site with that data. Use one shop or blog and the same few invented people through the whole guide, so the stories follow each other.
 
-**Each section ends with a closed "For developers" part** (`<details>`): the libraries really used and why, the shape of the data, the path of one press, the files, the installer events with what they take and answer, a short plugin example checked against the code, how to test it, limits, and "why it is built this way, and what else was possible" with the ADR. It follows the section's own example down to the code. Say what you could not confirm.
+**Arrows on the pictures.** Every picture of a "Do it once with me" step and of a real example has a red box and an arrow on exactly the thing to press, the same look as the tour. In a real example the numbers are those of the story's steps; in a step they give the order when there is more than one press. Keep their places as percentages of the picture, so they hold at every width and in the enlarged view. The words and the picture must show the same names, state and numbers.
+
+**Each section ends with a closed "For developers" part** (`<details>`), always with the same five headings, in short lines:
+
+1. **Built with:** a table, library, what it does *here*, where (the file). Only libraries that part really uses, checked in the code.
+2. **The path of one press:** small boxes that wrap: button, event, action, policy, change, table, event sent, what the page shows.
+3. **What is stored:** the row or map as a small code block, with the section's own example, read from a real row.
+4. **Events and plugin points:** a table, event, when, what it gets, what it may answer. Then a short plugin where there is one. **Run it** with the test kit before you write it down, and say what the run showed.
+5. **Why this way, and what could be better:** a "Good" list and a "Could be better" list, each point with its reason, and for the second the better way.
+
+Before the first section, one closed "For developers: the whole picture": a drawing of the layers and a table of all the libraries with their job. Nothing is written in the first person, and nothing that was not proved: leave it out.
+
+**Finding the way:** from 1100 px wide the list of parts stays at the left and marks the part being read; under that it opens from a "Contents" button.
 
 **The scripts' idea** (throwaway, not kept here): drive your own headless Chrome over its debugging port; save each screenshot at twice the size with the positions of the things on it as percentages, so pointers sit on any width; make each GIF from a few frames with `ffmpeg` (palette, still picture first, play on press); turn the pictures into `.webp` with `cwebp`; build `index.html` from one content file, so words and layout change apart.
 
