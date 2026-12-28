@@ -693,7 +693,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
             {gettext("Open the whole run in a new tab")}
           </.link>
           <div
-            :if={@outcome in [:ok, :failed] and not @created and not_well?(@run)}
+            :if={@outcome in [:ok, :warned, :failed] and not @created and not_well?(@run)}
             class="mk-in mt-2.5 rounded-xl border border-[#f2dfb8] bg-[#fdf7ea] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#8a5a12]"
             data-testid="template-try-not-well-done"
           >
@@ -703,7 +703,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
           </div>
           <button
             :if={
-              @outcome in [:ok, :failed] and not @created and not not_well?(@run) and
+              @outcome in [:ok, :warned, :failed] and not @created and not not_well?(@run) and
                 Try.not_well(@workflow) != %{}
             }
             type="button"
@@ -889,7 +889,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
     ~H"""
     <Components.action_button
       variant={:primary}
-      phx-click={(@outcome in [:ok, :failed] && "create") || "try"}
+      phx-click={(@outcome in [:none, :running] && "try") || "create"}
       phx-target={@target}
       disabled={@outcome == :running}
       class="flex-[2_1_0]"

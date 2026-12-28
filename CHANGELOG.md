@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- "Create the workflow" in a template's setup makes the workflow also when its try ended with a warning. Before, the button
+  ran the try once more, each time it was pressed, and "Try the not-well path" was not offered there.
 - A template's setup says how a repository is written, "owner/name", when it is not. Before, it said only that this is not
   written the way it should be.
 - "Connect it" in the Audit: a step whose connection the site does not have opens the connection form there and then, with

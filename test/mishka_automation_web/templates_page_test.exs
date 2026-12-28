@@ -1641,4 +1641,29 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert [workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
     refute workflow.template_try
   end
+
+  test "a try that ended with a warning still creates the workflow, and runs no second time",
+       ctx do
+    {view, _html} = open(ctx, "?template=check_issues&step=3")
+
+    view
+    |> element("[data-testid=template-questions] form")
+    |> render_submit(%{
+      "form" => %{"answers" => %{"repo" => "octo-org/site", "approver" => "role:editor"}}
+    })
+
+    view |> element("[data-testid=template-next]", "Run it once in the sandbox") |> render_click()
+    drain()
+
+    assert [%{warned: true, state: :succeeded} = run] =
+             MishkaAutomation.list_runs!(actor: ctx.admin, tenant: ctx.site.id)
+
+    view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
+
+    assert [workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+    refute workflow.template_try
+
+    assert [%{id: only}] = MishkaAutomation.list_runs!(actor: ctx.admin, tenant: ctx.site.id)
+    assert only == run.id
+  end
 end
