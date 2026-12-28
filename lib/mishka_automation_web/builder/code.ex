@@ -943,7 +943,8 @@ defmodule MishkaAutomationWeb.Builder.Code do
           do: {field, Map.get(data, field)}
 
     edge =
-      case data["label"] != current["label"] or Map.has_key?(edge, "max_visits") do
+      case Map.has_key?(edge, "max_visits") or
+             Enum.any?(~w(label at_cap), &(data[&1] != current[&1])) do
         true -> Map.put(edge, "label", Document.pipe_label(data))
         false -> edge
       end

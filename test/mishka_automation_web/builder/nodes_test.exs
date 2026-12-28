@@ -38,6 +38,17 @@ defmodule MishkaAutomationWeb.Builder.NodesTest do
     assert Nodes.label_text(%Edge{id: "p", from: "a", to: "b"}) == nil
   end
 
+  test "a loop that fails the run at its cap says so, on the canvas and in the Outline, named or not" do
+    fails = %{@loop | data: %{"name" => "Redo", "at_cap" => "fail"}}
+    assert unmarked(Nodes.label_text(fails)) == "Redo, at most 3 runs, then fails"
+
+    unnamed = %{fails | data: %{"at_cap" => "fail"}, label: nil}
+    assert unmarked(Nodes.label_text(unnamed)) == "At most 3 runs, then fails"
+
+    usual = %{@loop | data: %{"name" => "Redo", "at_cap" => "pipe"}}
+    assert unmarked(Nodes.label_text(usual)) == "Redo, at most 3 runs"
+  end
+
   test "a pipe's rule text is the rule its words leave out, for a Lua loop and a condition alike" do
     lua = %{@loop | data: %{"name" => "Redo", "kind" => "script_loop", "script" => "round < 3"}}
     assert unmarked(Nodes.rule_text(lua)) == "while: round < 3"

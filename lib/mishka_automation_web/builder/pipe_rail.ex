@@ -271,8 +271,14 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   defp recap(socket, edge, cap) do
     case Loop.capped(cap) do
       :ok ->
-        name = (edge.data || %{})["name"]
-        label = Document.pipe_label(%{"label" => name, "max_visits" => cap})
+        data = edge.data || %{}
+
+        label =
+          Document.pipe_label(%{
+            "label" => data["name"],
+            "max_visits" => cap,
+            "at_cap" => data["at_cap"]
+          })
 
         op = %{
           "kind" => "set_edge",

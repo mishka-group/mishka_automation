@@ -1402,15 +1402,25 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @doc """
   The words on a pipe: its name, and for a loop its cap, the runs of its group with the first
-  ("At most 3 runs", or the name with ", at most 3 runs", the pipe kind's badge words).
+  ("At most 3 runs", or the name with ", at most 3 runs", the pipe kind's badge words) and
+  ", then fails" when its `at_cap` fails the run in place of taking the other pipe.
   """
   @spec pipe_label(map()) :: String.t() | nil
   def pipe_label(%{"max_visits" => cap} = pipe) when is_integer(cap) do
-    case pipe["label"] do
-      name when name in [nil, ""] ->
+    case {pipe["label"], pipe["at_cap"]} do
+      {name, "fail"} when name in [nil, ""] ->
+        plain("default", gettext_noop("At most {$cap} runs, then fails"), cap: cap)
+
+      {name, _other_pipe} when name in [nil, ""] ->
         plain("default", gettext_noop("At most {$cap} runs"), cap: cap)
 
-      name ->
+      {name, "fail"} ->
+        plain("default", gettext_noop("{$name}, at most {$cap} runs, then fails"),
+          name: name,
+          cap: cap
+        )
+
+      {name, _other_pipe} ->
         plain("default", gettext_noop("{$name}, at most {$cap} runs"), name: name, cap: cap)
     end
   end

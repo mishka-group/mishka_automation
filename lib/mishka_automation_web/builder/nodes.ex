@@ -371,12 +371,19 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   """
   @spec label_text(map()) :: String.t() | nil
   def label_text(%{max_visits: cap} = edge) when is_integer(cap) do
-    case (Map.get(edge, :data) || %{})["name"] do
+    data = Map.get(edge, :data) || %{}
+
+    case data["name"] do
       name when is_binary(name) and name != "" ->
-        Document.pipe_label(%{"label" => name, "max_visits" => cap})
+        Document.pipe_label(%{
+          "label" => name,
+          "max_visits" => cap,
+          "at_cap" => data["at_cap"]
+        })
 
       _unnamed ->
-        Map.get(edge, :label) || Document.pipe_label(%{"max_visits" => cap})
+        Map.get(edge, :label) ||
+          Document.pipe_label(%{"max_visits" => cap, "at_cap" => data["at_cap"]})
     end
   end
 

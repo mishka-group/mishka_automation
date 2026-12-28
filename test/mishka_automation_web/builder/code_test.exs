@@ -521,6 +521,19 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
                Code.from_part_code({:edge, loop}, changed, document, %{})
     end
 
+    test "what a loop does at its cap, changed in its code, is in its words too" do
+      document = document(@draft)
+      [_first, %{id: loop}] = document.edges
+      {:ok, text} = Code.part_code({:edge, loop}, document, %{})
+      changed = edit(text, ~s("max_visits": 2), ~s("max_visits": 2, "at_cap": "fail"))
+
+      assert {:ok, [%{"kind" => "set_edge", "item" => %{"label" => label}}, at_cap]} =
+               Code.from_part_code({:edge, loop}, changed, document, %{})
+
+      assert unmarked(label) == "Redo, at most 2 runs, then fails"
+      assert %{"kind" => "set_data", "path" => ["at_cap"], "value" => "fail"} = at_cap
+    end
+
     test "each trigger node's code is its own start in triggers, its key and group kept" do
       first = @draft["groups"] |> hd() |> Map.fetch!("key")
 
