@@ -15,8 +15,8 @@ defmodule MishkaAutomationWeb.Triggers.AnswerFormTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Test.AnswerDesk
-  alias MishkaAutomation.Triggers.Events
+  alias MishkaAutomation.Hooks.ResourceEvents
+  alias MishkaAutomation.Test.{AnswerDesk, UnaskedPost}
   alias MishkaAutomationWeb.Triggers.Words
 
   @page "cms_core:page:before_create"
@@ -101,17 +101,21 @@ defmodule MishkaAutomationWeb.Triggers.AnswerFormTest do
     end
   end
 
-  test "says that a master's own is not asked about, while the core's action does not ask", ctx do
+  test "says nothing of a master's own while the action asks for both", ctx do
     ctx = memory_site(ctx)
     view = open(ctx, ctx.admin)
-    assert shows?(view, "Only a site admin's own is asked about") == Events.master_unasked?(@page)
 
-    view
-    |> form()
-    |> render_change(%{"form" => %{"kind" => "event", "event" => "cms_core:user:before_create"}})
+    for event <- [@page, "cms_core:user:before_create"] do
+      view |> form() |> render_change(%{"form" => %{"kind" => "event", "event" => event}})
+      assert shows?(view, "The action waits for this workflow")
+      refute shows?(view, "Only a site admin's own is asked about")
+    end
+  end
 
-    assert shows?(view, "The action waits for this workflow")
-    refute shows?(view, "Only a site admin's own is asked about")
+  test "an action whose master's own does not ask is told apart" do
+    assert [event] = ResourceEvents.asks(UnaskedPost)
+    assert ResourceEvents.master_unasked?(UnaskedPost, event)
+    refute ResourceEvents.master_unasked?(MishkaCmsCore.Runtime.Page, @page)
   end
 
   test "refuses a missing sentence and a wait longer than the site lets", ctx do

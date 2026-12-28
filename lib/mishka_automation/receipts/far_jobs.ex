@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Receipts.FarJobs do
   A job of a receipt this node keeps is the core's own, and is left to it. An attempt that failed and
   is tried again says nothing: only a job that passed, was discarded or was cancelled has an answer.
 
-  A page that saw the change on another node is the core's own news there: a core that says so sends
+  A page that saw the change on another node is the core's own news there: it sends
   `[:mishka_cms, :agent, :receipt, :late_elsewhere]` with the receipt's id and the stage, which is
   handed on the same way. The core sends it for a job too, which this handler has told already.
 

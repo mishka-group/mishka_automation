@@ -19,7 +19,6 @@ defmodule MishkaAutomationWeb.LiveEverywhereTest do
   alias MishkaAutomationWeb.{Components, Live, Routes}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
-  alias Phoenix.LiveView.{Lifecycle, Socket}
 
   @root "/admin/dashboard/automation"
   @lib Path.expand("../../lib", __DIR__)
@@ -119,12 +118,6 @@ defmodule MishkaAutomationWeb.LiveEverywhereTest do
     end
   end
 
-  # A core from Hex up to 0.0.11-alpha.2 joins the changes of a burst and takes no `every:`.
-  @bare %Socket{private: %{live_temp: %{}, lifecycle: %Lifecycle{}}}
-  @apart? LivePage.follow(@bare, &Live.none/1, every: 5) !=
-            LivePage.follow(@bare, &Live.none/1, every: 0)
-
-  @tag skip: not @apart? && "waits for a core on Hex whose LivePage.follow/3 takes every:"
   test "however many runs end, a page reads its counts once at once and once when the second is over",
        ctx do
     before = Application.get_env(:mishka_automation, Live)

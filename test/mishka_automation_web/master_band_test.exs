@@ -75,6 +75,19 @@ defmodule MishkaAutomationWeb.MasterBandTest do
     assert words(view, "[data-testid=site-switcher-all-count]") =~ "#{all()}"
   end
 
+  test "the numbers of the band and of the switcher move on an open page", ctx do
+    view = open(ctx.master)
+    Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, Counts.topic())
+    {key, second} = {CountWorkflows.key(), ctx.second.id}
+
+    :ok = Counts.put(key, 319, :plain, second)
+    assert_receive {:sidebar_count, ^key, 319, :plain, ^second}
+
+    assert words(view, site(second)) =~ "319"
+    assert words(view, row(second)) =~ "319"
+    assert words(view, "[data-testid=site-switcher-all-count]") =~ "#{all()}"
+  end
+
   test "a site's button opens that site alone, on the page the master is on", ctx do
     view = open(ctx.master)
     view |> element(site(ctx.second.id)) |> render_click()
