@@ -202,6 +202,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       argument :tell, :boolean, default: false
       validate MishkaAutomation.Resources.Validations.ToDoDone
       change {Changes.Publish, source: :draft}
+      change Changes.CallersGoOn
     end
 
     update :master_go_live do
@@ -216,6 +217,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       argument :tell, :boolean, default: false
       validate MishkaAutomation.Resources.Validations.ToDoDone
       change {Changes.Publish, source: :draft}
+      change Changes.CallersGoOn
     end
 
     create :duplicate do
