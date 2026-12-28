@@ -90,6 +90,9 @@ defmodule MishkaAutomation.Workflow.Answerers do
       iex> draft = %{"metadata" => %{"cards" => %{"answered_by" => ["role:editor"]}, "placed" => true}}
       iex> MishkaAutomation.Workflow.Answerers.put_people(draft, [])
       draft
+
+      iex> MishkaAutomation.Workflow.Answerers.put_people(%{"metadata" => "text"}, ["1"])
+      %{"metadata" => "text"}
   """
   @spec put_people(map(), [String.t()]) :: map()
   def put_people(draft, ids) do
