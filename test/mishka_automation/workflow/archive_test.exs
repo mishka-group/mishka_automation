@@ -227,6 +227,98 @@ defmodule MishkaAutomation.Workflow.ArchiveTest do
     end
   end
 
+  describe "the Archived view of the list" do
+    setup ctx do
+      for name <- ["Old import", "Old export"],
+          do: ctx |> live!(name) |> MishkaAutomation.archive_workflow!(%{reason: "Old"}, ctx.opts)
+
+      live!(ctx, "Still here")
+      {:ok, conn: log_in(build_conn_for_host(), ctx.admin)}
+    end
+
+    test "is in the address: the switch, a reload and Back open it and leave it", ctx do
+      view = opened(ctx.conn, @path <> "?q=old")
+      press(view, "archived")
+      assert_patch(view, @path <> "?q=old&scope=archived")
+      assert shown(view) == {:archived, ["Old export", "Old import"]}
+      assert shown(opened(ctx.conn, @path <> "?q=old&scope=archived")) == shown(view)
+
+      view |> render_patch(@path <> "?q=old")
+      assert shown(settled(view)) == {:active, []}
+
+      press(view, "archived")
+      press(view, "active")
+      assert_patch(view, @path <> "?q=old&scope=active")
+      assert shown(view) == {:active, []}
+
+      view |> element("[data-testid=workflows-clear]") |> render_click()
+      assert shown(settled(view)) == {:active, ["Still here"]}
+      assert shown(opened(ctx.conn, @path <> "?scope=nothing")) == {:active, ["Still here"]}
+    end
+
+    test "holds as many as its number said, whichever state was picked before", ctx do
+      view = opened(ctx.conn, @path <> "?state=paused")
+      assert shown(view) == {:active, []}
+      assert has_element?(view, "[data-testid=workflows-scope-archived]", "2")
+
+      press(view, "archived")
+      assert_patch(view, @path <> "?scope=archived")
+      assert shown(view) == {:archived, ["Old export", "Old import"]}
+      assert has_element?(view, "[data-testid=workflows-scope-archived]", "2")
+    end
+
+    test "is one of the lanes: the Board opens it as they do, and Board leaves it", ctx do
+      view = opened(ctx.conn, @path <> "?view=board&scope=archived")
+      assert shown(view) == {:archived, ["Old export", "Old import"]}
+      refute has_element?(view, "[data-testid=workflows-board]")
+
+      view |> element("[data-testid=workflows-view-workflow_board]") |> render_click()
+      assert_patch(view, @path <> "?view=board")
+      assert has_element?(settled(view), "[data-testid=workflows-board]", "Still here")
+
+      press(view, "archived")
+      assert shown(view) == {:archived, ["Old export", "Old import"]}
+
+      press(view, "active")
+      assert has_element?(view, "[data-testid=workflows-board]", "Still here")
+    end
+
+    test "hears an archive, a restore and a delete made elsewhere, by a master too", ctx do
+      view = opened(ctx.conn, @path <> "?scope=archived")
+      third = MishkaAutomation.archive_workflow!(live!(ctx, "Third"), %{reason: "Old"}, ctx.opts)
+
+      assert shown(settled(view)) == {:archived, ["Old export", "Old import", "Third"]}
+
+      MishkaAutomation.unarchive_workflow!(third, ctx.opts)
+      assert shown(settled(view)) == {:archived, ["Old export", "Old import"]}
+
+      master = create_user_with_permissions!(["*"])
+      [old | _] = Ash.read!(Ash.Query.for_read(Workflow, :archived, %{}, ctx.opts), page: false)
+      :ok = Scope.destroy(old, :destroy, master)
+      assert {:archived, [_kept]} = shown(settled(view))
+    end
+  end
+
+  defp press(view, scope) do
+    view |> element("[data-testid=workflows-scope-#{scope}]") |> render_click()
+    settled(view)
+  end
+
+  # Which of its two views the list draws, and the names in it.
+  defp shown(view) do
+    html = view |> render() |> LazyHTML.from_fragment()
+
+    names =
+      &(html |> LazyHTML.query("[data-testid=#{&1}]") |> Enum.map(fn name -> text(name) end))
+
+    case Enum.empty?(LazyHTML.query(html, "[data-testid=workflows-archived]")) do
+      true -> {:active, Enum.sort(names.("workflow-name"))}
+      false -> {:archived, Enum.sort(names.("archived-name"))}
+    end
+  end
+
+  defp text(name), do: name |> LazyHTML.text() |> unmarked() |> String.trim()
+
   defp opened(conn, path) do
     {:ok, view, _html} = live(conn, path)
     settled(view)

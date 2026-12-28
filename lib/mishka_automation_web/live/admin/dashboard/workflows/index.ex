@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   (`{:view_picked, name}`, `MishkaAutomationWeb.Templates.WorkflowParts.view_picked/2`), and a
   filter, a search, a state chip or Clear keep it. A Board column's "<n> more" is the table's own
   (`"load_more_group"`): it adds the column's next cards in place and leaves the address as it is.
+  `scope=archived` is the table's archived view (`url_state` `archive_status`), always drawn as lanes.
 
   `sort` is what the lanes are sorted by and which way (`changed`, `changed:asc`;
   `MishkaAutomation.Workflow.Page.Lanes.order/2`), the newest first when it is left out or names no
@@ -113,11 +114,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   @form_filters ~w(q level trigger version)
   @names [
     prefix: "wf",
-    filters: [:q, :project, :owner, :level, :trigger, :version, :state, :scope],
+    filters: [:q, :project, :owner, :level, :trigger, :version, :state],
     template: {"view", %{"lanes" => :workflow_lanes, "board" => :workflow_board}},
     page: "page",
     page_size: "per",
-    defaults: %{"scope" => "active", "view" => "lanes"}
+    others: [archive_status: {"scope", %{"archived" => :archived}}],
+    defaults: %{"view" => "lanes"}
   ]
   @views %{workflow_lanes: "lanes", workflow_board: "board"}
 
@@ -155,7 +157,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   def handle_params(params, uri, socket) do
     own = Params.address(params, @params, ~w(project owner))
     # Written each time: a table that is given no order keeps the one it has.
-    url_state = own |> UrlNames.decode(uri, Workflow, @names) |> Map.put(:sort, sort(own))
+    drawn = drawn(own)
+    url_state = drawn |> UrlNames.decode(uri, Workflow, @names) |> Map.put(:sort, sort(drawn))
 
     new_socket =
       socket
@@ -189,6 +192,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp open_new(socket, _params), do: socket
 
+  # The archived ones are lanes whatever view the address names: the Board has no column for them.
+  defp drawn(%{"scope" => "archived"} = params), do: Map.put(params, "view", "lanes")
+  defp drawn(params), do: params
+
   # The Board's columns are the states, the newest first in each.
   defp sort(%{"view" => "board"}), do: nil |> Lanes.order(true) |> Lanes.sort()
   defp sort(params), do: params |> order(params["sort"]) |> Lanes.sort()
@@ -213,8 +220,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     {:noreply, patch(socket, %{"sort" => Lanes.order_word(order)})}
   end
 
-  def handle_event("scope", %{"scope" => scope}, socket) when scope in ["active", "archived"],
-    do: {:noreply, patch(socket, %{"scope" => scope})}
+  def handle_event("scope", %{"scope" => "active"}, socket),
+    do: {:noreply, patch(socket, %{"scope" => "active"})}
+
+  # An archived workflow has no shown state, so a picked chip would hide them all.
+  def handle_event("scope", %{"scope" => "archived"}, socket),
+    do: {:noreply, patch(socket, %{"scope" => "archived", "state" => nil})}
 
   def handle_event("chip", %{"state" => state}, socket) do
     picked = if socket.assigns.params["state"] == state, do: nil, else: state

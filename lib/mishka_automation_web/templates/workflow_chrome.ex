@@ -26,7 +26,6 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
   alias MishkaAutomationWeb.Templates.WorkflowParts, as: Parts
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaGervaz.Table.Templates.Shared
-  alias Phoenix.LiveView.JS
 
   @doc "The value of the table's filter `name`, as the address gave it."
   @spec filter(map(), atom()) :: String.t() | nil
@@ -39,16 +38,20 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
 
   @doc "Whether the table shows the archived workflows."
   @spec archived?(map()) :: boolean()
-  def archived?(state), do: filter(state, :scope) == "archived"
+  def archived?(state), do: state.archive_status == :archived
 
   @doc "Whether any filter of #28 is on: search, project, owner, level, starts from or state."
   @spec any_filter?(map()) :: boolean()
   def any_filter?(state),
     do: Enum.any?([:q, :project, :owner, :level, :trigger, :state], &filter(state, &1))
 
-  @doc "The live count of the shown state `name`, nil before the counts are read."
+  @doc """
+  The live count of the shown state `name`, or of the `:archived` ones, nil before the counts are read
+  (`MishkaAutomation.Workflow.Page.Lanes.counts/2`).
+  """
   @spec count(map(), atom() | String.t()) :: non_neg_integer() | nil
-  def count(state, name), do: counted(state, :state, name)
+  def count(%{filter_counts: %{state: %{} = read}}, name), do: Map.get(read, to_string(name)) || 0
+  def count(_state, _name), do: nil
 
   @doc "The live count of the shown states `names` together, nil before the counts are read."
   @spec count_all(map(), [atom()]) :: non_neg_integer() | nil
@@ -56,13 +59,6 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     do: Enum.sum_by(names, &count(state, &1))
 
   def count_all(_state, _names), do: nil
-
-  defp counted(%{filter_counts: counts}, filter, name) do
-    case counts do
-      %{^filter => %{} = read} -> Map.get(read, to_string(name)) || 0
-      _not_read -> nil
-    end
-  end
 
   @doc "A whole number with its thousands marked: 1,040."
   @spec number(integer() | nil) :: String.t()
@@ -93,7 +89,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     assigns =
       assigns
       |> assign(:archived?, archived?(state))
-      |> assign(:archived_count, counted(state, :scope, :archived) || :loading)
+      |> assign(:archived_count, count(state, :archived) || :loading)
       |> assign(:chips, Enum.map(Lanes.states(), &{&1, count(state, &1)}))
       |> assign(:picked, filter(state, :state))
       |> assign(:any_filter?, any_filter?(state))
@@ -402,21 +398,6 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
   @spec page_ticked?(map()) :: boolean()
   def page_ticked?(%{shown_ids: shown} = state) do
     MapSet.size(shown) > 0 and Enum.all?(shown, &Shared.record_checked?(state, &1))
-  end
-
-  @doc """
-  What the header tick box sends: a tick for each row of the page not yet ticked, or, when every
-  row of the page is ticked, a tick off for each of them.
-  """
-  @spec tick_page(map(), any()) :: JS.t()
-  def tick_page(state, myself) do
-    ids =
-      case page_ticked?(state) do
-        true -> Enum.to_list(state.shown_ids)
-        false -> Enum.reject(state.shown_ids, &Shared.record_checked?(state, &1))
-      end
-
-    Enum.reduce(ids, %JS{}, &JS.push(&2, "toggle_select", value: %{id: &1}, target: myself))
   end
 
   @doc "The pages under the lanes: \"Show 20 / 50 a page\" and the page buttons of #28."

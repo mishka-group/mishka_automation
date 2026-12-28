@@ -2875,6 +2875,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       state =
         Map.merge(
           %{
+            archive_status: :active,
             filter_values: %{},
             sort_fields: [inserted_at: :desc],
             template: nil,
@@ -2901,7 +2902,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert loading =~ "count-loading"
     end
 
-    counts = %{state: %{"healthy" => 3}, scope: %{"archived" => 2}}
+    counts = %{state: %{"healthy" => 3, "archived" => 2}}
     read = drawn.(:board, %{filter_counts: counts, total_count: 3})
     refute read =~ "count-loading"
     assert said.(read) =~ ~r/Archived\s+2\s+Healthy\s+3\s+Failing\s+0/

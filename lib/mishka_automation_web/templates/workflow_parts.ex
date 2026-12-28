@@ -162,8 +162,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   defp placed?(:update, {by, _direction}), do: by in [:changed, :name]
   defp placed?(_destroy, _order), do: false
 
-  defp lanes?(%{template: template, filter_values: filters}),
-    do: template.name() == :workflow_lanes and filters[:scope] != "archived"
+  defp lanes?(%{template: template, archive_status: view}),
+    do: template.name() == :workflow_lanes and view == :active
 
   ## A row
 

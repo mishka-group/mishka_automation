@@ -3,7 +3,7 @@
 ## 0.0.1
 
 - Initial version
-- Automation runs on mishka_cms_core 0.0.11-alpha.3 and mishka_cms_builder 0.0.6-alpha.3. What an admin sees of it:
+- Automation runs on mishka_cms_core 0.0.11-alpha.4 and mishka_cms_builder 0.0.6-alpha.3. What an admin sees of it:
   - The Audit counts what stops a publish, such as a missing connection or the first try, as "to fix" and no more as a
     warning. "Saved" and History tell the time on the site's own clock.
   - The numbers beside Workflows, Decisions and Bots are shown to who reads all they count. They and those of the band
@@ -754,6 +754,10 @@
   - An extension that listens hears `after_archive` of a workflow, and `after_save` no more for an archive.
   - The database keeps the archived state and its time together. Before you migrate a database that has rows of its own,
     look for workflows where only one of the two is set: `(state = 'archived') <> (archived_at IS NOT NULL)`.
+- The number on Archived, over the Workflows list, no more says 0 while a state such as Paused is picked, and opening
+  Archived takes that pick off, since an archived workflow has no such state. An open Archived list takes in what is
+  archived elsewhere without a reload, and an address that asks for the Board of the archived ones opens them as lanes
+  instead of an empty Board.
 - An archived workflow ends the runs it still has, a minute after the archive, so an Undo loses nothing.
   None of its cards can be answered from the archive on, and the question before it says how many runs
   and cards end.
