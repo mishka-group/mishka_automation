@@ -23,7 +23,16 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
     %{sites: [create_site!(), create_site!()]}
   end
 
-  defp last_groups(group), do: if(group in [7, 8], do: group)
+  # The two last groups of the deck, else whether the card stands with the person's own.
+  defp part(group) when group in [10, 11], do: group
+  defp part(group), do: group <= 5
+
+  defp part_of(card, person, world) do
+    case AudienceReference.stands_last(card, person, world) do
+      nil -> AudienceReference.own?(card, person, world)
+      last -> last
+    end
+  end
 
   defp each_pair(world, fun) do
     for card <- world.cards, person <- world.people, do: fun.(card, person)
@@ -90,8 +99,7 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
                      "world #{seed}: deck #{inspect(card.asked)} #{card.purpose} for #{person.id}"
 
               if expected do
-                assert last_groups(read[card.id]) ==
-                         AudienceReference.stands_last(card, person, world),
+                assert part(read[card.id]) == part_of(card, person, world),
                        "world #{seed}: group of #{card.purpose} for #{person.id}"
               end
             end

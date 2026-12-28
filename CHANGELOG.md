@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- Decisions shows your own cards first also to somebody who sees every card of the site, and among them the urgent ones.
+  A card is your own when it was given to you, or when it names you, a role or a permission you hold. Before, only a card
+  given to you was, so somebody else's urgent card could stand before yours.
 - A new template, "Check new issues first": a site looks at each new or edited issue and pull request of a GitHub
   repository before a coding agent hears of it. Each person and the whole repository have so many checks a day, one small
   model call sorts the rest, and a person says yes before an agent gets one or before one is closed with the admin's

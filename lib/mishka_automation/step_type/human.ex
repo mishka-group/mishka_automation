@@ -27,9 +27,9 @@ defmodule MishkaAutomation.StepType.Human do
   a value of the run, the card shows what the step before it handed on (`shows_run?/1`,
   `c:MishkaAutomation.StepType.card_values/1`), so nobody says yes to what they did not see.
 
-  `urgent` is for a card that should not wait behind the others: it carries a mark, stands before those
-  the person was not given (`MishkaAutomation.Resources.Calculations.DeckGroup`), and its notice and
-  email say so. Only the step's author sets it: it is read from these settings alone, never from the
+  `urgent` is for a card that should not wait behind the others: it carries a mark, stands first among
+  the cards that are the person's own, and among the others
+  (`MishkaAutomation.Resources.Calculations.DeckGroup`), and its notice and email say so. Only the step's author sets it: it is read from these settings alone, never from the
   run, an input or what a model wrote.
   """
 

@@ -341,6 +341,28 @@ defmodule MishkaAutomation.Decisions.Audience do
     do: expr(^named_user(person) or ^named_permission(person) or ^named_role(person, sites))
 
   @doc """
+  Whether the card is `person`'s own to answer, and not one they see because they read every card of
+  the site: it was given to them, or was given to nobody and names them (`named/2`), asks for a level
+  they may raise the workflow to, or was opened by a sandbox try of theirs, the only ones they see.
+  """
+  @spec own(person(), sites()) :: Ash.Expr.t()
+  def own(person, sites) do
+    expr(
+      if is_nil(given_to_id) do
+        not is_nil(^sandbox()) or
+          if(purpose == :level, do: ^raises(person), else: ^named(person, sites))
+      else
+        given_to_id == ^person.at
+      end
+    )
+  end
+
+  @doc "Whose role tables a calculation of `context` asks: its tenant's, or with none every site's."
+  @spec sites(map()) :: sites()
+  def sites(%{tenant: tenant}) when is_binary(tenant), do: {:site, tenant}
+  def sites(_context), do: :all
+
+  @doc """
   Whether the card waits for `person`: see the moduledoc. With `only_named`, only a card that
   names them.
   """

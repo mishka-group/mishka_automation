@@ -22,9 +22,6 @@ defmodule MishkaAutomation.Resources.Calculations.WaitsFor do
   def expression(_opts, %{arguments: arguments} = context) do
     arguments.person_id
     |> Audience.person(arguments[:person_site_id], arguments[:reads_all])
-    |> Audience.waits_for(arguments[:only_named] == true, sites(context))
+    |> Audience.waits_for(arguments[:only_named] == true, Audience.sites(context))
   end
-
-  defp sites(%{tenant: tenant}) when is_binary(tenant), do: {:site, tenant}
-  defp sites(_context), do: :all
 end

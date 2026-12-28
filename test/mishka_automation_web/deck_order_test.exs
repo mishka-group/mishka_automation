@@ -5,8 +5,8 @@
 defmodule MishkaAutomationWeb.DeckOrderTest do
   @moduledoc """
   The order of the waiting deck (`MishkaAutomation.Resources.Calculations.DeckGroup`) for a person
-  with seventy old cards: what was given to them, what is urgent, what somebody waits for right now, what ends, the
-  one that ends soonest first, and the rest as they came. The page and the Overview read the same order, and a
+  with seventy old cards: their own before those they only see, and in each what is urgent, what somebody
+  waits for right now, what ends, the one that ends soonest first, and the rest as they came. The page and the Overview read the same order, and a
   card that comes in first leaves the open one where it is.
   """
   # The engine's Jido processes share the sandbox.
@@ -122,17 +122,15 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
     assert {:ok, %{cards: cards}} = Overview.Page.waiting(admin)
     assert titles(cards) == Enum.take(order, 3)
 
-    # Another person reads the given ones as anybody's.
+    # For another person the given ones are somebody else's, after all that names them too.
     other =
       create_admin("other-#{System.unique_integer([:positive])}@example.com", ctx.site.id, [
         "admin:dashboard:automation:*"
       ])
 
-    assert [actor: other, tenant: ctx.site.id]
-           |> MishkaAutomation.deck_waiting!()
-           |> titles()
-           |> Enum.take(6) ==
-             ["Called", "Coding", "Ends sooner", "Ends soon", card.title, "Given"]
+    theirs = titles(MishkaAutomation.deck_waiting!(actor: other, tenant: ctx.site.id))
+    assert Enum.take(theirs, 5) == ["Called", "Coding", "Ends sooner", "Ends soon", card.title]
+    assert Enum.take(theirs, -2) == ["Given", "Given later"]
   end
 
   test "a card the person can only read comes last, one of a master's agent for a site's admin",
@@ -167,10 +165,10 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
         [load: [hub_lock: Audience.args(admin), deck_group: Audience.args(admin)]] ++ ctx.opts
       )
 
-    assert %{purpose: :hub, hub_lock: :none, deck_group: 4} = hd(cards)
+    assert %{purpose: :hub, hub_lock: :none, deck_group: 3} = hd(cards)
 
-    assert [last, %{hub_lock: :master_only, deck_group: 8} | _before] = Enum.reverse(cards)
-    assert %{deck_group: 8, decision: %{"not_by" => _id}} = last
+    assert [last, %{hub_lock: :master_only, deck_group: 11} | _before] = Enum.reverse(cards)
+    assert %{deck_group: 11, decision: %{"not_by" => _id}} = last
 
     # The master can answer both agents' cards, so neither is last for them.
     for_master = MishkaAutomation.deck_waiting!(actor: master, tenant: ctx.site.id)
@@ -222,11 +220,11 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
     assert Enum.map(last, &DateTime.diff(card.inserted_at, &1.inserted_at, :hour)) ==
              [300, 250, 200, 100]
 
-    assert Enum.map(last, & &1.deck_group) == [8, 8, 8, 8]
+    assert Enum.map(last, & &1.deck_group) == [11, 11, 11, 11]
     assert Enum.map(last, & &1.hub_lock) == [:master_only, :none, :master_only, :master_only]
   end
 
-  test "an urgent card stands after what is yours and before what somebody waits for", ctx do
+  test "an urgent card stands before the others that are yours, given to you or not", ctx do
     %{card: card, admin: admin} = ctx
     urgent = Map.put(card.decision, "urgent", true)
     caller = Map.put(card.decision, "caller", true)
@@ -245,7 +243,7 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
       }
     ])
 
-    order = ["Urgent, given", "Given", "Urgent", "Urgent later", "Called"]
+    order = ["Urgent", "Urgent, given", "Urgent later", "Given", "Called"]
     cards = MishkaAutomation.deck_waiting!(ctx.opts)
     assert cards |> titles() |> Enum.take(5) == order
     assert cards |> List.last() |> Map.get(:title) == "Urgent, only read"
@@ -255,6 +253,81 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
       deck = Index.deck(admin, card.site_id, "waiting", Enum.at(cards, at).id, 0)
       assert Enum.map(deck.cards, & &1.id) == cards |> Enum.take(50) |> Enum.map(& &1.id)
       assert deck.chosen.id == Enum.at(cards, at).id
+    end
+  end
+
+  describe "for somebody who sees every card of the site" do
+    setup ctx do
+      master =
+        create_admin("master-#{System.unique_integer([:positive])}@example.com", nil, ["*"])
+
+      other = create_admin("other@example.com", ctx.site.id, ["admin:dashboard:automation:*"])
+      Map.merge(ctx, %{master: master, other: other})
+    end
+
+    # A card of `person` alone, as a step that names them asks it.
+    defp of(person, title, more),
+      do: Map.merge(%{title: title, asked: ["user:" <> person.id], until: nil}, more)
+
+    test "their own cards stand before somebody else's urgent one, with Urgent too", ctx do
+      %{card: card, site: site, other: other} = ctx
+      caller = Map.put(card.decision, "caller", true)
+
+      for {person, conn} <- [
+            {ctx.master, log_in(build_conn_for_host(), ctx.master)},
+            {ctx.admin, ctx.conn}
+          ] do
+        named = "for #{person.id}"
+
+        seed!(card, [
+          of(other, "Theirs, urgent " <> named, %{urgent: true, inserted_at: ago(card, 900)}),
+          of(person, "Given away, urgent " <> named, %{
+            urgent: true,
+            given_to_id: other.id,
+            inserted_at: ago(card, 800)
+          }),
+          of(other, "Theirs, waited for " <> named, %{
+            decision: caller,
+            inserted_at: ago(card, 700)
+          }),
+          of(person, "Mine, urgent " <> named, %{urgent: true, inserted_at: ago(card, 5)}),
+          of(person, "Mine " <> named, %{inserted_at: ago(card, 4)}),
+          of(person, "Mine, given " <> named, %{
+            given_to_id: person.id,
+            inserted_at: ago(card, 3)
+          })
+        ])
+
+        cards = MishkaAutomation.deck_waiting!(actor: person, tenant: site.id)
+        here = cards |> titles() |> Enum.filter(&String.ends_with?(&1, named))
+
+        assert here ==
+                 Enum.map(
+                   [
+                     "Mine, urgent ",
+                     "Mine, given ",
+                     "Mine ",
+                     "Theirs, urgent ",
+                     "Given away, urgent ",
+                     "Theirs, waited for "
+                   ],
+                   &(&1 <> named)
+                 )
+
+        assert hd(titles(cards)) == "Mine, urgent " <> named
+
+        {:ok, view, _html} = live(conn, @path <> "?urgent=1")
+        render_async(view)
+        first = Enum.find(cards, &(&1.title == "Mine, urgent " <> named))
+        assert hd(shown(view)) == first.id
+        assert open_card(view) == first.id
+
+        # What stands before and after a card follows the same order.
+        ids = Enum.map(cards, & &1.id)
+        at = Enum.find_index(cards, &(&1.title == "Theirs, urgent " <> named))
+        deck = Index.deck(person, site.id, "waiting", Enum.at(ids, at), 0)
+        assert deck.beyond == %{before: at, next: Enum.at(ids, at + 1)}
+      end
     end
   end
 
@@ -350,17 +423,17 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
 
     groups = Enum.map(cards, & &1.deck_group)
     assert groups == Enum.sort(groups)
-    assert Enum.frequencies(groups) == %{2 => 8, 4 => 8, 5 => 61, 6 => 70}
+    assert Enum.frequencies(groups) == %{2 => 8, 3 => 8, 4 => 61, 5 => 70}
 
     in_group = fn group -> Enum.filter(cards, &(&1.deck_group == group)) end
 
-    for group <- [2, 4, 6],
+    for group <- [2, 3, 5],
         came = Enum.map(in_group.(group), & &1.inserted_at),
         do: assert(came == Enum.sort(came, DateTime))
 
-    ends = Enum.map(in_group.(5), & &1.until)
+    ends = Enum.map(in_group.(4), & &1.until)
     assert ends == Enum.sort(ends, DateTime)
-    assert in_group.(5) |> titles() |> Enum.take(2) == ["Same moment, older", "Same moment"]
+    assert in_group.(4) |> titles() |> Enum.take(2) == ["Same moment, older", "Same moment"]
 
     # A card that the first page of fifty does not hold says how many wait before it and which is
     # next, as the whole list has it.
@@ -383,7 +456,7 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
     assert has_element?(
              view,
              "[data-testid=deck-order]",
-             "Yours first, then what is urgent, then what somebody waits for, then what ends soonest, then the oldest. What you can only end or read comes last."
+             "Yours first, then the others. In both the urgent ones lead, then what somebody waits for, then what ends soonest, then the oldest. What you can only end or read comes last."
            )
 
     {:ok, view, _html} = live(ctx.conn, @path <> "?tab=answered")
