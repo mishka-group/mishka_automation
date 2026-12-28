@@ -21,8 +21,7 @@ defmodule MishkaAutomation.Triggers.Defaults do
   | `signal_days` | `automation.triggers.signal_days` | 30 | 1 to 365 days a signal is kept |
 
   "Same as the site" (`site`) is what a new schedule keeps, so it follows the site when that changes its
-  time zone. With a core that has no time zone of a site it is `Etc/UTC`, and the zone named here is the
-  one the site's day is read in too.
+  time zone.
 
   ## Telemetry
 
@@ -39,6 +38,7 @@ defmodule MishkaAutomation.Triggers.Defaults do
   @saved [:mishka_cms, :automation_triggers, :defaults_saved]
 
   @shipped %{
+    "timezone" => SiteClock.same(),
     "missed" => "once",
     "signed" => true,
     "dedupe_hours" => 24,
@@ -66,18 +66,16 @@ defmodule MishkaAutomation.Triggers.Defaults do
 
   @doc "What Automation ships with, by name."
   @spec shipped() :: %{String.t() => term()}
-  def shipped, do: Map.put(@shipped, "timezone", timezone())
-
-  defp timezone, do: if(SiteClock.of_core?(), do: SiteClock.same(), else: "Etc/UTC")
+  def shipped, do: @shipped
 
   @doc "Every default of `site_id`, by name: its own value, else what Automation ships with."
   @spec all(String.t() | nil) :: %{String.t() => term()}
-  def all(site_id), do: Map.new(shipped(), fn {name, _value} -> {name, get(name, site_id)} end)
+  def all(site_id), do: Map.new(@shipped, fn {name, _value} -> {name, get(name, site_id)} end)
 
   @doc "One default of `site_id`."
   @spec get(String.t(), String.t() | nil) :: term()
   def get(name, site_id) do
-    shipped = Map.fetch!(shipped(), name)
+    shipped = Map.fetch!(@shipped, name)
 
     case Settings.get(key(name), nil, site_id) do
       nil -> shipped
@@ -107,7 +105,7 @@ defmodule MishkaAutomation.Triggers.Defaults do
   def check(typed) do
     {values, refused} =
       typed
-      |> Enum.filter(fn {name, _value} -> name == "timezone" or is_map_key(@shipped, name) end)
+      |> Enum.filter(fn {name, _value} -> is_map_key(@shipped, name) end)
       |> Enum.reduce({%{}, %{}}, fn {name, value}, {values, refused} ->
         case checked(name, value) do
           {:ok, kept} -> {Map.put(values, name, kept), refused}

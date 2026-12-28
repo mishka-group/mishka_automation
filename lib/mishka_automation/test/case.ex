@@ -146,7 +146,7 @@ defmodule MishkaAutomation.Test.Case do
   end
 
   @doc """
-  Gives the context's site the time zone `zone`, in the setting the core at hand keeps it in
+  Gives the context's site the time zone `zone`, in the core's setting
   (`MishkaAutomation.SiteClock.setting/0`).
   """
   @spec site_zone!(map(), String.t()) :: :ok

@@ -218,16 +218,11 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
   end
 
   @doc """
-  The time zones the form of `state` offers: "Same as the site" first, once a site has one of its own
-  (`MishkaAutomation.SiteClock.of_core?/0`).
+  The time zones the form of `state` offers: "Same as the site" first
+  (`MishkaAutomation.SiteClock.options/1`).
   """
   @spec zones(map()) :: [{String.t(), String.t()}]
-  def zones(state) do
-    case SiteClock.of_core?() do
-      true -> SiteClock.options(FormState.site_id(state))
-      false -> SiteClock.zones()
-    end
-  end
+  def zones(state), do: state |> FormState.site_id() |> SiteClock.options()
 
   @doc "A default as the form's box holds it."
   @spec shown(term()) :: term()

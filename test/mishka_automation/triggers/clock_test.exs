@@ -26,11 +26,11 @@ defmodule MishkaAutomation.Triggers.ClockTest do
              ~U[2026-07-01 07:00:00Z]
   end
 
-  test "the forms offer every zone the server knows, UTC first" do
-    [first | rest] = SiteClock.zones() |> Enum.map(&elem(&1, 1))
+  test "the forms offer the site's own zone first, then every zone the server knows" do
+    [first | rest] = nil |> SiteClock.options() |> Enum.map(&elem(&1, 1))
 
-    assert first == "Etc/UTC"
-    assert "Europe/Berlin" in rest and "Asia/Tokyo" in rest and "America/New_York" in rest
+    assert first == SiteClock.same()
+    for zone <- ~w(Etc/UTC Europe/Berlin Asia/Tokyo America/New_York), do: assert(zone in rest)
     assert length(rest) > 300
     assert rest == Enum.uniq(rest)
     assert Enum.all?(rest, &match?({:ok, _now}, DateTime.now(&1)))

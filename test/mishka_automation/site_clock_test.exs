@@ -15,6 +15,7 @@ defmodule MishkaAutomation.SiteClockTest do
   alias MishkaAutomation.{SiteClock, Spend, Workflow}
   alias MishkaAutomation.Spend.Budgets
   alias MishkaAutomation.Workflow.Trust
+  alias MishkaCmsCore.Runtime.TimeZones
 
   doctest SiteClock
 
@@ -211,19 +212,14 @@ defmodule MishkaAutomation.SiteClockTest do
     end
   end
 
-  # The older core has no clock for a page: every time on one is UTC there.
-  if SiteClock.of_core?() do
-    describe "a page" do
-      test "tells its times on the clock of the site its admin works in", ctx do
-        zones = MishkaCmsCore.Runtime.TimeZones
-
-        for {part, said} <- [{ctx.tokyo, "27 Dec 12:00"}, {ctx.angeles, "26 Dec 19:00"}] do
-          zones.using(part.site.id, fn ->
-            assert SiteClock.page_zone() == SiteClock.zone(part.site.id)
-            assert SiteClock.text(@now, "%-d %b %H:%M") == said
-            assert SiteClock.page_today(@now) == SiteClock.today(part.site.id, @now)
-          end)
-        end
+  describe "a page" do
+    test "tells its times on the clock of the site its admin works in", ctx do
+      for {part, said} <- [{ctx.tokyo, "27 Dec 12:00"}, {ctx.angeles, "26 Dec 19:00"}] do
+        TimeZones.using(part.site.id, fn ->
+          assert SiteClock.page_zone() == SiteClock.zone(part.site.id)
+          assert SiteClock.text(@now, "%-d %b %H:%M") == said
+          assert SiteClock.page_today(@now) == SiteClock.today(part.site.id, @now)
+        end)
       end
     end
   end

@@ -107,7 +107,7 @@ defmodule MishkaAutomation.Triggers.SiteZoneTest do
 
   test "\"Defaults for triggers\" starts a schedule on the site's zone, or on the one it names",
        ctx do
-    if SiteClock.of_core?(), do: assert(Defaults.get("timezone", ctx.one.site.id) == "site")
+    assert Defaults.get("timezone", ctx.one.site.id) == "site"
 
     for zone <- ["site", "Asia/Dubai"] do
       {:ok, _values} = Defaults.save(ctx.one.admin, ctx.one.site.id, %{"timezone" => zone})

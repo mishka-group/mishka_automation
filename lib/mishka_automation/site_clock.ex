@@ -18,10 +18,6 @@ defmodule MishkaAutomation.SiteClock do
   (`site.time_zone`, `MishkaCmsCore.Runtime.TimeZones`). A site that set none follows the Global one,
   and that is `Etc/UTC` until a master changes it.
 
-  A core from before that setting has no zone of a site. There the day is read in the zone of
-  "Defaults for triggers" (`MishkaAutomation.Triggers.Defaults`), and `Etc/UTC` without one.
-  `of_core?/0` is the one place that tells the two apart.
-
   ## A schedule
 
   A schedule keeps `same/0` (`"site"`) to follow its site, or the name of a zone of its own.
@@ -37,12 +33,10 @@ defmodule MishkaAutomation.SiteClock do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsCore.Runtime.TimeZones
   alias MishkaCmsCore.Settings
 
-  @core MishkaCmsCore.Runtime.TimeZones
-  @compile {:no_warn_undefined, @core}
   @setting "site.time_zone"
-  @older "automation.triggers.timezone"
   @utc "Etc/UTC"
   @same "site"
 
@@ -59,20 +53,16 @@ defmodule MishkaAutomation.SiteClock do
   @spec same() :: String.t()
   def same, do: @same
 
-  @doc "Whether the core keeps a time zone for each site, see the moduledoc."
-  @spec of_core?() :: boolean()
-  def of_core?, do: not is_nil(Settings.definition(@setting))
-
   @doc "The key of the setting `zone/1` reads."
   @spec setting() :: String.t()
-  def setting, do: if(of_core?(), do: @setting, else: @older)
+  def setting, do: @setting
 
   @doc "The time zone of `site_id`. From the settings' cache, with no query."
   @spec zone(site_id()) :: String.t()
   def zone(%{site_id: site_id}), do: zone(site_id)
 
   def zone(site_id) do
-    case Settings.get(setting(), @utc, site_id) do
+    case Settings.get(@setting, @utc, site_id) do
       zone when is_binary(zone) and zone not in ["", @same] -> zone
       _none -> @utc
     end
@@ -80,16 +70,10 @@ defmodule MishkaAutomation.SiteClock do
 
   @doc """
   What a person calls `zone`, where its name is what they read ("Times in Central European Time, Berlin"):
-  its name in their language where the core has one, else as it is written, `Etc/UTC` as "UTC". A time on
-  a page stands without it, since every page is on its site's clock.
+  its name in their language. A time on a page stands without it, since every page is on its site's clock.
   """
   @spec zone_name(String.t()) :: String.t()
-  def zone_name(zone) do
-    case of_core?() do
-      true -> core().name(zone)
-      false -> String.replace_prefix(zone, "Etc/", "")
-    end
-  end
+  def zone_name(zone), do: TimeZones.name(zone)
 
   @doc "How many seconds the clock of `site_id` is ahead of UTC now, below zero when it is behind."
   @spec ahead(site_id()) :: integer()
@@ -109,14 +93,7 @@ defmodule MishkaAutomation.SiteClock do
 
   @doc "The time zone of the page, see the moduledoc."
   @spec page_zone() :: String.t()
-  def page_zone do
-    case of_core?() do
-      true -> core().current()
-      false -> @utc
-    end
-  end
-
-  defp core, do: @core
+  def page_zone, do: TimeZones.current()
 
   @doc """
   `at` on the clock of `zone`; as it is for a zone this server does not know.
@@ -236,34 +213,13 @@ defmodule MishkaAutomation.SiteClock do
 
   @doc """
   The time zones a form offers, as `{label, zone}`: "Same as the site" with the zone of `site_id`, then
-  every zone (`zones/0`).
+  every zone the core offers (`MishkaCmsCore.Runtime.TimeZones.choices/0`).
   """
   @spec options(site_id()) :: [{String.t(), String.t()}]
-  def options(site_id), do: [{same_text(site_id), @same} | zones()]
+  def options(site_id), do: [{same_text(site_id), @same} | TimeZones.choices()]
 
   @doc ~s|"Same as the site (Central European Time, Berlin)".|
   @spec same_text(site_id()) :: String.t()
   def same_text(site_id),
     do: gettext("Same as the site ({$zone})", zone: site_id |> zone() |> zone_name())
-
-  @doc """
-  Every time zone this server knows as `{label, zone}`: by its name, city and difference to UTC in the
-  reader's language where the core has them, else by its IANA name, UTC first.
-  """
-  @spec zones() :: [{String.t(), String.t()}]
-  def zones do
-    case of_core?() do
-      true ->
-        core().choices()
-
-      false ->
-        Localize.DateTime.Timezone.known_timezones()
-        |> Enum.filter(&match?({:ok, _now}, DateTime.now(&1)))
-        |> Enum.reject(&(&1 == @utc))
-        |> Enum.sort()
-        |> Enum.dedup()
-        |> then(&[@utc | &1])
-        |> Enum.map(&{&1, &1})
-    end
-  end
 end

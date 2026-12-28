@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Triggers.Clock do
 
   Every IANA zone is known: the core makes `tz` Elixir's time zone database at boot
   (`MishkaCmsCore.Application.put_time_zone_database/0`), and
-  `MishkaAutomation.SiteClock.zones/0` offers the zones it knows. A
+  `MishkaCmsCore.Runtime.TimeZones.choices/0` offers the zones it knows. A
   zone it does not know is read as UTC.
   """
 
