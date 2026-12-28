@@ -145,6 +145,12 @@ defmodule MishkaAutomation.Hub.SignInsTest do
     assert {401, _refused} = listed(token)
   end
 
+  test "an account that is removed opens nothing any more, though nobody is told", ctx do
+    token = agent!(ctx.person, ctx.site)
+    Ash.destroy!(ctx.person, action: :destroy, authorize?: false, tenant: ctx.site.id)
+    assert {401, _refused} = listed(token)
+  end
+
   # As the CMS tells it, by hand, for each reason it gives.
   defp told!(user, reason) do
     data = %{user_id: user.id, site_id: user.site_id, reason: reason}
