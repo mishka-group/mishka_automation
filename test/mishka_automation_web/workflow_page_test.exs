@@ -1040,7 +1040,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=latest-none]", "No run yet")
       assert has_element?(view, "[data-testid=latest-try]")
       assert has_element?(view, "[data-testid=fact-project]", "Content")
-      assert has_element?(view, "[data-testid=fact-version]", "draft")
+      assert has_element?(view, "[data-testid=fact-version]", "Draft · not published yet")
     end
 
     test "the activity legend names failed runs beside a swatch in their bars' colour", ctx do
@@ -1917,6 +1917,37 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view |> toggle(ann.id, "Ann") |> save_settings(%{})
       assert field_text(view, "answered_by") =~ "Pick people who can open Decisions."
       assert Enum.sort(answerers(ctx, workflow)) == Enum.sort([bob.id, cleo.id])
+    end
+
+    test "the Version fact tells when the live version was published, whatever wrote the row since",
+         ctx do
+      workflow = live!(ctx)
+      hours_ago = DateTime.add(DateTime.utc_now(), -3, :hour)
+
+      workflow
+      |> Ash.load!([:live_version], ctx.opts)
+      |> Map.fetch!(:live_version)
+      |> Ash.Seed.update!(%{published_at: hours_ago})
+
+      fact = "[data-testid=fact-version]"
+
+      {:ok, workflow} =
+        MishkaAutomation.Scope.update(workflow, :update_settings, %{keep_days: 90}, ctx.admin)
+
+      view = open(ctx.conn, workflow)
+      assert has_element?(view, fact, words("v1 · published 3 h ago"))
+      refute has_element?(view, fact, words("draft has changes"))
+
+      {:ok, workflow} =
+        MishkaAutomation.Scope.update(
+          workflow,
+          :update_settings,
+          %{answered_by: [ctx.admin.id]},
+          ctx.admin
+        )
+
+      view = open(ctx.conn, workflow)
+      assert has_element?(view, fact, words("v1 · published 3 h ago · draft has changes"))
     end
 
     test "who answers its cards can be emptied, and a draft says nothing of a publish", ctx do
