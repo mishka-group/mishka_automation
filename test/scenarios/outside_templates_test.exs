@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Scenarios.OutsideTemplatesTest do
       the last release or, for the first one, the last commits;
     * "First review of a pull request" leaves one comment on one that opens, and reads nothing of
       any other event;
-    * one is tried in the sandbox before its connection is there;
+    * a try of the two for GitHub reads samples, before the connection is there too;
     * each says why when the model refuses, and stops with the step's name when the other server
       does not answer.
   """
@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Scenarios.OutsideTemplatesTest do
 
   alias MishkaAutomation.Builder.TryDraft
   alias MishkaAutomation.Engine.Sandbox.Ready
+  alias MishkaAutomation.Template
 
   setup :set_req_test_to_shared
 
@@ -250,6 +251,27 @@ defmodule MishkaAutomation.Scenarios.OutsideTemplatesTest do
       refute_received {:called, @save, _body, _query}
     end
 
+    test "are tried on sample commits, with nothing asked of GitHub", ctx do
+      server!(%{})
+      answers = %{answers: ctx.answers}
+      workflow = MishkaAutomation.create_from_template!("release_notes", answers, opts(ctx))
+      sample = Template.sample_of(workflow.draft)
+
+      run = start_run!(%{workflow_id: workflow.id, sandbox: true, input: sample}, opts(ctx))
+      drain()
+      run = Ash.get!(MishkaAutomation.Run, run.id, opts(ctx))
+
+      assert run.state == :succeeded
+      assert output(run, "before") == %{"tag" => "v1.1.0"}
+
+      assert output(run, "since")["lines"] =~
+               "feat: a basket keeps its items for 30 days (#41)\nfix: "
+
+      assert run.data["steps"]["commits"] == nil
+      assert output(run, "save")["would"]["body"] =~ ~s("tag_name": "v1.2.0")
+      refute_received {:called, _call, _body, _query}
+    end
+
     test "are not written for a new branch, nor when the model refuses", ctx do
       server!(%{
         @latest => {404, %{}},
@@ -340,7 +362,9 @@ defmodule MishkaAutomation.Scenarios.OutsideTemplatesTest do
       drain()
       run = Ash.get!(MishkaAutomation.Run, run.id, opts(ctx))
       assert run.state == :succeeded
-      assert output(run, "diff")["would"]
+      assert output(run, "diff")["stand_in"]
+      assert output(run, "cut")["diff"] =~ "+    Float.ceil(price, 2)"
+      assert output(run, "comment")["would"]["url"] == "/repos/acme/mugs/issues/12/comments"
       assert run.data["steps"]["not_open"] == nil
 
       said =
@@ -349,7 +373,7 @@ defmodule MishkaAutomation.Scenarios.OutsideTemplatesTest do
         |> Ash.read!(tenant: ctx.site.id, authorize?: false)
         |> Enum.map(&unmarked(&1.message))
 
-      assert ~s(Read its diff: Only written down: "GitHub" is not connected yet.) in said
+      assert ~s(Leave the comment: Only written down: "GitHub" is not connected yet.) in said
       refute_received {:called, _call, _body, _query}
     end
 

@@ -89,16 +89,22 @@ defmodule MishkaAutomation.Template.Parts do
     words =
       gettext("The sandbox answers with this page. A real run reads the one at the address.")
 
-    %{
+    sample_answer(
+      "<html><head><title>#{title}</title></head><body><h1>#{title}</h1><p>#{words}</p></body></html>"
+    )
+  end
+
+  @doc """
+  The same choice for a step that asks a service: `body`, as an `http` step hands it on, a text or
+  what its JSON holds.
+  """
+  @spec sample_answer(String.t() | map() | [map()]) :: map()
+  def sample_answer(body),
+    do: %{
       "mode" => "answer",
       "outcome" => "ok",
-      "output" => %{
-        "status" => 200,
-        "body" =>
-          "<html><head><title>#{title}</title></head><body><h1>#{title}</h1><p>#{words}</p></body></html>"
-      }
+      "output" => %{"status" => 200, "body" => body}
     }
-  end
 
   @doc "The step's standing words, with what the person asked it to keep in mind after them."
   @spec instructions(String.t(), map()) :: String.t()

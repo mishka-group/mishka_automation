@@ -15,6 +15,8 @@ defmodule MishkaAutomation.AI.Template.ReleaseNotes do
     * Only the first line of each commit is read, between fences (`MishkaAutomation.AI.Fence`), at
       most the last 250 GitHub lists between two tags.
     * "Ask for changes" goes back to the writing step with the note.
+    * A try reads a sample release and three sample commits and asks GitHub nothing; a real run reads
+      those of its tag.
   """
 
   alias MishkaAutomation.Template.GitHub
@@ -79,6 +81,12 @@ defmodule MishkaAutomation.AI.Template.ReleaseNotes do
   under Fixed. Keep a number such as #12 when the commit has one.
 
   """
+
+  @sample_commits [
+    %{"commit" => %{"message" => "feat: a basket keeps its items for 30 days (#41)"}},
+    %{"commit" => %{"message" => "fix: a price with a third decimal is rounded up (#43)"}},
+    %{"commit" => %{"message" => "test: the basket is read by two tabs"}}
+  ]
 
   @impl true
   def sample_input(answers),
@@ -169,7 +177,8 @@ defmodule MishkaAutomation.AI.Template.ReleaseNotes do
         "type" => "http",
         "name" => gettext("Ask for the last release"),
         "settings" =>
-          GitHub.call(answers, "GET", "/releases/latest", %{"expect_status" => [200, 404]})
+          GitHub.call(answers, "GET", "/releases/latest", %{"expect_status" => [200, 404]}),
+        "sandbox" => Parts.sample_answer(%{"tag_name" => "v1.1.0"})
       },
       %{
         "id" => "before",
@@ -188,7 +197,8 @@ defmodule MishkaAutomation.AI.Template.ReleaseNotes do
             answers,
             "GET",
             "/compare/{{steps.before.output.tag}}...{{input.ref}}"
-          )
+          ),
+        "sandbox" => Parts.sample_answer(%{"commits" => @sample_commits})
       },
       lines("since", "between", "steps.compare.output.body.commits"),
       %{
@@ -196,7 +206,8 @@ defmodule MishkaAutomation.AI.Template.ReleaseNotes do
         "group" => "all",
         "type" => "http",
         "name" => gettext("Read the commits of the tag"),
-        "settings" => GitHub.call(answers, "GET", "/commits?sha={{input.ref}}&per_page=100")
+        "settings" => GitHub.call(answers, "GET", "/commits?sha={{input.ref}}&per_page=100"),
+        "sandbox" => Parts.sample_answer(@sample_commits)
       },
       lines("first", "all", "steps.commits.output.body")
     ]

@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- "Try it" of "First review of a pull request" and "Write release notes" reads a small sample change, or a sample release
+  with three commits, so each step shows what it would do. Before, the calls to GitHub were only written down, and the
+  steps after them had nothing to read.
 - "Create the workflow" in a template's setup makes the workflow also when its try ended with a warning. Before, the button
   ran the try once more, each time it was pressed, and "Try the not-well path" was not offered there.
 - A template's setup says how a repository is written, "owner/name", when it is not. Before, it said only that this is not
