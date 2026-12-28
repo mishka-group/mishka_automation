@@ -52,7 +52,7 @@ defmodule MishkaAutomation.SiteClockTest do
       assert SiteClock.text(@now, "%-d %b %H:%M", workflow) == "27 Dec 12:00"
       assert SiteClock.text(DateTime.to_naive(@now), "%H:%M", angeles.id) == "19:00"
 
-      assert SiteClock.full(@now, angeles.id) == "26 Dec 2026, 19:00"
+      assert SiteClock.full(@now, angeles.id) == "Dec 26, 2026, 19:00"
     end
 
     test "offer the site's own zone first, and a schedule names it or another", ctx do
@@ -218,6 +218,8 @@ defmodule MishkaAutomation.SiteClockTest do
         TimeZones.using(part.site.id, fn ->
           assert SiteClock.page_zone() == SiteClock.zone(part.site.id)
           assert SiteClock.text(@now, "%-d %b %H:%M") == said
+          # A site on UTC keeps its own clock on a page that has another.
+          assert SiteClock.full(@now, nil) == "Dec 27, 2026, 03:00"
           assert SiteClock.page_today(@now) == SiteClock.today(part.site.id, @now)
         end)
       end

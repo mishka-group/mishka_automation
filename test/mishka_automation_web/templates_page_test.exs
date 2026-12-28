@@ -476,11 +476,16 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       view = step_by_step(ctx, "watch_site")
       assert Leaving.armed?(view)
       # The panel's own steps are addresses, so Back is not held over it.
-      assert has_element?(view, "#automation-leave-guard[data-forms=false]")
+      assert has_element?(view, "#admin-leave-guard[data-forms=false]")
 
       Leaving.leave(view, @link)
       assert Leaving.asks?(view)
-      assert has_element?(view, "[data-role=gervaz-question]", "What you typed on this page")
+
+      assert has_element?(
+               view,
+               "[data-role=gervaz-question]",
+               "What you typed or chose on this page"
+             )
 
       render_click(view, "question_cancel", %{})
       assert view |> to_questions() |> has_element?(@questions <> " input[value='#{@public}']")

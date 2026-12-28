@@ -99,7 +99,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   alias MishkaAutomationWeb.{
     Components,
-    Leave,
     Meanwhile,
     PersonLink,
     RecordSite,
@@ -114,7 +113,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
   @tabs ~w(overview used calls settings)
@@ -157,7 +156,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       )
       |> stream(:calls, [])
       |> Windows.attach(inline: [@inline], start_over: :round)
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&topics/1)
 
@@ -1070,7 +1069,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         </:footer>
       </Windows.drawer>
 
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -2042,7 +2041,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   # A day and a clock time, said in the time zone of the connection's site.
   defp day(nil, _zone), do: ""
-  defp day(at, zone), do: at |> Words.local(zone) |> Calendar.strftime("%d %b %Y")
+  defp day(at, zone), do: Localized.date(at, :yMMMd, time_zone: zone)
 
   defp clock(nil, _zone), do: ""
   defp clock(at, zone), do: at |> Words.local(zone) |> Calendar.strftime("%H:%M")

@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SettingsState
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -899,7 +900,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
              |> Enum.map(&String.trim(LazyHTML.text(&1)))
 
     assert {String.length(today), String.contains?(today, " ")} == {8, false}
-    assert older == Calendar.strftime(then, "%-d %b, %H:%M:%S")
+    assert older == Localized.datetime(then, :MMMdHms)
   end
 
   defp lines(view) do

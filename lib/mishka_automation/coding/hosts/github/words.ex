@@ -98,7 +98,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Words do
       %DateTime{} = until ->
         "default"
         |> plain(gettext_noop("GitHub takes no more calls of this token until {$time}."),
-          time: SiteClock.full(until, site_id)
+          time: SiteClock.text(until, "%-d %b %Y, %H:%M", site_id)
         )
         |> said(429)
 

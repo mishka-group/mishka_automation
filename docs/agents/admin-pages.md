@@ -196,6 +196,7 @@ it to the core PR:
 | Record page frame, tabs in the address, not here | `MishkaCmsCoreWeb.Live.Admin.RecordPage` |
 | A block that reads by itself, with "Try again" | `MishkaCmsCoreWeb.Live.Admin.Panel` |
 | Window, drawer, discard guard | `MishkaCmsCoreWeb.Live.Admin.Windows` (`drawer/1`, `open(socket, id, :drawer)`) |
+| A question before the page is left with changes in a form | `MishkaCmsCoreWeb.Live.Admin.Leave` (`attach(params: ["tab"])` names what of the address draws a form) |
 | Confirm, a reason, a word to type | `MishkaCmsCoreWeb.Live.Admin.Ask` (`reason:`, `answer:`) |
 | Address names, picked rows | `UrlNames`, `Picked` |
 | Sidebar count | `MishkaCmsCore.Sidebar.Counts` |

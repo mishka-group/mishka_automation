@@ -1317,7 +1317,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         <div :if={@month.cap} class="absolute top-0 left-[95%] h-3.5 w-0.5 bg-[#17161a]"></div>
       </div>
       <div class={["mt-[5px] flex justify-between text-[10px] text-[#6f6d68]", Components.mono_font()]}>
-        <span>{Calendar.strftime(@month.start, "%-d %b")}</span>
+        <span>{Localized.date(@month.start, :MMMd)}</span>
         <span>{gettext("today, day {$day}", day: @month.today.day)}</span>
         <span data-testid="overview-fuel-projected">
           {gettext("projected {$sum}", sum: projected(@month))}

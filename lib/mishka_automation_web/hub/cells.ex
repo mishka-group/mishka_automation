@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   alias MishkaAutomationWeb.{Components, PersonLink}
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCore.Localized
 
   @doc """
   A client's state: `:revoked`, `:ended` (past `ends_at`), `:off_list` (its person is not on its
@@ -303,7 +304,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def refused_text(_reason), do: gettext("refused")
 
   @doc """
-  A call's time on its line, in `zone`: "14:05:09" today, "24 Dec 14:05" on an earlier day; an
+  A call's time on its line, in `zone`: "14:05:09" today, "Dec 24, 14:05" on an earlier day; an
   open MCP's minute row the minute it counts, which it is written after.
   """
   @spec time_text(map(), String.t()) :: String.t()
@@ -323,7 +324,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
     today = DateTime.utc_now() |> Words.local(zone) |> DateTime.to_date()
 
     (DateTime.to_date(at) == today && Calendar.strftime(at, "%H:%M:%S")) ||
-      Calendar.strftime(at, "%-d %b %H:%M")
+      Localized.datetime(at, :MMMdHm, time_zone: zone)
   end
 
   @doc """

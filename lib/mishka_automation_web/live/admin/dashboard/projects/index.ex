@@ -47,9 +47,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
   alias MishkaAutomation.{Project, ProjectMember}
   alias MishkaAutomation.Project.{Losses, PeopleForm}
   alias MishkaAutomation.Resources.Validations.NoTaskAtWork
-  alias MishkaAutomationWeb.{Components, Leave, PageRead, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, PageRead, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Projects.People
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, PageParts, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
 
@@ -72,7 +72,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
       |> PageRead.ok(:opened_read)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
-      |> Leave.attach()
+      |> Leave.attach(params: [])
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.tables(&MishkaAutomationWeb.Live.none/1, &Function.identity/1,
         halt: false

@@ -58,7 +58,7 @@ defmodule MishkaAutomationWeb.Trust.History do
   def tone(_entry), do: :mute
 
   @doc """
-  What an entry did: "Raised from level 2 to level 3, until the end of 4 Jan 2027", "Closed: the
+  What an entry did: "Raised from level 2 to level 3, until the end of Jan 4, 2027", "Closed: the
   workflow changed".
   """
   @spec title(map()) :: String.t()

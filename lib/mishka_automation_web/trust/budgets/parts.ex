@@ -53,6 +53,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
   alias MishkaAutomationWeb.Trust.Budgets.Cells
   alias MishkaAutomationWeb.Trust.When
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.AsyncResult
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
@@ -1056,5 +1057,5 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
         count: calls
       )
 
-  defp day(date), do: Calendar.strftime(date, "%-d %b")
+  defp day(date), do: Localized.date(date, :MMMd)
 end

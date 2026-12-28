@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Show, as: PeopleShow
   alias MishkaAutomationWeb.People.Page, as: PeoplePage
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @people "/admin/dashboard/automation/people"
@@ -243,7 +244,7 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
       assert Enum.slice(days, 1..12) |> Enum.all?(&(&1 == 2))
 
       assert text(view, "[data-testid=person-usage-first]") ==
-               Calendar.strftime(Date.add(ctx.today, -13), "%-d %b")
+               Localized.date(Date.add(ctx.today, -13), :MMMd)
     end
 
     test "a person with no usage and no budget says zero and no limit", ctx do

@@ -37,10 +37,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
   alias MishkaAutomation.Bots.Page
   alias MishkaAutomationWeb.Bots.Parts
   alias MishkaAutomationWeb.Channels.Parts, as: Platforms
-  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, UrlNames, Windows}
   alias MishkaGervaz.Table.Web.Live, as: Table
   alias MishkaGervaz.Toast
 
@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
       |> assign(reads?: Page.may_read?(user), may_write?: Page.may_write?(user))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
-      |> Leave.attach()
+      |> Leave.attach(params: [])
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.tables(&Topics.bots/1, &read_numbers/1, halt: false)
       |> read_numbers()
@@ -266,7 +266,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
         round={@form_round}
         defaults={%{site_id: @reader.site_id}}
       />
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

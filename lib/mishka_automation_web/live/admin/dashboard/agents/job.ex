@@ -41,11 +41,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
   alias MishkaAutomation.Coding.Tasks.JobForm
   alias MishkaAutomationWeb.Coding.{ChecksTab, ChecksWords, JobHead, JobPress, JobTabs, JobWords}
   alias MishkaAutomationWeb.Coding.{Pairing, Parts, TaskParts, TaskWords}
-  alias MishkaAutomationWeb.{Components, Leave, Live, RecordSite, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Live, RecordSite, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.job_page()
@@ -64,7 +64,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
       |> JobPress.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round, inline: [JobTabs.form()])
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> load()
       |> Parts.look_again()
@@ -322,7 +322,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
         card_id={@asked && @job.cards[@asked.id]}
         task={@task}
       />
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

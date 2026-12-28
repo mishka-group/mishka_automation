@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Control.{Alerts, Export, LineFacts, MapZoom, Memory, Page, Parts}
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
   alias MishkaAutomationWeb.Control.{ReceiptParts, Receipts, ReceiptTrace, Trace}
@@ -104,7 +104,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, Windows}
 
   on_mount(
     {MishkaCmsCore.LiveUserAuth,
@@ -172,7 +172,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       |> MishkaGervaz.Toast.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :alert_round)
-      |> Leave.attach()
+      |> Leave.attach(params: [])
       |> Memory.attach()
 
     {:ok, new_socket}

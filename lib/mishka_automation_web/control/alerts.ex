@@ -23,9 +23,9 @@ defmodule MishkaAutomationWeb.Control.Alerts do
 
   alias MishkaAutomation.{Alert, Scope}
   alias MishkaAutomation.Alert.{OnReceipts, Watch}
-  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaAutomationWeb.Helpers
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
 
@@ -533,7 +533,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
   end
 
   defp clock(at, zone) do
-    at |> SiteClock.shift(zone) |> Calendar.strftime("%d %b, %H:%M")
+    Localized.datetime(at, :MMMdHm, time_zone: zone)
   end
 
   @doc """

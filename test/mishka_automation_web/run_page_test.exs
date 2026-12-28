@@ -42,6 +42,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -733,7 +734,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
     days = MishkaAutomation.Settings.SiteLimits.journal_days(ctx.site.id)
     {:ok, until} = DateTime.shift_zone(DateTime.add(run.inserted_at, days, :day), "Asia/Kolkata")
-    assert unmarked(render(view)) =~ Calendar.strftime(until, "%d %b") <> ", #{days} days"
+    assert unmarked(render(view)) =~ Localized.date(until, :MMMd) <> ", #{days} days"
   end
 
   defp step_run_id(ctx, run, step_id) do

@@ -71,9 +71,10 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   alias MishkaAutomation.KnowledgeSpace
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Spend.{Budgets, Words}
-  alias MishkaAutomationWeb.{Components, Leave, Routes}
+  alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.Leave
   alias MishkaGervaz.Errors
   alias MishkaGervaz.Messages
   alias MishkaGervaz.Toast
@@ -279,7 +280,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     do:
       gettext("{$why} It last answered on {$day}.",
         why: why,
-        day: Calendar.strftime(day, "%-d %b %Y")
+        day: Localized.date(day, :yMMMd)
       )
 
   # A model kept without a provider is picked all the same, so it is said of this model, not that

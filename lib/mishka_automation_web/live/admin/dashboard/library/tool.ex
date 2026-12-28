@@ -107,7 +107,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.{AsksWhen, Use}
   alias MishkaAutomationWeb.Bots.Words, as: BotWords
-  alias MishkaAutomationWeb.{Components, Leave, PageRead, Routes, UIAdapter, Undo}
+  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Hub.{ToolTry, Tried}
   alias MishkaAutomationWeb.Library.{Page, Parts, ToolChanges, ToolNeeds}
@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomationWeb.Trust.Cells
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Localized
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
   @tabs ~w(overview calls used policy)
@@ -156,7 +156,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       |> assign(use: Use.none(), used: @unused, calls: [], use_of: nil, fresh: [])
       |> Ask.attach()
       |> Windows.attach()
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&tool_topics/1)
 
@@ -1074,7 +1074,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         </div>
       </Windows.drawer>
 
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -1742,7 +1742,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
     case DateTime.to_date(at) == SiteClock.page_today() do
       true -> Calendar.strftime(at, "%H:%M:%S")
-      false -> Calendar.strftime(at, "%-d %b, %H:%M:%S")
+      false -> Localized.datetime(at, :MMMdHms)
     end
   end
 

@@ -11,7 +11,6 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
   use Phoenix.LiveComponent
   alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Plugins
-  alias MishkaAutomation.SiteClock
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Expr
@@ -19,6 +18,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
 
   alias MishkaAutomation.{StepRun, Workflow}
   alias MishkaAutomationWeb.Run.StepWords
+  alias MishkaCmsCore.Localized
 
   @page 10
 
@@ -183,7 +183,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
             <span class="block text-[11px] font-medium text-(--pb-text-hint)">
               {gettext("run {$id} · {$time} · attempt {$n}",
                 id: String.slice(row.run_id, 0, 8),
-                time: SiteClock.text(row.inserted_at, "%d %b %H:%M"),
+                time: Localized.datetime(row.inserted_at, :MMMdHm),
                 n: row.attempt
               )}
             </span>

@@ -92,14 +92,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Triggers.Gather
-  alias MishkaAutomationWeb.{Components, Design, Leave, RecordSite, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Design, RecordSite, UIAdapter}
   alias MishkaAutomationWeb.Decisions.{Press, RejectWindow}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
   alias MishkaAutomationWeb.Run.{InputOutput, KeptNote, Page, Parts, StepVerdicts, Words}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.Actions, as: Starts
   alias MishkaCmsCore.Agent.Receipts, as: CoreReceipts
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
 
@@ -165,7 +166,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       |> stream_configure(:log, dom_id: &"run-log-#{&1.seq}")
       |> stream(:log, [])
       |> Windows.attach(start_over: :form_round)
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Press.attach(& &1.rejecting)
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&site_topics/1)
@@ -906,7 +907,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         key: "kept_until",
         label: gettext("Kept until"),
         value:
-          gettext("{$date}, {$days} days", date: SiteClock.text(until, "%d %b", run), days: days)
+          gettext("{$date}, {$days} days",
+            date: Localized.date(until, :MMMd, time_zone: SiteClock.zone(run)),
+            days: days
+          )
       },
       restarted(run),
       parent(run)

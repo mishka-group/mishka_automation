@@ -38,8 +38,9 @@
   the new people at once, as one step to undo. Before, they could be changed only in the Code view.
 - "Who answers its cards" offers only people who can open Decisions, in a workflow's Settings, in the New workflow window
   and in a step's Setup, and "Who approves its tools" of an agent step too. Settings and the New workflow window refuse
-  anybody else. Somebody named who loses that access stays named, and the field says so and how many they are. Before,
-  every account of the site could be picked, and a card that asked only such a person waited until somebody else answered.
+  anybody else. Somebody named who loses that access stays named, and the field says so and how many they are; the
+  Audit warns of an approval or a question that names only such people. Before, every account of the site could be
+  picked, and a card that asked only such a person waited until somebody else answered.
 - "Version" on a workflow's page tells when its live version was published and whether the draft has changes. Before, it
   told when the workflow itself was last changed, so raising its level read as a new version.
 - The Workflows list shows the newest first and says how it is sorted: "Sort by" Created, Last changed, Name or Needs you
@@ -965,6 +966,9 @@
 - The test kit has `settled/1`: a page test waits until the page is done, with no message waiting and none of its reads
   running, whatever the length of the chain. `open_hub`, `open_knowledge` and `settled/2` wait with it. Before, they
   rendered twice, and a page with a longer chain was read too early on a busy machine.
+- "Discard your changes?" is the CMS's own now, one for every admin page of it. For what was typed on a page, outside a
+  window, it says "What you typed or chose on this page is lost." Where a chat account is connected, it also asks before
+  the browser's Back or a link opens another address of the page while a token is typed there.
 - How long ago something was reads the same on the pages of workflows, runs, decisions, people, machines and the hub:
   "5 min. ago", "3 hr. ago", "yesterday", "on Nov 9". Those words, a workflow's days and the numbers follow the reader's
   language.
@@ -984,3 +988,5 @@
 - Removing a start whose line another one needs sends you to the Audit, by its name on the screen.
 - With a window of the step's or the group's panel open over the builder, Delete, undo and the other keys leave the
   canvas behind it alone. It needs the builder that knows the mark `data-pb-over`.
+- Every page writes a day in the order of the reader's language: "Nov 3", "Nov 3, 2026, 14:05". A text kept in a record,
+  such as a reminder or why a level dropped, still says "3 Nov".

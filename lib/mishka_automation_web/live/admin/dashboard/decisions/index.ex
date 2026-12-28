@@ -120,8 +120,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.{Asker, Draft, Parts, Press, RejectWindow, ToolKey}
-  alias MishkaAutomationWeb.{Leave, PersonLink, RecordSite, Routes}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
+  alias MishkaAutomationWeb.{PersonLink, RecordSite, Routes}
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
@@ -130,7 +130,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Media.Derivatives
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.{Errors, Toast}
 
   @page MishkaAutomation.Events.decisions_page()
@@ -165,7 +165,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> assign(settling: %{}, shown_answer: MapSet.new(), held: nil, arrived: nil)
       |> Press.guard(nil)
       |> Windows.attach(start_over: :round, inline: ["question-"])
-      |> Leave.attach(typed?: &answer_typed?/1)
+      |> Leave.attach(params: ["tab", "card"], changed?: &answer_typed?/1)
       |> Press.attach(&opened_for(&1.window_card))
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&topics/1)
@@ -1774,6 +1774,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp lately_waited(card), do: Parts.waited(card.waited_seconds)
 
+  # `until` is when it ended: what takes a card back or ends it writes the moment there.
   # A card an extension asked holds no call.
   defp never_answered(%{decision: %{"withdrawn" => _why}}, times),
     do: gettext("It ended {$ago}, after {$waited}. Nobody has to answer it any more.", times)
@@ -1950,7 +1951,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       <Components.drawer_section title={gettext("What happened")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f] [overflow-wrap:anywhere]">
           {lately_then(@card)}. {never_answered(@card,
-            ago: if(@card.until, do: WorkflowParts.ago(@card.until), else: "—"),
+            ago: WorkflowParts.ago(@card.until),
             waited: Parts.waited(@card.until && DateTime.diff(@card.until, @card.inserted_at))
           )}
         </p>

@@ -16,6 +16,7 @@
 - **Guessed**: the three rows of 2026-12-28 in `FRICTION.md` about `CallersGoOn`, `Localized.ago` and the `view` of a table.
 - **Files for agents**: `CHANGELOG.md` and `FRICTION.md` updated. `GLOSSARY.md`, `TODO.md`, `usage-rules/` and an ADR not needed:
   no new word, event or setting.
-- **Next**: other pages still write days with `SiteClock.text/2` ("3 Nov") beside "Nov 3" here, and a trigger's card and
-  a bot's page say "5 minutes ago" with `Localized.ago` itself.
+- **Days**: every page writes them with `Localized.date/3` or `datetime/3`, with `time_zone:` where the moment belongs to a
+  named site. `SiteClock.text/3` stays for clock times, file names and what is kept in a record.
+- **Next**: nothing.
 - **Questions for the owner**: none.

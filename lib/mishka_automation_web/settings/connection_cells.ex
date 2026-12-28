@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCore.Localized
 
   @look [:refused, :failed, :ends_soon, :ended]
 
@@ -105,7 +106,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
 
   @doc """
   A moment as a connection's page says it in the time zone of its site: the time of a call of today,
-  with its day before it when it was another day ("21 Oct 14:32").
+  with its day before it when it was another day ("Oct 21, 14:32").
   """
   @spec when_text(DateTime.t(), String.t() | nil) :: String.t()
   def when_text(at, zone) do
@@ -114,7 +115,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
 
     case Date.compare(DateTime.to_date(local), today) do
       :eq -> Calendar.strftime(local, "%H:%M")
-      _other -> Calendar.strftime(local, "%d %b %H:%M")
+      _other -> Localized.datetime(local, :MMMdHm, time_zone: zone)
     end
   end
 

@@ -2315,7 +2315,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       workflow = live!(ctx)
       runs = MishkaAutomationWeb.Routes.runs_path()
       view = settings(ctx.conn, workflow)
-      armed = "#automation-leave-guard[data-armed=true]"
+      armed = "#admin-leave-guard[data-armed=true]"
       refute has_element?(view, armed)
 
       view
@@ -2360,7 +2360,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       workflow = live!(ctx)
       path = MishkaAutomationWeb.Routes.workflow_path(workflow.id)
       view = settings(ctx.conn, workflow)
-      guard = "#automation-leave-guard[data-forms=true]"
+      guard = "#admin-leave-guard[data-forms=true]"
 
       Leaving.leave(view, path, step: true, patch: true)
       assert_push_event(view, "pb:leave-step", %{})
@@ -2940,7 +2940,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert MishkaAutomation.SiteClock.text(until, "%Y-%m-%d %H:%M", ctx.site.id) ==
                "#{last} 23:59"
 
-      day = MishkaAutomation.SiteClock.text(until, "%-d %b %Y", ctx.site.id)
+      day = Localized.date(until, :yMMMd, time_zone: MishkaAutomation.SiteClock.zone(ctx.site.id))
 
       assert has_element?(
                view,
@@ -2967,7 +2967,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       workflow = live!(ctx)
       why = String.duplicate("The launch needs it, a person watches each run, ", 5) <> "so be it."
       until = DateTime.add(DateTime.utc_now(), 9, :day)
-      day = MishkaAutomation.SiteClock.text(until, "%-d %b %Y", ctx.site.id)
+      day = Localized.date(until, :yMMMd, time_zone: MishkaAutomation.SiteClock.zone(ctx.site.id))
 
       raised =
         MishkaAutomation.raise_workflow_level!(

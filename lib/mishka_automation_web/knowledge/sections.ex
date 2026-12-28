@@ -49,9 +49,9 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.{NoteForm, Numbers, Systems}
-  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Knowledge.Words
+  alias MishkaCmsCore.Localized
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
   @h2 "m-0 text-[15px] font-semibold tracking-[-0.01em] text-[#17161a]"
@@ -145,7 +145,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       %{
         key: "notes",
         label: gettext("Notes"),
-        value: number(notes.total),
+        value: Localized.number(notes.total),
         note: in_scopes(notes.scopes),
         icon: "book",
         tone: :l
@@ -153,7 +153,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       %{
         key: "pieces",
         label: gettext("Pieces you can read"),
-        value: number(pieces.count),
+        value: Localized.number(pieces.count),
         note: embedded(pieces),
         fix: pieces[:failure] && Routes.settings_path("knowledge"),
         icon: "grid",
@@ -162,7 +162,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       %{
         key: "searches",
         label: gettext("Searches today"),
-        value: number(searches.count),
+        value: Localized.number(searches.count),
         note: usual(searches.usual_ms),
         icon: "search",
         tone: :g
@@ -178,7 +178,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       %{
         key: "asking",
         label: gettext("Asking to be shared"),
-        value: number(notes.waiting),
+        value: Localized.number(notes.waiting),
         note: waiting(notes.waiting),
         icon: "user",
         tone: :a
@@ -225,18 +225,6 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
 
   defp waiting(0), do: gettext("nothing waits")
   defp waiting(_count), do: gettext("wait for a person")
-
-  @doc "A count with its thousands split: 5,882."
-  @spec number(integer() | nil) :: String.t()
-  def number(nil), do: "0"
-
-  def number(count) when is_integer(count),
-    do:
-      count
-      |> Integer.to_string()
-      |> String.reverse()
-      |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
-      |> String.reverse()
 
   ## Memories
 
@@ -651,7 +639,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
     ~H"""
     <Components.count_loading :if={is_nil(@by_scope)} />
     <span :if={@by_scope} class={["text-[11px]", Components.mono_font()]}>
-      {number(Map.get(@by_scope, @scope, 0))}
+      {Localized.number(Map.get(@by_scope, @scope, 0))}
     </span>
     """
   end
@@ -773,7 +761,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   defp trail_line(note, _index),
     do: gettext("Added {$day} · replaced by a newer note", day: day(note.inserted_at))
 
-  defp day(%DateTime{} = at), do: SiteClock.text(at, "%-d %b")
+  defp day(%DateTime{} = at), do: Localized.date(at, :MMMd)
 
   ## Notes
 
@@ -914,7 +902,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       >
         {gettext(
           "These are the notes you can page through here. For the other {$rest}, use the search above.",
-          rest: number(@total - @per)
+          rest: Localized.number(@total - @per)
         )}
       </div>
     </section>
@@ -971,10 +959,18 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   def count_line(nil, _total, _filtered?), do: gettext("Counting the notes…")
 
   def count_line(shown, total, true),
-    do: gettext("Showing {$shown} of {$total} that match", shown: shown, total: number(total))
+    do:
+      gettext("Showing {$shown} of {$total} that match",
+        shown: shown,
+        total: Localized.number(total || 0)
+      )
 
   def count_line(shown, total, false),
-    do: gettext("Showing {$shown} of {$total} · newest first", shown: shown, total: number(total))
+    do:
+      gettext("Showing {$shown} of {$total} · newest first",
+        shown: shown,
+        total: Localized.number(total || 0)
+      )
 
   defp segments(kinds) do
     counts = kinds || %{}
