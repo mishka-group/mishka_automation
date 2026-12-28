@@ -268,6 +268,7 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
       assert_patch(view, Routes.bot_path(bot.id, "mail"))
       settled(view)
       assert text(view, "bot-item") =~ "How long does a refund take?"
+      assert has_element?(view, "[data-testid=bot-item] time", "just now")
 
       drain()
       settled(view)

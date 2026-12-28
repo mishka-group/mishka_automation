@@ -22,10 +22,10 @@ defmodule MishkaAutomationWeb.Templates.EvalRuns do
   end
 
   alias MishkaAutomation.Evals
-  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Templates.Helpers
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.Templates.EvalRuns do
       data-kept={@kept && "true"}
     >
       <span class={["text-[11.5px] text-[#3a382f]", Components.mono_font()]}>
-        {SiteClock.text(@record.inserted_at, "%-d %b %H:%M")}
+        {Localized.datetime(@record.inserted_at, :MMMdHm)}
       </span>
       <span class="truncate font-semibold text-[#3a382f]">
         {Evals.why(@record.subject, @record.why)}

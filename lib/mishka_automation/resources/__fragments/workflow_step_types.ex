@@ -84,10 +84,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
         constraints max_length: 120
       end
 
-      filter expr(
-               fragment("? @> ARRAY[?]::text[]", step_types, ^arg(:key)) and state != :archived and
-                 listed
-             )
+      filter expr(has(step_types, ^arg(:key)) and state != :archived and listed)
 
       prepare build(sort: [updated_at: :desc])
     end
@@ -118,8 +115,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
 
       filter expr(
                state != :archived and listed and
-                 (^arg(:every) or fragment("? && ?::text[]", step_types, ^arg(:step_types)) or
-                    (fragment("cardinality(?::text[]) > 0", ^arg(:trigger_types)) and
+                 (^arg(:every) or intersects(step_types, ^arg(:step_types)) or
+                    (^arg(:trigger_types) != [] and
                        plugin_trigger_count(types: ^arg(:trigger_types)) > 0))
              )
 
@@ -135,10 +132,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
         constraints max_length: 40
       end
 
-      filter expr(
-               fragment("? @> ARRAY[lower(?)]::text[]", connections, ^arg(:name)) and
-                 state != :archived
-             )
+      filter expr(has(connections, string_downcase(^arg(:name))) and state != :archived)
 
       prepare build(sort: [updated_at: :desc])
     end
@@ -152,10 +146,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
         constraints max_length: 200
       end
 
-      filter expr(
-               fragment("? @> ARRAY[?]::text[]", tools, ^arg(:name)) and state != :archived and
-                 listed
-             )
+      filter expr(has(tools, ^arg(:name)) and state != :archived and listed)
 
       prepare build(sort: [updated_at: :desc])
     end
@@ -169,7 +160,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
         constraints max_length: 80
       end
 
-      filter expr(fragment("? @> ARRAY[?]::text[]", channels, ^arg(:key)) and state != :archived)
+      filter expr(has(channels, ^arg(:key)) and state != :archived)
 
       prepare build(sort: [updated_at: :desc])
     end

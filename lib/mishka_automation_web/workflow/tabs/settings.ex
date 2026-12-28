@@ -30,10 +30,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   alias MishkaAutomation.Triggers
   alias MishkaAutomation.Workflow.{Answerers, Readable}
   alias MishkaAutomation.Workflow.Page.SettingsForm
-  alias MishkaAutomationWeb.{Components, Leave, Meanwhile}
+  alias MishkaAutomationWeb.{Components, Meanwhile}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.MemoryPanel
-  alias MishkaCmsCoreWeb.Live.Admin.Panel
+  alias MishkaCmsCoreWeb.Live.Admin.{Leave, Panel}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
 

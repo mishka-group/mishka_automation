@@ -203,7 +203,7 @@ defmodule MishkaAutomationWeb.Templates.JobInPlaceTest do
 
     assert said(view, need) =~ "Another job does its work: Default"
     refute has_element?(view, "[data-testid=template-needs-warning]")
-    assert has_element?(view, "[data-testid=leave-guard][data-armed=false]")
+    assert has_element?(view, "#admin-leave-guard[data-armed=false]")
 
     view |> element("[data-testid=template-mark-3]") |> render_click()
     questions = "[data-testid=template-questions] form"
@@ -215,7 +215,7 @@ defmodule MishkaAutomationWeb.Templates.JobInPlaceTest do
     view |> element("[data-testid=template-mark-2]") |> render_click()
     assert said(view, need) =~ "The job &quot;Fast and cheap&quot; has no model on this site."
     assert has_element?(view, "[data-testid=template-needs-warning]")
-    assert has_element?(view, "[data-testid=leave-guard][data-armed=true]")
+    assert has_element?(view, "#admin-leave-guard[data-armed=true]")
 
     view |> element("[data-testid=template-mark-3]") |> render_click()
     back = Map.put(form, "instead", %{"job_fast_cheap" => "job:default"})

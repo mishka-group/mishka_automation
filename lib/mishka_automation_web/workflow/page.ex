@@ -29,9 +29,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Run.{StepWords, Words}
-  alias MishkaAutomationWeb.Templates.{RunRows, WorkflowChrome, WorkflowParts}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.When
   alias MishkaAutomationWeb.Workflow.{Proof, StepChecks, Uses}
+  alias MishkaCmsCore.Localized
 
   @doc """
   The workflow `id` as `actor` reads it, with everything the head, the banner and the lane draw,
@@ -327,7 +328,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   @doc ~s(The share of the last 20 runs that finished well, "95%", or "n/a" before one finished.)
   @spec share(map() | nil) :: String.t()
   def share(%{"finished" => finished, "well" => well}) when is_integer(finished) and finished > 0,
-    do: "#{round(well / finished * 100)}%"
+    do: Localized.number(well / finished, format: :percent, rounding_mode: :half_up)
 
   def share(_recent), do: gettext("n/a")
 
@@ -352,25 +353,32 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     end
   end
 
-  @doc ~s(A day of the Activity axis, "30 Oct".)
+  @doc ~s(A day of the Activity axis, "Oct 30".)
   @spec day_label(map() | nil) :: String.t()
   def day_label(%{"day" => day}) when is_binary(day) do
     case Date.from_iso8601(String.slice(day, 0, 10)) do
-      {:ok, date} -> Calendar.strftime(date, "%-d %b")
+      {:ok, date} -> Localized.date(date, :MMMd)
       _error -> ""
     end
   end
 
   def day_label(_day), do: ""
 
-  @doc ~s(The Version fact: "v14 · changed 3 h ago", or "draft · changed 5 min ago".)
+  @doc """
+  The Version fact: when the live version was published and whether the draft differs from it, "v14 ·
+  published 3 hr. ago · draft has changes", or "Draft · not published yet".
+  """
   @spec version_fact(Workflow.t()) :: String.t()
-  def version_fact(%{live_version: %{number: number}} = workflow),
-    do:
-      gettext("v{$n} · changed {$when}", n: number, when: WorkflowParts.ago(workflow.updated_at))
+  def version_fact(%{live_version: %{number: number, published_at: at}} = workflow) do
+    published = WorkflowParts.ago(at)
 
-  def version_fact(workflow),
-    do: gettext("draft · changed {$when}", when: WorkflowParts.ago(workflow.updated_at))
+    case WorkflowParts.unpublished?(workflow) do
+      true -> gettext("v{$n} · published {$when} · draft has changes", n: number, when: published)
+      false -> gettext("v{$n} · published {$when}", n: number, when: published)
+    end
+  end
+
+  def version_fact(_workflow), do: gettext("Draft · not published yet")
 
   @doc "Who answers its cards, as the workflow names them, or \"Nobody named yet\"."
   @spec answers(Workflow.t()) :: String.t()
@@ -1317,7 +1325,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp broken(%{bad_number: number, bad_state: state, bad_at: at}) when is_integer(number) do
     gettext("Run \#{$number} {$ended} {$ago}, so the count starts again after it.",
-      number: WorkflowChrome.number(number),
+      number: Localized.number(number),
       ended: ended(state),
       ago: ago(at)
     )
@@ -1331,7 +1339,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp ago(at) when is_binary(at) do
     case NaiveDateTime.from_iso8601(at) do
-      {:ok, naive} -> RunRows.ago(DateTime.from_naive!(naive, "Etc/UTC"))
+      {:ok, naive} -> WorkflowParts.ago(DateTime.from_naive!(naive, "Etc/UTC"))
       _not_a_time -> ""
     end
   end

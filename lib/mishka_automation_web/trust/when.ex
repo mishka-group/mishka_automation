@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Trust.When do
   @moduledoc """
   Times on the Trust page (#168) in the site's time zone (`MishkaAutomation.SiteClock`), never
-  bare UTC: "today 14:05", "3 Nov", "3 Nov 2025" when the year
+  bare UTC: "today 14:05", "Nov 3, 14:05", "Nov 3, 2025" when the year
   is not this one, and the zone's name for a title, so a reader knows which clock it is.
 
   "This month" in the counts of How levels work and Never allowed starts at
@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.Trust.When do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.SiteClock
+  alias MishkaCmsCore.Localized
 
   @doc "When `at` was, in the time zone of `site_id` (see the moduledoc)."
   @spec text(DateTime.t() | nil, String.t() | nil, DateTime.t()) :: String.t()
@@ -30,20 +31,20 @@ defmodule MishkaAutomationWeb.Trust.When do
         gettext("today {$time}", time: Calendar.strftime(local, "%H:%M"))
 
       local.year == today.year ->
-        Calendar.strftime(local, "%-d %b %H:%M")
+        Localized.datetime(local, :MMMdHm, time_zone: local.time_zone)
 
       true ->
-        Calendar.strftime(local, "%-d %b %Y")
+        Localized.date(local, :yMMMd, time_zone: local.time_zone)
     end
   end
 
   @doc """
-  How long something that ends at `at` holds, in the time zone of `site_id`: "until the end of 4 Jan
-  2027" when it ends with that day, else "until 4 Jan 2027".
+  How long something that ends at `at` holds, in the time zone of `site_id`: "until the end of Jan 4,
+  2027" when it ends with that day, else "until Jan 4, 2027".
   """
   @spec until(DateTime.t(), String.t() | nil) :: String.t()
   def until(%DateTime{} = at, site_id) do
-    day = SiteClock.text(at, "%-d %b %Y", site_id)
+    day = Localized.date(at, :yMMMd, time_zone: SiteClock.zone(site_id))
 
     case SiteClock.today(site_id, at) == SiteClock.today(site_id, DateTime.add(at, 1, :second)) do
       true -> gettext("until {$day}", day: day)
@@ -51,7 +52,7 @@ defmodule MishkaAutomationWeb.Trust.When do
     end
   end
 
-  @doc ~s|The full time of `at` with its zone, for a title: "3 Nov 2026, 14:05 (Europe/Berlin)".|
+  @doc ~s|The full time of `at` with its zone, for a title: "Nov 3, 2026, 14:05".|
   @spec title(DateTime.t() | nil, String.t() | nil) :: String.t() | nil
   def title(nil, _site_id), do: nil
 

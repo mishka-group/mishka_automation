@@ -14,8 +14,8 @@ defmodule MishkaAutomationWeb.StepType.UsageCells do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.{Components, Design}
-  alias MishkaAutomationWeb.Decisions.Parts, as: Words
   alias MishkaAutomationWeb.Run.Page, as: RunPage
+  alias MishkaAutomationWeb.Templates.WorkflowParts
 
   @doc "A workflow's name over what starts it."
   def workflow_cell(record) do
@@ -134,7 +134,7 @@ defmodule MishkaAutomationWeb.StepType.UsageCells do
     assigns = %{record: record}
 
     ~H"""
-    <span class="text-xs font-medium text-[#6f6d68]">{Words.ago(@record.inserted_at)}</span>
+    <span class="text-xs font-medium text-[#6f6d68]">{WorkflowParts.ago(@record.inserted_at)}</span>
     """
   end
 

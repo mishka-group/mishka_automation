@@ -14,11 +14,11 @@ defmodule MishkaAutomationWeb.Evals.Words do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{EvalRun, Evals, EvalSuite, Plugins}
-  alias MishkaAutomation.SiteClock
   import MishkaAutomation.Evals.Why
 
   alias MishkaAutomation.Evals.{Numbers, Runner, Sentences, Verdict}
   alias MishkaAutomationWeb.Design
+  alias MishkaCmsCore.Localized
 
   @first ["range", "comparison"]
 
@@ -187,7 +187,7 @@ defmodule MishkaAutomationWeb.Evals.Words do
       }),
       do:
         gettext("Nothing changed since {$day}. The last result is kept.",
-          day: SiteClock.text(from, "%A")
+          day: Localized.date(from, :EEEE)
         )
 
   def kept(_run), do: nil

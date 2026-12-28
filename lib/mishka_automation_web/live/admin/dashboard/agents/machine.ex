@@ -43,11 +43,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   alias MishkaAutomation.Coding.Machines
   alias MishkaAutomation.Coding.Machines.{Download, EditForm, Price, Steps, UnpairForm, Work}
   alias MishkaAutomationWeb.Coding.{MachineTabs, MachineWords, Pairing, Parts}
-  alias MishkaAutomationWeb.{Components, Leave, Live, RecordSite, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Live, RecordSite, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.Calls
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.machine_page()
@@ -69,7 +69,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       |> Pairing.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round, inline: [MachineTabs.form()])
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> load()
       |> with_steps()
@@ -557,7 +557,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
           gettext("The hub refused this call. The tool policy of the site decides, not the machine.")
         }
       />
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

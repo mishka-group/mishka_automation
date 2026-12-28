@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
   alias MishkaAutomation.Settings.{Channels, Installed}
   alias MishkaAutomation.Test.Hooks.Channels, as: TestChannels
   alias MishkaAutomationWeb.Components
+  alias MishkaCmsCore.Localized
 
   @secret "wh-7d1e-secret-for-the-page"
 
@@ -478,7 +479,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
 
       set = MishkaAutomation.get_connection!(ends.id, ctx.opts)
       assert set.remind_to_id == ctx.admin.id
-      day = Calendar.strftime(set.remind_at, "%d %b %Y")
+      day = Localized.date(set.remind_at, :yMMMd)
 
       assert has_element?(
                view,
@@ -504,7 +505,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
          ctx do
       ends_at = DateTime.add(DateTime.utc_now(), 2, :day)
       ends = Ash.Seed.update!(ctx.connection, %{ends_at: ends_at})
-      day = ends_at |> DateTime.add(-1, :day) |> Calendar.strftime("%d %b %Y")
+      day = ends_at |> DateTime.add(-1, :day) |> Localized.date(:yMMMd)
 
       {:ok, view, _html} = live(ctx.site_conn, path(ends))
       refute has_element?(view, "[data-testid=connection-band] button", words("in 3 days"))
@@ -517,7 +518,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
                "You hear again on #{day}. The page of the connection keeps the warning."
 
       set = MishkaAutomation.get_connection!(ends.id, ctx.opts)
-      assert Calendar.strftime(set.remind_at, "%d %b %Y") == day
+      assert Localized.date(set.remind_at, :yMMMd) == day
     end
 
     test "the address names it by its slug; an old address by id goes to the slug", ctx do
@@ -696,8 +697,8 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
         |> Ash.read!()
 
       {:ok, local} = DateTime.shift_zone(added.inserted_at, "Asia/Tokyo")
-      shown = Calendar.strftime(local, "%d %b %Y, %H:%M")
-      refute shown == Calendar.strftime(added.inserted_at, "%d %b %Y, %H:%M")
+      shown = Localized.datetime(local, :yMMMdHm)
+      refute shown == Localized.datetime(added.inserted_at, :yMMMdHm)
 
       {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
       assert has_element?(view, "[data-testid=connection-change][data-kind=added]", shown)

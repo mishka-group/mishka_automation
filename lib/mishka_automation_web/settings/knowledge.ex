@@ -71,9 +71,10 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   alias MishkaAutomation.KnowledgeSpace
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Spend.{Budgets, Words}
-  alias MishkaAutomationWeb.{Components, Leave, Routes}
+  alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.Leave
   alias MishkaGervaz.Errors
   alias MishkaGervaz.Messages
   alias MishkaGervaz.Toast
@@ -279,7 +280,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     do:
       gettext("{$why} It last answered on {$day}.",
         why: why,
-        day: Calendar.strftime(day, "%-d %b %Y")
+        day: Localized.date(day, :yMMMd)
       )
 
   # A model kept without a provider is picked all the same, so it is said of this model, not that
@@ -726,8 +727,8 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
               ".input {$n :number}\n.match $n\none {{{$model} would embed 1 piece, about {$tokens} tokens, {$most} at most.}}\n* {{{$model} would embed {$n} pieces, about {$tokens} tokens, {$most} at most.}}",
               n: @estimate.estimate.pieces,
               model: @estimate.model,
-              tokens: Frame.number(@estimate.estimate.tokens),
-              most: Frame.number(@estimate.estimate.tokens_most)
+              tokens: Localized.number(@estimate.estimate.tokens),
+              most: Localized.number(@estimate.estimate.tokens_most)
             )}
           </div>
           <Frame.facts rows={estimate_rows(@estimate.estimate)} />
@@ -946,8 +947,8 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
       embeds_with(space, model, offers.knowledge_embedders),
       {gettext("Embedded"),
        gettext("{$embedded} of {$pieces} pieces ({$share}%)",
-         embedded: Frame.number(embedded),
-         pieces: Frame.number(pieces),
+         embedded: Localized.number(embedded),
+         pieces: Localized.number(pieces),
          share: share
        )}
     ]
@@ -982,7 +983,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
       {gettext("Cost"),
        (is_number(estimate.cost) && about(estimate)) || gettext("not known for this model")},
       {gettext("Size of a vector"),
-       (estimate.dimensions && Frame.number(estimate.dimensions)) ||
+       (estimate.dimensions && Localized.number(estimate.dimensions)) ||
          gettext("learned from its first answer")},
       {gettext("Searched"),
        (estimate.indexed? && gettext("through an index")) ||
@@ -1095,7 +1096,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   # one that cannot be called.
   defp start_text(estimate, %{live: %{space: %{model: live}}}, found) do
     said = [
-      pieces: Frame.number(estimate.pieces),
+      pieces: Localized.number(estimate.pieces),
       live: live,
       cost: cost_text(estimate)
     ]
@@ -1119,7 +1120,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     do:
       gettext(
         "It embeds {$pieces} pieces, for {$cost}. Search finds by meaning at once, the rest by words until each piece is embedded.",
-        pieces: Frame.number(estimate.pieces),
+        pieces: Localized.number(estimate.pieces),
         cost: cost_text(estimate)
       )
 

@@ -124,6 +124,39 @@ defmodule MishkaAutomationWeb.Channels.ConnectPageTest do
     refute Leaving.armed?(view)
   end
 
+  test "Back to another address of the page asks, and a token still on the page keeps its guard",
+       ctx do
+    %{account: connected} = connect_chat!(ctx, by: user(ctx))
+    first = @page <> "?account=" <> connected.id
+    view = ctx |> admin() |> open(first)
+
+    press(view, "connect-start-over")
+    render_click(view, "question_confirm", %{})
+    assert_patch(view, @page <> "?new=1")
+    press(view, "connect-next")
+
+    token = World.make_bot("Second helper")
+    view |> form("#connect-keys-1-form", form: %{values: %{token: token}}) |> render_change()
+
+    Leaving.leave(view, @page, step: true, patch: true)
+    assert Leaving.asks?(view)
+    render_click(view, "question_confirm", %{})
+    assert_push_event(view, "pb:leave-step", %{})
+
+    # The account that is being connected is the one both addresses open.
+    render_patch(view, @page)
+    assert has_element?(view, "#connect-keys-1-form")
+    assert Leaving.armed?(view)
+
+    Leaving.leave(view, first, step: true, patch: true)
+    assert Leaving.asks?(view)
+    render_click(view, "question_confirm", %{})
+    assert_push_event(view, "pb:leave-step", %{})
+    render_patch(view, first)
+    refute has_element?(view, "#connect-keys-1-form")
+    refute Leaving.armed?(view)
+  end
+
   test "how much it hears is chosen on the page", ctx do
     view = ctx |> admin() |> open(@page)
     assert has_element?(view, "[data-testid=connect-way][data-way=meant][aria-checked=true]")

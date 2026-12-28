@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWordsTest do
     assert %{label: "Connected", pulse: "mk-pulse-g"} = MachineWords.state(agent)
 
     assert %{label: label, pulse: nil} = MachineWords.state(%{agent | seen_at: ago.(185)})
-    assert unmarked(label) == "Last call 3 min ago"
+    assert unmarked(label) == "Last call 3 min. ago"
 
     assert %{label: "Connected"} =
              MachineWords.state(%{agent | kind: :runner, seen_at: ago.(185)})

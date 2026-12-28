@@ -117,12 +117,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   }
 
   alias MishkaAutomation.Settings.Features
-  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Knowledge.{Sections, ShareActions, SourceActions, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.RuntimePreview
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, UrlNames, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, UrlNames, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
   alias MishkaInstaller.Event.Hook
@@ -175,7 +175,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       |> assign(sections: sections(context))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round, inline: ["knowledge-capture-form"])
-      |> Leave.attach()
+      |> Leave.attach(params: [])
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.tables(&topics/1, &read_soon/1, halt: false)
 
@@ -1177,7 +1177,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         </:footer>
       </Windows.drawer>
 
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

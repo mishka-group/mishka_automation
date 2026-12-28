@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.Run.Words do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Design
+  alias MishkaCmsCore.Localized
 
   @doc ~s(The run's number as the pages print it: "#48,214".)
   @spec number(map()) :: String.t()
@@ -109,7 +110,7 @@ defmodule MishkaAutomationWeb.Run.Words do
     do: clock(at, DateTime.utc_now(), RunList.zone(site_id))
 
   @doc """
-  A moment as the design says it: "today at 09:41", "yesterday at 18:02", "2 Oct at 07:15".
+  A moment as the design says it: "today at 09:41", "yesterday at 18:02", "Oct 2 at 07:15".
 
   `zone` is the time zone the words are said in (the site's, `MishkaAutomation.Run.List.zone/1`);
   both `at` and `now` move into it, so "today" is the site's today. Without it, `at` and `now` are
@@ -122,9 +123,17 @@ defmodule MishkaAutomationWeb.Run.Words do
     time = Calendar.strftime(at, "%H:%M")
 
     case Date.diff(DateTime.to_date(now), DateTime.to_date(at)) do
-      0 -> gettext("today at {$time}", time: time)
-      1 -> gettext("yesterday at {$time}", time: time)
-      _older -> gettext("{$date} at {$time}", date: Calendar.strftime(at, "%-d %b"), time: time)
+      0 ->
+        gettext("today at {$time}", time: time)
+
+      1 ->
+        gettext("yesterday at {$time}", time: time)
+
+      _older ->
+        gettext("{$date} at {$time}",
+          date: Localized.date(at, :MMMd, time_zone: zone),
+          time: time
+        )
     end
   end
 
@@ -133,7 +142,7 @@ defmodule MishkaAutomationWeb.Run.Words do
   def local(%DateTime{} = at, nil), do: SiteClock.local(at)
   def local(%DateTime{} = at, zone), do: SiteClock.shift(at, zone)
 
-  @doc ~s(A day as a short history says it: "today 09:41", "yesterday 18:02", "21 Oct".)
+  @doc ~s(A day as a short history says it: "today 09:41", "yesterday 18:02", "Oct 21".)
   @spec day(DateTime.t(), DateTime.t()) :: String.t()
   def day(%DateTime{} = at, now \\ DateTime.utc_now()) do
     at = SiteClock.local(at)
@@ -143,7 +152,7 @@ defmodule MishkaAutomationWeb.Run.Words do
     case Date.diff(DateTime.to_date(now), DateTime.to_date(at)) do
       0 -> gettext("today {$time}", time: time)
       1 -> gettext("yesterday {$time}", time: time)
-      _older -> Calendar.strftime(at, "%-d %b")
+      _older -> Localized.date(at, :MMMd)
     end
   end
 

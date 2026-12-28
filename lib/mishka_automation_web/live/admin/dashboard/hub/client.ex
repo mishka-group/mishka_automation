@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   Its status says "Active now" for `MishkaAutomationWeb.Hub.Cells.active_seconds/0` after its
   last call (`config :mishka_automation, :hub_active_seconds`, 120 by default; the hub keeps no
-  open line, so a call is the only sign an agent is there), then "Last call 12 min ago", or
+  open line, so a call is the only sign an agent is there), then "Last call 12 min. ago", or
   "Never called"; Revoked and Ended stay as they are, and a client whose person is not on its
   MCP's list says so (`MishkaAutomation.Hub.Lists`). One timer, set only while it is active,
   turns it into "Last call …" when that time is up; a call sets it again.
@@ -70,7 +70,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Resources.Validations.HubActsAs
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomationWeb.{Components, Leave, RecordSite, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, RecordSite, Routes, UIAdapter}
 
   alias MishkaAutomationWeb.Hub.{
     Calls,
@@ -84,7 +84,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   }
 
   alias MishkaCmsCore.Localized
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
 
@@ -105,7 +105,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       |> assign(call: nil)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> load()
       |> MishkaAutomationWeb.Live.tables(&topics/1, &reload/1, halt: false)
@@ -619,7 +619,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
       <Calls.drawer call={@call} />
 
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

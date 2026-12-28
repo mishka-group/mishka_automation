@@ -28,6 +28,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   alias MishkaAutomationWeb.Overview.Sample
   alias MishkaAutomationWeb.Templates.WorkflowChrome, as: Chrome
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.JS
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
@@ -77,23 +78,13 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   @spec number(integer() | nil) :: String.t()
   def number(nil), do: "0"
 
-  def number(value) when is_integer(value) do
-    value
-    |> Integer.to_string()
-    |> String.reverse()
-    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
-    |> String.reverse()
-  end
+  def number(value), do: Localized.number(value)
 
   @doc ~s(A share as the design says it: "98.9%", "100%", or "n/a" with none.)
   @spec share(float() | nil) :: String.t()
   def share(nil), do: gettext("n/a")
 
-  def share(value) do
-    rounded = Float.round(value * 100, 1)
-    shown = if rounded == Float.round(rounded), do: trunc(rounded), else: rounded
-    "#{shown}%"
-  end
+  def share(value), do: WorkflowParts.percent(value)
 
   ## A block that could not be read
 
@@ -1326,7 +1317,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         <div :if={@month.cap} class="absolute top-0 left-[95%] h-3.5 w-0.5 bg-[#17161a]"></div>
       </div>
       <div class={["mt-[5px] flex justify-between text-[10px] text-[#6f6d68]", Components.mono_font()]}>
-        <span>{Calendar.strftime(@month.start, "%-d %b")}</span>
+        <span>{Localized.date(@month.start, :MMMd)}</span>
         <span>{gettext("today, day {$day}", day: @month.today.day)}</span>
         <span data-testid="overview-fuel-projected">
           {gettext("projected {$sum}", sum: projected(@month))}

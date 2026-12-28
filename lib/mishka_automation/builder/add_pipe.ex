@@ -6,8 +6,8 @@ defmodule MishkaAutomation.Builder.AddPipe do
   @moduledoc """
   "Add a condition and a pipe" and "Add a loop" (#33), one form: a blue condition pipe from one group to
   another, taken when a value an earlier step handed on fits; or, opened with `loop: true` in its
-  defaults, an amber pipe back to an earlier group (or the same one) with a cap of 2 to 5 runs (the first counted),
-  after which the run takes the group's next pipe, or its path ends there when there is none.
+  defaults, an amber pipe back to an earlier group (or the same one) with a cap on its runs (the first counted,
+  `MishkaAutomation.PipeKind.Loop.capped/1`), after which the run takes the group's next pipe, or its path ends there when there is none.
 
   "When this value" offers only what a rule may read where the pipe leaves (`values/1`), and
   "Path in it" reads a key inside that value (`result.level` of a step's output). It must be
@@ -29,7 +29,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.{AddPipe, Edits, Typed}
-  alias MishkaAutomation.Builder.Edits.{Compared, Make}
+  alias MishkaAutomation.Builder.Edits.{Capped, Compared, Make}
   alias MishkaAutomation.StepType.Condition
   alias Phoenix.LiveView.JS
 
@@ -272,9 +272,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
             "A pipe goes to another group. For the same group, add a loop."
           )
 
-      validate compare(:rounds, greater_than_or_equal_to: 2, less_than_or_equal_to: 5),
-        where: [present(:rounds)],
-        message: dgettext_noop("mishka_gervaz", "At least 2, at most 5.")
+      validate Capped, where: [present(:rounds)]
 
       validate one_of(:while, ["value", "lua"]),
         message: dgettext_noop("mishka_gervaz", "Choose a value or an expression.")

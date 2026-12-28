@@ -10,7 +10,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
   Every word and step is the platform's own guide (`MishkaAutomation.Channels.Platform.Guide`), and
   how far it is, is the account's row (`MishkaAutomation.ChannelAccount`): a page left half way goes
   on where it was. The page opens the account being connected, else the one connected last, else it
-  begins one. `?account=<id>` opens one and `?new` begins another beside those connected.
+  begins one. `?account=<id>` opens one and `?new` begins another beside those connected. Another
+  of these addresses asks before it takes what was typed away. One account of a platform is being
+  connected at a time, so `?new` may draw the form that is there already: what is typed counts until
+  another account or step is drawn.
 
   What is typed goes from its gervaz form (`MishkaAutomation.Channels.Page.KeysForm`) to the platform
   and then into the sealed row, in this page's own process, which keeps it out of the log
@@ -44,8 +47,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
   alias MishkaAutomation.Channels.Platform.Guide
   alias MishkaAutomation.Resources.Changes.ChannelAccountStep
   alias MishkaAutomationWeb.Channels.{ConnectParts, Parts}
-  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.Socket.Broadcast
 
@@ -60,7 +63,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
       |> stream_configure(:rooms, dom_id: &"connect-room-#{&1.id}")
       |> stream(:rooms, [])
       |> Windows.attach(inline: ["connect-keys"])
-      |> Leave.attach()
+      |> Leave.attach(params: ["account", "new"], changed?: &Windows.inline_dirty?/1)
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&Topics.bots/1)
 
@@ -396,7 +399,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
 
       <Parts.pick_site :if={@all_sites} />
       <.steps :if={@account} {assigns} />
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

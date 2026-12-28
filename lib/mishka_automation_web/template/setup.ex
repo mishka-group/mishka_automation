@@ -57,7 +57,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
   (`MishkaAutomation.Template.Page.Kept`), until the workflow is made or another card is chosen.
   While the panel holds anything typed it says so to the page as a form does
   (`{:form_dirty, "template-setup", true}`), so a link off the page asks first
-  (`MishkaAutomationWeb.Leave`); `heard: :start_over` puts the template's own answers back.
+  (`MishkaCmsCoreWeb.Live.Admin.Leave`); `heard: :start_over` puts the template's own answers back.
 
   The order rule: a mark before or at the current step goes back to it, the next one is the main
   button (the questions are checked), one further on says `Finish "{step}" first.`

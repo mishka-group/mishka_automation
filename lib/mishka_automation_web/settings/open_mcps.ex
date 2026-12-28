@@ -21,9 +21,10 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
   alias MishkaAutomation.Hub.{Open, OpenLimits}
   alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Settings.{OpenLimitsForm, SitesForm}
-  alias MishkaAutomationWeb.{Components, Leave}
+  alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Runtime.States.SiteState
+  alias MishkaCmsCoreWeb.Live.Admin.Leave
   alias MishkaGervaz.Toast
 
   @form "hub-open-sites"

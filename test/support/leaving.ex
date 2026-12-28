@@ -4,8 +4,9 @@
 
 defmodule MishkaAutomation.Test.Leaving do
   @moduledoc """
-  What the browser's guard of a page with a form in it sends (`MishkaAutomationWeb.Leave`), and
-  whether the page asked. A test that uses it imports `Phoenix.LiveViewTest` as every page test does.
+  What the browser's guard of a page with a form in it sends
+  (`MishkaCmsCoreWeb.Live.Admin.Leave`), and whether the page asked. A test that uses it imports
+  `Phoenix.LiveViewTest` as every page test does.
   """
 
   import ExUnit.Assertions
@@ -22,7 +23,7 @@ defmodule MishkaAutomation.Test.Leaving do
       render_submit: 3
     ]
 
-  @guard "#automation-leave-guard"
+  @guard "#admin-leave-guard"
 
   @doc "A link to `to` was pressed; with `step: true` it is a held Back, with `patch: true` a patch."
   @spec leave(struct(), String.t(), keyword()) :: String.t()

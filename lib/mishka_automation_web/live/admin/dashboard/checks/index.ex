@@ -41,10 +41,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   alias MishkaAutomation.{Events, Topics}
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.Checks.{EvalSet, Section}
-  alias MishkaAutomationWeb.{Components, Leave, Routes, SidebarMenu, UIAdapter, Undo}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter, Undo}
   alias MishkaAutomationWeb.Evals.Pill
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Windows}
   alias MishkaGervaz.Toast
   alias MishkaInstaller.Event.Hook
 
@@ -77,7 +77,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
     |> assign(head: PageParts.all(@page, :header_action, context), moved: MapSet.new())
     |> Ask.attach()
     |> Windows.attach()
-    |> Leave.attach()
+    |> Leave.attach(params: [])
     |> assign(:shown_windows, [])
     |> attach_hook(:checks_windows, :after_render, &closed/1)
     |> Toast.attach()
@@ -250,7 +250,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
       />
       <.section :for={part <- Map.get(@placed, "other", [])} part={part} context={@context} />
 
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

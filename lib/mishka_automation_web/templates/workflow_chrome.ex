@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Templates.WorkflowParts, as: Parts
   alias MishkaAutomationWeb.UIAdapter
+  alias MishkaCmsCore.Localized
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
 
@@ -62,18 +63,6 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
       %{^filter => %{} = read} -> Map.get(read, to_string(name)) || 0
       _not_read -> nil
     end
-  end
-
-  @doc "A whole number with its thousands marked: 1,040."
-  @spec number(integer() | nil) :: String.t()
-  def number(nil), do: "0"
-
-  def number(n) when is_integer(n) do
-    n
-    |> Integer.to_string()
-    |> String.reverse()
-    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
-    |> String.reverse()
   end
 
   @doc """
@@ -138,7 +127,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
           <span class={["h-[7px] w-[7px] rounded-[2px]", Design.workflow_state(state).dot]}></span>
           {chip_label(state)}
           <Components.count_loading :if={is_nil(count)} />
-          <span :if={count} class={Components.mono_font()}>{number(count)}</span>
+          <span :if={count} class={Components.mono_font()}>{Localized.number(count)}</span>
         </button>
       </div>
       <button
@@ -290,7 +279,6 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
       total ->
         gettext(
           ".input {$count :number}\n.match $count\none {{{$count} workflow}}\n* {{{$count} workflows}}",
-          count: number(total),
           count: total
         )
     end
@@ -303,7 +291,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     shown = Shared.table_counts(state).shown
 
     cond do
-      archived?(state) -> gettext("{$count} archived", count: number(total))
+      archived?(state) -> gettext("{$count} archived", count: Localized.number(total))
       total == 0 -> gettext("Nothing to show")
       true -> showing(state, total, shown)
     end
@@ -316,15 +304,16 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     to = min(total, from + (shown |> max(1) |> min(per)) - 1)
 
     gettext("Showing {$from} to {$to} of {$total}",
-      from: number(from),
-      to: number(to),
-      total: number(total)
+      from: Localized.number(from),
+      to: Localized.number(to),
+      total: Localized.number(total)
     )
   end
 
   @doc """
-  The dark selection bar, while a row is ticked: how many, "Select all <total> that match", the
-  bulk actions, the rule of levels and the close button.
+  The dark selection bar, while a row is ticked: how many, and how many more the filters hide,
+  "Select all <total> that match", the bulk actions that fit the open view (their `visible`), the
+  rule of levels and the close button.
   """
   attr(:state, :map, required: true)
   attr(:static, :map, required: true)
@@ -339,6 +328,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     assigns =
       assigns
       |> assign(:count, count)
+      |> assign(:hidden, hidden(state, count))
+      |> assign(:actions, Enum.filter(assigns.static.bulk_actions, &fits?(&1, state)))
       |> assign(:show?, state.select_all? or count > 0)
       |> assign(:all_match?, state.select_all?)
       |> assign(:total, total)
@@ -354,9 +345,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
       data-testid="workflows-selection"
     >
       <span class="text-[12.5px] font-bold" data-testid="workflows-selection-count">
-        {if @all_match?,
-          do: gettext("All {$count} that match are selected", count: number(@count)),
-          else: gettext("{$count} selected", count: number(@count))}
+        {selected_text(@count, @hidden, @all_match?)}
       </span>
       <button
         :if={@offer_all?}
@@ -366,11 +355,11 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
         data-testid="workflows-select-all-match"
         class="cursor-pointer border-0 bg-transparent p-0 text-xs font-extrabold text-[#b9b6ff] underline"
       >
-        {gettext("Select all {$count} that match", count: number(@total))}
+        {gettext("Select all {$count} that match", count: Localized.number(@total))}
       </button>
       <span class="h-[18px] w-px bg-white/20"></span>
       <button
-        :for={action <- @static.bulk_actions}
+        :for={action <- @actions}
         type="button"
         phx-click="bulk_action"
         phx-value-action={action.name}
@@ -398,6 +387,26 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     """
   end
 
+  defp selected_text(count, _hidden, true),
+    do: gettext("All {$count} that match are selected", count: Localized.number(count))
+
+  defp selected_text(count, 0, false),
+    do: gettext("{$count} selected", count: Localized.number(count))
+
+  defp selected_text(count, hidden, false),
+    do:
+      gettext("{$count} selected, {$hidden} hidden by the filters",
+        count: Localized.number(count),
+        hidden: Localized.number(hidden)
+      )
+
+  # The ticked rows the list doesn't hold now: a bulk action leaves them out.
+  defp hidden(%{select_all?: true}, _count), do: 0
+  defp hidden(state, count), do: MapSet.size(state.selected_ids) - count
+
+  defp fits?(%{visible: visible}, state) when is_function(visible, 1), do: visible.(state)
+  defp fits?(%{visible: visible}, state), do: visible in [nil, state.archive_status]
+
   @doc "Whether every row on the page is ticked."
   @spec page_ticked?(map()) :: boolean()
   def page_ticked?(%{shown_ids: shown} = state) do
@@ -419,8 +428,12 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     Enum.reduce(ids, %JS{}, &JS.push(&2, "toggle_select", value: %{id: &1}, target: myself))
   end
 
-  @doc "The pages under the lanes: \"Show 20 / 50 a page\" and the page buttons of #28."
+  @doc """
+  The pages under the lanes: "Show 20 / 50 a page" (the table's `page_size_options`) and the page
+  buttons of #28.
+  """
   attr(:state, :map, required: true)
+  attr(:static, :map, required: true)
 
   def pages(assigns) do
     state = assigns.state
@@ -450,7 +463,13 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
           data-testid="workflows-per"
           class="h-7 cursor-pointer rounded-lg border border-[#ecebe6] bg-[#faf9f6] px-1.5 text-[11.5px] font-bold text-[#3a382f] outline-none"
         >
-          <option :for={size <- [20, 50]} value={size} selected={size == @per}>{size}</option>
+          <option
+            :for={size <- @static.page_size_options}
+            value={size}
+            selected={size == @per}
+          >
+            {size}
+          </option>
         </select>
         {gettext("a page")}
       </form>

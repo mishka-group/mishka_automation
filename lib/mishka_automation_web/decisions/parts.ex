@@ -23,11 +23,11 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.{Card, Settings}
-  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.{AnswerFixPanel, Asker, Draft, ToolKey}
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Page, as: RunPage
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
 
@@ -255,7 +255,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   """
   @spec given_words(map(), String.t() | nil) :: String.t()
   def given_words(%{given_by_id: me} = card, me) when is_binary(me) do
-    names = [name: person(card.given_to), ago: ago(card.given_at)]
+    names = [name: person(card.given_to), ago: WorkflowParts.ago(card.given_at)]
 
     case Settings.email?(card.site_id) do
       true ->
@@ -273,20 +273,20 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   end
 
   def given_words(%{given_to_id: me, given_by_id: nil} = card, me),
-    do: gettext("This card was given to you {$ago}.", ago: ago(card.given_at))
+    do: gettext("This card was given to you {$ago}.", ago: WorkflowParts.ago(card.given_at))
 
   def given_words(%{given_to_id: me} = card, me),
     do:
       gettext("{$name} gave you this card {$ago}.",
         name: person(card.given_by),
-        ago: ago(card.given_at)
+        ago: WorkflowParts.ago(card.given_at)
       )
 
   def given_words(%{given_by_id: nil} = card, _me),
     do:
       gettext("This card was given to {$name} {$ago}.",
         name: person(card.given_to),
-        ago: ago(card.given_at)
+        ago: WorkflowParts.ago(card.given_at)
       )
 
   def given_words(card, _me),
@@ -294,7 +294,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
       gettext("{$giver} gave this card to {$name} {$ago}.",
         giver: person(card.given_by),
         name: person(card.given_to),
-        ago: ago(card.given_at)
+        ago: WorkflowParts.ago(card.given_at)
       )
 
   @doc """
@@ -312,33 +312,6 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   def waited(seconds) when seconds < 60, do: gettext("{$n} s", n: seconds)
   def waited(seconds) when seconds < 3600, do: gettext("{$n} min", n: div(seconds, 60))
   def waited(seconds), do: gettext("{$n} h", n: div(seconds, 3600))
-
-  @doc """
-  How long ago `at` was, in the design's words: "just now" within a minute, "12 min ago" and "3 h
-  ago" within a day, "2 days ago" within a week, and the day ("9 Nov") before that.
-  """
-  @spec ago(DateTime.t() | nil, DateTime.t()) :: String.t()
-  def ago(at, now \\ DateTime.utc_now())
-  def ago(nil, _now), do: ""
-
-  def ago(at, now) do
-    case max(DateTime.diff(now, at), 0) do
-      seconds when seconds < 60 ->
-        gettext("just now")
-
-      seconds when seconds < 86_400 ->
-        gettext("{$time} ago", time: waited(seconds))
-
-      seconds when seconds < 604_800 ->
-        gettext(
-          ".input {$count :number}\n.match $count\none {{1 day ago}}\n* {{{$count} days ago}}",
-          count: div(seconds, 86_400)
-        )
-
-      _older ->
-        SiteClock.text(at, "%-d %b")
-    end
-  end
 
   @doc "Seconds left under which a card's time left turns amber."
   @spec warn() :: pos_integer()
@@ -735,7 +708,9 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
           data-testid="card-line"
         >
           <div class="text-[12.5px] font-medium leading-[1.6] text-[#3a382f]">{line.text}</div>
-          <div class="text-[11px] font-medium text-[#6f6d68]">{line.by} · {ago(line.at)}</div>
+          <div class="text-[11px] font-medium text-[#6f6d68]">
+            {line.by} · {WorkflowParts.ago(line.at)}
+          </div>
         </li>
       </ul>
       <p class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]">
@@ -848,10 +823,20 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
     title =
       case card.answer_kind do
-        :approved -> gettext("{$who} approved it {$ago}", who: who, ago: ago(card.answered_at))
-        :rejected -> gettext("{$who} rejected it {$ago}", who: who, ago: ago(card.answered_at))
-        :changes -> gettext("{$who} sent it back {$ago}", who: who, ago: ago(card.answered_at))
-        _answered -> gettext("{$who} answered {$ago}", who: who, ago: ago(card.answered_at))
+        :approved ->
+          gettext("{$who} approved it {$ago}", who: who, ago: WorkflowParts.ago(card.answered_at))
+
+        :rejected ->
+          gettext("{$who} rejected it {$ago}", who: who, ago: WorkflowParts.ago(card.answered_at))
+
+        :changes ->
+          gettext("{$who} sent it back {$ago}",
+            who: who,
+            ago: WorkflowParts.ago(card.answered_at)
+          )
+
+        _answered ->
+          gettext("{$who} answered {$ago}", who: who, ago: WorkflowParts.ago(card.answered_at))
       end
 
     capitalized(title)

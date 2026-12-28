@@ -100,7 +100,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   alias MishkaAutomationWeb.{
     Components,
     Helpers,
-    Leave,
     PageFilters,
     PageRead,
     RecordSite,
@@ -111,7 +110,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Settings.{CatalogCells, ConnectionCells, Frame}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.{AsyncResult, JS}
 
@@ -179,7 +179,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       |> stream_configure(:models, dom_id: &"provider-model-#{&1.key}")
       |> stream(:models, [])
       |> Windows.attach(inline: [@limits], start_over: :round)
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(
         &(Topics.models(&1) ++ Topics.spend(&1) ++ Topics.connections(&1))
@@ -1698,7 +1698,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               ]}
               data-testid={"provider-job-calls-" <> job.id}
             >
-              {(@reads? && Frame.number(Map.get(@job_calls, job.id, 0))) || "—"}
+              {(@reads? && Localized.number(Map.get(@job_calls, job.id, 0))) || "—"}
             </span>
           </div>
           <div
@@ -1851,7 +1851,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
                     data-testid="provider-model-calls"
                   >
                     <Components.card_label>{gettext("Calls today")}</Components.card_label>
-                    {(@reads? && Frame.number(model.calls)) || "—"}
+                    {(@reads? && Localized.number(model.calls)) || "—"}
                   </span>
                   <span
                     class={[Components.pinned_actions(:row), "gap-3"]}
@@ -2324,7 +2324,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
             <Components.drawer_rows rows={[
               {gettext("Does the job"), jobs_of(@model, @jobs)},
               {gettext("Calls today"),
-               (@reads? && Frame.number(Map.get(@model_calls, @model.id, 0))) || "—"},
+               (@reads? && Localized.number(Map.get(@model_calls, @model.id, 0))) || "—"},
               {gettext("Price for 1M tokens in"), price_row(@model.price_in, @own_hardware?)},
               {gettext("Price for 1M tokens out"), price_row(@model.price_out, @own_hardware?)},
               {gettext("Price for 1M cached tokens in"),
@@ -2409,7 +2409,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         </:footer>
       </Windows.drawer>
 
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -2789,13 +2789,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       %{
         label: gettext("Calls today"),
         testid: "provider-stat-calls",
-        value: Frame.number(numbers.calls),
+        value: Localized.number(numbers.calls),
         note: calls_note(provider, numbers)
       },
       %{
         label: gettext("Refused this week"),
         testid: "provider-stat-refused",
-        value: Frame.number(numbers.refused),
+        value: Localized.number(numbers.refused),
         note: refused_note(numbers.refused)
       },
       %{

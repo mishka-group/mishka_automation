@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Evals.Report.Range do
 
   alias MishkaAutomation.Evals
   alias MishkaAutomation.Evals.Sentences
-  alias MishkaAutomation.SiteClock
+  alias MishkaCmsCore.Localized
 
   @impl true
   def measure(_results, %{run: run}) do
@@ -59,7 +59,7 @@ defmodule MishkaAutomation.Evals.Report.Range do
         "{$asked} were asked now, {$reused} did not change and keep their result of {$date}.",
         asked: run.cases - reused,
         reused: reused,
-        date: SiteClock.text(from, "%-d %b %Y")
+        date: Localized.date(from, :yMMMd)
       )
 
   defp kept_from(_run), do: nil

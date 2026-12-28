@@ -49,12 +49,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   }
 
   alias MishkaAutomationWeb.Coding.{Pairing, Parts, PullCard, WaysCard, WorkspaceCard}
-  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Evals.Pill
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, Windows}
   alias MishkaGervaz.Toast
 
   @impl true
@@ -81,7 +81,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
       |> WorkspaceCard.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
-      |> Leave.attach()
+      |> Leave.attach(params: [])
       |> Toast.attach()
       |> LivePage.follow(&(Topics.coding(&1) ++ Topics.hub_clients(&1)))
 
@@ -365,7 +365,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
       <NewTask.window tasking={@tasking} round={@form_round} user={@current_user} />
       <PullCard.drawer verb={@verb} />
       <WorkspaceCard.window hosting?={@hosting?} round={@form_round} user={@current_user} />
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

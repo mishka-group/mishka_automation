@@ -29,6 +29,8 @@ defmodule MishkaAutomationWeb.Pickers do
       `key_people/2` those of them who may use the MCP a new hub key is for;
       `person_label/2` says each as `Name - email - site name` (or `- master`), and
       `search_people/2` finds them by name or address (`MishkaAutomationWeb.PersonSearch`);
+    * `card_people/2`: those of `people/2` who can answer the cards of a workflow; `answerer_label/2` says
+      of one a form holds already that they no longer can, and `shut_out/2` how many;
     * `projects/2`: that site's projects the person may make a workflow in: every one for a master
       or a holder of all of Automation, else those they are an editor or publisher of;
       `project_label/2` tells two of one name apart, and names the site for a master;
@@ -58,7 +60,7 @@ defmodule MishkaAutomationWeb.Pickers do
   require Ash.Query
 
   alias MishkaAutomation.Bots.Account
-  alias MishkaAutomation.{CodingMachine, People, ProjectMember}
+  alias MishkaAutomation.{CodingMachine, Decisions, People, ProjectMember}
   alias MishkaAutomation.Resources.Changes.KeepWish
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Workflow
@@ -130,6 +132,20 @@ defmodule MishkaAutomationWeb.Pickers do
     |> Ash.Query.filter(
       is_nil(site_id) or id in ^List.wrap(owner) or exists(permissions, ^allowed)
     )
+  end
+
+  @doc """
+  A picker of who answers the cards of a workflow: those of `people/2` who can open Decisions
+  (`MishkaAutomation.Decisions.People.opens_decisions/0`), as nobody else may answer a card that names
+  them. Each is marked as such, which `answerer_label/2` reads: a person the form holds already and this
+  leaves out is read without it.
+  """
+  @spec card_people(Ash.Query.t(), map()) :: Ash.Query.t()
+  def card_people(query, state) do
+    query
+    |> people(state)
+    |> Ash.Query.filter(^Decisions.People.opens_decisions())
+    |> Ash.Query.calculate(:opens_decisions, :boolean, expr(not is_nil(id)))
   end
 
   @doc """
@@ -238,16 +254,57 @@ defmodule MishkaAutomationWeb.Pickers do
   end
 
   @doc """
-  What a person who answers the cards of a workflow reads as in its settings (`person_label/2`), and one
-  who is of another site by now as such: they are asked no more, and only a master reads who they are.
+  What a person who answers the cards of a workflow reads as (`person_label/2`), one who is of another
+  site by now as such: they are asked no more, and only a master reads who they are. One who cannot open
+  Decisions now (`card_people/2` left them out) reads as such too; a site's own people are not told so of a
+  master.
   """
   @spec answerer_label(map(), map()) :: String.t()
   def answerer_label(%{site_id: theirs} = person, state) do
     own = site_id(state)
 
-    case is_binary(theirs) and is_binary(own) and theirs != own do
-      true -> gettext("{$name}, no longer of this site", name: left(person, state))
-      false -> person_label(person, state)
+    cond do
+      is_binary(theirs) and is_binary(own) and theirs != own ->
+        gettext("{$name}, no longer of this site", name: left(person, state))
+
+      opens_decisions?(person) or (is_nil(theirs) and not master?(state)) ->
+        person_label(person, state)
+
+      true ->
+        shut_out_label(person_label(person, state))
+    end
+  end
+
+  defp opens_decisions?(person),
+    do: match?(%{opens_decisions: true}, Map.get(person, :calculations))
+
+  defp shut_out_label(name), do: gettext("{$name}, cannot open Decisions now", name: name)
+
+  @doc """
+  That some of the people the field `name` of a form holds cannot open Decisions now, how many, and who
+  answers in their place; nil for none. It counts the labels the field shows (`answerer_label/2`), so it
+  reads nothing.
+  """
+  @spec shut_out(map(), atom()) :: String.t() | nil
+  def shut_out(state, name) do
+    [before, rest] = "\n" |> shut_out_label() |> String.split("\n")
+
+    state
+    |> Map.get(:relation_options, %{})
+    |> get_in([name, :selected_options])
+    |> List.wrap()
+    |> Enum.count(fn {label, _id} ->
+      String.starts_with?(label, before) and String.ends_with?(label, rest)
+    end)
+    |> case do
+      0 ->
+        nil
+
+      count ->
+        gettext(
+          "{$count} of them cannot open Decisions now, so their cards wait for the others or a full admin.",
+          count: count
+        )
     end
   end
 

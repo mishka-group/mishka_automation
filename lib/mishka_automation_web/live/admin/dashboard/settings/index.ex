@@ -72,11 +72,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Leave, PageRead, Routes, UIAdapter, Undo}
+  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Windows}
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.settings_page()
@@ -134,7 +134,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
           "knowledge-voice"
         ]
       )
-      |> Leave.attach()
+      |> Leave.attach(params: ["section"])
       |> Toast.attach()
       |> assign(moved: MapSet.new())
       |> MishkaAutomationWeb.Live.tables(&topics/1, &Function.identity/1, halt: false)
@@ -687,7 +687,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
         </div>
       </div>
 
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

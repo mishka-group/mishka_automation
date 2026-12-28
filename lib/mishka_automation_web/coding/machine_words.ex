@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   alias MishkaAutomationWeb.Coding.{MachineChoices, TaskWords}
   alias MishkaAutomationWeb.{Design, Routes}
   alias MishkaAutomationWeb.Run.Words
-  alias MishkaAutomationWeb.Templates.RunRows
+  alias MishkaAutomationWeb.Templates.WorkflowParts
 
   @doc "What a page loads with a machine to say it."
   @spec loads() :: list()
@@ -34,7 +34,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   def state(%{state: :connected, kind: :mcp, seen_at: at}) do
     case DateTime.diff(DateTime.utc_now(), at) < 60 do
       true -> entry(:ok, gettext("Connected"), "mk-pulse-g")
-      false -> entry(:ok, gettext("Last call {$when}", when: RunRows.ago(at)))
+      false -> entry(:ok, gettext("Last call {$when}", when: WorkflowParts.ago(at)))
     end
   end
 
@@ -98,7 +98,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
         name: name,
         days: Machines.use_days(),
         count: count,
-        when: RunRows.ago(at)
+        when: WorkflowParts.ago(at)
       )
 
   @doc "What goes on when the key of `machine` is kept."
@@ -164,7 +164,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   def load(%{state: :not_paired}), do: gettext("its code ended")
 
   def load(%{state: state, seen_at: at}) when state in [:idle, :key_ended],
-    do: gettext("last seen {$when}", when: RunRows.ago(at))
+    do: gettext("last seen {$when}", when: WorkflowParts.ago(at))
 
   def load(%{state: :waiting} = machine), do: code_ends(machine)
 
@@ -200,10 +200,10 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   """
   @spec seen(CodingMachine.t()) :: String.t()
   def seen(%{seen_at: nil}), do: gettext("never")
-  def seen(%{kind: :mcp, seen_at: at}), do: RunRows.ago(at)
+  def seen(%{kind: :mcp, seen_at: at}), do: WorkflowParts.ago(at)
 
   def seen(%{seen_at: at} = machine),
-    do: if(open?(machine), do: gettext("now"), else: RunRows.ago(at))
+    do: if(open?(machine), do: gettext("now"), else: WorkflowParts.ago(at))
 
   @doc "The label of its agent, or its key once the agent's extension is gone."
   @spec agent(CodingMachine.t()) :: String.t()
