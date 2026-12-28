@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Triggers.{Gather, Taps, Waiting}
   alias MishkaAutomationWeb.{Design, Needs}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.Tabs.Settings
   alias MishkaCmsCore.Localized
 
@@ -220,7 +221,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   def last(trigger) do
     case [trigger.last_fired_at, last_run_at(trigger)] |> Enum.reject(&is_nil/1) do
       [] -> gettext("last: never")
-      times -> gettext("last: {$when}", when: Localized.ago(Enum.max(times, DateTime)))
+      times -> gettext("last: {$when}", when: WorkflowParts.ago(Enum.max(times, DateTime)))
     end
   end
 
@@ -241,7 +242,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
       :eq ->
         gettext(
           ".input {$count :number}\n.match $count\none {{Stopped once today: the chain was deeper than the site allows. Last {$when}.}}\n* {{Stopped {$count} times today: the chain was deeper than the site allows. Last {$when}.}}",
-          when: Localized.ago(at),
+          when: WorkflowParts.ago(at),
           count: count
         )
 
@@ -274,7 +275,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   def unstarted(%{note: note, inserted_at: at}),
     do:
       gettext("The last time started nothing, {$when}: {$why}",
-        when: Localized.ago(at),
+        when: WorkflowParts.ago(at),
         why: note
       )
 
