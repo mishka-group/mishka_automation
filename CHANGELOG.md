@@ -10,6 +10,9 @@
 - An approval or a question can be urgent, in its step's Setup. Its card stands before the others you may answer, the
   card, the list, the bell and the email say "Urgent", and Decisions shows the urgent ones alone.
 - The Audit says no more that a signal starts its own workflow for ever when a person's yes stands before it.
+- With one workflow open in two tabs, the Assistant's box goes with the draft at once: the tab that takes it can ask, and
+  the other says why it can't. A page that only watches is refused before a model is asked, the Audit's Fix too; before,
+  such a message was answered, paid for, and changed nothing.
 - The Assistant tab of the page editor and of the workflow editor has the look of its design: who answers and with which
   model, how many revisions the talk made, "Advanced settings" that name the model and lead who may to where it is set,
   your words in a violet bubble with the element or the step they are about, and each answer in a card with its revision,

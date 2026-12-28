@@ -1304,6 +1304,9 @@ A person says what they want about a workflow, and one message changes its draft
   2,000 letters, and the step chosen on the canvas (`about:`), which "this step" means. At a limit it
   ends `stopped` and says which one; what landed stays, as one undo step, and when nothing in it has to
   be fixed the person reads that it is ready to look at.
+- **Only the page that holds the draft asks** (`Builder.Door.holds/1`, called in the page's own process): a
+  page that watches, looks at a version or runs a preview gets the reason in one sentence, before anything
+  is kept or a model is asked; so does the Audit's Fix.
 - **One message at a time** for a workflow. `Assistant.stop/2` ends the answer that works,
   `Assistant.clear/2` the talk. What looks like a key in a message is hidden before it is kept or sent.
 - **How it builds** is the skill `building-a-workflow`; a site's own skill of that name takes its place.
@@ -1374,9 +1377,13 @@ starters; pressing one writes it into the box.
 | has an answer | the model's words; what changed, each line a press that chooses the part on the canvas; what it could not do and why; what to do next, first what holds a publish, each line on its part |
 | is asked back | the question, marked so, with its own answer box |
 | changes their mind | one Restore a message; when something was changed after it, how much goes with it, asked first |
-| only watches | the talk and the work, live, and why there is no box |
+| only watches | the talk and the work, live, and why there is no box; the box goes with the draft at once, to the tab that takes it |
 | may not change the workflow | that, instead of the talk |
 | is over a budget | which one, and a link to it when they may read it |
+
+What the tab may do is drawn from what the page hands it now (`Assistant.Open.locked/1`: `editable?`, and
+`locked` from the next mishka_cms_builder), never from the session's lock alone: a page says that to its
+session after it is drawn, so while the tab is drawn the lock can be one drawing old.
 
 The page hears the talk (`Topics.assistant/1`) and the turns of the answer that works (`Topics.agent/1`),
 and hands each message to the tab, which named itself with `{:automation_listens, {module, id}}`

@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
   import MishkaCmsCore.Test.Admin
   import MishkaCmsCore.Test.Text
 
-  alias MishkaAutomation.AI.Assistant
+  alias MishkaAutomation.AI.{Assistant, Hooks}
   alias MishkaAutomation.{AssistantMessage, StepRun, StepTypeSwitch}
   alias MishkaAutomation.Test.{AI, AssistantPage}
   alias MishkaAutomationWeb.Builder.WorkflowKind
@@ -519,6 +519,90 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     assert said(second, "assistant-changed") =~ ~s(Added the step "Say hello" to "Main".)
     refute has_element?(second, "[data-testid=assistant-ask-again]")
     assert Enum.count(messages(ctx), &(&1.role == :person and &1.text == "Say hello.")) == 2
+  end
+
+  describe "one workflow in two tabs of one person" do
+    setup ctx do
+      first = tab(ctx.admin, ctx.workflow)
+      second = tab(ctx.admin, ctx.workflow)
+      seen(first)
+      %{first: first, second: second}
+    end
+
+    test "the box goes with the draft at once, to the tab that takes it and back", ctx do
+      %{first: first, second: second} = ctx
+      assert only_box?(second, first)
+
+      first |> element("[phx-click=claim_hold]") |> render_click()
+      seen(second)
+      assert only_box?(seen(first), second)
+      assert held(second) =~ ~r/another (tab|page)/i
+
+      second |> element("[phx-click=claim_hold]") |> render_click()
+      seen(first)
+      assert only_box?(seen(second), first)
+      assert held(first) =~ ~r/another (tab|page)/i
+    end
+
+    test "the tab that watches is refused in a sentence before a model is asked", ctx do
+      %{first: first} = ctx
+      document = document(ctx.workflow)
+
+      # What a browser may still send from a box drawn before the draft went.
+      assert {:error, sentence} =
+               in_page(first, fn -> Assistant.ask(document, "Say hello.", ctx.admin) end)
+
+      assert sentence =~ "in another tab. Press Edit here"
+
+      assert {:error, ^sentence} =
+               in_page(first, fn ->
+                 wish = %{text: "Fix this.", node_id: "wait", reason: :audit}
+                 Hooks.AssistantTab.take(session(ctx.workflow), wish, ctx.admin)
+               end)
+
+      drain()
+      assert messages(ctx) == []
+      refute_received {:ai_stand_in, _port, _seen}
+    end
+
+    test "the kept sentence of Describe it waits for the tab that holds the draft", ctx do
+      document = document(ctx.workflow)
+      subject = %{kind: document.kind, id: document.id, site_id: ctx.site.id}
+      {:ok, _said} = AssistantMessage.said(subject, ctx.admin.id, %{text: "Say hello."})
+
+      assert {:error, sentence} =
+               in_page(ctx.first, fn -> Assistant.ask_kept(document, ctx.admin) end)
+
+      assert sentence =~ "in another tab"
+      assert [%{role: :person}] = messages(ctx)
+    end
+  end
+
+  defp only_box?(editing, watching) do
+    has_element?(editing, @box) and not has_element?(editing, "[data-testid=assistant-held]") and
+      not has_element?(watching, @box) and
+      has_element?(watching, "[data-testid=assistant-held]")
+  end
+
+  defp held(view), do: view |> element("[data-testid=assistant-held]") |> render()
+
+  defp document(workflow) do
+    session = session(workflow)
+    %{kind: session.section, id: workflow.id, token: session.token}
+  end
+
+  # Runs `call` in the process of the page `view`, as an event of its own does.
+  defp in_page(view, call) do
+    test = self()
+    ref = make_ref()
+
+    :sys.replace_state(view.pid, fn state ->
+      send(test, {ref, call.()})
+      state
+    end)
+
+    assert_received {^ref, answer}
+    answer
   end
 
   test "somebody else who takes the draft over in the middle is named", ctx do

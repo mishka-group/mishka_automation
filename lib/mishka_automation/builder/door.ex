@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Builder.Door do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Builder.WorkflowKind
-  alias MishkaCmsBuilder.{Assistant, Hold}
+  alias MishkaCmsBuilder.{Assistant, DocumentSession, Hold}
 
   @doc "Whether mishka_cms_builder is installed."
   @spec there?() :: boolean()
@@ -25,6 +25,18 @@ defmodule MishkaAutomation.Builder.Door do
       gettext(
         "The assistant works in the workflow builder, and mishka_cms_builder is not installed here."
       )
+
+  @doc """
+  Whether the page that calls holds the document of `token`: `{:error, sentence}` says why it only
+  watches (`MishkaCmsBuilder.DocumentSession.locked/2`).
+  """
+  @spec holds(String.t()) :: :ok | {:error, String.t()}
+  def holds(token) do
+    case there?() && DocumentSession.locked(token) do
+      "" <> sentence -> {:error, sentence}
+      _none -> :ok
+    end
+  end
 
   @doc "Opens an ask of the assistant `key` for `person`, whose page is the calling process (`MishkaCmsBuilder.Assistant.ask/3`)."
   @spec open(String.t(), String.t(), map()) :: {:ok, String.t()} | {:error, String.t()}
