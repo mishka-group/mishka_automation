@@ -69,7 +69,7 @@ gets forty cards a day reads none of them.
 ## What follows
 
 - The column is `mishka_automation_hub_clients.live_alone`; a host makes its migration.
-- With the core of today the switch works for every rule that names a `when`. The two lists and `alone`
-  come with the core's and the blog's next releases.
+- The switch works for every rule that names a `when`. The core says the two lists and `alone` of its own
+  records from 0.0.11-alpha.3 on; the blog says them with its next release.
 - Held by `hub/live_alone_test.exs` (the two lists, what the switch lifts and what it does not, who may
   turn it) and `hub_row_rules_page_test.exs` (the page).

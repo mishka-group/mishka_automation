@@ -3,6 +3,18 @@
 ## 0.0.1
 
 - Initial version
+- Automation runs on mishka_cms_core 0.0.11-alpha.3 and mishka_cms_builder 0.0.6-alpha.3. What an admin sees of it:
+  - The Audit counts what stops a publish, such as a missing connection or the first try, as "to fix" and no more as a
+    warning. "Saved" and History tell the time on the site's own clock.
+  - The numbers beside Workflows, Decisions and Bots are shown to who reads all they count. They and those of the band
+    "Master view" and of the site switch move on an open page, at most once a second.
+  - Capture takes sound recordings (mp3, m4a, wav, ogg) beside video.
+  - "Seen by a page" of a receipt is said also when the page was open on another server of the site.
+  - On a phone the page of one thing has its back arrow in the bar, in the menu button's place.
+  - A workflow that answers "before create" of a page is asked also when a master makes the page.
+  - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
+    whatever the Library says. One that is not active, and the words of a draft, are changed at once.
+  - A person's agents are signed out also when an admin or a master sets a new password for them or removes it.
 - A webhook takes an event sent as a form too, the other content type GitHub offers. Before, the run started with the
   event as one long text, and every workflow made for GitHub ended with "nothing to do".
 - "Try it" of "First review of a pull request" and "Write release notes" reads a small sample change, or a sample release
@@ -49,7 +61,7 @@
   your text still there; before, the end of a longer text was cut without a word.
 - A starter pressed right after typing is written after what you typed; before, the text went.
 - Fix in the Audit hands a finding nobody has a fix for to the assistant, in both editors: it opens the Assistant tab and
-  works there. It needs the next mishka_cms_builder; until then such a finding says "Show me".
+  works there.
 - A captured spreadsheet whose cell holds several lines stays one table: the lines of such a cell stand on one. Before,
   the row broke off there and the rest of the table was read as text.
 - A table of a note keeps a cell with a pipe in it as one cell: `\|` is read as `|`, also inside code, and a table that
@@ -281,8 +293,7 @@
   by email too, however many cards wait; it then says how many ("12 decisions wait for you") and opens the deck. A card
   given to somebody else reminds that person too, from the start.
 - A reminder in the bell stays true: a person has one unread reminder of a site, it says how many decisions wait now, and
-  it goes once they are answered, by whomever. It needs the core release after 0.0.11-alpha.2; until then a reminder stays
-  until it is read.
+  it goes once they are answered, by whomever.
 - A call of a model provider that fails is one line in the server's log: the provider, the model, the site, the status
   and the kind of failure.
 - A connected server that stays down is asked less and less often, once an hour at the longest, and its page says when
@@ -828,8 +839,8 @@
 - Settings, Models: "Save the jobs" stays in sight while a lower row is changed, and "Changes not saved" goes when
   every job is as it was.
 - The number beside Workflows, Decisions and Bots is for who reads all it counts, since it is the whole site's: a person
-  with a role in some projects opens the page, which lists and counts theirs. So it is in the phone's bar, and in the
-  menu with the next release of the core.
+  with a role in some projects opens the page, which lists and counts theirs. So it is in the phone's bar and in the
+  menu.
 - The step after a Classify step runs whichever label it picks, with "May answer unsure" on or off: each label used to
   end the run there, and with it off the workflow could not be published. An Otherwise pipe takes each label with no
   pipe of its own. The card says how many answers go on, and "Compare with live" and the Publish window name the
