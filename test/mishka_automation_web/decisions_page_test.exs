@@ -2449,7 +2449,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       run!(ctx, "First", [ask("ask", "Approve the first post")])
       run!(ctx, "Second", [ask("ask", "Approve the second post")])
 
-      {:ok, view, _html} = live(ctx.conn, @path)
+      # The refusal's words ask to be shared, on a card of its own that names who holds the
+      # permission. The next one is the publisher's, whose role this person has in the project.
+      {:ok, view, _html} = live(log_in(build_conn_for_host(), ctx.admin), @path)
       render_async(view)
       [first_id, second_id] = deck_ids(view)
 

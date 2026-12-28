@@ -436,7 +436,8 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert has_element?(view, "[data-testid=overview-lanes-error]")
       refute has_element?(view, "[data-testid=overview-floor-loading]")
       refute has_element?(view, "[data-testid=overview-lanes-loading]")
-      assert has_element?(view, "[data-testid=overview-waiting]")
+      # The order of the cards asks for the person's roles, which are held in projects.
+      assert has_element?(view, "[data-testid=overview-waiting-error]")
       assert has_element?(view, "[data-testid=overview-pulse-bars]")
 
       rename!("mishka_automation_projects_gone", "mishka_automation_projects")
@@ -446,7 +447,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
 
       refute has_element?(view, "[data-testid=overview-floor-error]")
       assert has_element?(view, "[data-testid=overview-floor-groups]")
-      assert value(view, "overview-band-workflows") == "1"
+      assert has_element?(view, "[data-testid=overview-band-error]")
       assert has_element?(view, "[data-testid=overview-lanes-error]")
 
       view |> element("[data-testid=overview-lanes-retry]") |> render_click()

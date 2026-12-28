@@ -105,7 +105,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   require Ash.Query
 
   alias MishkaAutomation.CardClass
-  alias MishkaAutomation.Decisions.{AnswerForm, Audience, ChangesForm, DeckForm, GiveForm, People}
+  alias MishkaAutomation.Decisions.{AnswerForm, ChangesForm, DeckForm, GiveForm, People}
   alias MishkaAutomation.Decisions.{Card, CardForm, NamedRecords, RejectForm, RulesForm, Settings}
   alias MishkaAutomation.Engine.CoveredWrites
   alias MishkaAutomation.Hub.AskedCard
@@ -419,7 +419,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   # What the page draws of a card, and its group and its end, by which its place in the deck is counted.
   defp loads(opts) do
-    person = Audience.args(opts[:actor])
+    person = DeckOrder.args(opts[:actor])
     Parts.run_loads() ++ [deck_group: person, deck_end: person]
   end
 

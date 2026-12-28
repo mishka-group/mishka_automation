@@ -11,6 +11,7 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
 
   alias MishkaAutomation.Decisions.{Audience, People}
   alias MishkaAutomation.People.{Roster, Tiles}
+  alias MishkaAutomation.Resources.Preparations.DeckOrder
   alias MishkaAutomation.Resources.Validations.MayAnswer
   alias MishkaAutomation.Test.{AudienceGen, AudienceReference}
   alias MishkaAutomation.Wait
@@ -57,7 +58,7 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
       tenant: person.site_id
     )
     |> Ash.Query.filter(id in ^ids)
-    |> Ash.Query.load(deck_group: Audience.args(person))
+    |> Ash.Query.load(deck_group: DeckOrder.args(person))
     |> Ash.read!(authorize?: false)
     |> Map.new(&{&1.id, &1.deck_group})
   end

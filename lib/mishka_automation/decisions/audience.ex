@@ -344,8 +344,13 @@ defmodule MishkaAutomation.Decisions.Audience do
   Whether the card is `person`'s own to answer, and not one they see because they read every card of
   the site: it was given to them, or was given to nobody and names them (`named/2`), asks for a level
   they may raise the workflow to, or was opened by a sandbox try of theirs, the only ones they see.
+  Somebody known not to read every card (`person/3`) sees no others, so theirs are all but those given
+  to somebody else.
   """
   @spec own(person(), sites()) :: Ash.Expr.t()
+  def own(%{reads_all: false} = person, _sites),
+    do: expr(is_nil(given_to_id) or given_to_id == ^person.at)
+
   def own(person, sites) do
     expr(
       if is_nil(given_to_id) do

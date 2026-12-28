@@ -438,6 +438,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       description "Which group of the waiting deck the card stands in for the person, from 1."
       argument :person_id, :uuid, allow_nil?: false
       argument :person_site_id, :uuid
+      argument :reads_all, :boolean
     end
 
     calculate :deck_end,
@@ -446,6 +447,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       description "When the card ends, for one that stands in the deck by its end; nil for any other."
       argument :person_id, :uuid, allow_nil?: false
       argument :person_site_id, :uuid
+      argument :reads_all, :boolean
     end
 
     calculate :run_state,

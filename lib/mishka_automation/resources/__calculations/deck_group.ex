@@ -19,6 +19,9 @@ defmodule MishkaAutomation.Resources.Calculations.DeckGroup do
   | 10 | 10 | is one the person can only end, whichever of the others it would be: a call about somebody else's own note, or a note that is gone (`ends_only/1` and `note_gone/0` of `MishkaAutomation.Decisions.Audience`) |
   | 11 | 11 | is one the person can only read, such as a call that acts as a master, for a site's admin, or a question they asked themselves (`only_reads/1`) |
 
+  `reads_all` as in `MishkaAutomation.Resources.Calculations.WaitsFor`: what the reader's own
+  permissions say already makes the rule of whose a card is smaller.
+
   With `ends?: true` it is when the card ends instead (`deck_end`), for one of the groups 4 and 8, nil for any other:
   no agent's card is one, so what tells those apart is left out.
 
@@ -33,7 +36,7 @@ defmodule MishkaAutomation.Resources.Calculations.DeckGroup do
 
   @impl true
   def expression(opts, %{arguments: %{person_id: id} = arguments} = context) do
-    person = Audience.person(id, arguments[:person_site_id])
+    person = Audience.person(id, arguments[:person_site_id], arguments[:reads_all])
 
     case opts[:ends?] do
       true -> ends(person, id)
