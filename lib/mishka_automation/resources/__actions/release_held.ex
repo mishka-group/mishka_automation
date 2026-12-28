@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   (every five minutes, for each site), and the `:start_waiting` job of a workflow whose starts wait
   for their minute: the held runs of the site that may begin now begin, oldest first, under the
   start lock every fire takes (`Fire.locked/2`). Each starts with `:release`: queued, its time
-  limit counted from now, its job run as the person who started it.
+  limit counted from now, at the level its workflow has now, higher or lower than when it began to
+  wait, its job run as the person who started it.
 
   A held run begins while
 
@@ -201,6 +202,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
       :id,
       :site_id,
       :state,
+      :level,
       :max_parallel_runs,
       :max_run_seconds,
       :skipping_connection_id,
@@ -316,7 +318,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
       run
       |> Ash.Changeset.for_update(
         :release,
-        %{deadline_at: deadline(workflow)},
+        %{deadline_at: deadline(workflow), level_at_start: workflow.level},
         engine(run, actor)
       )
       |> Ash.update!()

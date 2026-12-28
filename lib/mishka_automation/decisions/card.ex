@@ -334,7 +334,7 @@ defmodule MishkaAutomation.Decisions.Card do
       |> Map.update!("next", &Enum.take(first ++ later(&1, finish), @max_next))
       |> Map.put("then", then_words(finish, after_steps))
       |> Map.merge(wants(given, step, run.site_id))
-      |> Map.put("why", why(gate?, class, run.level_at_start || 2))
+      |> Map.put("why", why(gate?, class, level(run)))
       |> Map.merge(
         ends(definition, step, step_id, {gate?, given["review"], is_binary(given["handed"])})
       )
@@ -354,6 +354,12 @@ defmodule MishkaAutomation.Decisions.Card do
       {:error, errors} -> {:error, errors}
     end
   end
+
+  # The level the gate went by: the run's, or its workflow's of now when that is lower.
+  defp level(%{level_at_start: own, workflow: %{level: now}}) when is_integer(now),
+    do: min(own || 2, now)
+
+  defp level(run), do: run.level_at_start || 2
 
   @called [:webhook, :bot]
 

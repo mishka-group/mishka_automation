@@ -57,9 +57,13 @@ defmodule MishkaAutomation.Engine.Walk do
       card is never approved").
     * Before a step acts, the level gate (`MishkaAutomation.Trust.Gate`) reads its kind and risk
       class against the run's `level_at_start`, or its group's level when that is lower (a step's
-      `level`): it runs alone, runs because a person's approval on
-      the way covers it, or waits on its own Decisions card (a `MishkaAutomation.Wait` of purpose
-      `:level_gate`). Approved, the step runs and is not asked again for its next attempts; refused or
+      `level`), or its workflow's level of now when that is lower: a lowered level holds for a run
+      that is going from its next step on, a raised one does not change it. The workflow's level is
+      read, one small select, only before a step that would run alone, or an agent's part, whose
+      tools ask by the same level; never at level 1, in a sandbox run, or for a step that asks
+      anyway. A step that woke with the answer to its own card or wait goes on. The step runs alone,
+      runs because a person's approval on the way covers it, or waits on its own Decisions card (a
+      `MishkaAutomation.Wait` of purpose `:level_gate`). Approved, the step runs and is not asked again for its next attempts; refused or
       timed out, it never runs and the owner stops the cursor (`stopped/2`). Its step run keeps
       what the gate did (`level_gate`). Nobody is asked about a step that cannot run whatever they
       answer (`MishkaAutomation.StepType`'s `cannot/2`: its tool is off, "Never" or gone): it fails
@@ -116,7 +120,7 @@ defmodule MishkaAutomation.Engine.Walk do
   its `exhausted_to` (nil when its path ends there), with `:site_id`, `:run_id`, `:from`, `:to` and `:exhausted_to`.
 
   `[:mishka_cms, :automation_level_gate, :checked]` when the level gate decides about a step that
-  acts, with `:site_id`, `:run_id`, `:step_id`, `:level`, `:kind`, `:risk_class` and `:way`
+  acts, with `:site_id`, `:run_id`, `:step_id`, `:level` (the one it went by), `:kind`, `:risk_class` and `:way`
   (`:alone`, `:covered`, `:asked` when a person already let it, `:ask`, `:refused`, `:blocked`
   by the site's blocklist, or `:cannot` when it would ask for a step that cannot run at all).
 
@@ -318,9 +322,10 @@ defmodule MishkaAutomation.Engine.Walk do
 
     given = state |> owner.given() |> at_visit(state.data, step["id"], visit)
 
+    {way, state} = way_now(state, step, facts, answer, {visit, resume})
+
     way =
-      state
-      |> way(step, facts, answer, visit)
+      way
       |> unless_needs(state, step, answer || resume)
       |> unless_cannot(state, step, given)
 
@@ -414,9 +419,74 @@ defmodule MishkaAutomation.Engine.Walk do
   defp gate_answer(%{"review" => answer}), do: {answer, nil}
   defp gate_answer(resume), do: {nil, resume}
 
+  # What the gate does with the step at the run's level, and again at the workflow's level of now when
+  # the step would act (`with_level_now/1`). A step that goes on with the answer to its own card or
+  # wait is not asked about again; only its tools go by the lower level.
+  defp way_now(state, step, facts, answer, {visit, resume}) do
+    state = Map.delete(state, :level_now)
+    way = way(state, step, facts, answer, visit)
+
+    case way == :alone or (way in [:asked, :covered] and facts.kind == :agent) do
+      true ->
+        now = with_level_now(state)
+
+        case went_on_own?(resume) or level(now, step) == level(state, step) do
+          true -> {way, now}
+          false -> {way(now, step, facts, answer, visit), now}
+        end
+
+      false ->
+        {way, state}
+    end
+  end
+
+  defp went_on_own?(%{"budget" => _room}), do: false
+  defp went_on_own?(resume), do: is_map(resume)
+
+  @doc """
+  The cursor's state with its workflow's level as it stands now under `:level_now`, which the gate
+  goes by when it is lower than the run's. One small select; none for a sandbox run, which no level
+  holds, and for one that began at level 1.
+  """
+  @spec with_level_now(state()) :: state()
+  def with_level_now(%{run: %{sandbox: true}} = state), do: state
+  def with_level_now(%{run: %{level_at_start: 1}} = state), do: state
+
+  def with_level_now(%{run: %{workflow_id: id, site_id: site_id}} = state) do
+    MishkaAutomation.Workflow
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.select([:level])
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+    |> case do
+      %{level: level} -> Map.put(state, :level_now, level)
+      nil -> state
+    end
+  end
+
+  @doc """
+  Why `step` of a chunk may not run now, since its workflow's level was lowered while the run went and a
+  person is asked about it now, or nil: no item of a chunk can wait for a card, so none of them runs.
+  """
+  @spec asks_now(state(), map()) :: String.t() | nil
+  def asks_now(state, step) do
+    with :alone <- level_gate(state, step),
+         :ask <- state |> with_level_now() |> level_gate(step) do
+      plain(
+        "default",
+        gettext_noop(
+          "\"{$step}\" did not run: the level of its workflow was lowered meanwhile, so it waits for a person now. Start it again to be asked"
+        ),
+        step: step_name(step)
+      )
+    else
+      _runs -> nil
+    end
+  end
+
   @doc """
   What the level gate does before `step` of the cursor (`MishkaAutomation.Trust.Gate.decide/4`)
-  at the run's level: nil when it has nothing to say (a sandbox run, a step that only steers),
+  at the run's level, or the lower one of now that the state holds (`with_level_now/1`): nil when it
+  has nothing to say (a sandbox run, a step that only steers),
   `:alone`, `:covered`, `:asked` (a person already let it run at this visit) or `:ask`, or
   `:blocked` when the site's blocklist refuses it (`with_blocks/1`). It reads nothing but what
   `MishkaAutomation.Trust.Gate.of/2` does. The chunk lane of a for-each asks it
@@ -559,15 +629,11 @@ defmodule MishkaAutomation.Engine.Walk do
 
   def review(_step), do: nil
 
-  # The level a step runs at: the run's, or its group's when that is lower (`level` on the step,
-  # `MishkaAutomation.Workflow.Draft`): a group is stricter than its workflow, never looser.
+  # The level a step runs at, the lowest of: the run's, its workflow's of now once read
+  # (`with_level_now/1`), and its group's (`Gate.level_of/2`).
   defp level(state, step) do
-    run = state.run.level_at_start || 2
-
-    case step["level"] do
-      own when is_integer(own) -> min(run, own)
-      _none -> run
-    end
+    own = state.run.level_at_start || 2
+    own |> min(state[:level_now] || own) |> Gate.level_of(step)
   end
 
   defp covered?(state, %{"id" => id}) do

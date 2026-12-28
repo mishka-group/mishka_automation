@@ -422,9 +422,9 @@ defmodule MishkaAutomation.Run do
     end
 
     update :release do
-      description "A slot of its workflow and of its site is free: the held run is queued, with its time limit from now."
+      description "A slot of its workflow and of its site is free: the held run is queued, with its time limit from now and its workflow's level of now."
       require_atomic? false
-      accept [:deadline_at]
+      accept [:deadline_at, :level_at_start]
       change filter(expr(state == :held))
       change set_attribute(:state, :queued)
       change set_attribute(:held_for, nil)
@@ -832,7 +832,14 @@ defmodule MishkaAutomation.Run do
       description "The draft a sandbox run of a never-published workflow ran; nil when pinned to a version."
     end
 
-    attribute :level_at_start, :integer, allow_nil?: false, default: 1, public?: true
+    attribute :level_at_start, :integer do
+      allow_nil? false
+      default 1
+      public? true
+
+      description "Its workflow's level when it began, for a held run when it was let go. A step goes by the workflow's level of now when that is lower."
+    end
+
     attribute :steps_done, :integer, allow_nil?: false, default: 0, public?: true
     attribute :steps_total, :integer, allow_nil?: false, default: 0, public?: true
     attribute :piece, :integer, allow_nil?: false, default: 0, public?: true

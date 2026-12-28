@@ -183,6 +183,19 @@ defmodule MishkaAutomation.Trust.Gate do
   end
 
   @doc """
+  The level `step` (as stored) goes by in a workflow at `level`: its group's own when that is lower
+  (`level` on the step, `MishkaAutomation.Workflow.Draft`). A group is stricter than its workflow, never
+  looser.
+  """
+  @spec level_of(1..4, map()) :: 1..4
+  def level_of(level, step) do
+    case field(step, :level) do
+      own when is_integer(own) -> min(level, own)
+      _none -> level
+    end
+  end
+
+  @doc """
   What the engine does before a step of `facts` at `level`: nil when the gate has nothing to say
   (no kind, no risk class), `:alone`, `:covered` (it would wait, and `covered?` says a person
   approved the run on its way), or `:ask`. A cell that waits if unsure runs alone only when
