@@ -4,6 +4,8 @@
 
 - Initial version
 - Automation runs on mishka_cms_core 0.0.11-alpha.4 and mishka_cms_builder 0.0.6-alpha.3. What an admin sees of it:
+  - A step's Logs, the run line under the canvas and a note's "Read by" name a run by its number, as the Runs page does
+    ("run #75,865"). Before, they showed the first characters of its id, the same ones for runs of one hour.
   - "Put a value where you type" and "Value from a step" offer each input the workflow declares by its name
     (`input.title`).
   - "Remove this start" takes a start's group away with it when nothing but the start is in it, also when a line leaves it:

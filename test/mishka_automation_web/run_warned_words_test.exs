@@ -163,7 +163,8 @@ defmodule MishkaAutomationWeb.RunWarnedWordsTest do
     builder = %{id: workflow.id, actor: ctx.admin, token: nil}
     assert {:ok, %{line: line} = overlay} = Builder.Live.overlay(:opened, %{}, builder)
     assert unmarked(line) =~ "It finished with a warning"
-    assert Builder.RunLog.text(overlay.run) =~ "It finished with a warning"
+    said = unmarked(Builder.RunLog.text(%{overlay.run | number: 75_865}))
+    assert said =~ "run #75,865 · It finished with a warning"
 
     assert {:ok, lines} =
              MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show.journal(run, ctx.admin)

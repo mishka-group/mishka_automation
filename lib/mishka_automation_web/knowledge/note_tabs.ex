@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   alias MishkaAutomation.Spend.Words, as: CostWords
   alias MishkaAutomationWeb.{Components, PersonLink, Routes}
   alias MishkaAutomationWeb.Knowledge.{Sections, Words}
+  alias MishkaAutomationWeb.Run.Words, as: RunWords
   alias MishkaAutomationWeb.Trust.When
   alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.{AsyncResult, JS}
@@ -795,7 +796,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         <span class="min-w-0">
           <span class="block truncate font-bold text-[#17161a]">{workflow_name(read)}</span>
           <span class={["block truncate text-[11.5px]", sub()]}>
-            {gettext("run {$id}", id: String.slice(read.run_id, 0, 8))}
+            {run_number(read)}
           </span>
         </span>
         <span class="truncate text-[#3a382f]">{read.step_id || "–"}</span>
@@ -853,6 +854,11 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
   defp workflow_name(%{run: %{workflow: %{name: name}}}) when is_binary(name), do: name
   defp workflow_name(_read), do: gettext("A run")
+
+  defp run_number(%{run: %{number: number} = run}) when is_integer(number),
+    do: gettext("run {$number}", number: RunWords.number(run))
+
+  defp run_number(_read), do: nil
 
   defp runs_empty_title(%{state: :archived}), do: gettext("Archived")
   defp runs_empty_title(_note), do: gettext("No run read it yet")

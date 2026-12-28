@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
 
   alias MishkaAutomationWeb.Builder.{Live, Nodes}
   alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.Run.Words
   alias Phoenix.LiveView.JS
 
   attr(:session, :map, required: true, doc: "the builder's session of the workflow")
@@ -175,12 +176,16 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
   def dot(%{state: state}) when state in [:cancelled, :skipped], do: Nodes.dot_of(:not_reached)
   def dot(_running), do: Nodes.dot_of(:running)
 
-  @doc ~s(The run log's words: "run 0193ab12 · It finished well", or the line before any run.)
+  @doc ~s(The run log's words: "run #48,214 · It finished well", or the line before any run.)
   @spec text(map() | nil) :: String.t()
   def text(nil), do: gettext("no run yet · try it in the sandbox to see one here")
 
-  def text(run),
-    do: gettext("run {$id}", id: String.slice(run.id, 0, 8)) <> " · " <> Live.line(run)
+  def text(run) do
+    case state(%{run: run}) do
+      :ended -> gettext("run {$number}", number: Words.number(run)) <> " · " <> Live.line(run)
+      _going -> Live.line(run)
+    end
+  end
 end
 
 defmodule MishkaAutomationWeb.Builder.RunLog.Panel do

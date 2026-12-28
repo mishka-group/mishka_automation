@@ -401,11 +401,16 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
   test "Mark it old asks, takes the note out of search, and Undo brings it back", ctx do
     note = note!(ctx, title: "Winter prices", text: "Ten off every plan in winter.")
     index!(ctx.site)
-    {_result, _run} = read_in_run(ctx, "winter prices")
+    {_result, run} = read_in_run(ctx, "winter prices")
 
     {:ok, view, _html} = open_knowledge(ctx.master_conn, :note, note, tab: "runs")
     render_async(view)
-    assert has_element?(view, "[data-testid=knowledge-note-read][data-outcome=read]")
+
+    assert view
+           |> element("[data-testid=knowledge-note-read][data-outcome=read]")
+           |> render()
+           |> unmarked() =~
+             "run #{MishkaAutomationWeb.Run.Words.number(run)}"
 
     view |> element("[data-testid=knowledge-note-head-old]") |> render_click()
     assert render(view) =~ "Mark this note old?"

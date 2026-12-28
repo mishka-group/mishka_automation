@@ -73,7 +73,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   alias MishkaAutomation.Engine.{Errors, Needs, Sandbox}
   alias MishkaAutomation.Workflow.{Called, Definition, Draft}
   alias MishkaAutomationWeb.Builder.Document
-  alias MishkaAutomationWeb.Run.Page
+  alias MishkaAutomationWeb.Run.{Page, Words}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
 
   @ended [:succeeded, :failed, :cancelled, :skipped]
@@ -410,8 +410,10 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
   @doc ~s(A drawn run's name: "Sandbox run #12" or "Run #12".)
   @spec run_name(map()) :: String.t()
-  def run_name(%{sandbox: true, number: n}), do: gettext("Sandbox run \#{$n}", n: n)
-  def run_name(%{number: n}), do: gettext("Run \#{$n}", n: n)
+  def run_name(%{sandbox: true} = run),
+    do: gettext("Sandbox run {$number}", number: Words.number(run))
+
+  def run_name(run), do: gettext("Run {$number}", number: Words.number(run))
 
   # A waiting run waits for a person when the step it waits at asks one: a step of the `:human`
   # kind, or one whose own card is open (an agent that asks before it uses a tool; one read, only

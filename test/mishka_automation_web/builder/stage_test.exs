@@ -431,7 +431,7 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       assert {:ok, %{topics: topics, said: said}} =
                Preview.preview(:start, %{"input" => %{}, "reason" => "Check"}, %{}, ctx)
 
-      assert said =~ "Sandbox run #"
+      assert unmarked(said) =~ "Sandbox run #"
       assert "automation:step_run:" <> _id = Enum.at(topics, 1)
 
       [run] = Ash.read!(Run, actor: ctx.actor, tenant: ctx.actor.site_id)

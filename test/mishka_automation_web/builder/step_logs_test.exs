@@ -8,6 +8,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogsTest do
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
   alias MishkaAutomationWeb.Builder.StepLogs
+  alias MishkaAutomationWeb.Routes
 
   setup do
     site = create_site!()
@@ -56,7 +57,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogsTest do
       Ash.Seed.seed!(MishkaAutomation.Run, %{
         site_id: workflow.site_id,
         workflow_id: workflow.id,
-        number: 1
+        number: 75_865
       })
 
     tried = fn attempt ->
@@ -78,6 +79,10 @@ defmodule MishkaAutomationWeb.Builder.StepLogsTest do
     assert html =~ "9/10"
     refute html =~ "step-logs-of"
     refute html =~ "Cost a run"
+
+    links = html |> LazyHTML.from_fragment() |> LazyHTML.query("[data-testid=step-log-run]")
+    assert Enum.uniq(LazyHTML.attribute(links, "href")) == [Routes.run_path(run.id)]
+    assert links |> Enum.at(0) |> LazyHTML.text() |> unmarked() == "run #75,865"
 
     tried.(11)
     html = render(workflow, admin)

@@ -16,8 +16,9 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
   require Ash.Expr
   require Ash.Query
 
-  alias MishkaAutomation.{StepRun, Workflow}
-  alias MishkaAutomationWeb.Run.StepWords
+  alias MishkaAutomation.{Run, StepRun, Workflow}
+  alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.Run.{StepWords, Words}
   alias MishkaCmsCore.Localized
 
   @page 10
@@ -72,7 +73,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
            |> Ash.Query.calculate(:outside, :boolean, open_wait(:outside))
            |> Ash.Query.calculate(:retried, :boolean, open_wait(:retry))
            |> Ash.Query.calculate(:over, :boolean, over())
-           |> Ash.Query.load(:let_on?)
+           |> Ash.Query.load([:let_on?, run: [:number]])
            |> Ash.Query.sort(inserted_at: :desc)
            |> Ash.Query.offset(offset)
            |> Ash.Query.limit(@page + 1)
@@ -181,8 +182,8 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
               {what(row, at(row, @step))}
             </span>
             <span class="block text-[11px] font-medium text-(--pb-text-hint)">
-              {gettext("run {$id} · {$time} · attempt {$n}",
-                id: String.slice(row.run_id, 0, 8),
+              <.run_number run={row.run} />
+              {gettext("{$time} · attempt {$n}",
                 time: Localized.datetime(row.inserted_at, :MMMdHm),
                 n: row.attempt
               )}
@@ -211,6 +212,20 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
     </div>
     """
   end
+
+  attr(:run, :any, required: true, doc: "the try's run, nil for one the reader may not open")
+
+  defp run_number(%{run: %Run{}} = assigns) do
+    ~H"""
+    <a
+      href={Routes.run_path(@run.id)}
+      data-testid="step-log-run"
+      class="font-bold text-(--pb-focus)"
+    >{gettext("run {$number}", number: Words.number(@run))}</a> ·
+    """
+  end
+
+  defp run_number(assigns), do: ~H""
 
   attr(:label, :string, required: true)
   attr(:value, :any, default: nil)

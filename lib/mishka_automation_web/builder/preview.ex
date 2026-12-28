@@ -37,6 +37,7 @@ defmodule MishkaAutomationWeb.Builder.Preview do
   alias MishkaAutomation.Builder.{Publishing, TryInput}
   alias MishkaAutomation.{Run, Topics}
   alias MishkaAutomationWeb.Builder.{Document, Library, TriggerPart}
+  alias MishkaAutomationWeb.Run.Words
   alias MishkaCmsBuilder.Graph
 
   @doc "Starts or stops the try of the draft the builder has open (`ctx.id`)."
@@ -76,7 +77,7 @@ defmodule MishkaAutomationWeb.Builder.Preview do
         {:ok,
          %{
            topics: Topics.run(run.id),
-           said: gettext("Sandbox run \#{$n} started.", n: run.number)
+           said: gettext("Sandbox run {$number} started.", number: Words.number(run))
          }}
 
       {:error, error} ->
