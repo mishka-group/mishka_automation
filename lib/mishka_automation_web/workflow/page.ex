@@ -181,7 +181,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :live_needs,
       :last_number,
       site: [:name],
-      project: [:name],
+      project: [:name, :slug],
       owner: [:email, :name],
       paused_by: [:email, :name],
       live_version: [:number, :published_at, :definition],

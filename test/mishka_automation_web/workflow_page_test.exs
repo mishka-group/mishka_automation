@@ -2462,6 +2462,19 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert {moved.project_id, moved.keep_days} == {other.id, 30}
     end
 
+    test "a move between two projects of one name says which is which", ctx do
+      general = create_project!(%{name: "General"}, ctx.opts)
+      twin = twin_project!(general, ctx.opts)
+      workflow = live!(ctx)
+      MishkaAutomation.move_workflow!(workflow, general.id, ctx.opts)
+      view = settings(ctx.conn, workflow)
+
+      view |> pick("project_id", twin.id, "General (2)") |> save_settings(%{})
+      asked = unmarked(render(view))
+      assert asked =~ "Move &quot;Weekly digest&quot; to General (2)?"
+      assert asked =~ "People who have a role only in General lose access to it."
+    end
+
     test "Project and Owner search their records; a site admin's owner is one of its project's people, a master's anyone of the site",
          ctx do
       workflow = live!(ctx)

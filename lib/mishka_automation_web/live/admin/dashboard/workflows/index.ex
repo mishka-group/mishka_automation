@@ -885,7 +885,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           &%{
             id: &1.id,
             label: Pickers.seen_project(&1, %{current_user: user}),
-            name: &1.name,
+            name: Pickers.project_name(&1),
             site_id: &1.site_id
           }
         ),

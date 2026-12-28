@@ -77,6 +77,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Memory, as: ControlMemory
   alias MishkaAutomationWeb.Meanwhile
+  alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.RecordSite
   alias MishkaAutomationWeb.Template.Origin
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -464,11 +465,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       {:ok, project} ->
         confirm = [
           title:
-            gettext("Move \"{$name}\" to {$project}?", name: workflow.name, project: project.name),
+            gettext("Move \"{$name}\" to {$project}?",
+              name: workflow.name,
+              project: Pickers.project_name(project)
+            ),
           body:
             gettext(
               "People who have a role only in {$old} lose access to it. Its runs and versions stay.",
-              old: workflow.project.name
+              old: Pickers.project_name(workflow.project)
             ),
           tone: :warn,
           confirm_label: gettext("Move and save")

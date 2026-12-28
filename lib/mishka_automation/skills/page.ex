@@ -36,6 +36,7 @@ defmodule MishkaAutomation.Skills.Page do
   alias MishkaAutomation.Engine.Hooks
   alias MishkaAutomation.Evals.OnSkill
   alias MishkaAutomation.Workflow.Readable
+  alias MishkaAutomationWeb.Pickers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @writers ["admin:dashboard:automation:library", "admin:api:automation:library"]
@@ -168,10 +169,10 @@ defmodule MishkaAutomation.Skills.Page do
     names =
       Project
       |> Ash.Query.filter(id in ^skill.project_ids)
-      |> Ash.Query.select([:name])
-      |> Ash.Query.sort(name: :asc)
+      |> Ash.Query.select([:name, :slug])
+      |> Ash.Query.sort(name: :asc, id: :asc)
       |> Ash.read!(tenant: skill.site_id, authorize?: false)
-      |> Enum.map(& &1.name)
+      |> Enum.map(&Pickers.project_name/1)
 
     %{who: :projects, names: names}
   end

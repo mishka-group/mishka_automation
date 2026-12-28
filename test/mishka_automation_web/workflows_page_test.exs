@@ -1555,7 +1555,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
 
     test "Move picks the project in a combobox of the site's projects, then moves them", ctx do
-      ops = create_project!(%{name: "Ops"}, opts(ctx))
+      ops = %{name: "Ops"} |> create_project!(opts(ctx)) |> twin_project!(opts(ctx))
       workflows = for n <- 1..2, do: workflow(ctx, "Lane #{n}")
       view = open(ctx.conn)
 
@@ -1575,14 +1575,14 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       |> render_hook("relation_select", %{
         "filter" => "project_id",
         "id" => ops.id,
-        "label" => "Ops"
+        "label" => "Ops (2)"
       })
 
       bulk_form(view) |> render_submit(%{})
       render(view)
 
       assert Workflow |> Ash.read!(opts(ctx)) |> Enum.map(& &1.project_id) == [ops.id, ops.id]
-      assert unmarked(render(view)) =~ "2 workflows moved to Ops."
+      assert unmarked(render(view)) =~ "2 workflows moved to Ops (2)."
     end
 
     test "Cancel closes the window and changes nothing", ctx do

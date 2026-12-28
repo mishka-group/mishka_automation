@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Knowledge.NoteFormTest do
   import MishkaAutomation.Test.Knowledge
 
   alias MishkaAutomation.Knowledge
-  alias MishkaAutomation.Knowledge.NoteForm
+  alias MishkaAutomation.Knowledge.{MemoryForm, NoteForm}
 
   doctest NoteForm
 
@@ -34,6 +34,18 @@ defmodule MishkaAutomation.Knowledge.NoteFormTest do
     assert NoteForm.writable(viewer, ctx.site.id) == []
     assert NoteForm.writable(nil, ctx.site.id) == []
     assert NoteForm.writable(ctx.admin, nil) == []
+  end
+
+  test "a new memory's projects tell two of one name apart", ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    general = create_project!(%{name: "General"}, opts)
+    twin = twin_project!(general, opts)
+
+    offered =
+      MemoryForm.project_options(%{current_user: ctx.admin, defaults: %{site_id: ctx.site.id}})
+
+    assert {"General", general.id} in offered
+    assert {"General (2)", twin.id} in offered
   end
 
   test "ends_at gives the day a note goes old by itself", _ctx do
