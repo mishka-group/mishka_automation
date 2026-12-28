@@ -4,8 +4,9 @@
 
 defmodule MishkaAutomationWeb.AI.StepAudit do
   @moduledoc """
-  What the workflow editor's Audit says about AI steps (#266), added on `builder:audit:checks` by
-  `MishkaAutomation.AI.Hooks.Audit`. Each is a warning on its step:
+  What the workflow editor's Audit says about AI steps (#266), and about a step that asks a person whom
+  nobody can answer, added on `builder:audit:checks` by `MishkaAutomation.AI.Hooks.Audit`. Each is a
+  warning on its step:
 
   | Rule | About |
   |---|---|
@@ -16,6 +17,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   | `ai_no_price` | an agent step whose model has no known price: neither its most cost nor a budget can count it, only its rounds and tool calls stop it (said instead of `ai_no_cap`, which a price would not help) |
   | `ai_over_rounds` | an agent step whose "Most rounds" is over the site's limit (`MishkaAutomation.Settings.SiteLimits.agent_rounds/1`), which stops it first |
   | `ai_nobody_answers` | an agent step with a tool that always asks, whose "Who approves its tools" names nobody who is there: accounts that are not of this site, roles nobody of the workflow's project may answer with |
+  | `nobody_can_answer` | an approval or a question, no AI step, that names only people, itself or as the workflow does for it (`MishkaAutomation.Workflow.Answerers`), and none of them can open Decisions: its cards wait for a full admin. A role or a permission it names counts as somebody |
   | `ai_never_allowed` | an agent step that names a tool the site never allows in a workflow, at any level (`MishkaAutomation.BlockRule`): its model never sees it and no approval changes it. Said once a step, each tool named |
   | `ai_tool_stopped` | an agent step that names a tool the site turned off or set to Never in the Library: its model never sees it, so the agent works without it. Read from the settings' memory, no query |
   | `ai_not_for_owner` | an agent step that names a tool the workflow's owner may not use (`MishkaAutomation.AI.Builder.OwnerReach`): a run that acts as them goes on without it, or ends `no_tools`. A run another person starts has that person's rights, and the words say so |
@@ -35,7 +37,8 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   signal, or an extension's own. Somebody else then writes what the model reads, and the run acts
   as the workflow's owner. A schedule brings no text, so it is not one.
 
-  A draft with no AI step reads nothing. Comparisons read their models once (at most four queries)
+  A draft with no AI step reads nothing but the people its approvals and questions name (one query, the
+  same one as for those the agent steps name). Comparisons read their models once (at most four queries)
   and two more each for their judge; agent steps read the site's providers and jobs once (five
   queries), and up to two for the people they name (one of accounts, one of the project's members).
   The tools and their rules are read once (one query, the site's outside servers), and only when
@@ -84,22 +87,33 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
     steps =
       for step <- List.wrap(draft["steps"]),
           {:ok, module} <- [Plugins.fetch(:step_types, step["type"])],
-          %{kind: :ai} = info <- [Plugins.values(module)],
+          %{kind: kind} = info when kind in [:ai, :human] <- [Plugins.values(module)],
           do: %{
             id: step["id"],
+            kind: kind,
             step: step,
             group: step["group"],
             settings: step["settings"] || %{},
             agent?: StepInspector.agent?(info.settings)
           }
 
-    steps
+    {asking, ai} = Enum.split_with(steps, &(&1.kind == :human))
+
+    ai
     |> outside(draft)
-    |> found(Document.site_of(ctx), ctx)
+    |> judged(Enum.filter(asking, &people_only?/1), Document.site_of(ctx), ctx)
     |> Enum.map(&Map.merge(&1, %{level: :warning, editors: [WorkflowKind.key()], priority: 200}))
   end
 
-  defp found([_step | _more] = steps, site_id, ctx) when is_binary(site_id) do
+  # The people of the agents and of the steps that ask a person are read at once.
+  defp judged(ai, asking, site_id, ctx) when is_binary(site_id) do
+    people = people(with_answerers(ai) ++ asking, site_id)
+    found(ai, people, site_id, ctx) ++ nobody_can(asking, people)
+  end
+
+  defp judged(_ai, _asking, _no_site, _ctx), do: []
+
+  defp found([_step | _more] = steps, people, site_id, ctx) do
     agents = Enum.filter(steps, & &1.agent?)
     with_tools = Enum.filter(agents, &(picked(&1.settings) != []))
 
@@ -113,11 +127,11 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
       never_allowed(with_tools, site_id, ctx) ++
       stopped(with_tools, site_id) ++
       not_for_owner(with_tools, site_id, ctx) ++
-      tools(agents, site_id, ctx) ++
+      tools(agents, people, site_id, ctx) ++
       no_budget(Enum.find(steps, & &1.outside?), site_id, ctx[:id])
   end
 
-  defp found(_no_step, _site_id, _ctx), do: []
+  defp found(_no_step, _people, _site_id, _ctx), do: []
 
   ## The steps a start from outside reaches
 
@@ -529,8 +543,8 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
   ## What an agent's tools do
 
-  defp tools(agents, site_id, ctx) do
-    unanswered = nobody_there(agents, site_id, ctx)
+  defp tools(agents, people, site_id, ctx) do
+    unanswered = nobody_there(agents, people, site_id, ctx)
     outside = Enum.filter(agents, &(&1.outside? and picked(&1.settings) != []))
     known = known(unanswered ++ outside, site_id, ctx)
     level = level(ctx)
@@ -643,15 +657,19 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   ## A tool card nobody answers
 
   # The agent steps whose named answerers are not there.
-  defp nobody_there(agents, site_id, ctx) do
-    asking =
-      for %{settings: %{"tools" => [_one | _more], "answered_by" => [_name | _names]}} = step <-
-            agents,
-          do: step
-
-    people = people(asking, site_id)
+  defp nobody_there(agents, people, site_id, ctx) do
+    asking = with_answerers(agents)
     roles = roles(asking, site_id, ctx[:id])
     Enum.reject(asking, &answered?(&1, people, roles))
+  end
+
+  # The agent steps with tools that name who answers their cards.
+  defp with_answerers(steps) do
+    for %{
+          agent?: true,
+          settings: %{"tools" => [_one | _more], "answered_by" => [_name | _names]}
+        } = step <- steps,
+        do: step
   end
 
   defp answered?(%{settings: %{"answered_by" => names}}, people, roles) do
@@ -660,6 +678,33 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
       "role:" <> role -> MapSet.member?(roles, role)
       _permission -> true
     end)
+  end
+
+  ## A card nobody can answer
+
+  # Whether a step that asks a person names people alone: a role or a permission counts as somebody.
+  defp people_only?(%{settings: %{"answered_by" => [_name | _names] = names}}),
+    do: Enum.all?(names, &match?("user:" <> _id, &1))
+
+  defp people_only?(_names_nobody), do: false
+
+  defp nobody_can(asking, people) do
+    for step <- asking, not answered?(step, people, MapSet.new()) do
+      %{
+        key: "nobody-can-answer-#{step.id}",
+        rule: "nobody_can_answer",
+        group: gettext("People"),
+        node: step.id,
+        field: "answered_by",
+        message: gettext("Nobody it names can answer"),
+        detail:
+          gettext(
+            "The people under Who answers its cards cannot open Decisions now, so its cards wait for a full admin."
+          ),
+        suggestion: gettext("Name someone who can open Decisions."),
+        fixes: []
+      }
+    end
   end
 
   # The accounts named that are of this site, or masters, and can open Decisions to answer.
