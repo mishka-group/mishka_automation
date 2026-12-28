@@ -228,20 +228,20 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
 
       assert has_element?(
                view,
-               "[data-testid=builder-level-way][data-way=alone]",
-               words("Read from the CMS")
+               "[data-testid=builder-level-way][data-way=run]",
+               words("Change it can undo")
              )
 
       assert has_element?(
                view,
-               "[data-testid=builder-level-way][data-way=asks]",
-               words("Publish on the site")
+               "[data-testid=builder-level-way][data-way=wait]",
+               words("Permanent change")
              )
 
       assert has_element?(
                view,
-               "[data-testid=builder-level-way][data-way=never]",
-               words("Delete something")
+               "[data-testid=builder-level-way][data-way=wait]",
+               words("A step of a risk class")
              )
 
       assert has_element?(

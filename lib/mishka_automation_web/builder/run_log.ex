@@ -1018,12 +1018,12 @@ end
 
 defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   @moduledoc """
-  What the top bar's Level chip opens (#33): the workflow's autonomy level and what it means here,
-  drawn from the Trust tab's own words (`MishkaAutomationWeb.Workflow.Tabs.Trust`):
+  What the top bar's Level chip opens (#33): the workflow's autonomy level and what it means here:
 
     * its title (`MishkaAutomationWeb.Builder.Live.level_title/1`) and the rule of levels;
-    * "At level N this workflow": the Trust tab's "What it may do alone" at its level, as four
-      lists (runs alone, asks first, asks when unsure, never), each with its icon;
+    * "At level N this workflow": what the engine does with each kind of step at its level
+      (`MishkaAutomationWeb.Trust.Rules.kinds/0`, and a step of a risk class), in the words of the
+      Trust page (`MishkaAutomationWeb.Trust.Parts.cell_word/1`), one list for each;
     * "Steps here that will ask": the steps of the draft whose type asks at this level, with why
       (`MishkaAutomationWeb.Builder.Guard.held/3`);
     * the newest three entries of its level history (one read, async);
@@ -1047,12 +1047,15 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   @doc "The drawer shows the level to a page that watches too; only Lower it asks who edits."
   @spec watching?() :: boolean()
   def watching?, do: true
+  alias MishkaAutomation.Trust.Gate
+  alias MishkaAutomationWeb.Trust.Parts, as: TrustParts
+  alias MishkaAutomationWeb.Trust.Rules
   alias MishkaAutomationWeb.Workflow.Tabs.Trust
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsCoreWeb.Live.Admin.Panel
   alias MishkaGervaz.UIAdapters.Tailwind
 
-  @ways [:alone, :asks, :unsure, :never]
+  @cells [:run, :after, :unsure, :wait]
 
   @impl true
   def mount(socket),
@@ -1178,21 +1181,24 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
         </h3>
         <div class="flex flex-col gap-2">
           <div
-            :for={{way, actions} <- @column}
+            :for={{cell, kinds} <- @column}
             class="rounded-[12px] border border-(--pb-border) px-3 py-2.5"
             data-testid="builder-level-way"
-            data-way={way}
+            data-way={cell}
           >
-            <p class={["m-0 flex items-center gap-1.5 text-[12px] font-bold", way_tone(way)]}>
-              <Components.glyph name={way_icon(way)} size={14} />
-              {Trust.cell_word(way)}
+            <p
+              class={["m-0 flex items-center gap-1.5 text-[12px] font-bold", cell_tone(cell)]}
+              title={TrustParts.cell_title(cell)}
+            >
+              <Components.glyph name={cell_icon(cell)} size={14} />
+              {TrustParts.cell_word(cell)}
             </p>
             <ul class="m-0 mt-1 flex list-none flex-wrap gap-1.5 p-0">
               <li
-                :for={action <- actions}
+                :for={kind <- kinds}
                 class="rounded-[8px] bg-(--pb-hover) px-2 py-0.5 text-[11.5px] font-semibold text-(--pb-text-2)"
               >
-                {action}
+                {kind}
               </li>
             </ul>
           </div>
@@ -1329,16 +1335,14 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
     """
   end
 
-  # The Trust tab's actions at `level`, by what a run does with each.
+  # The kinds of step, by what the engine does with each at `level`.
   defp column(level) do
-    grouped =
-      Enum.group_by(
-        Trust.rows(),
-        fn {_action, cells} -> Enum.at(cells, level - 1) end,
-        &elem(&1, 0)
-      )
+    risk = %{name: gettext("A step of a risk class"), cells: Gate.cells("risk")}
 
-    for way <- @ways, actions = Map.get(grouped, way, []), actions != [], do: {way, actions}
+    grouped =
+      Enum.group_by(Rules.kinds() ++ [risk], &Enum.at(&1.cells, level - 1), & &1.name)
+
+    for cell <- @cells, kinds = Map.get(grouped, cell, []), kinds != [], do: {cell, kinds}
   end
 
   # The steps of the draft that ask at `level`, or are always a person's, with why.
@@ -1361,13 +1365,9 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
 
   defp info(_type), do: nil
 
-  defp way_icon(:alone), do: "check"
-  defp way_icon(:asks), do: "user"
-  defp way_icon(:unsure), do: "info"
-  defp way_icon(:never), do: "x"
+  defp cell_icon(cell) when cell in [:run, :after], do: "check"
+  defp cell_icon(_waits), do: "user"
 
-  defp way_tone(:alone), do: "text-(--pb-success)"
-  defp way_tone(:asks), do: "text-(--pb-warning-6)"
-  defp way_tone(:unsure), do: "text-(--pb-focus)"
-  defp way_tone(:never), do: "text-(--pb-danger)"
+  defp cell_tone(cell) when cell in [:run, :after], do: "text-(--pb-success)"
+  defp cell_tone(_waits), do: "text-(--pb-warning-6)"
 end

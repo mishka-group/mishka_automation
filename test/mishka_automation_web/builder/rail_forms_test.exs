@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
   import MishkaCmsCore.Test.Admin
   import MishkaCmsCore.Test.Text
 
+  alias MishkaAutomation.Trust.Gate
   alias MishkaAutomationWeb.Builder.{Code, Document}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
@@ -213,6 +214,35 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
 
     assert has_element?(view, "[data-testid=builder-level-asking-step][data-step=keep]")
     refute has_element?(view, "[data-testid=builder-level-asking-step][data-step=look]")
+  end
+
+  test "the level's drawer says of each kind of step what the engine's gate does with it", %{
+    conn: conn,
+    site: site,
+    admin: admin,
+    workflow: %{project_id: project_id}
+  } do
+    names = Map.new(MishkaAutomationWeb.Trust.Rules.kinds(), &{&1.key, &1.name})
+
+    for level <- 1..4 do
+      workflow =
+        %{name: "At #{level}", project_id: project_id, draft: @draft}
+        |> create_workflow!(actor: admin, tenant: site.id)
+        |> at_level!(level)
+
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+      render_click(view, "kind_action", %{"key" => "level"})
+      assert has_element?(view, "[data-testid=builder-level][data-level='#{level}']")
+
+      for key <- ["risk" | Gate.kinds()] do
+        cell = key |> Gate.cells() |> Enum.at(level - 1)
+        name = Map.get(names, key, "A step of a risk class")
+        way = "[data-testid=builder-level-way]"
+
+        assert has_element?(view, "#{way}[data-way=#{cell}]", words(name))
+        refute has_element?(view, "#{way}:not([data-way=#{cell}])", words(name))
+      end
+    end
   end
 
   describe "a step's tries set by the Audit" do
