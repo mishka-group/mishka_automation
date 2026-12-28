@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.MasterBandTest do
   alias MishkaAutomation.Resources.Notifiers.CountWorkflows
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCore.Sidebar.Counts
   alias MishkaCmsCore.Test.Installer
@@ -64,7 +65,7 @@ defmodule MishkaAutomationWeb.MasterBandTest do
     view = open(ctx.master)
 
     assert words(view, @text) =~
-             "All 2 sites: #{MishkaAutomationWeb.Settings.Frame.number(all())} workflows. " <>
+             "All 2 sites: #{Localized.number(all())} workflows. " <>
                "Tables gain a Site column. To change something, open its site."
 
     assert words(view, site(ctx.site.id)) =~ "1,040"

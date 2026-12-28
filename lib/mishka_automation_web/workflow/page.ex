@@ -29,9 +29,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Run.{StepWords, Words}
-  alias MishkaAutomationWeb.Templates.{RunRows, WorkflowChrome, WorkflowParts}
+  alias MishkaAutomationWeb.Templates.{RunRows, WorkflowParts}
   alias MishkaAutomationWeb.Trust.When
   alias MishkaAutomationWeb.Workflow.{Proof, StepChecks, Uses}
+  alias MishkaCmsCore.Localized
 
   @doc """
   The workflow `id` as `actor` reads it, with everything the head, the banner and the lane draw,
@@ -327,7 +328,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   @doc ~s(The share of the last 20 runs that finished well, "95%", or "n/a" before one finished.)
   @spec share(map() | nil) :: String.t()
   def share(%{"finished" => finished, "well" => well}) when is_integer(finished) and finished > 0,
-    do: "#{round(well / finished * 100)}%"
+    do: Localized.number(well / finished, format: :percent, rounding_mode: :half_up)
 
   def share(_recent), do: gettext("n/a")
 
@@ -1317,7 +1318,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp broken(%{bad_number: number, bad_state: state, bad_at: at}) when is_integer(number) do
     gettext("Run \#{$number} {$ended} {$ago}, so the count starts again after it.",
-      number: WorkflowChrome.number(number),
+      number: Localized.number(number),
       ended: ended(state),
       ago: ago(at)
     )

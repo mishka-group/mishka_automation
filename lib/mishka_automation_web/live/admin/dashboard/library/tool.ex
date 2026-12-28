@@ -120,6 +120,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Trust.Cells
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
@@ -929,7 +930,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             compact
             testid="tool-stat-calls"
             label={gettext("Calls today")}
-            value={(@scope && Frame.number(@use.calls)) || "—"}
+            value={(@scope && Localized.number(@use.calls)) || "—"}
             note={(@scope && calls_note(@off?, @here.agent.cap, @use)) || "—"}
           />
           <Frame.stat
@@ -1728,7 +1729,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         {gettext(
           "Showing the latest {$n} calls; {$total} today. Secrets are hidden before a call is kept.",
           n: length(@calls),
-          total: Frame.number(@use.calls)
+          total: Localized.number(@use.calls)
         )}
       </p>
     </Frame.part>

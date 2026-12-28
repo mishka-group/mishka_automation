@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   alias MishkaAutomationWeb.Run.{Costs, Words}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Picked
   alias MishkaGervaz.Table.Web.DataLoader
   alias MishkaGervaz.Table.Web.Live, as: Table
@@ -406,11 +407,15 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   @spec cost_title(map()) :: String.t() | nil
   def cost_title(workflow), do: workflow |> Map.get(:run_costs) |> Costs.a_run_title()
 
-  defp percent(share) do
-    rounded = Float.round(share * 100, 1)
-    shown = if rounded == Float.round(rounded), do: trunc(rounded), else: rounded
-    "#{shown}%"
-  end
+  @doc ~s(A share of one as the pages write it, to one digit after the comma: "98.9%", "100%".)
+  @spec percent(float()) :: String.t()
+  def percent(share),
+    do:
+      Localized.number(share,
+        format: :percent,
+        max_fractional_digits: 1,
+        rounding_mode: :half_up
+      )
 
   @doc "How it starts and its steps: \"On a schedule · 0 2 * * * · 4 steps\", with `starts/1`."
   @spec where(map()) :: String.t()

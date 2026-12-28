@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Templates.WorkflowParts, as: Parts
   alias MishkaAutomationWeb.UIAdapter
+  alias MishkaCmsCore.Localized
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
 
@@ -62,18 +63,6 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
       %{^filter => %{} = read} -> Map.get(read, to_string(name)) || 0
       _not_read -> nil
     end
-  end
-
-  @doc "A whole number with its thousands marked: 1,040."
-  @spec number(integer() | nil) :: String.t()
-  def number(nil), do: "0"
-
-  def number(n) when is_integer(n) do
-    n
-    |> Integer.to_string()
-    |> String.reverse()
-    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
-    |> String.reverse()
   end
 
   @doc """
@@ -138,7 +127,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
           <span class={["h-[7px] w-[7px] rounded-[2px]", Design.workflow_state(state).dot]}></span>
           {chip_label(state)}
           <Components.count_loading :if={is_nil(count)} />
-          <span :if={count} class={Components.mono_font()}>{number(count)}</span>
+          <span :if={count} class={Components.mono_font()}>{Localized.number(count)}</span>
         </button>
       </div>
       <button
@@ -290,7 +279,6 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
       total ->
         gettext(
           ".input {$count :number}\n.match $count\none {{{$count} workflow}}\n* {{{$count} workflows}}",
-          count: number(total),
           count: total
         )
     end
@@ -303,7 +291,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     shown = Shared.table_counts(state).shown
 
     cond do
-      archived?(state) -> gettext("{$count} archived", count: number(total))
+      archived?(state) -> gettext("{$count} archived", count: Localized.number(total))
       total == 0 -> gettext("Nothing to show")
       true -> showing(state, total, shown)
     end
@@ -316,9 +304,9 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     to = min(total, from + (shown |> max(1) |> min(per)) - 1)
 
     gettext("Showing {$from} to {$to} of {$total}",
-      from: number(from),
-      to: number(to),
-      total: number(total)
+      from: Localized.number(from),
+      to: Localized.number(to),
+      total: Localized.number(total)
     )
   end
 
@@ -355,8 +343,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     >
       <span class="text-[12.5px] font-bold" data-testid="workflows-selection-count">
         {if @all_match?,
-          do: gettext("All {$count} that match are selected", count: number(@count)),
-          else: gettext("{$count} selected", count: number(@count))}
+          do: gettext("All {$count} that match are selected", count: Localized.number(@count)),
+          else: gettext("{$count} selected", count: Localized.number(@count))}
       </span>
       <button
         :if={@offer_all?}
@@ -366,7 +354,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
         data-testid="workflows-select-all-match"
         class="cursor-pointer border-0 bg-transparent p-0 text-xs font-extrabold text-[#b9b6ff] underline"
       >
-        {gettext("Select all {$count} that match", count: number(@total))}
+        {gettext("Select all {$count} that match", count: Localized.number(@total))}
       </button>
       <span class="h-[18px] w-px bg-white/20"></span>
       <button

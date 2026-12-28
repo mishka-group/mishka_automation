@@ -37,8 +37,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomationWeb.Needs
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.{Costs, Page, ReceiptLine, StepWords, Words}
-  alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel, Stepper}
 
   @outside_shown 5
@@ -124,7 +124,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
               class={["ml-1 font-bold text-[#17161a]", Components.mono_font()]}
               data-testid="run-tokens-so-far"
             >
-              {Frame.number(@run.tokens)}
+              {Localized.number(@run.tokens)}
             </span>
           </span>
         </div>

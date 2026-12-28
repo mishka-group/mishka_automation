@@ -29,8 +29,8 @@ defmodule MishkaAutomationWeb.Checks.Loop do
   alias MishkaAutomationWeb.Checks.{Section, Versions}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
   alias MishkaAutomationWeb.Live.Refresh
-  alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
 
   @kinds %{
     auto: "border-[#dcdbf5] bg-white text-[#5c5a54]",
@@ -234,7 +234,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
     [
       %{
         key: "steps",
-        value: Frame.number(numbers.steps),
+        value: Localized.number(numbers.steps),
         name: gettext("Step runs"),
         sub: recorded(numbers),
         icon: "pulse",
@@ -243,7 +243,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       },
       %{
         key: "rejected",
-        value: Frame.number(numbers.rejected),
+        value: Localized.number(numbers.rejected),
         name: gettext("Rejected"),
         sub: gettext("refused or sent back"),
         icon: "x",
@@ -252,7 +252,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       },
       %{
         key: "proposed",
-        value: Frame.number(numbers.proposed),
+        value: Localized.number(numbers.proposed),
         name: gettext("Lessons proposed"),
         sub: waiting(numbers.waiting),
         icon: "spark",
@@ -261,7 +261,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       },
       %{
         key: "approved",
-        value: Frame.number(numbers.approved),
+        value: Localized.number(numbers.approved),
         name: gettext("Approved"),
         sub: gettext("a person picks how far it reaches"),
         icon: "user",
@@ -270,7 +270,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       },
       %{
         key: "versions",
-        value: Frame.number(numbers.versions),
+        value: Localized.number(numbers.versions),
         name: gettext("New prompt version"),
         sub: gettext("a step asks its model something else"),
         icon: "doc",
@@ -279,7 +279,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       },
       %{
         key: "evals",
-        value: Frame.number(numbers.tried),
+        value: Localized.number(numbers.tried),
         name: gettext("Eval set"),
         sub: stopped(numbers),
         icon: "beaker",
@@ -288,7 +288,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       },
       %{
         key: "shadow",
-        value: Frame.number(numbers.shadows + numbers.shares),
+        value: Localized.number(numbers.shadows + numbers.shares),
         name: gettext("Shadow, then 5%"),
         sub: shadowing(numbers),
         icon: "eye",
@@ -297,7 +297,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       },
       %{
         key: "promoted",
-        value: Frame.number(numbers.promoted),
+        value: Localized.number(numbers.promoted),
         name: gettext("Promoted"),
         sub: gettext("a person says yes"),
         icon: "checkc",

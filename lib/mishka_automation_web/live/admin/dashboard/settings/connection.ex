@@ -111,6 +111,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -926,7 +927,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         />
         <Frame.stat
           label={gettext("Calls today")}
-          value={Frame.number(@numbers.calls_today)}
+          value={Localized.number(@numbers.calls_today)}
           note={refused_note(@connection, @numbers, @zone)}
           tone={@connection.health == :refused && :bad}
         />
@@ -1630,7 +1631,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         data-testid="connection-used-more"
       >
         {gettext("And {$count} more. The list shows the ones that used it last.",
-          count: Frame.number(@used.count - length(@used.workflows))
+          count: Localized.number(@used.count - length(@used.workflows))
         )}
       </div>
     </Frame.part>

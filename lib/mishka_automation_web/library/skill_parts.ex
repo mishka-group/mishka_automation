@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   alias MishkaAutomationWeb.Decisions.Parts, as: Ago
   alias MishkaAutomationWeb.Evals.Words, as: Evals
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
   @lately_cols "grid-cols-[72px_minmax(0,1fr)_100px]"
@@ -156,8 +157,8 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
         compact
         testid="skill-stat-size"
         label={gettext("It adds to a call")}
-        value={Frame.number(@skill.call_tokens)}
-        note={gettext("tokens, {$n} with all its files", n: Frame.number(@skill.tokens))}
+        value={Localized.number(@skill.call_tokens)}
+        note={gettext("tokens, {$n} with all its files", n: Localized.number(@skill.tokens))}
       />
       <Frame.stat
         compact
@@ -309,7 +310,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
         title: gettext("With every call of a step that names it: SKILL.md"),
         note:
           gettext("{$n} tokens of rules, with its name and description",
-            n: Frame.number(skill.call_tokens)
+            n: Localized.number(skill.call_tokens)
           ),
         tone: :ok
       },
@@ -333,7 +334,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
       gettext(
         ".input {$count :number}\n.match $count\none {{1 more file, {$tokens} tokens. A call reads at most 3}}\n* {{{$count} more files, {$tokens} tokens. A call reads at most 3}}",
         count: skill.files - 1,
-        tokens: Frame.number(skill.tokens - skill.call_tokens)
+        tokens: Localized.number(skill.tokens - skill.call_tokens)
       )
 
   defp standing do
@@ -499,7 +500,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
             Components.card_mode(:cell)
           ]}>
             <Components.card_label>{gettext("Size")}</Components.card_label>
-            {gettext("{$n} tokens", n: Frame.number(file.tokens))}
+            {gettext("{$n} tokens", n: Localized.number(file.tokens))}
           </span>
           <span class={Components.card_mode(:cell)}>
             <Components.card_label>{gettext("Loads")}</Components.card_label>
@@ -931,7 +932,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
     <div class="flex flex-col gap-[18px]" data-testid="skill-file-open">
       <Components.drawer_rows rows={[
         {gettext("Kind"), kind(@file.kind)},
-        {gettext("Size"), gettext("{$n} tokens", n: Frame.number(@file.tokens))},
+        {gettext("Size"), gettext("{$n} tokens", n: Localized.number(@file.tokens))},
         {gettext("Loads"), loads(@file.loads)}
       ]} />
       <Components.drawer_section title={gettext("The file")}>
@@ -1044,7 +1045,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
 
     [
       side.model,
-      gettext("{$n} tokens", n: Frame.number(side.tokens)),
+      gettext("{$n} tokens", n: Localized.number(side.tokens)),
       Words.cost(dollars(side.cost), side.unpriced, 4),
       files
     ]
