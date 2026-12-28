@@ -1,10 +1,18 @@
-# Real-agent check of the MCP hub
+# Scripts
+
+None of them runs in CI.
+
+- `outside_shop.py` and `outside_mcp.py`: a made-up shop and a made-up MCP server, to test "Add a server" of the MCP hub
+  by hand: [../docs/mcp-hub-by-hand.md](../docs/mcp-hub-by-hand.md).
+- `hub_agent_check.sh`: a real Claude Code asks the hub five things, below.
+
+## Real-agent check of the MCP hub
 
 `hub_agent_check.sh` runs Claude Code headless (`claude -p`) from an empty temp folder outside the
 source tree, so it has only the hub to learn from, with five fixed prompts: a simple read, the
 versions, the same as Lua (the agent must end in one `lua_eval` unprompted), a refused tool and an
 Ask first tool. After each prompt it reads the hub's call log (`mishka_automation_hub_calls`) from
-that prompt on and prints `PASS` or `FAIL` with the expected and the actual rows. It is not run in CI.
+that prompt on and prints `PASS` or `FAIL` with the expected and the actual rows.
 
 One-time setup:
 

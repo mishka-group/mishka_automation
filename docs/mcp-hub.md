@@ -286,6 +286,8 @@ config :mishka_automation, allow_private_hosts: true
 config :mishka_automation, MishkaAutomation.Hub.Servers, private_hosts: ["localhost"]
 ```
 
+A made-up shop to try it with, step by step: [mcp-hub-by-hand.md](mcp-hub-by-hand.md).
+
 ## A local program behind a bridge
 
 Many MCP servers are programs that speak over their own input and output, on one machine. The hub
