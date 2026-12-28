@@ -123,7 +123,7 @@ defmodule MishkaAutomation.WorkflowTest do
   test "its cards are answered by people of its site or masters, never by one of another site",
        ctx do
     assert {:error, error} = create(ctx, %{name: "Asks", answered_by: [ctx.stranger.id]})
-    assert Exception.message(error) =~ "people of this site"
+    assert Exception.message(error) =~ "people who can open Decisions"
 
     assert {:error, _elsewhere} =
              MishkaAutomation.Scope.create(
@@ -413,7 +413,7 @@ defmodule MishkaAutomation.WorkflowTest do
         assert unmarked(MishkaAutomation.Workflow.States.message(error)) ==
                  "It is archived, so it can't be published. Bring it back first."
 
-        assert {:error, error} = MishkaAutomation.Scope.update(archived, :archive, %{}, actor)
+        assert {:error, error} = MishkaAutomation.Scope.archive(archived, %{}, actor)
 
         assert unmarked(MishkaAutomation.Workflow.States.message(error)) ==
                  "It is archived already. Nothing was changed."
@@ -448,7 +448,7 @@ defmodule MishkaAutomation.WorkflowTest do
 
     test "a master moves a site's workflow through every state with the master actions", ctx do
       {:ok, workflow} = create(ctx, %{draft: good_draft()})
-      move = &MishkaAutomation.Scope.update(&1, &2, %{}, ctx.master)
+      move = &moved(&1, &2, %{}, ctx.master)
 
       assert {:ok, %{state: :active} = live} = move.(workflow, :publish)
       assert {:ok, %{state: :paused} = paused} = move.(live, :pause)
@@ -469,17 +469,23 @@ defmodule MishkaAutomation.WorkflowTest do
     end
   end
 
+  defp moved(workflow, :archive, input, actor),
+    do: MishkaAutomation.Scope.archive(workflow, input, actor)
+
+  defp moved(workflow, action, input, actor),
+    do: MishkaAutomation.Scope.update(workflow, action, input, actor)
+
   # Moves `was`, then again from the same `was`, as two tabs do that both read it before.
   defp moved_once(ctx, was, action, input, actor) do
     stored = fn -> Ash.get!(Workflow, was.id, actor: ctx.publisher, tenant: ctx.site.id) end
     life = &Map.take(&1, ~w(state updated_at paused_at paused_reason paused_by_id
                             archived_at archived_reason archived_by_id)a)
 
-    assert {:ok, _moved} = MishkaAutomation.Scope.update(was, action, input, ctx.publisher)
+    assert {:ok, _moved} = moved(was, action, input, ctx.publisher)
     first = stored.()
 
     again = Map.replace(input, :reason, "Again")
-    assert {:error, error} = MishkaAutomation.Scope.update(was, action, again, actor)
+    assert {:error, error} = moved(was, action, again, actor)
     assert MishkaAutomation.Workflow.States.message(error) =~ "nothing was done"
     assert life.(stored.()) == life.(first)
     first

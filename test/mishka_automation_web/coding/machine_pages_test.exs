@@ -454,7 +454,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     called!(ctx, machine, 3)
     view = open(ctx.conn, Routes.machine_path(machine.id))
     seen = view |> element("[data-testid=machine-stat-seen]") |> render() |> Text.unmarked()
-    assert seen =~ "3 min ago"
+    assert seen =~ "3 min. ago"
     refute render(view) =~ "agent is open"
   end
 
@@ -713,10 +713,10 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
 
     view |> form(form, %{"form" => %{"at_once" => "4"}}) |> render_change()
     assert has_element?(view, "[data-testid=machine-settings-dirty]")
-    assert has_element?(view, "#automation-leave-guard[data-armed=true]")
+    assert has_element?(view, "#admin-leave-guard[data-armed=true]")
     press(view, "machine-settings-discard")
     refute has_element?(view, "[data-testid=machine-settings-dirty]")
-    refute has_element?(view, "#automation-leave-guard[data-armed=true]")
+    refute has_element?(view, "#admin-leave-guard[data-armed=true]")
 
     view |> form(form, %{"form" => %{"at_once" => "4", "hours" => "night"}}) |> render_submit()
     _heard = render(view)

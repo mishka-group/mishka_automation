@@ -243,8 +243,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       drawer =
         view |> element("[data-testid=settings-model-fact-drawer]") |> render() |> unmarked()
 
-      assert drawer =~ "21 Dec, 1 of 1 model passed"
-      assert drawer =~ "22 Dec: The provider refused the key."
+      assert drawer =~ "Dec 21, 1 of 1 model passed"
+      assert drawer =~ "Dec 22: The provider refused the key."
     end
   end
 
@@ -1838,14 +1838,14 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     test "leaving them asks first while they hold changes: another section, or a link off the page",
          ctx do
       view = open(ctx.site_conn, @limits)
-      armed = "#automation-leave-guard[data-armed=true]"
+      armed = "#admin-leave-guard[data-armed=true]"
       typed = %{"form" => %{"limits" => %{"loop_items" => "20"}}}
 
       view |> form("#site-limits-0-form", typed) |> render_change()
       assert has_element?(view, armed)
 
       for to <- ["/admin", @path <> "?section=models"] do
-        view |> element("#automation-leave-guard") |> render_hook("leaving", %{"to" => to})
+        view |> element("#admin-leave-guard") |> render_hook("leaving", %{"to" => to})
         assert has_element?(view, "[data-role=gervaz-question]", "Discard your changes?")
         render_click(view, "question_cancel", %{})
         assert has_element?(view, "[data-testid=settings-limits-dirty]")

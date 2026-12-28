@@ -5,13 +5,15 @@
 defmodule MishkaAutomation.Resources.Changes.DropLevel do
   @moduledoc """
   Drops a workflow one level by itself once its raise ended (`level_until`): the draft's level
-  follows, the raise is cleared, and the level's why says the day it ended in the site's time zone,
-  which the ledger keeps.
+  follows, and the level's why says the day it ended in the site's time zone,
+  which the ledger keeps. The level it arrives at has the end it had when the workflow was raised from
+  it (`MishkaAutomation.Workflow.RaiseBack.put_end/2`), so one that has passed drops it again on the
+  next tick.
   A workflow whose raise was lowered or that is already at level 1 stays as it is.
 
   With `why: :failures` (`MishkaAutomation.Workflow :drop_for_failures`) it drops one level because
   its last runs ended failed in a row (the argument `failed`, how many): a raise running ends
-  with it, and the why says how many failed. With `why: :checks` (`:drop_for_checks`) its checks held its
+  with it the same way, and the why says how many failed. With `why: :checks` (`:drop_for_checks`) its checks held its
   last runs in a row: the why names the runs (`held_runs` of the argument `evidence`) and the `checks`.
   """
 
@@ -21,6 +23,7 @@ defmodule MishkaAutomation.Resources.Changes.DropLevel do
 
   alias Ash.Changeset
   alias MishkaAutomation.Resources.Changes.Draft
+  alias MishkaAutomation.Workflow.RaiseBack
 
   @impl true
   def change(%{data: %{level: level}} = changeset, [why: :failures], _context) when level > 1 do
@@ -77,6 +80,7 @@ defmodule MishkaAutomation.Resources.Changes.DropLevel do
 
     changeset
     |> Draft.put(draft)
-    |> Changeset.force_change_attributes(%{level: level - 1, level_until: nil, level_reason: why})
+    |> Changeset.force_change_attributes(%{level: level - 1, level_reason: why})
+    |> RaiseBack.put_end(level - 1)
   end
 end

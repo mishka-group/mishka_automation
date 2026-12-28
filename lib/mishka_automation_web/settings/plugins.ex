@@ -28,6 +28,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   alias MishkaAutomation.Settings.Installed
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCore.Localized
   alias MishkaGervaz.Toast
 
   @impl true
@@ -76,7 +77,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   @doc "Who uses a plugin, in words: every workflow, a number of them, or nothing yet."
   @spec used(map(), non_neg_integer()) :: String.t()
   def used(%{used: :all}, workflows),
-    do: gettext("all {$count} workflows", count: Frame.number(workflows))
+    do: gettext("all {$count} workflows", count: Localized.number(workflows))
 
   def used(%{used: 0}, _workflows), do: gettext("no workflow yet")
   def used(%{used: nil}, _workflows), do: gettext("no workflow yet")
@@ -85,7 +86,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
     do:
       gettext(
         ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
-        count: Frame.number(count),
+        count: Localized.number(count),
         count: count
       )
 

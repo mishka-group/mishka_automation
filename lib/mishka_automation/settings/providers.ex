@@ -1252,7 +1252,7 @@ defmodule MishkaAutomation.Settings.Providers do
       )
 
   defp day(at),
-    do: at |> String.slice(0, 10) |> Date.from_iso8601!() |> Calendar.strftime("%-d %b")
+    do: at |> String.slice(0, 10) |> Date.from_iso8601!() |> Localized.date(:MMMd)
 
   defp conformance_words,
     do:

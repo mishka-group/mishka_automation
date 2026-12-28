@@ -242,6 +242,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilderWeb.Live.{KindCode, KindDrawer}
+  alias MishkaCmsCore.Localized
   alias MishkaGervaz.Messages
   alias Phoenix.LiveView.AsyncResult
   alias Phoenix.LiveView.JS
@@ -664,7 +665,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   defp version(_run, %{version: n}) when is_integer(n), do: gettext("pinned to v{$n}", n: n)
   defp version(_run, _facts), do: gettext("draft, not a version")
 
-  defp started_at(%{started_at: %DateTime{} = at}), do: SiteClock.text(at, "%-d %b %H:%M")
+  defp started_at(%{started_at: %DateTime{} = at}), do: Localized.datetime(at, :MMMdHm)
   defp started_at(_run), do: ""
 
   defp chip(%{state: :succeeded, warned: true, seconds: s}) when is_integer(s),
@@ -1039,7 +1040,6 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Builder.{Guard, Live, Parts, TriggerPart}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Workflow.Parts, as: WorkflowParts
@@ -1052,6 +1052,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   alias MishkaAutomationWeb.Trust.Rules
   alias MishkaAutomationWeb.Workflow.Tabs.Trust
   alias MishkaCmsBuilderWeb.Live.KindHost
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Panel
   alias MishkaGervaz.UIAdapters.Tailwind
 
@@ -1255,7 +1256,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
                 </span>
               </span>
               <span class={["text-[10.5px] text-(--pb-text-3)", Components.mono_font()]}>
-                {SiteClock.text(entry.inserted_at, "%-d %b")}
+                {Localized.date(entry.inserted_at, :MMMd)}
               </span>
             </li>
           </ol>

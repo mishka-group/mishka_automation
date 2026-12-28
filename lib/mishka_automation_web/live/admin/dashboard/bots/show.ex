@@ -43,10 +43,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
   alias MishkaAutomation.Bots.Page
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomationWeb.Bots.{Parts, Words}
-  alias MishkaAutomationWeb.{Components, Leave, RecordSite, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, RecordSite, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, UrlNames, Windows}
+
+  alias MishkaCmsCoreWeb.Live.Admin.{
+    Ask,
+    Leave,
+    LivePage,
+    PageParts,
+    RecordPage,
+    UrlNames,
+    Windows
+  }
+
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.bot_page()
@@ -64,7 +74,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       |> assign(window: nil, form_round: 0, settings_round: 0, may_write?: Page.may_write?(user))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> load()
       |> MishkaAutomationWeb.Live.tables(&Topics.bots/1, &load/1, halt: false)
@@ -378,7 +388,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
       <Parts.bot_window :if={@window == :edit} user={@reader} round={@form_round} bot={@bot} />
       <Parts.talk_window :if={@window == :talk} user={@reader} round={@form_round} bot={@bot} />
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

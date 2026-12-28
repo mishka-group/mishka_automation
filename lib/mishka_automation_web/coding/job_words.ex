@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
   alias MishkaAutomation.{CodingLine, CodingMessage, CodingTask, Spend}
   alias MishkaAutomationWeb.Coding.{MachineWords, TaskWords}
   alias MishkaAutomationWeb.Design
-  alias MishkaAutomationWeb.Templates.RunRows
+  alias MishkaAutomationWeb.Templates.WorkflowParts
 
   @doc "The agent of `task`, or that anyone may take it."
   @spec agent(CodingTask.t()) :: String.t()
@@ -25,7 +25,7 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
   @doc "When its machine took it."
   @spec started(CodingTask.t()) :: String.t()
   def started(%{claimed_at: nil}), do: gettext("not yet")
-  def started(%{claimed_at: at}), do: RunRows.ago(at)
+  def started(%{claimed_at: at}), do: WorkflowParts.ago(at)
 
   @doc "Who gave its work from outside to a machine without a strict sandbox, and when."
   @spec vouched(CodingTask.t()) :: String.t()
@@ -34,14 +34,14 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
       gettext("{$who} gave it to {$machine} {$when}",
         who: task.vouched_by_text || gettext("A person"),
         machine: machine,
-        when: RunRows.ago(task.vouched_at)
+        when: WorkflowParts.ago(task.vouched_at)
       )
 
   def vouched(task),
     do:
       gettext("{$who} gave it to a machine that is gone {$when}",
         who: task.vouched_by_text || gettext("A person"),
-        when: RunRows.ago(task.vouched_at)
+        when: WorkflowParts.ago(task.vouched_at)
       )
 
   @doc "Its turns. An agent on somebody's machine tells none, which is not the same as none taken."
@@ -115,9 +115,9 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
   @doc "When it was said, and whether the agent read what a person wrote."
   @spec said_at(CodingLine.t() | CodingMessage.t()) :: String.t()
   def said_at(%CodingMessage{read_at: nil, inserted_at: at}),
-    do: gettext("{$when}, not read yet", when: RunRows.ago(at))
+    do: gettext("{$when}, not read yet", when: WorkflowParts.ago(at))
 
-  def said_at(%{inserted_at: at}), do: RunRows.ago(at)
+  def said_at(%{inserted_at: at}), do: WorkflowParts.ago(at)
 
   @doc "Whether an agent holds the task and so reads what a person writes."
   @spec hears?(CodingTask.t()) :: boolean()
@@ -148,7 +148,7 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
       {gettext("Task"), task.title},
       {gettext("Branch"), task.branch},
       {gettext("Covers"), if(request.wants == :yes, do: gettext("This one call"))},
-      {gettext("Asked"), RunRows.ago(request.inserted_at)},
+      {gettext("Asked"), WorkflowParts.ago(request.inserted_at)},
       {gettext("Answer"), answer(request).label},
       {gettext("Answered by"), answered_by(request)}
     ]

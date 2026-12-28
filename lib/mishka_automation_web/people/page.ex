@@ -54,6 +54,7 @@ defmodule MishkaAutomationWeb.People.Page do
   alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
 
   @per 10
@@ -449,18 +450,12 @@ defmodule MishkaAutomationWeb.People.Page do
   def active_left(nil, _now), do: 0
   def active_left(at, now), do: max(@active_seconds - DateTime.diff(now, at), 0)
 
-  @doc ~s(When the person was last seen: "active now", "12 min ago", "yesterday", "9 Nov", "not yet".)
+  @doc ~s(When the person was last seen: "active now", "12 min. ago", "yesterday", "on Nov 9", "not yet".)
   @spec seen(DateTime.t() | nil, DateTime.t()) :: String.t()
   def seen(nil, _now), do: gettext("not yet")
 
-  def seen(at, now) do
-    cond do
-      active?(at, now) -> gettext("active now")
-      DateTime.diff(now, at) < 86_400 -> DecisionParts.ago(at, now)
-      DateTime.diff(now, at) < 172_800 -> gettext("yesterday")
-      true -> DecisionParts.ago(at, now)
-    end
-  end
+  def seen(at, now),
+    do: if(active?(at, now), do: gettext("active now"), else: WorkflowParts.ago(at, now))
 
   @doc "The name of the site `site_id`, nil when it has none or is not known."
   @spec site_name(String.t() | nil) :: String.t() | nil
@@ -878,7 +873,7 @@ defmodule MishkaAutomationWeb.People.Page do
 
   defp bars(nil), do: List.duplicate(2, 14)
 
-  defp first_day(%{first: first}), do: SiteClock.text(first, "%-d %b")
+  defp first_day(%{first: first}), do: Localized.date(first, :MMMd)
   defp first_day(nil), do: gettext("14 days ago")
 
   defp seconds(%{usual: nil}), do: nil
@@ -1088,7 +1083,7 @@ defmodule MishkaAutomationWeb.People.Page do
   defp when_text(at, now) do
     case at |> SiteClock.local() |> DateTime.to_date() == SiteClock.page_today(now) do
       true -> SiteClock.text(at, "%H:%M")
-      false -> DecisionParts.ago(at, now)
+      false -> WorkflowParts.ago(at, now)
     end
   end
 

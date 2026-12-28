@@ -135,7 +135,7 @@ defmodule MishkaAutomation.Workflow.Page.RaiseForm do
     alias Ash.Error.Changes.InvalidAttribute
     alias MishkaAutomation.{Scope, Workflow}
     alias MishkaAutomation.Workflow.Page.RaiseForm
-    alias MishkaAutomation.Workflow.{RaiseBack, States, Trust}
+    alias MishkaAutomation.Workflow.{States, Trust}
 
     @impl true
     def create(changeset, _opts, %{actor: actor}) do
@@ -167,10 +167,7 @@ defmodule MishkaAutomation.Workflow.Page.RaiseForm do
         until: RaiseForm.ends_at(day, workflow.site_id),
         reason: why,
         anyway: why,
-        evidence:
-          workflow.evidence
-          |> Trust.snapshot(%{}, Trust.rule(workflow.site_id))
-          |> RaiseBack.keep_until(workflow.level_until)
+        evidence: Trust.snapshot(workflow.evidence, %{}, Trust.rule(workflow.site_id))
       }
     end
   end

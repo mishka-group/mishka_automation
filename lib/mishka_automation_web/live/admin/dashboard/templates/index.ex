@@ -17,9 +17,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   the address holds `use=1`, so a reload or Back shows what the address says.
 
   While the window or the panel holds anything typed, a link off the page asks "Discard your
-  changes?" first (`MishkaAutomationWeb.Leave`), and so does another card. Back and Forward are held
-  over the window alone: the panel's own steps are addresses, and what was typed in it is there
-  again when its address opens (`MishkaAutomation.Template.Page.Kept`).
+  changes?" first (`MishkaCmsCoreWeb.Live.Admin.Leave`), and so does another card. Back and Forward
+  are held over the window alone: the panel's own steps are addresses, and what was typed in it is
+  there again when its address opens (`MishkaAutomation.Template.Page.Kept`).
 
   The page is thin. The templates are `MishkaAutomation.Template.list/1` (the plugins' with no
   query, the saved ones in one), read once in a block of its own (`Panel.read/3`) with card
@@ -90,11 +90,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Template.Need
   alias MishkaAutomation.Template.Page.{Kept, SiteForm, UseForm}
-  alias MishkaAutomationWeb.{Components, Helpers, Leave, PageFilters, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Helpers, PageFilters, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Template.{Parts, RenameWindow, Setup, UseWindow}
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, Windows}
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.templates_page()
@@ -138,8 +138,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       )
       |> Windows.attach(start_over: :form_round, inline: [Setup.panel()])
       |> Leave.attach(
-        typed?: &panel_typed?/1,
-        part: ~w(template step use),
+        params: ~w(template step use),
+        changed?: &panel_typed?/1,
         discarded: &forget/1
       )
       |> Toast.attach()
@@ -527,7 +527,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   defp use_card(%{assigns: %{entry: before} = assigns} = socket, entry) do
     changes = %{"template" => entry.key, "step" => nil, "use" => "1"}
 
-    case before != nil and before.key != entry.key and Leave.typed?(assigns) do
+    case before != nil and before.key != entry.key and Leave.changed?(assigns) do
       true -> Leave.open(socket, socket |> query(changes) |> path())
       false -> socket |> assign(:entry, entry) |> patch(changes)
     end
@@ -812,7 +812,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       />
 
       <Leave.guard
-        dirty?={Leave.typed?(assigns)}
+        changed?={Leave.changed?(assigns)}
         question={@question}
         back?={not panel_typed?(assigns)}
       />

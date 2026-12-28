@@ -43,6 +43,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Settings.{Frame, ModelPick}
+  alias MishkaCmsCore.Localized
 
   # Five columns while the field is 780px wide or more, the two selects 190px at least so a model's
   # name is not cut; below that a job is a card of two columns: its name across, then the two
@@ -210,7 +211,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
             data-testid={"settings-job-" <> row.job.id <> "-calls"}
           >
             <.label>{gettext("Calls today")}</.label>
-            {(@calls && Frame.number(Map.get(@calls, row.job.id, 0))) || "—"}
+            {(@calls && Localized.number(Map.get(@calls, row.job.id, 0))) || "—"}
           </span>
           <p
             :if={row.model not in [nil, "", row.job.model]}

@@ -58,22 +58,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   alias MishkaAutomation.Settings.Store
   alias MishkaAutomation.Topics
 
-  alias MishkaAutomationWeb.{
-    Components,
-    Design,
-    Leave,
-    PageFilters,
-    PageRead,
-    Routes,
-    UIAdapter,
-    Undo
-  }
+  alias MishkaAutomationWeb.{Components, Design, PageFilters, PageRead, Routes, UIAdapter, Undo}
 
   alias MishkaAutomationWeb.FieldTypes.SettingFields
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Settings.Plugins, as: PluginsPart
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Panel, RecordPage, Windows}
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
 
@@ -158,7 +150,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         plugin_id: nil
       )
       |> Windows.attach(start_over: :round)
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&Topics.workflows/1)
 
@@ -679,7 +671,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="plugin-stats">
         <Frame.stat
           label={gettext("Used by")}
-          value={Frame.number(@used_count)}
+          value={Localized.number(@used_count)}
           note={used_note(@plugin)}
         />
         <Frame.stat
@@ -981,9 +973,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
           >
             <span>
               {gettext("{$first}–{$last} of {$count}",
-                first: Frame.number((@used_page - 1) * per() + min(1, length(found.workflows))),
-                last: Frame.number((@used_page - 1) * per() + length(found.workflows)),
-                count: Frame.number(found.count)
+                first: Localized.number((@used_page - 1) * per() + min(1, length(found.workflows))),
+                last: Localized.number((@used_page - 1) * per() + length(found.workflows)),
+                count: Localized.number(found.count)
               )}
             </span>
             <span :if={found.count > per()} class="flex gap-[5px]">
@@ -1057,7 +1049,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
       <.event_drawer event={@event} hooks={event_hooks(@plugin, @event)} />
 
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -1183,7 +1175,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp value_text(%{type: :number, unit: unit}, value) do
     case Integer.parse(to_string(value)) do
-      {number, ""} -> String.trim(Frame.number(number) <> " " <> (unit || ""))
+      {number, ""} -> String.trim(Localized.number(number) <> " " <> (unit || ""))
       _not_a_number -> to_string(value)
     end
   end

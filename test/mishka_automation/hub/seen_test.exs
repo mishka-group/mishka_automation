@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Hub.SeenTest do
   @page "runtime:page:update"
   @remove "runtime:page:destroy"
   @archive "automation:workflow:archive"
+  @unarchive "automation:workflow:unarchive"
 
   setup do
     people = people!(["admin:dashboard:automation:*", "admin:dashboard:runtime:page"])
@@ -162,6 +163,34 @@ defmodule MishkaAutomation.Hub.SeenTest do
 
       yes!(now, user)
       assert {:ok, _archived} = Call.status(agent(ctx, user), call)
+    end
+  end
+
+  test "a workflow an agent archived after a yes comes back with its unarchive, for a site's admin and a master",
+       ctx do
+    as = [actor: ctx.admin, tenant: ctx.site.id]
+
+    for user <- [ctx.admin, ctx.master] do
+      %{id: id} = create_workflow!([name: "Orders", project_id: ctx.project.id] ++ as)
+
+      # What would happen is said as the change it is: the row stays.
+      assert {:ok, %{"would" => "update", "record" => ^id, "changes" => %{"state" => state}}} =
+               Call.dry_run(agent(ctx, user), @archive, %{"id" => id})
+
+      assert state == %{"from" => "draft", "to" => "archived"}
+
+      for {name, state, listed?} <- [{@archive, :archived, false}, {@unarchive, :draft, true}] do
+        {call, card} = ask!(ctx, name, %{"id" => id}, user)
+        yes!(card, user)
+
+        assert {:ok, %{"id" => ^id}} = Call.status(agent(ctx, user), call)
+        assert %{state: ^state} = MishkaAutomation.get_workflow!(id, as)
+
+        assert {:ok, %{"records" => listed}} =
+                 ctx |> agent(user) |> call_tool("automation:workflow:list", %{})
+
+        assert Enum.any?(listed, &(&1["id"] == id)) == listed?
+      end
     end
   end
 

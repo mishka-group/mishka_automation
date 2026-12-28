@@ -273,7 +273,7 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
   describe "an archived workflow" do
     setup %{workflow: workflow, admin: admin} do
       {:ok, archived} =
-        MishkaAutomation.Scope.update(workflow, :archive, %{reason: "Replaced"}, admin)
+        MishkaAutomation.Scope.archive(workflow, %{reason: "Replaced"}, admin)
 
       %{archived: archived}
     end

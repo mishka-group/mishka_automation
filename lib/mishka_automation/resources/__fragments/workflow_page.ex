@@ -121,7 +121,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       end
 
       validate {MishkaAutomation.Resources.Validations.SitePeople,
-                field: :answered_by, held: &Changes.PutSettings.people/1}
+                field: :answered_by, answer: true, held: &Changes.PutSettings.people/1}
 
       validate attribute_does_not_equal(:state, :archived), message: @archived
       validate one_of(:remind_after_minutes, [15, 30, 120, 0])
@@ -175,7 +175,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       end
 
       validate {MishkaAutomation.Resources.Validations.SitePeople,
-                field: :answered_by, held: &Changes.PutSettings.people/1}
+                field: :answered_by, answer: true, held: &Changes.PutSettings.people/1}
 
       validate attribute_does_not_equal(:state, :archived), message: @archived
       validate one_of(:remind_after_minutes, [15, 30, 120, 0])
@@ -202,6 +202,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       argument :tell, :boolean, default: false
       validate MishkaAutomation.Resources.Validations.ToDoDone
       change {Changes.Publish, source: :draft}
+      change Changes.CallersGoOn
     end
 
     update :master_go_live do
@@ -216,6 +217,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       argument :tell, :boolean, default: false
       validate MishkaAutomation.Resources.Validations.ToDoDone
       change {Changes.Publish, source: :draft}
+      change Changes.CallersGoOn
     end
 
     create :duplicate do

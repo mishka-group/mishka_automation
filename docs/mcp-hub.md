@@ -2,8 +2,8 @@
 
 For an admin and a developer: what the hub is, how an agent gets in, and what holds it back. The
 illustrated, section-by-section guide is [artifacts/mcp-hub-guide/](artifacts/mcp-hub-guide/index.html);
-the step-by-step check with a real agent is
-[artifacts/mcp-hub-real-agent-test/](artifacts/mcp-hub-real-agent-test/index.html).
+an old step-by-step check with a real agent, kept for reference, is
+[artifacts/archive/mcp-hub-real-agent-test/](artifacts/archive/mcp-hub-real-agent-test/index.html).
 
 ## What it is
 

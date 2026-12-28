@@ -3,7 +3,7 @@
 ## 0.0.1
 
 - Initial version
-- Automation runs on mishka_cms_core 0.0.11-alpha.3 and mishka_cms_builder 0.0.6-alpha.3. What an admin sees of it:
+- Automation runs on mishka_cms_core 0.0.11-alpha.4 and mishka_cms_builder 0.0.6-alpha.3. What an admin sees of it:
   - The Audit counts what stops a publish, such as a missing connection or the first try, as "to fix" and no more as a
     warning. "Saved" and History tell the time on the site's own clock.
   - The numbers beside Workflows, Decisions and Bots are shown to who reads all they count. They and those of the band
@@ -21,6 +21,8 @@
   somebody had sent.
 - A raise says how long it holds, "until the end of 4 Jan 2027", under the level on the Trust tab and in the level's
   history, where every reason is there in full. Before, the day was in the message after the raise only.
+  A level raised for a while keeps its own end when a second raise over it ends, or when the workflow is lowered to it
+  or drops to it by itself. Before, the workflow then stayed at that level with no end.
 - An earlier version published again keeps the level its workflow has now. Before, it brought back the level it was once
   published at, higher or lower, and the history did not say so.
 - A builder opened again shows the workflow's level as it is now, also in "Level for this group". Its code no more has the
@@ -36,10 +38,19 @@
   up to 20 people of the site, or take out somebody who left. The change is one of the draft: it counts from the next
   publish, which the field and the page say, and a published version keeps its people. The builder open elsewhere takes
   the new people at once, as one step to undo. Before, they could be changed only in the Code view.
+- The Publish window says "Changes its settings" and Compare "Its settings" when any setting of a workflow changed, as its
+  Versions do. Before, they named its limits and inputs, also when only who answers its cards had changed.
+- "Who answers its cards" offers only people who can open Decisions, in a workflow's Settings, in the New workflow window
+  and in a step's Setup, and "Who approves its tools" of an agent step too. Settings and the New workflow window refuse
+  anybody else. Somebody named who loses that access stays named, and the field says so and how many they are; the
+  Audit warns of an approval or a question that names only such people. Before, every account of the site could be
+  picked, and a card that asked only such a person waited until somebody else answered.
+- "Version" on a workflow's page tells when its live version was published and whether the draft has changes. Before, it
+  told when the workflow itself was last changed, so raising its level read as a new version.
 - The Workflows list shows the newest first and says how it is sorted: "Sort by" Created, Last changed, Name or Needs you
   first, with a button beside it that turns the order round, and each row says when it was created or last changed. Before,
   failing workflows always came first, nothing on the page said so, and one you had just made could be on the second page.
-- "Changed 3 h ago" is when a person or an agent changed the workflow. Before, what the engine writes on it, such as runs
+- "Changed 3 hr. ago" is when a person or an agent changed the workflow. Before, what the engine writes on it, such as runs
   that wait or a level that drops by itself, counted as a change too.
 - An approval, a question or a tool that asks first, whose step names nobody, asks the people picked under "Who answers
   its cards" as the workflow was made. The step's Setup says so with their names, the workflow's page, the Audit and a
@@ -374,7 +385,8 @@
   still told to sign in.
 - A workflow whose tool or connection is missing tells of its last run without "Healthy", since the banner above says
   that its starts wait.
-- The Workflows list's Project filter says "173 active", since the Projects page counts the archived ones too.
+- The Workflows list's Project filter says "173 active". The Projects page shows that number too, with the
+  archived ones beside it: "53" and "170 archived". Before, it added them up.
 - The key of a step type in the Library wraps to a second line, and shows whole on hover.
 - "Rotate the key" shows the new key in the window a new key has: where it goes, for each agent, and how long the old one
   still works.
@@ -747,6 +759,17 @@
   under an older rule, a wrong email address for one, read "Healthy" until its next start failed. The
   banner names the step and the problem in the Audit's words, as the start does, and the pill says
   "Starts nothing". And "Or an address" of a Send an email step says under the field why it is refused
+- An archive of a workflow is Ash's own soft delete now. On the pages nothing changed. For an agent and an extension:
+  - An agent's `workflows.list` holds no archived workflow, and the new `automation:workflow:archived` holds
+    them. The Library says of the archive that `automation:workflow:unarchive` takes it back. It asks a person first, as
+    before, and a delete for good stays a person's.
+  - An extension that listens hears `after_archive` of a workflow, and `after_save` no more for an archive.
+  - The database keeps the archived state and its time together. Before you migrate a database that has rows of its own,
+    look for workflows where only one of the two is set: `(state = 'archived') <> (archived_at IS NOT NULL)`.
+- The number on Archived, over the Workflows list, no more says 0 while a state such as Paused is picked, and opening
+  Archived takes that pick off, since an archived workflow has no such state. An open Archived list takes in what is
+  archived elsewhere without a reload, and an address that asks for the Board of the archived ones opens them as lanes
+  instead of an empty Board.
 - An archived workflow ends the runs it still has, a minute after the archive, so an Undo loses nothing.
   None of its cards can be answered from the archive on, and the question before it says how many runs
   and cards end.
@@ -948,3 +971,27 @@
 - The test kit has `settled/1`: a page test waits until the page is done, with no message waiting and none of its reads
   running, whatever the length of the chain. `open_hub`, `open_knowledge` and `settled/2` wait with it. Before, they
   rendered twice, and a page with a longer chain was read too early on a busy machine.
+- "Discard your changes?" is the CMS's own now, one for every admin page of it. For what was typed on a page, outside a
+  window, it says "What you typed or chose on this page is lost." Where a chat account is connected, it also asks before
+  the browser's Back or a link opens another address of the page while a token is typed there.
+- How long ago something was reads the same on the pages of workflows, runs, decisions, people, machines and the hub:
+  "5 min. ago", "3 hr. ago", "yesterday", "on Nov 9". Those words, a workflow's days and the numbers follow the reader's
+  language.
+- Ticked workflows are offered only what fits the open list: no Pause among the paused ones, no Run now among the drafts.
+  The bar says how many of the ticked ones the filters hide ("1 selected, 2 hidden by the filters").
+- A workflow's Versions tab takes in a version published meanwhile by itself, and "Show older versions" reads only the
+  next ones.
+- An eval suite that could not be read has "Try again" on the Checks and evals tab.
+- A run that waits for another workflow to be published goes on at once when that one is published from its own page.
+  Before, it went on up to five minutes later.
+- A loop whose end is "Fail the run" says so on its card in the group's tab. Before, every loop said that it then takes
+  the other pipe.
+- "Add a loop" allows as many rounds as the Pipe tab and the site do, and starts with the site's own number. Before, it
+  stopped at 5 whatever the site allowed.
+- A step's Logs say which tries their numbers count ("Of its latest 10 tries.") once there are more, and no longer show a
+  cost that was always empty.
+- Removing a start whose line another one needs sends you to the Audit, by its name on the screen.
+- With a window of the step's or the group's panel open over the builder, Delete, undo and the other keys leave the
+  canvas behind it alone. It needs the builder that knows the mark `data-pb-over`.
+- Every page writes a day in the order of the reader's language: "Nov 3", "Nov 3, 2026, 14:05". A text kept in a record,
+  such as a reminder or why a level dropped, still says "3 Nov".

@@ -18,6 +18,8 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
   straight from the workflow). With a line missing it is refused, unless a master or the site's owner gives why
   (`:anyway`, `MishkaAutomation.Workflow.Trust.raise_check/3`): then it goes ahead, and the
   ledger keeps that reason (`anyway`) and the lines that were missing (`evidence["missing"]`).
+  The ledger's `evidence["until_before"]` is the end of the raise that runs now
+  (`MishkaAutomation.Workflow.RaiseBack`), whatever the caller gives there.
   One read of the evidence and the state shown, and one of the request when it is named.
   """
 
@@ -27,7 +29,7 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
 
   alias Ash.Changeset
   alias MishkaAutomation.Resources.Changes.{Draft, Helpers}
-  alias MishkaAutomation.Workflow.Trust
+  alias MishkaAutomation.Workflow.{RaiseBack, Trust}
 
   @impl true
   def change(changeset, _opts, context) do
@@ -37,6 +39,7 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
     case refusal(changeset.data, level, until) do
       nil ->
         changeset
+        |> keep_until()
         |> evidence(level, context.actor)
         |> raise_to(level, until)
 
@@ -82,6 +85,12 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
     end
   end
 
+  defp keep_until(%{data: workflow} = changeset) do
+    given = Changeset.get_argument(changeset, :evidence) || %{}
+    kept = RaiseBack.keep_until(given, workflow.level_until)
+    Changeset.set_argument(changeset, :evidence, kept)
+  end
+
   defp evidence(%{data: workflow} = changeset, level, actor) do
     %{evidence: measured, shown_state: shown} =
       Ash.load!(workflow, [:evidence, :shown_state],
@@ -109,7 +118,7 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
         Changeset.set_argument(changeset, :anyway, nil)
 
       {:anyway, reason} ->
-        kept = Changeset.get_argument(changeset, :evidence) || %{}
+        kept = Changeset.get_argument(changeset, :evidence)
 
         changeset
         |> Changeset.set_argument(:anyway, reason)

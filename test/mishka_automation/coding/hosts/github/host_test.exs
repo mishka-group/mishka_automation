@@ -253,7 +253,11 @@ defmodule MishkaAutomation.Coding.Hosts.GitHubTest do
 
     test "is one sentence a person can act on", ctx do
       reset = DateTime.utc_now() |> DateTime.add(600) |> DateTime.to_unix()
-      at = reset |> DateTime.from_unix!() |> MishkaAutomation.SiteClock.full(ctx.site.id)
+
+      at =
+        reset
+        |> DateTime.from_unix!()
+        |> MishkaAutomation.SiteClock.text("%-d %b %Y, %H:%M", ctx.site.id)
 
       assert said(ctx, {401, %{"message" => "Bad credentials"}}) =~ "does not take this token"
       assert said(ctx, {404, %{"message" => "Not Found"}}) =~ "no branch work of #{key()}"

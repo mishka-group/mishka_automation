@@ -177,7 +177,7 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
     start_run!(%{workflow_id: ctx.workflow.id}, actor: ctx.admin, tenant: ctx.site.id)
 
-    refute has_element?(open(ctx), "[data-testid=trigger-last]", "last: never")
+    assert has_element?(open(ctx), "[data-testid=trigger-last]", words("last: just now"))
   end
 
   test "a webhook is added; its secret is shown once on the address the server answers, port kept, then only its first characters",

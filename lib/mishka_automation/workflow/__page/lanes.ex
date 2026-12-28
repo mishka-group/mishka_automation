@@ -15,10 +15,10 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
     * `search/3`, the search box: every word in the name or the project's name, or naming how it
       starts. The owner's address is not searched: a site's admin without the users area may not
       read it.
-    * `state_counts/1` and `scope_counts/1`, the counts on the state chips, the Board's columns and
-      their "<n> more", and on Archived: the workflows the read finds under its search and its
-      other filters (gervaz leaves out the counted filter's own value), all of them one aggregate
-      read.
+    * `counts/2`, the numbers on the state chips, the Board's columns, their "<n> more" and Archived:
+      the workflows found under the list's search and its other filters (gervaz leaves out the
+      counted filter's own value). The states are one aggregate read, and the archived ones, which
+      no list but theirs holds, one of their own.
     * `order/2`, `order_word/1`, `turned/1` and `sort/1`, the orders a person picks the list in:
       their word in the address (`changed`, `changed:asc`) and the fields the table sorts by, each
       ending with the id so that no page repeats or loses a row.
@@ -30,6 +30,9 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
 
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Resources.Fragments.WorkflowNeeds
+  alias MishkaAutomation.Workflow
+  alias MishkaGervaz.Resource.Info.Table
+  alias MishkaGervaz.Table.Web.DataLoader.QueryBuilder
 
   @states [:healthy, :failing, :waiting, :running, :paused, :draft]
   # Each order's word, the field it sorts by and the direction it starts with.
@@ -205,9 +208,41 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
   end
 
   @doc """
-  The number of workflows `query` finds in each shown state, by its word: under its search and
-  filters, of the workflows that are not archived.
+  The numbers over the list, by their word: the workflows `query` finds in each shown state, and
+  under `"archived"` the archived ones that the same search and filters find. `query` and `context`
+  are what gervaz gives a filter's `counts`. The archived view asks for its own number only, as no
+  archived workflow has a shown state.
   """
+  @spec counts(Ash.Query.t(), map()) :: %{String.t() => non_neg_integer()}
+  def counts(query, %{archive_status: :archived}), do: archived_count(query)
+
+  def counts(query, %{master_user?: master?} = context) do
+    read = if master?, do: :master_archived, else: :archived
+
+    archived =
+      Workflow
+      |> Ash.Query.new()
+      |> QueryBuilder.Default.apply_filters_to_query(
+        context.filter_values,
+        Table.filters(Workflow),
+        nil
+      )
+      |> Ash.Query.for_read(read, %{},
+        actor: context.current_user,
+        tenant: context.current_user.site_id
+      )
+
+    Map.merge(state_counts(query), archived_count(archived))
+  end
+
+  defp archived_count(query) do
+    case Ash.count(query) do
+      {:ok, count} -> %{"archived" => count}
+      {:error, _error} -> %{}
+    end
+  end
+
+  @doc "The number of workflows `query` finds in each shown state, by its word."
   @spec state_counts(Ash.Query.t()) :: %{String.t() => non_neg_integer()}
   def state_counts(query) do
     aggregates =
@@ -215,28 +250,9 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
           do: {state, :count, query: Ash.Query.filter(query.resource, shown_state == ^state)}
 
     query
-    |> base()
-    |> Ash.Query.filter(state != :archived)
-    |> aggregate(aggregates)
-  end
-
-  @doc "The number of active and of archived workflows `query` finds under its search and filters."
-  @spec scope_counts(Ash.Query.t()) :: %{String.t() => non_neg_integer()}
-  def scope_counts(query) do
-    aggregates = [
-      {:active, :count, query: Ash.Query.filter(query.resource, state != :archived)},
-      {:archived, :count, query: Ash.Query.filter(query.resource, state == :archived)}
-    ]
-
-    query
-    |> base()
-    |> aggregate(aggregates)
-  end
-
-  defp base(query), do: Ash.Query.unset(query, [:sort, :limit, :offset, :load])
-
-  defp aggregate(query, aggregates) do
-    case Ash.aggregate(query, aggregates) do
+    |> Ash.Query.unset([:sort, :limit, :offset, :load])
+    |> Ash.aggregate(aggregates)
+    |> case do
       {:ok, counts} -> Map.new(counts, fn {name, count} -> {to_string(name), count || 0} end)
       {:error, _error} -> %{}
     end

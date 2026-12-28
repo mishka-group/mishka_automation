@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Templates.CodingMachineTasks do
 
   alias MishkaAutomationWeb.Coding.{MachineWords, TaskWords}
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Templates.{Helpers, RunRows}
+  alias MishkaAutomationWeb.Templates.{Helpers, WorkflowParts}
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -168,7 +168,7 @@ defmodule MishkaAutomationWeb.Templates.CodingMachineTasks do
         Components.card_mode(:cell)
       ]}>
         <Components.card_label>{gettext("When")}</Components.card_label>
-        {RunRows.ago(@record.last_call_at || @record.inserted_at)}
+        {WorkflowParts.ago(@record.last_call_at || @record.inserted_at)}
       </span>
       <span class={Components.card_mode(:cell)}>
         <Components.card_label>{gettext("State")}</Components.card_label>

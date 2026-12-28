@@ -46,7 +46,7 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.query("[data-testid=#{testid}]")
-    |> Enum.map(&String.trim(LazyHTML.text(&1)))
+    |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.split() |> Enum.join(" ")))
   end
 
   defp rows(view) do
@@ -126,9 +126,53 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
 
     assert has_element?(view, "h1", "Projects")
     assert names(view) == ["Content"]
-    assert has_element?(view, "[data-testid=project-workflows]", "1 workflow")
+    assert texts(view, "project-workflows") == ["1"]
     assert has_element?(view, "[data-testid=project-people]", "1 person")
   end
+
+  test "the archived workflows of a project stand apart from its others, for everybody who reads it",
+       ctx do
+    opts = opts(ctx)
+    [old, _kept] = for name <- ~w(Old Kept), do: workflow!(ctx, name)
+    MishkaAutomation.archive_workflow!(old, %{reason: "Done"}, opts)
+
+    # They may read the project and none of its workflows.
+    reader =
+      create_user_with_permissions!(["admin:dashboard:automation:project"], site_id: ctx.site.id)
+
+    MishkaAutomation.add_member!(
+      %{project_id: ctx.project.id, user_id: reader.id, role: :viewer},
+      opts
+    )
+
+    for conn <- [ctx.admin_conn, ctx.conn, log_in(build_conn_for_host(), reader)] do
+      assert rows(open(conn))["Content"] == {"1 1 archived", "2 people"}
+    end
+
+    read = fn -> Project |> Ash.Query.for_read(:list, %{}, opts) |> Ash.read!() end
+    assert {[_project], ["mishka_automation_projects"]} = queries(read)
+  end
+
+  test "an archived workflow and one brought back move the row's numbers without a reload", ctx do
+    old = workflow!(ctx, "Old")
+    view = open(ctx.admin_conn)
+
+    old = MishkaAutomation.archive_workflow!(old, %{reason: "Done"}, opts(ctx))
+    settled(view)
+    assert rows(view)["Content"] == {"0 1 archived", "1 person"}
+
+    refute has_element?(
+             view,
+             "[data-testid=project-row-#{ctx.project.id}] [phx-value-event=project_delete]"
+           )
+
+    MishkaAutomation.unarchive_workflow!(old, opts(ctx))
+    settled(view)
+    assert rows(view)["Content"] == {"1", "1 person"}
+  end
+
+  defp workflow!(ctx, name),
+    do: create_workflow!(%{name: name, project_id: ctx.project.id}, opts(ctx))
 
   test "a search no project matches says so, not that there is no project yet", ctx do
     view = open(ctx.admin_conn)
@@ -441,17 +485,17 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
   test "a row's counts follow its workflows and its people without a reload", ctx do
     shop = create_project!(%{name: "Shop"}, opts(ctx))
     view = open(ctx.admin_conn)
-    assert rows(view)["Content"] == {"0 workflows", "1 person"}
+    assert rows(view)["Content"] == {"0", "1 person"}
 
     digest = create_workflow!(%{name: "Digest", project_id: ctx.project.id}, opts(ctx))
     settled(view)
-    assert rows(view)["Content"] == {"1 workflow", "1 person"}
+    assert rows(view)["Content"] == {"1", "1 person"}
 
     MishkaAutomation.move_workflow!(digest, shop.id, opts(ctx))
     settled(view)
 
     assert {rows(view)["Content"], rows(view)["Shop"]} ==
-             {{"0 workflows", "1 person"}, {"1 workflow", "1 person"}}
+             {{"0", "1 person"}, {"1", "1 person"}}
 
     cara = create_user!(site_id: ctx.site.id, email: "cara@site.test")
 
@@ -461,7 +505,7 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     )
 
     settled(view)
-    assert rows(view)["Content"] == {"0 workflows", "2 people"}
+    assert rows(view)["Content"] == {"0", "2 people"}
   end
 
   test "an open People drawer takes a person added elsewhere without a reload", ctx do

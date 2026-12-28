@@ -14,7 +14,7 @@ defmodule MishkaAutomation.StepTypes.SubflowTest do
 
   alias MishkaAutomation.Builder.Typed
   alias MishkaAutomation.Resources.Actions.StopChildren
-  alias MishkaAutomation.{Run, StepRun, Wait}
+  alias MishkaAutomation.{Run, Scope, StepRun, Wait}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.Subflow
   alias MishkaAutomation.Test.Work
@@ -198,6 +198,31 @@ defmodule MishkaAutomation.StepTypes.SubflowTest do
 
     assert run!(ctx, run).state == :succeeded
     assert [%{state: :succeeded}] = runs(ctx, child)
+  end
+
+  for who <- [:site_admin, :master] do
+    test "a start that waits for a draft goes on once that is published from its page (#{who})",
+         ctx do
+      child = workflow!(ctx, "Child", [work_step()])
+      parent = workflow!(ctx, "Parent", [subflow_step(child.id)])
+      draft = Ash.Seed.update!(child, %{state: :draft, live_version_id: nil})
+
+      run = start_run!(%{workflow_id: parent.id}, ctx.opts)
+      drain()
+      assert %{state: :held, needs: ["workflow:" <> _child]} = run!(ctx, run)
+
+      # Its to-do list asks for a sandbox run first.
+      start_run!(%{workflow_id: draft.id, sandbox: true}, ctx.opts)
+
+      actor =
+        if unquote(who) == :master, do: create_user_with_permissions!(["*"]), else: ctx.admin
+
+      assert {:ok, %{state: :active}} = Scope.update(draft, :go_live, %{}, actor)
+
+      drain()
+      assert run!(ctx, run).state == :succeeded
+      assert Enum.any?(runs(ctx, child), &(&1.parent_run_id == run.id and &1.state == :succeeded))
+    end
   end
 
   test "a workflow nobody waits for goes live with no job", ctx do

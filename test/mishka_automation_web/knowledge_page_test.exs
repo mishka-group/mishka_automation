@@ -699,4 +699,18 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
     assert html =~ "mk-skel"
     refute html =~ "false"
   end
+
+  test "a count has its thousands apart, and one that was not read is 0" do
+    numbers = %{notes: %{total: 5882, scopes: 6, waiting: 0}, pieces: nil, searches: nil}
+
+    html =
+      render_component(&MishkaAutomationWeb.Knowledge.Sections.numbers/1,
+        context: %{numbers: Phoenix.LiveView.AsyncResult.ok(numbers)}
+      )
+
+    assert html =~ "5,882"
+
+    assert MishkaAutomationWeb.Knowledge.Sections.count_line(0, nil, false) =~
+             MishkaCmsCore.Localized.number(0)
+  end
 end

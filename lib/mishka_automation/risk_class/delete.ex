@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.RiskClass.Delete do
   @moduledoc """
   The core risk class `delete`: removing something for good. It claims every tool that removes
-  with no undo (`MishkaAutomation.Tools`: a destroy is `:permanent` unless its resource archives
+  with no undo (`MishkaAutomation.Tools`: a destroy is `:permanent` unless it is itself an archive
   with an `unarchive`, and `permanent_destroy` is `:person`, ADR 0030), so a tool no plugin names
   is still safe. A removal that archives is a change with its undo and is not claimed.
   """

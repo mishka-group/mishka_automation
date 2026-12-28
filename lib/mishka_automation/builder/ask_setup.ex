@@ -12,8 +12,9 @@ defmodule MishkaAutomation.Builder.AskSetup do
   a group what one item holds; added and removed row by row, as a Choose a path step's rules are),
   saved as you type (`MishkaAutomation.Builder.Typed`).
 
-  The picker searches a page of people at a time by email (`people/2`): the people of the
-  workflow's site (`defaults`, `site_id`), the person on the page, and, for a master, the masters.
+  The picker searches a page of people at a time by email: the people of the workflow's site
+  (`defaults`, `site_id`) who can open Decisions, and, for a master, such masters
+  (`MishkaAutomationWeb.Pickers.card_people/2`).
   Each one picked is written as `user:<id>` in the step's `answered_by`; a `role:` or
   `permission:` the draft names (a template's or one written in code) is kept beside them. While
   the builder looks at a snapshot (`looking?/1`) the form shows its values and offers no change.
@@ -24,6 +25,7 @@ defmodule MishkaAutomation.Builder.AskSetup do
   require Ash.Query
 
   alias MishkaAutomation.Builder.{AskSetup, ItemFields, Typed}
+  alias MishkaAutomationWeb.Pickers
 
   mishka_gervaz do
     form do
@@ -44,16 +46,22 @@ defmodule MishkaAutomation.Builder.AskSetup do
         field :answered_by, :relation do
           resource MishkaCmsCore.Accounts.User
           readonly &AskSetup.looking?/1
-          display_field &MishkaAutomationWeb.Pickers.person_label/2
+          display_field &Pickers.answerer_label/2
           search_field :email
           mode :search_multi
           load_action :picker_read
-          load &AskSetup.people/2
+          load &Pickers.card_people/2
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Who answers its cards") end
             placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
-            empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
+
+            empty_text fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Nobody who can open Decisions matches. Give a person access on People first."
+              )
+            end
 
             description &AskSetup.answer_words/1
           end
@@ -198,8 +206,8 @@ defmodule MishkaAutomation.Builder.AskSetup do
   end
 
   @doc """
-  The people the picker offers, by email: those of the workflow's site (`defaults`, `site_id`)
-  and the person on the page; a master also sees the masters. No site offers no one.
+  The people a picker of whom a step tells offers, by email: those of the workflow's site (`defaults`,
+  `site_id`) and the person on the page; a master also sees the masters. No site offers no one.
   """
   @spec people(Ash.Query.t(), map()) :: Ash.Query.t()
   def people(query, %{defaults: %{site_id: site_id}, current_user: %{id: me} = user})
@@ -213,11 +221,17 @@ defmodule MishkaAutomation.Builder.AskSetup do
 
   def people(query, _state), do: Ash.Query.filter(query, false)
 
-  @doc "What stands under Who answers: any of them may, and whom the step asks while it is empty."
+  @doc """
+  What stands under Who answers: any of them may, how many cannot now, and whom the step asks while it is
+  empty.
+  """
   @spec answer_words(map()) :: String.t()
   def answer_words(state) do
     any = dgettext("mishka_gervaz", "Any one of them can answer. The first answer counts.")
-    [any, left_empty(state)] |> Enum.reject(&is_nil/1) |> Enum.join(" ")
+
+    [any, Pickers.shut_out(state, :answered_by), left_empty(state)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
   end
 
   @doc """

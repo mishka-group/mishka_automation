@@ -58,13 +58,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   alias MishkaAutomation.Library.SkillForm
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.{Skill, Skills, StepTypeSwitch, Tools, Topics}
-  alias MishkaAutomationWeb.{Components, Leave, PageRead, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Library.{Anatomy, Page, Parts, ToolChanges, ToolNeeds}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, as: LibraryHelpers
 
   import MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, only: [is_rules_message: 1]
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Windows}
   alias MishkaGervaz.Toast
 
   @risks ~w(all flow read change outside person missing)
@@ -92,7 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> assign(choosing: nil)
       |> Ask.attach()
       |> Windows.attach(start_over: :round)
-      |> Leave.attach()
+      |> Leave.attach(params: [])
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&library_topics/1)
 
@@ -689,7 +689,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
         </:footer>
       </UIAdapter.window>
 
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

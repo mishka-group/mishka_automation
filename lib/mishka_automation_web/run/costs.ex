@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Run.Costs do
   alias MishkaAutomation.Spend.Gate
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
-  alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCore.Localized
 
   @cent Decimal.new("0.01")
 
@@ -273,15 +273,15 @@ defmodule MishkaAutomationWeb.Run.Costs do
   def tokens(%{cache_read: 0} = sums),
     do:
       gettext("{$in} in · {$out} out",
-        in: Frame.number(sums.tokens_in),
-        out: Frame.number(sums.tokens_out)
+        in: Localized.number(sums.tokens_in),
+        out: Localized.number(sums.tokens_out)
       )
 
   def tokens(sums),
     do:
       gettext("{$in} in · {$out} out · cache {$share}%",
-        in: Frame.number(sums.tokens_in),
-        out: Frame.number(sums.tokens_out),
+        in: Localized.number(sums.tokens_in),
+        out: Localized.number(sums.tokens_out),
         share: round(sums.cache_read / max(sums.tokens_in, 1) * 100)
       )
 

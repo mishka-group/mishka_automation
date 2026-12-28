@@ -38,6 +38,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Test.{Leaving, StaleVersion}
   alias MishkaAutomationWeb.Workflow.Page
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
 
@@ -237,6 +238,30 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       workflow = live!(ctx)
       changed = put_in(workflow.draft, ["steps", Access.at(0), "name"], "Fetch the news")
       %{workflow: MishkaAutomation.save_draft!(workflow, changed, ctx.opts)}
+    end
+
+    test "says that its settings changed when only who answers its cards did, and Compare names it",
+         ctx do
+      %{definition: live} = Ash.load!(ctx.workflow, :live_version, ctx.opts).live_version
+      people = %{"cards" => %{"answered_by" => ["user:" <> ctx.admin.id]}}
+      draft = Map.merge(ctx.workflow.draft, %{"steps" => live["steps"], "metadata" => people})
+      workflow = MishkaAutomation.save_draft!(ctx.workflow, draft, ctx.opts)
+
+      view = open(ctx.conn, workflow)
+      view |> element("[data-testid=workflow-publish]") |> render_click()
+      assert drawer_text(view, "publish-changes") =~ "Changes its settings"
+
+      view = open(ctx.conn, workflow)
+      view |> element("[data-testid=workflow-unpublished]") |> render_click()
+      change = "[data-testid=version-drawer-live] [data-testid=version-change]"
+      assert has_element?(view, change, words("Its settings"))
+      assert has_element?(view, change, words("Who answers its cards"))
+
+      MishkaAutomation.publish_workflow!(workflow, ctx.opts)
+      view = open(ctx.conn, workflow, "?tab=versions")
+      render_async(view)
+      chips = "[data-testid=version-2] [data-testid=version-changes]"
+      assert has_element?(view, chips, words("its settings changed"))
     end
 
     for who <- [:site_admin, :master] do
@@ -1040,7 +1065,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=latest-none]", "No run yet")
       assert has_element?(view, "[data-testid=latest-try]")
       assert has_element?(view, "[data-testid=fact-project]", "Content")
-      assert has_element?(view, "[data-testid=fact-version]", "draft")
+      assert has_element?(view, "[data-testid=fact-version]", "Draft · not published yet")
     end
 
     test "the activity legend names failed runs beside a swatch in their bars' colour", ctx do
@@ -1371,6 +1396,18 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     end
   end
 
+  defp shown_versions(view) do
+    for card <-
+          view
+          |> render()
+          |> LazyHTML.from_fragment()
+          |> LazyHTML.query("[data-testid=workflow-versions] section") do
+      [id] = LazyHTML.attribute(card, "data-testid")
+      tag = card |> LazyHTML.query("[data-testid=version-tag]") |> LazyHTML.text()
+      {id, String.trim(tag)}
+    end
+  end
+
   describe "the Versions tab" do
     test "a change of its description or settings is a chip of its own" do
       before = %{"meta" => %{"description" => "Old"}, "limits" => %{}, "steps" => []}
@@ -1459,10 +1496,81 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
                words("Showing the newest 6 of 7 versions.")
              )
 
-      view |> element("[data-testid=versions-older]") |> render_click()
+      ref = watch_telemetry([Repo.config()[:telemetry_prefix] ++ [:query]])
+      view |> element("[data-testid=versions-older] button") |> render_click()
       render_async(view)
       assert has_element?(view, "[data-testid=version-1]", words("2 steps added"))
+      assert length(shown_versions(view)) == 7
       refute has_element?(view, "[data-testid=versions-older]")
+
+      # Only the seventh was read, not the six shown with it.
+      versions = "mishka_automation_versions"
+      assert_received {_query, ^ref, _took, %{source: ^versions, result: {:ok, %{num_rows: 1}}}}
+      refute_received {_query, ^ref, _took, %{source: ^versions, result: {:ok, %{num_rows: 7}}}}
+    end
+
+    test "a version published or restored elsewhere comes in at the top, live, while the tab is open",
+         ctx do
+      workflow = live!(ctx)
+      view = ctx.conn |> open(workflow, "?tab=versions") |> settled()
+      assert shown_versions(view) == [{"version-1", "Live"}]
+
+      MishkaAutomation.publish_workflow!(workflow, ctx.opts)
+      settled(view)
+      assert shown_versions(view) == [{"version-2", "Live"}, {"version-1", "Older"}]
+
+      assert has_element?(
+               view,
+               "[data-testid=versions-foot]",
+               words("the newest 2 of 2 versions")
+             )
+
+      assert has_element?(view, "[data-testid=version-1-back]")
+      refute has_element?(view, "[data-testid=version-2-back]")
+    end
+
+    test "a master on All sites reads the same cards: what changed, who and when", ctx do
+      workflow = live!(ctx)
+      MishkaAutomation.publish_workflow!(workflow, ctx.opts)
+      master = create_user_with_permissions!(["*"], site_id: nil)
+
+      [card, theirs] =
+        for conn <- [ctx.conn, log_in(build_conn_for_host(), master)] do
+          view = conn |> open(workflow, "?tab=versions") |> settled()
+          assert shown_versions(view) == [{"version-2", "Live"}, {"version-1", "Older"}]
+          assert has_element?(view, "[data-testid=version-1-back]")
+          view |> element("[data-testid=version-1]") |> render() |> unmarked()
+        end
+
+      assert card =~ "2 steps added"
+      assert card =~ MishkaAutomation.People.display(ctx.admin)
+      assert theirs == card
+    end
+
+    test "who may not publish it reads the cards and gets no Roll back; of an archived one it rests",
+         ctx do
+      workflow = live!(ctx)
+      workflow = MishkaAutomation.publish_workflow!(workflow, ctx.opts)
+      view = ctx.conn |> open(workflow, "?tab=versions") |> settled()
+      assert has_element?(view, "[data-testid=version-1-back]:not([disabled])")
+
+      MishkaAutomation.archive_workflow!(workflow, %{reason: "Old"}, ctx.opts)
+      settled(view)
+      assert has_element?(view, "[data-testid=version-1-back][disabled]")
+
+      areas = ["admin:dashboard:automation:workflow"]
+      reader = create_user_with_permissions!(areas, site_id: ctx.site.id)
+      member = %{project_id: ctx.project.id, user_id: reader.id, role: :viewer}
+      MishkaAutomation.add_member!(member, ctx.opts)
+
+      view =
+        build_conn_for_host()
+        |> log_in(reader)
+        |> open(workflow, "?tab=versions")
+        |> settled()
+
+      assert [_, _] = shown_versions(view)
+      refute has_element?(view, "[data-testid=version-1-back]")
     end
 
     test "a version of before an update of Automation says only what a person changed", ctx do
@@ -1767,8 +1875,10 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     @answered "[id^=workflow-settings][id$=-field-answered_by]"
     @chips @answered <> " [data-role=gervaz-multi-selected]"
 
-    defp person!(ctx, email, site \\ nil),
-      do: create_user!(site_id: (site || ctx.site).id, email: email)
+    @opens "admin:dashboard:automation:decision"
+
+    defp person!(ctx, email, site \\ nil, holds \\ [@opens]),
+      do: create_user_with_permissions!(holds, site_id: (site || ctx.site).id, email: email)
 
     # A press on a person of the picker's list, which puts them in or takes them out.
     defp toggle(view, id, label) do
@@ -1837,6 +1947,115 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         assert has_element?(view, @chips, next.email |> to_string())
         refute has_element?(view, @chips, now.email |> to_string())
       end
+    end
+
+    test "who answers its cards offers only who can open Decisions, and says so when nobody matches",
+         ctx do
+      can = for {name, held} <- [ann: @opens, bob: "admin:dashboard:*"], do: {name, [held]}
+
+      cannot = [
+        carl: [],
+        dora: ["admin:dashboard:blog:post"],
+        emil: ["admin:api:automation:decision"],
+        fred: ["admin:dashboard:automation:run"]
+      ]
+
+      for {name, held} <- can ++ cannot, do: person!(ctx, "#{name}.one@site.test", nil, held)
+      master = create_user_with_permissions!(["*"], site_id: nil, email: "gus.one@site.test")
+      create_user_with_permissions!([], site_id: nil, email: "hank.one@site.test")
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+      workflow = live!(ctx)
+
+      for {person, found} <- [{ctx.admin, ~w(ann bob)}, {master, ~w(ann bob gus)}] do
+        view = build_conn_for_host() |> log_in(person) |> settings(workflow)
+
+        search = fn text ->
+          view
+          |> element("[id^=multi-select-workflow-settings][id$=-answered_by]")
+          |> render_hook("relation_search", %{"filter" => "answered_by", "value" => text})
+        end
+
+        search.("one@site.test")
+
+        assert Enum.filter(
+                 ~w(ann bob carl dora emil fred gus hank),
+                 &has_element?(view, @answered <> " [role=option]", &1 <> ".one@site.test")
+               ) == found
+
+        search.("carl")
+
+        assert field_text(view, "answered_by") =~
+                 "Nobody who can open Decisions matches. Give a person access on People first."
+      end
+    end
+
+    test "somebody who can no longer open Decisions stays named, is told as such, and is counted",
+         ctx do
+      [ann, bob, cleo] =
+        for name <- ~w(ann.one bob.two cleo.three), do: person!(ctx, name <> "@site.test")
+
+      workflow = answering!(ctx, [ann, bob])
+      view = settings(ctx.conn, workflow)
+      refute field_text(view, "answered_by") =~ "cannot open Decisions now"
+
+      ann
+      |> Ash.Changeset.for_update(:assign_permissions, %{permission_ids: []},
+        authorize?: false,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      view = build_conn_for_host() |> log_in(ctx.admin) |> settings(workflow)
+      chips = view |> element(@chips) |> render() |> unmarked()
+      assert [chip] = Regex.scan(~r/>\s*([^<>]*), cannot open Decisions now/, chips)
+      assert List.last(chip) =~ "ann.one@site.test"
+
+      assert field_text(view, "answered_by") =~
+               "1 of them cannot open Decisions now, so their cards wait for the others or a full admin."
+
+      view |> toggle(cleo.id, "Cleo") |> save_settings(%{})
+      assert Enum.sort(answerers(ctx, workflow)) == Enum.sort([ann.id, bob.id, cleo.id])
+
+      render_async(view)
+      view |> toggle(ann.id, "Ann") |> save_settings(%{})
+      assert Enum.sort(answerers(ctx, workflow)) == Enum.sort([bob.id, cleo.id])
+      render_async(view)
+      refute field_text(view, "answered_by") =~ "cannot open Decisions now"
+
+      view |> toggle(ann.id, "Ann") |> save_settings(%{})
+      assert field_text(view, "answered_by") =~ "Pick people who can open Decisions."
+      assert Enum.sort(answerers(ctx, workflow)) == Enum.sort([bob.id, cleo.id])
+    end
+
+    test "the Version fact tells when the live version was published, whatever wrote the row since",
+         ctx do
+      workflow = live!(ctx)
+      hours_ago = DateTime.add(DateTime.utc_now(), -3, :hour)
+
+      workflow
+      |> Ash.load!([:live_version], ctx.opts)
+      |> Map.fetch!(:live_version)
+      |> Ash.Seed.update!(%{published_at: hours_ago})
+
+      fact = "[data-testid=fact-version]"
+
+      {:ok, workflow} =
+        MishkaAutomation.Scope.update(workflow, :update_settings, %{keep_days: 90}, ctx.admin)
+
+      view = open(ctx.conn, workflow)
+      assert has_element?(view, fact, words("v1 · published 3 hr. ago"))
+      refute has_element?(view, fact, words("draft has changes"))
+
+      {:ok, workflow} =
+        MishkaAutomation.Scope.update(
+          workflow,
+          :update_settings,
+          %{answered_by: [ctx.admin.id]},
+          ctx.admin
+        )
+
+      view = open(ctx.conn, workflow)
+      assert has_element?(view, fact, words("v1 · published 3 hr. ago · draft has changes"))
     end
 
     test "who answers its cards can be emptied, and a draft says nothing of a publish", ctx do
@@ -2120,7 +2339,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       workflow = live!(ctx)
       runs = MishkaAutomationWeb.Routes.runs_path()
       view = settings(ctx.conn, workflow)
-      armed = "#automation-leave-guard[data-armed=true]"
+      armed = "#admin-leave-guard[data-armed=true]"
       refute has_element?(view, armed)
 
       view
@@ -2165,7 +2384,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       workflow = live!(ctx)
       path = MishkaAutomationWeb.Routes.workflow_path(workflow.id)
       view = settings(ctx.conn, workflow)
-      guard = "#automation-leave-guard[data-forms=true]"
+      guard = "#admin-leave-guard[data-forms=true]"
 
       Leaving.leave(view, path, step: true, patch: true)
       assert_push_event(view, "pb:leave-step", %{})
@@ -2326,7 +2545,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       ran = live!(ctx)
       run!(ctx, ran, %{})
       archived = MishkaAutomation.archive_workflow!(ran, %{reason: "Old"}, ctx.opts)
-      until = archived.archived_at |> DateTime.add(90, :day) |> Calendar.strftime("%-d %b")
+      until = archived.archived_at |> DateTime.add(90, :day) |> Localized.date(:MMMd)
 
       publisher =
         create_user_with_permissions!(["admin:dashboard:automation:workflow"],
@@ -2442,6 +2661,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     end
   end
 
+  defp rename!(from, to), do: Repo.query!("ALTER TABLE #{from} RENAME TO #{to}")
+
   describe "the Checks and evals tab of a workflow with an AI step" do
     test "its suite has no case yet, says so, and opens on its own page", ctx do
       step = %{
@@ -2477,8 +2698,35 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=checks-suite-sub]", "No case yet")
       refute has_element?(view, "[data-testid=checks-run-suite]")
       assert has_element?(view, "[data-testid=checks-open-suite][href*='/automation/evals/']")
+
+      # Cases that can't be read say so, and are read again in place.
+      suite =
+        MishkaAutomation.EvalSuite
+        |> Ash.Query.filter(workflow_id == ^workflow.id)
+        |> Ash.read_one!(ctx.opts)
+
+      Ash.Seed.seed!(MishkaAutomation.EvalCase, %{
+        suite_id: suite.id,
+        site_id: ctx.site.id,
+        name: "The mugs"
+      })
+
+      rename!("mishka_automation_eval_results", "mishka_automation_eval_results_gone")
+      ExUnit.CaptureLog.capture_log(fn -> send(self(), {:view, checks(ctx, workflow)}) end)
+      assert_received {:view, view}
+      failed = "[data-testid=checks-suite] [data-testid=panel-proof-error]"
+      assert has_element?(view, failed, "Its eval suite could not be read.")
+      refute has_element?(view, "[data-testid=checks-case]")
+
+      rename!("mishka_automation_eval_results_gone", "mishka_automation_eval_results")
+      view |> element("[data-testid=panel-proof-retry]", "Try again") |> render_click()
+      render_async(view)
+      refute has_element?(view, failed)
+      assert has_element?(view, "[data-testid=checks-case]", "The mugs")
     end
   end
+
+  defp checks(ctx, workflow), do: ctx.conn |> open(workflow, "?tab=checks") |> settled()
 
   # Earns the site's rule for level 3 with finished runs, then asks for it with `reason`.
   defp level_card!(ctx, workflow, reason) do
@@ -2716,7 +2964,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert MishkaAutomation.SiteClock.text(until, "%Y-%m-%d %H:%M", ctx.site.id) ==
                "#{last} 23:59"
 
-      day = MishkaAutomation.SiteClock.text(until, "%-d %b %Y", ctx.site.id)
+      day = Localized.date(until, :yMMMd, time_zone: MishkaAutomation.SiteClock.zone(ctx.site.id))
 
       assert has_element?(
                view,
@@ -2738,12 +2986,35 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
                MishkaAutomation.level_history!(workflow.id, ctx.opts)
     end
 
+    test "the window says when the level it is at is itself raised until a day, and only then",
+         ctx do
+      workflow = live!(ctx)
+      line = "[data-testid=raise-anyway-until]"
+      view = open(ctx.conn, workflow, "?tab=trust")
+      anyway(view)
+      refute has_element?(view, line)
+
+      until = DateTime.add(DateTime.utc_now(), 9, :day)
+      Ash.Seed.update!(workflow, %{level_until: until})
+      view = open(ctx.conn, workflow, "?tab=trust")
+      anyway(view)
+      day = MishkaAutomationWeb.Trust.When.until(until, ctx.site.id)
+
+      assert has_element?(
+               view,
+               line,
+               words(
+                 "Level 2 is itself raised #{unmarked(day)}. When this raise ends, the workflow goes back to level 2 until then, or lower if that day has passed."
+               )
+             )
+    end
+
     test "the history's Undo takes back a raise made with no request, and its whole reason is there to read",
          ctx do
       workflow = live!(ctx)
       why = String.duplicate("The launch needs it, a person watches each run, ", 5) <> "so be it."
       until = DateTime.add(DateTime.utc_now(), 9, :day)
-      day = MishkaAutomation.SiteClock.text(until, "%-d %b %Y", ctx.site.id)
+      day = Localized.date(until, :yMMMd, time_zone: MishkaAutomation.SiteClock.zone(ctx.site.id))
 
       raised =
         MishkaAutomation.raise_workflow_level!(
@@ -3029,7 +3300,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
                view,
                "[data-testid=trust-check][data-met=false]",
                words(
-                 "1 run in a row finished well (needs #{rule.in_a_row}). Run #2 failed 3 h ago, so the count starts again after it."
+                 "1 run in a row finished well (needs #{rule.in_a_row}). Run #2 failed 3 hr. ago, so the count starts again after it."
                )
              )
 
@@ -3069,7 +3340,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
                  view,
                  "[data-testid=trust-check][data-met=false]",
                  words(
-                   "1 run in a row finished well (needs #{rule.in_a_row}). Run #2 finished with a warning 3 h ago, so the count starts again after it."
+                   "1 run in a row finished well (needs #{rule.in_a_row}). Run #2 finished with a warning 3 hr. ago, so the count starts again after it."
                  )
                )
 

@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Routes do
 
   @behaviour MishkaCmsCore.ExtensionRouter
 
-  alias MishkaAutomationWeb.Leave
+  alias MishkaCmsCoreWeb.Live.Admin.Leave
 
   @impl true
   @hub MishkaAutomationWeb.Hub.HubController

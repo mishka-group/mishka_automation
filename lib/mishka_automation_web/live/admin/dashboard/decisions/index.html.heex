@@ -690,7 +690,7 @@ SPDX-License-Identifier: Apache-2.0
     </:footer>
   </UIAdapter.window>
 
-  <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+  <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
   <Ask.window question={@question} id="admin-question" />
   <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
 </div>

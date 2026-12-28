@@ -787,7 +787,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
                "Failing since yesterday at 18:38."
 
       assert unmarked(Page.failing_line(failing_lane(ctx, ~U[2026-12-05 13:08:00Z]), nil, now)) =~
-               "Failing since 5 Dec at 18:38."
+               "Failing since Dec 5 at 18:38."
     end
 
     test "says the level dropped only when the ledger has that drop since the failing began",

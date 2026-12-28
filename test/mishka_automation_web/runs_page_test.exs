@@ -481,8 +481,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
 
     :ok =
       ctx.digest
-      |> Ash.Changeset.for_update(:archive, %{reason: "Done."}, opts(ctx))
-      |> Ash.update!()
+      |> MishkaAutomation.archive_workflow!(%{reason: "Done."}, opts(ctx))
       |> MishkaAutomation.destroy_workflow(opts(ctx))
 
     render_async(master)

@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.LeaveTest do
   @moduledoc """
   Every page that can ask "Discard your changes?" holds the browser's Back too
-  (`MishkaAutomationWeb.Leave`). What a page does with it is in its own test.
+  (`MishkaCmsCoreWeb.Live.Admin.Leave`). What a page does with it is in its own test.
   """
 
   use ExUnit.Case, async: true

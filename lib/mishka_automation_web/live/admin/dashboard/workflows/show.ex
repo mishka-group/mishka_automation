@@ -69,21 +69,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   alias MishkaAutomation.Decisions.RejectForm
   alias MishkaAutomation.Engine.Needs
-  alias MishkaAutomation.{Project, Run, Scope, Signal, SiteClock, Topics}
+  alias MishkaAutomation.{Project, Run, Scope, Signal, Topics}
   alias MishkaAutomation.Settings.{StandIns, Switch}
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, RaiseForm, SettingsForm}
   alias MishkaAutomation.Workflow.{Readable, Trust}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Memory, as: ControlMemory
-  alias MishkaAutomationWeb.Leave
   alias MishkaAutomationWeb.Meanwhile
   alias MishkaAutomationWeb.RecordSite
   alias MishkaAutomationWeb.Template.Origin
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Decide
   alias MishkaAutomationWeb.Workflow.{Actions, LevelNote, MemoryPanel, Page, Parts, RaiseWindow}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.JS
 
@@ -121,7 +121,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         start_over: :form_round,
         inline: ["workflow-settings", "memory-cap", "memory-limits"]
       )
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> Decide.attach(after: &__MODULE__.refresh/1)
       |> MishkaAutomationWeb.Live.tables(
@@ -681,7 +681,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         gettext("\"{$name}\" is at level {$n} now, until the end of {$day}.",
           name: socket.assigns.workflow.name,
           n: raised.to,
-          day: SiteClock.text(raised.until, "%-d %b %Y")
+          day: Localized.date(raised.until, :yMMMd)
         ),
         undo: {:raise_undo, raised.workflow_id},
         ms: Trust.undo_toast_ms()
@@ -980,7 +980,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         round={@trust_round}
         user={@current_user}
       />
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={MishkaAutomationWeb.UIAdapter} />
     </div>

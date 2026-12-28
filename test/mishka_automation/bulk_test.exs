@@ -340,7 +340,9 @@ defmodule MishkaAutomation.BulkTest do
 
     # The Undo of a toast, for one workflow, says the same.
     two = Workflow |> Ash.read!(ctx.opts) |> Enum.find(&(&1.name == "Lane 2"))
-    archived = Ash.Seed.update!(two, %{state: :archived, archived_from: :active})
+    now = DateTime.utc_now()
+    was = %{state: :archived, archived_at: now, archived_from: :active}
+    archived = Ash.Seed.update!(two, was)
 
     ExUnit.CaptureLog.capture_log(fn ->
       assert {:paused, %{state: :paused}, ^why} = PutBack.put_back(archived, ctx.admin)

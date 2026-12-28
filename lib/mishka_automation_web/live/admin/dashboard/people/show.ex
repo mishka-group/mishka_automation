@@ -113,12 +113,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   alias MishkaAutomation.People.{AccessForm, CmsAccess, Roster}
   alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Workflow.Trust
-  alias MishkaAutomationWeb.{Components, Leave, RecordSite, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, RecordSite, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Follows
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.People.{Page, Parts}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
 
@@ -162,7 +163,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       |> stream(:entries, [])
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> MishkaGervaz.Table.Realtime.attach()
       |> LivePage.follow(&(Follows.topics(&1) ++ Topics.coding(&1)))
@@ -1321,7 +1322,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       <.access_window :if={@form} form={@form} round={@form_round} user={@current_user} />
       <.full_window person={@person} />
 
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -1387,7 +1388,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
             day:
               person.site_id
               |> SiteClock.month_start()
-              |> SiteClock.text("%-d %b", person.site_id)
+              |> Localized.date(:MMMd, time_zone: SiteClock.zone(person.site_id))
           ),
         class: "bg-[#f2f1fc] text-[#4f4bcc]"
       },
@@ -1457,7 +1458,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   defp entry_rows(entry, person) do
     [
       {gettext("Who"), (person.me? && gettext("You")) || person.name},
-      {gettext("When"), SiteClock.text(entry.at, "%d %b %Y, %H:%M")},
+      {gettext("When"), SiteClock.full(entry.at)},
       {gettext("Kind"), Parts.kind_word(entry.kind)},
       {gettext("Entry"), entry.ref}
     ]

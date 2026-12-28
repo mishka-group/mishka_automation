@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Library.{Page, Shelves, ToolChanges}
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.JS
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
@@ -57,16 +58,6 @@ defmodule MishkaAutomationWeb.Library.Parts do
   defp chip, do: @chip
   defp tgrid, do: @tgrid
   defp tile(tone), do: Map.get(@tiles, tone, @tiles.n)
-
-  @doc "A number with its thousands apart: `1,240`."
-  @spec num(integer()) :: String.t()
-  def num(value) when is_integer(value) do
-    value
-    |> Integer.to_string()
-    |> String.reverse()
-    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
-    |> String.reverse()
-  end
 
   ## The search
 
@@ -954,7 +945,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
         ]}
         data-testid="library-tool-calls"
       >
-        {num(@use.calls)}
+        {Localized.number(@use.calls)}
         <span class="hidden text-xs font-semibold text-[#6f6d68] max-[980px]:inline">
           {gettext("calls today")}
         </span>
@@ -1178,13 +1169,13 @@ defmodule MishkaAutomationWeb.Library.Parts do
             <span class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Applies when")}</span>
             <span
               class="text-[10.5px] font-medium text-[#6f6d68]"
-              title={gettext("{$n} tokens with all of its files", n: num(skill.tokens))}
+              title={gettext("{$n} tokens with all of its files", n: Localized.number(skill.tokens))}
               data-testid="library-skill-size"
             >
               {gettext(".input {$count :number}\n.match $count\none {{1 file}}\n* {{{$count} files}}",
                 count: skill.files
               )} · {gettext("adds {$n} tokens to a call",
-                n: num(skill.call_tokens)
+                n: Localized.number(skill.call_tokens)
               )}
             </span>
           </div>

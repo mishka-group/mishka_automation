@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   alias MishkaAutomationWeb.Run.{Costs, Words}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Picked
   alias MishkaGervaz.Table.Web.DataLoader
   alias MishkaGervaz.Table.Web.Live, as: Table
@@ -92,6 +93,22 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
         {:error, error}
     end
   end
+
+  @doc """
+  Whether the bulk action `kind` can change a row of the open view: none of these an archived one,
+  under the chip Paused or Draft nothing runs and nothing is paused, and only a paused workflow is
+  turned on.
+  """
+  @spec fits_view?(:run_now | :pause | :resume, map()) :: boolean()
+  def fits_view?(_kind, %{archive_status: :archived}), do: false
+
+  def fits_view?(kind, %{filter_values: %{state: chip}}) when chip in ["paused", "draft"],
+    do: kind == :resume and chip == "paused"
+
+  def fits_view?(kind, %{filter_values: %{state: "" <> chip}}) when chip != "",
+    do: kind != :resume
+
+  def fits_view?(_kind, _every_state), do: true
 
   ## The view
 
@@ -162,8 +179,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   defp placed?(:update, {by, _direction}), do: by in [:changed, :name]
   defp placed?(_destroy, _order), do: false
 
-  defp lanes?(%{template: template, filter_values: filters}),
-    do: template.name() == :workflow_lanes and filters[:scope] != "archived"
+  defp lanes?(%{template: template, archive_status: view}),
+    do: template.name() == :workflow_lanes and view == :active
 
   ## A row
 
@@ -406,11 +423,15 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   @spec cost_title(map()) :: String.t() | nil
   def cost_title(workflow), do: workflow |> Map.get(:run_costs) |> Costs.a_run_title()
 
-  defp percent(share) do
-    rounded = Float.round(share * 100, 1)
-    shown = if rounded == Float.round(rounded), do: trunc(rounded), else: rounded
-    "#{shown}%"
-  end
+  @doc ~s(A share of one as the pages write it, to one digit after the comma: "98.9%", "100%".)
+  @spec percent(float()) :: String.t()
+  def percent(share),
+    do:
+      Localized.number(share,
+        format: :percent,
+        max_fractional_digits: 1,
+        rounding_mode: :half_up
+      )
 
   @doc "How it starts and its steps: \"On a schedule · 0 2 * * * · 4 steps\", with `starts/1`."
   @spec where(map()) :: String.t()
@@ -495,20 +516,29 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   ## Time
 
-  @doc ~s(How long ago `at` was: "just now", "12 s ago", "5 min ago", "3 h ago" or the day.)
+  @doc """
+  How long ago `at` was: "just now" within a minute (or for no time), "5 min. ago", "3 hr. ago",
+  "yesterday" and "3 days ago" within a week, "on Jul 3" before that.
+  """
   @spec ago(DateTime.t() | nil, DateTime.t()) :: String.t()
   def ago(at, now \\ DateTime.utc_now())
   def ago(nil, _now), do: gettext("just now")
 
   def ago(at, now) do
     case DateTime.diff(now, at) do
-      seconds when seconds < 5 -> gettext("just now")
-      seconds when seconds < 90 -> gettext("{$n} s ago", n: seconds)
-      seconds when seconds < 5400 -> gettext("{$n} min ago", n: div(seconds, 60))
-      seconds when seconds < 86_400 -> gettext("{$n} h ago", n: div(seconds, 3600))
-      _days -> gettext("on {$day}", day: SiteClock.text(at, "%-d %b"))
+      seconds when seconds < 60 -> gettext("just now")
+      seconds when seconds < 3600 -> since(now, seconds - rem(seconds, 60))
+      seconds when seconds < 86_400 -> since(now, seconds - rem(seconds, 3600))
+      seconds when seconds < 604_800 -> short_ago(SiteClock.local(at), now)
+      _older -> gettext("on {$day}", day: Localized.date(at, :MMMd))
     end
   end
+
+  # Localize counts the hours a clock struck between the two, so 61 minutes may read "2 hr. ago": it is
+  # given whole minutes and hours.
+  defp since(now, seconds), do: now |> DateTime.add(-seconds) |> short_ago(now)
+
+  defp short_ago(at, now), do: Localized.ago(at, relative_to: now, format: :short)
 
   ## The form's choices
 

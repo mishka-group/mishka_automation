@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
   name, project, how it starts, its steps), its level, its state with a dot that pulses while it
   moves, its newest run as step segments and a line, its last 20 results, the share that finished
   well, what a run costs and four square actions. A ticked row is tinted, a new one glows once, and the pages are
-  under the rows. With `scope` archived it draws the Archived view instead: who archived each
+  under the rows. In the table's archived view it draws the Archived view instead: who archived each
   workflow, when and why, Restore and Delete. Delete is greyed, with why on hover and for a screen
   reader, while the reader may not delete it yet
   (`MishkaAutomation.Resources.Validations.MayDelete.check/2`, from the row's loaded `run_count`
@@ -106,7 +106,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
             ]}>
               <button
                 type="button"
-                phx-click={Chrome.tick_page(@state, @myself)}
+                phx-click="toggle_select_page"
+                phx-target={@myself}
                 aria-label={gettext("Select every row on this page")}
                 data-testid="workflows-tick-page"
                 class={[
@@ -172,7 +173,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
             </div>
           </div>
         </div>
-        <Chrome.pages state={@state} />
+        <Chrome.pages state={@state} static={@static} />
       </section>
 
       <section
@@ -223,7 +224,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
             {gettext("Archive a workflow from its row or from its page.")}
           </div>
         </div>
-        <Chrome.pages :if={(@state.total_pages || 1) > 1} state={@state} />
+        <Chrome.pages :if={(@state.total_pages || 1) > 1} state={@state} static={@static} />
       </section>
 
       {Shared.render_overlays(assigns)}

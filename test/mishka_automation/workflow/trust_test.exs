@@ -673,6 +673,126 @@ defmodule MishkaAutomation.Workflow.TrustTest do
     end
   end
 
+  describe "a raise over another raise" do
+    # The workflow of the setup lowered to level 1, then raised to 2 until `days` from now.
+    defp limited!(ctx, days) do
+      lower!(ctx, 1)
+      raise!(ctx, 2, days)
+    end
+
+    defp raise!(ctx, level, days) do
+      until = DateTime.add(DateTime.utc_now(), days, :day)
+      params = %{level: level, until: until, anyway: "A trial"}
+      {:ok, %{level: ^level}} = Scope.update(fresh(ctx), :raise_level, params, ctx.admin)
+      until
+    end
+
+    defp lower!(ctx, level) do
+      params = %{level: level, reason: "Too early"}
+      {:ok, %{level: ^level}} = Scope.update(fresh(ctx), :lower_level, params, ctx.admin)
+    end
+
+    defp tick, do: AshOban.Test.schedule_and_run_triggers({Workflow, :level_ended})
+    defp stands(ctx), do: ctx |> fresh() |> Map.take([:level, :level_until])
+
+    defp ended!(ctx),
+      do: Ash.Seed.update!(fresh(ctx), %{level_until: DateTime.add(DateTime.utc_now(), -60)})
+
+    test "one that ends after the one under it drops twice, each on its own day", ctx do
+      limited!(ctx, 5)
+      raise!(ctx, 3, 10)
+      now = DateTime.utc_now()
+      [second, first] = [DateTime.add(now, -3, :day), DateTime.add(now, -9, :day)]
+
+      # Both days have passed.
+      [entry | _older] = ledger(ctx)
+      evidence = Map.put(entry.evidence, "until_before", DateTime.to_iso8601(first))
+      Ash.Seed.update!(entry, %{evidence: evidence})
+      Ash.Seed.update!(fresh(ctx), %{level_until: second})
+
+      tick()
+      assert stands(ctx) == %{level: 2, level_until: first}
+      tick()
+      assert stands(ctx) == %{level: 1, level_until: nil}
+
+      day = &MishkaAutomation.SiteClock.text(&1, "%-d %b", ctx.site.id)
+
+      assert [%{kind: :dropped, from: 2} = last, %{kind: :dropped, from: 3} = one | _] =
+               ledger(ctx)
+
+      assert unmarked(one.reason) == "By itself: the raise ended on #{day.(second)}."
+      assert unmarked(last.reason) == "By itself: the raise ended on #{day.(first)}."
+    end
+
+    test "one that ends before the one under it leaves that level its own end", ctx do
+      until = limited!(ctx, 10)
+      raise!(ctx, 3, 5)
+      ended!(ctx)
+
+      tick()
+      assert stands(ctx) == %{level: 2, level_until: until}
+      tick()
+      assert stands(ctx) == %{level: 2, level_until: until}
+    end
+
+    test "after a lowering, the end is that of the raise that runs now, not of an older one",
+         ctx do
+      limited!(ctx, 10)
+      raise!(ctx, 3, 20)
+      until = limited!(ctx, 15)
+      raise!(ctx, 3, 5)
+      ended!(ctx)
+
+      tick()
+      assert stands(ctx) == %{level: 2, level_until: until}
+
+      # A level it was made at has no end.
+      other = Map.merge(ctx, live_workflow())
+      raise!(other, 3, 5)
+      lower!(other, 2)
+      assert stands(other) == %{level: 2, level_until: nil}
+    end
+
+    test "failed runs, checks and a person lower it to a level that keeps its end", ctx do
+      until = limited!(ctx, 10)
+      held = %{"held_runs" => [%{"number" => 1}]}
+
+      for {action, params} <- [
+            drop_for_failures: %{failed: 3},
+            drop_for_checks: %{checks: ["Links"], evidence: held}
+          ] do
+        raise!(ctx, 3, 5)
+        opts = [tenant: ctx.site.id, authorize?: false]
+        fresh(ctx) |> Ash.Changeset.for_update(action, params, opts) |> Ash.update!()
+        assert stands(ctx) == %{level: 2, level_until: until}
+      end
+
+      raise!(ctx, 3, 20)
+      raise!(ctx, 4, 5)
+      lower!(ctx, 2)
+      assert stands(ctx) == %{level: 2, level_until: until}
+
+      # Lowered to the level it is at, it stays as it is.
+      lower!(ctx, 2)
+      assert stands(ctx) == %{level: 2, level_until: until}
+    end
+
+    test "taken back, it gives the end of the one under it, whatever its evidence said", ctx do
+      until = limited!(ctx, 10)
+
+      params = %{
+        level: 3,
+        until: DateTime.add(DateTime.utc_now(), 5, :day),
+        anyway: "A trial",
+        evidence: %{"until_before" => nil}
+      }
+
+      {:ok, raised} = Scope.update(fresh(ctx), :raise_level, params, ctx.admin)
+      assert {:ok, _back} = RaiseBack.straight(raised.id, ctx.admin)
+      assert stands(ctx) == %{level: 2, level_until: until}
+    end
+  end
+
   describe "raise anyway" do
     defp approve_anyway(card, person, anyway),
       do:
@@ -899,7 +1019,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert [%{reason: "Closed: the workflow was paused."} | _older] = closed(ctx)
       assert request(ctx).state == :cancelled
 
-      {:ok, _archived} = Scope.update(fresh(ctx), :archive, %{reason: "Done"}, ctx.admin)
+      {:ok, _archived} = Scope.archive(fresh(ctx), %{reason: "Done"}, ctx.admin)
       assert length(closed(ctx)) == 2
     end
 

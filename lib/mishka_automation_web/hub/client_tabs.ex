@@ -48,8 +48,9 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   alias MishkaAutomation.{HubCall, People}
   alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Decisions.Parts
   alias MishkaAutomationWeb.Hub.{CallsBlock, Cells, RowRules, ServerTabs}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.JS
 
   @doc """
@@ -370,7 +371,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
           {Cells.outcome_text(call)}
         </span>
         <span class="w-[74px] flex-none text-right text-[11px] font-medium text-[#8a877f]">
-          {Parts.ago(call.inserted_at)}
+          {WorkflowParts.ago(call.inserted_at)}
         </span>
       </button>
     </div>
@@ -422,7 +423,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
 
   defp made_by(_client), do: "—"
 
-  defp day(%DateTime{} = at), do: SiteClock.text(at, "%-d %b %Y")
+  defp day(%DateTime{} = at), do: Localized.date(at, :yMMMd)
   defp day(_none), do: "—"
 
   @doc "The Calls tab: the call log kept to this client, with its filter."
