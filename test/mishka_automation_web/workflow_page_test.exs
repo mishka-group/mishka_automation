@@ -2019,7 +2019,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         MishkaAutomation.Scope.update(workflow, :update_settings, %{keep_days: 90}, ctx.admin)
 
       view = open(ctx.conn, workflow)
-      assert has_element?(view, fact, words("v1 · published 3 h ago"))
+      assert has_element?(view, fact, words("v1 · published 3 hr. ago"))
       refute has_element?(view, fact, words("draft has changes"))
 
       {:ok, workflow} =
@@ -2031,7 +2031,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         )
 
       view = open(ctx.conn, workflow)
-      assert has_element?(view, fact, words("v1 · published 3 h ago · draft has changes"))
+      assert has_element?(view, fact, words("v1 · published 3 hr. ago · draft has changes"))
     end
 
     test "who answers its cards can be emptied, and a draft says nothing of a publish", ctx do
