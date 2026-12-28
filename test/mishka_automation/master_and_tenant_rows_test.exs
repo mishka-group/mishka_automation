@@ -114,7 +114,7 @@ defmodule MishkaAutomation.MasterAndTenantRowsTest do
         assert site_id == ctx.site.id
 
         assert {:ok, %{state: :archived} = archived} =
-                 Scope.update(published, :archive, %{reason: "Old"}, master)
+                 Scope.archive(published, %{reason: "Old"}, master)
 
         assert {:ok, back} = Scope.update(archived, :unarchive, master)
         assert back.state == :paused

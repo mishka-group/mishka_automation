@@ -9,8 +9,9 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
   ## The table
 
-  It reads with `:lanes` (one site) or `:master_list` (every site, a master on All sites), which
-  load what a row draws (`MishkaAutomation.Workflow.Page.Lanes.loads/0`). Its two templates are the
+  It reads with `:lanes` (one site) or `:master_list` (every site, a master on All sites), and the
+  archived ones, the table's own archived view, with `:archived` or `:master_archived`. All load what
+  a row draws (`MishkaAutomation.Workflow.Page.Lanes.loads/0`). Its two templates are the
   design's Lanes (`MishkaAutomationWeb.Templates.WorkflowLanes`) and Board
   (`MishkaAutomationWeb.Templates.WorkflowBoard`); the Board reads the newest four of each column
   (`per_state`), and a column's "<n> more" reads its next cards in place (`on_load_group`). The
@@ -18,14 +19,14 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   into its address.
 
   The page owns its address (`MishkaCmsCoreWeb.Live.Admin.UrlNames`): the filters are named as #28
-  names its parameters (`q`, `project`, `owner`, `level`, `trigger`, `state`, `scope`), and
-  `url_sync` only reads. `project` and `owner` are comboboxes that search the projects and people
-  the reader sees (`MishkaAutomationWeb.Pickers.seen_projects/2`, `seen_people/2`); a pick is
-  handed to the page, which writes it into the address (`MishkaAutomationWeb.PageFilters`).
-  `state` and `scope` are `:tabs` filters whose counts follow the search and the other filters
-  (`Lanes.state_counts/1`, `Lanes.scope_counts/1`, one aggregate read each), read again after
-  every load and every burst of changes; the Board's columns and their "<n> more" are the state
-  counts.
+  names its parameters (`q`, `project`, `owner`, `level`, `trigger`, `state`), its `scope` is the
+  table's `archive_status`, and `url_sync` only reads. `project` and `owner` are comboboxes that search
+  the projects and people the reader sees (`MishkaAutomationWeb.Pickers.seen_projects/2`,
+  `seen_people/2`); a pick is handed to the page, which writes it into the address
+  (`MishkaAutomationWeb.PageFilters`).
+  `state` is a `:tabs` filter whose counts follow the search and the other filters (`Lanes.counts/2`),
+  read again after every load and every burst of changes; they are the numbers on the chips, on
+  Archived, on the Board's columns and in their "<n> more".
 
   The page hands the table its order the same way, from `sort` (`Lanes.order/2`): the sortable
   columns are what the page offers, three of them only sorted by and never drawn, and the control is
@@ -90,6 +91,15 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           read {:master_list, :lanes}
           get {:master_list, :lanes}
           destroy {:master_destroy, :destroy}
+        end
+
+        # `WorkflowChrome.view_row/1` draws the switch, and the page keeps the view in its address.
+        archive do
+          visible false
+          read_action {:master_archived, :archived}
+          get_action {:master_archived, :archived}
+          restore_action {:master_unarchive, :unarchive}
+          destroy_action {:master_destroy, :destroy}
         end
       end
 
@@ -234,7 +244,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
         filter :state, :tabs do
           include_all false
-          counts &Lanes.state_counts/1
+          counts &Lanes.counts/2
           options Enum.map(Lanes.states(), &{to_string(&1), to_string(&1)})
 
           apply fn query, value, _assigns ->
@@ -242,17 +252,6 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
               nil -> query
               state -> Ash.Query.filter(query, shown_state == ^state)
             end
-          end
-        end
-
-        filter :scope, :tabs do
-          include_all false
-          counts &Lanes.scope_counts/1
-          options [{"active", "active"}, {"archived", "archived"}]
-
-          apply fn
-            query, "archived", _assigns -> Ash.Query.filter(query, state == :archived)
-            query, _active, _assigns -> Ash.Query.filter(query, state != :archived)
           end
         end
       end
@@ -454,7 +453,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
       url_sync do
         mode :read_only
-        params [:filters, :page, :page_size, :template]
+        params [:filters, :page, :page_size, :template, :archive_status]
         prefix "wf"
       end
 

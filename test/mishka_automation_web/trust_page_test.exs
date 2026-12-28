@@ -229,7 +229,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert page =~ "Checked before every model call."
       refute page =~ " bot"
 
-      {:ok, _archived} = Scope.update(ctx.workflow, :archive, %{reason: "Old"}, ctx.admin)
+      {:ok, _archived} = Scope.archive(ctx.workflow, %{reason: "Old"}, ctx.admin)
       view = open(as(ctx.admin))
       assert has_element?(view, "[data-testid=trust-level-2-count]", "0")
     end

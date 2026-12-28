@@ -95,10 +95,13 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   end
 
   @doc """
-  Whether the bulk action `kind` can change a row of the open view: under the chip Paused or Draft
-  nothing runs and nothing is paused, and only a paused workflow is turned on.
+  Whether the bulk action `kind` can change a row of the open view: none of these an archived one,
+  under the chip Paused or Draft nothing runs and nothing is paused, and only a paused workflow is
+  turned on.
   """
   @spec fits_view?(:run_now | :pause | :resume, map()) :: boolean()
+  def fits_view?(_kind, %{archive_status: :archived}), do: false
+
   def fits_view?(kind, %{filter_values: %{state: chip}}) when chip in ["paused", "draft"],
     do: kind == :resume and chip == "paused"
 
@@ -176,8 +179,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   defp placed?(:update, {by, _direction}), do: by in [:changed, :name]
   defp placed?(_destroy, _order), do: false
 
-  defp lanes?(%{template: template, filter_values: filters}),
-    do: template.name() == :workflow_lanes and filters[:scope] != "archived"
+  defp lanes?(%{template: template, archive_status: view}),
+    do: template.name() == :workflow_lanes and view == :active
 
   ## A row
 

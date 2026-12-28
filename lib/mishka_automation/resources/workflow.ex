@@ -57,6 +57,11 @@ defmodule MishkaAutomation.Workflow do
   person made since the workflow was read is not made twice; a refused move reads as a sentence
   through `MishkaAutomation.Workflow.States.message/1`.
 
+  An archive is AshArchival's: `:archive` is a destroy that keeps the row and writes `archived_at`,
+  with the state, the reason and who, and holds itself to a row that is not archived. A read holds
+  no archived workflow unless the `archive` block names it; `:archived` and `:master_archived` hold
+  nothing else (ADR 0058).
+
   The pages show one of the state words of #75 (`shown_state`): `draft` and `paused` as they are,
   and an active workflow by its newest run: `running` (queued or running, or waiting for its own
   time or its branches: a delay, the pause before a step's next try, a group), `waiting` (an open
@@ -75,7 +80,8 @@ defmodule MishkaAutomation.Workflow do
   Every change is broadcast on the endpoint (`Ash.Notifier.PubSub`), so a page updates without a
   reload, in mishka_gervaz's realtime shape: `automation:workflow:created|updated|destroyed` for
   every site and `automation:workflow:<site_id>:created|updated|destroyed` for one, and
-  `automation:workflow:<id>` for one workflow's page.
+  `automation:workflow:<id>` for one workflow's page. An archive is `destroyed`, its row in the
+  message with its `archived_at`.
 
   ## When it was last changed
 
@@ -101,7 +107,12 @@ defmodule MishkaAutomation.Workflow do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [GuardedStruct.AshResource, AshStateMachine, MishkaAutomation.Hub.AgentRules],
+    extensions: [
+      GuardedStruct.AshResource,
+      AshStateMachine,
+      AshArchival.Resource,
+      MishkaAutomation.Hub.AgentRules
+    ],
     notifiers: [
       Ash.Notifier.PubSub,
       MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook,
@@ -134,6 +145,7 @@ defmodule MishkaAutomation.Workflow do
   alias MishkaAutomation.Engine.LevelChanged
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
+  alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
@@ -163,6 +175,10 @@ defmodule MishkaAutomation.Workflow do
               "errors",
               "It is archived, so it can't be changed. Bring it back first."
             )
+  @archived_already dgettext_noop(
+                      "errors",
+                      "It is archived already. Nothing was changed."
+                    )
 
   postgres do
     table "mishka_automation_workflows"
@@ -179,6 +195,12 @@ defmodule MishkaAutomation.Workflow do
       reference :candidate_version, on_delete: :nilify
       reference :skipping_connection, on_delete: :nilify
       reference :bot, on_delete: :delete
+    end
+
+    check_constraints do
+      check_constraint :archived_at, "archived_at_with_its_state",
+        check: "(state = 'archived') = (archived_at IS NOT NULL)",
+        message: "must be set exactly while it is archived"
     end
 
     custom_indexes do
@@ -256,11 +278,23 @@ defmodule MishkaAutomation.Workflow do
       transition :master_pause, from: :active, to: :paused
       transition :resume, from: :paused, to: :active
       transition :master_resume, from: :paused, to: :active
-      transition :archive, from: [:draft, :active, :paused], to: :archived
-      transition :master_archive, from: [:draft, :active, :paused], to: :archived
       transition :unarchive, from: :archived, to: [:paused, :draft, :active]
       transition :master_unarchive, from: :archived, to: [:paused, :draft, :active]
     end
+  end
+
+  # An archive keeps the row; a delete is for good (`MayDelete`), and so is a template's try nobody kept.
+  # A read not named here holds no archived workflow.
+  archive do
+    exclude_read_actions([:read, :read_any, :engine_read, :pick, :archived, :master_archived])
+
+    exclude_destroy_actions([
+      :destroy,
+      :master_destroy,
+      :sweep_template_try,
+      :drop_template_try,
+      :master_drop_template_try
+    ])
   end
 
   # What an agent may do through the MCP hub (#193): a person publishes and raises a level.
@@ -280,7 +314,7 @@ defmodule MishkaAutomation.Workflow do
     end
 
     read :list do
-      description "Reads the workflows of the site's people, a page at a time: what an agent and a script list. A try of a template, a bot's own and a trial's copy are no such workflow."
+      description "Reads the workflows of the site's people, a page at a time: what an agent and a script list. An archived one, a try of a template, a bot's own and a trial's copy are no such workflow."
       pagination offset?: true, keyset?: true, countable: true, required?: false
       filter expr(listed)
     end
@@ -322,7 +356,7 @@ defmodule MishkaAutomation.Workflow do
 
       filter expr(listed)
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
-      prepare build(load: MishkaAutomation.Workflow.Page.Lanes.site_loads())
+      prepare build(load: Lanes.site_loads())
     end
 
     read :master_list do
@@ -338,7 +372,23 @@ defmodule MishkaAutomation.Workflow do
       validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
       filter expr(listed)
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
-      prepare build(load: MishkaAutomation.Workflow.Page.Lanes.loads())
+      prepare build(load: Lanes.loads())
+    end
+
+    read :archived do
+      description "Reads the archived workflows of one site, a page at a time: the Workflows list's Archived."
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      filter expr(listed and not is_nil(archived_at))
+      prepare build(load: Lanes.site_loads())
+    end
+
+    read :master_archived do
+      description "Reads the archived workflows of every site at once: a master on All sites."
+      multitenancy :bypass
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+      filter expr(listed and not is_nil(archived_at))
+      prepare build(load: Lanes.loads())
     end
 
     read :read_any do
@@ -715,15 +765,17 @@ defmodule MishkaAutomation.Workflow do
       change Changes.CallersGoOn
     end
 
-    update :archive do
+    destroy :archive do
       description "Hides it from the list; its runs that have not ended are stopped a minute later. Keeps why, when and who."
       require_atomic? false
       validate {TenantContext, require_master: false}
+      validate attribute_does_not_equal(:state, :archived), message: @archived_already
       argument :reason, :string, constraints: [max_length: 500]
-      change transition_state(:archived)
+      change filter(expr(is_nil(archived_at)))
+      change set_attribute(:state, :archived)
       change set_attribute(:archived_reason, arg(:reason))
+      change GuardedStruct.AshResource.Change
       change atomic_update(:archived_from, expr(state))
-      change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
       change {Changes.EndArchived, do: :queue}
 
@@ -732,17 +784,19 @@ defmodule MishkaAutomation.Workflow do
         where: [changing(:state)]
     end
 
-    update :master_archive do
+    destroy :master_archive do
       description "Hides it from the list; its runs that have not ended are stopped a minute later. Keeps why, when and who, on any site: a master."
       require_atomic? false
       multitenancy :bypass
       validate {TenantContext, require_master: true}
+      validate attribute_does_not_equal(:state, :archived), message: @archived_already
       change TenantFromSite
       argument :reason, :string, constraints: [max_length: 500]
-      change transition_state(:archived)
+      change filter(expr(is_nil(archived_at)))
+      change set_attribute(:state, :archived)
       change set_attribute(:archived_reason, arg(:reason))
+      change GuardedStruct.AshResource.Change
       change atomic_update(:archived_from, expr(state))
-      change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
       change {Changes.EndArchived, do: :queue}
 

@@ -14,7 +14,8 @@ guarded_struct's `__derive_ops__`.
 
 1. **A removal's class follows its undo.** A destroy of a resource that archives
    (`AshArchival`) and has an `unarchive` action is a change, with that undo, and runs alone. Any
-   other destroy is permanent and asks first. `permanent_destroy` is a person's
+   other destroy is permanent and asks first, a real delete beside an archive too: the action itself is
+   asked whether it keeps the row (`soft?`), never its resource (2026-12-28, a workflow's `:destroy`). `permanent_destroy` is a person's
    (`MishkaAutomation.Tools` `risk/3`). Before, every removal was a person's, so a site saw it
    as Never and the tool was hidden.
 2. **The hub keeps its own defaults as a `"hub:rules"` plugin.** `Hooks.HubDefaultRules` names

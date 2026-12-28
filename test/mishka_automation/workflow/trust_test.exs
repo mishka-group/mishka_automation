@@ -899,7 +899,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert [%{reason: "Closed: the workflow was paused."} | _older] = closed(ctx)
       assert request(ctx).state == :cancelled
 
-      {:ok, _archived} = Scope.update(fresh(ctx), :archive, %{reason: "Done"}, ctx.admin)
+      {:ok, _archived} = Scope.archive(fresh(ctx), %{reason: "Done"}, ctx.admin)
       assert length(closed(ctx)) == 2
     end
 

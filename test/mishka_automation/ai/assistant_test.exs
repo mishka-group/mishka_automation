@@ -18,7 +18,7 @@ defmodule MishkaAutomation.AI.AssistantTest do
 
   alias MishkaAutomation.AI.Assistant
   alias MishkaAutomation.AI.Hooks.AssistantTab
-  alias MishkaAutomation.{AssistantMessage, Run, StepTypeSwitch, Workflow}
+  alias MishkaAutomation.{AssistantMessage, Run, Scope, StepTypeSwitch, Workflow}
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Settings.{SiteLimits, StandIns}
   alias MishkaAutomation.Test.{AI, AssistantPage}
@@ -832,11 +832,8 @@ defmodule MishkaAutomation.AI.AssistantTest do
       asked!(ctx, "Say hello.")
       master = create_user_with_permissions!(["admin:dashboard:*"])
       workflow = Ash.get!(Workflow, ctx.workflow.id, action: :read_any, actor: master)
-      Ash.update!(workflow, %{}, action: :master_archive, actor: master)
-
-      Workflow
-      |> Ash.get!(workflow.id, action: :read_any, actor: master)
-      |> Ash.destroy!(action: :master_destroy, actor: master)
+      {:ok, archived} = Scope.archive(workflow, master)
+      :ok = Scope.destroy(archived, :destroy, master)
 
       assert Ash.read!(AssistantMessage, tenant: ctx.site.id, authorize?: false) == []
     end

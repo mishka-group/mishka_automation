@@ -433,9 +433,7 @@ defmodule MishkaAutomation.ToolsUseTest do
     workflow = workflow!(ctx, "Makes projects", @create)
 
     {:ok, _archived} =
-      workflow
-      |> Ash.Changeset.for_update(:archive, %{reason: "Done."}, opts(ctx))
-      |> Ash.update()
+      MishkaAutomation.archive_workflow(workflow, %{reason: "Done."}, opts(ctx))
 
     assert {:ok, %{count: 0}} = Use.used_by(@create, ctx.site.id)
     assert Use.library([@create], ctx.site.id) == %{}

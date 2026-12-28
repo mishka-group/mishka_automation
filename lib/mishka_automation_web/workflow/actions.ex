@@ -184,7 +184,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
           Phoenix.LiveView.Socket.t()
   def archive(socket, id, reason) do
     with_workflow(socket, id, fn workflow ->
-      case Scope.update(workflow, :archive, %{reason: reason}, actor(socket)) do
+      case Scope.archive(workflow, %{reason: reason}, actor(socket)) do
         {:ok, archived} ->
           toast(socket, :ok, gettext("\"{$name}\" was archived.", name: archived.name),
             undo: {:unarchive, [archived.id]}
@@ -355,16 +355,19 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   defp more_text(count), do: " " <> gettext("and {$count} more", count: count)
 
   @doc """
-  Runs the update `action` with `params` on each of `workflows` as the page's person, the master
-  twin for a master (`MishkaAutomation.Scope`); answers the ids it changed. One that moved since it
-  was read is left as it is (`MishkaAutomation.Resources.Changes.StillThere`).
+  Runs the update `action`, or `:archive`, with `params` on each of `workflows` as the page's
+  person, the master twin for a master (`MishkaAutomation.Scope`); answers the ids it changed. One
+  that moved since it was read is left as it is (`MishkaAutomation.Resources.Changes.StillThere`).
   """
   @spec each(Phoenix.LiveView.Socket.t(), [Workflow.t()], atom(), map()) :: [String.t()]
   def each(socket, workflows, action, params \\ %{}) do
     for workflow <- workflows,
-        match?({:ok, _done}, Scope.update(workflow, action, params, actor(socket))),
+        match?({:ok, _done}, act(workflow, action, params, actor(socket))),
         do: workflow.id
   end
+
+  defp act(workflow, :archive, params, person), do: Scope.archive(workflow, params, person)
+  defp act(workflow, action, params, person), do: Scope.update(workflow, action, params, person)
 
   @doc """
   Says a refused action in a toast, as `MishkaAutomation.Workflow.States.message/1` says it (a

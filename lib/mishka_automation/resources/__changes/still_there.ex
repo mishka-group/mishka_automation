@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Changes.StillThere do
   @moduledoc """
   Holds every move of a state machine (`MishkaAutomation.Workflow`, `MishkaAutomation.KnowledgeNote`)
-  to the states it may start from, in its own `UPDATE`: of two people who archive the workflow they
+  to the states it may start from, in its own `UPDATE`: of two people who pause the workflow they
   both read, the database takes the first, and the second changes nothing, neither its reason nor
   its time. The state machine itself checks only the record as it was read. The states are the
   transitions' own, so no action names them again, and no query is added.

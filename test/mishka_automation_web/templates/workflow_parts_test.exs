@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomationWeb.Templates.WorkflowPartsTest do
-  @moduledoc "The words the workflow pages share: a share of the runs and how long ago."
+  @moduledoc "What the workflow pages share: the words of a share and of how long ago, and what fits a view."
   use ExUnit.Case, async: true
 
   import MishkaCmsCore.Localized, only: [unmark: 1]
@@ -52,6 +52,13 @@ defmodule MishkaAutomationWeb.Templates.WorkflowPartsTest do
     late
     |> DateTime.shift_zone!("Europe/Berlin")
     |> then(&assert(&1 |> WorkflowParts.ago(now) |> unmark() == "on Nov 9"))
+  end
+
+  test "no bulk action that starts, pauses or turns on fits the archived view" do
+    for kind <- [:run_now, :pause, :resume], {view, fits?} <- [active: true, archived: false] do
+      state = %{archive_status: view, filter_values: %{}}
+      assert {kind, view, WorkflowParts.fits_view?(kind, state)} == {kind, view, fits?}
+    end
   end
 
   test "a number is grouped, and none is 0" do
