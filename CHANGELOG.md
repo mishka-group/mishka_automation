@@ -36,6 +36,10 @@
   up to 20 people of the site, or take out somebody who left. The change is one of the draft: it counts from the next
   publish, which the field and the page say, and a published version keeps its people. The builder open elsewhere takes
   the new people at once, as one step to undo. Before, they could be changed only in the Code view.
+- "Who answers its cards" offers only people who can open Decisions, in a workflow's Settings, in the New workflow window
+  and in a step's Setup, and "Who approves its tools" of an agent step too. Settings and the New workflow window refuse
+  anybody else. Somebody named who loses that access stays named, and the field says so and how many they are. Before,
+  every account of the site could be picked, and a card that asked only such a person waited until somebody else answered.
 - The Workflows list shows the newest first and says how it is sorted: "Sort by" Created, Last changed, Name or Needs you
   first, with a button beside it that turns the order round, and each row says when it was created or last changed. Before,
   failing workflows always came first, nothing on the page said so, and one you had just made could be on the second page.

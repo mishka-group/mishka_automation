@@ -256,6 +256,41 @@ defmodule MishkaAutomation.Workflow.AnswerersTest do
       assert %{"answers" => false} = to_do(ctx, emptied)
     end
 
+    test "are only people who can open Decisions, counted in one read; those it names already stay",
+         ctx do
+      gone = ctx.ann
+      workflow = with_steps(ctx, made!(ctx, [gone]), [approval()])
+      cannot = create_user!(site_id: ctx.site.id)
+      master = create_user_with_permissions!([], site_id: nil)
+
+      gone
+      |> Ash.Changeset.for_update(:assign_permissions, %{permission_ids: []},
+        authorize?: false,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      for person <- [cannot, master] do
+        assert {:error, %{errors: [error]}} = set(ctx, workflow, [gone, person])
+
+        assert {error.field, error.message} ==
+                 {:answered_by, "Pick people who can open Decisions."}
+
+        assert {:error, %{errors: [%{field: :answered_by}]}} =
+                 MishkaAutomation.create_workflow(
+                   %{name: "Asks", project_id: ctx.project.id, answered_by: [person.id]},
+                   opts(ctx)
+                 )
+      end
+
+      queries = &MishkaAutomation.Test.Case.queries/1
+      {{:ok, changed}, added} = queries.(fn -> set(ctx, workflow, [gone, ctx.bob, ctx.cleo]) end)
+      assert kept(changed) == Enum.sort([gone.id, ctx.bob.id, ctx.cleo.id])
+
+      {{:ok, _left}, taken_out} = queries.(fn -> set(ctx, changed, [gone]) end)
+      assert length(added) == length(taken_out) + 1
+    end
+
     test "leave the steps, the other settings and the roles beside them as they were", ctx do
       workflow = with_steps(ctx, made!(ctx, [ctx.ann]), [approval()])
       roles = ["role:editor", "permission:admin:dashboard:automation:decision"]
@@ -494,7 +529,7 @@ defmodule MishkaAutomation.Workflow.AnswerersTest do
     end
 
     test "the window refuses a person of another site", ctx do
-      assert_raise Ash.Error.Invalid, ~r/Pick people of this site/, fn ->
+      assert_raise Ash.Error.Invalid, ~r/Pick people who can open Decisions/, fn ->
         made!(ctx, [ctx.stranger])
       end
     end

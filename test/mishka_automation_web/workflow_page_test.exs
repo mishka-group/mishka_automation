@@ -1767,8 +1767,10 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     @answered "[id^=workflow-settings][id$=-field-answered_by]"
     @chips @answered <> " [data-role=gervaz-multi-selected]"
 
-    defp person!(ctx, email, site \\ nil),
-      do: create_user!(site_id: (site || ctx.site).id, email: email)
+    @opens "admin:dashboard:automation:decision"
+
+    defp person!(ctx, email, site \\ nil, holds \\ [@opens]),
+      do: create_user_with_permissions!(holds, site_id: (site || ctx.site).id, email: email)
 
     # A press on a person of the picker's list, which puts them in or takes them out.
     defp toggle(view, id, label) do
@@ -1837,6 +1839,84 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         assert has_element?(view, @chips, next.email |> to_string())
         refute has_element?(view, @chips, now.email |> to_string())
       end
+    end
+
+    test "who answers its cards offers only who can open Decisions, and says so when nobody matches",
+         ctx do
+      can = for {name, held} <- [ann: @opens, bob: "admin:dashboard:*"], do: {name, [held]}
+
+      cannot = [
+        carl: [],
+        dora: ["admin:dashboard:blog:post"],
+        emil: ["admin:api:automation:decision"],
+        fred: ["admin:dashboard:automation:run"]
+      ]
+
+      for {name, held} <- can ++ cannot, do: person!(ctx, "#{name}.one@site.test", nil, held)
+      master = create_user_with_permissions!(["*"], site_id: nil, email: "gus.one@site.test")
+      create_user_with_permissions!([], site_id: nil, email: "hank.one@site.test")
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+      workflow = live!(ctx)
+
+      for {person, found} <- [{ctx.admin, ~w(ann bob)}, {master, ~w(ann bob gus)}] do
+        view = build_conn_for_host() |> log_in(person) |> settings(workflow)
+
+        search = fn text ->
+          view
+          |> element("[id^=multi-select-workflow-settings][id$=-answered_by]")
+          |> render_hook("relation_search", %{"filter" => "answered_by", "value" => text})
+        end
+
+        search.("one@site.test")
+
+        assert Enum.filter(
+                 ~w(ann bob carl dora emil fred gus hank),
+                 &has_element?(view, @answered <> " [role=option]", &1 <> ".one@site.test")
+               ) == found
+
+        search.("carl")
+
+        assert field_text(view, "answered_by") =~
+                 "Nobody who can open Decisions matches. Give a person access on People first."
+      end
+    end
+
+    test "somebody who can no longer open Decisions stays named, is told as such, and is counted",
+         ctx do
+      [ann, bob, cleo] =
+        for name <- ~w(ann.one bob.two cleo.three), do: person!(ctx, name <> "@site.test")
+
+      workflow = answering!(ctx, [ann, bob])
+      view = settings(ctx.conn, workflow)
+      refute field_text(view, "answered_by") =~ "cannot open Decisions now"
+
+      ann
+      |> Ash.Changeset.for_update(:assign_permissions, %{permission_ids: []},
+        authorize?: false,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      view = build_conn_for_host() |> log_in(ctx.admin) |> settings(workflow)
+      chips = view |> element(@chips) |> render() |> unmarked()
+      assert [chip] = Regex.scan(~r/>\s*([^<>]*), cannot open Decisions now/, chips)
+      assert List.last(chip) =~ "ann.one@site.test"
+
+      assert field_text(view, "answered_by") =~
+               "1 of them cannot open Decisions now, so their cards wait for the others or a full admin."
+
+      view |> toggle(cleo.id, "Cleo") |> save_settings(%{})
+      assert Enum.sort(answerers(ctx, workflow)) == Enum.sort([ann.id, bob.id, cleo.id])
+
+      render_async(view)
+      view |> toggle(ann.id, "Ann") |> save_settings(%{})
+      assert Enum.sort(answerers(ctx, workflow)) == Enum.sort([bob.id, cleo.id])
+      render_async(view)
+      refute field_text(view, "answered_by") =~ "cannot open Decisions now"
+
+      view |> toggle(ann.id, "Ann") |> save_settings(%{})
+      assert field_text(view, "answered_by") =~ "Pick people who can open Decisions."
+      assert Enum.sort(answerers(ctx, workflow)) == Enum.sort([bob.id, cleo.id])
     end
 
     test "who answers its cards can be emptied, and a draft says nothing of a publish", ctx do

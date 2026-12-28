@@ -432,7 +432,9 @@ defmodule MishkaAutomation.Workflow do
                 resource: MishkaAutomation.Project,
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
-      validate {MishkaAutomation.Resources.Validations.SitePeople, field: :answered_by}
+      validate {MishkaAutomation.Resources.Validations.SitePeople,
+                field: :answered_by, answer: true}
+
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       validate MishkaAutomation.Resources.Validations.MachinePicker
       change Changes.StartDraft
@@ -528,7 +530,9 @@ defmodule MishkaAutomation.Workflow do
                 resource: MishkaAutomation.Project,
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
-      validate {MishkaAutomation.Resources.Validations.SitePeople, field: :answered_by}
+      validate {MishkaAutomation.Resources.Validations.SitePeople,
+                field: :answered_by, answer: true}
+
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       validate MishkaAutomation.Resources.Validations.MachinePicker
       change Changes.StartDraft

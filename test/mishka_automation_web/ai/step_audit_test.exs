@@ -190,6 +190,9 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     end
 
     assert asks.(["user:" <> stranger.id]) == ["ai_nobody_answers"]
+
+    buyer = create_user!(site_id: ctx.site.id)
+    assert asks.(["user:" <> buyer.id]) == ["ai_nobody_answers"], "they cannot open Decisions"
     assert asks.(["role:editor"]) in [[], ["ai_nobody_answers"]]
     assert asks.(["user:" <> stranger.id, "user:" <> ctx.admin.id]) == []
     assert asks.(["user:not-an-id"]) == ["ai_nobody_answers"]
