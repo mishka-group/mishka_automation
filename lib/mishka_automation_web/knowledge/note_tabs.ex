@@ -306,7 +306,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
       %{
         key: "pieces",
         label: gettext("Pieces"),
-        value: Sections.number(numbers && numbers.pieces),
+        value: Localized.number((numbers && numbers.pieces) || 0),
         note: numbers && pieces_note(numbers),
         ready?: false
       },
