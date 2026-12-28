@@ -758,16 +758,11 @@ defmodule MishkaAutomationWeb.ToolPageTest do
         tenant: ctx.site.id
       )
 
-    # the first render follows the broadcast, the second the read it asked for
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
     assert has_element?(view, "[data-testid=tool-blocked]", "Blocked by a rule")
 
     :ok = Ash.destroy(rule, actor: ctx.admin, tenant: ctx.site.id)
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
     refute has_element?(view, "[data-testid=tool-blocked]")
   end
 

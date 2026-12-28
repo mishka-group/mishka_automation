@@ -34,19 +34,6 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
     %{admin: admin, site_conn: log_in(build_conn_for_host(), admin), opts: opts}
   end
 
-  # A message the part hears reaches it in a later message, and its toast in one more.
-  defp settled(view) do
-    render(view)
-    render(view)
-    render(view)
-  end
-
-  defp settle(view) do
-    render(view)
-    render(view)
-    render_async(view)
-  end
-
   defp window_text(html),
     do:
       html
@@ -94,10 +81,10 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
     assert MishkaAutomation.list_channels!(ctx.opts) == []
 
     view |> form("#channel-window form:not([id*=test])") |> render_submit(typed("/v2/messages"))
-    assert unmarked(settled(view)) =~ "&quot;Team pager&quot; was saved."
+    assert unmarked(render(settled(view))) =~ "&quot;Team pager&quot; was saved."
 
     assert [%{slug: "team-pager"}] = MishkaAutomation.list_channels!(ctx.opts)
-    settle(view)
+    settled(view)
 
     assert has_element?(
              view,
@@ -166,7 +153,7 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
     view = open(ctx.site_conn)
     channel = channel!(ctx.opts)
 
-    assert settle(view) =~ "Team pager"
+    assert render(settled(view)) =~ "Team pager"
 
     view |> element("[data-testid=settings-custom-channel]") |> render_click()
     assert has_element?(view, "#channel-window [data-testid=channel-remove]")
@@ -207,10 +194,10 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
     view |> element("[data-testid=settings-custom-channel]") |> render_click()
     view |> element("[data-testid=channel-remove]") |> render_click()
 
-    assert unmarked(settled(view)) =~ "Remove &quot;Team pager&quot;?"
+    assert unmarked(render(settled(view))) =~ "Remove &quot;Team pager&quot;?"
     render_submit(view, "question_confirm", %{})
 
-    assert unmarked(settled(view)) =~ "Page the on-call"
+    assert unmarked(render(settled(view))) =~ "Page the on-call"
     assert [_kept] = MishkaAutomation.list_channels!(ctx.opts)
   end
 
@@ -243,7 +230,7 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
       |> element("[data-testid=channel-trial] form")
       |> render_submit(%{"form" => %{"to" => "ops", "text" => text}})
 
-      settled(view)
+      view |> settled() |> render()
     end
 
     test "Test it really sends one message and says how it went", ctx do

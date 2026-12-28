@@ -444,7 +444,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       }
     })
 
-    assert settled(view) =~
+    assert render(settled(view)) =~
              "The form is complete. In the builder this would be saved on the step."
 
     assert MishkaAutomation.get_workflow!(ctx.workflow.id, ctx.opts).draft == ctx.workflow.draft
@@ -504,7 +504,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       |> put_submitter("[data-testid=step-type-try-run]")
       |> render_submit()
 
-      settled(view)
+      view |> settled() |> render()
     end
 
     @ping %{"name" => "Ping", "output" => "ping", "settings" => %{"url" => @public}}
@@ -739,14 +739,11 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     refute has_element?(view, "[data-testid=step-type-off]")
 
     MishkaAutomation.turn_step_type_off!("delay", "Not this one", ctx.opts)
-    render(view)
-    render(view)
+    settled(view)
     refute has_element?(view, "[data-testid=step-type-off]")
 
     MishkaAutomation.turn_step_type_off!("http", "No outside calls", ctx.opts)
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
 
     assert has_element?(view, "[data-testid=step-type-off]", words("No outside calls"))
     assert has_element?(view, "[data-testid=step-type-state]", words("Turned off"))
@@ -765,9 +762,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       ctx.opts
     )
 
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
     assert length(used(view)) == 2
   end
 
@@ -782,9 +777,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       MishkaAutomation.Events.step_before_run()
     )
 
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
 
     assert has_element?(view, hook, "MishkaAutomation.Test.Hooks.Tools")
   end
@@ -838,12 +831,6 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
 
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/delay?tab=test_extension.examples")
     assert has_element?(view, "[data-testid=examples-tab]", "Examples of Wait")
-  end
-
-  # The form says it was saved in a message to the page, and the toast is drawn after it.
-  defp settled(view) do
-    render(view)
-    render(view)
   end
 
   defp count(html, needle), do: html |> String.split(needle) |> length() |> Kernel.-(1)

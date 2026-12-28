@@ -10,6 +10,7 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
   """
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Knowledge, only: [memory!: 1, share_request: 1]
 
   alias MishkaAutomation.{EvalRun, KnowledgeNote, Learning, People, Wait}
@@ -91,12 +92,6 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     path = if tab, do: Routes.checks_path(%{"lessons" => tab}), else: Routes.checks_path()
     {:ok, view, _html} = live(conn, path)
     settled(view)
-  end
-
-  defp settled(view) do
-    _first = render_async(view)
-    _then = render_async(view)
-    view
   end
 
   defp press(view, testid) do

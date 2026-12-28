@@ -49,9 +49,7 @@ defmodule MishkaAutomationWeb.Coding.EvalSuitePageTest do
 
   defp open(conn, path \\ Routes.eval_suite_path("coding")) do
     {:ok, view, _html} = live(conn, path)
-    _first = render_async(view)
-    _then = render_async(view)
-    view
+    settled(view)
   end
 
   defp text(view, selector) do

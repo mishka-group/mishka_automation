@@ -12,6 +12,8 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
+
   alias MishkaAutomation.HubClient
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
@@ -248,25 +250,21 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
 
       view |> element("[data-testid=hub-clients-state-connected]") |> render_click()
       assert_patch(view, Routes.hub_clients_path(state: "connected"))
-      render_async(view)
-      render_async(view)
+      settled(view)
       assert names(view) == ["ci-read"]
 
       view |> element("[data-testid=hub-clients-state-revoked]") |> render_click()
       assert_patch(view, Routes.hub_clients_path(state: "revoked"))
-      render_async(view)
-      render_async(view)
+      settled(view)
       assert names(view) == ["gone-key"]
 
       view |> element("[data-testid=hub-clients-state-active]") |> render_click()
-      render_async(view)
-      render_async(view)
+      settled(view)
       assert Enum.sort(names(view)) == ["ci-read", "quiet-key"]
 
       view |> element("[data-testid=hub-clients-state-all]") |> render_click()
       assert_patch(view, Routes.hub_clients_path())
-      render_async(view)
-      render_async(view)
+      settled(view)
       assert length(names(view)) == 3
     end
 
@@ -298,18 +296,15 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
       |> render_change()
 
       assert_patch(view, Routes.hub_clients_path(q: "nightly"))
-      render_async(view)
-      render_async(view)
+      settled(view)
       assert names(view) == ["nightly-report"]
 
       view |> form("#hub-clients-filters-form", %{"q" => "fischer"}) |> render_change()
-      render_async(view)
-      render_async(view)
+      settled(view)
       assert names(view) == ["nightly-report"]
 
       view |> form("#hub-clients-filters-form", %{"q" => "nothing-like-it"}) |> render_change()
-      render_async(view)
-      render_async(view)
+      settled(view)
       assert names(view) == []
       assert has_element?(view, "[data-testid=hub-client-empty]", "No client matches")
     end
@@ -402,8 +397,7 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
       |> element("[data-testid=hub-client-table] button", "Show more clients")
       |> render_click()
 
-      render_async(view)
-      render_async(view)
+      settled(view)
       assert length(names(view)) == 26
     end
   end

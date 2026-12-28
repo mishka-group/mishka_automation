@@ -174,8 +174,7 @@ defmodule MishkaAutomationWeb.Control.MachinesTest do
     assert has_element?(view, box <> "[data-state=run]")
 
     {:ok, _stopped} = CodingTask.change(task, :stop, %{why: "Not needed"}, ctx.admin)
-    render(view)
-    render_async(view)
+    settled(view)
     assert has_element?(view, box <> "[data-state=ok]")
 
     [topic] = MishkaAutomation.Topics.coding(ctx.site.id)

@@ -733,9 +733,8 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
     end
 
     defp entries(view) do
-      render_async(view)
-
       view
+      |> settled()
       |> render()
       |> LazyHTML.from_fragment()
       |> LazyHTML.query("#trust-history [data-testid=trust-history-what]")

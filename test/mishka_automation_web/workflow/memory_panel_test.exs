@@ -103,8 +103,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
        }}
     )
 
-    render(view)
-    render(view)
+    settled(view)
     assert unmarked(text(view, "[data-testid=memory-minute-#{id}]")) =~ "6 ended"
     assert unmarked(text(view, "[data-testid=memory-time-#{id}]")) == "p50 ≤ 10 ms · p99 ≤ 1 s"
     assert unmarked(text(view, "[data-testid=memory-minute-#{id}]")) =~ "In the last minute"
@@ -289,8 +288,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     assert text(view, "[data-testid=memory-state-#{id}]") == "In memory"
 
     {:ok, _off} = MishkaAutomation.Settings.Store.put(master, nil, Memory.sites_key(), [])
-    render(view)
-    render(view)
+    settled(view)
 
     assert has_element?(view, "[data-testid=memory-panel-off]", "it runs durable until")
 
@@ -300,8 +298,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     {:ok, _on} =
       MishkaAutomation.Settings.Store.put(master, nil, Memory.sites_key(), [ctx.site.id])
 
-    render(view)
-    render(view)
+    settled(view)
     refute has_element?(view, "[data-testid=memory-panel-off]")
     assert text(view, "[data-testid=memory-state-#{id}]") == "In memory"
   end
@@ -328,8 +325,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
            }}
         )
 
-        render(view)
-        render(view)
+        settled(view)
       end)
 
     refute log =~ "send_update failed"
@@ -372,10 +368,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     })
 
     send(view.pid, {:memory_numbers, [workflow_id: id, in_flight: 0, counts: Stats.counts(id)]})
-    # the first render hands the numbers to the tab, the second the table's read it asked for
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
 
     assert has_element?(view, "[data-testid=memory-failures]", "The bank said no.")
   end

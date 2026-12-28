@@ -11,6 +11,8 @@ defmodule MishkaAutomationWeb.PersonAgentAccessTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
+
   alias MishkaAutomation.{HubClient, HubServer, HubSignIn}
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -115,8 +117,7 @@ defmodule MishkaAutomationWeb.PersonAgentAccessTest do
     MishkaAutomation.Test.Hub.open_to_site_users!(ctx.site.id, ["account"])
     buyer = create_user!(site_id: ctx.site.id)
     {:ok, people, _html} = live(ctx.site_admin_conn, MishkaAutomationWeb.Routes.people_path())
-    render_async(people)
-    render_async(people)
+    settled(people)
     row = "[data-testid=people-row][data-person='#{buyer.id}']"
     refute has_element?(people, row)
 

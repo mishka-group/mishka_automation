@@ -1040,8 +1040,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
       assert_receive %Phoenix.Socket.Broadcast{payload: %{data: %{kind: "run_cancelled"}}}
 
       stopped = fn view ->
-        render(view)
-        render_async(view)
+        settled(view)
         assert has_element?(view, "[data-testid=run-panel][data-panel=stopped]")
         assert has_element?(view, "[data-testid=run-lane-step-send][data-state=stopped]")
         assert has_element?(view, "[data-testid=run-stopped-at-work]", "may still have got the")
@@ -1116,9 +1115,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     ref = watch_telemetry([MishkaCmsCoreWeb.Live.Admin.LivePage.settled_event()])
 
     MishkaAutomation.update_workflow_settings!(other, %{name: "Somebody else"}, ctx.opts)
-    # the first render follows the broadcast, the second any read it asked for
-    render(view)
-    render(view)
+    settled(view)
     refute_received {_event, ^ref, _measurements, %{page: Show}}
 
     run.workflow_id

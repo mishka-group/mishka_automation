@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.KnowledgeBuiltInDrawerTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Knowledge, only: [index!: 1, embed!: 1, stub_embedder: 2]
 
   defp text(view, selector) do
@@ -75,9 +76,7 @@ defmodule MishkaAutomationWeb.KnowledgeBuiltInDrawerTest do
     embed!(ctx.site)
     assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
 
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
 
     assert text(view, "[data-testid=knowledge-system-to-embed]") == ["0 pieces"]
     assert text(view, "[data-testid=knowledge-system-embedded]") == ["100% of the pieces"]

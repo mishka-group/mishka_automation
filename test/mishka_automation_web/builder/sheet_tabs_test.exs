@@ -53,14 +53,6 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
     %{admin: admin, workflow: workflow}
   end
 
-  # A broadcast reaches the table through the kind's forwarder, and the table reads the rows it
-  # names in a burst of its own: each render waits for the messages sent before it.
-  defp settle(view) do
-    render(view)
-    render(view)
-    render_async(view)
-  end
-
   defp versions(view) do
     view
     |> render()
@@ -155,8 +147,7 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
     |> form("[data-testid=builder-roll-back-ask] form", %{"form" => %{"reason" => "Two broke it"}})
     |> render_submit()
 
-    render(view)
-    render_async(view)
+    settled(view)
     assert unmarked(view |> element("#pb-kind-stage-pill") |> render()) =~ "v3 live"
   end
 
@@ -176,7 +167,7 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
     assert versions(view) == [{"v1", true}]
 
     {:ok, _live} = MishkaAutomation.go_live(live, %{note: "Two"}, opts)
-    settle(view)
+    settled(view)
     assert versions(view) == [{"v2", true}, {"v1", false}]
   end
 

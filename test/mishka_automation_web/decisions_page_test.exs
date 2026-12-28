@@ -863,16 +863,14 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     render_async(view)
 
     run!(ctx, "Second", [ask("ask", "Approve the second post")])
-    _ = render(view)
-    html = render(view)
+    html = view |> settled() |> render()
 
     assert unmarked(html) =~ "A new decision waits: Approve the second post"
     assert has_element?(view, "[data-testid=deck-card].mk-new", words("Approve the second post"))
 
     {:ok, [first | _]} = MishkaAutomation.deck_waiting(ctx.opts)
     {:ok, _} = MishkaAutomation.answer_wait(first, %{"answer" => "approved"}, ctx.opts)
-    _ = render(view)
-    _ = render(view)
+    settled(view)
 
     assert has_element?(view, "[data-settled=approved]", words("Approve the first post"))
     send(view.pid, {:settle, first.id})
@@ -893,8 +891,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       _ = :trace.process(session, :new_processes, true, [:call])
 
       {:ok, view, _html} = live(ctx.conn, @path)
-      render_async(view)
-      _ = render(view)
+      settled(view)
 
       ref = :trace.delivered(session, view.pid)
       assert_receive {:trace_delivered, _pid, ^ref}
@@ -1113,10 +1110,10 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       Ash.Seed.update!(wait, %{decision: decision})
       {:ok, view, _html} = live(ctx.conn, @path)
-      render_async(view)
 
       rows =
         view
+        |> settled()
         |> render()
         |> LazyHTML.from_fragment()
         |> LazyHTML.query("[data-testid=chosen-next] > li")
@@ -2150,8 +2147,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   defp settle(view) do
     for id <- settling_ids(view), do: send(view.pid, {:settle, id})
     for id <- settling_ids(view), do: send(view.pid, {:folded, id})
-    render(view)
-    html = render_async(view)
+    html = view |> settled() |> render()
 
     # The next card came by itself: its moment of guard is over once the page's own message comes.
     for id <- chosen_ids(html), do: send(view.pid, {:card_guard_over, id})
@@ -2572,8 +2568,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       ref = watch_telemetry([LivePage.settled_event()])
       drain()
       assert_receive {_event, ^ref, _measurements, %{page: Index}}
-      render(view)
-      render_async(view)
+      settled(view)
     end
 
     defp card_of(view, run) do
@@ -2685,8 +2680,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       other = person!(ctx.site.id, ["admin:dashboard:*"])
       other_opts = [actor: other, tenant: ctx.site.id]
       {:ok, _} = MishkaAutomation.answer_wait(first, %{"answer" => "approved"}, other_opts)
-      _ = render(view)
-      _ = render(view)
+      settled(view)
 
       assert has_element?(view, "#row-#{first_id}[data-settled=approved]", "Approved")
       assert has_element?(view, "[data-testid=card-settled-pane][data-kind=approved]")
@@ -2717,8 +2711,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         [here, there] = for _window <- 1..2, do: live_deck(conn_of(ctx, unquote(who)))
 
         answer_without_settling(there)
-        _ = render(here)
-        _ = render(here)
+        settled(here)
 
         assert toasts(here) == [unquote(said)]
         refute unquote(said) in toasts(there)
@@ -2807,8 +2800,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert second.id == second_id
 
       {:ok, _} = MishkaAutomation.answer_wait(second, %{"answer" => "approved"}, ctx.opts)
-      _ = render(view)
-      _ = render(view)
+      settled(view)
 
       assert has_element?(view, "#row-#{second_id}[data-settled=approved]")
       refute has_element?(view, "[data-testid=card-settled-pane]")
@@ -2945,8 +2937,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       {:ok, view, _html} = live(ctx.conn, @path <> "?card=" <> card)
 
       # Drawing the card again is a change the page hears while it reads: it reads once more.
-      render_async(view)
-      render_async(view)
+      settled(view)
       body = view |> element("[data-testid=chosen-body]") |> render() |> unmarked()
 
       assert has_element?(

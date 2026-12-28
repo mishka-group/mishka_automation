@@ -26,22 +26,6 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
     %{admin: admin, site_conn: conn, opts: [actor: admin, tenant: site.id]}
   end
 
-  # What the page hears for its part reaches it in a later message (`send_update/3`), and a toast
-  # the part says in one more: each render waits for the messages sent before it.
-  defp settled(view) do
-    render(view)
-    render(view)
-    render(view)
-  end
-
-  # A broadcast reaches the table through the page's forwarder, and the table reads the rows it
-  # names in a burst of its own: each render waits for the messages sent before it.
-  defp settle(view) do
-    render(view)
-    render(view)
-    render_async(view)
-  end
-
   defp typed(name),
     do: %{
       "form" => %{
@@ -67,7 +51,7 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
     view |> form("#connection-window form") |> render_change(typed("Warehouse API"))
     view |> form("#connection-window form") |> render_submit(typed("Warehouse API"))
 
-    html = settled(view)
+    html = view |> settled() |> render()
     assert unmarked(html) =~ "&quot;Warehouse API&quot; was saved."
     assert unmarked(html) =~ "Needs a look"
     refute unmarked(html) =~ @secret
@@ -250,15 +234,15 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
         ctx.opts
       )
 
-    assert settle(view) =~ "Help desk"
+    assert render(settled(view)) =~ "Help desk"
 
     renamed = MishkaAutomation.update_connection!(connection, %{name: "Support desk"}, ctx.opts)
-    html = settle(view)
+    html = view |> settled() |> render()
     assert html =~ "Support desk"
     refute html =~ "Help desk"
 
     MishkaAutomation.destroy_connection!(renamed, ctx.opts)
-    refute settle(view) =~ "Support desk"
+    refute render(settled(view)) =~ "Support desk"
   end
 
   describe "a master on All sites" do
@@ -338,7 +322,7 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
       })
 
       view |> form("#connection-window form") |> render_submit(typed("Courier API"))
-      assert unmarked(settled(view)) =~ "&quot;Courier API&quot; was saved."
+      assert unmarked(render(settled(view))) =~ "&quot;Courier API&quot; was saved."
 
       names =
         ctx.shop_opts |> MishkaAutomation.list_connections!() |> Enum.map(&to_string(&1.name))

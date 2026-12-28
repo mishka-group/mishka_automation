@@ -83,9 +83,7 @@ defmodule MishkaAutomationWeb.RunsPartsTest do
 
   defp open(conn, path) do
     {:ok, view, _html} = live(conn, path)
-    render_async(view)
-    render_async(view)
-    view
+    settled(view)
   end
 
   test "the column, the row action and the header action are drawn and handled", ctx do

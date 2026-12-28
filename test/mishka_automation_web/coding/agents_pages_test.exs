@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
   # `plug_in/2` rebuilds a node-wide event, and the page's host is the node's.
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Factory, only: [create_project!: 2, start_run!: 2]
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
@@ -40,10 +41,10 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
 
   test "the list says which parts are not built, and which agents there are", ctx do
     view = ctx |> as([@agents]) |> open(Routes.agents_path())
-    _read = render_async(view)
 
     later =
       view
+      |> settled()
       |> render()
       |> LazyHTML.from_fragment()
       |> LazyHTML.query("[data-role=later]")

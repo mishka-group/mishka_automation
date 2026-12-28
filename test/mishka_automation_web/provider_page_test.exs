@@ -54,12 +54,6 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
     view
   end
 
-  # Each render waits for the messages sent to the page before it.
-  defp settled(view) do
-    render(view)
-    render(view)
-  end
-
   defp text(view, selector),
     do:
       view
@@ -80,7 +74,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
     view |> form("#provider-key-form-1-form") |> render_submit(%{"form" => typed})
     settled(view)
     Oban.drain_queue(queue: :automation)
-    {view, view |> settled() |> unmarked()}
+    {view, view |> settled() |> render() |> unmarked()}
   end
 
   # A field typed key by key as a browser sends it: `_target` names it, `more` is what the others hold.
@@ -222,9 +216,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       assert stat(view, "cache") =~ "0%"
 
       usage!(ctx.site, provider: "anthropic", model: "claude-opus-5-5", cost: "1.25")
-      render_async(view)
       settled(view)
-      render_async(view)
 
       assert stat(view, "spend") =~ "$1.25"
       assert stat(view, "calls") =~ "most of the AI steps"
@@ -244,7 +236,6 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
 
       for page <- [view, other] do
         settled(page)
-        render_async(page)
         refute text(page, "[data-testid=provider-state]") == "Not connected"
         assert stat(page, "spend") =~ "$0.00"
         assert stat(page, "spend") =~ "of $1.25 for all models"
@@ -350,7 +341,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       assert text(view, "[data-testid=provider-jobs-empty]") =~ "It is turned off"
       refute text(view, "[data-testid=provider-jobs-empty]") =~ "Connect it first"
       view |> element("[data-testid=provider-jobs-on]") |> render_click()
-      assert unmarked(settled(view)) =~ "Anthropic is on again."
+      assert unmarked(render(settled(view))) =~ "Anthropic is on again."
     end
   end
 
@@ -412,7 +403,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
           |> form("#provider-key-form-1-form")
           |> render_submit(%{"form" => %{"key" => key}})
 
-          settled(view)
+          view |> settled() |> render()
         end)
 
       refute html =~ key
@@ -551,7 +542,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
 
       typed = %{"address" => "http://127.0.0.1:9999/v1", "model" => "our-model-1"}
       view |> form("#provider-key-form-1-form") |> render_submit(%{"form" => typed})
-      html = settled(view)
+      html = view |> settled() |> render()
 
       assert text(view, "[data-testid=provider-key-refused]") =~
                "allows it by adding &quot;127.0.0.1&quot; to private_hosts of MishkaAutomation.AI.Auth"
@@ -587,7 +578,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
         "form" => %{"key" => "sk-ant-test-not-real-0099", "why" => "Rotated each quarter"}
       })
 
-      refute settled(view) =~ "sk-ant-test-not-real-0099"
+      refute render(settled(view)) =~ "sk-ant-test-not-real-0099"
       assert [%{connection: %{id: id}}] = Providers.find(ctx.site.id, "anthropic").keys
       assert id == connection.id
     end
@@ -622,7 +613,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
         "form" => %{"name" => "Spare key", "use" => "spare", "key" => "sk-ant-test-not-real-0100"}
       })
 
-      assert unmarked(settled(view)) =~ "&quot;Spare key&quot; was sealed."
+      assert unmarked(render(settled(view))) =~ "&quot;Spare key&quot; was sealed."
       assert text(view, "#provider-key-rows") =~ "Spare key Used for A spare"
     end
 
@@ -697,7 +688,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       settled(view)
       Oban.drain_queue(queue: :automation)
 
-      said = view |> settled() |> unmarked()
+      said = view |> settled() |> render() |> unmarked()
       refute has_element?(view, "[data-testid=provider-key-refused]")
       assert said =~ "The key was replaced. Testing it now."
       refute said =~ "is added"
@@ -739,7 +730,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       |> form("#provider-key-form-1-form")
       |> render_submit(%{"form" => %{"key" => key, "unattended" => "false"}})
 
-      html = settled(view)
+      html = view |> settled() |> render()
       assert text(view, "[data-testid=provider-key-refused]") == "The provider refused the key."
       assert has_element?(view, "#provider-key-form-2-form")
       refute html =~ key
@@ -781,7 +772,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       view = open(ctx.site_conn, row.slug)
       view |> element("[data-testid=provider-test]") |> render_click()
 
-      assert unmarked(settled(view)) =~ "There is nothing to test yet."
+      assert unmarked(render(settled(view))) =~ "There is nothing to test yet."
       refute text(view, "[data-testid=provider-facts]") =~ "Did not pass"
       assert %ModelProvider{testing_at: nil, last_test: nil} = reread(row, ctx.site)
     end
@@ -791,18 +782,18 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
     test "asks why, and Undo turns it on again", ctx do
       view = open(ctx.site_conn, "anthropic")
       view |> element("[data-testid=provider-off]") |> render_click()
-      assert unmarked(settled(view)) =~ "The contract ended"
+      assert unmarked(render(settled(view))) =~ "The contract ended"
 
       render_submit(view, "question_confirm", %{"reason" => " "})
-      assert unmarked(settled(view)) =~ "Please say"
+      assert unmarked(render(settled(view))) =~ "Please say"
       assert reread(ctx.anthropic.provider, ctx.site).turned_off_at == nil
 
       render_submit(view, "question_confirm", %{"reason" => "The contract ended"})
-      assert unmarked(settled(view)) =~ "Anthropic is off."
+      assert unmarked(render(settled(view))) =~ "Anthropic is off."
       assert reread(ctx.anthropic.provider, ctx.site).turned_off_at
 
       send(view.pid, {:toast_undo, :provider_on})
-      assert unmarked(settled(view)) =~ "Anthropic is on again."
+      assert unmarked(render(settled(view))) =~ "Anthropic is on again."
       assert reread(ctx.anthropic.provider, ctx.site).turned_off_at == nil
     end
   end
@@ -983,7 +974,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
         view |> element("[data-testid=provider-remove]") |> render_click()
         render_submit(view, "question_confirm", %{})
 
-        assert unmarked(settled(view)) =~
+        assert unmarked(render(settled(view))) =~
                  "The job &quot;Default&quot; uses a model of this provider. Give it another model first."
 
         assert %{row: %{}} = Providers.find(ctx.site.id, server.slug)
@@ -1017,7 +1008,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
     view = open(conn, slug, tab)
     view |> element("[data-testid=#{button}]") |> render_click()
     view |> form("#provider-key-form-1-form") |> render_submit(%{"form" => typed})
-    refute unmarked(settled(view)) =~ "This was not saved."
+    refute unmarked(render(settled(view))) =~ "This was not saved."
   end
 
   defp sealed(site, connection) do

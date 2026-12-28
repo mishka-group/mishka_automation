@@ -127,9 +127,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
 
   # The page takes the change, saves it in a task, and saves again what came meanwhile.
   defp settings(view, workflow) do
-    render(view)
-    render_async(view)
-    render_async(view)
+    settled(view)
 
     {:ok, saved} =
       Ash.get(MishkaAutomation.Workflow, workflow.id, action: :read_any, authorize?: false)
@@ -350,7 +348,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       end)
 
       {:ok, page, _html} = live(ctx.conns.admin, path)
-      for _read <- 1..3, do: render_async(page)
+      settled(page)
       assert has_element?(page, "[data-testid=checks-versions-none]", "no version yet")
     end
 

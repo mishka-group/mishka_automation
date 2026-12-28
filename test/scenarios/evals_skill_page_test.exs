@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Scenarios.EvalsSkillPageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Evals, only: [tried!: 1]
   import MishkaAutomation.Test.Titles, only: [answers!: 3, ready!: 1, titles!: 4]
   import Req.Test, only: [set_req_test_to_shared: 1]
@@ -55,11 +56,6 @@ defmodule MishkaAutomation.Scenarios.EvalsSkillPageTest do
   defp open(conn, tab) do
     {:ok, view, _html} = live(conn, Routes.skill_path("title-style", tab))
     settled(view)
-  end
-
-  defp settled(view) do
-    for _read <- 1..3, do: render_async(view)
-    view
   end
 
   defp press(view, testid), do: view |> element("[data-testid=#{testid}]") |> render_click()

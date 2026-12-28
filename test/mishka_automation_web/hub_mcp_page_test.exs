@@ -11,6 +11,8 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
+
   require Ash.Query
 
   alias MishkaAutomation.Hub.{Call, Caller}
@@ -267,8 +269,7 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
 
       admin = person!(ctx, ["admin:dashboard:automation:*"])
       {:ok, _} = StandIns.set_tool(admin, ctx.site.id, tool(), false)
-      render(view)
-      render_async(view)
+      settled(view)
       assert has_element?(view, cap <> "[data-cap=off]")
 
       {:ok, _} = StandIns.set_tool(admin, ctx.site.id, tool(), nil)
@@ -276,8 +277,7 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       {:ok, _} =
         StandIns.set_tool_policy(admin, ctx.site.id, tool(), :never)
 
-      render(view)
-      render_async(view)
+      settled(view)
       assert has_element?(view, cap <> "[data-cap=never]")
     end
 

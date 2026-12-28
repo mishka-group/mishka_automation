@@ -815,8 +815,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     refute banner =~ "Asia/Tokyo"
 
     {:ok, list, _html} = live(ctx.conn, @root)
-    render_async(list)
-    render_async(list)
+    settled(list)
     line = list |> element("[data-testid=workflow-latest]") |> render()
     assert unmarked(line) =~ "Failed at &quot;Ask&quot; · #{unmarked(at)}"
   end
@@ -1046,8 +1045,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
     test "the activity legend names failed runs beside a swatch in their bars' colour", ctx do
       view = open(ctx.conn, live!(ctx))
-      render_async(view)
-      html = view |> render() |> LazyHTML.from_fragment()
+      html = view |> settled() |> render() |> LazyHTML.from_fragment()
       fill = &(html |> LazyHTML.query(&1) |> LazyHTML.attribute("class") |> hd() |> bg())
 
       assert has_element?(view, "[data-testid=activity-legend-failed]", "Failed runs")
@@ -1174,10 +1172,10 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       run!(ctx, workflow, %{state: "succeeded"})
       run!(ctx, workflow, %{state: "failed"})
       view = open(ctx.conn, workflow)
-      render_async(view)
 
       days =
         view
+        |> settled()
         |> render()
         |> LazyHTML.from_fragment()
         |> LazyHTML.query("[data-testid=activity-day]")
@@ -1212,10 +1210,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
   describe "the Runs tab" do
     defp rows(view) do
-      render_async(view)
-      render_async(view)
-
       view
+      |> settled()
       |> render()
       |> LazyHTML.from_fragment()
       |> LazyHTML.query("[data-testid=run-row]")
@@ -1849,10 +1845,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, wait, words("The site default, 4 hours"))
 
       MishkaCmsCore.Settings.put(ends_after, 6, site_id: ctx.site.id)
-      # the first render hands the broadcast to the tab, the second its read
-      render(view)
-      render(view)
-      render_async(view)
+      settled(view)
 
       assert has_element?(view, wait, words("The site default, 6 hours"))
     end
@@ -2665,10 +2658,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       ref = watch_telemetry([LivePage.settled_event()])
       start_run!(%{workflow_id: workflow.id}, ctx.opts)
 
-      # The broadcast is in the page's mailbox before this call; the read it asks for is sent to
-      # the page while it handles it, so the second call comes after that read.
-      render(view)
-      render(view)
+      settled(view)
       assert_received {[:mishka_cms, :live_page, :settled], ^ref, _measures, _meta}
 
       assert has_element?(view, "[data-testid=workflow-state]", "Running")

@@ -12,6 +12,8 @@ defmodule MishkaAutomationWeb.HubKeyWindowTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
+
   require Ash.Query
 
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
@@ -357,10 +359,10 @@ defmodule MishkaAutomationWeb.HubKeyWindowTest do
       assert {:ok, %{"popon" => %{people: 2}}} = Numbers.by_group(ctx.site.id, ["popon"])
 
       {:ok, page, _html} = open_hub(ctx.site_admin_conn, :mcp, "popon", tab: "people")
-      render_async(page)
 
       rows =
         page
+        |> settled()
         |> render()
         |> LazyHTML.from_fragment()
         |> LazyHTML.query("[data-testid=hub-mcp-user]")

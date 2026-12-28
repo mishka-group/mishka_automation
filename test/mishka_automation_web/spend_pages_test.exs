@@ -52,9 +52,7 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
 
   defp open(user, path) do
     {:ok, view, _html} = live(as(user), path)
-    render_async(view)
-    render_async(view)
-    view
+    settled(view)
   end
 
   defp texts(view, selector) do
@@ -264,8 +262,7 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
 
       usage!(ctx.site, person_id: ctx.admin.id, cost: "2.50")
       assert_spend(ctx.site)
-      render_async(view)
-      render_async(view)
+      settled(view)
 
       assert text(view, "[data-testid=person-stat-spend]") =~ "$2.50"
     end

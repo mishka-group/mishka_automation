@@ -18,6 +18,8 @@ defmodule MishkaAutomation.Scenarios.KnowledgeFeedTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
+
   import MishkaAutomation.Test.Knowledge,
     only: [
       search: 3,
@@ -93,9 +95,8 @@ defmodule MishkaAutomation.Scenarios.KnowledgeFeedTest do
     do: Ash.get!(KnowledgeSource, record.id, tenant: record.site_id, authorize?: false)
 
   defp text(view, selector) do
-    render_async(view)
-
     view
+    |> settled()
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.query(selector)

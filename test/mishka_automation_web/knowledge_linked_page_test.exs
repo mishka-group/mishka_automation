@@ -13,6 +13,8 @@ defmodule MishkaAutomationWeb.KnowledgeLinkedPageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
+
   require Ash.Query
 
   alias MishkaAutomation.Knowledge.{NoteForm, Source}
@@ -92,8 +94,7 @@ defmodule MishkaAutomationWeb.KnowledgeLinkedPageTest do
       assert has_element?(view, "[data-testid='knowledge-head-automation.knowledge.add_note']")
 
       view |> element(card(view, memory)) |> render_click()
-      render_async(view)
-      render_async(view)
+      settled(view)
 
       assert [said] = text(view, "[data-testid=knowledge-notes-linked]")
       assert said =~ "Read only · searched where they are in"
@@ -156,8 +157,7 @@ defmodule MishkaAutomationWeb.KnowledgeLinkedPageTest do
     assert has_element?(view, row <> " button[phx-value-event=try_again]")
 
     view |> element(row <> " button[phx-value-event=skip]") |> render_click()
-    render(view)
-    render_async(view)
+    settled(view)
 
     assert %{state: :skipped} = Kit.item(note)
     refute has_element?(view, "[data-testid=knowledge-waiting-item]")

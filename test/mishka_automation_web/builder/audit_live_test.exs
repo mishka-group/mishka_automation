@@ -60,13 +60,13 @@ defmodule MishkaAutomationWeb.Builder.AuditLiveTest do
        %{conn: conn, workflow: workflow, admin: admin, site: site} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
     render_hook(view, "set_rail_tab", %{"tab" => "audit"})
-    assert audit_read(view) =~ "Never tried in the sandbox"
+    assert render(settled(view)) =~ "Never tried in the sandbox"
 
     run = start_run!(%{workflow_id: workflow.id, sandbox: true}, actor: admin, tenant: site.id)
 
     send(view.pid, %Phoenix.Socket.Broadcast{event: "created", payload: %{data: run}})
 
-    refute audit_read(view) =~ "Never tried in the sandbox"
+    refute render(settled(view)) =~ "Never tried in the sandbox"
   end
 
   test "one finished run is said as one, two as its last 2", %{conn: conn} = ctx do
@@ -95,7 +95,7 @@ defmodule MishkaAutomationWeb.Builder.AuditLiveTest do
       drain()
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
       render_hook(view, "set_rail_tab", %{"tab" => "audit"})
-      assert view |> audit_read() |> unmarked() =~ expected
+      assert view |> settled() |> render() |> unmarked() =~ expected
     end
   end
 
@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.Builder.AuditLiveTest do
     test "asks first, sets how the workflow runs, and Undo in its window puts it back", ctx do
       {:ok, view, _html} = live(ctx.conn, Routes.builder_path(ctx.gate.id))
       render_hook(view, "set_rail_tab", %{"tab" => "audit"})
-      assert audit_read(view) =~ "A durable workflow cannot answer"
+      assert render(settled(view)) =~ "A durable workflow cannot answer"
 
       open_window(view, ctx)
       assert has_element?(view, "[data-testid=builder-run-in-memory][data-mode=durable]")
@@ -134,12 +134,12 @@ defmodule MishkaAutomationWeb.Builder.AuditLiveTest do
 
       assert has_element?(view, "[data-testid=builder-run-in-memory][data-mode=memory]")
       assert mode(ctx) == :memory
-      refute audit_read(view) =~ "A durable workflow cannot answer"
+      refute render(settled(view)) =~ "A durable workflow cannot answer"
 
       view |> element("[data-testid=builder-run-in-memory-undo]") |> render_click()
       assert has_element?(view, "[data-testid=builder-run-in-memory][data-mode=durable]")
       assert mode(ctx) == :durable
-      assert audit_read(view) =~ "A durable workflow cannot answer"
+      assert render(settled(view)) =~ "A durable workflow cannot answer"
 
       assert ["Runs durable", "Runs in memory" | _older] = history(ctx.gate.id)
     end
@@ -217,7 +217,8 @@ defmodule MishkaAutomationWeb.Builder.AuditLiveTest do
     end
 
     defp audit_text(view),
-      do: view |> audit_read() |> LazyHTML.from_fragment() |> LazyHTML.text() |> unmarked()
+      do:
+        view |> settled() |> render() |> LazyHTML.from_fragment() |> LazyHTML.text() |> unmarked()
 
     defp names(site),
       do:
@@ -299,13 +300,5 @@ defmodule MishkaAutomationWeb.Builder.AuditLiveTest do
   defp history(workflow_id) do
     {:ok, session} = find_session(workflow_id)
     session |> DocumentSession.entries() |> Enum.map(& &1.label)
-  end
-
-  # The Audit is a gervaz table: it keeps one newer read waiting behind the running one
-  # (`MishkaGervaz.Messages.start_read/3`), so the second `render_async/1` waits on the read the
-  # first one's answer started.
-  defp audit_read(view) do
-    render_async(view)
-    render_async(view)
   end
 end

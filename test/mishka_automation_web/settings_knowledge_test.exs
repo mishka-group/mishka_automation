@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
   import ExUnit.CaptureLog, only: [capture_log: 1]
   import MishkaAutomation.Test.Case, only: [plug_in: 2, queries: 1]
   import MishkaAutomation.Test.Knowledge, only: [index!: 1, embed!: 1, on_provider!: 2]
@@ -66,12 +67,6 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
     {:ok, view, _html} = live(conn, @path)
     render_async(view)
     view
-  end
-
-  defp settled(view) do
-    render(view)
-    render(view)
-    render(view)
   end
 
   defp text(view, selector) do

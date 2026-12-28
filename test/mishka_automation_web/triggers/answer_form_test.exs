@@ -52,8 +52,7 @@ defmodule MishkaAutomationWeb.Triggers.AnswerFormTest do
       |> form()
       |> render_submit(%{"form" => Map.merge(%{"kind" => "event", "event" => @page}, typed)})
 
-    render(view)
-    render(view)
+    settled(view)
     html
   end
 

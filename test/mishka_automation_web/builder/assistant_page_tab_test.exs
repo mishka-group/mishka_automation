@@ -65,14 +65,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
 
     render_async(view)
     view |> element("#pb-rail-assistant") |> render_click()
-    render_async(view)
-    seen(view)
-  end
-
-  defp seen(view) do
-    render(view)
-    render(view)
-    view
+    settled(view)
   end
 
   defp said(view, id) do
@@ -120,9 +113,9 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
 
   defp asked!(view, text) do
     view |> form(@box, %{"form" => %{"text" => text}}) |> render_submit()
-    seen(view)
+    settled(view)
     drain()
-    seen(view)
+    settled(view)
   end
 
   for who <- [:admin, :master] do
@@ -156,17 +149,17 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
 
         {id, _words} = heading(ctx.page)
         assert session(ctx.page).selection == id
-        assert has_element?(seen(view), "[data-testid=assistant-about]", "Talk to us")
+        assert has_element?(settled(view), "[data-testid=assistant-about]", "Talk to us")
 
         view |> element("[data-testid=assistant-undo]") |> render_click()
         assert Serializer.serialize(session(ctx.page).tree) =~ "Contact Us"
-        assert has_element?(seen(view), "[data-testid=assistant-undone]")
+        assert has_element?(settled(view), "[data-testid=assistant-undone]")
 
         # Done again by the editor's own Redo, and back once more.
         {:ok, _again} = EditorSession.redo(session(ctx.page).token)
-        assert has_element?(seen(view), "[data-testid=assistant-undo]")
+        assert has_element?(settled(view), "[data-testid=assistant-undo]")
         {:ok, _back} = EditorSession.undo(session(ctx.page).token)
-        seen(view)
+        settled(view)
 
         # A page opened later has no history to tell it from: the talk itself does.
         AssistantPage.close_all()
@@ -201,7 +194,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
     view = tab(ctx.admin, ctx.page)
     {id, _words} = heading(ctx.page)
     {:ok, _session} = EditorSession.select(session(ctx.page).token, id)
-    assert has_element?(seen(view), "[data-testid=assistant-about]", "<h1>")
+    assert has_element?(settled(view), "[data-testid=assistant-about]", "<h1>")
     AI.expect_call(ctx.stand_in, {:text, "It is the first heading."})
     asked!(view, "What is this?")
 
@@ -234,7 +227,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
   test "on Published it says to switch to Draft, and has no box", ctx do
     view = tab(ctx.admin, ctx.page)
     {:ok, _session} = EditorSession.set_stage(session(ctx.page).token, :published)
-    seen(view)
+    settled(view)
 
     assert has_element?(view, "[data-testid=assistant-tab]", "Switch to Draft")
     refute has_element?(view, @box)
@@ -244,12 +237,12 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
        ctx do
     first = tab(ctx.admin, ctx.page)
     second = tab(ctx.admin, ctx.page)
-    seen(first)
+    settled(first)
     for view <- [first, second], do: assert(has_element?(view, @box))
 
     render_click(first, "set_stage", %{"stage" => "published"})
-    seen(second)
-    seen(first)
+    settled(second)
+    settled(first)
 
     for view <- [first, second] do
       refute has_element?(view, @box)
@@ -257,8 +250,8 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
     end
 
     render_click(second, "set_stage", %{"stage" => "draft"})
-    seen(first)
-    seen(second)
+    settled(first)
+    settled(second)
     for view <- [first, second], do: assert(has_element?(view, @box))
   end
 
@@ -277,7 +270,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
     assert sentence =~ "Switch to Draft"
     drain()
     refute_received {:ai_stand_in, _port, _seen}
-    seen(view)
+    settled(view)
     refute has_element?(view, "[data-testid=assistant-message]")
   end
 

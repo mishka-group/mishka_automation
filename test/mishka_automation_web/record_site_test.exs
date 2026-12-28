@@ -50,9 +50,7 @@ defmodule MishkaAutomationWeb.RecordSiteTest do
 
   defp open(conn, path) do
     {:ok, view, _html} = live(conn, path)
-    _first = render_async(view)
-    _then = render_async(view)
-    view
+    settled(view)
   end
 
   # As the top bar's switcher does it: the pick is kept, and the page is told.

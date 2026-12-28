@@ -638,8 +638,7 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
     assert has_element?(view, pill, warned)
 
     {:ok, runs, _html} = live(ctx.conn, String.trim_trailing(@root, "/"))
-    render_async(runs)
-    render_async(runs)
+    settled(runs)
     assert has_element?(runs, "[data-testid=run-row] " <> pill, warned)
 
     path = MishkaAutomationWeb.Routes.workflow_path(run.workflow_id)

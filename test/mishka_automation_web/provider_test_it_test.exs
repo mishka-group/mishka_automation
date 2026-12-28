@@ -52,12 +52,6 @@ defmodule MishkaAutomationWeb.ProviderTestItTest do
     view
   end
 
-  # Each render waits for the messages sent to the page before it.
-  defp settled(view) do
-    render(view)
-    render(view)
-  end
-
   defp press(view), do: view |> element("[data-testid=provider-test]") |> render_click()
 
   defp run_jobs, do: Oban.drain_queue(queue: :automation)
@@ -99,11 +93,13 @@ defmodule MishkaAutomationWeb.ProviderTestItTest do
       refute_received {:ai_stand_in, _port, _seen}
 
       # The second tab hears the row change and shows the test running too.
-      assert unmarked(settled(other)) =~ "Testing #{provider.name}"
+      assert unmarked(render(settled(other))) =~ "Testing #{provider.name}"
 
       # A second press while it runs is told to wait.
       press(view)
-      assert unmarked(settled(view)) =~ "The test is still running. It takes a few seconds."
+
+      assert unmarked(render(settled(view))) =~
+               "The test is still running. It takes a few seconds."
     end
 
     test "the job runs it and the page shows the end, in every open tab", ctx do
@@ -120,7 +116,7 @@ defmodule MishkaAutomationWeb.ProviderTestItTest do
       # The calls ran in the job, in this test's process: the stand-in told it every request.
       assert %{wire: :anthropic} = AI.assert_asked(stand_in)
 
-      html = unmarked(settled(view))
+      html = unmarked(render(settled(view)))
       assert text(view, "provider-band-title") == "All its models passed"
 
       assert text(view, "provider-band-text") ==
@@ -133,7 +129,7 @@ defmodule MishkaAutomationWeb.ProviderTestItTest do
       assert view |> render() |> String.split(~s(data-testid="provider-test-line")) |> length() ==
                11
 
-      assert unmarked(settled(other)) =~ "All its models passed"
+      assert unmarked(render(settled(other))) =~ "All its models passed"
 
       assert %Model{conformance_at: %DateTime{}} =
                Ash.get!(Model, model.id, authorize?: false, tenant: ctx.site.id)
@@ -239,7 +235,7 @@ defmodule MishkaAutomationWeb.ProviderTestItTest do
       AIStandIn.add!(stand_in, AI.conformance_turns(provider, "stand-in-small"))
       run_jobs()
 
-      assert unmarked(settled(view)) =~ "All its models passed"
+      assert unmarked(render(settled(view))) =~ "All its models passed"
       assert %ModelProvider{conformance_at: %DateTime{}} = reread(provider, ctx.site)
     end
   end

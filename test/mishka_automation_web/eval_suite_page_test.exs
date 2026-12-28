@@ -12,6 +12,8 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
+
   require Ash.Query
 
   import MishkaAutomation.Test.Knowledge, only: [index!: 1, embed!: 1, stub_embedder: 2]
@@ -101,8 +103,7 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     assert %{state: :done, passing: 1, cases: 1, reader_id: reader} = run
     assert reader == ctx.site_admin.id
 
-    render(knowledge)
-    render_async(knowledge)
+    settled(knowledge)
 
     {view, _html} = open(ctx.site_admin_conn)
     assert text(view, "[data-testid=eval-suite-pill]") == "1 of 1 pass"

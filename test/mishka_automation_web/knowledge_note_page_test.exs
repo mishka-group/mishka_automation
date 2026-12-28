@@ -11,6 +11,8 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
+
   require Ash.Query
 
   import MishkaAutomation.Test.Knowledge,
@@ -197,9 +199,7 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     embed!(ctx.site)
     assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
 
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
 
     assert piece_states(view) == ["embedded"]
     assert has_element?(view, "[data-testid=knowledge-note-number-pieces]", "all embedded")
@@ -502,10 +502,10 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     note = note!(ctx, title: "Site rule", text: "Every page has a title.")
     index!(ctx.site)
     {:ok, view, _html} = open_knowledge(ctx.site_admin_conn, :note, note, tab: "sharing")
-    render_async(view)
 
     answers =
       view
+      |> settled()
       |> render()
       |> LazyHTML.from_fragment()
       |> LazyHTML.query("[data-testid=knowledge-note-who]")

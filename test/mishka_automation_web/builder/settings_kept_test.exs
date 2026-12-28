@@ -283,9 +283,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
 
   # The page takes the change, saves it in a task, and saves again what came meanwhile.
   defp saved(view, workflow) do
-    render(view)
-    render_async(view)
-    render_async(view)
+    settled(view)
 
     {:ok, saved} =
       Ash.get(MishkaAutomation.Workflow, workflow.id, action: :read_any, authorize?: false)

@@ -46,13 +46,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
 
   defp open(user, path \\ @path) do
     {:ok, view, _html} = live(as(user), path)
-    drawn(view)
-  end
-
-  defp drawn(view) do
-    render_async(view)
-    render_async(view)
-    view
+    settled(view)
   end
 
   defp texts(view, selector) do
@@ -111,13 +105,6 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
   defp window?(view, text), do: has_element?(view, "#trust-budget-window", words(text))
 
   defp toast(view), do: text(view, "[data-role=gervaz-toast]")
-
-  defp settle(view) do
-    render(view)
-    render(view)
-    render_async(view)
-    view
-  end
 
   # What the budget gate is asked before a model call of `workflow_id` that may cost `dollars`.
   defp model_call(ctx, workflow_id, dollars) do
@@ -237,11 +224,11 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       assert length(texts(view, "[data-testid=trust-budget-row]")) == 2
 
       view |> element("[data-testid=trust-budget-chip-project]") |> render_click()
-      drawn(view)
+      settled(view)
       assert attrs(view, "[data-testid=trust-budget-row]", "data-kind") == ["project"]
 
       view |> element("[data-testid=trust-budget-chip-team]") |> render_click()
-      drawn(view)
+      settled(view)
       assert text(view, "[data-testid=trust-budget-empty]") =~ "No budget of this kind"
 
       assert text(view, "[data-testid=trust-budget-empty]") =~
@@ -268,7 +255,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       assert_receive %Phoenix.Socket.Broadcast{event: _told}
 
       for view <- views do
-        settle(view)
+        settled(view)
         assert attrs(view, "[data-testid=trust-budget-row]", "data-state") == ["held"]
         assert text(view, "[data-testid=trust-budget-state]") == "Held"
       end
@@ -318,7 +305,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
 
       for view <- views do
-        settle(view)
+        settled(view)
         assert text(view, "[data-testid=trust-budget-state]") == "Held · 1 run waits"
       end
     end
@@ -332,7 +319,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       follow_spend(ctx.site)
       usage!(ctx.site, workflow_id: ctx.workflow.id, cost: "5")
       assert_spend(ctx.site)
-      settle(view)
+      settled(view)
 
       assert text(view, "[data-testid=trust-budget-spent]") == "$15.00"
       assert text(view, "[data-testid=trust-budget-amount]") == "$15.00 / $60"
@@ -383,19 +370,19 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
         refute window?(form, "An amount under")
 
         view |> element("[data-testid=trust-budget-view-today]") |> render_click()
-        drawn(view)
+        settled(view)
         assert text(view, "[data-testid=trust-today-spent]") == "no price"
         assert text(view, "[data-testid=trust-budget-uncounted]") =~ told
         assert text(view, "[data-testid=trust-today-none]") =~ "No price is known"
 
         view |> element("[data-testid=trust-budget-view-model]") |> render_click()
-        drawn(view)
+        settled(view)
         [row | _rest] = texts(view, "[data-testid=trust-model]")
         assert row =~ "2 calls" and row =~ "no price" and row =~ "—"
         refute row =~ "$0" or row =~ "0%"
 
         view |> element("[data-testid=trust-model]:first-child") |> render_click()
-        drawn(view)
+        settled(view)
         assert text(view, "[data-testid=trust-model-none]") =~ "no full price in the price list"
       end
     end
@@ -461,7 +448,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
         refute has_element?(view, "[data-testid=trust-budget-uncounted]")
 
         view |> element("[data-testid=trust-budget-view-model]") |> render_click()
-        drawn(view)
+        settled(view)
         [row | _rest] = texts(view, "[data-testid=trust-model]")
         assert row =~ "stand-in-small" and row =~ "1 call" and row =~ "$4.70" and row =~ "100%"
         refute row =~ "+"
@@ -496,7 +483,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
         assert text(view, @note) =~ "the prices this version came with"
 
         view |> element(@again) |> render_click()
-        settle(view)
+        settled(view)
         refute has_element?(view, @note)
         assert toast(view) =~ "The price list is up to date."
       end
@@ -512,7 +499,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       |> element("[data-testid=trust-model][data-key='model:openai:gpt-4o-mini']")
       |> render_click()
 
-      settle(view)
+      settled(view)
       assert has_element?(view, "[data-testid=trust-model-prices]")
 
       assert has_element?(
@@ -525,7 +512,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       assert has_element?(view, "[data-testid=trust-models-agents][href='#{agents}']")
 
       view |> element(@again) |> render_click()
-      settle(view)
+      settled(view)
       assert has_element?(view, @note)
       assert toast(view) =~ "The price list could not be refreshed. Try again later."
     end
@@ -555,7 +542,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       view = open(ctx.admin)
 
       view |> element("[data-testid=trust-budget-view-today]") |> render_click()
-      drawn(view)
+      settled(view)
       assert text(view, "[data-testid=trust-today-spent]") == "$14.20"
       assert text(view, "[data-testid=trust-today-cap]") == "of $20.00"
       assert text(view, "[data-testid=trust-today-note]") =~ "71% of the daily limit, with"
@@ -564,12 +551,12 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       assert text(view, "[data-testid=trust-today-spender]") =~ "1 run"
 
       view |> element("[data-testid=trust-budget-view-model]") |> render_click()
-      drawn(view)
+      settled(view)
       [row | _rest] = texts(view, "[data-testid=trust-model]")
       assert row =~ "1 call" and row =~ "100%" and row =~ "$14.20"
 
       view |> element("[data-testid=trust-model]:first-child") |> render_click()
-      drawn(view)
+      settled(view)
       assert has_element?(view, "#trust-model-drawer [data-testid=trust-model-projects]")
     end
 
@@ -611,7 +598,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       submit(view, workflow_budget(ctx.workflow, "35"))
 
       assert toast(view) =~ "A budget of $35.00 a month is set for #{ctx.workflow.name}."
-      settle(view)
+      settled(view)
       assert text(view, "[data-testid=trust-budget-amount]") == "$0.00 / $35"
     end
 
@@ -727,7 +714,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
 
       {:ok, _budget} = Scope.update(budget, :change, %{cap: 40}, other)
 
-      for view <- [typing, idle], do: settle(view)
+      for view <- [typing, idle], do: settled(view)
 
       assert text(typing, "[data-testid=trust-budget-saved-by]") =~
                MishkaAutomation.People.display(other) <> " saved this while you had it open."
@@ -769,7 +756,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
         assert Decimal.equal?(budget.per_run, "0.25")
         assert budget.set_by_id == user.id
 
-        settle(view)
+        settled(view)
         view |> element("[data-testid=trust-budget-site-change]") |> render_click()
         assert window?(view, "Its last change: The release week")
         assert field(view, "per_run") == ["0.25"]
@@ -781,7 +768,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
         assert [%{per_run: nil, per_loop: nil, why: nil, at_limit: :ask}] =
                  Ash.read!(Budget, tenant: ctx.site.id, authorize?: false)
 
-        settle(view)
+        settled(view)
         view |> element("[data-testid=trust-budget-site-change]") |> render_click()
         assert field(view, "per_run") in [[], [""]]
         assert field(view, "per_loop") in [[], [""]]
@@ -835,7 +822,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       submit(view, %{"scope" => "site", "amount" => "700", "period" => "month", "warn_at" => "80"})
 
       assert toast(view) =~ "The site budget is $700.00 a month."
-      settle(view)
+      settled(view)
       assert text(view, "[data-testid=trust-budget-cap]") == "of $700"
 
       view |> element("[data-testid=trust-budget-site-change]") |> render_click()
@@ -859,7 +846,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
 
       submit(view, %{"amount" => "40", "warn_at" => "80"})
       assert toast(view) =~ "#{ctx.workflow.name} has $40.00 now. Its budget hold is lifted."
-      settle(view)
+      settled(view)
       assert attrs(view, "[data-testid=trust-budget-row]", "data-state") == ["on_track"]
 
       assert Decimal.equal?(
@@ -965,7 +952,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       assert Ash.count!(Budget, tenant: ctx.site.id, authorize?: false) == 1
       render_click(view, "question_confirm", %{})
       assert toast(view) =~ "The budget of #{ctx.workflow.name} is deleted."
-      settle(view)
+      settled(view)
       assert texts(view, "[data-testid=trust-budget-row]") == []
       refute has_element?(view, "#trust-budget-window [id^=trust-budget-form]")
       assert Ash.count!(Budget, tenant: ctx.site.id, authorize?: false) == 0
@@ -1224,7 +1211,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
         refute Enum.any?(rows, &(&1 =~ "text-embedding"))
 
         view |> element("[data-testid=trust-model]", "Knowledge") |> render_click()
-        drawn(view)
+        settled(view)
         assert has_element?(view, "#trust-model-drawer [data-testid=trust-model-projects]")
       end
     end

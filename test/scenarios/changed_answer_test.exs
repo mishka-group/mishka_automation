@@ -93,9 +93,7 @@ defmodule MishkaAutomation.Scenarios.ChangedAnswerTest do
     do: view |> element("[data-testid=answer-shape-#{part}]") |> render_click()
 
   defp saved(view, workflow) do
-    render(view)
-    render_async(view)
-    render_async(view)
+    settled(view)
     Ash.get!(Workflow, workflow.id, action: :read_any, authorize?: false)
   end
 

@@ -41,14 +41,6 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     |> Enum.map(&String.trim(LazyHTML.text(&1)))
   end
 
-  # A broadcast reaches the table through the page's forwarder, and the table reads the rows it
-  # names in a burst of its own: each render waits for the messages sent before it.
-  defp settle(view) do
-    render(view)
-    render(view)
-    render_async(view)
-  end
-
   defp texts(view, testid) do
     view
     |> render()
@@ -434,15 +426,15 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     view = open(ctx.admin_conn)
 
     shop = create_project!(%{name: "Shop"}, opts(ctx))
-    settle(view)
+    settled(view)
     assert Enum.sort(names(view)) == ["Content", "Shop"]
 
     store = MishkaAutomation.update_project!(shop, %{name: "Store"}, opts(ctx))
-    settle(view)
+    settled(view)
     assert Enum.sort(names(view)) == ["Content", "Store"]
 
     MishkaAutomation.destroy_project!(store, opts(ctx))
-    settle(view)
+    settled(view)
     assert names(view) == ["Content"]
   end
 
@@ -452,11 +444,11 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     assert rows(view)["Content"] == {"0 workflows", "1 person"}
 
     digest = create_workflow!(%{name: "Digest", project_id: ctx.project.id}, opts(ctx))
-    settle(view)
+    settled(view)
     assert rows(view)["Content"] == {"1 workflow", "1 person"}
 
     MishkaAutomation.move_workflow!(digest, shop.id, opts(ctx))
-    settle(view)
+    settled(view)
 
     assert {rows(view)["Content"], rows(view)["Shop"]} ==
              {{"0 workflows", "1 person"}, {"1 workflow", "1 person"}}
@@ -468,7 +460,7 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
       opts(ctx)
     )
 
-    settle(view)
+    settled(view)
     assert rows(view)["Content"] == {"0 workflows", "2 people"}
   end
 
@@ -485,7 +477,7 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
       opts(ctx)
     )
 
-    settle(view)
+    settled(view)
     refute has_element?(view, "[data-testid=project-member]", cara_name)
 
     MishkaAutomation.add_member!(
@@ -493,7 +485,7 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
       opts(ctx)
     )
 
-    settle(view)
+    settled(view)
     assert has_element?(view, "[data-testid=project-member]", cara_name)
   end
 
@@ -501,7 +493,7 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     view = open(ctx.conn)
 
     create_project!(%{name: "Shop"}, opts(ctx))
-    settle(view)
+    settled(view)
     assert "Shop" in names(view)
   end
 

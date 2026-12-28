@@ -10,6 +10,7 @@ defmodule MishkaAutomationWeb.KnowledgeSourcesPageTest do
   """
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Knowledge, only: [run_sources!: 0, serve_site: 1, source!: 3]
 
   alias MishkaAutomation.KnowledgeSource
@@ -18,9 +19,8 @@ defmodule MishkaAutomationWeb.KnowledgeSourcesPageTest do
          ~s(<?xml version="1.0"?><rss version="2.0"><channel><title>News</title><item><guid>a</guid><title>Refunds take 14 days</title><link>https://docs.example.com/news/a</link><description>From the day the desk hears of it.</description></item></channel></rss>)}
 
   defp text(view, selector) do
-    render_async(view)
-
     view
+    |> settled()
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.query(selector)

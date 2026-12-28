@@ -121,9 +121,7 @@ defmodule MishkaAutomation.Scenarios.FixChangedAnswerTest do
   defp decisions(ctx, person) do
     conn = log_in(build_conn_for_host(), person)
     {:ok, view, _html} = live(conn, Routes.decisions_path(ctx.card.id))
-    render_async(view)
-    render_async(view)
-    view
+    settled(view)
   end
 
   # The press on the card, and the builder it opens with its Assistant tab.
@@ -141,9 +139,7 @@ defmodule MishkaAutomation.Scenarios.FixChangedAnswerTest do
     render_hook(builder, "set_rail_tab", %{"tab" => "assistant"})
     render_async(builder)
     drain()
-    render(builder)
-    render(builder)
-    builder
+    settled(builder)
   end
 
   defp applies(ctx, ops, more \\ %{}) do

@@ -56,9 +56,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   defp open(conn, path \\ @path) do
     {:ok, view, _html} = live(conn, path)
     # The rows first, then the counts the table reads once the rows are drawn.
-    render_async(view)
-    render_async(view)
-    view
+    settled(view)
   end
 
   defp names(view) do
@@ -257,10 +255,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view = open(ctx.conn)
 
     MishkaAutomation.update_project!(ctx.project, %{name: "Newsroom"}, opts(ctx))
-    render_async(view)
-    render_async(view)
-
-    html = render(view)
+    html = view |> settled() |> render()
     assert html =~ "Newsroom"
     refute html =~ "Content"
     assert html =~ "Support"
@@ -403,12 +398,6 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
   end
 
-  # A pick's reads settled, as `open/2` waits on the page's first ones.
-  defp settle(view) do
-    render_async(view)
-    render_async(view)
-  end
-
   defp pick_filter(view, name, id, label) do
     view
     |> element("#search-select-#{Index.table_id()}-#{name}")
@@ -437,12 +426,12 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     pick_filter(view, "project", other.id, "Ops · 1 active")
     assert_patch(view, @path <> "?project=#{other.id}")
-    settle(view)
+    settled(view)
     assert names(view) == ["Restock"]
 
     pick_filter(view, "project", other.id, "Ops · 1 active")
     assert_patch(view, @path)
-    settle(view)
+    settled(view)
     assert Enum.sort(names(view)) == ["Publish a post", "Restock"]
 
     assert view |> open_filter("owner") |> filter_options("owner") == [person(ctx.admin, ctx)]
@@ -719,7 +708,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       tenant: ctx.site.id
     )
 
-    settle(view)
+    settled(view)
     assert has_element?(view, "[data-testid=workflows-new]")
   end
 

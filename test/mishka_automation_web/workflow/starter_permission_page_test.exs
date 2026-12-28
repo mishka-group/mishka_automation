@@ -63,9 +63,7 @@ defmodule MishkaAutomationWeb.Workflow.StarterPermissionPageTest do
 
   defp open(user, path) do
     {:ok, view, _html} = live(log_in(build_conn_for_host(), user), path)
-    render_async(view)
-    render_async(view)
-    view
+    settled(view)
   end
 
   defp page(ctx, query \\ ""), do: "#{@path}/#{ctx.workflow.id}#{query}"

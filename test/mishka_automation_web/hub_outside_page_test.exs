@@ -14,6 +14,8 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
+
   alias MishkaAutomation.Hub.{Caller, Catalog}
   alias MishkaAutomation.HubServer
   alias MishkaAutomation.Test.OutsideServer
@@ -226,8 +228,7 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
            )
 
     view |> element("[data-testid=hub-down-retry]") |> render_click()
-    render_async(view)
-    render_async(view)
+    settled(view)
 
     refute has_element?(view, "[data-testid=hub-down-banner]")
     assert has_element?(view, "[data-testid=hub-outside-row][data-health=healthy]")

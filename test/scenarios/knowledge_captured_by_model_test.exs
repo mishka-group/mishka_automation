@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Scenarios.KnowledgeCapturedByModelTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Knowledge, except: [note!: 1, note!: 2]
 
   alias MishkaAutomation.Knowledge.Capture
@@ -88,8 +89,7 @@ defmodule MishkaAutomation.Scenarios.KnowledgeCapturedByModelTest do
     |> render_submit(%{"form" => %{"source" => "link", "url" => url}})
 
     run_captures!()
-    render_async(view)
-    said = view |> render() |> steps()
+    said = view |> settled() |> render() |> steps()
 
     view
     |> element("[data-testid=knowledge-capture-place][data-place=project]")

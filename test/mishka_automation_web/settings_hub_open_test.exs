@@ -40,12 +40,6 @@ defmodule MishkaAutomationWeb.SettingsHubOpenTest do
     view
   end
 
-  defp settled(view) do
-    render(view)
-    render(view)
-    render(view)
-  end
-
   defp pick(view, site) do
     view
     |> element(@picker)

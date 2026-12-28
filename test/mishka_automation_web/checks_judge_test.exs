@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.ChecksJudgeTest do
   # A page test serves `localhost`, which the node caches.
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Judge, only: [record!: 4, unread!: 4]
 
   alias MishkaAutomation.Evals.{Bench, JudgeRules}
@@ -44,11 +45,6 @@ defmodule MishkaAutomationWeb.ChecksJudgeTest do
   defp page(conn) do
     {:ok, view, _html} = live(conn, Routes.checks_path())
     settled(view)
-  end
-
-  defp settled(view) do
-    _html = render_async(view)
-    view
   end
 
   defp change(view) do

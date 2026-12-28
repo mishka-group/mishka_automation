@@ -47,9 +47,8 @@ defmodule MishkaAutomationWeb.PageIdsTest do
   defp said(conn, path, within \\ "main") do
     case live(conn, path) do
       {:ok, view, _html} ->
-        render_async(view)
-
         view
+        |> settled()
         |> render()
         |> LazyHTML.from_fragment()
         |> LazyHTML.query(within)

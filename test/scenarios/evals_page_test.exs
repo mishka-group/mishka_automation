@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Scenarios.EvalsPageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Knowledge, only: [index!: 1]
   import MishkaAutomation.Test.KnowledgeEval, only: [case!: 3, suite!: 2, run!: 1]
   import MishkaAutomation.Test.UrlToDraft, only: [made!: 1, models!: 2]
@@ -52,13 +53,9 @@ defmodule MishkaAutomation.Scenarios.EvalsPageTest do
     {:ok, view, _html} =
       live(log_in(build_conn_for_host(), ctx.admin), Routes.evals_path())
 
-    # The first look makes the suites while the table reads. The table then reads once for what the page
-    # made and once for what it heard of it, each after the one before.
-    _first = render_async(view)
-    _made = render_async(view)
-
     view
-    |> render_async()
+    |> settled()
+    |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.query("[data-testid=evals-row]")
     |> Map.new(fn row ->

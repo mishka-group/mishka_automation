@@ -752,7 +752,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       # One of another kind is none of it.
       connect!(ctx, "Something else", "bearer")
       connect!(ctx, "Our code", "github")
-      for _broadcast_then_read <- 1..2, do: render(view)
+      settled(view)
       assert has_element?(view, "[data-testid='template-need-Our code']", "Connected")
       refute has_element?(view, @needed)
 
@@ -851,10 +851,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       tenant: ctx.site.id
     )
 
-    # the first render hands the broadcast to the panel, the second its read
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
 
     assert has_element?(view, "[data-testid=template-need-connected]")
     refute has_element?(view, "[data-testid=template-needs-warning]")
@@ -881,8 +878,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
         "form" => %{"base_url" => @public, "secret" => "a-long-enough-secret"}
       })
 
-      render(view)
-      render(view)
+      view |> settled() |> render()
     end
 
     # The panel is sticky, so whatever is drawn in it stays under the admin's top bar.

@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
   # A page test serves `localhost`, which the node caches.
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.StandInRunner, only: [runner!: 1]
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
@@ -39,13 +40,6 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
   defp page(conn, query \\ %{}) do
     {:ok, view, _html} = live(conn, Routes.checks_path(query))
     settled(view)
-  end
-
-  # The sections' reads, then the table's inside one.
-  defp settled(view) do
-    _first = render_async(view)
-    _then = render_async(view)
-    view
   end
 
   defp press(view, testid) do

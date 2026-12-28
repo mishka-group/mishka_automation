@@ -15,6 +15,8 @@ defmodule MishkaAutomation.Scenarios.EvalsReadRunsPageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
+
   import MishkaAutomation.Test.Evals,
     only: [examples: 1, workflow_suite!: 2]
 
@@ -67,9 +69,7 @@ defmodule MishkaAutomation.Scenarios.EvalsReadRunsPageTest do
 
   defp open(conn, path) do
     {:ok, view, _html} = live(conn, path)
-    _first = render_async(view)
-    _second = render_async(view)
-    view
+    settled(view)
   end
 
   defp press(view, testid), do: view |> element("[data-testid=#{testid}]") |> render_click()

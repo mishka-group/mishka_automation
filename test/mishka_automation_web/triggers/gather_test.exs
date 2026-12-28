@@ -169,9 +169,6 @@ defmodule MishkaAutomationWeb.Triggers.GatherTest do
              MishkaAutomation.GatheredItem.rows(run.id, "\"ORDER\":25", ctx.admin)
   end
 
-  # A table reads its rows one message after it is drawn.
-  defp settled(view), do: for(_message <- 1..2, do: render(view))
-
   defp shown(view),
     do:
       view

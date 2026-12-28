@@ -47,9 +47,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
   # A person's page reads the person first and their panels after, so it waits for both.
   defp open(conn, path \\ @path) do
     {:ok, view, _html} = live(conn, path)
-    render_async(view)
-    render_async(view)
-    view
+    settled(view)
   end
 
   # Opens People while a table its three reads need is gone: the page's own and the two of its list.
@@ -78,9 +76,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert_receive {:DOWN, ^ref, :process, ^reader, _reason}
     end
 
-    render_async(view)
-    render_async(view)
-    view
+    settled(view)
   end
 
   @doc false
@@ -207,9 +203,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     _ = :trace.process(session, :new_processes, true, [:call])
 
     {:ok, view, _html} = live(conn, path)
-    render_async(view)
-    render_async(view)
-    _ = render(view)
+    settled(view)
 
     ref = :trace.delivered(session, view.pid)
     assert_receive {:trace_delivered, _pid, ^ref}
@@ -240,8 +234,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
     result = fun.()
     assert_receive {_event, ^settled, _measurements, _metadata}
-    render_async(view)
-    render_async(view)
+    settled(view)
     :telemetry.detach(handler)
 
     {result, sources([])}
@@ -375,8 +368,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       rename!("mishka_automation_projects_gone", "mishka_automation_projects")
       view |> element("[data-testid=people-retry]") |> render_click()
-      render_async(view)
-      render_async(view)
+      settled(view)
 
       refute has_element?(view, "[data-testid=people-error]")
       assert has_element?(view, "[data-testid=people-foot]", "people")
@@ -411,8 +403,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       |> render_change(%{"form" => %{"project" => ctx.project_id}})
 
       view |> form(search <> " form") |> render_change(%{"form" => %{"q" => "nobody-like-this"}})
-      render_async(view)
-      render_async(view)
+      settled(view)
       assert has_element?(view, search <> " input[name='form[q]'][value='nobody-like-this']")
       assert has_element?(view, project <> "[value='#{ctx.project_id}']")
 
@@ -1111,8 +1102,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       {:ok, view, html} = live(as(ctx.admin), path)
       assert html =~ ~s(data-testid="person-head-loading")
-      render_async(view)
-      render_async(view)
+      settled(view)
       assert has_element?(view, "[data-testid=person-head]", name(runner))
 
       rename!("mishka_automation_level_changes", "mishka_automation_level_changes_gone")
@@ -1125,8 +1115,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       rename!("mishka_automation_level_changes_gone", "mishka_automation_level_changes")
       view |> element("[data-testid=person-head-retry]") |> render_click()
-      render_async(view)
-      render_async(view)
+      settled(view)
       assert has_element?(view, "[data-testid=person-head]", name(runner))
 
       # Activity reads its entries once its tab opens.

@@ -80,14 +80,7 @@ defmodule MishkaAutomationWeb.DescribeItTest do
   defp opens_assistant(view) do
     assert has_element?(view, "[data-testid=builder-opens-assistant][phx-mounted*=set_rail_tab]")
     render_hook(view, "set_rail_tab", %{"tab" => "assistant"})
-    render_async(view)
-    seen(view)
-  end
-
-  defp seen(view) do
-    render(view)
-    render(view)
-    view
+    settled(view)
   end
 
   defp talk(ctx), do: AssistantMessage |> Ash.read!(tenant: ctx.site.id, authorize?: false)
@@ -137,15 +130,14 @@ defmodule MishkaAutomationWeb.DescribeItTest do
       assert has_element?(page, "#{@newest}[data-state=working]")
 
       drain()
-      seen(page)
+      settled(page)
       assert has_element?(page, "#{@newest}[data-state=done]", "It says hello now.")
       assert "note" in Enum.map(session(workflow).document.nodes, & &1.id)
 
       again = builder(person, workflow)
       refute has_element?(again, "[data-testid=builder-opens-assistant]")
       render_hook(again, "set_rail_tab", %{"tab" => "assistant"})
-      render_async(again)
-      seen(again)
+      settled(again)
       assert [_said, _answer] = talk(ctx)
       assert has_element?(again, "[data-testid=assistant-message]", unmarked(@wish))
 
@@ -206,7 +198,7 @@ defmodule MishkaAutomationWeb.DescribeItTest do
     page = ctx.admin |> builder(workflow) |> opens_assistant()
     before = session(workflow).document.nodes
     drain()
-    seen(page)
+    settled(page)
     assert has_element?(page, "#{@newest}[data-state=asks] form label", "Your answer")
     assert session(workflow).document.nodes == before
   end
@@ -229,8 +221,7 @@ defmodule MishkaAutomationWeb.DescribeItTest do
     page = builder(ctx.master, workflow)
     refute has_element?(page, "[data-testid=builder-opens-assistant]")
     render_hook(page, "set_rail_tab", %{"tab" => "assistant"})
-    render_async(page)
-    seen(page)
+    settled(page)
     assert has_element?(page, "[data-testid=assistant-message]", unmarked(@wish))
     assert [%{role: :person}] = talk(ctx)
   end

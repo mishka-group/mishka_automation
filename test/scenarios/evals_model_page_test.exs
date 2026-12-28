@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Evals, only: [examples: 1, suite!: 3, tried!: 1]
   import MishkaAutomation.Test.Titles, except: [draft: 2, draft: 1]
   import Req.Test, only: [set_req_test_to_shared: 1]
@@ -40,11 +41,6 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
   defp open(conn, path) do
     {:ok, view, _html} = live(conn, path)
     settled(view)
-  end
-
-  defp settled(view) do
-    for _read <- 1..3, do: render_async(view)
-    view
   end
 
   defp model(name), do: "[data-testid=eval-model][data-model='#{name}']"

@@ -11,6 +11,8 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
+
   import MishkaAutomation.Test.Hub,
     only: [hub_mcp!: 1, hub_mcp_person!: 3, close_to_site_users!: 1, open_to_site_users!: 2]
 
@@ -56,9 +58,7 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
 
   defp open_tab(conn, person) do
     {:ok, view, _html} = open_hub(conn, :person, person, tab: @tab)
-    render_async(view)
-    render_async(view)
-    view
+    settled(view)
   end
 
   defp row(key), do: "[data-testid=person-mcp-row][data-key='#{key}']"
@@ -78,8 +78,7 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
     result = fun.()
 
     for view <- views do
-      render(view)
-      render(view)
+      settled(view)
     end
 
     result
@@ -369,8 +368,7 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
 
       case live(reader_conn, MishkaAutomationWeb.Routes.person_path(ctx.staff.id, @tab)) do
         {:ok, view, _html} ->
-          render_async(view)
-          render_async(view)
+          settled(view)
           refute has_element?(view, "[data-testid=person-mcp-buttons]")
           refute has_element?(view, "[data-testid=person-mcp-off]")
 

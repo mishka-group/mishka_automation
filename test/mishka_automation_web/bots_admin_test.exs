@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
   # The page's host, the stand-in provider and the menu's numbers are the node's.
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Knowledge, only: [index!: 1]
 
   alias MishkaAutomation.{Bot, BotItem, Provision}
@@ -50,12 +51,6 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
   defp open(conn, path) do
     {:ok, view, _html} = live(conn, path)
     settled(view)
-  end
-
-  defp settled(view) do
-    _first = render_async(view)
-    _then = render_async(view)
-    view
   end
 
   defp texts(view, selector) do

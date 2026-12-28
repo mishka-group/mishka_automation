@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
-  import MishkaAutomation.ConnCase, only: [press_escape: 1]
+  import MishkaAutomation.ConnCase, only: [press_escape: 1, settled: 1]
   import MishkaAutomation.Test.Knowledge, only: [stub_embedder: 2]
 
   require Ash.Query
@@ -1218,8 +1218,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       {:ok, _} =
         StandIns.set_tool(admin, ctx.site.id, Tools.of("hub_test:project:read"), false)
 
-      render(view)
-      render_async(view)
+      settled(view)
       refute has_element?(view, "[data-testid=hub-client-tool]", "hub_test:project:read")
     end
 

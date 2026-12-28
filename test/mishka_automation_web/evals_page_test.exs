@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
   # `plug_in/2` rebuilds a node-wide event, and the page's host is the node's.
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Evals
 
   require Ash.Query
@@ -57,13 +58,6 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
 
   defp opened({:ok, view, _html}), do: settled(view)
   defp opened(other), do: other
-
-  # Each read may start the next: the numbers, which make the suites, then what the page heard of
-  # that, then the table.
-  defp settled(view) do
-    for _read <- 1..4, do: render_async(view)
-    view
-  end
 
   defp texts(view, selector) do
     view

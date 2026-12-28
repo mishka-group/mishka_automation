@@ -10,6 +10,7 @@ defmodule MishkaAutomationWeb.ChecksEvalSetTest do
   # A page test serves `localhost`, and the kinds of suites are the node's.
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Evals
 
   alias MishkaAutomation.{EvalFullRun, Scope}
@@ -31,12 +32,6 @@ defmodule MishkaAutomationWeb.ChecksEvalSetTest do
   defp page(user) do
     {:ok, view, _html} = live(log_in(build_conn_for_host(), user), Routes.checks_path())
     settled(view)
-  end
-
-  defp settled(view) do
-    _first = render_async(view)
-    _then = render_async(view)
-    view
   end
 
   defp person(ctx, permissions),

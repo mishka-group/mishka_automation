@@ -43,12 +43,6 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     view
   end
 
-  # A toast a component sends reaches the page one message later.
-  defp settled(view) do
-    render(view)
-    render(view)
-  end
-
   defp form(view), do: view |> element("#trigger-window form")
 
   test "a trigger says how often today a chain deeper than the site allows stopped on it", ctx do
@@ -198,7 +192,7 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     |> form()
     |> render_submit(%{"form" => %{"kind" => "webhook", "verify" => "hmac_sha256"}})
 
-    html = settled(view)
+    html = view |> settled() |> render()
 
     assert unmarked(html) =~ ~s(The trigger &quot;A webhook&quot; is saved.)
     refute has_element?(view, "#trigger-window form")
@@ -347,7 +341,7 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
     view |> element(card <> " [data-testid=trigger-new-secret]") |> render_click()
     view |> element("[data-testid=trigger-new-secret-confirm]") |> render_click()
-    html = settled(view)
+    html = view |> settled() |> render()
     assert html =~ "has a new secret. The old address and signature stopped."
 
     new_address = text(view, "[data-testid=triggers-secret-address]")
@@ -513,19 +507,21 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
   test "a trigger is switched off and on, at once, with its toast", ctx do
     view = open(ctx)
     view |> element("[data-testid=trigger-switch]") |> render_click()
-    html = settled(view)
+    html = view |> settled() |> render()
 
     assert unmarked(html) =~ "is off. It starts nothing now."
     assert has_element?(view, "[data-testid=trigger-switch][aria-pressed=false]")
 
     view |> element("[data-testid=trigger-switch]") |> render_click()
-    assert unmarked(settled(view)) =~ ~s(The trigger &quot;Every night at 02:00&quot; is on.)
+
+    assert unmarked(render(settled(view))) =~
+             ~s(The trigger &quot;Every night at 02:00&quot; is on.)
   end
 
   test "Send a test starts a sandbox run and links to it", ctx do
     view = open(ctx)
     view |> element("[data-testid=trigger-test]") |> render_click()
-    html = settled(view)
+    html = view |> settled() |> render()
 
     assert html =~ "A test was sent. A sandbox run of"
     assert html =~ "Follow it"
@@ -553,7 +549,7 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
            )
 
     view |> element("[data-testid=trigger-remove-confirm]") |> render_click()
-    html = settled(view)
+    html = view |> settled() |> render()
     assert html =~ "was removed."
     refute has_element?(view, "[data-testid=trigger-#{trigger.id}]")
 

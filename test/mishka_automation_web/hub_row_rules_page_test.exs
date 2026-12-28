@@ -12,6 +12,8 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
+
   alias MishkaAutomation.Hub.{Rule, Rules}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.{HubClient, HubMcp, HubRule, ToolChange}
@@ -94,9 +96,7 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
 
     gets = fn count ->
       for page <- [view, other] do
-        # The page counts again on a message of its own, after the one of the rule.
-        render(page)
-        render_async(page)
+        settled(page)
         assert has_element?(page, "[data-testid=hub-row-rules-gets][data-count='#{count}']")
       end
     end

@@ -380,7 +380,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
     assert [_first] = answered(before, "run-log-line")
 
     assert approve!(ctx).state == :succeeded
-    heard(before)
+    settled(before)
 
     for view <- [before | Enum.map(ctx.people, &open(&1, path))] do
       assert [_first, _second] = answered(view, "run-log-line")
@@ -413,7 +413,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
     assert [_first] = answered(before, "run-panel-log-line")
 
     assert approve!(ctx).state == :succeeded
-    heard(before)
+    settled(before)
 
     for view <- [before | Enum.map(ctx.people, panel)] do
       assert [_first, _second] = answered(view, "run-panel-log-line")
@@ -428,12 +428,6 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
 
   defp answered(view, part),
     do: view |> texts("[data-testid=#{part}]") |> Enum.filter(&(&1 =~ "agent-model answered: "))
-
-  # The first render ends once the page heard every change, the second once it read them.
-  defp heard(view) do
-    _heard = render(view)
-    render_async(view)
-  end
 
   test "each answer of a read that asked twice keeps its own time", ctx do
     assert approve!(ctx).state == :succeeded

@@ -145,9 +145,7 @@ defmodule MishkaAutomationWeb.SettingsChannelsTest do
       ctx.opts
     )
 
-    render(view)
-    render(view)
-    render(view)
+    settled(view)
     assert has_element?(view, "[data-testid=settings-channel-state]", "Connected")
   end
 

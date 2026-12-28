@@ -9,6 +9,7 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
   """
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.ConnCase, only: [settled: 1]
   import MishkaAutomation.Test.Evals, only: [shadowed!: 1, tried!: 1]
 
   import MishkaAutomation.Test.Titles,
@@ -43,12 +44,6 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
   defp open(conn, params \\ %{}) do
     {:ok, view, _html} = live(conn, Routes.checks_path(params))
     settled(view)
-  end
-
-  defp settled(view) do
-    _first = render_async(view)
-    _then = render_async(view)
-    view
   end
 
   defp loop(view, key), do: element(view, "[data-testid=checks-loop-#{key}]")

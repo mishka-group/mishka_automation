@@ -146,8 +146,7 @@ defmodule MishkaAutomationWeb.RunHeldPageTest do
     assert %{running: 1, waiting: 0} = RunList.run_counts(ctx.admin, "today")
 
     {:ok, view, _html} = live(ctx.conn, @root <> "?state=budget")
-    render_async(view)
-    render_async(view)
+    settled(view)
     assert has_element?(view, "[data-testid=run-number]", "#{run.number}")
 
     assert has_element?(
