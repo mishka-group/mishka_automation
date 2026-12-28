@@ -1368,8 +1368,11 @@ One look in both editors: `Assistant.Head` (who answers, how many revisions, "Ad
 `Assistant.Talk` (a person's words in a violet bubble, an answer in a card) and `Assistant.AskField` (the
 box). A **revision** is an answer that changed the draft (`r14`, `AI.Assistant.revisions/2` counts them all,
 also the ones not read yet), and **Restore** takes that one message back. "Advanced settings" names the model and leads who
-may set it to Settings; nobody picks a model for one message yet (#398). The page editor offers ready
-starters; pressing one writes it into the box.
+may set it to Settings; nobody picks a model for one message yet (#398). Ready
+starters, for a page or for a workflow, are written after what stands in the box: the press sends the starter alone
+and `AskField.started_with/2` joins it to the text the server has then. Lower than 640 pixels, and on a phone, the
+head is one row and the starters go once there is a talk; a laptop's window (640 to 760) keeps every part.
+A message holds 4,000 letters: the box counts from 3,600 on and cuts nothing.
 
 | The person | reads |
 |---|---|

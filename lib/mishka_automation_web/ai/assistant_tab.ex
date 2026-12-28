@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   `assistant-changed`, `assistant-tried`, `assistant-apart`, `assistant-apart-yes`, `assistant-remember`, `assistant-next`, `assistant-to-do`, `assistant-try`, `assistant-undo`,
   `assistant-undo-sure`, `assistant-undone`, `assistant-budget`, `assistant-cost`, `assistant-doing`,
   `assistant-slow`, `assistant-stop`, `assistant-about`, `assistant-held`, `assistant-box`,
-  `assistant-chip`, `assistant-send`, `assistant-clear`, `assistant-clear-sure`.
+  `assistant-chip`, `assistant-room`, `assistant-send`, `assistant-clear`, `assistant-clear-sure`.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext

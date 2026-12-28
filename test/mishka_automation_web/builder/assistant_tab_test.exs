@@ -157,8 +157,6 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
         assert said(view, "assistant-head") =~ "works on this workflow"
         assert has_element?(view, "[data-testid=assistant-empty]")
         assert said(view, "assistant-revisions") =~ "0 revisions"
-        refute has_element?(view, "[data-testid=assistant-chip]")
-
         applies(ctx, [note("first", "Say hello"), note("second", "Say bye")])
         says(ctx, "It now says **hello** and `bye`.")
         send!(view, "Say hello and bye.")
@@ -519,6 +517,47 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     assert said(second, "assistant-changed") =~ ~s(Added the step "Say hello" to "Main".)
     refute has_element?(second, "[data-testid=assistant-ask-again]")
     assert Enum.count(messages(ctx), &(&1.role == :person and &1.text == "Say hello.")) == 2
+  end
+
+  test "a starter for a workflow is written after what stands in the box, and sends nothing",
+       ctx do
+    view = tab(ctx.admin, ctx.workflow)
+
+    for starter <- ["Explain this workflow", "Tell me when it fails"],
+        do: assert(has_element?(view, "[data-testid=assistant-chip]", starter))
+
+    view |> form(@box, %{"form" => %{"text" => "It posts to the blog."}}) |> render_change()
+
+    view
+    |> element("[data-testid=assistant-chip]", "Add an approval before it sends")
+    |> render_click()
+
+    text = "It posts to the blog. Add an approval before it sends"
+    assert has_element?(view, "[data-testid=assistant-box]", text)
+    assert messages(ctx) == []
+  end
+
+  test "the box counts near the longest message, and says what is too much with nothing cut",
+       ctx do
+    view = tab(ctx.admin, ctx.workflow)
+    room = "[data-testid=assistant-room]"
+    types = fn text -> view |> form(@box, %{"form" => %{"text" => text}}) |> render_change() end
+
+    types.(String.duplicate("a", 3_599))
+    refute has_element?(view, room)
+    types.(String.duplicate("a", 3_600))
+    assert view |> element(room) |> render() |> unmarked() =~ "3,600 of 4,000 letters"
+
+    long = String.duplicate("a", 4_050) <> " the end"
+    types.(long)
+    assert view |> element(room) |> render() |> unmarked() =~ "58 are too many"
+    assert has_element?(view, "[data-testid=assistant-box]", "the end")
+
+    # Sent as it is, it is refused under the box and still there.
+    view |> form(@box, %{"form" => %{"text" => long}}) |> render_submit()
+    assert has_element?(view, "[data-testid=assistant-box]", "the end")
+    assert messages(ctx) == []
+    refute_received {:ai_stand_in, _port, _seen}
   end
 
   describe "one workflow in two tabs of one person" do

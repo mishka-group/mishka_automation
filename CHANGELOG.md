@@ -16,8 +16,11 @@
 - The Assistant tab of the page editor and of the workflow editor has the look of its design: who answers and with which
   model, how many revisions the talk made, "Advanced settings" that name the model and lead who may to where it is set,
   your words in a violet bubble with the element or the step they are about, and each answer in a card with its revision,
-  what it changed and Restore. In the page editor ready starters fill the box. On a low screen and on a phone the head
-  takes one row, so the talk keeps the room.
+  what it changed and Restore. Ready starters fill the box, for a page and for a workflow. On a phone and on a screen
+  lower than 640 pixels the head takes one row, so the talk keeps the room; a laptop's window has all of it.
+- The assistant's box says how many letters a message has from 3,600 on and how many are too many over 4,000, with all of
+  your text still there; before, the end of a longer text was cut without a word.
+- A starter pressed right after typing is written after what you typed; before, the text went.
 - Fix in the Audit hands a finding nobody has a fix for to the assistant, in both editors: it opens the Assistant tab and
   works there. It needs the next mishka_cms_builder; until then such a finding says "Show me".
 - A captured spreadsheet whose cell holds several lines stays one table: the lines of such a cell stand on one. Before,

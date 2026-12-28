@@ -180,8 +180,12 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
 
   test "a starter is written after what stands in the box, and sends nothing", ctx do
     view = tab(ctx.admin, ctx.page)
+    chip = element(view, "[data-testid=assistant-chip]", "Make it responsive")
     view |> form(@box, %{"form" => %{"text" => "The hero is dull."}}) |> render_change()
-    view |> element("[data-testid=assistant-chip]", "Make it responsive") |> render_click()
+
+    # Only the starter is sent: a text the button was drawn with is older than what was typed since.
+    refute render(chip) =~ "The hero is dull"
+    render_click(chip)
 
     assert has_element?(
              view,

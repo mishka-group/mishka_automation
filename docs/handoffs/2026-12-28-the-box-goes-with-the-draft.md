@@ -13,6 +13,9 @@
   the sentence is the session's or a general one.
 - **The page editor** has no holder: each tab of a page may change its draft. What locks it is Published, which both tabs
   read from their session; it was right, and a test keeps it.
+- **The box, found by the same testers**: a starter is written after what stands in the box, also right after typing
+  (`AskField.started_with/2`); a workflow has starters too; a message near 4,000 letters is counted and nothing is cut;
+  the short head is for less than 640 pixels of height or a phone, so a laptop's window shows every part.
 - **Files for agents**: `docs/ai.md`, `FRICTION.md`, `CHANGELOG.md` updated. `GLOSSARY.md`, `TODO.md` and
   `usage-rules.md` not needed: no new word, nothing left open, no host calls any of this.
 - **Checks**: `builder/assistant_tab_test.exs` ("one workflow in two tabs of one person"),

@@ -71,6 +71,10 @@ defmodule MishkaAutomation.AssistantMessage do
   @ended [:done, :asks, :stopped, :failed]
   @longest 4_000
 
+  @doc "How many letters a message may have."
+  @spec longest() :: pos_integer()
+  def longest, do: @longest
+
   @doc """
   What a person typed, as it is kept and sent: a secret in it is hidden before anything reads or keeps
   it, the value after a name that reads like one, as in a run's log, and any word shaped like a key. A

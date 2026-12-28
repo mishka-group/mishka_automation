@@ -45,6 +45,7 @@ defmodule MishkaAutomation.AI.Builder.AskAssistant do
       end
 
       hooks do
+        on_validate &AskField.started_with/2
         after_save &Edits.saved/2
       end
 
