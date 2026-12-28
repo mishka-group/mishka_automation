@@ -1385,7 +1385,7 @@ A message holds 4,000 letters: the box counts from 3,600 on and cuts nothing.
 | is over a budget | which one, and a link to it when they may read it |
 
 What the tab may do is drawn from what the page hands it now (`Assistant.Open.locked/1`: `editable?`, and
-`locked` from the next mishka_cms_builder), never from the session's lock alone: a page says that to its
+`locked`), never from the session's lock alone: a page says that to its
 session after it is drawn, so while the tab is drawn the lock can be one drawing old.
 
 The page hears the talk (`Topics.assistant/1`) and the turns of the answer that works (`Topics.agent/1`),
@@ -1397,8 +1397,7 @@ earlier" reads 20 more.
 **Fix in the Audit.** A finding with no fix of its own offers one that the assistant makes. The builder
 hands it over with `config.take` of our entry on `"builder:rails"` (`AI.Hooks.AssistantTab.take/3`): it is a
 message of the person's about that part, under every rule and limit of one, and the tab opens on it. What
-stands in the way (no model, an answer that still works) is said under the finding. It needs the builder
-after 0.0.6-alpha.2; an older one offers "Show me".
+stands in the way (no model, an answer that still works) is said under the finding.
 
 ### In the page editor (#327)
 

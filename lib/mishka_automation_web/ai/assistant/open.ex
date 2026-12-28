@@ -36,9 +36,8 @@ defmodule MishkaAutomationWeb.AI.Assistant.Open do
 
   @doc """
   Why this page may not change what is open, or nil, from what the page hands its tab: the `session`,
-  `editable?` and, when the builder says it, `locked`, the sentence. A page says to its session that it
-  is locked only once it is drawn (`MishkaCmsBuilder.DocumentSession.lock/2`), so while the tab is drawn
-  `editable?` is what is true now.
+  `editable?` and `locked`, the sentence that says why not. A page says to its session that it is locked
+  only once it is drawn (`MishkaCmsBuilder.DocumentSession.lock/2`), so the session is not asked.
   """
   @spec locked(%{
           required(:session) => session(),
@@ -52,10 +51,8 @@ defmodule MishkaAutomationWeb.AI.Assistant.Open do
   def locked(%{editable?: true}), do: nil
   def locked(%{locked: "" <> sentence}), do: sentence
 
-  def locked(%{session: %DocumentSession{token: token}}),
-    do:
-      DocumentSession.locked(token) ||
-        gettext("Another page edits this draft now. Take it at the top to ask here.")
+  def locked(_unsaid),
+    do: gettext("Another page edits this draft now. Take it at the top to ask here.")
 
   @doc """
   The step or the element the person has chosen, `%{"step" => id, "name" => name}`, an element with its

@@ -56,12 +56,9 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     |> LazyHTML.text()
   end
 
-  # The builder again, as a person who sees "Saved" opens it: a page opened in the middle of a save has
-  # read the draft from before it.
-  defp reopened(conn, workflow, step) do
-    :ok = written!(workflow)
-    live(conn, Routes.builder_path(workflow.id, step: step))
-  end
+  # The builder again at once, with no wait for the save: it opens on the change that is being saved.
+  defp reopened(conn, workflow, step),
+    do: live(conn, Routes.builder_path(workflow.id, step: step))
 
   defp saved_step(workflow, id) do
     :ok = written!(workflow)
