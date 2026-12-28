@@ -4,6 +4,9 @@
 
 defmodule MishkaAutomation.Workflow.RaiseBack do
   @moduledoc """
+  What a workflow goes back to when it leaves a level: the end of the raise that ran before
+  (`keep_until/2` keeps it on the raise's ledger line, `put_end/2` puts it in place on the way down).
+
   Taking back a raise a moment after it, as the person who made it: the workflow goes back one level
   with the end of the raise that ran before it (`MishkaAutomation.Workflow :undo_raise`), and the
   ledger's `undone` line names the entry it takes back (`evidence["undoes"]`), so the evidence is
@@ -16,6 +19,7 @@ defmodule MishkaAutomation.Workflow.RaiseBack do
 
   require Ash.Query
 
+  alias Ash.Changeset
   alias MishkaAutomation.{LevelChange, Scope, Workflow}
   alias MishkaAutomation.Workflow.Trust
 
@@ -65,14 +69,44 @@ defmodule MishkaAutomation.Workflow.RaiseBack do
   @spec entry(Workflow.t(), atom(), map()) :: LevelChange.t() | nil
   def entry(workflow, kind, actor) do
     LevelChange
-    |> Ash.Query.filter(workflow_id == ^workflow.id and kind == ^kind and by_id == ^actor.id)
-    |> Ash.Query.sort(inserted_at: :desc, id: :desc)
-    |> Ash.Query.limit(1)
-    |> Ash.read_one(tenant: workflow.site_id, authorize?: false)
+    |> Ash.Query.filter(kind == ^kind and by_id == ^actor.id)
+    |> newest(workflow)
     |> case do
       {:ok, entry} -> entry
       _none -> nil
     end
+  end
+
+  @doc """
+  `changeset`, which lowers its workflow to `level`, with the end that level had when the workflow was
+  last raised from it as its `level_until`, passed or not: nil when it had none, and for level 1. The
+  way up is one level at a time, so the newest raise from `level` is the one that left it. One read,
+  as the action runs; none for level 1.
+  """
+  @spec put_end(Ash.Changeset.t(), 1..3) :: Ash.Changeset.t()
+  def put_end(changeset, 1), do: Changeset.force_change_attribute(changeset, :level_until, nil)
+
+  def put_end(changeset, level) do
+    Changeset.before_action(changeset, fn %{data: workflow} = changeset ->
+      LevelChange
+      |> Ash.Query.filter(kind == :raised and from == ^level)
+      |> newest(workflow)
+      |> case do
+        {:ok, entry} ->
+          Changeset.force_change_attribute(changeset, :level_until, until_before(entry))
+
+        {:error, error} ->
+          Changeset.add_error(changeset, error)
+      end
+    end)
+  end
+
+  defp newest(query, workflow) do
+    query
+    |> Ash.Query.filter(workflow_id == ^workflow.id)
+    |> Ash.Query.sort(inserted_at: :desc, id: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one(tenant: workflow.site_id, authorize?: false)
   end
 
   @doc "The evidence of the `undone` line of `entry`: what it kept, and that it is taken back."
@@ -84,7 +118,7 @@ defmodule MishkaAutomation.Workflow.RaiseBack do
 
   @doc """
   `evidence` with the end `until` of the raise that runs now under `"until_before"`: what taking the
-  next raise back puts in place again.
+  next raise back, or its end, puts in place again.
   """
   @spec keep_until(map(), DateTime.t() | nil) :: map()
   def keep_until(evidence, nil), do: Map.put(evidence, "until_before", nil)

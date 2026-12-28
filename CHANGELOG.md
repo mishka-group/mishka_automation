@@ -21,6 +21,8 @@
   somebody had sent.
 - A raise says how long it holds, "until the end of 4 Jan 2027", under the level on the Trust tab and in the level's
   history, where every reason is there in full. Before, the day was in the message after the raise only.
+  A level raised for a while keeps its own end when a second raise over it ends, or when the workflow is lowered to it
+  or drops to it by itself. Before, the workflow then stayed at that level with no end.
 - An earlier version published again keeps the level its workflow has now. Before, it brought back the level it was once
   published at, higher or lower, and the history did not say so.
 - A builder opened again shows the workflow's level as it is now, also in "Level for this group". Its code no more has the
@@ -36,6 +38,8 @@
   up to 20 people of the site, or take out somebody who left. The change is one of the draft: it counts from the next
   publish, which the field and the page say, and a published version keeps its people. The builder open elsewhere takes
   the new people at once, as one step to undo. Before, they could be changed only in the Code view.
+- The Publish window says "Changes its settings" and Compare "Its settings" when any setting of a workflow changed, as its
+  Versions do. Before, they named its limits and inputs, also when only who answers its cards had changed.
 - "Who answers its cards" offers only people who can open Decisions, in a workflow's Settings, in the New workflow window
   and in a step's Setup, and "Who approves its tools" of an agent step too. Settings and the New workflow window refuse
   anybody else. Somebody named who loses that access stays named, and the field says so and how many they are; the
@@ -381,7 +385,8 @@
   still told to sign in.
 - A workflow whose tool or connection is missing tells of its last run without "Healthy", since the banner above says
   that its starts wait.
-- The Workflows list's Project filter says "173 active", since the Projects page counts the archived ones too.
+- The Workflows list's Project filter says "173 active". The Projects page shows that number too, with the
+  archived ones beside it: "53" and "170 archived". Before, it added them up.
 - The key of a step type in the Library wraps to a second line, and shows whole on hover.
 - "Rotate the key" shows the new key in the window a new key has: where it goes, for each agent, and how long the old one
   still works.

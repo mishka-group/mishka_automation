@@ -291,7 +291,7 @@ defmodule MishkaAutomation.Project do
       multitenancy :bypass
       authorize? false
 
-      description "Its workflows that are not archived, unchecked: the Control room's map, whose reader sees every workflow of a project they may read."
+      description "Its workflows that are not archived, unchecked: the Control room's map, whose reader sees every workflow of a project they may read, and the Projects page, beside `workflow_count`, whose reader may see none of them."
     end
 
     count :urgent_workflow_count, :workflows do

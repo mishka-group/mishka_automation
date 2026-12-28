@@ -5,14 +5,15 @@
 defmodule MishkaAutomationWeb.Projects.Cells do
   @moduledoc """
   The cells of the Projects page's table (`MishkaAutomation.Resources.Fragments.ProjectAdmin`): a
-  project's name with what it is for and, for a master on All sites, its site; its workflows; its
-  people.
+  project's name with what it is for and, for a master on All sites, its site; its workflows, those
+  archived apart; its people.
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.{Components, Pickers}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Templates.SiteCell
 
   @doc "The name cell: the folder mark, the name, what it is for and, across sites, its site."
@@ -52,16 +53,18 @@ defmodule MishkaAutomationWeb.Projects.Cells do
 
   defp site(false, _record), do: nil
 
-  @doc "How many workflows the project holds."
+  @doc "How many workflows of the project are not archived, and beside it how many are, when any is."
   @spec workflows(map()) :: Phoenix.LiveView.Rendered.t()
   def workflows(record) do
-    assigns = %{count: record.workflow_count || 0}
+    open = record.open_workflow_count || 0
+    assigns = %{open: open, archived: (record.workflow_count || 0) - open}
 
     ~H"""
-    <span class="text-[12.5px] font-semibold text-[#3a382f]" data-testid="project-workflows">
-      {gettext(".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
-        count: @count
-      )}
+    <span class="flex flex-wrap items-baseline gap-x-1.5" data-testid="project-workflows">
+      <span class="text-[12.5px] font-semibold text-[#3a382f]">{Localized.number(@open)}</span>
+      <span :if={@archived > 0} class="text-[11.5px] font-medium text-[#6f6d68]">
+        {gettext("{$count} archived", count: Localized.number(@archived))}
+      </span>
     </span>
     """
   end
