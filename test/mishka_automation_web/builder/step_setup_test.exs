@@ -703,10 +703,10 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     draft = Map.put(named, "steps", [Map.put(step, "settings", %{"seconds" => 1})])
     workflow = MishkaAutomation.save_draft!(workflow, draft, opts)
     run = start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
-    short = String.slice(run.id, 0, 8)
+    number = MishkaAutomationWeb.Run.Words.number(run)
 
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-    assert has_element?(view, "[data-testid=run-log-line]", short)
+    assert has_element?(view, "[data-testid=run-log-line]", number)
 
     token =
       MishkaCmsBuilder.Graph.Clipboard.sign(
@@ -718,7 +718,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     render_hook(view, "clip_restore", %{"token" => token})
     render_hook(view, "panes", %{"left_hidden" => true, "rail_width" => 300})
 
-    assert has_element?(view, "[data-testid=run-log-line]", short)
+    assert has_element?(view, "[data-testid=run-log-line]", number)
   end
 
   test "a publish the builder refuses keeps the note typed in its window",
