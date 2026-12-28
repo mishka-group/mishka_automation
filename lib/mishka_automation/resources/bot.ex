@@ -45,7 +45,7 @@ defmodule MishkaAutomation.Bot do
 
   alias MishkaAutomation.Resources.Changes.{BotBack, BotEnds, BotIs, BotMade, BotMoves}
   alias MishkaAutomation.Resources.Notifiers.CountBots
-  alias MishkaAutomation.Resources.Validations.{MasterNamed, OnSite}
+  alias MishkaAutomation.Resources.Validations.OnSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -347,11 +347,9 @@ defmodule MishkaAutomation.Bot do
               field: :owner_id,
               resource: User,
               label: dgettext_noop("errors", "person"),
-              shared?: true,
+              shared?: :master,
               read_action: :related},
              before_action?: true
-
-    validate {MasterNamed, field: :owner_id}, before_action?: true
 
     validate {OnSite,
               field: :model_id,
