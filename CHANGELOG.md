@@ -385,7 +385,8 @@
   still told to sign in.
 - A workflow whose tool or connection is missing tells of its last run without "Healthy", since the banner above says
   that its starts wait.
-- The Workflows list's Project filter says "173 active", since the Projects page counts the archived ones too.
+- The Workflows list's Project filter says "173 active". The Projects page shows that number too, with the
+  archived ones beside it: "53" and "170 archived". Before, it added them up.
 - The key of a step type in the Library wraps to a second line, and shows whole on hover.
 - "Rotate the key" shows the new key in the window a new key has: where it goes, for each agent, and how long the old one
   still works.
