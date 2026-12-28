@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
   alias MishkaAutomation.Knowledge.Parser.Pdf
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeNote}
   alias MishkaAutomation.Test.Leaving
+  alias MishkaCmsCore.Runtime.Media
 
   @page """
   <html><head><title>Your app already has an MCP server</title></head>
@@ -80,7 +81,7 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     refute Leaving.armed?(view)
   end
 
-  test "a new file may be a recording the media library of the running core takes", ctx do
+  test "a new file may be a recording the media library takes", ctx do
     {:ok, view, _html} = open_knowledge(ctx.master_conn)
     render_async(view)
 
@@ -91,10 +92,9 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     says = unmarked(render(view))
     assert says =~ CaptureForm.upload_text()
 
-    taken = function_exported?(MishkaCmsCore.Runtime.Media, :extensions, 0)
-    assert "audio/*" in CaptureForm.uploads() == taken
-    assert CaptureForm.upload_text() =~ "mp3, m4a, wav, ogg" == taken
-    assert ".mp4" in CaptureForm.uploads()
+    assert CaptureForm.upload_text() =~ "mp3, m4a, wav, ogg"
+    assert Enum.all?([".mp3", ".wav", "audio/*", ".mp4"], &(&1 in CaptureForm.uploads()))
+    assert Media.extensions().audio == [".mp3", ".m4a", ".wav", ".ogg"]
   end
 
   test "a master and a site admin capture a link: five steps, then where it belongs", ctx do

@@ -28,12 +28,8 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
   @sources ~w(link text file chat_message)
   @media ~w(admin:dashboard:runtime:media admin:api:runtime:media)
 
-  # A core whose media library takes recordings names them (`Media.extensions/0`). `:mime` knows no
-  # `.m4a` and no `.ogg`, so those two go in as `audio/*`; the library checks the file.
-  @audio match?({:module, _media}, Code.ensure_compiled(Media)) and
-           function_exported?(Media, :extensions, 0)
-  @uploads ~w(.pdf .md .markdown .txt .csv .html .htm .mp4 .webm) ++
-             if(@audio, do: ~w(.mp3 .wav audio/*), else: [])
+  # `:mime` knows no `.m4a` and no `.ogg`, so those two go in as `audio/*`; the library checks the file.
+  @uploads ~w(.pdf .md .markdown .txt .csv .html .htm .mp4 .webm .mp3 .wav audio/*)
 
   mishka_gervaz do
     form do
@@ -218,22 +214,13 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
   @spec uploads() :: [String.t()]
   def uploads, do: @uploads
 
-  @doc "What the upload says a new file may be, with the recordings the core's media library takes."
+  @doc "What the upload says a new file may be."
   @spec upload_text() :: String.t()
   def upload_text do
-    case "audio/*" in uploads() do
-      true ->
-        dgettext(
-          "mishka_gervaz",
-          "It is added to the media library of the site, then kept. PDF, text, Markdown, CSV, a web page or a recording (mp3, m4a, wav, ogg, mp4 or webm), up to 20 MB."
-        )
-
-      false ->
-        dgettext(
-          "mishka_gervaz",
-          "It is added to the media library of the site, then kept. PDF, text, Markdown, CSV, a web page or a recording (mp4 or webm), up to 20 MB."
-        )
-    end
+    dgettext(
+      "mishka_gervaz",
+      "It is added to the media library of the site, then kept. PDF, text, Markdown, CSV, a web page or a recording (mp3, m4a, wav, ogg, mp4 or webm), up to 20 MB."
+    )
   end
 
   @doc "The capture sources the segments name, in their order."
