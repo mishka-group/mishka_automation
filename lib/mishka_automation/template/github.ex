@@ -23,18 +23,30 @@ defmodule MishkaAutomation.Template.GitHub do
   defmodule Asks do
     @moduledoc "The repository a template works on, and the connection it signs in with."
     use Spark.Dsl.Fragment, of: GuardedStruct
+    use Gettext, backend: MishkaCmsCore.Gettext
     import GuardedStruct, only: [guardedstruct: 2]
+
+    alias MishkaAutomation.Coding.Hosts.GitHub.Repository
 
     guardedstruct authorized_fields: true do
       field :repo, String.t(),
         default: "example/repository",
-        derives:
-          "sanitize(trim) validate(string, max_len=140, regex=^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$)"
+        validator: {__MODULE__, :as_github_names_it},
+        derives: "sanitize(trim) validate(string)"
 
       field :connection, String.t(),
         default: "GitHub",
         derives: "sanitize(trim) validate(string, not_empty, max_len=40)"
     end
+
+    @doc false
+    def as_github_names_it(:repo, repo) when is_binary(repo) do
+      if repo |> String.trim() |> Repository.key?(),
+        do: {:ok, :repo, repo},
+        else: {:error, :repo, gettext("A repository is written as owner/name.")}
+    end
+
+    def as_github_names_it(name, other), do: {:ok, name, other}
   end
 
   @doc "The name of the connection they sign in with, unless the person picks another."

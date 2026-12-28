@@ -275,6 +275,29 @@ defmodule MishkaAutomation.TemplatesTest do
     assert %{"approver" => "role:editor", "seconds" => 1} = Template.default_answers(entry)
   end
 
+  test "a repository that is not written as GitHub names it is told how it is, by each of its templates" do
+    asking =
+      for module <- Plugins.all(:templates),
+          Plugins.values(module).settings,
+          "repo" in fields(module),
+          do: Entry.of_module(module)
+
+    assert length(asking) > 4
+
+    for entry <- asking,
+        wrong <- ["repository", "https://github.com/octo-org/site", "octo org/site", "-octo/site"] do
+      assert [%{field: :repo, message: said}] =
+               refused(Template.answers(entry, %{"repo" => wrong}))
+
+      assert said == "A repository is written as owner/name."
+    end
+
+    for entry <- asking do
+      assert {:ok, %{repo: "octo-org/site"}} =
+               Template.answers(entry, %{"repo" => " octo-org/site "})
+    end
+  end
+
   test "a refused answer of any template is a plain sentence that never holds a name in code" do
     :ok = plug_in(:templates, MishkaAutomation.Test.Hooks.Templates)
     modules = for module <- Plugins.all(:templates), Plugins.values(module).settings, do: module
