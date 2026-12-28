@@ -948,3 +948,12 @@
 - The test kit has `settled/1`: a page test waits until the page is done, with no message waiting and none of its reads
   running, whatever the length of the chain. `open_hub`, `open_knowledge` and `settled/2` wait with it. Before, they
   rendered twice, and a page with a longer chain was read too early on a busy machine.
+- A loop whose end is "Fail the run" says so on its card in the group's tab. Before, every loop said that it then takes
+  the other pipe.
+- "Add a loop" allows as many rounds as the Pipe tab and the site do, and starts with the site's own number. Before, it
+  stopped at 5 whatever the site allowed.
+- A step's Logs say which tries their numbers count ("Of its latest 10 tries.") once there are more, and no longer show a
+  cost that was always empty.
+- Removing a start whose line another one needs sends you to the Audit, by its name on the screen.
+- With a window of the step's or the group's panel open over the builder, Delete, undo and the other keys leave the
+  canvas behind it alone. It needs the builder that knows the mark `data-pb-over`.

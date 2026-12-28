@@ -46,7 +46,7 @@ defmodule MishkaAutomation.PipeKind.Loop do
 
     at_cap = Value.first_non_nil([params["at_cap"], pipe["at_cap"], "pipe"])
 
-    with :ok <- capped(cap, Defaults.loop_ceiling()), :ok <- after_cap(at_cap) do
+    with :ok <- capped(cap), :ok <- after_cap(at_cap) do
       {:ok,
        %{
          max_visits: cap,
@@ -66,9 +66,20 @@ defmodule MishkaAutomation.PipeKind.Loop do
   defp keep_rounds(%{"keep_rounds" => keep}, _pipe) when keep in [false, "false"], do: nil
   defp keep_rounds(_params, pipe), do: if(pipe["keep_rounds"] == true, do: true)
 
-  defp capped(cap, ceiling) when is_integer(cap) and cap >= 2 and cap <= ceiling, do: :ok
+  @doc """
+  Whether a loop may run its group `cap` times, the first run counted: from 2 to
+  `MishkaAutomation.Settings.Defaults.loop_ceiling/0`, else the sentence that says so. The Pipe
+  tab, a loop card's − and + and "Add a loop" all ask here.
+  """
+  @spec capped(term()) :: :ok | {:error, String.t()}
+  def capped(cap) do
+    ceiling = Defaults.loop_ceiling()
 
-  defp capped(_cap, ceiling), do: {:error, MishkaAutomation.Workflow.Draft.loop_words(ceiling)}
+    case is_integer(cap) and cap in 2..ceiling//1 do
+      true -> :ok
+      false -> {:error, MishkaAutomation.Workflow.Draft.loop_words(ceiling)}
+    end
+  end
 
   defp after_cap(at_cap) when at_cap in ["pipe", "fail"], do: :ok
 

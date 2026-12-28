@@ -32,9 +32,9 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
   alias MishkaAutomation.Builder.{PipeRule, PipeSetup, Typed}
   alias MishkaAutomation.{PipeKind, Plugins, Shapes}
+  alias MishkaAutomation.PipeKind.Loop
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.ScriptLanguages
-  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomationWeb.Builder.{Document, Parts, WorkflowKind}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsCore.Builder.Kind.Info
@@ -269,8 +269,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   defp step(_by), do: :error
 
   defp recap(socket, edge, cap) do
-    case cap >= 1 and cap <= Defaults.loop_ceiling() do
-      true ->
+    case Loop.capped(cap) do
+      :ok ->
         name = (edge.data || %{})["name"]
         label = Document.pipe_label(%{"label" => name, "max_visits" => cap})
 
@@ -282,12 +282,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
         Parts.apply_op(socket, op, nil)
 
-      false ->
-        Parts.say(
-          socket,
-          :info,
-          MishkaAutomation.Workflow.Draft.loop_words(Defaults.loop_ceiling())
-        )
+      {:error, sentence} ->
+        Parts.say(socket, :info, sentence)
     end
   end
 
@@ -419,7 +415,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
   @doc """
   What a pipe's card shows: its id, tone, the group it goes to (`to`, by name), the words on its
-  pill, its rule in words (a Lua loop's "while: <expression>", cut short) and a loop's cap;
+  pill, its rule in words (a Lua loop's "while: <expression>", cut short; a loop's says its cap and
+  what the run does after it, `at_cap`) and a loop's cap;
   `from` is the group it leaves, by id. A tone of a pipe kind's own (`MishkaAutomation.PipeKind` `colours`) brings its `colours` for the pill.
   """
   @spec describe(Graph.t(), Graph.Edge.t()) :: map()
@@ -454,8 +451,14 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   defp pill_words(%{label: words}, _data) when is_binary(words) and words != "", do: words
   defp pill_words(_edge, _data), do: gettext("Otherwise")
 
-  defp rule(data, cap),
-    do: with_cap(rule_words(data) || gettext("no condition: every result goes on"), cap)
+  defp rule(data, cap) do
+    words = rule_words(data) || gettext("no condition: every result goes on")
+
+    case cap do
+      nil -> words
+      cap -> words <> " · " <> capped_words(data["at_cap"], cap)
+    end
+  end
 
   @doc """
   A pipe's rule in words, read from its stored data: a Lua loop's "while: <expression>" (the
@@ -468,16 +471,18 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   def rule_words(%{"condition" => %{"value" => _value} = condition}), do: PipeRule.text(condition)
   def rule_words(_none), do: nil
 
-  defp with_cap(text, nil), do: text
-
-  defp with_cap(text, cap),
+  defp capped_words("fail", cap),
     do:
-      text <>
-        " · " <>
-        gettext(
-          "runs the group at most {$cap} times, the first run counted, then takes the other pipe",
-          cap: cap
-        )
+      gettext("runs the group at most {$cap} times, the first run counted, then fails the run",
+        cap: cap
+      )
+
+  defp capped_words(_next_pipe, cap),
+    do:
+      gettext(
+        "runs the group at most {$cap} times, the first run counted, then takes the other pipe",
+        cap: cap
+      )
 
   attr(:pipe, :map, required: true, doc: "a pipe as `describe/2` gives it")
   attr(:target, :any, required: true, doc: "the rail tab its buttons talk to")
