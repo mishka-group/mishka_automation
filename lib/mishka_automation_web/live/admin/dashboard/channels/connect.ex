@@ -44,8 +44,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
   alias MishkaAutomation.Channels.Platform.Guide
   alias MishkaAutomation.Resources.Changes.ChannelAccountStep
   alias MishkaAutomationWeb.Channels.{ConnectParts, Parts}
-  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.Socket.Broadcast
 
@@ -396,7 +396,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
 
       <Parts.pick_site :if={@all_sites} />
       <.steps :if={@account} {assigns} />
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

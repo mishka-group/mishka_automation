@@ -99,7 +99,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   alias MishkaAutomationWeb.{
     Components,
-    Leave,
     Meanwhile,
     PersonLink,
     RecordSite,
@@ -112,7 +111,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
   @tabs ~w(overview used calls settings)
@@ -155,7 +154,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       )
       |> stream(:calls, [])
       |> Windows.attach(inline: [@inline], start_over: :round)
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&topics/1)
 
@@ -1068,7 +1067,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         </:footer>
       </Windows.drawer>
 
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

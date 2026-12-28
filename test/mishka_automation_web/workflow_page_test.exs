@@ -2120,7 +2120,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       workflow = live!(ctx)
       runs = MishkaAutomationWeb.Routes.runs_path()
       view = settings(ctx.conn, workflow)
-      armed = "#automation-leave-guard[data-armed=true]"
+      armed = "#admin-leave-guard[data-armed=true]"
       refute has_element?(view, armed)
 
       view
@@ -2165,7 +2165,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       workflow = live!(ctx)
       path = MishkaAutomationWeb.Routes.workflow_path(workflow.id)
       view = settings(ctx.conn, workflow)
-      guard = "#automation-leave-guard[data-forms=true]"
+      guard = "#admin-leave-guard[data-forms=true]"
 
       Leaving.leave(view, path, step: true, patch: true)
       assert_push_event(view, "pb:leave-step", %{})

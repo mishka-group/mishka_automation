@@ -34,11 +34,11 @@ defmodule MishkaAutomationWeb.Settings.Models do
   alias MishkaAutomation.CodingMachine
   alias MishkaAutomation.Settings.{JobsForm, Providers, SecondModel}
   alias MishkaAutomation.Spend.Page, as: SpendPage
-  alias MishkaAutomationWeb.{Components, Helpers, Leave, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Helpers, Routes, UIAdapter}
   alias MishkaAutomationWeb.Meanwhile
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.Windows
+  alias MishkaCmsCoreWeb.Live.Admin.{Leave, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.JS
 

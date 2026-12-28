@@ -25,8 +25,9 @@ defmodule MishkaAutomationWeb.Settings.Limits do
   alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Settings.LimitsForm
   alias MishkaAutomation.Settings.SiteLimits
-  alias MishkaAutomationWeb.{Components, Leave}
+  alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCoreWeb.Live.Admin.Leave
   alias MishkaGervaz.Toast
 
   @impl true

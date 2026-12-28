@@ -120,8 +120,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.{Asker, Draft, Parts, Press, RejectWindow, ToolKey}
-  alias MishkaAutomationWeb.{Leave, PersonLink, RecordSite, Routes}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
+  alias MishkaAutomationWeb.{PersonLink, RecordSite, Routes}
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
   alias MishkaAutomationWeb.UIAdapter
@@ -129,7 +129,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Media.Derivatives
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.{Errors, Toast}
 
   @page MishkaAutomation.Events.decisions_page()
@@ -164,7 +164,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> assign(settling: %{}, shown_answer: MapSet.new(), held: nil, arrived: nil)
       |> Press.guard(nil)
       |> Windows.attach(start_over: :round, inline: ["question-"])
-      |> Leave.attach(typed?: &answer_typed?/1)
+      |> Leave.attach(params: ["tab", "card"], changed?: &answer_typed?/1)
       |> Press.attach(&opened_for(&1.window_card))
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&topics/1)

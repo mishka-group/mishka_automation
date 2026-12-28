@@ -110,15 +110,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   alias MishkaAutomation.Resources.Checks.EvalReach
   alias MishkaAutomation.Settings.{Features, SiteLimits}
 
-  alias MishkaAutomationWeb.{
-    Components,
-    Design,
-    Leave,
-    RecordSite,
-    Routes,
-    SidebarMenu,
-    UIAdapter
-  }
+  alias MishkaAutomationWeb.{Components, Design, RecordSite, Routes, SidebarMenu, UIAdapter}
 
   alias MishkaAutomationWeb.Evals.{
     BesideLive,
@@ -133,7 +125,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   alias MishkaAutomationWeb.Run.Words, as: RunWords
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, UrlNames, Windows}
+
+  alias MishkaCmsCoreWeb.Live.Admin.{
+    Ask,
+    Leave,
+    LivePage,
+    PageParts,
+    RecordPage,
+    UrlNames,
+    Windows
+  }
+
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.eval_suite_page()
@@ -172,7 +174,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     |> assign(settings_round: 0, other_models: [], asked_case: nil)
     |> Ask.attach()
     |> Windows.attach(start_over: :form_round, inline: ["eval-settings-form"])
-    |> Leave.attach()
+    |> Leave.attach(params: ["tab"])
     |> Toast.attach()
     |> load()
     |> priced()
@@ -1507,7 +1509,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         proposals={@proposals}
       />
 
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

@@ -3,7 +3,7 @@
 ## 0.0.1
 
 - Initial version
-- Automation runs on mishka_cms_core 0.0.11-alpha.3 and mishka_cms_builder 0.0.6-alpha.3. What an admin sees of it:
+- Automation runs on mishka_cms_core 0.0.11-alpha.4 and mishka_cms_builder 0.0.6-alpha.3. What an admin sees of it:
   - The Audit counts what stops a publish, such as a missing connection or the first try, as "to fix" and no more as a
     warning. "Saved" and History tell the time on the site's own clock.
   - The numbers beside Workflows, Decisions and Bots are shown to who reads all they count. They and those of the band
@@ -948,3 +948,5 @@
 - The test kit has `settled/1`: a page test waits until the page is done, with no message waiting and none of its reads
   running, whatever the length of the chain. `open_hub`, `open_knowledge` and `settled/2` wait with it. Before, they
   rendered twice, and a page with a longer chain was read too early on a busy machine.
+- "Discard your changes?" is the CMS's own now, one for every admin page of it. For what was typed on a page, outside a
+  window, it says "What you typed or chose on this page is lost."

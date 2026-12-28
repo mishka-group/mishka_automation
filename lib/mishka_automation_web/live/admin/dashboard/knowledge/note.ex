@@ -60,10 +60,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
   alias MishkaAutomation.Knowledge.Page.{NoteEditForm, NoteMoveForm}
   alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Leave, RecordSite, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, RecordSite, Routes, UIAdapter}
   alias MishkaAutomationWeb.Knowledge.{NoteActions, NoteTabs, ShareActions, Words}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
 
@@ -90,7 +90,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
       |> assign(Map.new(Map.values(@blocks), &{&1, AsyncResult.loading()}))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> load()
       |> MishkaAutomationWeb.Live.tables(&topics/1, &reload/1, halt: false)
@@ -459,7 +459,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
         user={@reader}
       />
 
-      <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

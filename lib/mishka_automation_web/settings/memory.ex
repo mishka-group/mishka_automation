@@ -27,9 +27,10 @@ defmodule MishkaAutomationWeb.Settings.Memory do
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.NodeCap
   alias MishkaAutomation.Settings.{NodeCapForm, SitesForm}
-  alias MishkaAutomationWeb.{Components, Leave}
+  alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Settings
+  alias MishkaCmsCoreWeb.Live.Admin.Leave
   alias MishkaGervaz.Toast
 
   @form "memory-sites"

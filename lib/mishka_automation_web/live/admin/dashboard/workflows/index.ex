@@ -90,13 +90,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomation.Workflow.Page.{Lanes, LowerManyForm, MoveForm}
   alias MishkaAutomation.Workflow.StarterPermission
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.{Design, Helpers, Leave, PageFilters, Pickers, Routes}
+  alias MishkaAutomationWeb.{Design, Helpers, PageFilters, Pickers, Routes}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.{Actions, BulkBand}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, UrlNames, Windows}
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -136,7 +136,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:site_count, length(SiteState.get_active_sites()))
       |> assign(:new_defaults, new_defaults(user, user.site_id))
       |> Windows.attach(start_over: :form_round)
-      |> Leave.attach(part: ["new"])
+      |> Leave.attach(params: ["new"])
       |> Toast.attach()
       |> BulkBand.attach()
       |> MishkaAutomationWeb.Live.tables(

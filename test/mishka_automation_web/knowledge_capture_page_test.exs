@@ -864,7 +864,7 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
         site_id: ctx.site.id
       )
 
-    armed = "[data-testid=leave-guard][data-armed=true]"
+    armed = "#admin-leave-guard[data-armed=true]"
     form = "#knowledge-capture-form-0-form"
     sentence = "There is no text to keep in it."
 

@@ -1729,7 +1729,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert flash["info"] =~ "was created as a draft."
 
     # The builder is a page load: the guard lets go first, so the browser asks nothing.
-    assert_push_event(view, "gervaz:exec-js", %{target: "automation-leave-guard", js: js})
+    assert_push_event(view, "gervaz:exec-js", %{target: "admin-leave-guard", js: js})
     assert js =~ ~s("data-armed","false")
   end
 

@@ -284,7 +284,7 @@ SPDX-License-Identifier: Apache-2.0
   />
 
   <Alerts.drawer entry={Alerts.entry(@data, @alert_open)} user={@current_user} zone={@zone} />
-  <Leave.guard dirty?={Leave.typed?(assigns)} question={@question} />
+  <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
   <Ask.window question={@question} />
 
   <iframe

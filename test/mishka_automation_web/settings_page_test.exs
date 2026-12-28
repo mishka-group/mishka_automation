@@ -1838,14 +1838,14 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     test "leaving them asks first while they hold changes: another section, or a link off the page",
          ctx do
       view = open(ctx.site_conn, @limits)
-      armed = "#automation-leave-guard[data-armed=true]"
+      armed = "#admin-leave-guard[data-armed=true]"
       typed = %{"form" => %{"limits" => %{"loop_items" => "20"}}}
 
       view |> form("#site-limits-0-form", typed) |> render_change()
       assert has_element?(view, armed)
 
       for to <- ["/admin", @path <> "?section=models"] do
-        view |> element("#automation-leave-guard") |> render_hook("leaving", %{"to" => to})
+        view |> element("#admin-leave-guard") |> render_hook("leaving", %{"to" => to})
         assert has_element?(view, "[data-role=gervaz-question]", "Discard your changes?")
         render_click(view, "question_cancel", %{})
         assert has_element?(view, "[data-testid=settings-limits-dirty]")
