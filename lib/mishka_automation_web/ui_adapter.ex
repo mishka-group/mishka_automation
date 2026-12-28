@@ -851,11 +851,11 @@ defmodule MishkaAutomationWeb.UIAdapter do
   A `:relation` field's search-and-pick list (`mode :search_multi`) made read-only (`disabled`,
   the field's `readonly`): its picks as plain chips, with no search box, no remove and no hidden
   value, so a form that only shows something, such as a snapshot the builder looks at, offers no
-  change. An enabled one is the stock picker.
+  change. An enabled one is the stock picker. In both, a pick whose record is gone (a person whose
+  account was deleted) says so, so whoever may change it knows what they take out.
   """
   def multi_select(%{disabled: true} = assigns) do
-    picked =
-      Map.new(assigns[:selected_options] || [], fn {label, value} -> {to_string(value), label} end)
+    picked = named_picks(assigns)
 
     assigns =
       assigns
@@ -883,7 +883,21 @@ defmodule MishkaAutomationWeb.UIAdapter do
     """
   end
 
-  def multi_select(assigns), do: super(assigns)
+  def multi_select(assigns) do
+    gone =
+      for value <- assigns[:selected] || [],
+          not is_map_key(named_picks(assigns), to_string(value)),
+          do: {gettext("No longer here"), value}
+
+    super(assign(assigns, :selected_options, (assigns[:selected_options] || []) ++ gone))
+  end
+
+  defp named_picks(assigns) do
+    for list <- [assigns[:options], assigns[:selected_options]],
+        {label, value} <- list || [],
+        into: %{},
+        do: {to_string(value), label}
+  end
 
   @doc """
   A question with nothing to type (see `MishkaGervaz.Question`) as the design's confirm: 484px

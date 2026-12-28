@@ -15,6 +15,10 @@
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
+- "Who answers its cards" is in a workflow's Settings too, so its people can be changed after it is made: search and pick
+  up to 20 people of the site, or take out somebody who left. The change is one of the draft: it counts from the next
+  publish, which the field and the page say, and a published version keeps its people. The builder open elsewhere takes
+  the new people at once, as one step to undo. Before, they could be changed only in the Code view.
 - The Workflows list shows the newest first and says how it is sorted: "Sort by" Created, Last changed, Name or Needs you
   first, with a button beside it that turns the order round, and each row says when it was created or last changed. Before,
   failing workflows always came first, nothing on the page said so, and one you had just made could be on the second page.

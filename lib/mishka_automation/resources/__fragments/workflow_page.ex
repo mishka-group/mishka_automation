@@ -115,6 +115,14 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         description "Who owns it from now on; they must hold a role in its project."
       end
 
+      argument :answered_by, {:array, :uuid} do
+        description "Who answers the cards of its steps that name nobody themselves, all of them; from the next publish."
+        constraints max_length: 20
+      end
+
+      validate {MishkaAutomation.Resources.Validations.SitePeople,
+                field: :answered_by, held: &Changes.PutSettings.people/1}
+
       validate attribute_does_not_equal(:state, :archived), message: @archived
       validate one_of(:remind_after_minutes, [15, 30, 120, 0])
       validate one_of(:card_wait_hours, [1, 4, 24, 72])
@@ -160,6 +168,14 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       argument :owner_id, :uuid do
         description "Who owns it from now on; they must hold a role in its project."
       end
+
+      argument :answered_by, {:array, :uuid} do
+        description "Who answers the cards of its steps that name nobody themselves, all of them; from the next publish."
+        constraints max_length: 20
+      end
+
+      validate {MishkaAutomation.Resources.Validations.SitePeople,
+                field: :answered_by, held: &Changes.PutSettings.people/1}
 
       validate attribute_does_not_equal(:state, :archived), message: @archived
       validate one_of(:remind_after_minutes, [15, 30, 120, 0])

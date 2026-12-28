@@ -19,11 +19,12 @@ defmodule MishkaAutomation.Workflow do
   still holding that stamp, so a save made from an older draft is refused
   (`Ash.Error.Changes.StaleRecord`) instead of writing over a newer one, with no read before the
   write to race. `:restore` and `:master_restore` bump it too, in their own `UPDATE`, since they
-  put another version's steps in the draft. The other actions that write the draft leave it, because no older save
+  put another version's steps in the draft, and so does `:update_settings` when it changes who answers
+  the cards (`MishkaAutomation.Resources.Changes.PutSettings`). The other actions that write the draft leave it, because no older save
   can undo what they write: a publish puts back the draft it was built from; a level change
   (`:raise_level`, `:lower_level`, `:undo_raise`, the drop when a raise ends) writes only the
   draft's `limits.level`, which every save takes from the workflow's level; a rename or a new
-  sentence (`:update_settings`) writes only the draft's `meta`, which the builder's save takes
+  sentence (`:update_settings` too) writes only the draft's `meta`, which the builder's save takes
   from the workflow (`MishkaAutomationWeb.Builder.Document.save/2`). Moving the stamp for them
   would only refuse the next save of a builder that is open.
   `:publish` builds the draft and makes the next `MishkaAutomation.Version` from it, which then

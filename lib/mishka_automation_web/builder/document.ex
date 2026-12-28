@@ -19,7 +19,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   session read them, which is refused the same way. The run limit is the workflow's too, on its
   Settings tab and beside the trigger here: a new one saved there comes into the open session as one
   undo step (`overlay/3`), and a save writes it only when the session changed it. How the workflow runs
-  (`run_mode`) is never in the document: the Audit reads it from the workflow. A restore moves the stamp; a rename, a level change or a publish leaves
+  (`run_mode`) is never in the document: the Audit reads it from the workflow. A restore moves the stamp, and so do
+  new people who answer its cards on the Settings tab, which the open session takes with it; a rename, a level change or a publish leaves
   it, so none of them makes a save stale, and a save writes the workflow's own `meta` (its name
   and what it does), so it never puts back the name a rename replaced.
 
@@ -148,6 +149,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   alias MishkaAutomationWeb.Builder.Audit
   alias MishkaAutomationWeb.Builder.{Library, Live, StepRail, TriggerPart}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
+  alias MishkaCmsBuilder.EditorSession.Keeper
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Scene
   alias MishkaCmsBuilderWeb.Live.KindHost
@@ -2907,7 +2909,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
         overlay,
         %{id: id} = ctx
       ) do
-    weigh(revision, ctx)
+    if not take_answerers(workflow, change, ctx), do: weigh(revision, ctx)
     take_run_limit(workflow, change, ctx)
     _forwarded = Live.overlay(message, overlay, ctx)
 
@@ -3027,12 +3029,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   # What is written to the workflow at once, by another page of the builder or anywhere else, shows
-  # here too: its name in the top bar, its level on the chip and who hears of failures in the
-  # Workflow tab (the overlay's `name`, `level` and `tell_owner`). The message carries the row, so
-  # nothing is read.
+  # here too: its name in the top bar, its level on the chip, who hears of failures in the
+  # Workflow tab and who answers the cards of the steps that name nobody (the overlay's `name`, `level`,
+  # `tell_owner` and `answerers`). The message carries the row, so nothing is read.
   defp settings_of(overlay, workflow) do
     if overlay[:name] != workflow.name, do: KindHost.retitle(workflow.name)
-    Map.merge(overlay, Map.take(workflow, [:name, :level, :tell_owner]))
+
+    overlay
+    |> Map.merge(Map.take(workflow, [:name, :level, :tell_owner]))
+    |> Map.put(:answerers, Answerers.of(workflow.draft || %{}))
   end
 
   defp followed(same, same), do: :ignore
@@ -3047,7 +3052,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     page = self()
 
     Task.Supervisor.start_child(MishkaCmsCore.Runtime.TaskSupervisor, fn ->
-      case MishkaCmsBuilder.EditorSession.Keeper.fetch(token, DocumentSession) do
+      case Keeper.fetch(token, DocumentSession) do
         {:ok, %{stamp: {held, _mark}}} when is_integer(held) and revision > held ->
           send(page, {:automation_newer_draft, revision})
 
@@ -3058,6 +3063,85 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp weigh(_revision, _ctx), do: :ok
+
+  # WHO ANSWERS ITS CARDS, changed on the Settings tab, is a change of the draft the session of the page that
+  # edits takes, as one undo step, with the draft's new stamp, so its next save goes on. It can only
+  # when it stood at the draft that change began from and holds the people that one named; else its page
+  # hears of a newer draft, as of any other. A page that only watches follows the one that edits.
+  defp take_answerers(
+         %{draft: %{} = draft, draft_revision: revision} = workflow,
+         %{
+           action: %{name: name},
+           changeset: %{data: %Workflow{draft: %{} = was, draft_revision: read} = before}
+         },
+         %{token: token, id: id, actor: actor}
+       )
+       when name in [:update_settings, :master_update_settings] and revision > read and
+              is_binary(token) do
+    page = self()
+    seconds = if workflow.max_run_seconds != before.max_run_seconds, do: workflow.max_run_seconds
+
+    change = %{
+      draft: draft,
+      was: was,
+      read: read,
+      revision: revision,
+      at: workflow.updated_at,
+      problems: workflow.draft_problems,
+      seconds: seconds
+    }
+
+    Task.Supervisor.start_child(MishkaCmsCore.Runtime.TaskSupervisor, fn ->
+      with nil <- DocumentSession.locked(token, page),
+           {:ok, %{stamp: {held, _marks}} = session} when held < revision <-
+             Keeper.fetch(token, DocumentSession),
+           :error <- answered(session, change, actor: actor, params: %{"id" => id}, page: page) do
+        send(page, {:automation_newer_draft, revision})
+      end
+    end)
+
+    true
+  end
+
+  defp take_answerers(_workflow, _change, _ctx), do: false
+
+  defp answered(%{stamp: {read, marks}, token: token} = session, %{read: read} = change, opts) do
+    label = gettext("Who answers its cards, set in Settings")
+
+    with %{} = op <- answerers_op(session.document, change),
+         ops = [op | List.wrap(change.seconds && run_limit_op(session, change.seconds))],
+         {:ok, next} <- DocumentSession.apply_ops(token, ops, label, [catch_up: true] ++ opts),
+         {:ok, next} <- followed_on(session, next, opts[:page]) do
+      # Nothing is left to save when the session held only what was saved.
+      as_of = if session.dirty? or tl(ops) != [], do: -1, else: next.revision
+      problems = Audit.pinned(change.problems, next.document)
+      stamped = %{stamp: {change.revision, marks}, saved_at: change.at, problems: problems}
+      DocumentSession.mark_saved(token, as_of: as_of, saved: stamped)
+    else
+      _not_taken -> :error
+    end
+  end
+
+  defp answered(_behind, _change, _opts), do: :error
+
+  # The op puts the whole graph in place, so a change that landed since the session was read is brought
+  # back, and the page is told of the newer draft instead.
+  defp followed_on(%{revision: read}, %{revision: next} = session, _page) when next == read + 1,
+    do: {:ok, session}
+
+  defp followed_on(_read, %{token: token}, page) do
+    DocumentSession.undo(token, page: page)
+    :error
+  end
+
+  defp answerers_op(document, %{draft: draft, was: was}) do
+    if Enum.sort(answerers(document)) == Enum.sort(Answerers.of(was)) do
+      graph = Graph.dump(document)
+      meta = graph.meta || %{}
+      held = Answerers.put_people(meta["draft"] || %{}, Answerers.people(draft))
+      %{"kind" => "replace", "graph" => %{graph | meta: Map.put(meta, "draft", held)}}
+    end
+  end
 
   # A run limit saved on the Settings tab is the one beside the trigger, so the session of the page
   # that edits takes it, as one undo step, unless the person has another one there not written yet. A
@@ -3074,7 +3158,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     Task.Supervisor.start_child(MishkaCmsCore.Runtime.TaskSupervisor, fn ->
       with nil <- DocumentSession.locked(token, page),
            {:ok, session} <-
-             MishkaCmsBuilder.EditorSession.Keeper.fetch(token, DocumentSession),
+             Keeper.fetch(token, DocumentSession),
            %{} = op <- run_limit_op(session, seconds) do
         DocumentSession.apply_ops(token, [op], gettext("Time limit for a run, set in Settings"),
           actor: actor,
