@@ -17,14 +17,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   The page is thin. The list is `MishkaAutomation.Workflow`'s gervaz table (its templates draw
   the design); the page owns the address, in #28's own parameters (`q`, `project`, `owner`,
-  `level`, `trigger`, `version`, `state`, `view`, `scope`, `page`, `per`), which every control of the list
+  `level`, `trigger`, `version`, `state`, `sort`, `view`, `scope`, `page`, `per`), which every control of the list
   changes and the table reads back (`MishkaCmsCoreWeb.Live.Admin.UrlNames`). `view` is the
   table's template: the table's own switcher hands its press to the page
   (`{:view_picked, name}`, `MishkaAutomationWeb.Templates.WorkflowParts.view_picked/2`), and a
   filter, a search, a state chip or Clear keep it. A Board column's "<n> more" is the table's own
-  (`"load_more_group"`): it adds the column's next cards in place and leaves the address as it is. It asks before it
-  acts (`MishkaCmsCoreWeb.Live.Admin.Ask`, with a reason where #28 asks why), opens the forms in
-  windows (`MishkaCmsCoreWeb.Live.Admin.Windows`; the bulk "Lower the level" and "Move" are the
+  (`"load_more_group"`): it adds the column's next cards in place and leaves the address as it is.
+
+  `sort` is what the lanes are sorted by and which way (`changed`, `changed:asc`;
+  `MishkaAutomation.Workflow.Page.Lanes.order/2`), the newest first when it is left out or names no
+  order. It is no filter, so Clear keeps it, and so does the Board, whose columns are the states and
+  show no order.
+
+  The page asks before it acts (`MishkaCmsCoreWeb.Live.Admin.Ask`, with a reason where #28 asks why),
+  opens the forms in windows (`MishkaCmsCoreWeb.Live.Admin.Windows`; the bulk "Lower the level" and "Move" are the
   gervaz forms `MishkaAutomation.Workflow.Page.LowerManyForm` and `MoveForm`, whose answer the page
   acts on) and says what happened in toasts with Undo
   (`MishkaGervaz.Toast`). The rows follow their workflows and runs live through the table's own
@@ -81,7 +87,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   }
 
   alias MishkaAutomation.Project.Own
-  alias MishkaAutomation.Workflow.Page.{LowerManyForm, MoveForm}
+  alias MishkaAutomation.Workflow.Page.{Lanes, LowerManyForm, MoveForm}
   alias MishkaAutomation.Workflow.StarterPermission
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.{Design, Helpers, Leave, PageFilters, Pickers, Routes}
@@ -102,7 +108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   @new_window "new-workflow-window"
   @run_window "run-window"
   @bulk_window "bulk-window"
-  @params ~w(q project owner level trigger version state view scope page per)
+  @params ~w(q project owner level trigger version state sort view scope page per)
   @filters ~w(q project owner level trigger version state)
   @form_filters ~w(q level trigger version)
   @names [
@@ -148,7 +154,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   @impl true
   def handle_params(params, uri, socket) do
     own = Params.address(params, @params, ~w(project owner))
-    url_state = UrlNames.decode(own, uri, Workflow, @names)
+    # Written each time: a table that is given no order keeps the one it has.
+    url_state = own |> UrlNames.decode(uri, Workflow, @names) |> Map.put(:sort, sort(own))
 
     new_socket =
       socket
@@ -182,6 +189,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp open_new(socket, _params), do: socket
 
+  # The Board's columns are the states, the newest first in each.
+  defp sort(%{"view" => "board"}), do: nil |> Lanes.order(true) |> Lanes.sort()
+  defp sort(params), do: params |> order(params["sort"]) |> Lanes.sort()
+
+  defp order(params, words), do: Lanes.order(words, params["scope"] != "archived")
+
   defp start_with(defaults, new) when new in ["empty", "describe"],
     do: Map.put(defaults, :start_with, new)
 
@@ -194,6 +207,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   def handle_event("filter", params, socket),
     do: {:noreply, patch(socket, PageFilters.changes(params, @form_filters))}
+
+  def handle_event("sort", %{"sort" => words}, socket) do
+    order = order(socket.assigns.params, words)
+    {:noreply, patch(socket, %{"sort" => Lanes.order_word(order)})}
+  end
 
   def handle_event("scope", %{"scope" => scope}, socket) when scope in ["active", "archived"],
     do: {:noreply, patch(socket, %{"scope" => scope})}

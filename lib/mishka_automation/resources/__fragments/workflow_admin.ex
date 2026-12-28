@@ -27,6 +27,11 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   every load and every burst of changes; the Board's columns and their "<n> more" are the state
   counts.
 
+  The page hands the table its order the same way, from `sort` (`Lanes.order/2`): the sortable
+  columns are what the page offers, three of them only sorted by and never drawn, and the control is
+  `WorkflowChrome`'s. A row heard live is put in its place in the order
+  (`WorkflowParts.on_realtime/2`).
+
   Its rows follow the workflow's own broadcasts, its runs' (`realtime also MishkaAutomation.Run`)
   and a rename of their project (`also MishkaAutomation.Project`, `renamed_project_rows/1`).
   Every row action and bulk action is an event of the page, which asks first where #28 asks
@@ -89,10 +94,12 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
       end
 
       columns do
-        default_sort urgency: :asc, inserted_at: :desc
+        default_sort inserted_at: :desc, id: :desc
 
         column :name do
           static true
+          sortable true
+          sort_field [:name_in_order, :id]
           label fn -> dgettext("mishka_gervaz", "Workflow") end
 
           requires [
@@ -109,8 +116,26 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
             :paused_reason,
             :archived_at,
             :archived_reason,
-            :inserted_at
+            :inserted_at,
+            :updated_at
           ]
+        end
+
+        column :inserted_at do
+          sortable true
+          sort_field [:inserted_at, :id]
+          visible false
+        end
+
+        column :updated_at do
+          sortable true
+          sort_field [:updated_at, :id]
+          visible false
+        end
+
+        column :urgency do
+          sortable true
+          visible false
         end
       end
 
@@ -397,7 +422,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
         on_template_switch &WorkflowParts.view_picked/2
 
-        on_realtime &MishkaAutomationWeb.Live.on_realtime/2
+        on_realtime &WorkflowParts.on_realtime/2
       end
 
       realtime do
@@ -1049,6 +1074,12 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         debounce 300
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
+    end
+  end
+
+  calculations do
+    calculate :name_in_order, :string, expr(string_downcase(name)) do
+      description "Its name as the list's \"Name, A to Z\" sorts it: small and capital letters together, whatever the database's own order is."
     end
   end
 

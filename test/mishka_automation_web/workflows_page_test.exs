@@ -280,17 +280,355 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert "Brand new" in names(view)
   end
 
-  test "the urgent ones come first: a failing workflow before a newer healthy one", ctx do
-    failing = workflow(ctx, "Older, failing")
-    workflow(ctx, "Newer, healthy")
+  describe "the order of the list" do
+    # A workflow in every state the pages show, made in this order, with names in another.
+    setup ctx do
+      made =
+        for {name, state} <- [
+              {"delta", :running},
+              {"Echo", :failing},
+              {"alpha", :waiting},
+              {"Bravo", :failing},
+              {"charlie", :healthy},
+              {"Foxtrot", :paused},
+              {"golf", :draft}
+            ],
+            into: %{},
+            do: {name, in_state(ctx, name, state)}
 
-    %{workflow_id: failing.id}
-    |> start_run!(opts(ctx))
-    |> Ash.Seed.update!(%{state: :failed})
+      %{made: made}
+    end
 
-    view = open(ctx.conn)
-    assert names(view) == ["Older, failing", "Newer, healthy"]
-    assert has_element?(view, "[data-state=failing] [data-testid=workflow-state]")
+    defp in_state(ctx, name, :draft), do: workflow(ctx, name, false)
+    defp in_state(ctx, name, :healthy), do: workflow(ctx, name)
+
+    defp in_state(ctx, name, :paused),
+      do: ctx |> workflow(name) |> MishkaAutomation.pause_workflow!(opts(ctx))
+
+    defp in_state(ctx, name, state) do
+      workflow = workflow(ctx, name)
+      run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+
+      case state do
+        :failing -> Ash.Seed.update!(run, %{state: :failed})
+        :running -> Ash.Seed.update!(run, %{state: :running})
+        :waiting -> run |> Ash.Seed.update!(%{state: :waiting}) |> card(ctx)
+      end
+
+      workflow
+    end
+
+    defp card(run, ctx) do
+      Ash.Seed.seed!(MishkaAutomation.Wait, %{
+        run_id: run.id,
+        site_id: ctx.site.id,
+        step_id: "wait",
+        kind: :decision
+      })
+    end
+
+    defp sort_by(view, by) do
+      view |> form("#workflows-sort-form") |> render_change(%{"sort" => by})
+      settled(view)
+    end
+
+    defp turn(view) do
+      view |> element("[data-testid=workflows-sort-turn]") |> render_click()
+      settled(view)
+    end
+
+    defp turn_words(view),
+      do: view |> element("[data-testid=workflows-sort-turn] span") |> render() |> unmarked()
+
+    defp sort_choices(view) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#workflows-sort option")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
+    end
+
+    defp rename(ctx, name, to),
+      do: MishkaAutomation.update_workflow_settings!(ctx.made[name], %{name: to}, opts(ctx))
+
+    @newest ~w(golf Foxtrot charlie Bravo alpha Echo delta)
+    @needs ~w(Bravo Echo alpha delta golf Foxtrot charlie)
+    @by_name ~w(alpha Bravo charlie delta Echo Foxtrot golf)
+
+    test "is the newest first, and so is one the address names wrongly", ctx do
+      for query <-
+            ~w(?sort=urgency ?sort=created ?sort=name:up ?sort=needs:desc ?sort[]=name ?sort=) do
+        view = open(ctx.conn, @path <> query)
+        assert {query, names(view)} == {query, @newest}
+      end
+
+      view = open(ctx.conn)
+      assert names(view) == @newest
+
+      assert has_element?(
+               view,
+               "[data-testid=workflows-sorted]",
+               "Sorted by created, newest first"
+             )
+    end
+
+    test "is picked beside the result, turned by the button joined to it, and kept in the address",
+         ctx do
+      view = open(ctx.conn)
+      assert sort_choices(view) == ["Created", "Last changed", "Name", "Needs you first"]
+      assert turn_words(view) =~ "Newest first"
+
+      turn(view)
+      assert_patch(view, @path <> "?sort=created%3Aasc")
+      assert names(view) == Enum.reverse(@newest)
+      assert turn_words(view) =~ "Oldest first"
+
+      # Another field starts its own way, whichever way the last one went.
+      sort_by(view, "name")
+      assert_patch(view, @path <> "?sort=name")
+      assert names(view) == @by_name
+      assert turn_words(view) =~ "A to Z"
+
+      turn(view)
+      assert_patch(view, @path <> "?sort=name%3Adesc")
+      assert names(view) == Enum.reverse(@by_name)
+      assert turn_words(view) =~ "Z to A"
+      assert has_element?(view, "[data-testid=workflows-sorted]", "Sorted by name, Z to A")
+
+      sort_by(view, "needs")
+      assert_patch(view, @path <> "?sort=needs")
+      assert names(view) == @needs
+      refute has_element?(view, "[data-testid=workflows-sort-turn]")
+
+      assert has_element?(
+               view,
+               "[data-testid=workflows-needs-order]",
+               "failing, waiting, running, then the rest"
+             )
+
+      sort_by(view, "created")
+      assert_patch(view, @path)
+      assert names(view) == @newest
+
+      view = open(ctx.conn, @path <> "?sort=name:desc")
+      assert names(view) == Enum.reverse(@by_name)
+      assert has_element?(view, "#workflows-sort option[selected][value=name]")
+    end
+
+    test "Last changed is what a person changed, not what ran, and the row says when", ctx do
+      rename(ctx, "delta", "delta, changed")
+      start_run!(%{workflow_id: ctx.made["charlie"].id}, opts(ctx))
+      changed = ["delta, changed" | ~w(golf Foxtrot charlie Bravo alpha Echo)]
+
+      view = open(ctx.conn, @path <> "?sort=changed")
+      assert names(view) == changed
+      turn(view)
+      assert_patch(view, @path <> "?sort=changed%3Aasc")
+      assert names(view) == Enum.reverse(changed)
+    end
+
+    test "is said in each row: when it was changed, or when it was made", ctx do
+      now = DateTime.utc_now()
+
+      Ash.Seed.update!(ctx.made["alpha"], %{
+        inserted_at: DateTime.add(now, -3, :hour),
+        updated_at: DateTime.add(now, -10, :minute)
+      })
+
+      for {sort, said} <- [
+            {"changed", "changed 10 min ago"},
+            {"created", "created 3 h ago"},
+            {"name", "created 3 h ago"},
+            {"needs", "created 3 h ago"}
+          ] do
+        view = open(ctx.conn, @path <> "?q=alpha&sort=" <> sort)
+        assert {sort, times(view)} == {sort, [said]}
+      end
+    end
+
+    defp times(view) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=workflow-time]")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
+    end
+
+    test "goes both ways with a filter, Clear and the second page", ctx do
+      later = for n <- 1..20, do: "Later #{100 + n}"
+      for name <- later, do: workflow(ctx, name, false)
+      drafts = ["golf" | later]
+
+      for {sort, expected} <- [
+            {"created", Enum.reverse(drafts)},
+            {"created:asc", drafts},
+            {"changed", Enum.reverse(drafts)},
+            {"changed:asc", drafts},
+            {"name", drafts},
+            {"name:desc", Enum.reverse(drafts)},
+            {"needs", Enum.reverse(drafts)}
+          ] do
+        {first, second} = Enum.split(expected, 20)
+        query = "?state=draft&sort=#{sort}"
+        assert {sort, names(open(ctx.conn, @path <> query))} == {sort, first}
+        assert {sort, names(open(ctx.conn, @path <> query <> "&page=2"))} == {sort, second}
+      end
+
+      view = open(ctx.conn, @path <> "?sort=needs&page=2")
+
+      assert names(view) ==
+               ["Later 104", "Later 103", "Later 102", "Later 101"] ++ ~w(golf Foxtrot charlie)
+
+      view = open(ctx.conn, @path <> "?sort=name&state=draft&page=2")
+      turn(view)
+      assert_patch(view, @path <> "?sort=name%3Adesc&state=draft")
+      assert hd(names(view)) == "Later 120"
+
+      view |> element("[data-testid=workflows-clear]") |> render_click()
+      assert_patch(view, @path <> "?sort=name%3Adesc")
+      settled(view)
+      refute has_element?(view, "[data-testid=workflows-clear]")
+    end
+
+    test "holds while workflows are made and changed elsewhere", ctx do
+      view = open(ctx.conn, @path <> "?sort=name")
+      workflow(ctx, "bus", false)
+      assert names(settled(view)) == ~w(alpha Bravo bus charlie delta Echo Foxtrot golf)
+
+      rename(ctx, "alpha", "hotel")
+      assert names(settled(view)) == ~w(Bravo bus charlie delta Echo Foxtrot golf hotel)
+
+      view = open(ctx.conn, @path <> "?sort=needs")
+      workflow(ctx, "india", false)
+      assert names(settled(view)) == ~w(Bravo Echo hotel delta india bus golf Foxtrot charlie)
+
+      view = open(ctx.conn, @path <> "?sort=changed")
+      rename(ctx, "delta", "juliet")
+      assert hd(names(settled(view))) == "juliet"
+
+      view = open(ctx.conn, @path <> "?sort=changed:asc")
+      rename(ctx, "Echo", "kilo")
+      assert List.last(names(settled(view))) == "kilo"
+
+      view = open(ctx.conn, @path <> "?sort=created:asc")
+      workflow(ctx, "lima", false)
+      assert List.last(names(settled(view))) == "lima"
+
+      view = open(ctx.conn)
+      workflow(ctx, "mike", false)
+      assert hd(names(settled(view))) == "mike"
+    end
+
+    test "past the first page a workflow made elsewhere is only counted where it is not on top",
+         ctx do
+      for n <- 1..14, do: workflow(ctx, "Later #{100 + n}", false)
+
+      for {sort, line?} <- [
+            {"name", false},
+            {"needs", false},
+            {"created:asc", false},
+            {"created", true}
+          ] do
+        view = open(ctx.conn, @path <> "?page=2&sort=#{sort}")
+        shown = names(view)
+        workflow(ctx, "zulu #{sort}", false)
+        settled(view)
+
+        assert {sort, names(view)} == {sort, shown}
+        assert {sort, has_element?(view, "[data-testid=workflows-table-newer]")} == {sort, line?}
+      end
+    end
+
+    test "costs no query more than the list did", ctx do
+      counted = fn path ->
+        SidebarStatus.changed(ctx.site.id)
+        {view, queries} = queries_anywhere(fn -> open(ctx.conn, path) end)
+        GenServer.stop(view.pid)
+        length(queries)
+      end
+
+      plain = counted.(@path)
+
+      for sort <- ~w(created:asc changed changed:asc name name:desc needs),
+          do: assert({sort, counted.(@path <> "?sort=" <> sort)} == {sort, plain})
+    end
+
+    test "is a site admin's own rows only, and every site's for a master", ctx do
+      other = create_site!(name: "shop")
+
+      other_admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      project = create_project!(%{name: "Ops"}, actor: other_admin, tenant: other.id)
+
+      create_workflow!(%{project_id: project.id, name: "bravo theirs"},
+        actor: other_admin,
+        tenant: other.id
+      )
+
+      view = open(ctx.conn, @path <> "?sort=name")
+      assert names(view) == List.insert_at(@by_name, 2, "bravo theirs")
+
+      view = open(log_in(build_conn_for_host(), ctx.admin), @path <> "?sort=name")
+      assert names(view) == @by_name
+      turn(view)
+      assert names(view) == Enum.reverse(@by_name)
+      sort_by(view, "needs")
+      assert names(view) == @needs
+    end
+
+    test "is not shown on the Board, which keeps it for the lanes", ctx do
+      view = open(ctx.conn, @path <> "?sort=name&view=board")
+      refute has_element?(view, "[data-testid=workflows-sort]")
+      assert Enum.filter(names_on_board(view), &(&1 in ~w(Bravo Echo))) == ~w(Bravo Echo)
+
+      view |> filter_form() |> render_change(%{"level" => "1"})
+      assert_patch(view, @path <> "?level=1&sort=name&view=board")
+
+      assert names(open(ctx.conn, @path <> "?sort=name&view=lanes")) == @by_name
+    end
+
+    test "of the archived ones has no Needs you first", ctx do
+      for name <- ~w(delta Echo alpha),
+          do: MishkaAutomation.archive_workflow!(ctx.made[name], opts(ctx))
+
+      view = open(ctx.conn, @path <> "?scope=archived&sort=needs")
+      assert sort_choices(view) == ["Created", "Last changed", "Name"]
+      assert archived_names(view) == ~w(alpha Echo delta)
+
+      turn(view)
+      assert_patch(view, @path <> "?scope=archived&sort=created%3Aasc")
+      assert archived_names(view) == ~w(delta Echo alpha)
+
+      sort_by(view, "name")
+      assert archived_names(view) == ~w(alpha delta Echo)
+
+      assert view |> element("[data-testid=workflows-archived]") |> render() |> unmarked() =~
+               "created just now"
+    end
+
+    defp archived_names(view) do
+      html = view |> element("[data-testid=workflows-archived]") |> render()
+
+      ~w(delta Echo alpha)
+      |> Enum.filter(&(html =~ &1))
+      |> Enum.sort_by(&(html |> :binary.match(&1) |> elem(0)))
+    end
+
+    test "on a phone is a line of its own with 44 px to touch, and is no filter", ctx do
+      view = open(ctx.conn, @path <> "?sort=name")
+
+      assert has_element?(view, ~s(#workflows-sort-form[class*="max-[640px]:w-full"]))
+      assert has_element?(view, ~s(#workflows-sort-form > div[class*="max-[640px]:h-11"]))
+      assert has_element?(view, ~s(#workflows-sort-turn[class*="max-[640px]:min-w-11"]))
+      assert has_element?(view, "label[for=workflows-sort]", "Sort by")
+
+      assert view |> element("#workflows-sort-turn") |> render() |> unmarked() =~
+               ~s(aria-label="A to Z. Change to: Z to A")
+
+      refute has_element?(view, "[data-testid=workflows-more-filters-on]")
+      refute has_element?(view, "[data-testid=workflows-clear]")
+    end
   end
 
   test "the filters live in the address, as #28 names them", ctx do
@@ -2532,7 +2870,17 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
   test "a count that is not read yet is drawn as loading, never as 0" do
     drawn = fn view, read ->
-      state = Map.merge(%{filter_values: %{}, template: nil, total_count: nil}, read)
+      state =
+        Map.merge(
+          %{
+            filter_values: %{},
+            sort_fields: [inserted_at: :desc],
+            template: nil,
+            total_count: nil
+          },
+          read
+        )
+
       static = %{switchable_templates: [], ui_adapter: UIAdapter}
 
       render_component(&WorkflowChrome.view_row/1,

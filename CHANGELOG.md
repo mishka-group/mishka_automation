@@ -3,6 +3,11 @@
 ## 0.0.1
 
 - Initial version
+- The Workflows list shows the newest first and says how it is sorted: "Sort by" Created, Last changed, Name or Needs you
+  first, with a button beside it that turns the order round, and each row says when it was created or last changed. Before,
+  failing workflows always came first, nothing on the page said so, and one you had just made could be on the second page.
+- "Changed 3 h ago" is when a person or an agent changed the workflow. Before, what the engine writes on it, such as runs
+  that wait or a level that drops by itself, counted as a change too.
 - A webhook takes an event sent as a form too, the other content type GitHub offers. Before, the run started with the
   event as one long text, and every workflow made for GitHub ended with "nothing to do".
 - "Try it" of "First review of a pull request" and "Write release notes" reads a small sample change, or a sample release

@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
   @moduledoc """
   The parts of the Workflows page (#28) both of its table templates draw around the rows, from
   the table's state: the view row (Lanes or Board, through the table's own template switcher, Active or Archived with its count, the six state
-  chips with their live counts, "Clear the filters", the result text and "All runs"), the dark
+  chips with their live counts, "Clear the filters", the result text, "Sort by" and "All runs"), the dark
   selection bar, the pages under the lanes, and the step segments and results bars a row and a
   card share.
 
@@ -23,6 +23,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
   alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Templates.WorkflowParts, as: Parts
+  alias MishkaAutomationWeb.UIAdapter
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
 
@@ -78,7 +80,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
   The view row: the Lanes or Board switch (the table's own template switcher,
   `MishkaGervaz.Table.Templates.Shared.render_template_switcher/1`, drawn by
   `MishkaAutomationWeb.UIAdapter.template_switcher/1`), Active or Archived, the six chips, Clear,
-  the result text and All runs.
+  the result text, "Sort by" over the lanes and All runs.
   """
   attr(:state, :map, required: true)
   attr(:static, :map, required: true)
@@ -96,6 +98,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
       |> assign(:picked, filter(state, :state))
       |> assign(:any_filter?, any_filter?(state))
       |> assign(:result, result(state, assigns.view))
+      |> assign(:order, if(assigns.view == :lanes, do: Parts.order(state)))
 
     ~H"""
     <div class="flex flex-wrap items-center gap-2.5" data-testid="workflows-view-row">
@@ -147,19 +150,122 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
       >
         {gettext("Clear the filters")}
       </button>
-      <span class="flex-auto"></span>
-      <span class="text-xs font-medium text-[#6f6d68]" data-testid="workflows-result">{@result}</span>
-      <.link
-        navigate="/admin/dashboard/automation/runs"
-        class="mk-b2 inline-flex h-9 items-center gap-[7px] rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f] no-underline"
-      >
-        <span class={[Components.mono_font(), "text-[11px] text-[#5c5a54]"]}>&gt;_</span>
-        {gettext("All runs")}
-        <Components.glyph name="chevr" size={13} stroke="2" />
-      </.link>
+      <div class={[
+        "flex flex-auto flex-wrap items-center justify-end gap-2.5",
+        @order && "basis-full"
+      ]}>
+        <span
+          class={["text-xs font-medium text-[#6f6d68]", @order && "min-w-0 flex-1"]}
+          data-testid="workflows-result"
+        >
+          {@result}
+          <span :if={match?({:needs, _asc}, @order)} data-testid="workflows-needs-order">
+            · {gettext("failing, waiting, running, then the rest")}
+          </span>
+        </span>
+        <.sort_by :if={@order} order={@order} orders={Lanes.orders(!@archived?)} />
+        <.link
+          navigate="/admin/dashboard/automation/runs"
+          class="mk-b2 inline-flex h-9 items-center gap-[7px] rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f] no-underline"
+        >
+          <span class={[Components.mono_font(), "text-[11px] text-[#5c5a54]"]}>&gt;_</span>
+          {gettext("All runs")}
+          <Components.glyph name="chevr" size={13} stroke="2" />
+        </.link>
+      </div>
     </div>
     """
   end
+
+  attr(:order, :any, required: true)
+  attr(:orders, :list, required: true)
+
+  # What the rows are sorted by, and joined to it the button that turns the order round: one box, as
+  # high as "All runs" beside it. What needs a person first has one way only, so no button. Both send
+  # the page its `"sort"` event with an order's words (`Lanes.order_word/1`).
+  defp sort_by(assigns) do
+    {by, direction} = assigns.order
+
+    assigns =
+      assigns
+      |> assign(:by, by)
+      |> assign(:direction, direction)
+      |> assign(:words, direction_words(assigns.order))
+      |> assign(:turned, Lanes.turned(assigns.order))
+
+    ~H"""
+    <form
+      id="workflows-sort-form"
+      phx-change="sort"
+      phx-submit="sort"
+      class="m-0 flex items-center gap-2 max-[640px]:order-last max-[640px]:w-full"
+      data-testid="workflows-sort"
+    >
+      <label
+        for="workflows-sort"
+        class="flex-none whitespace-nowrap text-[10.5px] font-bold text-[#8a877f]"
+      >
+        {gettext("Sort by")}
+      </label>
+      <div class="flex h-9 items-stretch rounded-[10px] border border-[#ecebe6] bg-white transition-shadow focus-within:border-[#c3c1f0] focus-within:shadow-[0_0_0_3px_rgba(91,87,214,0.1)] max-[640px]:h-11 max-[640px]:flex-1 [&>div]:flex-1">
+        <UIAdapter.select
+          id="workflows-sort"
+          name="sort"
+          value={@by}
+          options={Enum.map(@orders, &{order_label(&1), &1})}
+          class="h-full w-full rounded-[9px] border-0 bg-transparent ps-[13px] text-xs font-bold text-[#3a382f] outline-none"
+        />
+        <button
+          :if={@by != :needs}
+          id="workflows-sort-turn"
+          type="button"
+          phx-click="sort"
+          phx-value-sort={"#{@by}:#{elem(@turned, 1)}"}
+          title={@words}
+          aria-label={
+            gettext("{$now}. Change to: {$other}", now: @words, other: direction_words(@turned))
+          }
+          class="inline-flex flex-none cursor-pointer items-center justify-center gap-1.5 rounded-e-[9px] border-0 border-s border-[#ecebe6] bg-transparent px-[11px] text-xs font-bold text-[#3a382f] outline-none transition-[background] duration-150 hover:bg-[#f7f6f3] focus-visible:bg-[#f2f1fc] focus-visible:text-[#4f4bcc] active:bg-[#f2f1ec] max-[640px]:min-w-11"
+          data-testid="workflows-sort-turn"
+          data-direction={@direction}
+        >
+          <Components.glyph
+            name="down"
+            size={13}
+            stroke="2"
+            class={["transition-transform duration-150", @direction == :asc && "rotate-180"]}
+          />
+          <span class="whitespace-nowrap">{@words}</span>
+        </button>
+      </div>
+      <span class="sr-only" role="status" data-testid="workflows-sorted">{sorted_text(@order)}</span>
+    </form>
+    """
+  end
+
+  defp order_label(:created), do: gettext("Created")
+  defp order_label(:changed), do: gettext("Last changed")
+  defp order_label(:name), do: gettext("Name")
+  defp order_label(:needs), do: gettext("Needs you first")
+
+  defp direction_words({:name, :asc}), do: gettext("A to Z")
+  defp direction_words({:name, :desc}), do: gettext("Z to A")
+  defp direction_words({_time, :desc}), do: gettext("Newest first")
+  defp direction_words({_time, :asc}), do: gettext("Oldest first")
+
+  # Read out by a screen reader when the order changed.
+  defp sorted_text({:created, :desc}), do: gettext("Sorted by created, newest first")
+  defp sorted_text({:created, :asc}), do: gettext("Sorted by created, oldest first")
+  defp sorted_text({:changed, :desc}), do: gettext("Sorted by last changed, newest first")
+  defp sorted_text({:changed, :asc}), do: gettext("Sorted by last changed, oldest first")
+  defp sorted_text({:name, :asc}), do: gettext("Sorted by name, A to Z")
+  defp sorted_text({:name, :desc}), do: gettext("Sorted by name, Z to A")
+
+  defp sorted_text({:needs, _asc}),
+    do:
+      gettext(
+        "Sorted by what needs you: failing first, then waiting for you, then running, then the rest"
+      )
 
   defp chip_label(:healthy), do: gettext("Healthy")
   defp chip_label(:failing), do: gettext("Failing")
