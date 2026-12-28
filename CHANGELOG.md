@@ -973,3 +973,5 @@
 - Removing a start whose line another one needs sends you to the Audit, by its name on the screen.
 - With a window of the step's or the group's panel open over the builder, Delete, undo and the other keys leave the
   canvas behind it alone. It needs the builder that knows the mark `data-pb-over`.
+- Every page writes a day in the order of the reader's language: "Nov 3", "Nov 3, 2026, 14:05". A text kept in a record,
+  such as a reminder or why a level dropped, still says "3 Nov".
