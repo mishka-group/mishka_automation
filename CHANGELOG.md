@@ -14,7 +14,7 @@
   - A workflow that answers "before create" of a page is asked also when a master makes the page.
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
-  - A person's agents are signed out also when an admin or a master sets a new password for them or removes it.
+  - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
 - The Workflows list shows the newest first and says how it is sorted: "Sort by" Created, Last changed, Name or Needs you
   first, with a button beside it that turns the order round, and each row says when it was created or last changed. Before,
   failing workflows always came first, nothing on the page said so, and one you had just made could be on the second page.
