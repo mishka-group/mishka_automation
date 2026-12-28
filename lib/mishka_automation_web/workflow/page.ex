@@ -364,14 +364,21 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   def day_label(_day), do: ""
 
-  @doc ~s(The Version fact: "v14 · changed 3 hr. ago", or "draft · changed 5 min. ago".)
+  @doc """
+  The Version fact: when the live version was published and whether the draft differs from it, "v14 ·
+  published 3 hr. ago · draft has changes", or "Draft · not published yet".
+  """
   @spec version_fact(Workflow.t()) :: String.t()
-  def version_fact(%{live_version: %{number: number}} = workflow),
-    do:
-      gettext("v{$n} · changed {$when}", n: number, when: WorkflowParts.ago(workflow.updated_at))
+  def version_fact(%{live_version: %{number: number, published_at: at}} = workflow) do
+    published = WorkflowParts.ago(at)
 
-  def version_fact(workflow),
-    do: gettext("draft · changed {$when}", when: WorkflowParts.ago(workflow.updated_at))
+    case WorkflowParts.unpublished?(workflow) do
+      true -> gettext("v{$n} · published {$when} · draft has changes", n: number, when: published)
+      false -> gettext("v{$n} · published {$when}", n: number, when: published)
+    end
+  end
+
+  def version_fact(_workflow), do: gettext("Draft · not published yet")
 
   @doc "Who answers its cards, as the workflow names them, or \"Nobody named yet\"."
   @spec answers(Workflow.t()) :: String.t()

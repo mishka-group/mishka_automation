@@ -5,7 +5,8 @@
 defmodule MishkaAutomationWeb.PickersTest do
   @moduledoc """
   The people pickers that offer the person on the page and the masters
-  (`MishkaAutomationWeb.Pickers.people/2`, `MishkaAutomation.Builder.AskSetup.people/2`) read
+  (`MishkaAutomationWeb.Pickers.people/2` and `card_people/2`,
+  `MishkaAutomation.Builder.AskSetup.people/2`) read
   `MishkaCmsCore.Accounts.User`'s `:picker_read`, which no tenant narrows: `:read` with the form's
   site as its tenant leaves out every master (they belong to no site), so a master picked in a
   form of one site showed as a raw id. Each picker of people tells two of one name apart.
@@ -17,6 +18,7 @@ defmodule MishkaAutomationWeb.PickersTest do
 
   @offer_masters [
     &Pickers.people/2,
+    &Pickers.card_people/2,
     &MishkaAutomation.Builder.AskSetup.people/2
   ]
 

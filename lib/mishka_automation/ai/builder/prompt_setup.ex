@@ -499,19 +499,26 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
           resource MishkaCmsCore.Accounts.User
           readonly &AskSetup.looking?/1
           visible &PromptSetup.holds?(&1, :answered_by)
-          display_field &MishkaAutomationWeb.Pickers.person_label/2
+          display_field &MishkaAutomationWeb.Pickers.answerer_label/2
           search_field :email
           mode :search_multi
           load_action :picker_read
-          load &AskSetup.people/2
+          load &MishkaAutomationWeb.Pickers.card_people/2
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Who approves its tools") end
             placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
-            empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
+
+            empty_text fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Nobody who can open Decisions matches. Give a person access on People first."
+              )
+            end
 
             description fn state ->
-              AskSetup.left_empty(state) ||
+              MishkaAutomationWeb.Pickers.shut_out(state, :answered_by) ||
+                AskSetup.left_empty(state) ||
                 dgettext("mishka_gervaz", "Left empty, the person the run acts as answers.")
             end
           end

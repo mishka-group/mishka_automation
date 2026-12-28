@@ -54,7 +54,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   alias MishkaAutomation.AI.Builder.{Offers, OwnerReach}
   alias MishkaAutomation.AI.{Judge, Unanswered}
   alias MishkaAutomation.AI.StepType.Compare
-  alias MishkaAutomation.{Budget, Plugins, ProjectMember}
+  alias MishkaAutomation.{Budget, Decisions, Plugins, ProjectMember}
   alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.Resources.Checks.ProjectRole
@@ -662,7 +662,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
     end)
   end
 
-  # The accounts named that are of this site, or masters.
+  # The accounts named that are of this site, or masters, and can open Decisions to answer.
   defp people(steps, site_id) do
     ids = for "user:" <> id <- names(steps), {:ok, id} <- [Ecto.UUID.cast(id)], do: id
 
@@ -672,7 +672,10 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
       ids ->
         User
-        |> Ash.Query.filter(id in ^ids and (site_id == ^site_id or is_nil(site_id)))
+        |> Ash.Query.filter(
+          id in ^ids and (site_id == ^site_id or is_nil(site_id)) and
+            ^Decisions.People.opens_decisions()
+        )
         |> Ash.Query.select([:id])
         |> Ash.read!(authorize?: false, tenant: nil)
         |> MapSet.new(& &1.id)
@@ -733,12 +736,12 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
       message: gettext("Nobody may approve its tools"),
       detail:
         gettext(
-          "{$tool} asks a person at every call, and nobody it names under Who approves its tools is there.",
+          "{$tool} asks a person at every call, and nobody it names under Who approves its tools can answer.",
           tool: tool
         ),
       suggestion:
         gettext(
-          "Name someone of this site, or leave it empty so the person the run acts as answers."
+          "Name someone of this site who can open Decisions, or leave it empty so the person the run acts as answers."
         ),
       fixes: []
     }

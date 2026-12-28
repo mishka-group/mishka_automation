@@ -2656,7 +2656,13 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     test "who owns it and who answers its cards search the site's people, many answerers at once",
          ctx do
-      mate = create_user!(site_id: ctx.site.id, email: "mate.one@site.test")
+      mate =
+        create_user_with_permissions!(["admin:dashboard:automation:decision"],
+          site_id: ctx.site.id,
+          email: "mate.one@site.test"
+        )
+
+      buyer = create_user!(site_id: ctx.site.id, email: "mate.buyer@site.test")
       elsewhere = create_site!(name: "elsewhere")
       stranger = create_user!(site_id: elsewhere.id, email: "mate.two@elsewhere.test")
 
@@ -2679,11 +2685,13 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
                MishkaAutomation.People.display(mate.email)
              )
 
-      refute has_element?(
-               view,
-               "#new-workflow-form-0-field-answered_by",
-               MishkaAutomation.People.display(stranger.email)
-             )
+      for left_out <- [stranger, buyer] do
+        refute has_element?(
+                 view,
+                 "#new-workflow-form-0-field-answered_by",
+                 MishkaAutomation.People.display(left_out.email)
+               )
+      end
     end
 
     test "a master in one site reads the owner by name, and finds that site's people and the masters",
