@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
   import MishkaCmsCore.Test.Admin
   import MishkaCmsCore.Test.Text
 
+  alias MishkaAutomation.AI.Hooks
   alias MishkaAutomation.Test.{AI, AssistantPage}
   alias MishkaCmsBuilder.EditorSession
   alias MishkaCmsBuilder.States.EditorSessionState
@@ -179,8 +180,12 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
 
   test "a starter is written after what stands in the box, and sends nothing", ctx do
     view = tab(ctx.admin, ctx.page)
+    chip = element(view, "[data-testid=assistant-chip]", "Make it responsive")
     view |> form(@box, %{"form" => %{"text" => "The hero is dull."}}) |> render_change()
-    view |> element("[data-testid=assistant-chip]", "Make it responsive") |> render_click()
+
+    # Only the starter is sent: a text the button was drawn with is older than what was typed since.
+    refute render(chip) =~ "The hero is dull"
+    render_click(chip)
 
     assert has_element?(
              view,
@@ -233,6 +238,47 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
 
     assert has_element?(view, "[data-testid=assistant-tab]", "Switch to Draft")
     refute has_element?(view, @box)
+  end
+
+  test "both tabs of one page may ask, and Published pressed in one takes the box from both",
+       ctx do
+    first = tab(ctx.admin, ctx.page)
+    second = tab(ctx.admin, ctx.page)
+    seen(first)
+    for view <- [first, second], do: assert(has_element?(view, @box))
+
+    render_click(first, "set_stage", %{"stage" => "published"})
+    seen(second)
+    seen(first)
+
+    for view <- [first, second] do
+      refute has_element?(view, @box)
+      assert has_element?(view, "[data-testid=assistant-held]", "Switch to Draft")
+    end
+
+    render_click(second, "set_stage", %{"stage" => "draft"})
+    seen(first)
+    seen(second)
+    for view <- [first, second], do: assert(has_element?(view, @box))
+  end
+
+  test "on Published nothing is kept and no model is asked, the Audit's Fix too", ctx do
+    view = tab(ctx.admin, ctx.page)
+    {:ok, session} = EditorSession.set_stage(session(ctx.page).token, :published)
+    test = self()
+
+    :sys.replace_state(view.pid, fn state ->
+      wish = %{text: "Fix this.", node_id: nil, reason: :audit}
+      send(test, {:taken, Hooks.AssistantTab.take(session, wish, ctx.admin)})
+      state
+    end)
+
+    assert_received {:taken, {:error, sentence}}
+    assert sentence =~ "Switch to Draft"
+    drain()
+    refute_received {:ai_stand_in, _port, _seen}
+    seen(view)
+    refute has_element?(view, "[data-testid=assistant-message]")
   end
 
   test "another page of the same editor has a talk of its own", ctx do

@@ -7,8 +7,8 @@ defmodule MishkaAutomationWeb.AI.Assistant.Head do
   What stands over the talk in the Assistant tab (`MishkaAutomationWeb.AI.AssistantTab`): who answers
   and what it works on, how many of its answers changed the document and whether that is saved, and
   the advanced settings, closed until they are pressed: the model that answers, where it is set for who may
-  set it, and Clear the talk. On a low screen and on a phone the revisions and the settings share a row, so
-  the talk keeps its room.
+  set it, and Clear the talk. Up to 760 pixels of height the paddings are smaller; under 640, and on a
+  phone, the revisions and the settings share a row, so the talk keeps its room.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -37,7 +37,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Head do
   @doc "The head of the tab."
   def head(assigns) do
     ~H"""
-    <div class="flex-none border-b border-(--pb-divider) px-3.5 pb-2.5 pt-3.5">
+    <div class="flex-none border-b border-(--pb-divider) px-3.5 pb-2.5 pt-3.5 [@media(max-height:760px)]:pb-2 [@media(max-height:760px)]:pt-2.5">
       <div class="flex items-center gap-[9px]" data-testid="assistant-head">
         <span class="grid size-7 flex-none place-items-center rounded-[9px] bg-[linear-gradient(140deg,var(--pb-focus-from),var(--pb-focus))] text-(--pb-on-signal)">
           <Panels.icon name={:bolt} size={15} />
@@ -54,11 +54,11 @@ defmodule MishkaAutomationWeb.AI.Assistant.Head do
 
       <div
         :if={@standing}
-        class="mt-[11px] flex flex-col gap-[7px] [@media(max-height:760px)_or_(max-width:767px)]:flex-row"
+        class="mt-[11px] flex flex-col gap-[7px] [@media(max-height:760px)]:mt-2 [@media(max-height:760px)]:gap-[5px] [@media(max-height:639px)_or_(max-width:767px)]:flex-row"
       >
         <div
           data-testid="assistant-revisions"
-          class="flex items-center gap-2 rounded-[10px] border border-(--pb-divider) bg-(--pb-subtle) px-[9px] py-[7px] text-(--pb-text-muted) [@media(max-height:760px)_or_(max-width:767px)]:min-w-0 [@media(max-height:760px)_or_(max-width:767px)]:flex-1"
+          class="flex items-center gap-2 rounded-[10px] border border-(--pb-divider) bg-(--pb-subtle) px-[9px] py-[7px] text-(--pb-text-muted) [@media(max-height:760px)]:py-[5px] [@media(max-height:639px)_or_(max-width:767px)]:min-w-0 [@media(max-height:639px)_or_(max-width:767px)]:flex-1"
         >
           <Panels.icon name={:history} size={13} class="flex-none text-(--pb-focus)" />
           <span class="min-w-0 flex-auto truncate text-[11.5px] font-bold text-(--pb-text-2)">
@@ -67,7 +67,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Head do
               count: @revisions
             )}
           </span>
-          <span class="text-[10.5px] font-semibold [@media(max-height:760px)_or_(max-width:767px)]:hidden">
+          <span class="text-[10.5px] font-semibold [@media(max-height:639px)_or_(max-width:767px)]:hidden">
             {saved(@saved)}
           </span>
         </div>
@@ -79,10 +79,10 @@ defmodule MishkaAutomationWeb.AI.Assistant.Head do
           aria-expanded="false"
           aria-controls={@id <> "-advanced-body"}
           data-testid="assistant-advanced"
-          class="group flex w-full items-center gap-2 rounded-[10px] border border-(--pb-focus-line) bg-(--pb-focus-soft-4) px-[9px] py-[7px] text-(--pb-text-muted) hover:bg-(--pb-focus-soft) max-md:min-h-11 [@media(max-height:760px)_or_(max-width:767px)]:w-auto"
+          class="group flex w-full items-center gap-2 rounded-[10px] border border-(--pb-focus-line) bg-(--pb-focus-soft-4) px-[9px] py-[7px] text-(--pb-text-muted) [@media(max-height:760px)]:py-[5px] hover:bg-(--pb-focus-soft) max-md:min-h-11 [@media(max-height:639px)_or_(max-width:767px)]:w-auto"
         >
           <Panels.icon name={:link} size={13} class="flex-none text-(--pb-focus)" />
-          <span class="min-w-0 flex-1 truncate text-start text-[10.5px] font-bold uppercase tracking-[0.05em] [@media(max-height:760px)_or_(max-width:767px)]:sr-only">
+          <span class="min-w-0 flex-1 truncate text-start text-[10.5px] font-bold uppercase tracking-[0.05em] [@media(max-height:639px)_or_(max-width:767px)]:sr-only">
             {gettext("Advanced settings")}
           </span>
           <span

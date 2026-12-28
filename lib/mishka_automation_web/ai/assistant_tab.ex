@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   `assistant-changed`, `assistant-tried`, `assistant-apart`, `assistant-apart-yes`, `assistant-remember`, `assistant-next`, `assistant-to-do`, `assistant-try`, `assistant-undo`,
   `assistant-undo-sure`, `assistant-undone`, `assistant-budget`, `assistant-cost`, `assistant-doing`,
   `assistant-slow`, `assistant-stop`, `assistant-about`, `assistant-held`, `assistant-box`,
-  `assistant-chip`, `assistant-send`, `assistant-clear`, `assistant-clear-sure`.
+  `assistant-chip`, `assistant-room`, `assistant-send`, `assistant-clear`, `assistant-clear-sure`.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -128,7 +128,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
     new_socket =
       socket
       |> another(assigns.session)
-      |> assign(Map.take(assigns, [:id, :session, :current_user, :editable?]))
+      |> assign(Map.take(assigns, [:id, :session, :current_user, :editable?, :locked]))
       |> open()
       |> stand()
 
@@ -276,7 +276,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
     with %{role: :person, person_id: ^me} <- List.last(messages),
          {:ok, _model} <- assigns.standing,
-         nil <- Open.locked(session),
+         nil <- Open.locked(assigns),
          {:error, sentence} when is_binary(sentence) <-
            Assistant.ask_kept(Open.document(session), person) do
       Parts.say(socket, :error, sentence)
@@ -287,10 +287,10 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
   # What was taken back is known from the history of the page, which goes with the page. So the page
   # that edits keeps it on the answers, whoever pressed Undo or Redo and wherever.
-  defp stand(%{assigns: %{read: :ok, editable?: true} = assigns} = socket) do
+  defp stand(%{assigns: %{read: :ok} = assigns} = socket) do
     %{messages: messages, session: session, site_id: site_id} = assigns
 
-    if is_nil(Open.locked(session)) do
+    if is_nil(Open.locked(assigns)) do
       for back? <- [true, false] do
         messages
         |> Enum.filter(&(&1.taken_back != back? and stood?(&1, session, back?)))
@@ -626,7 +626,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
                 revision={@numbers[message.id]}
                 newest?={message.id == @newest}
                 undo={undo(message, @session)}
-                may_undo?={@editable? and not (@page? and is_binary(@locked))}
+                may_undo?={is_nil(@locked)}
                 may_ask?={@form?}
                 sure={@sure}
                 budget={@budgets[message.id]}
@@ -691,7 +691,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   end
 
   defp drawn(%{messages: messages, session: session} = assigns) do
-    locked = Open.locked(session)
+    locked = Open.locked(assigns)
     newest = Enum.find(Enum.reverse(messages), &(&1.role == :assistant))
     working? = Enum.any?(messages, &(&1.state == :working))
 
