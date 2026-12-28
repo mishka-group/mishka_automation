@@ -256,8 +256,11 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
     end
   end
 
-  @doc "Reads a value of a draft by its string keys, or the same keys as atoms a caller used."
-  @spec get(map(), [String.t()]) :: term()
+  @doc """
+  Reads a value of a draft by its string keys, or the same keys as atoms a caller used. A value of the
+  wrong kind on the way reads as nil.
+  """
+  @spec get(term(), [String.t()]) :: term()
   def get(draft, keys), do: Enum.reduce_while(keys, draft, &read/2)
 
   defp read(key, %{} = current) when is_map_key(current, key),
