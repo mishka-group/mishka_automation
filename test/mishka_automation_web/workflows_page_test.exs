@@ -437,10 +437,10 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       })
 
       for {sort, said} <- [
-            {"changed", "changed 10 min ago"},
-            {"created", "created 3 h ago"},
-            {"name", "created 3 h ago"},
-            {"needs", "created 3 h ago"}
+            {"changed", "changed 10 min. ago"},
+            {"created", "created 3 hr. ago"},
+            {"name", "created 3 hr. ago"},
+            {"needs", "created 3 hr. ago"}
           ] do
         view = open(ctx.conn, @path <> "?q=alpha&sort=" <> sort)
         assert {sort, times(view)} == {sort, [said]}

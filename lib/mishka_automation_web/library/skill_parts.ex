@@ -21,9 +21,9 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   alias MishkaAutomation.Skills
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Decisions.Parts, as: Ago
   alias MishkaAutomationWeb.Evals.Words, as: Evals
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
@@ -75,8 +75,11 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
       <span class="block font-bold">
         {if @skill.off.by,
           do:
-            gettext("Turned off by {$name}, {$ago}", name: @skill.off.by, ago: Ago.ago(@skill.off.at)),
-          else: gettext("Turned off {$ago}", ago: Ago.ago(@skill.off.at))}
+            gettext("Turned off by {$name}, {$ago}",
+              name: @skill.off.by,
+              ago: WorkflowParts.ago(@skill.off.at)
+            ),
+          else: gettext("Turned off {$ago}", ago: WorkflowParts.ago(@skill.off.at))}
       </span>
       <span :if={@skill.off.why} class="block" data-testid="skill-off-why">{@skill.off.why}</span>
       {gettext("No step loads it. The steps that name it run without its rules.")}
@@ -396,7 +399,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
         data-testid="skill-use"
       >
         <span class={["text-[11px] text-[#5c5a54]", Components.mono_font()]}>
-          {Ago.ago(use.inserted_at)}
+          {WorkflowParts.ago(use.inserted_at)}
         </span>
         <span class="min-w-0">
           <span class="block truncate text-[12.5px] font-bold text-[#17161a]">
@@ -811,10 +814,13 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   end
 
   defp when_live(%{state: :live, live_at: %DateTime{} = at}),
-    do: gettext("live since {$ago}", ago: Ago.ago(at))
+    do: gettext("live since {$ago}", ago: WorkflowParts.ago(at))
 
   defp when_live(%{state: :replaced}), do: gettext("replaced, kept so you can go back")
-  defp when_live(%{state: :draft, updated_at: at}), do: gettext("saved {$ago}", ago: Ago.ago(at))
+
+  defp when_live(%{state: :draft, updated_at: at}),
+    do: gettext("saved {$ago}", ago: WorkflowParts.ago(at))
+
   defp when_live(_version), do: nil
 
   attr(:shown, :integer, required: true)

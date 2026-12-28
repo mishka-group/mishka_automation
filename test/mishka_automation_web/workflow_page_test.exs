@@ -2927,7 +2927,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
                view,
                "[data-testid=trust-check][data-met=false]",
                words(
-                 "1 run in a row finished well (needs #{rule.in_a_row}). Run #2 failed 3 h ago, so the count starts again after it."
+                 "1 run in a row finished well (needs #{rule.in_a_row}). Run #2 failed 3 hr. ago, so the count starts again after it."
                )
              )
 
@@ -2967,7 +2967,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
                  view,
                  "[data-testid=trust-check][data-met=false]",
                  words(
-                   "1 run in a row finished well (needs #{rule.in_a_row}). Run #2 finished with a warning 3 h ago, so the count starts again after it."
+                   "1 run in a row finished well (needs #{rule.in_a_row}). Run #2 finished with a warning 3 hr. ago, so the count starts again after it."
                  )
                )
 

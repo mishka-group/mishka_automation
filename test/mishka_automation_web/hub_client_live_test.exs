@@ -44,7 +44,7 @@ defmodule MishkaAutomationWeb.HubClientLiveTest do
     old = hub_key!(ctx, name: "old-caller")
     call!(ctx, old, 12 * 60)
     {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, old)
-    assert status?(view, "last", "Last call 12 min ago")
+    assert status?(view, "last", "Last call 12 min. ago")
 
     fresh = hub_key!(ctx, name: "fresh-caller")
     call!(ctx, fresh, 30)

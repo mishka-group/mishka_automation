@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Words
+  alias MishkaAutomationWeb.Templates.WorkflowParts
 
   @look [:refused, :failed, :ends_soon, :ended]
 
@@ -84,7 +85,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
 
   @doc """
   When a connection was last used, as its row says it: minutes ago within the hour, the time of
-  day today, "yesterday", else days ago.
+  day today, "yesterday", else as `MishkaAutomationWeb.Templates.WorkflowParts.ago/2` says it.
   """
   @spec last_used_text(DateTime.t() | nil, DateTime.t()) :: String.t()
   def last_used_text(at, now \\ DateTime.utc_now())
@@ -95,26 +96,10 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
     days = Date.diff(SiteClock.page_today(now), at |> SiteClock.local() |> DateTime.to_date())
 
     cond do
-      minutes < 1 ->
-        gettext("just now")
-
-      minutes < 60 ->
-        gettext(
-          ".input {$count :number}\n.match $count\none {{1 min ago}}\n* {{{$count} min ago}}",
-          count: minutes
-        )
-
-      days == 0 ->
-        SiteClock.text(at, "%H:%M")
-
-      days == 1 ->
-        gettext("yesterday")
-
-      true ->
-        gettext(
-          ".input {$count :number}\n.match $count\none {{1 day ago}}\n* {{{$count} days ago}}",
-          count: days
-        )
+      minutes < 60 -> WorkflowParts.ago(at, now)
+      days == 0 -> SiteClock.text(at, "%H:%M")
+      days == 1 -> gettext("yesterday")
+      true -> WorkflowParts.ago(at, now)
     end
   end
 

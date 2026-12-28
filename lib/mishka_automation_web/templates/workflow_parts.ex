@@ -500,20 +500,29 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   ## Time
 
-  @doc ~s(How long ago `at` was: "just now", "12 s ago", "5 min ago", "3 h ago" or the day.)
+  @doc """
+  How long ago `at` was: "just now" within a minute (or for no time), "5 min. ago", "3 hr. ago",
+  "yesterday" and "3 days ago" within a week, "on Jul 3" before that.
+  """
   @spec ago(DateTime.t() | nil, DateTime.t()) :: String.t()
   def ago(at, now \\ DateTime.utc_now())
   def ago(nil, _now), do: gettext("just now")
 
   def ago(at, now) do
     case DateTime.diff(now, at) do
-      seconds when seconds < 5 -> gettext("just now")
-      seconds when seconds < 90 -> gettext("{$n} s ago", n: seconds)
-      seconds when seconds < 5400 -> gettext("{$n} min ago", n: div(seconds, 60))
-      seconds when seconds < 86_400 -> gettext("{$n} h ago", n: div(seconds, 3600))
-      _days -> gettext("on {$day}", day: SiteClock.text(at, "%-d %b"))
+      seconds when seconds < 60 -> gettext("just now")
+      seconds when seconds < 3600 -> since(now, seconds - rem(seconds, 60))
+      seconds when seconds < 86_400 -> since(now, seconds - rem(seconds, 3600))
+      seconds when seconds < 604_800 -> short_ago(SiteClock.local(at), now)
+      _older -> gettext("on {$day}", day: Localized.date(at, :MMMd))
     end
   end
+
+  # Localize counts the hours a clock struck between the two, so 61 minutes may read "2 hr. ago": it is
+  # given whole minutes and hours.
+  defp since(now, seconds), do: now |> DateTime.add(-seconds) |> short_ago(now)
+
+  defp short_ago(at, now), do: Localized.ago(at, relative_to: now, format: :short)
 
   ## The form's choices
 

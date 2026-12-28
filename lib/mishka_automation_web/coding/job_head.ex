@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   alias MishkaAutomation.{CodingMachine, CodingTask}
   alias MishkaAutomationWeb.Coding.{ChecksWords, MachineWords, TaskWords}
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Templates.RunRows
+  alias MishkaAutomationWeb.Templates.WorkflowParts
 
   @moving [:planning, :writing, :checking]
   @working [:claimed, :planning, :writing]
@@ -293,7 +293,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
           Components.mono_font()
         ]}
       >
-        {gettext("asked {$when}", when: RunRows.ago(@ask.request.inserted_at))}
+        {gettext("asked {$when}", when: WorkflowParts.ago(@ask.request.inserted_at))}
       </span>
     </section>
     """
@@ -404,7 +404,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       "mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54] [overflow-wrap:anywhere]"
 
   defp side(%{turn: turn}) when turn > 0, do: gettext("turn {$number}", number: turn)
-  defp side(%{last_call_at: at}), do: gettext("heard {$when}", when: RunRows.ago(at))
+  defp side(%{last_call_at: at}), do: gettext("heard {$when}", when: WorkflowParts.ago(at))
 
   defp to_push(%{outside: false}, :person),
     do:
@@ -526,7 +526,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       icon: "clock",
       title:
         gettext("Claimed {$when} by {$who}",
-          when: RunRows.ago(task.claimed_at),
+          when: WorkflowParts.ago(task.claimed_at),
           who: TaskWords.worker(task)
         ),
       text: claimed(task),
@@ -645,7 +645,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   defp silence(task) do
     gettext(
       "Its agent last spoke {$when}, so nothing moves. A claim ends by itself after {$minutes} minutes of silence. You can free the task for another agent, or take it over.",
-      when: RunRows.ago(task.last_call_at),
+      when: WorkflowParts.ago(task.last_call_at),
       minutes: CodingTask.quiet_minutes()
     )
   end

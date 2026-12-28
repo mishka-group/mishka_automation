@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Run.{StepWords, Words}
-  alias MishkaAutomationWeb.Templates.{RunRows, WorkflowParts}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.When
   alias MishkaAutomationWeb.Workflow.{Proof, StepChecks, Uses}
   alias MishkaCmsCore.Localized
@@ -364,7 +364,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   def day_label(_day), do: ""
 
-  @doc ~s(The Version fact: "v14 · changed 3 h ago", or "draft · changed 5 min ago".)
+  @doc ~s(The Version fact: "v14 · changed 3 hr. ago", or "draft · changed 5 min. ago".)
   @spec version_fact(Workflow.t()) :: String.t()
   def version_fact(%{live_version: %{number: number}} = workflow),
     do:
@@ -1332,7 +1332,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp ago(at) when is_binary(at) do
     case NaiveDateTime.from_iso8601(at) do
-      {:ok, naive} -> RunRows.ago(DateTime.from_naive!(naive, "Etc/UTC"))
+      {:ok, naive} -> WorkflowParts.ago(DateTime.from_naive!(naive, "Etc/UTC"))
       _not_a_time -> ""
     end
   end

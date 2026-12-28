@@ -37,6 +37,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomationWeb.Needs
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.{Costs, Page, ReceiptLine, StepWords, Words}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel, Stepper}
@@ -447,7 +448,11 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <.panel_box :if={@kind == :stopped} tone={:mute} icon="pause">
         <:title>{stopped_title(@begun?, @at_name)}</:title>
         <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-stopped-text">
-          {stopped_text(@begun?, stopped_why(@run, @user, @stopped_by), Page.ago(@run.finished_at))}
+          {stopped_text(
+            @begun?,
+            stopped_why(@run, @user, @stopped_by),
+            WorkflowParts.ago(@run.finished_at)
+          )}
           <span :if={@run.error}>{gettext("Why: {$reason}", reason: Errors.readable(@run.error))}</span>
         </p>
         <p
@@ -554,7 +559,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   end
 
   defp finished_title(%{warned: true, finished_at: at}),
-    do: gettext("Finished with a warning {$ago}", ago: Page.ago(at))
+    do: gettext("Finished with a warning {$ago}", ago: WorkflowParts.ago(at))
 
   defp finished_title(%{newer_count: count}) when is_integer(count) and count > 0,
     do:
@@ -564,7 +569,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
       )
 
   defp finished_title(%{finished_at: at}),
-    do: gettext("Finished well {$ago}", ago: Page.ago(at))
+    do: gettext("Finished well {$ago}", ago: WorkflowParts.ago(at))
 
   defp finished_text(run) do
     [took_text(Page.waited_all(run), run), Page.asked_text(run)]

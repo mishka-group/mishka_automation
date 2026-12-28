@@ -3,8 +3,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomationWeb.Templates.WorkflowPartsTest do
-  @moduledoc "The words the workflow pages share: a share of the runs."
+  @moduledoc "The words the workflow pages share: a share of the runs and how long ago."
   use ExUnit.Case, async: true
+
+  import MishkaCmsCore.Localized, only: [unmark: 1]
 
   alias MishkaAutomationWeb.Overview
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -23,6 +25,33 @@ defmodule MishkaAutomationWeb.Templates.WorkflowPartsTest do
       assert Page.share(%{"finished" => finished, "well" => well}) ==
                "#{round(well / finished * 100)}%"
     end
+  end
+
+  test "how long ago reads just now, then whole minutes, hours, days and the day" do
+    now = ~U[2026-11-20 12:00:20Z]
+    ago = &(now |> DateTime.add(-&1) |> WorkflowParts.ago(now) |> unmark())
+
+    assert ago.(0) == "just now"
+    assert ago.(59) == "just now"
+    assert ago.(110) == "1 min. ago"
+    assert ago.(720) == "12 min. ago"
+    assert ago.(61 * 60) == "1 hr. ago"
+    assert ago.(24 * 3600 - 1) == "23 hr. ago"
+    assert ago.(25 * 3600) == "yesterday"
+    assert ago.(2 * 86_400) == "2 days ago"
+    assert ago.(11 * 86_400) == "on Nov 9"
+    assert unmark(WorkflowParts.ago(nil, now)) == "just now"
+  end
+
+  test "a day long ago is said on the clock of the page's site" do
+    late = ~U[2026-11-08 23:30:00Z]
+    now = ~U[2026-11-20 12:00:00Z]
+
+    assert late |> WorkflowParts.ago(now) |> unmark() == "on Nov 8"
+
+    late
+    |> DateTime.shift_zone!("Europe/Berlin")
+    |> then(&assert(&1 |> WorkflowParts.ago(now) |> unmark() == "on Nov 9"))
   end
 
   test "a number is grouped, and none is 0" do

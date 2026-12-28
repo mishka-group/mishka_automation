@@ -454,7 +454,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     called!(ctx, machine, 3)
     view = open(ctx.conn, Routes.machine_path(machine.id))
     seen = view |> element("[data-testid=machine-stat-seen]") |> render() |> Text.unmarked()
-    assert seen =~ "3 min ago"
+    assert seen =~ "3 min. ago"
     refute render(view) =~ "agent is open"
   end
 

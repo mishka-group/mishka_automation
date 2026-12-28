@@ -111,6 +111,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
@@ -2037,29 +2038,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp ago(nil), do: gettext("never yet")
 
-  defp ago(at) do
-    case DateTime.diff(DateTime.utc_now(), at, :minute) do
-      minutes when minutes < 1 ->
-        gettext("just now")
-
-      minutes when minutes < 60 ->
-        gettext(
-          ".input {$count :number}\n.match $count\none {{1 min ago}}\n* {{{$count} min ago}}",
-          count: minutes
-        )
-
-      minutes when minutes < 1440 ->
-        gettext(".input {$count :number}\n.match $count\none {{1 h ago}}\n* {{{$count} h ago}}",
-          count: div(minutes, 60)
-        )
-
-      minutes ->
-        gettext(
-          ".input {$count :number}\n.match $count\none {{1 day ago}}\n* {{{$count} days ago}}",
-          count: div(minutes, 1440)
-        )
-    end
-  end
+  defp ago(at), do: WorkflowParts.ago(at)
 
   # A day and a clock time, said in the time zone of the connection's site.
   defp day(nil, _zone), do: ""
