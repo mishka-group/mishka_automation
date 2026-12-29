@@ -52,6 +52,7 @@ whether it is current.
 | [artifacts/](artifacts/README.md) | illustrated guides, one folder per slug; optional reading | current |
 | [artifacts/guides/workflows/](artifacts/guides/workflows/index.html) | slug workflows: the Workflows page for a CMS admin on the first day, with a developer part in each section | current |
 | [artifacts/guides/editor/](artifacts/guides/editor/index.html) | slug editor: the workflow builder for a CMS admin on the first day, with a developer part in each section | current |
+| [artifacts/guides/starts/](artifacts/guides/starts/index.html) | slug starts: how a workflow starts, for a CMS admin on the first day, with a developer part in each section | current |
 | [artifacts/mcp-hub-guide/](artifacts/mcp-hub-guide/index.html) | slug mcp-hub-guide: an illustrated first-day guide to the MCP hub, section by section | current |
 | [artifacts/archive/automation-test-guide/](artifacts/archive/automation-test-guide/index.html) | slug automation-test-guide, old, kept for reference: test every page that is not AI, step by step, as master and site admin | current |
 | [artifacts/archive/mcp-hub-real-agent-test/](artifacts/archive/mcp-hub-real-agent-test/index.html) | slug mcp-hub-real-agent-test, old, kept for reference: an illustrated first-time guide to the MCP hub, each step on a marked screenshot, then a short real-agent (Claude Code) checklist with Pass/Broken marks and a copyable report | current |
