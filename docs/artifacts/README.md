@@ -38,6 +38,7 @@ A guide is made when its section is asked for.
 | [checks](guides/11-checks/index.html) | Checks and learning, for a CMS admin on the first day: what a check is, check packs, findings and "known", a model as judge, lessons from refusals, prompt versions, checks on a step and on a run, one real story of a text its check held |
 | [evals](guides/12-evals/index.html) | Evals, for a CMS admin on the first day: what an eval is and how it differs from a check, a normal test and a benchmark, writing a case, running a suite, reading a result, before a publish, night runs, trying another model, Safety, costs, one real story |
 | [knowledge](guides/13-knowledge/index.html) | Knowledge, for a CMS admin on the first day: memories and notes, capture, sources and files, search by words and by meaning, sharing and its cards, the workflow steps and the AI step's memory, which rule wins, money, plugins, one real story |
+| [projects](guides/14-projects/index.html) | Projects, for a CMS admin on the first day: what a project is and is not, the list, making and renaming, people and roles, its workflows, where else it shows (filters, memory, budget), deleting, General, which rule wins, a drawer card of your own, one real story |
 | [mcp-hub-guide](mcp-hub-guide/index.html) | an illustrated first-day guide to the MCP hub, section by section: connect an agent, keys, rules, made MCPs, clients, the Library, the builders' Assistant tab |
 
 ## How to make the next guide
