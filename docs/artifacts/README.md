@@ -18,7 +18,6 @@ Every artifact is listed in [../INDEX.md](../INDEX.md) with its slug. Every labe
 - One guide per section, under `guides/`. Its number is its place in the reading order, for a person who is new: 01 is read first, and each guide links the one before and the one after.
 - An old guide moves to `archive/` only once its new one is ready.
 - The words and pictures of an old guide are checked again before the new one uses them.
-- `knowledge-guide` and `knowledge-developer-guide` become one guide; the developer one goes inside its closed "For developers" parts.
 
 ## Guides
 
@@ -38,9 +37,8 @@ A guide is made when its section is asked for.
 | [autonomy-levels](guides/10-autonomy-levels/index.html) | Autonomy levels and budgets, for a CMS admin on the first day: what each of the four levels asks before, asking to go up, raising and lowering, the list of things that are never allowed, money limits and where the money goes, one real story at level 1 |
 | [checks](guides/11-checks/index.html) | Checks and learning, for a CMS admin on the first day: what a check is, check packs, findings and "known", a model as judge, lessons from refusals, prompt versions, checks on a step and on a run, one real story of a text its check held |
 | [evals](guides/12-evals/index.html) | Evals, for a CMS admin on the first day: what an eval is and how it differs from a check, a normal test and a benchmark, writing a case, running a suite, reading a result, before a publish, night runs, trying another model, Safety, costs, one real story |
+| [knowledge](guides/13-knowledge/index.html) | Knowledge, for a CMS admin on the first day: memories and notes, capture, sources and files, search by words and by meaning, sharing and its cards, the workflow steps and the AI step's memory, which rule wins, money, plugins, one real story |
 | [mcp-hub-guide](mcp-hub-guide/index.html) | an illustrated first-day guide to the MCP hub, section by section: connect an agent, keys, rules, made MCPs, clients, the Library, the builders' Assistant tab |
-| [knowledge-guide](knowledge-guide/index.html) | an illustrated first-day guide to Knowledge and one note: memories, Capture in five steps, sources, Find a note, scopes, sharing wider, what runs read, Settings, a master and a site admin, a phone |
-| [knowledge-developer-guide](knowledge-developer-guide/index.html) | an illustrated, interactive guide to Knowledge for a developer seeing it the first time: the pipeline, memory types and scopes, search and its score (with a score toy), the vector model from llm_db with a connection and the cost card, evals, Knowledge in a workflow with the sandbox and each step's input and output, testing from Claude Code over the MCP hub, ten plugin points with code and the test kit, a try-it checklist with a copyable report, and known gaps; 53 marked screenshots with numbered pointers |
 
 ## How to make the next guide
 
@@ -76,5 +74,7 @@ Before the first section, one closed "For developers: the whole picture": a draw
 | [mcp-hub-real-agent-test](archive/mcp-hub-real-agent-test/index.html) | the MCP hub for a first-time visitor: 15 steps, each on a marked screenshot (find the hub, connect an agent, keys, clients and revoke, MCP cards, what an agent may do, rules, decision cards, an MCP of your own, open to agents, calls, a site admin's view), then a real-agent checklist with Pass/Broken marks and a copyable report |
 | [workflow-builder-guide](archive/workflow-builder-guide/index.html) | the first guide to the workflow builder; `guides/02-editor/` took its place |
 | [ai-steps-guide](archive/ai-steps-guide/index.html) | the older illustrated guide to the AI steps (money, models, errors); `guides/04-steps/` took its place |
+| [knowledge-guide](archive/knowledge-guide/index.html) | an illustrated first-day guide to Knowledge and one note: memories, Capture in five steps, sources, Find a note, scopes, sharing wider, what runs read, Settings, a master and a site admin, a phone; `guides/13-knowledge/` took its place |
+| [knowledge-developer-guide](archive/knowledge-developer-guide/index.html) | an illustrated, interactive guide to Knowledge for a developer seeing it the first time: the pipeline, memory types and scopes, search and its score (with a score toy), the vector model from llm_db with a connection and the cost card, evals, Knowledge in a workflow with the sandbox and each step's input and output, testing from Claude Code over the MCP hub, ten plugin points with code and the test kit, a try-it checklist with a copyable report, and known gaps; 53 marked screenshots with numbered pointers; `guides/13-knowledge/` took its place |
 
 A "Gap." callout in a guide links its GitHub issue and has a line in [../../TODO.md](../../TODO.md); the PR that fixes the gap removes both (see AGENTS.md, "Known gaps").

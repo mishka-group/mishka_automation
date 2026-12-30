@@ -16,7 +16,7 @@ mishka-group/mishka_cms_core#228 (`feat/agent-panel-parity`).
   Archive are the boards' outlined 40 px buttons; core's record tabs are 41 px
   (`leading-[normal]`). 0 values above 1 px apart (`docs/knowledge-board-check.md`).
 - **`config/test.exs` reads `POSTGRES_PORT`** so a `:scale` run can use a cluster of its own.
-- **The guide:** `docs/artifacts/knowledge-guide/` (18 pictures from :4030, both roles, a phone).
+- **The guide:** `docs/artifacts/archive/knowledge-guide/` (18 pictures from :4030, both roles, a phone).
 
 ## Measured
 
