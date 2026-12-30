@@ -3,7 +3,8 @@
 Illustrated guides that people and agents may read. Reading them is optional: no task depends on one.
 
 ```
-docs/artifacts/guides/<section>/   the new format, one folder per section of Automation
+docs/artifacts/guides/<NN>-<section>/   the new format, one folder per section, numbered in reading order
+docs/artifacts/guides/index.html        the start page: every guide in its order
 docs/artifacts/archive/<slug>/     old pages, kept for reference
 docs/artifacts/<slug>/             older guides, until the new guide of their section is ready
 ```
@@ -14,7 +15,7 @@ Every artifact is listed in [../INDEX.md](../INDEX.md) with its slug. Every labe
 
 ## The rules of the folders
 
-- One guide per section, under `guides/`.
+- One guide per section, under `guides/`. Its number is its place in the reading order, for a person who is new: 01 is read first, and each guide links the one before and the one after.
 - An old guide moves to `archive/` only once its new one is ready.
 - The words and pictures of an old guide are checked again before the new one uses them.
 - `knowledge-guide` and `knowledge-developer-guide` become one guide; the developer one goes inside its closed "For developers" parts.
@@ -25,22 +26,22 @@ A guide is made when its section is asked for.
 
 | Slug | Holds |
 |---|---|
-| [workflows](guides/workflows/index.html) | Workflows for a CMS admin on the first day: two tours with numbered pointers, one example done from nothing to a run, a real example in every section, and a closed "For developers" part in each |
-| [editor](guides/editor/index.html) | the workflow builder for a CMS admin on the first day: two tours with numbered pointers, one workflow changed and published step by step, every step of the Library, Lua scripts, memory runs, and a closed "For developers" part |
-| [starts](guides/starts/index.html) | how a workflow starts, for a CMS admin on the first day: by hand, a schedule, a CMS event before and after, a webhook, a signal, why nothing started, and a closed "For developers" part in each |
-| [steps](guides/steps/index.html) | every step of the workflow editor, for a CMS admin on the first day: a finder, one table, each step with its settings, a real run and common mistakes, groups, conditions and loops, a bigger workflow, and closed "For developers" parts |
-| [runs](guides/runs/index.html) | runs, for a CMS admin on the first day: a "My run…" finder, every state, the list, the page of one run, why a run stopped, answering, running again, stopping, waiting, private values and keeping, one story from a failed run to a good one, and closed "For developers" parts |
-| [decisions](guides/decisions/index.html) | Decisions, for a CMS admin on the first day: a "My card…" finder, every card state, the page, one card at a time, every answer, who may answer, time and reminders, the settings, one story, and closed "For developers" parts |
-| [templates](guides/templates/index.html) | Templates, for a CMS admin on the first day: an "I want to…" finder, the page, one template from top to bottom, a searchable table of all 28 built-in ones, five in depth with real runs (one with AI), the try, the Use window, one story to a second workflow from your own template, saving and managing your own, rights and other sites, a template from an extension, and closed "For developers" parts |
-| [settings](guides/settings/index.html) | Settings, for a CMS admin on the first day: an "I want to…" finder, which value wins, the page and its switch, connections, models, limits, triggers, channels, plugins, the step pipeline, rights, the CMS Settings keys, 134 settings in one searchable table, one story with a real run, and closed "For developers" parts; Models, Connections and Channels are described from the code, not pictured |
-| [library](guides/library/index.html) | the Library, for a CMS admin on the first day: an "I want to…" finder, the page and the editor's panel, one step type, one tool, a searchable table of every public extension's tools, skills with versions, giving both to an AI step, the rules on tools, one story with two real runs, rights, a tool, step type and skill from an extension, and closed "For developers" parts |
+| [workflows](guides/01-workflows/index.html) | Workflows for a CMS admin on the first day: two tours with numbered pointers, one example done from nothing to a run, a real example in every section, and a closed "For developers" part in each |
+| [editor](guides/02-editor/index.html) | the workflow builder for a CMS admin on the first day: two tours with numbered pointers, one workflow changed and published step by step, every step of the Library, Lua scripts, memory runs, and a closed "For developers" part |
+| [starts](guides/03-starts/index.html) | how a workflow starts, for a CMS admin on the first day: by hand, a schedule, a CMS event before and after, a webhook, a signal, why nothing started, and a closed "For developers" part in each |
+| [steps](guides/04-steps/index.html) | every step of the workflow editor, for a CMS admin on the first day: a finder, one table, each step with its settings, a real run and common mistakes, groups, conditions and loops, a bigger workflow, and closed "For developers" parts |
+| [runs](guides/05-runs/index.html) | runs, for a CMS admin on the first day: a "My run…" finder, every state, the list, the page of one run, why a run stopped, answering, running again, stopping, waiting, private values and keeping, one story from a failed run to a good one, and closed "For developers" parts |
+| [decisions](guides/06-decisions/index.html) | Decisions, for a CMS admin on the first day: a "My card…" finder, every card state, the page, one card at a time, every answer, who may answer, time and reminders, the settings, one story, and closed "For developers" parts |
+| [templates](guides/07-templates/index.html) | Templates, for a CMS admin on the first day: an "I want to…" finder, the page, one template from top to bottom, a searchable table of all 28 built-in ones, five in depth with real runs (one with AI), the try, the Use window, one story to a second workflow from your own template, saving and managing your own, rights and other sites, a template from an extension, and closed "For developers" parts |
+| [settings](guides/08-settings/index.html) | Settings, for a CMS admin on the first day: an "I want to…" finder, which value wins, the page and its switch, connections, models, limits, triggers, channels, plugins, the step pipeline, rights, the CMS Settings keys, 134 settings in one searchable table, one story with a real run, and closed "For developers" parts; Models, Connections and Channels are described from the code, not pictured |
+| [library](guides/09-library/index.html) | the Library, for a CMS admin on the first day: an "I want to…" finder, the page and the editor's panel, one step type, one tool, a searchable table of every public extension's tools, skills with versions, giving both to an AI step, the rules on tools, one story with two real runs, rights, a tool, step type and skill from an extension, and closed "For developers" parts |
 | [mcp-hub-guide](mcp-hub-guide/index.html) | an illustrated first-day guide to the MCP hub, section by section: connect an agent, keys, rules, made MCPs, clients, the Library, the builders' Assistant tab |
 | [knowledge-guide](knowledge-guide/index.html) | an illustrated first-day guide to Knowledge and one note: memories, Capture in five steps, sources, Find a note, scopes, sharing wider, what runs read, Settings, a master and a site admin, a phone |
 | [knowledge-developer-guide](knowledge-developer-guide/index.html) | an illustrated, interactive guide to Knowledge for a developer seeing it the first time: the pipeline, memory types and scopes, search and its score (with a score toy), the vector model from llm_db with a connection and the cost card, evals, Knowledge in a workflow with the sandbox and each step's input and output, testing from Claude Code over the MCP hub, ten plugin points with code and the test kit, a try-it checklist with a copyable report, and known gaps; 53 marked screenshots with numbered pointers |
 
 ## How to make the next guide
 
-The reader is a CMS admin whose English may be simple and who never saw the page. Short sentences, everyday words, "you". No jargon outside "For developers". Every label exactly as on the screen. `guides/workflows/` is the pattern to copy.
+The reader is a CMS admin whose English may be simple and who never saw the page. Short sentences, everyday words, "you". No jargon outside "For developers". Every label exactly as on the screen. `guides/01-workflows/` is the pattern to copy.
 
 **The parts, in this order:** what the section is, with one everyday example and one picture; the "Your CMS address" field; the tour (a screenshot with numbered pointers and an arrow, Previous, Next, arrow keys, "3 of 9", the same text as a list); "Do it once with me" (one example from nothing to a result, each step with its picture, "You should see" and a tick box the browser keeps); one section for every part of the page, with no control left out; how it connects to its neighbours; questions, words and "Known gaps".
 
@@ -70,7 +71,7 @@ Before the first section, one closed "For developers: the whole picture": a draw
 |---|---|
 | [automation-test-guide](archive/automation-test-guide/index.html) | a hands-on test of every page that is not AI, as master and as site admin, with Pass/Broken marks and a copyable report |
 | [mcp-hub-real-agent-test](archive/mcp-hub-real-agent-test/index.html) | the MCP hub for a first-time visitor: 15 steps, each on a marked screenshot (find the hub, connect an agent, keys, clients and revoke, MCP cards, what an agent may do, rules, decision cards, an MCP of your own, open to agents, calls, a site admin's view), then a real-agent checklist with Pass/Broken marks and a copyable report |
-| [workflow-builder-guide](archive/workflow-builder-guide/index.html) | the first guide to the workflow builder; `guides/editor/` took its place |
-| [ai-steps-guide](archive/ai-steps-guide/index.html) | the older illustrated guide to the AI steps (money, models, errors); `guides/steps/` took its place |
+| [workflow-builder-guide](archive/workflow-builder-guide/index.html) | the first guide to the workflow builder; `guides/02-editor/` took its place |
+| [ai-steps-guide](archive/ai-steps-guide/index.html) | the older illustrated guide to the AI steps (money, models, errors); `guides/04-steps/` took its place |
 
 A "Gap." callout in a guide links its GitHub issue and has a line in [../../TODO.md](../../TODO.md); the PR that fixes the gap removes both (see AGENTS.md, "Known gaps").

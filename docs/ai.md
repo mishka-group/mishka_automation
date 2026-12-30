@@ -6,7 +6,7 @@ ADR 0041 (AI is one folder behind installer events), 0042 (a provider is a row, 
 connection, a job names a model), 0043 (an agent is one step, one piece a turn), 0044 (a tool call
 runs once) and 0045 (a held call waits). What each fence keeps out:
 [ai-security-review.md](ai-security-review.md). For a site owner:
-[the AI steps in the guide to every step](artifacts/guides/steps/index.html#ai).
+[the AI steps in the guide to every step](artifacts/guides/04-steps/index.html#ai).
 
 | I want to | Read |
 |---|---|
