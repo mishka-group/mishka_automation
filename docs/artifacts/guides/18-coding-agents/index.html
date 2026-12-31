@@ -1,0 +1,240 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+
+SPDX-License-Identifier: Apache-2.0
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coding agents: a guide with real examples</title>
+<style>:root{color-scheme:light dark}
+:root{color-scheme:light dark}
+:root{color-scheme:light dark}
+:root{color-scheme:light dark}
+:root{--bg:#f6f5f1;--card:#fff;--line:#e6e4de;--text:#17161a;--muted:#5c5a54;--accent:#4f4bcc;--accent2:#625ee0;--soft:#f2f1fc;--ok:#177a53;--okbg:#edf7f1;--bad:#a23a52;--badbg:#fbeef1;--warn:#8a5a00;--warnbg:#fdf3dc;--code:#f2f1ec;--mark:#e8593c}
+@media (prefers-color-scheme:dark){:root{--bg:#141316;--card:#1c1b20;--line:#33313a;--text:#eeece7;--muted:#aaa69e;--accent:#a5a2f5;--accent2:#625ee0;--soft:#25233a;--ok:#6fd3a8;--okbg:#16302a;--bad:#f09bb0;--badbg:#38202a;--warn:#f0c36a;--warnbg:#33290f;--code:#24232a;--mark:#ff7a5c}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:4rem}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:break-word}
+a{color:var(--accent)}
+h1,h2{font-family:Newsreader,"Iowan Old Style",Georgia,serif;line-height:1.15;font-weight:600}
+h1{font-size:clamp(2rem,6vw,3.2rem);margin:.2em 0}
+h2{font-size:clamp(1.5rem,4vw,2.1rem);margin:0 0 .6em}
+h3,h4{line-height:1.3;margin:1.2em 0 .5em}
+.wrap{max-width:1440px;margin:auto}
+.top{position:sticky;top:0;z-index:20;background:var(--card);border-bottom:1px solid var(--line)}
+.contents{display:block;margin:.4rem 1rem;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:10px;padding:.35rem .9rem;font-weight:700;font-size:.9rem}
+.top nav{display:none;flex-direction:column;max-height:75vh;overflow-y:auto;padding:0 1rem .6rem;scrollbar-width:none}
+.top nav::-webkit-scrollbar{display:none}
+.top.open nav{display:flex}
+.top a{text-decoration:none;font-size:.85rem;font-weight:600;color:var(--muted);padding:.28rem .7rem;border-radius:10px;line-height:1.35}
+.top a:hover,.top a:focus-visible,.top a[aria-current="true"]{background:var(--soft);color:var(--accent)}
+@media (min-width:1100px){
+html{scroll-padding-top:1rem}
+.wrap{display:grid;grid-template-columns:220px minmax(0,1fr)}
+.top{align-self:start;height:100vh;background:transparent;border:0;overflow:hidden}
+.contents{display:none}
+.top nav{display:flex;max-height:100vh;padding:1.5rem .6rem 1rem}
+.panel{top:1rem!important}
+}
+main{max-width:1180px;width:100%;margin:auto;padding:1.5rem 1rem 4rem;min-width:0}
+.eyebrow{color:var(--accent);font-weight:700;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;margin:0}
+.part{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:clamp(1rem,3vw,2rem);margin:1.5rem 0;min-width:0}
+.addr{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;font-size:.95rem}
+.addr input{font:inherit;padding:.45rem .7rem;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);min-width:0;width:18rem;max-width:100%}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--accent2);outline-offset:2px}
+table.t{width:100%;border-collapse:collapse;font-size:.95rem;margin:.8rem 0}
+.t th,.t td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:.5rem .6rem}
+code,pre{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:.86em}
+code{background:var(--code);border-radius:5px;padding:.05em .3em}
+pre{background:var(--code);border-radius:12px;padding:1rem;overflow-x:auto}
+pre code{background:none;padding:0;overflow-wrap:normal}
+.chip{display:inline-block;border-radius:999px;padding:.05rem .7rem;font-size:.85rem;font-weight:700;background:var(--code);white-space:nowrap}
+.chip.g{background:var(--okbg);color:var(--ok)}.chip.r{background:var(--badbg);color:var(--bad)}.chip.a{background:var(--warnbg);color:var(--warn)}.chip.b{background:var(--soft);color:var(--accent)}
+figure.shot{margin:1rem 0;max-width:100%}
+figure.shot img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:12px}
+figure.shot.narrow{max-width:480px}
+figure.shot.phone{max-width:300px}
+figcaption{font-size:.85rem;color:var(--muted);margin-top:.35rem}
+.zoom{display:block;width:100%;border:0;padding:0;background:none;cursor:zoom-in}
+.gifbox{position:relative}
+.play{position:absolute;left:.7rem;bottom:.7rem;border:0;border-radius:999px;background:var(--accent2);color:#fff;font-weight:700;padding:.45rem 1rem;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.real{border:1px solid var(--line);border-left:5px solid var(--accent2);background:var(--soft);border-radius:14px;padding:1rem clamp(.8rem,2.5vw,1.4rem);margin:1.4rem 0;min-width:0}
+.real .tag{margin:0;font-size:.75rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.real h4{margin:.2rem 0 .4rem;font-size:1.15rem}
+.pics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:0 1rem;align-items:start}
+details.dev{border:1px dashed var(--line);border-radius:14px;margin-top:1.2rem;background:var(--bg)}
+details.dev>summary{cursor:pointer;padding:.7rem 1rem;font-weight:700}
+.devin{padding:0 1rem 1rem;font-size:.93rem}
+.note{font-size:.85rem;color:var(--muted)}
+details.q{border-bottom:1px solid var(--line);padding:.5rem 0}
+details.q summary{cursor:pointer;font-weight:600}
+dt{font-weight:700}dd{margin:0 0 .6rem}
+/* tour */
+.tour{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:1rem;align-items:start;margin:1rem 0}
+.stage{position:relative;min-width:0}
+.stage>img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:12px}
+.pin{position:absolute;transform:translate(-75%,-70%);width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:var(--accent2);color:#fff;font-size:.75rem;font-weight:800;padding:0;box-shadow:0 1px 6px rgba(0,0,0,.4);z-index:3}
+.pin[aria-current="step"]{background:var(--mark);transform:translate(-75%,-70%) scale(1.2)}
+.hl{position:absolute;border:3px solid var(--mark);border-radius:8px;box-shadow:0 0 0 4px rgba(232,89,60,.2);pointer-events:none;z-index:2}
+.arrow{position:absolute;width:44px;height:44px;pointer-events:none;z-index:2;fill:none;stroke:var(--mark);stroke-width:6;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 2px #fff)}
+.panel{background:var(--soft);border-radius:14px;padding:1rem;position:sticky;top:4rem;min-width:0;font-size:.93rem}
+.panel h4{margin:.1rem 0 .5rem;font-size:1.15rem}
+.panel p{margin:.4rem 0}
+.count{font-weight:800;color:var(--accent);font-size:.8rem}
+.crop{overflow:hidden;border:1px solid var(--line);border-radius:10px;background:var(--card);max-height:170px}
+.crop img{display:block;max-width:none}
+.nav{display:flex;gap:.5rem;margin-top:.8rem}
+.nav button,.node{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;padding:.5rem .8rem;font-weight:700}
+.nav button{flex:1}
+/* steps */
+ol.do{list-style:none;padding:0;counter-reset:s}
+.step{counter-increment:s;border-top:1px solid var(--line);padding:1rem 0}
+.step label{display:flex;gap:.7rem;cursor:pointer}
+.step label span::before{content:"Step " counter(s) ". ";color:var(--accent);font-weight:800}
+.step input{width:1.3rem;height:1.3rem;flex:none;margin-top:.15rem;accent-color:var(--accent2)}
+.see{margin:.4rem 0 0 2rem}
+.steppics{margin-left:2rem;max-width:620px}
+.steppics figure.shot.narrow{max-width:420px}
+:root{--a:44px}
+.mbox{position:relative}
+.mbox .hl{display:block;box-sizing:border-box}
+.mbox .arrow{width:var(--a);height:var(--a)}
+.num{position:absolute;transform:translate(-75%,-70%);width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:var(--mark);color:#fff;font-size:.75rem;font-weight:800;display:flex;align-items:center;justify-content:center;line-height:1;box-shadow:0 1px 6px rgba(0,0,0,.4);z-index:3;pointer-events:none}
+.devin h5{font-size:.95rem;margin:1.3rem 0 .4rem;color:var(--accent)}
+.devin ul{margin:.3rem 0;padding-left:1.2rem}
+.devin li{margin:.25rem 0}
+.gb{margin:.5rem 0 0;font-weight:800}
+ol.flow{display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;list-style:none;padding:0 1.2rem 0 0!important;margin:.4rem 0}
+ol.flow li{position:relative;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:.3rem .6rem;margin:0;line-height:1.35}
+ol.flow li small{display:block;color:var(--muted);font-size:.68rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em}
+ol.flow li:not(:last-child)::after{content:"\2192";position:absolute;right:-1.15rem;top:50%;transform:translateY(-50%);color:var(--accent);font-weight:800}
+.layers{display:flex;flex-wrap:wrap;gap:.8rem;align-items:stretch}
+.layers ol{flex:2 1 280px;list-style:none;padding:0;margin:0}
+.layers ol li{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:.45rem .8rem;margin:0}
+.layers ol li+li{margin-top:1.5rem;position:relative}
+.layers ol li+li::before{content:"\2193";position:absolute;top:-1.45rem;left:50%;color:var(--accent);font-weight:800}
+.layers b{display:block}
+.side-ev{flex:1 1 200px;border:2px dashed var(--accent2);border-radius:10px;padding:.8rem;display:flex;flex-direction:column;justify-content:center;gap:.3rem}
+.t.stack code{overflow-wrap:anywhere}
+.progress{font-weight:700}
+.net{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem}
+.hub{grid-column:1/-1;text-align:center;font-weight:800;background:var(--accent2);color:#fff;border-radius:14px;padding:.8rem}
+.node[aria-pressed="true"]{background:var(--soft);border-color:var(--accent2)}
+.netout{background:var(--soft);border-radius:12px;padding:.8rem 1rem}
+dialog.big{border:0;border-radius:14px;padding:.5rem;background:var(--card);color:var(--text);max-width:96vw;max-height:96vh}
+dialog.big .mbox{width:max-content;max-width:100%;margin:auto}
+dialog.big img{display:block;max-width:100%;max-height:84vh;width:auto;height:auto}
+dialog.big::backdrop{background:rgba(0,0,0,.7)}
+dialog.big button{display:block;margin:0 0 .4rem auto;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);padding:.3rem .9rem}
+@media (max-width:900px){.tour{grid-template-columns:minmax(0,1fr)}.panel{position:static}.net{grid-template-columns:repeat(2,minmax(0,1fr))}.steppics,.see{margin-left:0}.pin,.num{width:20px;height:20px;font-size:.62rem}}
+@media (max-width:700px){.t.stack,.t.stack tbody,.t.stack tr,.t.stack td{display:block;width:100%}.t.stack thead{display:none}.t.stack tr{border:1px solid var(--line);border-radius:10px;margin:.5rem 0;padding:.3rem 0;background:var(--card)}.t.stack td{border:0;padding:.15rem .7rem}.t.stack td+td::before{content:attr(data-h) ": ";font-weight:800;color:var(--muted)}}
+@media (max-width:520px){:root{--a:26px}body{font-size:16px}.mbox .hl{border-width:2px}.num{width:16px;height:16px;font-size:.55rem;border-width:1px}.t:not(.stack){display:block;overflow-x:auto}.t{font-size:.85rem}.t th,.t td{padding:.4rem .25rem}.pin{width:17px;height:17px;font-size:.55rem;border-width:1px}.tour .arrow{width:28px;height:28px}}
+
+.tour.step{grid-template-columns:minmax(0,340px) minmax(0,1fr)}
+.tour.step .stage{max-width:340px}
+@media (max-width:760px){.tour.step{grid-template-columns:minmax(0,1fr)}}
+article.st{border-top:2px solid var(--line);padding-top:1rem;margin-top:2.2rem;scroll-margin-top:4rem}
+article.st h3{font-size:1.45rem;margin:.2rem 0}
+article.st h4{margin:1.1rem 0 .3rem}
+.kicker{font-size:.75rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.6rem;margin:.8rem 0}
+.facts>div{background:var(--soft);border-radius:12px;padding:.6rem .8rem;font-size:.93rem;min-width:0}
+.facts b{display:block}
+pre{max-width:100%;overflow-x:auto}
+code{overflow-wrap:anywhere}
+pre code{overflow-wrap:normal}
+.finder input{font:inherit;width:100%;box-sizing:border-box;padding:.6rem .8rem;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text)}
+.finder ul{list-style:none;padding:0;margin:.5rem 0;max-height:20rem;overflow:auto}
+.finder li{padding:.4rem .2rem;border-bottom:1px solid var(--line)}
+.finder li span{color:var(--muted,inherit);opacity:.8}
+.seeit{font-size:.9rem}
+
+#tools table td:first-child{min-width:215px}#tools table td:first-child code{overflow-wrap:anywhere;font-size:.8em}@media(max-width:700px){#tools table td:first-child{min-width:0}}</style>
+</head>
+<body>
+<div class="wrap">
+<div class="top"><button type="button" class="contents" aria-expanded="false" aria-controls="toc">&#9776; Contents</button><nav id="toc" aria-label="Parts of this guide"><a href="#what">What it is</a><a href="#before">Before the first task</a><a href="#find">I want to…</a><a href="#page">The page Coding agents</a></nav></div>
+<main><section id="what" class="part"><h1>Coding agents: a program that writes the fix, and the site that checks it</h1><p><b>A short story first.</b> Sara sells flowers. Her shop site has a small mistake in its code: when a customer puts <b>two</b> mugs in the cart, the total counts only one. Somebody writes this down on the code host, as an <b>issue</b>.</p><p>On Ben's computer a <b>coding agent</b> reads the issue. It works inside a <b>closed box</b>, where it can touch only a copy of the code. It first writes a test that fails, then makes the small change. The site runs the checks on that work. Then a person is asked. After a yes, the change is pushed to its own branch and a <b>draft pull request</b> opens. A person reads it and decides whether to merge it. Nothing is merged by the agent or by the site.</p><h3>What a coding agent is, and what it is not</h3><table class="t stack"><thead><tr><th>It is</th><th>It is not</th></tr></thead><tbody><tr><td data-h="It is">A program such as <b>Claude Code</b>, <b>Codex</b> or <b>OpenCode</b> that reads code, changes it and runs commands.</td><td data-h="It is not">A person. It does not decide that its own work is good.</td></tr><tr><td data-h="It is">Started on a computer that is <b>not</b> the CMS.</td><td data-h="It is not">Part of your website. The CMS never runs a command of your code.</td></tr><tr><td data-h="It is">Given one <b>task</b> at a time, on its own branch.</td><td data-h="It is not">Allowed to push to your main branch or to merge.</td></tr><tr><td data-h="It is">Checked by the site: only the site's own checks can pass a task.</td><td data-h="It is not">Always right. Read the change before you merge it.</td></tr></tbody></table><h3>Which part runs where</h3><table class="t stack"><thead><tr><th>Part</th><th>Runs on</th><th>What it does</th><th>What it never does</th></tr></thead><tbody><tr><td data-h="Part"><b>The CMS</b> (your site, with Mishka Automation)</td><td data-h="Runs on">Your server</td><td data-h="What it does">Makes the task and its branch name, sends signed work, asks a person, opens the pull request.</td><td data-h="What it never does">Runs a command of a repository, or calls a computer.</td></tr><tr><td data-h="Part"><b>The runner</b></td><td data-h="Runs on">A computer of a person or of a team</td><td data-h="What it does">A small program. It calls the site every few seconds, takes work, starts the agent, pushes the branch.</td><td data-h="What it never does">Decides that a task passed.</td></tr><tr><td data-h="Part"><b>The box</b></td><td data-h="Runs on">Inside that computer (a container)</td><td data-h="What it does">The agent and the checks run here, with no network of their own.</td><td data-h="What it never does">Holds a key of the site.</td></tr><tr><td data-h="Part"><b>The code host</b> (GitHub)</td><td data-h="Runs on">Somebody else's servers</td><td data-h="What it does">Keeps the repository, the issue and the pull request.</td><td data-h="What it never does">Nothing is asked of it that a person did not set up.</td></tr></tbody></table><div class="flow"><pre><code>the site ── signed work ──▶ the computer ▶ a box ▶ the agent ── tools ──▶ the hub of the site
+the site ◀── a report: lines, turns, cost ── the computer
+the server runner ▶ a box ▶ the checks ▶ the site decides ▶ a person says yes ▶ a draft pull request</code></pre></div><h3>Words used in this guide</h3><table class="t stack"><thead><tr><th>Word</th><th>It means</th></tr></thead><tbody><tr><td data-h="Word"><b>Repository</b></td><td data-h="It means">The folder of code on the code host, with its history.</td></tr><tr><td data-h="Word"><b>Issue</b></td><td data-h="It means">A note on the code host that says what is wrong or wanted.</td></tr><tr><td data-h="Word"><b>Branch</b></td><td data-h="It means">A side line of the code. Changes stay there until a person merges them.</td></tr><tr><td data-h="Word"><b>Pull request</b></td><td data-h="It means">A page on the code host that asks "please take this branch". A <b>draft</b> one is not ready to merge yet.</td></tr><tr><td data-h="Word"><b>Task</b></td><td data-h="It means">One piece of work for one agent.</td></tr><tr><td data-h="Word"><b>Machine</b></td><td data-h="It means">A computer that is paired with the site.</td></tr><tr><td data-h="Word"><b>Runner</b></td><td data-h="It means">The program on a machine that takes work from the site. A <b>server runner</b> is the one that runs the checks.</td></tr><tr><td data-h="Word"><b>Box</b> or <b>sandbox</b></td><td data-h="It means">A closed container the agent works in.</td></tr></tbody></table></section><section id="before" class="part"><h2>Before the first task</h2><p>Four things must be there before a site can give work on a repository to an agent. The pages say which one is missing.</p><ol><li><b>A project.</b> A machine takes work only for the projects it is given. Make one on the page Projects (<a href="../14-projects/index.html">Projects guide</a>).</li><li><b>A machine with the runner and an agent program.</b> A Linux computer (x86_64 or arm64) with Docker and git, or a developer's own agent in "MCP mode". The runner is downloaded or built once; an image for the box holds the agent and the tools your repository needs. The model key stays on that computer.</li><li><b>A connection to the code host.</b> Settings, Connections, kind <b>GitHub</b>: a fine-grained token that reads issues, code and commit statuses and writes pull requests. It needs no right to change code, because the machine pushes with its own login.</li><li><b>A server runner.</b> A second paired "machine" for the site, which runs the checks on what an agent hands in. A site has one. It needs the image, and no model and no key.</li></ol><p>For a <b>push</b> there is one more thing: the person who owns the first machine names the repositories it may push to, in the runner's settings. There are no patterns, and without that list the machine pushes nowhere.</p><h3>Put a computer to work, the short road</h3><p>This is what the project's own page of steps says. It was <b>not run for this guide</b>: Docker is off on this computer and no machine is connected.</p><pre><code># 1. the runner, then the image of the box
+mishka-runner status
+docker build --tag my-runner ~/mishka-runner-0.0.1/image
+
+# 2. on the site: Coding agents, "Pair a machine", then on the computer
+mishka-runner pair --site https://cms.example.com --code YOUR-CODE
+
+# 3. start it
+mishka-runner run</code></pre><p>The whole walk, with every setting, is in <a href="../../../coding.md">docs/coding.md, "A machine from nothing"</a>.</p><h4>Common mistakes</h4><table class="t stack"><thead><tr><th>What goes wrong</th><th>What to do</th></tr></thead><tbody><tr><td data-h="What goes wrong">The machine is "Connected" but gets no task.</td><td data-h="What to do">Its page shows a box "It gets no tasks yet" with the reason in one sentence.</td></tr><tr><td data-h="What goes wrong">A task waits as "Ready" forever.</td><td data-h="What to do">No paired machine works for its project, or none has its agent. The task's page says which.</td></tr><tr><td data-h="What goes wrong">The pull request never opens.</td><td data-h="What to do">Check the list of repositories the machine may push to, and its git login.</td></tr></tbody></table><details class="dev"><summary>For developers</summary><div class="devin"><h5>Built with</h5><ul><li><b>Req</b> — the runner's only web library. It calls the site; nothing calls the runner.</li><li><b>Ash</b> — the site's records of machines, tasks, rounds of checks, messages and files.</li></ul><p>Modules: <a href="../../../../lib/mishka_automation_web/coding/runner_controller.ex" title="lib/mishka_automation_web/coding/runner_controller.ex"><code>coding/runner_controller.ex</code></a> <a href="../../../../runner/lib/mishka_runner/loop.ex" title="runner/lib/mishka_runner/loop.ex"><code>mishka_runner/loop.ex</code></a> <a href="../../../../runner/lib/mishka_runner/pairing.ex" title="runner/lib/mishka_runner/pairing.ex"><code>mishka_runner/pairing.ex</code></a> <a href="../../../../runner/lib/mishka_runner/boxes/container.ex" title="runner/lib/mishka_runner/boxes/container.ex"><code>boxes/container.ex</code></a></p><h5>The shape of the data</h5><pre><code>POST /automation/runner/pair      Hello + the code  -&gt;  the machine's id, its key, the public key work is signed with
+POST /automation/runner/poll      Hello (+ key)     -&gt;  work and orders, when to call again
+POST /automation/runner/report    how far the agent is
+POST /automation/runner/patch     the bytes of a handed-in patch
+POST /automation/runner/checked   what each check said so far</code></pre><h5>The path of one press</h5><p>The runner calls <code>poll</code>; <code>RunnerController</code> authorises the machine by its key, <code>Coding.Dispatch</code> picks a task for it, signs it, and answers. The key opens these five calls and nothing else.</p><h5>Events a plugin can use</h5><p>No plugin event changes this door. Agents, boxes, checks and code hosts are the plugin points: see For developers: extend it.</p><h5>How to test it</h5><p><code>cd runner &amp;&amp; mix test</code> and <code>mix test test/mishka_automation_web/coding/runner_door_test.exs</code> (not run for this guide).</p><h5>Could there be a better way?</h5><p>A computer on macOS or Windows can build the runner, but Docker keeps its containers in another machine there, so no agent has a way out. Use Linux.</p></div></details></section><section id="find" class="part"><h2>I want to…</h2><div class="finder"><label for="findq"><b>I want to… / It doesn't…</b> (type a word, such as <i>stuck</i>, <i>cost</i> or <i>computer</i>)</label><input id="findq" type="search" placeholder="Search"><ul><li data-w="give work new task issue agent start i want to give an agent a task press new task. see a new task.">I want to give an agent a task <span>&middot; Press <b>New task</b>. See A new task.</span></li><li data-w="pair add computer machine laptop runner code i want to add a computer press pair a machine. see machines.">I want to add a computer <span>&middot; Press <b>Pair a machine</b>. See Machines.</span></li><li data-w="stuck ready nobody takes waits my task stays &quot;ready&quot; no machine can take it for its project. open the task: it says why. see the task&#x27;s page.">My task stays "Ready" <span>&middot; No machine can take it for its project. Open the task: it says why. See The task's page.</span></li><li data-w="fail failed error red person takes over my task failed read the red box on its page. you may take it over or run it again. see states.">My task failed <span>&middot; Read the red box on its page. You may <b>Take it over</b> or run it again. See States.</span></li><li data-w="stop cancel kill i want to stop a task stop the task on its page, and say why.">I want to stop a task <span>&middot; <b>Stop the task</b> on its page, and say why.</span></li><li data-w="see change diff code lines i want to see what was changed the changes tab of the task.">I want to see what was changed <span>&middot; The <b>Changes</b> tab of the task.</span></li><li data-w="check test format compile evidence i want to know if the work is good the checks tab: the server&#x27;s checks and the evidence.">I want to know if the work is good <span>&middot; The <b>Checks</b> tab: the server's checks and the evidence.</span></li><li data-w="cost money dollars limit budget i want to know what it cost facts on the task, &quot;cost so far&quot;. limits: money and limits.">I want to know what it cost <span>&middot; <b>Facts</b> on the task, "Cost so far". Limits: Money and limits.</span></li><li data-w="pull request merge draft where is the pull request? open the pull request on the task, once a person said yes.">Where is the pull request? <span>&middot; <b>Open the pull request</b> on the task, once a person said yes.</span></li><li data-w="pause off hours limit machine i want a computer to stop taking work pause it, or set its hours in limits.">I want a computer to stop taking work <span>&middot; <b>Pause it</b>, or set its hours in <b>Limits</b>.</span></li><li data-w="outside stranger issue untrusted the words come from a stranger the task waits for a strict sandbox, or for a person who gives it to one machine. see what protects you.">The words come from a stranger <span>&middot; The task waits for a strict sandbox, or for a person who gives it to one machine. See What protects you.</span></li><li data-w="workflow step editor coding agent i want an agent inside a workflow the step coding agent. see in a workflow.">I want an agent inside a workflow <span>&middot; The step <b>Coding agent</b>. See In a workflow.</span></li></ul><p class="none" hidden>Nothing matches. Clear the box.</p></div></section><section id="page" class="part"><h2>The page Coding agents</h2><p>Open <b>Automation, Coding agents</b>. There is no page at &lt;code&gt;/automation/coding&lt;/code&gt;; everything is under &lt;code&gt;/automation/agents&lt;/code&gt;. If the plugin <b>Coding agents</b> is switched off for a site, these pages say so and nothing takes work.</p><p class="seeit">Press a number on the picture.</p><div class="tour" data-src="images/c_header.webp" data-w="1174" data-h="142" data-pins="[{&quot;t&quot;: &quot;Live updates&quot;, &quot;b&quot;: [49.74, 19.72, 9.88, 26.76], &quot;what&quot;: &quot;The page changes by itself when a task or a machine changes.&quot;, &quot;when&quot;: &quot;&quot;, &quot;press&quot;: &quot;&quot;}, {&quot;t&quot;: &quot;Evals&quot;, &quot;b&quot;: [60.48, 19.72, 14.22, 28.17], &quot;what&quot;: &quot;A link to the test results of the site. On this day it read \&quot;Evals: 75 of 83 pass\&quot;. See the Evals guide.&quot;, &quot;when&quot;: &quot;&quot;, &quot;press&quot;: &quot;&quot;}, {&quot;t&quot;: &quot;Pair a machine&quot;, &quot;b&quot;: [75.55, 19.72, 11.33, 28.17], &quot;what&quot;: &quot;Connect one more computer.&quot;, &quot;when&quot;: &quot;&quot;, &quot;press&quot;: &quot;&quot;}, {&quot;t&quot;: &quot;New task&quot;, &quot;b&quot;: [87.73, 19.72, 9.54, 28.17], &quot;what&quot;: &quot;Give one piece of work to an agent.&quot;, &quot;when&quot;: &quot;&quot;, &quot;press&quot;: &quot;&quot;}]"><div class="stage"><img src="images/c_header.webp" alt="The top of the page Coding agents with numbered pointers" width="1174" height="142" loading="lazy"><div class="hl" aria-hidden="true"></div><svg class="arrow" aria-hidden="true" viewBox="0 0 48 48"><path d="M6 6 L36 36 M36 16 V36 H16" /></svg><button type="button" class="pin" style="left:49.74%;top:19.72%" data-i="0" aria-label="Pointer 1: Live updates">1</button><button type="button" class="pin" style="left:60.48%;top:19.72%" data-i="1" aria-label="Pointer 2: Evals">2</button><button type="button" class="pin" style="left:75.55%;top:19.72%" data-i="2" aria-label="Pointer 3: Pair a machine">3</button><button type="button" class="pin" style="left:87.73%;top:19.72%" data-i="3" aria-label="Pointer 4: New task">4</button></div><div class="panel" aria-live="polite"><p class="count"></p><h4></h4><div class="crop"><img alt="" src="images/c_header.webp" loading="lazy"></div><p class="what"></p><p><span class="when"></span></p><p><span class="press"></span></p><div class="nav"><button type="button" class="prev">&larr; Previous</button><button type="button" class="next">Next &rarr;</button></div></div></div><details class="alltext"><summary>Read all the pointers as a list</summary><ol><li><b>Live updates.</b> The page changes by itself when a task or a machine changes.</li><li><b>Evals.</b> A link to the test results of the site. On this day it read "Evals: 75 of 83 pass". See the <a href="../12-evals/index.html">Evals guide</a>.</li><li><b>Pair a machine.</b> Connect one more computer.</li><li><b>New task.</b> Give one piece of work to an agent.</li></ol></details><h3>Your own agent, "MCP mode"</h3><p class="seeit">Press a number on the picture.</p><div class="tour" data-src="images/c_mcp.webp" data-w="600" data-h="412" data-pins="[{&quot;t&quot;: &quot;The command&quot;, &quot;b&quot;: [4.0, 14.32, 92.17, 19.42], &quot;what&quot;: &quot;Copy it into your terminal to add the site&#x27;s MCP hub to Claude Code. It reads your key from &lt;code&gt;MISHKA_MCP_KEY&lt;/code&gt;, so no key is in the text. The MCP hub guide explains keys.&quot;, &quot;when&quot;: &quot;&quot;, &quot;press&quot;: &quot;&quot;}, {&quot;t&quot;: &quot;The six tools&quot;, &quot;b&quot;: [4.0, 48.3, 92.17, 21.84], &quot;what&quot;: &quot;What an agent may call: &lt;code&gt;tasks.list&lt;/code&gt;, &lt;code&gt;tasks.claim&lt;/code&gt;, &lt;code&gt;tasks.context&lt;/code&gt;, &lt;code&gt;tasks.progress&lt;/code&gt;, &lt;code&gt;tasks.ask&lt;/code&gt;, &lt;code&gt;tasks.submit&lt;/code&gt;. There is a seventh, &lt;code&gt;tasks.release&lt;/code&gt;, to give a task back.&quot;, &quot;when&quot;: &quot;&quot;, &quot;press&quot;: &quot;&quot;}, {&quot;t&quot;: &quot;The three promises&quot;, &quot;b&quot;: [4.0, 73.79, 92.17, 23.54], &quot;what&quot;: &quot;The code, keys and agent stay on your computer. Only the server&#x27;s checks pass a task. A subscription login is used only by a person here.&quot;, &quot;when&quot;: &quot;&quot;, &quot;press&quot;: &quot;&quot;}, {&quot;t&quot;: &quot;No developer connected&quot;, &quot;b&quot;: [69.83, 5.83, 26.33, 5.58], &quot;what&quot;: &quot;No agent of a person has connected to this site.&quot;, &quot;when&quot;: &quot;&quot;, &quot;press&quot;: &quot;&quot;}]"><div class="stage"><img src="images/c_mcp.webp" alt="The card MCP mode with numbered pointers" width="600" height="412" loading="lazy"><div class="hl" aria-hidden="true"></div><svg class="arrow" aria-hidden="true" viewBox="0 0 48 48"><path d="M6 6 L36 36 M36 16 V36 H16" /></svg><button type="button" class="pin" style="left:4.00%;top:14.32%" data-i="0" aria-label="Pointer 1: The command">1</button><button type="button" class="pin" style="left:4.00%;top:48.30%" data-i="1" aria-label="Pointer 2: The six tools">2</button><button type="button" class="pin" style="left:4.00%;top:73.79%" data-i="2" aria-label="Pointer 3: The three promises">3</button><button type="button" class="pin" style="left:69.83%;top:5.83%" data-i="3" aria-label="Pointer 4: No developer connected">4</button></div><div class="panel" aria-live="polite"><p class="count"></p><h4></h4><div class="crop"><img alt="" src="images/c_mcp.webp" loading="lazy"></div><p class="what"></p><p><span class="when"></span></p><p><span class="press"></span></p><div class="nav"><button type="button" class="prev">&larr; Previous</button><button type="button" class="next">Next &rarr;</button></div></div></div><details class="alltext"><summary>Read all the pointers as a list</summary><ol><li><b>The command.</b> Copy it into your terminal to add the site's MCP hub to Claude Code. It reads your key from &lt;code&gt;MISHKA_MCP_KEY&lt;/code&gt;, so no key is in the text. The <a href="../17-mcp-hub/index.html">MCP hub guide</a> explains keys.</li><li><b>The six tools.</b> What an agent may call: &lt;code&gt;tasks.list&lt;/code&gt;, &lt;code&gt;tasks.claim&lt;/code&gt;, &lt;code&gt;tasks.context&lt;/code&gt;, &lt;code&gt;tasks.progress&lt;/code&gt;, &lt;code&gt;tasks.ask&lt;/code&gt;, &lt;code&gt;tasks.submit&lt;/code&gt;. There is a seventh, &lt;code&gt;tasks.release&lt;/code&gt;, to give a task back.</li><li><b>The three promises.</b> The code, keys and agent stay on your computer. Only the server's checks pass a task. A subscription login is used only by a person here.</li><li><b>No developer connected.</b> No agent of a person has connected to this site.</li></ol></details><p>Under the card, <b>Ready to pull now</b> lists tasks no agent took, and <b>Open the hub</b> goes to the hub.</p><h3>Where agents run, and two ways in a workflow</h3><p><b>Where agents run</b> lists every paired machine, with its agent, how it works ("unattended" means a runner), its version and when it was last seen. On this day the site had three: one <b>server runner</b> (Claude Code) and two runners (Claude Code, OpenCode), all <b>Idle</b> and last seen two days earlier. Their names are test names, so the list is not pictured; press a row to open a machine.</p><figure class="shot "><button type="button" class="zoom" aria-label="Enlarge: Use your own agent in a workflow, instead of the API: your agent pulls the step, or the runner sends it to your machine"><img src="images/c_ways.webp" alt="Use your own agent in a workflow, instead of the API: your agent pulls the step, or the runner sends it to your machine" width="1114" height="393" loading="lazy"></button><figcaption>Use your own agent in a workflow, instead of the API: your agent pulls the step, or the runner sends it to your machine</figcaption></figure><p>In short: with <b>your agent pulls the step</b>, you start the agent yourself and use your own login. With <b>the runner sends it to your machine</b>, nobody has to be there, and a key on that computer pays.</p><h3>The factory floor</h3><p>One card is one task. A card moves right only when the step before left proof. The columns are <b>Ready</b>, <b>Claimed</b>, <b>Working</b>, <b>Server checks</b>, <b>Waits for a person</b> (failed tasks too) and <b>Done today</b> (stopped tasks too). Above are buttons for one repository and <b>Mine</b>. The picture shows three empty columns; on this day Ready held one task and "Waits for a person" one, whose text is not for a picture.</p><figure class="shot "><button type="button" class="zoom" aria-label="Enlarge: Three columns of the factory floor: Claimed, Working, Server checks, all with Nothing here"><img src="images/c_floor.webp" alt="Three columns of the factory floor: Claimed, Working, Server checks, all with Nothing here" width="530" height="106" loading="lazy"></button><figcaption>Three columns of the factory floor: Claimed, Working, Server checks, all with Nothing here</figcaption></figure><h3>Working now and what agents ask</h3><figure class="shot "><button type="button" class="zoom" aria-label="Enlarge: Working now: No agent is working right now"><img src="images/c_now.webp" alt="Working now: No agent is working right now" width="657" height="263" loading="lazy"></button><figcaption>Working now: No agent is working right now</figcaption></figure><figure class="shot "><button type="button" class="zoom" aria-label="Enlarge: The agents ask: Nothing to answer. A permission request from an agent becomes a decision"><img src="images/c_asks.webp" alt="The agents ask: Nothing to answer. A permission request from an agent becomes a decision" width="442" height="145" loading="lazy"></button><figcaption>The agents ask: Nothing to answer. A permission request from an agent becomes a decision</figcaption></figure><p>A request from an agent is a card in <a href="../06-decisions/index.html">Decisions</a>. It covers <b>one call on one branch</b>.</p><h3>Factory templates and the agents</h3><figure class="shot "><button type="button" class="zoom" aria-label="Enlarge: Factory templates: Issue to pull request, Pull request babysitter, CVE watch, Post-deploy check, De-duplicate first, Check new issues first"><img src="images/c_templates.webp" alt="Factory templates: Issue to pull request, Pull request babysitter, CVE watch, Post-deploy check, De-duplicate first, Check new issues first" width="1114" height="500" loading="lazy"></button><figcaption>Factory templates: Issue to pull request, Pull request babysitter, CVE watch, Post-deploy check, De-duplicate first, Check new issues first</figcaption></figure><figure class="shot "><button type="button" class="zoom" aria-label="Enlarge: The agents: Claude Code, Codex, OpenCode"><img src="images/c_agents.webp" alt="The agents: Claude Code, Codex, OpenCode" width="1114" height="168" loading="lazy"></button><figcaption>The agents: Claude Code, Codex, OpenCode</figcaption></figure><h4>Common mistakes</h4><table class="t stack"><thead><tr><th>What goes wrong</th><th>What to do</th></tr></thead><tbody><tr><td data-h="What goes wrong">You look for the page at /coding.</td><td data-h="What to do">It is <b>Coding agents</b>, at &lt;code&gt;/automation/agents&lt;/code&gt;.</td></tr><tr><td data-h="What goes wrong">"No developer connected" and you think nothing works.</td><td data-h="What to do">That is only the MCP mode. A runner can still take work.</td></tr></tbody></table><details class="dev"><summary>For developers</summary><div class="devin"><h5>Built with</h5><ul><li><b>Phoenix LiveView</b> — the page, its live updates (Ash PubSub topics of the site).</li><li><b>MishkaGervaz</b> — the forms behind the windows.</li><li><b>Ash policies</b> — only rows of your site, with your permission.</li></ul><p>Modules: <a href="../../../../lib/mishka_automation_web/live/admin/dashboard/agents/index.ex" title="lib/mishka_automation_web/live/admin/dashboard/agents/index.ex"><code>agents/index.ex</code></a> <a href="../../../../lib/mishka_automation_web/coding/floor_card.ex" title="lib/mishka_automation_web/coding/floor_card.ex"><code>coding/floor_card.ex</code></a> <a href="../../../../lib/mishka_automation_web/coding/factory_card.ex" title="lib/mishka_automation_web/coding/factory_card.ex"><code>coding/factory_card.ex</code></a> <a href="../../../../lib/mishka_automation/coding/floor.ex" title="lib/mishka_automation/coding/floor.ex"><code>coding/floor.ex</code></a> <a href="../../../../lib/mishka_automation/coding/factory.ex" title="lib/mishka_automation/coding/factory.ex"><code>coding/factory.ex</code></a></p><h5>The shape of the data</h5><pre><code>CodingTask: kind factory | step | eval; state ready | claimed | planning | writing | checking | waiting | opening | done | failed | stopped
+factory card: counts the runs of the last seven days of workflows made from a template</code></pre><h5>The path of one press</h5><p>You press <b>Mine</b> on the floor: <code>index.ex</code> gets <code>floor_mine</code>, reads the floor again with that filter and redraws only the columns.</p><h5>Events a plugin can use</h5><p>A plugin adds a template to the gallery with <code>"automation:templates"</code>: see <a href="../07-templates/index.html">templates guide</a>.</p><h5>How to test it</h5><p><code>mix test test/mishka_automation_web/coding/floor_page_test.exs</code> (not run for this guide).</p><h5>Could there be a better way?</h5><p>The floor shows only today's ended tasks. A list of every old task, with search, would help after a few weeks; today old tasks are found on a machine's <b>Tasks</b> tab or on a run.</p></div></details></section></main></div>
+<dialog class="big" aria-label="Large picture"><button type="button">Close</button><div class="bigbox"></div></dialog>
+<script>
+(function(){
+var $=function(s,r){return Array.from((r||document).querySelectorAll(s))};
+var store={get:function(k){try{return localStorage.getItem(k)}catch(e){return null}},set:function(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+var base=document.getElementById('base');
+function links(){var b=base.value.trim().replace(/\/+$/,'');if(!/^https?:\/\//i.test(b))b='http://localhost:4030';$('a.adm').forEach(function(a){a.href=b+a.dataset.path})}
+base.value=store.get('mishka-guide-base')||base.value;links();
+base.addEventListener('input',function(){store.set('mishka-guide-base',base.value);links()});
+var dlg=document.querySelector('dialog.big'),big=dlg.querySelector('.bigbox');
+$('button.zoom').forEach(function(b){b.addEventListener('click',function(){var m=b.parentNode.cloneNode(true),z=m.querySelector('button.zoom'),i=z.querySelector('img');i.loading='eager';m.replaceChild(i,z);big.textContent='';big.appendChild(m);dlg.showModal()})});
+dlg.addEventListener('click',function(e){if(e.target===dlg||e.target.tagName==='BUTTON')dlg.close()});
+var top_=document.querySelector('.top'),toc=top_.querySelector('.contents');
+function open(o){top_.classList.toggle('open',o);toc.setAttribute('aria-expanded',o)}
+toc.addEventListener('click',function(){open(!top_.classList.contains('open'))});
+top_.addEventListener('keydown',function(e){if(e.key==='Escape'){open(false);toc.focus()}});
+var navs=$('#toc a'),parts=navs.map(function(a){return document.getElementById(a.getAttribute('href').slice(1))}),wait=false;
+navs.forEach(function(a){a.addEventListener('click',function(){open(false)})});
+function mark(){wait=false;var n=0;parts.forEach(function(s,i){if(s&&s.getBoundingClientRect().top<innerHeight*.3)n=i});if(innerHeight+scrollY>=document.documentElement.scrollHeight-4)n=parts.length-1;navs.forEach(function(a,i){if(i===n)a.setAttribute('aria-current','true');else a.removeAttribute('aria-current')})}
+addEventListener('scroll',function(){if(!wait){wait=true;requestAnimationFrame(mark)}},{passive:true});mark();
+var still=window.matchMedia('(prefers-reduced-motion: reduce)');
+$('.gifbox').forEach(function(box){var img=box.querySelector('img'),btn=box.querySelector('button');
+btn.addEventListener('click',function(){var on=btn.getAttribute('aria-pressed')!=='true';btn.setAttribute('aria-pressed',on);img.src=on?img.dataset.gif:img.dataset.still;btn.textContent=on?'\u25A0 Stop':(still.matches?'\u25B6 Play (moves)':'\u25B6 Play')})});
+$('.tour').forEach(function(t){
+var pins=JSON.parse(t.dataset.pins),W=+t.dataset.w,H=+t.dataset.h,cur=0;
+var stage=t.querySelector('.stage'),hl=t.querySelector('.hl'),arr=t.querySelector('.arrow'),btns=$('.pin',t),crop=t.querySelector('.crop'),ci=crop.querySelector('img');
+var el=function(s){return t.querySelector(s)};
+function show(i){cur=(i+pins.length)%pins.length;var p=pins[cur],b=p.b;
+btns.forEach(function(x,n){if(n===cur)x.setAttribute('aria-current','step');else x.removeAttribute('aria-current')});
+hl.style.left=b[0]+'%';hl.style.top=b[1]+'%';hl.style.width=b[2]+'%';hl.style.height=b[3]+'%';
+var sw=stage.clientWidth,sh=stage.clientHeight,right=(b[0]+b[2])/100*sw,bottom=(b[1]+b[3])/100*sh,a=arr.getBoundingClientRect().width||44;
+var fx=right+a<sw,fy=bottom+a<sh;
+var x=fx?right-2:b[0]/100*sw-a+2,y=fy?bottom-2:b[1]/100*sh-a+2;
+arr.style.left=Math.max(0,x)+'px';arr.style.top=Math.max(0,y)+'px';
+arr.style.transform='rotate('+(fx&&fy?180:!fx&&fy?270:fx&&!fy?90:0)+'deg)';
+el('.count').textContent=(cur+1)+' of '+pins.length;el('h4').textContent=p.t;el('.what').textContent=p.what;el('.when').textContent=p.when;el('.when').parentNode.hidden=!p.when;el('.press').textContent=p.press;el('.press').parentNode.hidden=!p.press;
+var px=1.5,py=2,bx=Math.max(0,b[0]-px),by=Math.max(0,b[1]-py),bw=Math.min(100-bx,b[2]+2*px),bh=Math.min(100-by,b[3]+2*py);
+if(bw<30){bx=Math.max(0,Math.min(70,bx-(30-bw)/2));bw=30}
+var cw=crop.clientWidth||280,scale=cw/(bw/100*W),ch=bh/100*H*scale;
+if(ch>170){scale=170/(bh/100*H);ch=170}
+ci.style.width=(W*scale)+'px';ci.style.marginLeft=(-(bx/100*W*scale)+Math.max(0,(cw-bw/100*W*scale)/2))+'px';ci.style.marginTop=(-(by/100*H*scale))+'px';crop.style.height=ch+'px';
+}
+btns.forEach(function(x){x.addEventListener('click',function(){show(+x.dataset.i)})});
+el('.prev').addEventListener('click',function(){show(cur-1)});el('.next').addEventListener('click',function(){show(cur+1)});
+t.addEventListener('keydown',function(e){if(e.key==='ArrowRight'){e.preventDefault();show(cur+1)}else if(e.key==='ArrowLeft'){e.preventDefault();show(cur-1)}});
+t.showPin=show;
+if(window.ResizeObserver)new ResizeObserver(function(){show(cur)}).observe(stage);
+show(0);
+});
+document.addEventListener('keydown',function(e){
+if((e.key!=='ArrowRight'&&e.key!=='ArrowLeft')||e.defaultPrevented||dlg.open||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||e.target.closest('pre,.top'))return;
+var t=$('.tour').find(function(x){var r=x.getBoundingClientRect();return r.top<innerHeight/2&&r.bottom>innerHeight/3});
+if(t){e.preventDefault();var c=+t.querySelector('.count').textContent.split(' ')[0]-1;t.showPin(c+(e.key==='ArrowRight'?1:-1))}});
+$('.node').forEach(function(n){if(!n.dataset.t)return;n.setAttribute('aria-pressed','false');n.addEventListener('click',function(){$('.node[data-t]').forEach(function(x){x.setAttribute('aria-pressed','false')});n.setAttribute('aria-pressed','true');document.querySelector('.netout').innerHTML='<b>'+n.textContent+'.</b> '+n.dataset.t;links()})});
+})();
+
+(function(){var f=document.querySelector('.finder input');if(!f)return;var li=[].slice.call(document.querySelectorAll('.finder li'));
+function run(){var q=f.value.toLowerCase().trim().split(/\s+/);li.forEach(function(l){var t=l.dataset.w;l.hidden=!q.every(function(w){return t.indexOf(w)>=0})});document.querySelector('.finder .none').hidden=li.some(function(l){return !l.hidden})}
+f.addEventListener('input',run);run()})();
+</script>
+<script>(function(){var f=document.getElementById("wq");if(!f)return;var r=[].slice.call(document.querySelectorAll("#words tbody tr")),n=document.getElementById("wqn");function run(){var q=f.value.toLowerCase().trim().split(/\s+/),a=0;r.forEach(function(x){x.hidden=!q.every(function(w){return x.dataset.w.indexOf(w)>=0});if(!x.hidden)a++});n.textContent=f.value?a+" words":""}f.addEventListener("input",run);run()})();</script>
+</body>
+</html>
