@@ -19,7 +19,7 @@ What holds the hub's eight parts, and where to press to see each.
 | 7. Every number is counted | `hub_real_test.exs`, `hub_page_numbers_test.exs` | `#test-7` |
 | 8. An agent in the editors | `builder/agents_test.exs`, the builder's own suite | `#test-8` |
 
-The walks are section 20 of `docs/artifacts/mcp-hub-guide/index.html`; `hub_guide_links_test.exs`
+The walks are section 20 of `docs/artifacts/archive/mcp-hub-guide/index.html`; `hub_guide_links_test.exs`
 fails when a part has no link, or a link leads to no page.
 
 ## Left, and who does it

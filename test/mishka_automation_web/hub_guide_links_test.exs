@@ -4,14 +4,14 @@
 
 defmodule MishkaAutomationWeb.HubGuideLinksTest do
   @moduledoc """
-  The walks of the hub's guide (`docs/artifacts/mcp-hub-guide`) for whoever checks the hub by hand
+  The walks of the hub's guide (`docs/artifacts/guides/17-mcp-hub`) for whoever checks the hub by hand
   (#205): each of the plan's eight parts and a web service as tools has one, and each link of a page of Automation leads to one.
   """
   use ExUnit.Case, async: true
 
   alias MishkaAutomationWeb.Routes
 
-  @guide "docs/artifacts/mcp-hub-guide/index.html"
+  @guide "docs/artifacts/guides/17-mcp-hub/index.html"
   @admin "/admin/dashboard"
 
   setup_all do

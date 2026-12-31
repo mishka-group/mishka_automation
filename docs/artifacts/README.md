@@ -41,7 +41,7 @@ A guide is made when its section is asked for.
 | [projects](guides/14-projects/index.html) | Projects, for a CMS admin on the first day: what a project is and is not, the list, making and renaming, people and roles, its workflows, where else it shows (filters, memory, budget), deleting, General, which rule wins, a drawer card of your own, one real story |
 | [people](guides/15-people/index.html) | People, for a CMS admin on the first day: the CMS permission, the project role and a workflow's level and which wins, the list and a person's page, giving, changing and taking back a role, who answers a card, a number and a tab of your own, one real story |
 | [control-room](guides/16-control-room/index.html) | Control room, for a CMS admin on the first day: the live numbers and map, memory runs, the log, traces, alerts and export, what each kind of stop does to runs at work, waiting runs and new starts, what to do when something is red, one real story |
-| [mcp-hub-guide](mcp-hub-guide/index.html) | an illustrated first-day guide to the MCP hub, section by section: connect an agent, keys, rules, made MCPs, clients, the Library, the builders' Assistant tab |
+| [mcp-hub](guides/17-mcp-hub/index.html) | the MCP hub, for a CMS admin on the first day: an "I want to…" finder, connecting an outside AI agent, the ready MCPs and your own, rules, what asks a person first, trying a tool, keys and clients, servers, open to agents, scripts, who may do what, nine walks to check it with a real agent |
 
 ## How to make the next guide
 
@@ -75,6 +75,7 @@ Before the first section, one closed "For developers: the whole picture": a draw
 |---|---|
 | [automation-test-guide](archive/automation-test-guide/index.html) | a hands-on test of every page that is not AI, as master and as site admin, with Pass/Broken marks and a copyable report |
 | [mcp-hub-real-agent-test](archive/mcp-hub-real-agent-test/index.html) | the MCP hub for a first-time visitor: 15 steps, each on a marked screenshot (find the hub, connect an agent, keys, clients and revoke, MCP cards, what an agent may do, rules, decision cards, an MCP of your own, open to agents, calls, a site admin's view), then a real-agent checklist with Pass/Broken marks and a copyable report |
+| [mcp-hub-guide](archive/mcp-hub-guide/index.html) | the older illustrated guide to the MCP hub; `guides/17-mcp-hub/` took its place |
 | [workflow-builder-guide](archive/workflow-builder-guide/index.html) | the first guide to the workflow builder; `guides/02-editor/` took its place |
 | [ai-steps-guide](archive/ai-steps-guide/index.html) | the older illustrated guide to the AI steps (money, models, errors); `guides/04-steps/` took its place |
 | [knowledge-guide](archive/knowledge-guide/index.html) | an illustrated first-day guide to Knowledge and one note: memories, Capture in five steps, sources, Find a note, scopes, sharing wider, what runs read, Settings, a master and a site admin, a phone; `guides/13-knowledge/` took its place |
