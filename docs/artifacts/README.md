@@ -42,6 +42,7 @@ A guide is made when its section is asked for.
 | [people](guides/15-people/index.html) | People, for a CMS admin on the first day: the CMS permission, the project role and a workflow's level and which wins, the list and a person's page, giving, changing and taking back a role, who answers a card, a number and a tab of your own, one real story |
 | [control-room](guides/16-control-room/index.html) | Control room, for a CMS admin on the first day: the live numbers and map, memory runs, the log, traces, alerts and export, what each kind of stop does to runs at work, waiting runs and new starts, what to do when something is red, one real story |
 | [mcp-hub](guides/17-mcp-hub/index.html) | the MCP hub, for a CMS admin on the first day: an "I want to…" finder, connecting an outside AI agent, the ready MCPs and your own, rules, what asks a person first, trying a tool, keys and clients, servers, open to agents, scripts, who may do what, nine walks to check it with a real agent |
+| [coding-agents](guides/18-coding-agents/index.html) | Coding agents, for a CMS admin on the first day: the agent, the runner, the box and the code host, pairing and machines, a new task, a task's stages and tabs, one real run to a draft pull request, the Coding agent step, the ready templates, protection, limits and rights |
 
 ## How to make the next guide
 
