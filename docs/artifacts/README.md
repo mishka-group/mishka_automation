@@ -40,6 +40,7 @@ A guide is made when its section is asked for.
 | [knowledge](guides/13-knowledge/index.html) | Knowledge, for a CMS admin on the first day: memories and notes, capture, sources and files, search by words and by meaning, sharing and its cards, the workflow steps and the AI step's memory, which rule wins, money, plugins, one real story |
 | [projects](guides/14-projects/index.html) | Projects, for a CMS admin on the first day: what a project is and is not, the list, making and renaming, people and roles, its workflows, where else it shows (filters, memory, budget), deleting, General, which rule wins, a drawer card of your own, one real story |
 | [people](guides/15-people/index.html) | People, for a CMS admin on the first day: the CMS permission, the project role and a workflow's level and which wins, the list and a person's page, giving, changing and taking back a role, who answers a card, a number and a tab of your own, one real story |
+| [control-room](guides/16-control-room/index.html) | Control room, for a CMS admin on the first day: the live numbers and map, memory runs, the log, traces, alerts and export, what each kind of stop does to runs at work, waiting runs and new starts, what to do when something is red, one real story |
 | [mcp-hub-guide](mcp-hub-guide/index.html) | an illustrated first-day guide to the MCP hub, section by section: connect an agent, keys, rules, made MCPs, clients, the Library, the builders' Assistant tab |
 
 ## How to make the next guide
