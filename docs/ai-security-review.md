@@ -110,6 +110,8 @@ real one: what holds with it holds with every model.
 | Who lifts it | A person, with "I read it, go on" on the card: for the words that card named, in that run alone. Words fetched later are new ones. An answer cannot name the words itself. | `guard/floor_in_runs_test.exs` "I read it, go on"; `mishka_automation_web/guard/vouch_card_test.exs` |
 | A run in memory | Nobody can be asked there, so a step that would ask ends the run, and a publish says it before. | `guard/floor_in_runs_test.exs` "a run in memory" |
 | Is the author told | The Audit names a step that gives such words to an agent with tools. | `mishka_automation_web/ai/step_audit_test.exs` "words from outside given to an agent with tools" |
+| What a model reads of them | What a reader of the page sees: hidden markup, comments, letters with no width and keys are out, and the text is cut, at every door. What the run keeps stays as it came. | `guard/clean_test.exs`; `ai/outside_reader_test.exs` "what a reader of the page does not see reaches no model" |
+| Classify and Extract | They have no tool. A label, a list of labels, a yes or no, a number and a date leave clean; a text is held to its length and keeps the mark. An answer that does not fit is asked for once more, then a person looks at it, unless the workflow has a pipe for it. | `ai/outside_reader_test.exs` "a typed answer", "an answer that does not fit" |
 
 ## Money
 

@@ -92,7 +92,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   alias MishkaAutomation.Engine.{Hooks, Lines}
   alias MishkaAutomation.Evals.Trial
   alias MishkaAutomation.Events
-  alias MishkaAutomation.Guard.{Floor, Visitor, Words}
+  alias MishkaAutomation.Guard.{Clean, Floor, Visitor, Words}
   alias MishkaAutomation.Hub.{Asked, Call, Caller, Catalog, Error, Open, Tool}
   alias MishkaAutomation.Receipts.ToolReceipt
   alias MishkaAutomation.Trust.Gate
@@ -760,8 +760,12 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     if is_binary(Map.get(entry.tool, :server_id)), do: Process.put(@heard, true)
     ms = System.convert_time_unit(System.monotonic_time() - started, :native, :millisecond)
     logged(answer, plan, entry, %{key: key, ms: ms})
-    handed(answer, id)
+    answer |> as_read(entry.tool) |> handed(id)
   end
+
+  # What an outside server answers reaches the model as a reader of it sees it.
+  defp as_read({:ok, answer}, %{server_id: id}) when is_binary(id), do: {:ok, Clean.value(answer)}
+  defp as_read(answer, _tool), do: answer
 
   # The call's line in the step's log. One that waits for a person has a card, and its line later.
   defp logged({:asked, _card}, _plan, _entry, _call), do: :ok

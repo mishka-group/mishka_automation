@@ -157,7 +157,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   alias MishkaAutomation.Engine.Needs.Notice
   alias MishkaAutomation.Evals.Findings
-  alias MishkaAutomation.Guard.{Floor, Visitor, Words}
+  alias MishkaAutomation.Guard.{Floor, Reader, Visitor, Words}
   import MishkaAutomation.Engine.Helpers, only: [moved: 1, step_name: 1, step_name: 2]
   alias MishkaAutomation.{BlockRule, People, PlainWords, Shapes, StepType}
   alias MishkaAutomation.Hub.Rules.Kept
@@ -1421,7 +1421,10 @@ defmodule MishkaAutomation.Engine.Walk do
         look_at(state, piece, step_run, %{"on" => "result", "outcome" => outcome})
 
       _none ->
-        go_on(state, outcome, output)
+        case unsure?(state, piece, outcome) do
+          true -> look_at(state, piece, step_run, %{"on" => "unsure", "outcome" => outcome})
+          false -> go_on(state, outcome, output)
+        end
     end
   end
 
@@ -1444,6 +1447,13 @@ defmodule MishkaAutomation.Engine.Walk do
 
     look_at(state, piece, step_run, review, asked.card)
   end
+
+  # A reader of words from outside that could not tell, with no pipe for it: a person looks at them.
+  defp unsure?(%{run: %{sandbox: true}}, _piece, _outcome), do: false
+  defp unsure?(_state, %{touched: []}, _outcome), do: false
+
+  defp unsure?(state, %{step: %{"id" => id} = step}, outcome),
+    do: Reader.unsure?(step, outcome) and is_nil(edge(state, id, outcome))
 
   # A person's yes covers the next try of a step that only asks its model again: the same step and
   # the same input, with only what was found added. Any other step asks for that try, too.
@@ -1506,6 +1516,30 @@ defmodule MishkaAutomation.Engine.Walk do
     }
   end
 
+  defp looked_at("unsure", step, look) do
+    %{
+      kind: "approval",
+      review: "result",
+      outcome: look["outcome"],
+      title:
+        plain("default", gettext_noop("Read what \"{$step}\" could not sort"),
+          step: step_name(step)
+        ),
+      prompt:
+        plain(
+          "default",
+          gettext_noop(
+            "\"{$step}\" read words from outside the site and could not tell what they are. Read them yourself. Approve and the run ends here as it is; reject and it stops."
+          ),
+          step: step_name(step)
+        ),
+      why: gettext("Nothing follows such an answer in this workflow, so a person looks at it."),
+      answered_by: ["role:publisher"],
+      may_send_back: false,
+      expires_at: nil
+    }
+  end
+
   defp looked_at("error", step, %{"message" => message}) do
     %{
       kind: "approval",
@@ -1549,10 +1583,10 @@ defmodule MishkaAutomation.Engine.Walk do
       {"checks", %{"answer" => "changes"}} ->
         tried_again(state, step, review, answer)
 
-      {on, %{"answer" => "approved"}} when on in ["result", "checks"] ->
+      {on, %{"answer" => "approved"}} when on in ["result", "checks", "unsure"] ->
         go_on(state, review["outcome"], get_in(state.data, ["steps", id, "output"]))
 
-      {on, answer} when on in ["result", "checks"] ->
+      {on, answer} when on in ["result", "checks", "unsure"] ->
         state.owner.stopped(state, not_let_on(step, answer))
 
       {"error", %{"answer" => "approved"}} ->

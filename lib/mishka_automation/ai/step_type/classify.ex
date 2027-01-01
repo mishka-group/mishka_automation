@@ -11,8 +11,8 @@ defmodule MishkaAutomation.AI.StepType.Classify do
   offers one pipe per label and a workflow branches on it, beside `unsure` and `refused`.
 
   An answer whose label is not one of the keys, or whose sureness is not from 0 to 100, is asked
-  once more with what was wrong; a second such answer takes `unsure` when the step allows it, and
-  fails the step otherwise. When the provider asks to slow down on that second call, the first
+  once more with what was wrong; a second such answer takes `unsure` when the step allows it or reads
+  words from outside (`MishkaAutomation.Guard.Reader`), and fails the step otherwise. When the provider asks to slow down on that second call, the first
   answer is kept over the wait and the woken step asks only the second
   (`MishkaAutomation.AI.Step.ask/4`).
 
@@ -309,6 +309,15 @@ defmodule MishkaAutomation.AI.StepType.Classify do
   @doc "Nothing beside the `{{path}}` texts of its settings."
   def reads(_settings), do: []
 
+  @impl MishkaAutomation.StepType
+  @doc "Its label, one of its own, and how sure it is."
+  def typed(settings) do
+    %{
+      "label" => %{"label" => outcomes_of(settings) -- ["refused"]},
+      "confidence" => %{"number" => [0, 100]}
+    }
+  end
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     with :call <- Step.sandbox(__MODULE__, settings, data, context, first(settings)),
@@ -317,9 +326,12 @@ defmodule MishkaAutomation.AI.StepType.Classify do
          {:ok, request} <- Picture.put(request, settings, data, context) do
       kept = Step.kept(context)
 
+      # A reader of words from outside may always say that it is not sure.
+      unsure? = settings.unsure or request[:reader] == true
+
       request
       |> Step.ask(&Call.object/1, kept, [])
-      |> sorted(request, settings, kept, [])
+      |> sorted(request, %{settings | unsure: unsure?}, kept, [])
       |> Step.finish(context)
     end
   end

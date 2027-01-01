@@ -56,6 +56,7 @@ defmodule MishkaAutomation.Engine.Step do
   require Ash.Query
 
   alias MishkaAutomation.Engine.{Actor, Origin, Sandbox}
+  alias MishkaAutomation.Guard.Clean
   alias MishkaAutomation.Tools.Handed
 
   @impl true
@@ -71,11 +72,10 @@ defmodule MishkaAutomation.Engine.Step do
   defp run_step(%{stop: stop}, _params) when is_binary(stop), do: {:error, stop}
 
   defp run_step(context, %{type: type} = params) do
-    context = with_sent_back(context, Map.get(params, :data))
-
     with {:ok, module} <- step_type(Plugins.fetch(:step_types, type), type),
          {:ok, settings} <- settings(Plugins.values(module).settings, Map.get(params, :settings)) do
-      input = Map.get(params, :data) || %{}
+      input = params |> Map.get(:data) |> Kernel.||(%{}) |> for_model(Plugins.values(module).kind)
+      context = with_sent_back(context, input)
 
       case Sandbox.instead(module, settings, context |> tried() |> Map.put(:data, input)) do
         :run -> run_as(module, %{settings: settings, input: input}, once(context, params))
@@ -83,6 +83,10 @@ defmodule MishkaAutomation.Engine.Step do
       end
     end
   end
+
+  # A model gets what people outside wrote as a reader of it sees it.
+  defp for_model(data, :ai), do: Clean.given(data)
+  defp for_model(data, _asks_none), do: data
 
   # A chunk and a run in memory have no row of the step's own to write on; neither holds such a step
   # to its one call (`MishkaAutomation.Engine.Chunks` takes none).
@@ -317,6 +321,7 @@ defmodule MishkaAutomation.Engine.Step do
               :step_run_id,
               :started_by_kind,
               :level,
+              :visitor,
               :group_budgets,
               :piece_id
             ],
@@ -334,6 +339,7 @@ defmodule MishkaAutomation.Engine.Step do
   defp context_key("step_run_id"), do: :step_run_id
   defp context_key("started_by_kind"), do: :started_by_kind
   defp context_key("level"), do: :level
+  defp context_key("visitor"), do: :visitor
   defp context_key("group_budgets"), do: :group_budgets
   defp context_key("piece_id"), do: :piece_id
 

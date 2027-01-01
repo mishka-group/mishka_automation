@@ -63,6 +63,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   @doc "Other names people know it by."
   def asked_by, do: "LLM, parse, structured output, JSON, fields"
 
+  @longest 20_000
   @reserved ~w(model fell_back usage card errors answer recorded would sample stand_in)
   @kinds %{
     "text" => {%{"type" => "string"}, "validate(string, max_len=20000)"},
@@ -112,7 +113,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
 
         field :choices, String.t(),
           derives: "sanitize(trim) validate(optional=[string, max_len=500])",
-          doc: "The only answers a text may be, apart by commas; empty: any."
+          doc: "The only answers a text may be, or a list may hold, apart by commas; empty: any."
       end
 
       field :shape, String.t(),
@@ -441,36 +442,51 @@ defmodule MishkaAutomation.AI.StepType.Extract do
         {:error, name <> " " <> gettext("must be at most {$most} letters.", most: field.most)}
 
       text != "" and outside?(text, choices(field)) ->
-        {:error,
-         name <>
-           " " <> gettext("must be one of:") <> " " <> Enum.join(choices(field), ", ") <> "."}
+        {:error, name <> " " <> one_of(choices(field))}
 
       true ->
         {:ok, name, text}
     end
   end
 
+  defp fitting(%{kind: "list", name: name} = field, values) do
+    case choices(field) do
+      [_one | _more] = labels when values != [] ->
+        if values -- labels == [] and values == Enum.uniq(values),
+          do: {:ok, name, values},
+          else: {:error, name <> " " <> one_of(labels)}
+
+      _any ->
+        {:ok, name, values}
+    end
+  end
+
   defp fitting(%{name: name}, value), do: {:ok, name, value}
 
-  # The only answers a text field may be; none when any text will do.
-  defp choices(%{kind: "text"} = field) do
-    field
-    |> Map.get(:choices)
+  defp one_of(labels), do: gettext("must be one of:") <> " " <> Enum.join(labels, ", ") <> "."
+
+  # The only answers a text may be, or a list may hold; none when any text will do.
+  defp choices(%{kind: kind} = field) when kind in ["text", "list"],
+    do: field |> Map.get(:choices) |> chosen_of()
+
+  defp choices(_no_text), do: []
+
+  defp chosen_of(choices) do
+    choices
     |> to_string()
     |> String.split(",", trim: true)
     |> Enum.map(&String.trim/1)
     |> Enum.reject(&(&1 == ""))
   end
 
-  defp choices(_no_text), do: []
-
   defp outside?(_text, []), do: false
   defp outside?(text, choices), do: text not in choices
 
   defp chosen(json, field) do
-    case choices(field) do
-      [] -> json
-      choices -> Map.put(json, "enum", choices)
+    case {choices(field), json} do
+      {[], json} -> json
+      {choices, %{"items" => items}} -> %{json | "items" => Map.put(items, "enum", choices)}
+      {choices, json} -> Map.put(json, "enum", choices)
     end
   end
 
@@ -567,6 +583,39 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   @impl MishkaAutomation.StepType
   @doc "Nothing beside the `{{path}}` texts of its settings."
   def reads(_settings), do: []
+
+  @impl MishkaAutomation.StepType
+  @doc "Its numbers, yes or no answers, dates and the texts and lists that may be only its `choices`."
+  def typed(%{"shape" => name}) when is_binary(name) and name != "" do
+    case shaped(%{shape: name}) do
+      {:ok, {:module, _module, json}} -> json |> properties() |> Shapes.to_data() |> typed_of()
+      {:error, _sentence} -> %{}
+    end
+  end
+
+  def typed(settings) do
+    for %{"name" => name} = field <- List.wrap(settings["fields"]), is_binary(name), into: %{} do
+      {name, kind(field["kind"] || "text", chosen_of(field["choices"]), field["most"])}
+    end
+  end
+
+  defp typed_of(properties) do
+    for {name, property} <- properties, into: %{} do
+      case {property["type"], property["enum"]} do
+        {_any, [_one | _more] = labels} -> {name, %{"label" => labels}}
+        {"boolean", _none} -> {name, %{"yes_no" => true}}
+        {type, _none} when type in ["integer", "number"] -> {name, %{"number" => true}}
+        _text -> {name, %{"text" => @longest}}
+      end
+    end
+  end
+
+  defp kind("text", [_one | _more] = labels, _most), do: %{"label" => labels}
+  defp kind("list", [_one | _more] = labels, _most), do: %{"labels" => labels}
+  defp kind("yes_no", _none, _most), do: %{"yes_no" => true}
+  defp kind("date", _none, _most), do: %{"date" => true}
+  defp kind(kind, _none, _most) when kind in ["number", "whole_number"], do: %{"number" => true}
+  defp kind(_text, _none, most), do: %{"text" => most || @longest}
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do

@@ -14,6 +14,9 @@
     started the run it reads only what a signed-out visitor of the site may.
   - The Audit says when a step gives words from outside to an agent with tools, and when a workflow that runs in memory would
     send them on.
+  - Classify and Extract read words from outside by themselves with more care: an answer that does not fit is asked for once
+    more and then a person looks at it. Extract can hold a list to the answers you name. What a visitor of the page does not
+    see (hidden markup, comments, letters with no width) reaches no model, and a key in the text does not either.
   - Each search for people finds them by the words of their name or address ("lena fischer"): who is told, who answers,
     who is asked instead, an alert, a budget, a role, the owner of a workflow. Before, some searched the address alone.
   - A loop set to fail the run after its last round says so on the canvas and in the Outline: "Redo, at most 3 runs,
