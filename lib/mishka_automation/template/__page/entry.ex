@@ -25,6 +25,8 @@ defmodule MishkaAutomation.Template.Page.Entry do
     * `usual_cost`: the short text its developer wrote about what a run usually costs, or nil (a
       saved template has none);
     * `origin`: `{:module, module}`, `{:saved, row}` or `{:step_type, module}`;
+    * `project_id`: the project a saved template was saved for, where its draft is made unless the
+      person picks another; nil for one of the whole site or of code;
     * `featured_at`: when it was featured on the site it was read for
       (`MishkaAutomation.TemplateFeature`), or nil;
     * `refused`: why nobody may use it here, a sentence: an extension it needs is not installed;
@@ -57,6 +59,7 @@ defmodule MishkaAutomation.Template.Page.Entry do
     :shape,
     :usual_cost,
     :origin,
+    :project_id,
     :featured_at,
     :refused,
     needs: [],
@@ -123,7 +126,7 @@ defmodule MishkaAutomation.Template.Page.Entry do
   """
   @spec of_saved(MishkaAutomation.SavedTemplate.t(), map() | nil, keyword()) :: t()
   def of_saved(row, actor, opts \\ []) do
-    asks = Questions.asked(row.asks)
+    asks = Questions.asked(row.asks, row.draft)
     questions = if asks != [], do: Questions.Saved
 
     %__MODULE__{
@@ -142,6 +145,7 @@ defmodule MishkaAutomation.Template.Page.Entry do
       saved?: true,
       manage?: Keyword.get(opts, :manage?, false),
       source_workflow: Keyword.get(opts, :source_workflow, :gone),
+      project_id: row.project_id,
       origin: {:saved, row}
     }
     |> with_steps(row.draft)

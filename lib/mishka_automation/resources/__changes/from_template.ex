@@ -181,13 +181,13 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
 
   defp project(changeset, entry, actor) do
     case Changeset.get_attribute(changeset, :project_id) do
-      nil -> first_project(changeset.tenant, entry.group, actor)
+      nil -> first_project(changeset.tenant, entry, actor)
       given -> {:ok, given}
     end
   end
 
-  defp first_project(site_id, group, actor) do
-    case projects(site_id, group, actor) do
+  defp first_project(site_id, entry, actor) do
+    case projects(site_id, entry, actor) do
       {[_ | _], first} ->
         {:ok, first}
 
@@ -198,14 +198,15 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
 
   @doc """
   The projects of `site_id` `actor` may add a workflow to, by name (one read), as `{name, id}`
-  pairs (`MishkaAutomationWeb.Pickers.project_name/1`), and the one a template of `group` goes to
-  when none is picked: the project named like the group, else the site's default one
+  pairs (`MishkaAutomationWeb.Pickers.project_name/1`), and the one the template `entry` goes to
+  when none is picked: the project it was saved for, else the one named like its group, else the
+  site's default one
   (`MishkaAutomation.Project.default_name/0`), else the first, as the New workflow form picks it.
   `{[], nil}` when there is none, or no site.
   """
-  @spec projects(String.t() | nil, String.t() | nil, map()) ::
+  @spec projects(String.t() | nil, map() | nil, map()) ::
           {[{String.t(), String.t()}], String.t() | nil}
-  def projects(site_id, group, actor) when is_binary(site_id) do
+  def projects(site_id, entry, actor) when is_binary(site_id) do
     Project
     |> Ash.Query.sort(name: :asc, id: :asc)
     |> Ash.Query.select([:id, :name, :slug])
@@ -214,7 +215,9 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
     |> case do
       {:ok, [_ | _] = projects} ->
         picked =
-          called(projects, group) || called(projects, Project.default_name()) || hd(projects)
+          Enum.find(projects, &(&1.id == of_entry(entry, :project_id))) ||
+            called(projects, of_entry(entry, :group)) ||
+            called(projects, Project.default_name()) || hd(projects)
 
         {Enum.map(projects, &{Pickers.project_name(&1), &1.id}), picked.id}
 
@@ -223,7 +226,11 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
     end
   end
 
-  def projects(_site_id, _group, _actor), do: {[], nil}
+  def projects(_site_id, _entry, _actor), do: {[], nil}
+
+  # A workflow made with no template asks with nil.
+  defp of_entry(nil, _name), do: nil
+  defp of_entry(entry, name), do: Map.get(entry, name)
 
   defp editable(query, actor) do
     case AdminSite.master?(actor) or AccessPermissions.match?(actor, %{}, permissions: @all) do

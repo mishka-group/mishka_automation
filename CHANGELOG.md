@@ -1055,3 +1055,11 @@
 - "Add a server" names the hosts that the app's config lets the hub call without https. Before, it always said "Only https".
 - A tool whose action asks for a permission names it on its Library page, in "Try it" and in "What I get". Before, the page
   said "Needs: Signed in" and the other two said only that the tool is not offered.
+- A template's try names the people its card would ask ("It would ask: Ana Lee"). Before, it printed the key the step keeps.
+- A try whose check did not go well, such as a page that answered too slowly, says "not well" on that step and in the
+  last line. Before, the step said "done" and the line "It worked".
+- The window "Use" of a template has a Project box. Before, it only said which project the draft goes to. A saved
+  template starts with the project it was saved for.
+- A saved template asks for a connection only when one of its steps signs in with one.
+- "Daily digest" picks its tool from the site's own tools that read records, and asks for one where Mishka Blog is not
+  installed. Before, it was a text box that took a tool nobody has, and only publishing found out.

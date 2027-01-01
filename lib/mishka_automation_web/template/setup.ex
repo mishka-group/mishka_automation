@@ -226,7 +226,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
   # The projects the person may add the workflow to, read once per template and site; the one
   # picked so far stays when it is still one of them.
   defp projects(%{assigns: %{entry: %{} = entry, context: context, meta: meta}} = socket) do
-    {projects, first} = FromTemplate.projects(context[:site_id], entry.group, context.actor)
+    {projects, first} = FromTemplate.projects(context[:site_id], entry, context.actor)
     kept = Enum.find_value(projects, fn {_name, id} -> id == meta[:project_id] && id end)
 
     assign(socket,
@@ -533,6 +533,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
       assign(assigns,
         outcome: outcome(assigns),
         for_real: for_real(assigns),
+        unwell: Enum.find(assigns.try_steps, &(&1.status == :not_well)),
         missing: length(Need.open(assigns.needs, assigns.meta[:instead])),
         asks: assigns.entry.questions != nil or Need.keys(assigns.needs) != [],
         master: is_nil(assigns.context.actor.site_id),
@@ -715,11 +716,28 @@ defmodule MishkaAutomationWeb.Template.Setup do
             {gettext("Try the not-well path")}
           </button>
           <div
-            :if={@outcome in [:ok, :warned] and not @created and not not_well?(@run)}
+            :if={
+              @outcome in [:ok, :warned] and not @created and not not_well?(@run) and
+                @unwell == nil
+            }
             class="mk-in mt-2.5 rounded-xl border border-[#cfe9dc] bg-[#f3f8f4] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#177a53]"
             data-testid="template-try-worked"
           >
             {worked_text(@for_real)}
+          </div>
+          <div
+            :if={
+              @outcome in [:ok, :warned] and not @created and not not_well?(@run) and
+                @unwell != nil
+            }
+            class="mk-in mt-2.5 rounded-xl border border-[#f2dfb8] bg-[#fdf7ea] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#8a5a12]"
+            data-testid="template-try-unwell"
+          >
+            {gettext(
+              "The run came to its end, but \"{$step}\" did not go well: it answered \"{$outcome}\". Look at its row above before you create the workflow.",
+              step: @unwell.name,
+              outcome: @unwell.outcome
+            )}
           </div>
           <div
             :if={@outcome == :failed and not @created and not not_well?(@run)}

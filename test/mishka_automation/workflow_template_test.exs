@@ -99,19 +99,21 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
   test "with no project named like its group it goes to General, two of one name told apart",
        ctx do
     opts = [actor: ctx.admin, tenant: ctx.site.id]
-    projects = fn group -> FromTemplate.projects(ctx.site.id, group, ctx.admin) end
+    projects = &FromTemplate.projects(ctx.site.id, %{group: &1}, ctx.admin)
     assert {_projects, first} = projects.("Shipping")
     assert first == ctx.alpha.id
 
     general = create_project!(%{name: "General"}, opts)
     assert {_projects, picked} = projects.("Shipping")
     assert picked == general.id
-    assert {_projects, ^picked} = projects.(nil)
+    assert {_projects, ^picked} = FromTemplate.projects(ctx.site.id, nil, ctx.admin)
     assert {_projects, named} = projects.("testing")
     assert named == ctx.testing.id
 
     twin_project!(general, opts)
-    assert {all, _picked} = projects.(nil)
+    saved = %{group: "Shipping", project_id: ctx.testing.id}
+    assert {all, of_its_own} = FromTemplate.projects(ctx.site.id, saved, ctx.admin)
+    assert of_its_own == ctx.testing.id
 
     assert all |> Enum.map(&elem(&1, 0)) |> Enum.sort() ==
              ["Alpha", "General", "General (2)", "Testing"]
