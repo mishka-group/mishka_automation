@@ -145,7 +145,8 @@ defmodule MishkaAutomation.Engine.Piece do
           optional(:visitor) => boolean(),
           optional(:log) => list(),
           optional(:effects) => list(),
-          optional(:receipt_id) => String.t() | nil
+          optional(:receipt_id) => String.t() | nil,
+          optional(:told) => Words.told()
         }
 
   @typedoc "Why a step's tool failed, and the receipt the CMS kept of it."
