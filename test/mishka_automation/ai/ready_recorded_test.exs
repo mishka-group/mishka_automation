@@ -309,6 +309,7 @@ defmodule MishkaAutomation.AI.ReadyRecordedTest do
       end)
 
       run = run!(ctx, made!(ctx, "site_audit", %{"address" => @host <> "/"}, 4))
+      run = answer!(ctx, run, %{"answer" => "approved"})
       assert run.state == :succeeded
       report = output(run, "write")["text"]
       assert plain?(report)
@@ -512,6 +513,8 @@ defmodule MishkaAutomation.AI.ReadyRecordedTest do
           "pull_request" => Map.put(pull, "draft", false)
         })
 
+      refute_received {:comment, _before_a_person_read_it}
+      run = answer!(ctx, run, %{"answer" => "approved"})
       assert run.state == :succeeded
       assert_received {:comment, review}
       assert review |> String.split("\n", parts: 2) |> hd() |> sentences?()

@@ -114,6 +114,7 @@ defmodule MishkaAutomation.StepRun do
         :risk_class,
         :level_gate,
         :blocked_by,
+        :touched,
         :tool
       ]
 
@@ -373,7 +374,8 @@ defmodule MishkaAutomation.StepRun do
         :recorded,
         :level_gate,
         :blocked_by,
-        :receipt_id
+        :receipt_id,
+        :touched
       ]
 
       argument :ran_ms, :integer, allow_nil?: false, default: 0, constraints: [min: 0]
@@ -396,7 +398,8 @@ defmodule MishkaAutomation.StepRun do
         :recorded,
         :level_gate,
         :blocked_by,
-        :receipt_id
+        :receipt_id,
+        :touched
       ]
 
       argument :ran_ms, :integer, allow_nil?: false, default: 0, constraints: [min: 0]
@@ -518,6 +521,14 @@ defmodule MishkaAutomation.StepRun do
       public? true
 
       description "What the attempt received: its settings, the step before's output, the run's input and the answer it woke with; a value under a secret-like name is kept as `\"[hidden]\"` (`MishkaAutomation.Engine.Lines.received/1`)."
+    end
+
+    attribute :touched, {:array, :map} do
+      allow_nil? false
+      default []
+      public? true
+
+      description "The marks of words from outside the site in what it read and in its answer, each with its door, its writer and the step that brought it (`MishkaAutomation.Guard.Words`)."
     end
 
     attribute :recorded, :boolean do
@@ -825,6 +836,16 @@ defmodule MishkaAutomation.StepRun do
       multitenancy :bypass
       authorize? false
       description "How many steps the branches of this gate ran, for its join."
+    end
+
+    list :branch_touched, :branches, :touched do
+      filter expr(not is_nil(touched))
+      sort index: :asc
+      default []
+      multitenancy :bypass
+      authorize? false
+
+      description "The marks of words from outside its branches read, for its join (`MishkaAutomation.Guard.Words`), read with it."
     end
 
     list :branch_ends, :branches, :ended_on do

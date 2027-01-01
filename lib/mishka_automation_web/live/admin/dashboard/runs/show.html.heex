@@ -120,6 +120,11 @@
           event="pick_step"
           testid="run-lane"
         />
+        <WordsLine.line
+          said={Said.started((@run.data || %{})["touched"]["input"] || [])}
+          testid="run-words"
+          class="mt-4"
+        />
         <div class="mt-5">
           <Parts.panel
             run={@run}
@@ -146,6 +151,11 @@
           items_receipts={@items_receipts}
         />
         <KeptNote.line note={@kept_note} />
+        <WordsLine.line
+          said={@step.step_run && Said.read(@step.step_run.touched)}
+          testid="run-step-words"
+          class="mt-3"
+        />
         <StepVerdicts.verdicts read={@verdicts} />
         <StepVerdicts.good_answer
           :if={@may.edit and StepVerdicts.good_answer?(definition(@run, @step), @step.step_run)}

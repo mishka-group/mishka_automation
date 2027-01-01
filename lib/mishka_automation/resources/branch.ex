@@ -460,6 +460,10 @@ defmodule MishkaAutomation.Branch do
       description "Whether it waits while nothing it could wait for is open: no wait and no group inside it."
     end
 
+    calculate :touched, :map, expr(data["branch_touched"]) do
+      description "The marks of words from outside its steps read (`MishkaAutomation.Guard.Words.of_branch/2`)."
+    end
+
     calculate :ended_on, :map, expr(data["branch_ended_on"]) do
       description "What of it ended on an outcome nothing follows (`MishkaAutomation.Engine.EndedOn`)."
     end

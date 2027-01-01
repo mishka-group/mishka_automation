@@ -65,6 +65,24 @@ defmodule MishkaAutomation.TriggerType do
       derives: "validate(string, not_empty)",
       doc: "A short example the Settings page shows on the kind's tile."
 
+    field :words, atom(),
+      default: :passes,
+      derives: "validate(enum=Atom[ours::outside::passes])",
+      doc: """
+      Whose words it hands the run (`MishkaAutomation.Guard.Words`, ADR 0100): `:outside` when nobody of the
+      site wrote them, `:ours` when somebody did, `:passes` when only what starts it knows. One that says
+      `:passes` and starts runs by a webhook, a chat or a source of its own counts as `:outside`.
+      """
+
+    callback :words_of,
+             [settings :: map(), payload :: term()],
+             :ours | :outside | :passes | {:outside, writer :: String.t() | nil},
+             optional: true,
+             doc: """
+             Whose words this start hands the run, in place of `:words`, from the trigger's settings and what it
+             heard; `{:outside, writer}` names who wrote them.
+             """
+
     callback :title, [settings :: map()], String.t(),
       doc: ~s[The trigger's title from its settings ("Every day at 02:00").]
 

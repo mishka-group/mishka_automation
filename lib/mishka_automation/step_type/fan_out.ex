@@ -26,6 +26,10 @@ defmodule MishkaAutomation.StepType.FanOut do
   @doc "Other names people know it by."
   def asked_by, do: "parallel, split, side by side, same time"
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(_params, _context), do: {:ok, %{outcome: "ok", output: %{}}}
 end

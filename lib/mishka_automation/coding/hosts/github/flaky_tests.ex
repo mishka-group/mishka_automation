@@ -102,6 +102,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.FlakyTests do
     }
 
   @impl StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
+  @impl StepType
   @doc "The fields a record of `found` has."
   def lists(_settings), do: %{"found" => ~w(test job step workflow failed tries commits url)}
 

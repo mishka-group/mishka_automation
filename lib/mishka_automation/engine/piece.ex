@@ -139,6 +139,9 @@ defmodule MishkaAutomation.Engine.Piece do
           optional(:set) => map(),
           optional(:input) => map(),
           optional(:origin) => MishkaAutomation.Engine.Origin.t() | nil,
+          optional(:touched) => [MishkaAutomation.Guard.Words.mark()],
+          optional(:held) => [MishkaAutomation.Guard.Words.mark()],
+          optional(:visitor) => boolean(),
           optional(:log) => list(),
           optional(:effects) => list(),
           optional(:receipt_id) => String.t() | nil
@@ -288,6 +291,7 @@ defmodule MishkaAutomation.Engine.Piece do
         step_run_id: Map.get(piece, :step_run_id),
         started_by_kind: Map.get(piece, :started_by_kind),
         level: Map.get(piece, :level),
+        visitor: if(Map.get(piece, :visitor), do: true),
         group_budgets: step["group_budgets"],
         piece_id: durable_id(piece),
         resume: Map.get(piece, :resume),

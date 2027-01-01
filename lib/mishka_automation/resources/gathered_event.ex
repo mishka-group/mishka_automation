@@ -58,7 +58,7 @@ defmodule MishkaAutomation.GatheredEvent do
 
     create :hear do
       description "An event a gathering trigger heard waits for its run. The same key again is not written, unless the one before went into a run longer ago than `forgotten_before`."
-      accept [:trigger_id, :workflow_id, :key, :payload, :bytes, :weight, :depth]
+      accept [:trigger_id, :workflow_id, :key, :payload, :bytes, :weight, :depth, :touched]
       argument :forgotten_before, :utc_datetime_usec, allow_nil?: false
       change set_attribute(:heard_at, &DateTime.utc_now/0)
       change set_attribute(:gathered_at, nil)
@@ -66,7 +66,17 @@ defmodule MishkaAutomation.GatheredEvent do
 
       upsert? true
       upsert_identity :one_event
-      upsert_fields [:payload, :bytes, :weight, :depth, :heard_at, :gathered_at, :run_id]
+
+      upsert_fields [
+        :payload,
+        :bytes,
+        :weight,
+        :depth,
+        :touched,
+        :heard_at,
+        :gathered_at,
+        :run_id
+      ]
 
       upsert_condition expr(not is_nil(gathered_at) and heard_at < ^arg(:forgotten_before))
     end
@@ -139,6 +149,14 @@ defmodule MishkaAutomation.GatheredEvent do
       default 0
       constraints min: 0
       description "Its place in a chain of workflows that start each other."
+    end
+
+    attribute :touched, {:array, :map} do
+      allow_nil? false
+      public? true
+      default []
+
+      description "The marks of words from outside its data holds (`MishkaAutomation.Guard.Words`)."
     end
 
     attribute :heard_at, :utc_datetime_usec do

@@ -179,7 +179,7 @@ defmodule MishkaAutomation.Coding.Scenarios.PrBabysitterTest do
     assert body =~ "issuecomment-1"
   end
 
-  test "a question gets an answer, once the outside step may run", ctx do
+  test "a question gets an answer, once a person read it", ctx do
     shelf(ctx, %{
       "GET #{@repo}/pulls/12" => fn %{headers: headers} ->
         CodeShelf.pull(@branch, 12, HandedIn.base(ctx.dir))
@@ -194,6 +194,8 @@ defmodule MishkaAutomation.Coding.Scenarios.PrBabysitterTest do
     sorted!(ctx, "question")
     answers!(ctx, "It cuts the cents off.")
     run = called!(ctx, comment(), 4)
+    refute_received {:asked, @say, _before_a_person_read_it}
+    run = UrlToDraft.answer!(ctx, run, %{"answer" => "approved"})
     assert run.state == :succeeded
 
     assert_received {:asked, @say, %{body: %{"body" => said}}}

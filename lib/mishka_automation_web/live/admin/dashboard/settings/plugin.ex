@@ -124,6 +124,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @ai_after_call Events.ai_after_call()
   @ai_agent_before_end Events.ai_agent_before_end()
   @ai_tool_before_call Events.ai_tool_before_call()
+  @guard_reader Events.guard_reader()
   @budget_held Events.budget_held()
   @budget_near Events.budget_near()
   @model_test Events.model_test()
@@ -1438,6 +1439,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp other_event_text(@ai_agent_before_end),
     do: gettext("may have an agent look at one more thing before it ends")
+
+  defp other_event_text(@guard_reader),
+    do: gettext("reads words from outside the site in the model's place")
 
   defp other_event_text(@ai_tool_before_call),
     do: gettext("refuses an agent's tool call or asks a person first")

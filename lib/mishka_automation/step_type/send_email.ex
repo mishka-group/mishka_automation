@@ -193,6 +193,10 @@ defmodule MishkaAutomation.StepType.SendEmail do
     end
   end
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     found = Recipients.find(settings.to, data, context)
