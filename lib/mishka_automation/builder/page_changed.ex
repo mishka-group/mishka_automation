@@ -162,6 +162,14 @@ defmodule MishkaAutomation.Builder.PageChanged do
        when kind in ["set_attr", "delete_attr"],
        do: looks(op, id, before, now)
 
+  # A picture of the library in place of the one that was there (`MishkaAutomation.Builder.Pictures`).
+  defp told(%{"kind" => "set_attr", "picture" => name, "node_id" => id}, before, now) do
+    {said(gettext_noop(~s(Put the picture "{$name}" in {$element}.)),
+       name: cut(name),
+       element: known(before, id)
+     ), part(id, now)}
+  end
+
   defp told(%{"kind" => "set_attr", "name" => "href", "node_id" => id} = op, before, now) do
     {said(gettext_noop("Changed where {$element} leads: {$address}."),
        element: known(before, id),

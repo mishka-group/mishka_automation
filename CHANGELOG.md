@@ -64,6 +64,11 @@
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
+- The assistant in the page editor places pictures of your media library, with the alt text and sizes kept there, and the
+  components of your site, and makes new parts in your own colours. When two or three pictures fit it shows them small and
+  you pick one; when none fits it says so and opens the media library. Without a permission for the library it places none.
+  An address of a picture nobody gave is refused. An agent connected to the site finds both with `media.find` and
+  `components.find`. Before, the assistant could place no picture and copied a component's markup.
 - Knowledge reads a note's Markdown as GitHub does: a title with a line under it, a quote, indented code, a dividing line,
   a small table (`| - |`) and "# Learn C#" are read right, and a text a page or a table brings in is never taken for a
   heading or a list. A CSV file may separate by semicolons beside commas in quotes and may end its lines as old Macs do.
