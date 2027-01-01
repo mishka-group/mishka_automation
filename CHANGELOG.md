@@ -1068,3 +1068,4 @@
 - A suite says "What a run costs isn't known" only for a model that would answer. Before, a second judge with no price was
   enough, also when the first one reads every answer.
 - The form of a case says when a judge is "proven" and what its "no result" means.
+- The page Coding agents shows "Find flaky tests" among its factory templates. It was only in the gallery.
