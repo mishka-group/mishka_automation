@@ -90,7 +90,7 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
     key: "url_to_draft",
     label: "A URL to a draft blog post, with approval",
     summary:
-      "Send a link. It reads the page, writes a draft post and asks you. Approved, the draft waits in your blog.",
+      "Send a link. It reads the page, writes a draft post and asks you. Approved, the draft waits in your blog. A link that comes by a webhook waits for a person's yes before it is opened.",
     settings: Asks,
     group: "Content",
     source: "Mishka Blog",

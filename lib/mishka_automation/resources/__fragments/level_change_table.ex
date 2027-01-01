@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
   @moduledoc """
   The History tab of the Trust page (#168) of `MishkaAutomation.LevelChange` as a gervaz table:
-  every raise, drop, refusal, answer taken back, request closed and request expired, the newest
-  first, each with its workflow, its move, why and by whom, and when in the site's time zone. One
+  every raise, drop, refusal, answer taken back, request closed, request expired and rule changed (a
+  workflow's or the site's own), the newest first, each with its workflow, its move, why and by whom, and when in the site's time zone. One
   workflow's Trust tab draws the same table kept to it (the hidden `workflow` filter, fixed by the
   mount's `fixed_filters`, so no "Clear filters" drops it) in its view `:one_workflow`, without the
   Site column.
@@ -57,7 +57,8 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
     :anyway,
     :workflow_id,
     :workflow,
-    :workflow_name
+    :workflow_name,
+    :evidence
   ]
   @at [:id, :site_id, :inserted_at, :kind, :by_id, :workflow_id, :evidence]
 

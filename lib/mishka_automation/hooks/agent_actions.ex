@@ -772,6 +772,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {StepTypeSwitch, [:read], @primary},
           {LevelChange, [:read], @primary},
           {LevelChange, [:record], @line},
+          {LevelChange, [:site_rule], @engine},
           {Trigger, [:read], @primary},
           {Trigger, [:deep_stopped],
            "the count of hops the taps refused for their depth (MishkaAutomation.Triggers.DeepStops)"},

@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Components do
   alias MishkaAutomationWeb.Design.Icons
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
+  alias Phoenix.LiveView.JS
 
   @space "font-['Space_Grotesk',sans-serif]"
   @serif "font-['Newsreader',serif]"
@@ -1410,6 +1411,27 @@ defmodule MishkaAutomationWeb.Components do
     info: {"bg-[#f2f1fc] text-[#4f4bcc]", "bg-[#6d69e6]"},
     mute: {"bg-[#f2f1ec] text-[#5c5a54]", "bg-[#a8a5a0]"}
   }
+
+  @doc "A question that opens its answer under it, `%{title:, text:}`; it stays open while the page changes."
+  attr(:id, :string, required: true)
+  attr(:help, :map, required: true)
+  attr(:testid, :string, required: true)
+
+  def help(assigns) do
+    ~H"""
+    <details
+      id={@id}
+      phx-mounted={JS.ignore_attributes(["open"])}
+      class="mt-2"
+      data-testid={@testid}
+    >
+      <summary class="inline-flex min-h-6 cursor-pointer items-center text-[11.5px] font-bold text-[#4f4bcc] max-[640px]:min-h-11">
+        {@help.title}
+      </summary>
+      <p class="m-0 mt-1 text-[11.5px] leading-[1.55] font-medium text-[#3a382f]">{@help.text}</p>
+    </details>
+    """
+  end
 
   @doc """
   One part of a drawer's body under its small upper-case title, as the design lays a drawer out:

@@ -845,18 +845,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
           </span>
         </label>
       </div>
-      <details
-        :if={@help}
-        id={"#{@id}-help"}
-        phx-mounted={JS.ignore_attributes(["open"])}
-        class="mt-2"
-        data-testid="choice-help"
-      >
-        <summary class="inline-flex min-h-6 cursor-pointer items-center text-[11.5px] font-bold text-[#4f4bcc] max-[640px]:min-h-11">
-          {@help.title}
-        </summary>
-        <p class="m-0 mt-1 text-[11.5px] leading-[1.55] font-medium text-[#3a382f]">{@help.text}</p>
-      </details>
+      <Components.help :if={@help} id={"#{@id}-help"} help={@help} testid="choice-help" />
     </div>
     """
   end

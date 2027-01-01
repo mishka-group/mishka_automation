@@ -8,14 +8,15 @@ defmodule MishkaAutomationWeb.Workflow.RuleWindow do
   it its own (`window/1`).
 
   The card says when it may ask for the next level and when it drops one, by its site's rule or by its own
-  with the site's numbers beside it (`MishkaAutomation.Workflow.Trust.rule_of/1`). Whoever may change its
+  with the site's numbers beside it (`MishkaAutomation.Workflow.Trust.rule_of/1`), the days the runs need and
+  what a good run is in the words of New workflow (`MishkaAutomationWeb.Templates.WorkflowParts`). Whoever may change its
   settings has "Set its own rule", or "Change" and "Use the site's rule" once it has one; they rest while it is
   archived. The window's form is `MishkaAutomation.Workflow.Page.OwnRuleForm`; who may make a number easier than
   the site's is the workflow's `:set_trust_rule`'s to say.
 
   ## Test ids
 
-  `workflow-trust-rule` (with `data-own`), `trust-rule-up`, `trust-rule-down`, `trust-rule-own`,
+  `workflow-trust-rule` (with `data-own`), `trust-rule-up`, `trust-rule-days`, `trust-rule-help`, `trust-rule-down`, `trust-rule-own`,
   `trust-rule-set`, `trust-rule-site`; in the window `trust-rule-window`, `trust-rule-failing`, `trust-rule-cancel`,
   `trust-rule-save`.
   """
@@ -93,12 +94,20 @@ defmodule MishkaAutomationWeb.Workflow.RuleWindow do
         <dt class="font-semibold text-[#6f6d68]">{gettext("To ask for the next level")}</dt>
         <dd class="m-0 mb-1.5 font-semibold text-[#3a382f]" data-testid="trust-rule-up">
           {up(@rule, @own? && @site)}
+          <span class="block font-medium text-[#5c5a54]" data-testid="trust-rule-days">
+            {WorkflowParts.days_words(@rule)}
+          </span>
         </dd>
         <dt class="font-semibold text-[#6f6d68]">{gettext("To drop one level")}</dt>
         <dd class="m-0 font-semibold text-[#3a382f]" data-testid="trust-rule-down">
           {down(@rule, @own? && @site)}
         </dd>
       </dl>
+      <Components.help
+        id="trust-rule-help"
+        help={WorkflowParts.level_help()}
+        testid="trust-rule-help"
+      />
     </section>
     """
   end

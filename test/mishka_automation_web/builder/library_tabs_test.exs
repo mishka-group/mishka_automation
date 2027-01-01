@@ -279,6 +279,33 @@ defmodule MishkaAutomationWeb.Builder.LibraryTabsTest do
       refute settings(workflow, "Write")["tools"]
     end
 
+    test "the skills name the Coding agent too, and one that is turned off gives nothing", ctx do
+      text = "---\nname: house-style\ndescription: Any answer.\n---\nEnd with the line DONE."
+
+      %{title: "House style", files: [%{path: "SKILL.md", text: text}]}
+      |> MishkaAutomation.create_skill!(ctx.opts)
+      |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, ctx.opts)
+      |> MishkaAutomation.turn_skill_off!("Out of date", ctx.opts)
+
+      for person <- ctx.people do
+        workflow = workflow!(ctx)
+        view = shelf(person, workflow, :skills)
+
+        for selection <- [nil, {:node, "Wait"}] do
+          change(view, selection: selection)
+
+          assert text(view, "[data-testid=ai-library-hint][data-refused=true]") =~
+                   "Select an AI step or a Coding agent first"
+        end
+
+        for step <- ~w(Write Hand) do
+          view |> choose(step) |> press("house-style")
+          assert text(view, "#said") =~ "no run gets its rules"
+          refute settings(workflow, step)["skills"]
+        end
+      end
+    end
+
     test "a name the site does not offer gives nothing", ctx do
       workflow = workflow!(ctx)
       view = ctx.people |> hd() |> shelf(workflow, :tools) |> choose("Desk")
