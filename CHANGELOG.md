@@ -22,6 +22,18 @@
   - Settings, Limits has "Letters of lessons a step reads" (3,000 as shipped). The nearest lessons are read first, and the
     step's log names what was left out. Before, the newest twenty were read however long they were.
   - A plugin may drop or reorder the lessons before they are read (`"automation:lessons:pick"`).
+- What was repaired becomes a lesson (#423). When a check of a coding agent's work failed and passed after a fix round, a model
+  reads what was wrong and what mended it, and may write one short lesson. It waits for a person, as every lesson does.
+  - Settings, Models has the job **Lesson writer**. With no model of its own, the one of "Fast and cheap" writes. The night's
+    proposals ask the same job. A site with no model at all is proposed the check's own words the second time.
+  - Settings, Limits has "Writing lessons may spend at most a month": $2 as shipped, and 0 switches it off.
+  - The same mistake again is added to the lesson there is, and nobody is asked twice. After a person dismissed a lesson it
+    takes three more repairs.
+  - A lesson may take the place of another: once it is approved, the old one is retired. Undo brings it back.
+  - The card says when the work had read words from outside the site.
+  - A plugin may leave out a repaired check or add its own before the writer reads it (`"automation:lessons:evidence"`).
+- A lesson that an agent or a workflow writes, rewrites or brings back always waits for a person.
+- Repositories of the same name on two code hosts no longer share their lessons.
 - A page's nesting is limited. Of a link, a file or a crawl's first page over the limit Knowledge says "This page is nested
   too deeply to be read.", a crawl counts any other as failed, and a check that reads such a text has no result.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:

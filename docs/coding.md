@@ -637,6 +637,19 @@ approved it. Nobody picks them.
   with "Add notes and lessons" in Settings, Step pipeline.
 - **The page of the task** lists them under "Facts", each a link to its note. For a step, each counts in "Used by runs".
 
+### What a repair teaches
+
+Once a task on a repository is done after a fix round, it is looked at once (`CodingTask :teach`, every five minutes,
+`MishkaAutomation.Coding.Tasks.Repairs`). Each check that failed in one round and passed in a later one is read by the lesson
+writer, which may propose one lesson for the repository ([ADR 0107](adr/0107-a-repair-becomes-a-lesson-that-waits.md)).
+A person approves it before any agent is told it.
+
+- **No repair** is a check that had no result or was not asked for, the same commits checked again, and a check the change
+  switched off.
+- **The model reads** the title of the task, what the check printed and the places it named, the change of those files and what
+  the agent said of it, at most 4,000 letters each. None of it is kept with the lesson but one sentence of the check.
+- **Nothing is taught** by a task of a sandbox try, by a case on Evals or by a task without a repository.
+
 ### The tools of an agent
 
 In the hub's group `dev`, for an agent that is a paired machine (`Coding.Tasks.Agent`):

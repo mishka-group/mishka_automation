@@ -335,6 +335,7 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
   names the scope it is for, though no step reads it before a person approves it.
   """
   @spec share_now(map()) :: String.t()
+  def share_now(%{origin: :lesson, from: %{"scope" => "project"}}), do: scope_name(:project)
   def share_now(%{origin: :lesson}), do: scope_name(:workflow)
 
   def share_now(%{from: from}) do
@@ -346,12 +347,13 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
   end
 
   @doc """
-  Where a request asks to go: its scope's name, with the memory's for a move; for a lesson, the
-  workflows of its project.
+  Where a request asks to go: its scope's name, with the memory's for a move; for a lesson that asks for its
+  project, the workflows of it.
   """
   @spec share_want(map()) :: String.t()
-  def share_want(%{origin: :lesson, note_project_name: name}) when is_binary(name),
-    do: gettext("All {$project} workflows", project: name)
+  def share_want(%{origin: :lesson, to_scope: :project, note_project_name: name})
+      when is_binary(name),
+      do: gettext("All {$project} workflows", project: name)
 
   def share_want(%{origin: :moved, to_memory_name: name} = request) when is_binary(name),
     do: scope_name(request.to_scope) <> " · " <> name
@@ -363,8 +365,9 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
   for its owner alone", "moved to Team memory", "shared with all Orders workflows".
   """
   @spec share_asked(map()) :: String.t()
-  def share_asked(%{origin: :lesson, note_project_name: name}) when is_binary(name),
-    do: gettext("shared with all {$project} workflows", project: name)
+  def share_asked(%{origin: :lesson, to_scope: :project, note_project_name: name})
+      when is_binary(name),
+      do: gettext("shared with all {$project} workflows", project: name)
 
   def share_asked(%{origin: :moved, to_memory_name: name}) when is_binary(name),
     do: gettext("moved to {$memory}", memory: name)
