@@ -593,6 +593,25 @@ only to a machine with a strict sandbox. A claim locks the machine, then the tas
 | Run it again, with a hint if there is one | over, and no workflow's step | the same branch and fresh fix rounds; the next agent reads the hint first |
 | Tell the agent something | held | the agent reads it once, at its next call |
 
+### Its skills
+
+A task may have skills of the Library (`MishkaAutomation.Coding.Tasks.Skills`, [ADR 0101](adr/0101-a-coding-agent-gets-skills-with-its-task.md)):
+up to 20, picked in the step "Coding agent" or, for one task without a workflow, on the tab "Rules" of "New task". They are
+words the agent follows and never a right: what it may call stays what its task and its key let it.
+
+- **They come with the task.** `tasks.context` names each under `skills`, with its version, when it is for, and its
+  instructions. `how` tells the agent that only what stands there is a rule of the site. So every agent gets them
+  the same way, in a box or started by a person, and the start prompt holds none of their words.
+- **Other files** a `SKILL.md` names are listed with it, and the agent reads one with `tasks.skill`. Rules past
+  20,000 letters in all are marked `read_first` and read the same way, in parts.
+- **A task keeps the versions it was made with**, over each round and each new try. A step takes the versions that
+  were live when its run started. "Run it again" keeps the old ones, a new task takes the new ones.
+- **A skill that is turned off** is left out at once, also of a task that runs. One that no longer is there is named as missing.
+- **The page of the task** names them with their versions, under "Facts". For a step, the skill counts as used by its
+  workflow, and a skill an unfinished task works with is not removed.
+- **Who may give one:** a person who may read the skills of the site. In a workflow the Audit says when a step names a
+  skill that is missing or has no live version, and holds the publish.
+
 ### The tools of an agent
 
 In the hub's group `dev`, for an agent that is a paired machine (`Coding.Tasks.Agent`):
@@ -601,7 +620,8 @@ In the hub's group `dev`, for an agent that is a paired machine (`Coding.Tasks.A
 |---|---|
 | `tasks.list` | the tasks it may take, the 20 oldest, those it has, and why it may take none now. `title` and `repository` narrow it |
 | `tasks.claim` | takes the one it names, or the oldest it may take; a second claim is refused. `problem` says what keeps its work from passing |
-| `tasks.context` | what is wanted, the `input` to work with, the `output_shape`, how to work and, with a repository, its branch, its checks and the same `problem` |
+| `tasks.context` | what is wanted, the `input` to work with, the `output_shape`, how to work and, with a repository, its branch, its checks and the same `problem`; its `skills`, when it has some |
+| `tasks.skill` | reads a file of a skill of the task, one its `SKILL.md` names, or the `SKILL.md` itself; a long one in parts |
 | `tasks.progress` | writes one numbered line to the log of the task |
 | `tasks.ask` | opens one card in Decisions, for a yes or, with `wants: words`, for a person's own words, and waits up to 25 seconds; the same words are the same card, and an answer is for once |
 | `tasks.release` | gives a task it cannot do back, with `why`: it is ready for another machine, and not offered to this one again until a person gives it, frees it or runs it again |
@@ -717,6 +737,7 @@ outside the run ([ADR 0063](adr/0063-a-step-waits-for-work-done-outside.md)), an
 | `{{steps.<id>.output.changes}}` | with a repository: the changed files, each with `path`, `added` and `removed` |
 | `{{steps.<id>.output.evidence}}` | with a repository: `first`, whether the tests failed on the first commit and pass now, and `checks`, each with `name` and `state` |
 
+- **Skills**: the step picks them as an AI step does, and its agent gets them with the task ("Its skills" above).
 - **Outcomes**: `ok`, `late` (nobody took it within the hours, or its agent did not end it in three days),
   `failed` (it did not fit, or a check failed, after the last round), `stopped` (a person stopped it). A pipe may follow each,
   such as from `late` to a step with a model of the site.

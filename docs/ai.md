@@ -592,6 +592,8 @@ section and write another skill's heading.
   its judge sees none.
 - **Shown**: the Library's cards (`Skills.library/1`, one query for the rows): files, tokens,
   the steps that used it and the share of their runs that loaded it, a draft marked.
+- **A coding agent's** step picks skills too, and so does "New task": they go with the task
+  (`Coding.Tasks.Skills`, `docs/coding.md`, "Its skills"), and its use row is the same (`Skills.Uses`).
 - **One skill's page** (#65, `/automation/library/skills/:slug`, `Skills.Page` its reads,
   `Library.SkillForm` and `SkillVersionForm` its forms): what it is and how it stands beside a
   step's own words, its files, its versions with what may be done with each, the steps that name it
@@ -602,7 +604,9 @@ section and write another skill's heading.
   `project_ids`, or `:owner`. A workflow it leaves out cannot pick it, and a draft that newly names
   it holds its publish (the to-do item `skills`, rule `ai_skill_kept`). One whose live version names
   it goes on, publishes again and its Audit says so. No run checks it. One query a publish, and the
-  workflow with its live version when a named skill is kept for some.
+  workflow with its live version when a named skill is kept for some. In the same query
+  (`Skills.Access.judged/4`): a skill the site does not have, or with no live version, holds the
+  publish too (the to-do item `skills_missing`, rule `skill_missing`), for the step would fail.
 - **Test it on a draft** (#65, `Skills.Trial`): a pasted text, or an AI step that ran asked again as
   a text answer, is answered with one version of the skill and, beside it, with another one or none.
   Both are private questions (`AI.Ask` with `skills`): no run, no `SkillUse`, nothing kept of the

@@ -4,6 +4,12 @@
 
 - Initial version
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
+  - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
+    workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other
+    files when they need them. A task keeps its version to the end, and its page names it. Before, only AI steps
+    took skills.
+  - The Audit says when a step names a skill that is not on the site or has no live version, and holds the publish.
+    Before, the run failed at that step.
   - Escape in the "Roll back" box of the editor's History closes that box alone, as Cancel does, and asks first once a
     note is typed. Before, the whole of History closed. It needs the mishka_cms_builder after 0.0.6-alpha.4.
   - Each search for people finds them by the words of their name or address ("lena fischer"): who is told, who answers,
