@@ -380,7 +380,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         <Components.card_label>{gettext("Level")}</Components.card_label>
         <.link
           navigate={@path <> "?tab=trust"}
-          title={gettext("Open its level and evidence")}
+          title={gettext("Open its level and its runs")}
           class="relative z-[1] text-inherit no-underline"
         >
           <Chrome.level level={@record.level} />

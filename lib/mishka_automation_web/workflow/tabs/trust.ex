@@ -161,7 +161,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
               </div>
               <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
                 {gettext(
-                  "Freedom is earned from evidence. Going up needs a person, going down is instant."
+                  "A workflow earns the next level with good runs. A person says yes to going up. Going down is instant."
                 )}
               </div>
             </div>
@@ -201,7 +201,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
             class="m-0 mt-2 text-xs font-medium text-[#6f6d68]"
             data-testid="trust-raise-anyway-who"
           >
-            {gettext("Only a master or the site's owner may raise it without full evidence.")}
+            {gettext("Only a master or the site's owner may raise it before its rule is met.")}
           </p>
           <div class="mt-3.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div
@@ -225,6 +225,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
               </div>
               <div class="mt-0.5 text-[11px] font-medium leading-[1.4] text-[#6f6d68]">
                 {Design.level(level).rule}
+              </div>
+              <div
+                class="mt-1.5 text-[11px] font-medium leading-[1.45] text-[#8a877f]"
+                data-testid="trust-ladder-example"
+              >
+                {Design.level(level).example}
               </div>
             </div>
           </div>

@@ -349,7 +349,7 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       |> render_submit(%{"form" => %{"level" => "1", "reason" => "It failed twice"}})
 
       settled(first)
-      assert unmarked(render(first)) =~ "L1 · asks every time"
+      assert unmarked(render(first)) =~ "L1 · asks before every step"
     end
 
     test "the page that follows them reads nothing: the message carries the row", ctx do

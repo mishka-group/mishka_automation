@@ -456,7 +456,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
 
         field :level, :choice_cards do
           default "1"
-          options &Choices.levels/0
+          options &Choices.levels/1
           visible &Choices.placed?/1
 
           ui do

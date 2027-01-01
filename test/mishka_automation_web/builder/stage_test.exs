@@ -497,14 +497,16 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
   end
 
   test "the Level chip names the level the workflow opened with and is tinted by it" do
-    assert unmarked(Live.level_label(%{session: %{meta: %{level: 1}}})) == "L1 · asks every time"
+    assert unmarked(Live.level_label(%{session: %{meta: %{level: 1}}})) ==
+             "L1 · asks before every step"
+
     assert Live.level_tone(%{session: %{meta: %{level: 1}}}) == :ok
     assert Live.level_tone(%{session: %{meta: %{level: 2}}}) == :info
     assert Live.level_tone(%{session: %{meta: %{level: 4}}}) == :warning
     assert Live.level_tone(%{}) == :neutral
 
     assert unmarked(Live.level_title(%{session: %{meta: %{level: 1}}})) ==
-             "Level 1 · asks every time"
+             "Level 1 · asks before every step"
 
     assert for(
              level <- 1..4,

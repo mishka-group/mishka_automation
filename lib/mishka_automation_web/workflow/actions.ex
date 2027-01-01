@@ -559,12 +559,11 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   @doc "The note under the \"Run now\" form: what the workflow's level lets a run do alone."
   @spec run_note(1..4) :: String.t()
-  def run_note(1), do: gettext("Level 1: it asks before every action.")
+  def run_note(1), do: gettext("Level 1: it asks before every step.")
   def run_note(4), do: gettext("Level 4: it runs alone and reports after.")
 
   def run_note(level),
-    do:
-      gettext("Level {$level}: it asks before outside actions it is unsure about.", level: level)
+    do: gettext("Level {$level}: it asks before outside or permanent steps.", level: level)
 
   @doc """
   The toast after a run of `name` started, with the way to follow it; a run over the workflow's

@@ -347,13 +347,13 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   defp ask_raise_anyway(socket, request) do
     confirm = [
       title:
-        gettext("Raise \"{$name}\" to level {$n} without full evidence?",
+        gettext("Raise \"{$name}\" to level {$n} before its rule is met?",
           name: request.name,
           n: request.to
         ),
       body:
         gettext(
-          "Not on record yet: {$lines}. The history keeps your reason and these lines. The raise ends on {$day}.",
+          "Still missing: {$lines}. The history keeps your reason and these lines. The raise ends on {$day}.",
           lines: Enum.map_join(request.missing, ", ", &name/1),
           day: Page.day(request.ends)
         ),
@@ -1089,7 +1089,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       title={gettext("Refuse the raise of \"{$name}\"?", name: @form.request.name)}
       sub={
         gettext(
-          "It stays at level {$from}. {$who} sees your reason and can ask again when the evidence is better.",
+          "It stays at level {$from}. {$who} sees your reason and can ask again when its runs go better.",
           from: @form.request.from,
           who: @form.request.asked_by
         )

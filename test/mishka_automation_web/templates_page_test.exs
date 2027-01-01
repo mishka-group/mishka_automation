@@ -239,7 +239,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
     for {template, starts, made} <- [
           {"watch_site", "Level 2: " <> said, "a draft at level 2: " <> said},
-          {"check_addresses", "Level 1, asks every time",
+          {"check_addresses", "Level 1, asks before every step",
            "a draft at level 1: every step asks you"}
         ] do
       {window, _html} = open(ctx, "?template=#{template}&use=1")

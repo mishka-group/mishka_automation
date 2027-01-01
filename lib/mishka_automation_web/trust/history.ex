@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Trust.History do
   The kinds are `raised`, `dropped`, `refused`, `undone`, `created`, `closed` (the workflow was
   archived, paused or moved under an open request; `from` and `level` are the move it asked for)
   and `expired` (nobody answered it in the site's days); their reason says why ("Closed: the
-  workflow was archived."). A raise made without full evidence (`anyway`) says so, with its
+  workflow was archived."). A raise made before its rule was met (`anyway`) says so, with its
   reason and the lines that were missing (`evidence["missing"]`). A kind this module does not know
   yet is said in general words, never as an error. An entry the reader made says "By you", as
   Decisions says "You". An entry whose workflow was deleted keeps its name (`workflow_name`).
@@ -87,7 +87,7 @@ defmodule MishkaAutomationWeb.Trust.History do
   def title(%{kind: :raised, anyway: anyway, from: from, level: level})
       when is_binary(anyway) and anyway != "",
       do:
-        gettext("Raised from level {$from} to level {$to} without full evidence",
+        gettext("Raised from level {$from} to level {$to} before its rule was met",
           from: from,
           to: level
         )
@@ -124,7 +124,7 @@ defmodule MishkaAutomationWeb.Trust.History do
 
   def note(%{kind: :raised, anyway: anyway} = entry, me)
       when is_binary(anyway) and anyway != "" do
-    gettext("Raised without full evidence: {$reason}. Not on record: {$lines}. By {$who}.",
+    gettext("Raised before its rule was met: {$reason}. Missing then: {$lines}. By {$who}.",
       reason: String.trim_trailing(anyway, "."),
       lines: missing_text(Map.get(entry, :evidence)),
       who: anyway_who(entry, me)
@@ -224,7 +224,7 @@ defmodule MishkaAutomationWeb.Trust.History do
   def workflow_name(%{workflow_name: name}) when is_binary(name), do: name
   def workflow_name(_entry), do: gettext("A workflow")
 
-  @doc ~s(What the evidence kept with a raise said, in a sentence; "No evidence was kept with it.")
+  @doc ~s(What the evidence kept with a raise said, in a sentence; "No numbers were kept with it.")
   @spec evidence_text(map() | nil) :: String.t()
   def evidence_text(%{"runs" => runs, "clean" => clean}) when is_integer(runs),
     do:
@@ -233,5 +233,5 @@ defmodule MishkaAutomationWeb.Trust.History do
         clean: clean
       )
 
-  def evidence_text(_evidence), do: gettext("No evidence was kept with it.")
+  def evidence_text(_evidence), do: gettext("No numbers were kept with it.")
 end

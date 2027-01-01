@@ -239,7 +239,7 @@ defmodule MishkaAutomation.Workflow.RaiseCeilingTest do
       assert fresh(ctx).level == 4
     end
 
-    test "a publisher with a ceiling may not raise anyway: the full evidence is needed", ctx do
+    test "a publisher with a ceiling may not raise anyway: its rule must be met", ctx do
       {:ok, _asked} = ask(ctx, ctx.raiser)
       card = card(ctx)
 
@@ -252,7 +252,7 @@ defmodule MishkaAutomation.Workflow.RaiseCeilingTest do
                )
 
       assert Exception.message(error) =~
-               "Only a master or the site's owner may raise a workflow without full evidence."
+               "Only a master or the site's owner may raise a workflow before its rule is met."
 
       assert fresh(ctx).level == 2
     end

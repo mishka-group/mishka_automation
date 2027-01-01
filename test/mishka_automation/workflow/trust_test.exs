@@ -381,7 +381,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert {:error, error} =
                Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
 
-      assert Exception.message(error) =~ "A promotion without evidence is refused"
+      assert Exception.message(error) =~ "It cannot go up yet. Still missing:"
       assert Exception.message(error) =~ "A tested undo"
       assert fresh(ctx).level == 2
       assert request(ctx).state == :open
@@ -815,7 +815,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       card = ask!(ctx)
 
       assert {:error, error} = approve_anyway(card, ctx.admin, "  ")
-      assert Exception.message(error) =~ "A promotion without evidence is refused"
+      assert Exception.message(error) =~ "It cannot go up yet. Still missing:"
 
       assert {:ok, _answered} = approve_anyway(card, ctx.admin, "  The launch needs it today ")
       assert fresh(ctx).level == 3

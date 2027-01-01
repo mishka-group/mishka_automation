@@ -1225,7 +1225,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
           )}
         </.link>
         {gettext(
-          ".input {$count :number}\n.match $count\none {{with its evidence.}}\n* {{with their evidence.}}",
+          ".input {$count :number}\n.match $count\none {{with its run numbers.}}\n* {{with their run numbers.}}",
           count: @trust.asks
         )}
         <.link
