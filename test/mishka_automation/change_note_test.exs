@@ -97,7 +97,83 @@ defmodule MishkaAutomation.ChangeNoteTest do
     assert asked =~ "before: 1 | now: 30"
     assert asked =~ ~r/<<<changes-[0-9a-f]{24}/
     refute asked =~ "abc123secret"
-    refute asked =~ "first version"
+    refute asked =~ "Nobody had it before"
+  end
+
+  describe "a start is told by when it starts, and nothing by what the machine writes" do
+    defp at(cron, settings \\ %{}) do
+      settings = Map.merge(%{"cron" => cron, "missed" => "once", "timezone" => "site"}, settings)
+      [%{"key" => "trigger", "type" => "schedule", "settings" => settings}]
+    end
+
+    # What the model reads once the workflow with `before` live has `now` in its draft.
+    defp read_of(ctx, before, now) do
+      workflow = %{
+        ctx.workflow
+        | live_version: %{definition: Map.merge(@draft, before)},
+          draft: Map.merge(@draft, now)
+      }
+
+      workflow
+      |> MishkaAutomation.Builder.Publishing.changed_fields()
+      |> Enum.flat_map(&Writer.lines/1)
+      |> Enum.map(&unmarked/1)
+    end
+
+    test "from by hand to a schedule, without the cron line and the settings it starts with",
+         ctx do
+      assert read_of(ctx, %{}, %{"triggers" => at("0 2 * * *")}) == [
+               "Start changed: Every night at 02:00",
+               "- Starts: before: By hand | now: Every night at 02:00"
+             ]
+    end
+
+    test "another time, and what else changed in the words of its form", ctx do
+      assert read_of(
+               ctx,
+               %{"triggers" => at("0 2 * * *")},
+               %{"triggers" => at("30 14 * * *", %{"missed" => "each"})}
+             ) == [
+               "Start changed: Every day at 14:30",
+               "- Starts: before: Every night at 02:00 | now: Every day at 14:30",
+               "- Missed: before: Run once, as soon as it is back | now: Run every missed time"
+             ]
+    end
+
+    test "a line no words say is a schedule, and is never shown", ctx do
+      now = %{"triggers" => at("*/30 8-17 * * 1-5")}
+
+      assert read_of(ctx, %{"triggers" => at("5 8-17 * * 1-5")}, now) == [
+               "Start changed: On a schedule",
+               "- Cron: changed"
+             ]
+
+      assert read_of(ctx, %{"triggers" => at("0 2 * * *")}, now) == [
+               "Start changed: On a schedule",
+               "- Starts: before: Every night at 02:00 | now: On a schedule"
+             ]
+    end
+
+    test "a step's type goes by its name, and keys, ids and stored lists are only changed", ctx do
+      [wait] = @draft["steps"]
+      set = &%{"steps" => [%{wait | "type" => "http", "settings" => &1}]}
+      id = Ash.UUID.generate()
+
+      assert ["Step changed: Wait a moment" | typed] = read_of(ctx, %{}, set.(%{}))
+      assert "- Type: before: Wait | now: Call a web address" in typed
+
+      assert read_of(
+               ctx,
+               set.(%{"a" => "not_empty", "b" => id, "c" => "{{input.title}}", "d" => "Hello"}),
+               set.(%{"a" => "one_of", "b" => "x", "c" => "Mugs", "d" => "Hi {{input.title}}"})
+             ) == [
+               "Step changed: Wait a moment",
+               "- A: changed",
+               "- B: before: something that is gone | now: x",
+               "- C: changed",
+               "- D: before: Hello | now: Hi {{input.title}}"
+             ]
+    end
   end
 
   test "a changed value under a name that reads like a secret is named and never told", ctx do
@@ -133,11 +209,14 @@ defmodule MishkaAutomation.ChangeNoteTest do
   test "a workflow that was never published is told by what it does", ctx do
     assert {:ok, "Waits a moment."} = told(ctx, "Waits a moment.")
     asked = asked(ctx)
-    assert asked =~ "Its name: Morning post"
     assert asked =~ "Waits, then tells the team"
-    assert asked =~ "Starts: "
+    assert asked =~ "Starts: By hand"
     assert asked =~ "Step: Wait a moment ("
-    assert asked =~ "It is the first version"
+    assert asked =~ "Nobody had it before, so say what it does."
+    # A small model repeats what it is told: the name, and that it is the first.
+    refute asked =~ "Morning post"
+    refute asked =~ "It is the first version"
+    assert asked =~ "not that this is a new or a first version"
   end
 
   test "a draft with nothing new in it asks no model", ctx do
