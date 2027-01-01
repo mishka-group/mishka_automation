@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
     CodingTask,
     Connection,
     Run,
+    Skills,
     Spend,
     StepRun,
     Workflow
@@ -64,7 +65,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
   @doc """
   The task of the step that runs with `context`: the one it made before, ready again when this is a
   later round, else a new one with `work` (`title`, `body`, `input`, `output_shape`, `agent`,
-  `rounds`, and with a `repository` its `connection` by name and its `checks`).
+  `rounds`, the names of its `skills`, and with a `repository` its `connection` by name and its `checks`).
 
   `{:gone, sentence}` when `work` names a machine that takes no work of this step any more
   (`MishkaAutomation.Coding.Machines.Named`); no task is made then.
@@ -99,6 +100,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
          outside = opts[:trusted] != true and (opts[:outside] == true or from_outside?(context)),
          work = Map.merge(work, %{project_id: project_id, outside: outside}),
          :ok <- Named.takes(work, context.site_id),
+         {:ok, work} <- skilled(work, context),
          {:ok, work} <- placed(work, context) do
       work
       |> Map.merge(%{
@@ -121,6 +123,14 @@ defmodule MishkaAutomation.Coding.Step.Job do
       _none ->
         {:error,
          final(gettext("Its workflow is in no project, so no machine may take its work."))}
+    end
+  end
+
+  # The version that was live when the run started, as an AI step of the run reads it.
+  defp skilled(work, %{site_id: site_id, run_id: run_id} = context) do
+    case Skills.of_run(site_id, work[:skills] || [], run_id, is_binary(context[:trial])) do
+      {:ok, skills} -> {:ok, Map.put(work, :skills, Tasks.Skills.rows(skills))}
+      {:error, sentence} -> {:error, final(sentence)}
     end
   end
 
@@ -192,7 +202,8 @@ defmodule MishkaAutomation.Coding.Step.Job do
         :check_options,
         :machine_id,
         :only_machine_id,
-        :budget
+        :budget,
+        :skills
       ])
       |> Map.merge(%{visit: context.visit, hint: hint(context[:sent_back])})
 

@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
     decision = wait.decision || %{}
 
     with {:ok, workflow} <- workflow(wait) do
-      rule = Trust.rule(workflow.site_id)
+      rule = Trust.rule_of(workflow)
       snapshot = Trust.snapshot(workflow.evidence, decision["evidence"], rule)
       done(kind, changeset, wait, workflow, decision, {snapshot, rule}, actor)
     end

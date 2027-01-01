@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Tools.Rights do
   no query, but for the one read of the site's outside servers when a step names a tool of one.
 
   An agent step is not among them: its model works without a tool the person may not use, and the
-  Audit says so (`MishkaAutomation.AI.Builder.OwnerReach`).
+  Audit says so (`MishkaAutomation.Builder.OwnerReach`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext

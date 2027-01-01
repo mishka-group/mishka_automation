@@ -63,6 +63,9 @@ defmodule MishkaAutomation.Skills do
       event for a name no row has): the one that was live when its run started, so a version made
       live meanwhile is the next run's, and nothing of a skill that is turned off, whichever run
       asks;
+    * `of_run/4`: what a step of a run asks for, `live/3` or, in a trial, `tried/3`;
+    * `kept/2`: the versions a coding task was made with (`MishkaAutomation.CodingTask`'s `skills`),
+      live or not, in one query;
     * `library/2`: the Library's cards, a page at a time, with the steps that used each and the
       share of their runs that loaded it: one query for the counts, one for the rows (one more a
       plugin skill).
@@ -89,16 +92,19 @@ defmodule MishkaAutomation.Skills do
   @fence_close "skill>>>"
   @scripts ~w(.sh .bash .py .rb .js .mjs .ts .exs .ex .lua .pl .ps1)
 
-  @typedoc "A skill as an AI step reads it: its live version's text and files."
+  @typedoc "A skill as a step reads it: the text and the files of one version, its `version_id` nil for a plugin's."
   @type live :: %{
-          slug: String.t(),
-          title: String.t(),
-          description: String.t(),
-          instructions: String.t(),
-          skill_id: String.t() | nil,
-          version: pos_integer(),
-          off?: boolean(),
-          files: [%{path: String.t(), kind: atom(), text: String.t(), tokens: non_neg_integer()}]
+          required(:slug) => String.t(),
+          required(:title) => String.t(),
+          required(:description) => String.t(),
+          required(:instructions) => String.t(),
+          required(:skill_id) => String.t() | nil,
+          optional(:version_id) => String.t() | nil,
+          required(:version) => pos_integer(),
+          required(:off?) => boolean(),
+          required(:files) => [
+            %{path: String.t(), kind: atom(), text: String.t(), tokens: non_neg_integer()}
+          ]
         }
 
   @doc "The categories a skill may have, for the Library's filter (Writing, Engineering, Support)."
@@ -603,7 +609,7 @@ defmodule MishkaAutomation.Skills do
       |> Ash.Query.for_read(:live, %{site_id: site_id, slugs: slugs, at: at})
       |> Ash.read!(authorize?: false)
       |> Enum.group_by(& &1.slug)
-      |> Map.new(fn {slug, files} -> {slug, files |> of_run() |> from_rows()} end)
+      |> Map.new(fn {slug, files} -> {slug, files |> of_start() |> from_rows()} end)
 
     found = rows |> Map.merge(from_plugins(slugs -- Map.keys(rows))) |> Map.take(slugs)
 
@@ -615,6 +621,71 @@ defmodule MishkaAutomation.Skills do
         {:error, no_version(missing)}
     end
   end
+
+  @doc """
+  The skills `names` of a step of the run `run_id` on `site_id`, each at the version that was live
+  when that run started (`live/3`); a trial's step may name one at a version of it (`tried/3`).
+  """
+  @spec of_run(String.t(), [String.t()], String.t() | nil, boolean()) ::
+          {:ok, [live()]} | {:error, String.t()}
+  def of_run(site_id, names, run_id, trial? \\ false)
+
+  def of_run(site_id, names, run_id, true), do: tried(site_id, names, started_at(run_id))
+  def of_run(site_id, names, run_id, _no_trial), do: live(site_id, names, started_at(run_id))
+
+  @doc """
+  The skills a coding task of `site_id` was made with, in their order, each as `{row, skill}`: a `row`
+  (`slug`, `version`, `version_id`) names a version, which is read whether it is live or not, so a task
+  goes on with the text it started with. A plugin's skill has no version id and is read from its code. The
+  skill is nil when its version is gone. Nothing of a skill that is turned off. One query, none for
+  `[]`.
+  """
+  @spec kept(String.t(), [map()]) :: [{map(), live() | nil}]
+  def kept(_site_id, []), do: []
+
+  def kept(site_id, rows) do
+    {plugins, versions} = Enum.split_with(rows, &is_nil(&1.version_id))
+    shipped = plugins |> Enum.map(& &1.slug) |> from_plugins()
+    ids = Enum.map(versions, & &1.version_id)
+
+    read =
+      SkillFile
+      |> Ash.Query.for_read(:of_versions, %{site_id: site_id, version_ids: ids})
+      |> Ash.read!(authorize?: false)
+      |> Enum.group_by(& &1.version_id)
+
+    for row <- rows do
+      case {row.version_id, read[row.version_id]} do
+        {nil, _none} -> {row, shipped[row.slug]}
+        {_id, nil} -> {row, nil}
+        {_id, files} -> {row, from_rows(files)}
+      end
+    end
+  end
+
+  @doc "The other files of a skill its `SKILL.md` names: the only ones an agent may read."
+  @spec named(live()) :: [map()]
+  def named(skill), do: Enum.filter(skill.files, &named?(skill.instructions, &1.path))
+
+  @doc """
+  The file `path` of the skill named `name` among `skills`, when its `SKILL.md` names it (`named/1`);
+  nil for any other.
+  """
+  @spec file([live()], String.t(), String.t()) :: map() | nil
+  def file(skills, name, path) do
+    with %{} = skill <- Enum.find(skills, &(&1.slug == name)),
+         do: skill |> named() |> Enum.find(&(&1.path == path))
+  end
+
+  @doc """
+  What an agent is told that asked for a file no `SKILL.md` names.
+
+      iex> MishkaAutomation.Skills.no_file("house-style", "keys.md")
+      "The skill house-style has no file keys.md that its instructions name: it cannot be read."
+  """
+  @spec no_file(String.t(), String.t()) :: String.t()
+  def no_file(name, path),
+    do: "The skill #{name} has no file #{path} that its instructions name: it cannot be read."
 
   @doc """
   The skills `names` as a trial reads them: `live/3`, and each one named at a version (`pinned/2`) at
@@ -666,7 +737,9 @@ defmodule MishkaAutomation.Skills do
     end
   end
 
-  defp no_version(name),
+  @doc "What a step that names the skill `name` says when its site has none of it that is live."
+  @spec no_version(String.t()) :: String.t()
+  def no_version(name),
     do: gettext("The skill {$name} is not on this site, or has no live version.", name: name)
 
   @doc """
@@ -692,7 +765,7 @@ defmodule MishkaAutomation.Skills do
   def started_at(_no_run), do: nil
 
   # A version replaced since the run started comes with the live one: it is the run's.
-  defp of_run(files) do
+  defp of_start(files) do
     case Enum.reject(files, &(&1.version_state == :live)) do
       [] -> files
       earlier -> earlier
@@ -706,6 +779,7 @@ defmodule MishkaAutomation.Skills do
       description: "",
       instructions: "",
       skill_id: file.skill_id,
+      version_id: file.version_id,
       version: file.version_number,
       off?: true,
       files: []
@@ -720,6 +794,7 @@ defmodule MishkaAutomation.Skills do
       description: parsed.description,
       instructions: parsed.instructions,
       skill_id: file.skill_id,
+      version_id: file.version_id,
       version: file.version_number,
       off?: false,
       files:
@@ -740,6 +815,7 @@ defmodule MishkaAutomation.Skills do
          description: folder.summary,
          instructions: folder.instructions,
          skill_id: nil,
+         version_id: nil,
          version: 1,
          off?: false,
          files:

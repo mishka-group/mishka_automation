@@ -571,6 +571,6 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
   def empty_text(false),
     do:
       gettext(
-        "A workflow asks to go up once its runs hold the site's rule. Its request shows here for a person to decide."
+        "A workflow asks to go up once its runs hold its rule. Its request shows here for a person to decide."
       )
 end

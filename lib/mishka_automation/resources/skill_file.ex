@@ -14,7 +14,8 @@ defmodule MishkaAutomation.SkillFile do
   Written only by its version's `:write`; read by whoever reads its skill. `:live` is the
   system's read of the live files of the skills an AI step names, with their skill's name, title
   and version number and whether the skill is off, and with those of the version that was live
-  `at` a run's start, in one query (`MishkaAutomation.Skills.live/3`).
+  `at` a run's start, in one query (`MishkaAutomation.Skills.live/3`); `:of_versions` that of the
+  versions a coding task keeps (`MishkaAutomation.Skills.kept/2`).
   """
 
   use Ash.Resource,
@@ -90,6 +91,23 @@ defmodule MishkaAutomation.SkillFile do
               )
     end
 
+    read :of_versions do
+      description "The files of the named versions of a site's skills and the global ones, live or not: the system's own, for a coding task that keeps the versions it was made with."
+      multitenancy :bypass
+      argument :site_id, :uuid, allow_nil?: false
+      argument :version_ids, {:array, :uuid}, allow_nil?: false
+
+      filter expr(
+               version_id in ^arg(:version_ids) and
+                 (is_nil(site_id) or site_id == ^arg(:site_id))
+             )
+
+      prepare build(
+                load: [:slug, :title, :skill_id, :version_number, :version_state, :off?],
+                sort: [path: :asc]
+              )
+    end
+
     create :write do
       description "A file of a skill's version, written only by the version's own write."
       accept [:path, :kind, :text, :tokens]
@@ -102,7 +120,7 @@ defmodule MishkaAutomation.SkillFile do
       authorize_if always()
     end
 
-    policy action([:live, :at_versions]) do
+    policy action([:live, :at_versions, :of_versions]) do
       forbid_if always()
     end
 

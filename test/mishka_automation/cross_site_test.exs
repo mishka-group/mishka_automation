@@ -1135,6 +1135,10 @@ defmodule MishkaAutomation.CrossSiteTest do
 
   defp value(:id, resource, world), do: {:ok, hd(world.rows[resource]).id}
   defp value(:ids, resource, world), do: {:ok, Enum.map(world.rows[resource], & &1.id)}
+
+  defp value(:version_ids, MishkaAutomation.SkillFile, world),
+    do: {:ok, Enum.map(world.rows[MishkaAutomation.SkillVersion], & &1.id)}
+
   defp value(:run_id, EvalResult, world), do: {:ok, world.eval_run.id}
   defp value(name, _resource, world) when is_map_key(world.ids, name), do: {:ok, world.ids[name]}
   defp value(name, _resource, _world) when is_map_key(@plain, name), do: {:ok, @plain[name]}
@@ -2621,6 +2625,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     {HubRule, :keep},
     # The line that a key's switch was turned is written by the switch (`HubClient :trust_live`).
     {ToolChange, :client_live},
+    # The line that a plugin's settings changed is written with the settings (`StandIns`).
+    {ToolChange, :plugin_settings},
     # A person's sign-in at an outside server is kept by the hub's OAuth store alone.
     {HubSignIn, :keep_token},
     {HubSignIn, :keep_pending},

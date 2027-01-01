@@ -105,7 +105,7 @@ defmodule MishkaAutomation.Bots.Levels do
   defp may_ask(record, workflow) do
     case blocked(record, workflow) || Trust.may_ask(workflow) do
       :ok -> :ok
-      {:error, why} when is_atom(why) -> {:error, AskLevel.refusal(why, record.site_id)}
+      {:error, why} when is_atom(why) -> {:error, AskLevel.refusal(why, workflow)}
       sentence when is_binary(sentence) -> {:error, sentence}
     end
   end
