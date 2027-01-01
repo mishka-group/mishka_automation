@@ -380,7 +380,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
   defp ended_at(at, ms, span), do: span.(DateTime.add(at, -(ms || 0), :millisecond), at)
 
-  defp line_row(:model, %{meta: meta}, _run) do
+  defp line_row(:model, %{meta: meta}, run) do
     %{
       name: meta["model"],
       kind: :ai,
@@ -391,7 +391,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
           out: meta["tokens_out"] || 0,
           cost: line_cost(meta["cost"])
         ),
-      href: meta["provider"] && Routes.provider_path(meta["provider"])
+      href: meta["provider"] && Routes.provider_path(meta["provider"], nil, run.site_id)
     }
   end
 

@@ -48,12 +48,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
   alias MishkaAutomation.Evals.OnSkill
   alias MishkaAutomation.Library.{SkillFiles, SkillTrialForm, SkillVersionForm}
   alias MishkaAutomation.Skills.{Page, Trial}
-  alias MishkaAutomationWeb.{Components, PageRead, RecordSite, Routes, UIAdapter, Undo}
+  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Evals.SkillCheck
   alias MishkaAutomationWeb.Library.SkillParts
-  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Settings.Frame
-  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Errors
   alias MishkaGervaz.Toast
@@ -67,9 +65,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
   @none %{steps: 0, runs: 0, loaded: 0, workflows: 0}
 
   @impl true
-  def mount(params, _session, socket) do
-    socket = on_its_site(socket, params)
-
+  def mount(_params, _session, socket) do
     new_socket =
       socket
       |> assign(page_title: gettext("Skill"), site_id: socket.assigns.current_user.site_id)
@@ -86,24 +82,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
 
     {:ok, new_socket}
   end
-
-  # A site's skill is one site's, so a master on All sites reads and changes it as that site's
-  # admin (`AdminSite.acting/2`, no query).
-  defp on_its_site(%{assigns: %{current_user: %{site_id: nil} = master}} = socket, params) do
-    with id when is_binary(id) <- Params.uuid(params["site"]),
-         {:ok, site} <-
-           Ash.get(MishkaCmsCore.Runtime.Site, id, action: :read_any, authorize?: false) do
-      assign(socket,
-        current_user: %{AdminSite.acting(master, site.id) | site: site},
-        all_sites: false,
-        whose: site.name
-      )
-    else
-      _no_site -> assign(socket, :whose, nil)
-    end
-  end
-
-  defp on_its_site(socket, _params), do: assign(socket, :whose, nil)
 
   # A global skill's changes are told on every site's topic, so a page of one site follows both.
   defp skill_topics(site_id),
@@ -664,7 +642,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
       <RecordPage.not_here
         :if={!@sites}
         title={gettext("This skill is not here")}
-        text={RecordSite.why(@current_user, gettext("It was removed, or it is another site's."))}
+        text={gettext("It was removed, or it is another site's.")}
         back={gettext("Open the Library")}
         navigate={Routes.library_path()}
         testid="skill-not-here"

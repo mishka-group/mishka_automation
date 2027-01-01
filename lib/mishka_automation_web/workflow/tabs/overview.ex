@@ -49,7 +49,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
       |> assign(:knowledge_reads, {workflow.updated_at, reads})
       |> assign(:models, {workflow.updated_at, models})
       |> assign(
-        uses: Uses.uses(lane, reads, models),
+        uses: Uses.uses(lane, reads, models, workflow.site_id),
         check_count: StepChecks.count(workflow)
       )
       |> answerers(workflow)

@@ -341,10 +341,17 @@ defmodule MishkaAutomationWeb.Routes do
     end
   end
 
-  @doc "The address of one model provider's page, on its tab `tab` when one is given."
-  @spec provider_path(String.t(), String.t() | nil) :: String.t()
-  def provider_path(id, tab \\ nil),
-    do: with_tab("/admin/dashboard/automation/settings/providers/#{URI.encode(id)}", tab)
+  @doc """
+  The address of one model provider's page, by its slug, on `tab` when given. Two sites may hold the
+  same slug: `site_id` says whose, for a master.
+  """
+  @spec provider_path(String.t(), String.t() | nil, String.t() | nil) :: String.t()
+  def provider_path(id, tab \\ nil, site_id \\ nil),
+    do:
+      with_query("/admin/dashboard/automation/settings/providers/#{URI.encode(id)}",
+        tab: tab,
+        site: site_id
+      )
 
   @doc "The address of one plugin's page, on its tab `tab` when one is given."
   @spec plugin_path(String.t(), String.t() | nil) :: String.t()
@@ -607,6 +614,11 @@ defmodule MishkaAutomationWeb.Routes do
         tab: tab,
         site: if(String.starts_with?(name, "outside:"), do: site_id)
       )
+
+  @doc "The address of a tool's page on one site, whoever made the tool: what a master's Site filter on it opens, every site's with nil."
+  @spec tool_on_path(String.t(), String.t() | nil, String.t() | nil) :: String.t()
+  def tool_on_path(name, tab, site_id),
+    do: name |> tool_path() |> with_query(tab: tab, site: site_id)
 
   @doc """
   The address of one skill's page, by its folder's name, on `tab` when given. A site's skill is

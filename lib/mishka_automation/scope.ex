@@ -24,6 +24,8 @@ defmodule MishkaAutomation.Scope do
       Scope.create(MishkaAutomation.Workflow, :duplicate, %{workflow_id: id}, actor, site_id)
   """
 
+  alias MishkaCmsCore.Accounts.AdminSite
+
   @doc "Whether `actor` is a master: a user of no site."
   @spec master?(map() | nil) :: boolean()
   def master?(%{site_id: nil}), do: true
@@ -34,6 +36,19 @@ defmodule MishkaAutomation.Scope do
   def action(actor, action) do
     if master?(actor), do: String.to_existing_atom("master_#{action}"), else: action
   end
+
+  @doc """
+  `actor` as they work with a record of the site `site_id` from a page of every site: a master is that
+  site's admin (`MishkaCmsCore.Accounts.AdminSite.acting/2`), as if they had picked it, so its windows
+  and forms are the site's. Anyone else stays who they are, so another site's id gains them nothing. Hand
+  it the record's own `site_id`, never one a browser sent. No query.
+  """
+  @spec on_site(map(), String.t()) :: map()
+  def on_site(%{site_id: nil} = actor, site_id) when is_binary(site_id) do
+    if AdminSite.master?(actor), do: AdminSite.acting(actor, site_id), else: actor
+  end
+
+  def on_site(actor, _site_id), do: actor
 
   @doc "The options `actor` writes a record of `site_id` with: no tenant for a master."
   @spec opts(map() | nil, String.t() | nil) :: keyword()

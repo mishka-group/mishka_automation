@@ -60,7 +60,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
   alias MishkaAutomation.Knowledge.Page.{NoteEditForm, NoteMoveForm}
   alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, RecordSite, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Knowledge.{NoteActions, NoteTabs, ShareActions, Words}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Localized
@@ -337,12 +337,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
       <RecordPage.not_here
         :if={@missing == :not_here}
         title={gettext("This note is not here")}
-        text={
-          RecordSite.why(
-            @current_user,
-            gettext("It may belong to another site, or the address may be wrong.")
-          )
-        }
+        text={gettext("It may belong to another site, or the address may be wrong.")}
         back={gettext("Back to Knowledge")}
         navigate={Routes.knowledge_path()}
         testid="knowledge-note-not-here"
@@ -390,6 +385,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
         testid="knowledge-note"
       >
         <:pill>
+          <Components.site_label :if={@whose} name={@whose} testid="knowledge-note-site" />
           <span
             class={[
               "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold",

@@ -110,7 +110,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   alias MishkaAutomation.Resources.Checks.EvalReach
   alias MishkaAutomation.Settings.{Features, SiteLimits}
 
-  alias MishkaAutomationWeb.{Components, Design, RecordSite, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Design, Routes, SidebarMenu, UIAdapter}
 
   alias MishkaAutomationWeb.Evals.{
     BesideLive,
@@ -1265,12 +1265,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       <RecordPage.not_here
         :if={@missing == :not_here}
         title={gettext("This suite is not here")}
-        text={
-          RecordSite.why(
-            @current_user,
-            gettext("It may have been deleted, or the address may be wrong.")
-          )
-        }
+        text={gettext("It may have been deleted, or the address may be wrong.")}
         back={(@evals? && gettext("Back to Evals")) || gettext("Back to Automation")}
         navigate={back(assigns)}
         testid="eval-suite-not-here"
@@ -1347,7 +1342,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
             {gettext("Out of date")}
           </Components.chip>
           <Components.chip testid="eval-suite-part">{Words.part(@suite.part)}</Components.chip>
-          <Components.site_label :if={is_nil(@person.site_id)} name={@suite.site.name} />
+          <Components.site_label :if={@whose} name={@whose} testid="eval-suite-site" />
           <Components.chip testid="eval-suite-cases-count">
             {gettext(".input {$count :number}\n.match $count\none {{1 case}}\n* {{{$count} cases}}",
               count: @suite.cases_count

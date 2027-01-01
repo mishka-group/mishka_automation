@@ -43,18 +43,18 @@ defmodule MishkaAutomationWeb.Workflow.Uses do
 
   @doc """
   "What it uses": its tools, skills, models and the knowledge it reads, as four groups; the
-  knowledge and the models are the ones the page read
+  skills' links name `site_id`, the workflow's site, and the knowledge and the models are the ones the page read
   (`MishkaAutomationWeb.Workflow.Page.knowledge_reads/2`, `MishkaAutomationWeb.Workflow.Page.ai_models/2`).
   """
-  @spec uses([map()], [item], [item]) :: [group()]
+  @spec uses([map()], [item], [item], String.t()) :: [group()]
         when item: %{label: String.t(), href: String.t()}
-  def uses(lane, knowledge, models) do
+  def uses(lane, knowledge, models, site_id) do
     no_ai = gettext("None. It has no AI step.")
     no_skill = if ai?(lane), do: gettext("None. Its steps load no skill."), else: no_ai
 
     [
       group(:tools, gettext("Tools"), gettext("None. It has no tool step."), false, tools(lane)),
-      group(:skills, gettext("Skills"), no_skill, true, skills(lane)),
+      group(:skills, gettext("Skills"), no_skill, true, skills(lane, site_id)),
       group(:models, gettext("Models"), no_ai, false, models(lane, models)),
       group(
         :knowledge,
@@ -94,11 +94,11 @@ defmodule MishkaAutomationWeb.Workflow.Uses do
   end
 
   # The skills of its AI steps and of its coding agents, by name, each opening its page.
-  defp skills(lane) do
+  defp skills(lane, site_id) do
     for %{skills: skills} <- lane,
         slug <- skills,
         uniq: true,
-        do: %{label: slug, href: Routes.skill_path(slug)}
+        do: %{label: slug, href: Routes.skill_path(slug, nil, site_id)}
   end
 
   # The models its AI steps ask, read by the tab, and the coding agents its steps give work to.

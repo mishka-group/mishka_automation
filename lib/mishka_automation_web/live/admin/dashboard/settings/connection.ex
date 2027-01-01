@@ -101,7 +101,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     Components,
     Meanwhile,
     PersonLink,
-    RecordSite,
     Routes,
     UIAdapter,
     Undo
@@ -111,8 +110,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Localized
-  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
@@ -131,7 +130,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       |> assign(
         page_title: gettext("Connection"),
         connection: nil,
-        site: nil,
         gone?: false,
         tab: "overview",
         params: %{},
@@ -210,7 +208,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   # An older address that named the connection by its id: the same page at its slug.
   defp moved(%{assigns: %{params: params, current_user: user}}, connection) do
     tab = if params["tab"] in @tabs, do: params["tab"]
-    Routes.connection_path(connection, tab: tab, site: is_nil(user.site_id), from: params["from"])
+
+    Routes.connection_path(connection,
+      tab: tab,
+      site: AdminSite.master?(user),
+      from: params["from"]
+    )
   end
 
   defp put(socket, connection) do
@@ -219,7 +222,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     |> assign(
       connection: connection,
       page_title: to_string(connection.name),
-      site: site_of(socket.assigns.current_user, connection.site_id),
       zone: RunList.zone(connection.site_id),
       history: Connections.history(socket.assigns.current_user, connection),
       added_by: added_by(socket.assigns.current_user, connection),
@@ -287,15 +289,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     |> assign(calls_for: {connection.id, filter}, calls_loading?: true)
     |> MishkaGervaz.Messages.start_async(:calls, fn -> Calls.page(connection, filter, 0) end)
   end
-
-  defp site_of(%{site_id: nil}, site_id) do
-    case SiteState.get(site_id) do
-      {:ok, %{name: name}} -> name
-      {:error, :not_found} -> nil
-    end
-  end
-
-  defp site_of(_site_user, _site_id), do: nil
 
   @impl true
   def handle_async(:calls, {:ok, %{calls: calls, more?: more?}}, socket) do
@@ -426,7 +419,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         to =
           Routes.connection_path(connection,
             tab: tab != "overview" && tab,
-            site: is_nil(socket.assigns.current_user.site_id),
+            site: AdminSite.master?(socket.assigns.current_user),
             from: from
           )
 
@@ -781,11 +774,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       <RecordPage.not_here
         title={gettext("This connection is not here")}
         text={
-          RecordSite.why(
-            @current_user,
-            gettext(
-              "It may have been removed, or it belongs to another site. The connections of this site are on the Settings page."
-            )
+          gettext(
+            "It may have been removed, or it belongs to another site. The connections of this site are on the Settings page."
           )
         }
         back={gettext("All connections")}
@@ -837,7 +827,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             testid="connection-health"
           />
           <Components.chip testid="connection-kind">{@kind}</Components.chip>
-          <Components.site_label :if={@site} name={@site} testid="connection-site" />
+          <Components.site_label :if={@whose} name={@whose} testid="connection-site" />
         </:pill>
         <:sub>
           {gettext(
@@ -1452,7 +1442,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           <Components.action_button
             :if={@provider}
             icon="spark"
-            navigate={Routes.provider_path(@provider.id)}
+            navigate={Routes.provider_path(@provider.id, nil, @connection.site_id)}
             class="h-8!"
             data-testid="connection-provider"
           >

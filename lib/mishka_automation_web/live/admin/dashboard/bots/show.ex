@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
   alias MishkaAutomation.Bots.Page
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomationWeb.Bots.{Parts, Words}
-  alias MishkaAutomationWeb.{Components, RecordSite, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -301,12 +301,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
     <div class="flex flex-col gap-4" data-testid="automation-bot-page">
       <RecordPage.not_here
         title={gettext("This bot is not here")}
-        text={
-          RecordSite.why(
-            @current_user,
-            gettext("It may belong to another site, or the address may be wrong.")
-          )
-        }
+        text={gettext("It may belong to another site, or the address may be wrong.")}
         back={gettext("Back to Bots")}
         navigate={Routes.bots_path()}
         testid="bot-not-here"
@@ -320,10 +315,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
     assigns =
       assigns
-      |> assign(
-        :site,
-        is_nil(assigns.reader.site_id) && MishkaAutomationWeb.Helpers.site_name(bot)
-      )
       |> assign(:tab_links, RecordPage.tab_links(tabs, bot, Routes.bot_path(bot.id), params))
       |> assign(:context, %{
         actor: assigns.reader,
@@ -356,7 +347,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
         <:pill>
           <Components.pill entry={Words.state(@bot.state)} testid="bot-state" />
           <Components.level_pill level={@bot.level} />
-          <Components.site_label :if={@site} name={@site} testid="bot-site" />
+          <Components.site_label :if={@whose} name={@whose} testid="bot-site" />
         </:pill>
         <:sub>{@bot.job}</:sub>
         <:actions>

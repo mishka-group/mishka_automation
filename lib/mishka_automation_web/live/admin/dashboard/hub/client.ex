@@ -70,7 +70,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Resources.Validations.HubActsAs
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomationWeb.{Components, RecordSite, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
 
   alias MishkaAutomationWeb.Hub.{
     Calls,
@@ -482,12 +482,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     <div class="flex flex-col gap-4" data-testid="automation-hub-client-page">
       <RecordPage.not_here
         title={gettext("This client is not here")}
-        text={
-          RecordSite.why(
-            @current_user,
-            gettext("It may belong to another site, or the address may be wrong.")
-          )
-        }
+        text={gettext("It may belong to another site, or the address may be wrong.")}
         back={gettext("Back to the MCP hub")}
         navigate={Routes.hub_path()}
         testid="hub-client-not-here"
@@ -502,7 +497,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     assigns =
       assigns
       |> assign(:status, Cells.status(client, last_call(assigns)))
-      |> assign(:site, MishkaAutomationWeb.Helpers.site_name(client))
       |> assign(
         :tab_links,
         RecordPage.tab_links(assigns.tabs, client, path(client), assigns.params)
@@ -561,7 +555,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
           >
             {gettext("changes live alone")}
           </Components.chip>
-          <Components.site_label :if={@site} name={@site} testid="hub-client-site" />
+          <Components.site_label :if={@whose} name={@whose} testid="hub-client-site" />
         </:pill>
         <:sub>
           {gettext("Acts as")}

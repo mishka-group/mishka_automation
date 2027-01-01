@@ -87,7 +87,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomationWeb.Control.Memory, as: ControlMemory
   alias MishkaAutomationWeb.Meanwhile
   alias MishkaAutomationWeb.Pickers
-  alias MishkaAutomationWeb.RecordSite
   alias MishkaAutomationWeb.Template.Origin
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Decide
@@ -862,7 +861,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       />
       <RecordPage.not_here
         title={gettext("This workflow is not here")}
-        text={RecordSite.why(@current_user, gettext("It was deleted, or you may not see it."))}
+        text={gettext("It was deleted, or you may not see it.")}
         back={gettext("Back to Workflows")}
         navigate="/admin/dashboard/automation/workflows"
       />
@@ -889,6 +888,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         ]}
       >
         <:pill>
+          <Components.site_label :if={@whose} name={@whose} testid="workflow-site" />
           <Components.pill entry={Page.look(@workflow)} testid="workflow-state" />
           <Components.chip testid="workflow-level-chip">
             {gettext("Level {$level}", level: @workflow.level)}

@@ -41,7 +41,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
   alias MishkaAutomation.Coding.Tasks.JobForm
   alias MishkaAutomationWeb.Coding.{ChecksTab, ChecksWords, JobHead, JobPress, JobTabs, JobWords}
   alias MishkaAutomationWeb.Coding.{Pairing, Parts, TaskParts, TaskWords}
-  alias MishkaAutomationWeb.{Components, Live, RecordSite, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Live, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -202,12 +202,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
       <RecordPage.not_here
         :if={@on?}
         title={gettext("This task is not here")}
-        text={
-          RecordSite.why(
-            @current_user,
-            gettext("It may have been removed, or the address may be wrong.")
-          )
-        }
+        text={gettext("It may have been removed, or the address may be wrong.")}
         back={gettext("Back to Coding agents")}
         navigate={Routes.agents_path()}
         testid="agent-job-not-here"
@@ -271,7 +266,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
           <Components.chip testid="job-level">
             {gettext("Level {$level}", level: @task.level)}
           </Components.chip>
-          <Components.site_label :if={is_nil(@current_user.site_id)} name={@task.site.name} />
+          <Components.site_label :if={@whose} name={@whose} testid="job-site" />
         </:pill>
         <:sub>
           {TaskWords.meta(@task)}. {TaskWords.passes(@task)}

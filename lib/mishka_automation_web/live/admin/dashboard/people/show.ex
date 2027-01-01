@@ -114,7 +114,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   alias MishkaAutomation.People.{AccessForm, CmsAccess, Roster}
   alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Workflow.Trust
-  alias MishkaAutomationWeb.{Components, RecordSite, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Follows
   alias MishkaAutomationWeb.Live.Refresh
@@ -1080,12 +1080,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           status={:empty}
           title={gettext("This person is not here")}
           text={
-            RecordSite.why(
-              @current_user,
-              gettext(
-                "Nobody of the sites you read has this address. They may belong to another site."
-              )
-            )
+            gettext("Nobody of the sites you read has this address. They may belong to another site.")
           }
         >
           <:action>
@@ -1150,7 +1145,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
             {gettext("active now")}
           </span>
           <Components.chip :for={tag <- tags(@person)} testid="person-tag">{tag}</Components.chip>
-          <Components.site_label :if={@all_sites and @person.site} name={@person.site} />
+          <Components.site_label :if={@whose} name={@whose} testid="person-site" />
         </:pill>
         <:sub>
           <span data-testid="person-sub" title={@person[:permission] || nil}>

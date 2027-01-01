@@ -10,11 +10,8 @@
     :if={is_nil(@run)}
     title={gettext("This run is not here")}
     text={
-      RecordSite.why(
-        @current_user,
-        gettext(
-          "It may have been deleted, it belongs to a project you cannot see, or it was a try, which is not kept once its page is closed."
-        )
+      gettext(
+        "It may have been deleted, it belongs to a project you cannot see, or it was a try, which is not kept once its page is closed."
       )
     }
     back={gettext("Back to Runs")}
@@ -36,6 +33,7 @@
     ]}
   >
     <:pill>
+      <Components.site_label :if={@whose} name={@whose} testid="run-site" />
       <Components.run_pill state={@run.shown_state} sandbox={@run.sandbox} asked={@run.asked} />
       <Components.chip :if={@run.mode == :memory} testid="run-memory">
         {gettext("memory: one sampled run, its steps not kept")}

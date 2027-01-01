@@ -102,7 +102,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     Helpers,
     PageFilters,
     PageRead,
-    RecordSite,
     Routes,
     UIAdapter,
     Undo
@@ -194,7 +193,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
     new_socket =
       socket
-      |> assign(tab: tab, params: Map.take(params, ["tab"]))
+      |> assign(tab: tab, params: Map.take(params, ["tab", "site"]))
       |> opened_id(id)
       |> follow_tests()
       |> tab_read()
@@ -448,9 +447,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   # A key's page; with a second key, it offers a switch between the provider's keys.
   defp key_path(key, [_, _ | _], provider),
-    do: Routes.connection_path(key, from: "provider:" <> provider.id)
+    do: Routes.connection_path(key, site: true, from: "provider:" <> provider.id)
 
-  defp key_path(key, _keys, _provider), do: Routes.connection_path(key)
+  defp key_path(key, _keys, _provider), do: Routes.connection_path(key, site: true)
 
   # What a provider still needs first: its address (before a key, for a kind that needs both).
   defp needs_address?(%{needs: :address}), do: true
@@ -1159,7 +1158,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp moved(%{assigns: %{provider: %{id: slug}}} = socket, slug), do: fresh(socket)
 
   defp moved(socket, slug),
-    do: push_patch(socket, to: Routes.provider_path(slug, socket.assigns.params["tab"]))
+    do:
+      push_patch(socket,
+        to:
+          RecordPage.tab_path(
+            Routes.provider_path(slug),
+            socket.assigns.params,
+            socket.assigns.params["tab"]
+          )
+      )
 
   @impl true
   def handle_info({:toast_undo, :provider_on}, socket), do: {:noreply, switch(socket, true)}
@@ -1423,10 +1430,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         text={
           (is_nil(@current_user.site_id) &&
              gettext("A provider is one site's. Pick a site in the top bar to open its providers.")) ||
-            RecordSite.why(
-              @current_user,
-              gettext("The model providers of this site are on the Settings page.")
-            )
+            gettext("The model providers of this site are on the Settings page.")
         }
         back={gettext("All providers")}
         navigate={Routes.settings_path("models")}
@@ -1480,6 +1484,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         ]}
       >
         <:pill>
+          <Components.site_label :if={@whose} name={@whose} testid="provider-site" />
           <Frame.pill
             tone={elem(@state, 0)}
             label={elem(@state, 1)}
@@ -1540,7 +1545,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           <Components.action_button
             :if={@provider.row && @provider.needs == :address}
             icon="plus"
-            navigate={Routes.provider_path(@provider.kind)}
+            navigate={Routes.provider_path(@provider.kind, nil, @provider.row.site_id)}
             class="h-10"
             data-testid="provider-another"
           >

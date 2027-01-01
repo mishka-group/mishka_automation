@@ -1482,7 +1482,7 @@ defmodule MishkaAutomationWeb.Run.Page do
       title: gettext("Held by {$budget}", budget: ProviderCap.named(provider)),
       goes_on:
         gettext("The run keeps its place. It goes on when the cap is raised or the month ends."),
-      path: MishkaAutomationWeb.Routes.provider_path(provider.slug, "limits")
+      path: MishkaAutomationWeb.Routes.provider_path(provider.slug, "limits", provider.site_id)
     }
 
   defp goes_on(:day),

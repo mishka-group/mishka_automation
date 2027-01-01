@@ -99,7 +99,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.decisions")}}
   )
 
-  on_mount({MishkaAutomationWeb.RecordSite, :card})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   require Ash.Query
@@ -1693,7 +1692,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         ended_text(deck.ended, user)
 
       is_binary(card_id) ->
-        RecordSite.why(user, gettext("It is gone, or it is not yours to answer."))
+        gettext("It is gone, or it is not yours to answer.")
 
       none_narrowed?(deck, picks) ->
         narrowed_text()

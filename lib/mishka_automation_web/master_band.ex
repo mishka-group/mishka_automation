@@ -97,7 +97,7 @@ defmodule MishkaAutomationWeb.MasterBand do
   defp text(total, %{all: workflows}),
     do:
       gettext(
-        ".input {$sites :number}\n.input {$workflows :number}\n.match $workflows\none {{All {$sites} sites: 1 workflow. Tables gain a Site column. To change something, open its site.}}\n* {{All {$sites} sites: {$workflows} workflows. Tables gain a Site column. To change something, open its site.}}",
+        ".input {$sites :number}\n.input {$workflows :number}\n.match $workflows\none {{All {$sites} sites: 1 workflow. Every row names its site, and what you change on it is changed there.}}\n* {{All {$sites} sites: {$workflows} workflows. Every row names its site, and what you change on it is changed there.}}",
         sites: total,
         workflows: workflows
       )
@@ -105,7 +105,7 @@ defmodule MishkaAutomationWeb.MasterBand do
   defp text(total, _uncounted),
     do:
       gettext(
-        "All {$sites :number} sites. Tables gain a Site column. To change something, open its site.",
+        "All {$sites :number} sites. Every row names its site, and what you change on it is changed there.",
         sites: total
       )
 end

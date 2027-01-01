@@ -66,7 +66,7 @@ defmodule MishkaAutomationWeb.MasterBandTest do
 
     assert words(view, @text) =~
              "All 2 sites: #{Localized.number(all())} workflows. " <>
-               "Tables gain a Site column. To change something, open its site."
+               "Every row names its site, and what you change on it is changed there."
 
     assert words(view, site(ctx.site.id)) =~ "1,040"
     assert words(view, site(ctx.second.id)) =~ "318"
@@ -135,7 +135,7 @@ defmodule MishkaAutomationWeb.MasterBandTest do
     reader = create_user_with_permissions!(["admin:dashboard:automation:library"])
     view = open(reader, Routes.library_path())
 
-    assert words(view, @text) =~ "All 2 sites. Tables gain"
+    assert words(view, @text) =~ "All 2 sites. Every row names its site"
     refute words(view, site(ctx.second.id)) =~ "318"
     refute has_element?(view, row(ctx.second.id))
   end

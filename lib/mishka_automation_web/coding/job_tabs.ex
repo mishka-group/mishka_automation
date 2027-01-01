@@ -167,7 +167,7 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
         <.fact :if={@task.skills != []} name={gettext("Skills")}>
           <.link
             :for={skill <- Skills.of(@task)}
-            navigate={Routes.skill_path(skill.slug)}
+            navigate={Routes.skill_path(skill.slug, nil, @task.site_id)}
             class="block text-[#4f4bcc] no-underline"
             data-testid="job-skill"
           >

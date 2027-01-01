@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.StepType.Recover
   alias MishkaAutomation.Triggers.Gather
-  alias MishkaAutomationWeb.{Components, Design, RecordSite, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Design, UIAdapter}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Decisions.{Press, RejectWindow}
   alias MishkaAutomationWeb.Guard.WordsLine

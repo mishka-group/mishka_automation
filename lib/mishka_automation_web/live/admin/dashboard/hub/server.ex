@@ -62,7 +62,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   alias MishkaAutomation.Hub.Page.{Facts, ServerKeyForm, ServerLimitsForm}
   alias MishkaAutomation.{HubServer, HubSignIn, Topics}
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomationWeb.{Components, RecordSite, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
 
   alias MishkaAutomationWeb.Hub.{Actions, Calls, PickWindow, ServerCells, ServerTabs}
 
@@ -446,12 +446,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
     <div class="flex flex-col gap-4" data-testid="automation-hub-server-page">
       <RecordPage.not_here
         title={gettext("This server is not here")}
-        text={
-          RecordSite.why(
-            @current_user,
-            gettext("It may belong to another site, or the address may be wrong.")
-          )
-        }
+        text={gettext("It may belong to another site, or the address may be wrong.")}
         back={gettext("Back to the MCP hub")}
         navigate={Routes.hub_path()}
         testid="hub-server-not-here"
@@ -465,7 +460,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
 
     assigns =
       assigns
-      |> assign(:site, MishkaAutomationWeb.Helpers.site_name(server))
       |> assign(
         :tab_links,
         RecordPage.tab_links(
@@ -513,7 +507,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
           <Components.chip testid="hub-server-auth">
             {ServerCells.auth_text(@server.auth)}
           </Components.chip>
-          <Components.site_label :if={@site} name={@site} testid="hub-server-site" />
+          <Components.site_label :if={@whose} name={@whose} testid="hub-server-site" />
         </:pill>
         <:sub>
           <span class={Components.mono_font()}>{Idna.display(@server.url)}</span>

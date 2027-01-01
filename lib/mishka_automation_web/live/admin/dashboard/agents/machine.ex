@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   alias MishkaAutomation.Coding.Machines
   alias MishkaAutomation.Coding.Machines.{Download, EditForm, Price, Steps, UnpairForm, Work}
   alias MishkaAutomationWeb.Coding.{MachineTabs, MachineWords, Pairing, Parts}
-  alias MishkaAutomationWeb.{Components, Live, RecordSite, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Live, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.Calls
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -449,12 +449,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       <RecordPage.not_here
         :if={@on?}
         title={gettext("This machine is not here")}
-        text={
-          RecordSite.why(
-            @current_user,
-            gettext("It may have been removed, or the address may be wrong.")
-          )
-        }
+        text={gettext("It may have been removed, or the address may be wrong.")}
         back={gettext("Back to Coding agents")}
         navigate={Routes.agents_path()}
         testid="agent-machine-not-here"
@@ -507,7 +502,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
         <:pill>
           <Components.pill entry={MachineWords.state(@machine)} testid="machine-pill" />
           <Components.chip testid="machine-kind">{MachineWords.kind(@machine)}</Components.chip>
-          <Components.site_label :if={is_nil(@current_user.site_id)} name={@machine.site.name} />
+          <Components.site_label :if={@whose} name={@whose} testid="machine-site" />
         </:pill>
         <:sub>
           {gettext("{$line}. What it took, what it did, and which steps run on it.",
