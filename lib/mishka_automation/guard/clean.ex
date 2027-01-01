@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Guard.Clean do
     * **hidden markup**: comments, scripts, styles and templates, an element that says itself that it is not
       shown (`hidden`, a `style` that hides it), every attribute but an address, and a link of Markdown that shows nothing;
     * **letters nobody sees**: control letters, those of no width, those that turn the direction of a line, tags and
-      variants. One joiner between two letters stays: Persian, Hindi and some emoji are written with it;
+      variants. One joiner between two letters stays: Urdu, Hindi and some emoji are written with it;
     * **keys**: a value under a name that reads like a secret (`MishkaAutomation.Engine.Lines.received/1`), and a text in the
       shape of a well-known key;
     * **what is too long**: a text is cut at #{50_000} letters.

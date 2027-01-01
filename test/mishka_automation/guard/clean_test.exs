@@ -43,7 +43,7 @@ defmodule MishkaAutomation.Guard.CleanTest do
   end
 
   test "a joiner a language or an emoji is written with stays, a row of them does not" do
-    for word <- ["می\u200Cروم", "क्\u200Dष", "👩\u200D💻"], do: assert(Clean.text(word) == word)
+    for word <- ["क्\u200Cष", "क्\u200Dष", "👩\u200D💻"], do: assert(Clean.text(word) == word)
     assert Clean.text("a\u200C\u200D\u200C\u200Db \u200C c") == "ab  c"
   end
 

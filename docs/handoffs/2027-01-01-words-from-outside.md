@@ -13,8 +13,9 @@
     readers by themselves (`Guard.Reader`, event `"automation:guard:reader"`).
   - The Audit names a step that gives such words to an agent with tools, and a memory workflow that would send them on
     (`Guard.Ahead`).
-- **Left as it is**: a coding agent and the "my own agent" jobs of Classify and Extract; stored words keep no mark once they
-  are read again; limits for writers.
+- **Left as it is**: stored words keep no mark once they are read again
+  ([#397](https://github.com/mishka-group/mishka_automation/issues/397)); limits for writers
+  ([#392](https://github.com/mishka-group/mishka_automation/issues/392)).
 - **For who adds a guest's run**: `Guard.Visitor` is the one place that says what such a run may read.
 - **Queries**: none more on a run (`guard/words_in_runs_test.exs` "the marks cost a run no query").
 - **Migration**: one, `words_from_outside` (`touched` on step runs and gathered events), by `mix ash.codegen` in the host.
