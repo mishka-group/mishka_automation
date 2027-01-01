@@ -4,6 +4,18 @@
 
 - Initial version
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
+- A role picked under "Add people" of a project is gone after its drawer was closed with Discard.
+- The Overview says what it counts: today's share is of the runs that ended, as the pulse's is, a spend under a dollar
+  reads as Fuel writes it and not "$0", each day's name stands under its bars, and the card of the bots no longer says
+  that there are none.
+- A note shows a list inside a list with its spaces.
+- Another port of the site's host is another server: the Audit no longer says such a step calls the site itself.
+- Library: "Asks first" no longer lists a tool only a person runs, and the line above says how many of the listed
+  sources offer a tool.
+- A template that starts at level 1 says why, and what would let it start at level 2.
+- New workflow opened on "Start empty" or "Describe it" puts the focus in that way's field.
+- The builder's links to other pages load them at once, with no error in the log, and a model the catalog does not
+  know is looked up without a warning.
 - Checks and learning has four tabs under its loop: Checks, Findings, Lessons and Prompts (#420). Each tab, filter and open
   drawer is in the address, so a link opens the same thing and the browser's Back goes one step back. Only the tab you
   see is read.
