@@ -15,7 +15,8 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   open: a press puts it there, and the address opens it again. A master on All sites sees every
   site's, each with its site.
 
-  The counts are read off the paint, one query, again when a finding moves; the rows follow by
+  The counts are of what the list is kept to (`check`, `workflow`). They are read off the paint, one
+  query, again when a finding moves or the list is kept to something else; the rows follow by
   themselves.
 
   ## Test ids
@@ -71,12 +72,15 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
 
   def update(%{context: %{params: params} = context} = assigns, socket) do
+    before = kept(socket)
+
     new_socket =
       socket
       |> assign(id: assigns.id, context: context)
       |> assign(view: view(params["findings"]), check: check(params["check"]))
       |> assign(may?: AccessPermissions.match?(context.actor, %{}, permissions: @reads))
       |> of_workflow(Helpers.uuid(params["workflow"]))
+      |> counted_anew(before)
       |> first()
       |> opened(Helpers.uuid(params["finding"]))
 
@@ -139,9 +143,24 @@ defmodule MishkaAutomationWeb.Checks.Findings do
 
   defp first(socket), do: Section.first(socket, &read/1)
 
+  # What the list is kept to, as the counts' read takes it.
+  defp kept(%{assigns: assigns}), do: %{check: assigns[:check], workflow_id: assigns.workflow}
+
+  # The list is kept to something else than `before`: counted again. The first count is `first/1`'s.
+  defp counted_anew(%{assigns: %{started?: true}} = socket, before) do
+    case kept(socket) do
+      ^before -> socket
+      _other -> refresh(socket, now: true)
+    end
+  end
+
+  defp counted_anew(socket, _before), do: socket
+
   # How many are new and known, and how many runs the new ones keep, as the person may read them.
-  defp read(%{assigns: %{context: %{actor: actor, site_id: site_id}}}),
-    do: fn -> FindingRows.counts(actor, site_id) end
+  defp read(%{assigns: %{context: %{actor: actor, site_id: site_id}}} = socket) do
+    kept = kept(socket)
+    fn -> FindingRows.counts(actor, site_id, kept) end
+  end
 
   ## What it hears
 

@@ -27,7 +27,8 @@ defmodule MishkaAutomation.SavedTemplate do
 
   `asks` names the questions its setup asks when a workflow is made from it
   (`MishkaAutomation.Template.Questions.Saved`): `approver`, who answers its cards, put on every
-  step that asks a person, and `connection`, put on every step that signs in. A workflow has no
+  step that asks a person, and `connection`, put on every step that signs in, asked only when one
+  does. A workflow has no
   budget and no step has a language yet, so the form does not offer those two.
 
   Saving one from a workflow needs the `editor` role in the workflow's project, as changing its
@@ -171,12 +172,7 @@ defmodule MishkaAutomation.SavedTemplate do
         field :asks, :multi_select do
           show_on :create
 
-          options fn ->
-            [
-              {dgettext("mishka_gervaz", "Connection"), "connection"},
-              {dgettext("mishka_gervaz", "Who answers cards"), "approver"}
-            ]
-          end
+          options fn state -> MishkaAutomation.SavedTemplate.asks_choices(state.defaults) end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Its setup asks for") end
@@ -516,6 +512,17 @@ defmodule MishkaAutomation.SavedTemplate do
               {MishkaAutomation.Resources.Calculations.PersonName, by: :saved_by_id} do
       description "Who saved it, as the reader may read them; nil when the account is gone."
     end
+  end
+
+  @doc """
+  What the setup of a template may ask for, as `{label, value}`: the connection only when `defaults`
+  (`MishkaAutomationWeb.Template.SaveWindow.defaults/1`) say a step signs in with one.
+  """
+  @spec asks_choices(map()) :: [{String.t(), String.t()}]
+  def asks_choices(defaults) do
+    connection = {dgettext("mishka_gervaz", "Connection"), "connection"}
+    approver = {dgettext("mishka_gervaz", "Who answers cards"), "approver"}
+    if defaults[:signs_in?], do: [connection, approver], else: [approver]
   end
 
   @doc "The icons a saved template's card may take, as `{label, value}`."

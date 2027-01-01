@@ -665,7 +665,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
 
       dropped = fresh(ctx)
       assert dropped.level == 2
-      assert unmarked(dropped.level_reason) == "By itself: the raise ended on 11 Dec."
+      assert unmarked(dropped.level_reason) == "By itself: the raise ended on Dec 11."
 
       # The Control room's log says so too, outside every run (#79).
       assert %{run_id: nil, about_workflow_id: about, message: message} =
@@ -720,7 +720,8 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       tick()
       assert stands(ctx) == %{level: 1, level_until: nil}
 
-      day = &MishkaAutomation.SiteClock.text(&1, "%-d %b", ctx.site.id)
+      zone = MishkaAutomation.SiteClock.zone(ctx.site.id)
+      day = &unmarked(MishkaCmsCore.Localized.date(&1, :MMMd, time_zone: zone))
 
       assert [%{kind: :dropped, from: 2} = last, %{kind: :dropped, from: 3} = one | _] =
                ledger(ctx)

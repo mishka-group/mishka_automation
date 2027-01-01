@@ -69,7 +69,12 @@ defmodule MishkaAutomation.AI.Evals.Agrees do
   end
 
   @impl true
-  def unpriced(%{judges: judges}), do: Bench.unpriced(judges)
+  def unpriced(%{writers: writers}, bench) do
+    case Bench.pick(bench, writers) do
+      {:ok, judge} -> Bench.unpriced([judge])
+      {:error, _why} -> []
+    end
+  end
 
   @impl true
   def expects(%{rule: rule, person: "good"}),

@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectMemberAdmin do
       fields do
         field :role, :choice_cards do
           required true
-          options &MishkaAutomation.Project.PeopleForm.role_options/0
+          options &MishkaAutomation.People.AccessForm.role_options/0
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Their role in this project") end

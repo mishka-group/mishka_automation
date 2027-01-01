@@ -652,11 +652,17 @@ defmodule MishkaAutomationWeb.Template.Parts do
             size={10}
             stroke="2.6"
           />
-          <Components.glyph :if={@step.status == :failed} name="x" size={10} stroke="2.6" />
+          <Components.glyph
+            :if={@step.status in [:failed, :not_well]}
+            name="x"
+            size={10}
+            stroke="2.6"
+          />
         </span>
         <span class="flex-auto">{@step.name}</span>
         <span class={["text-[10.5px]", Components.mono_font(), word_class(@step.status)]}>
           {word(@step.status)}
+          <span :if={@step.status == :not_well and @step[:outcome]}>· {@step.outcome}</span>
         </span>
       </div>
       <p
@@ -688,11 +694,13 @@ defmodule MishkaAutomationWeb.Template.Parts do
     do: "border-[#1f9d6b] bg-[#1f9d6b]"
 
   defp circle(:running), do: "mk-pulse-i border-[#5b57d6] bg-white"
+  defp circle(:not_well), do: "border-[#b7791f] bg-[#b7791f]"
   defp circle(:failed), do: "border-[#c8546d] bg-[#c8546d]"
   defp circle(_waits), do: "border-[#dcdad3] bg-white"
 
   defp word_class(status) when status in [:done, :written, :answered], do: "text-[#177a53]"
   defp word_class(:running), do: "text-[#4f4bcc]"
+  defp word_class(:not_well), do: "text-[#8a5a12]"
   defp word_class(:failed), do: "text-[#a23a52]"
   defp word_class(_waits), do: "text-[#8a877f]"
 
@@ -702,6 +710,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
   def word(:done), do: gettext("done")
   def word(:written), do: gettext("written down, not done")
   def word(:answered), do: gettext("answered by the sandbox")
+  def word(:not_well), do: gettext("not well")
   def word(:failed), do: gettext("failed")
   def word(:skipped), do: gettext("not needed this time")
   def word(_waits), do: gettext("waits")

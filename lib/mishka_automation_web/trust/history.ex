@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Trust.History do
   The kinds are `raised`, `dropped`, `refused`, `undone`, `created`, `closed` (the workflow was
   archived, paused or moved under an open request; `from` and `level` are the move it asked for)
   and `expired` (nobody answered it in the site's days); their reason says why ("Closed: the
-  workflow was archived."). A raise made without full evidence (`anyway`) says so, with its
+  workflow was archived."). A raise made before its rule was met (`anyway`) says so, with its
   reason and the lines that were missing (`evidence["missing"]`). A kind this module does not know
   yet is said in general words, never as an error. An entry the reader made says "By you", as
   Decisions says "You". An entry whose workflow was deleted keeps its name (`workflow_name`).

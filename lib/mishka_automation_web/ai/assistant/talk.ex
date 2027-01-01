@@ -601,11 +601,13 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   defp trial_word("done"), do: gettext("Done")
   defp trial_word("written"), do: gettext("Written down, not done")
   defp trial_word("answered"), do: gettext("Answered by the sandbox")
+  defp trial_word("not_well"), do: gettext("Ran, and did not go well")
   defp trial_word("failed"), do: gettext("Failed")
   defp trial_word("waits"), do: gettext("Still going")
   defp trial_word(_skipped), do: gettext("Not reached")
 
   defp trial_look("done"), do: "text-(--pb-success)"
+  defp trial_look("not_well"), do: "text-(--pb-warning)"
   defp trial_look("failed"), do: "text-(--pb-danger)"
   defp trial_look(state) when state in ["written", "answered"], do: "text-(--pb-focus)"
   defp trial_look(_state), do: "text-(--pb-text-hint)"

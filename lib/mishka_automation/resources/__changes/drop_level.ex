@@ -23,7 +23,9 @@ defmodule MishkaAutomation.Resources.Changes.DropLevel do
 
   alias Ash.Changeset
   alias MishkaAutomation.Resources.Changes.Draft
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Workflow.RaiseBack
+  alias MishkaCmsCore.Localized
 
   @impl true
   def change(%{data: %{level: level}} = changeset, [why: :failures], _context) when level > 1 do
@@ -60,20 +62,12 @@ defmodule MishkaAutomation.Resources.Changes.DropLevel do
         drop(
           changeset,
           plain("default", gettext_noop("By itself: the raise ended on {$day}."),
-            day: until |> in_zone(changeset.data.site_id) |> Calendar.strftime("%-d %b")
+            day: Localized.date(until, :MMMd, time_zone: SiteClock.zone(changeset.data))
           )
         )
 
   def change(changeset, _opts, _context),
     do: Changeset.force_change_attribute(changeset, :level_until, nil)
-
-  # The day the raise ended as the site's people read it, in the site's time zone.
-  defp in_zone(until, site_id) do
-    case DateTime.shift_zone(until, MishkaAutomation.Run.List.zone(site_id)) do
-      {:ok, shifted} -> shifted
-      {:error, _zone} -> until
-    end
-  end
 
   defp drop(%{data: %{level: level}} = changeset, why) do
     draft = Draft.in_block(changeset.data.draft, "limits", "level", level - 1)

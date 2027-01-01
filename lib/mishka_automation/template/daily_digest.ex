@@ -14,8 +14,8 @@ defmodule MishkaAutomation.Template.DailyDigest do
   (`MishkaAutomation.StepType.Transform`), and sends one email
   (`MishkaAutomation.StepType.SendEmail`). A site, or a rule of the hub, may have the tool ask first,
   a read too (`MishkaAutomation.Hub.Rules`): refused, the run says in its log that no digest was
-  sent, and why, and ends there. It asks whom the email goes to, the tool it reads and the
-  field it lists, and the schedule (`MishkaAutomation.Template.Questions`). An AI summary is a later version.
+  sent, and why, and ends there. It asks whom the email goes to, the tool it reads (picked from the
+  site's own, and asked in the open when the site has no Mishka Blog) and the field it lists, and the schedule (`MishkaAutomation.Template.Questions`). An AI summary is a later version.
   """
 
   defmodule Asks do
@@ -81,13 +81,19 @@ defmodule MishkaAutomation.Template.DailyDigest do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.Template.Questions
+  alias MishkaAutomation.Tools
+
+  @usual_tool "blog:blog_post:read"
 
   # The records the email lists; the rest are counted, "and N more".
   @listed 20
 
   @impl true
   def setup_keys(context) do
+    tools = readers(context[:site_id])
+
     [
       [
         name: :to,
@@ -98,10 +104,14 @@ defmodule MishkaAutomation.Template.DailyDigest do
       ],
       [
         name: :tool,
-        type: :text,
+        type: :select,
+        mode: :search,
+        page_size: 20,
+        options: tools,
         label: gettext("Which tool reads the records?"),
-        placeholder: "blog:blog_post:read",
-        more: true
+        placeholder: gettext("Search the tools by name or key"),
+        required: true,
+        more: offered?(tools)
       ],
       [
         name: :field,
@@ -111,6 +121,24 @@ defmodule MishkaAutomation.Template.DailyDigest do
         more: true
       ]
     ] ++ Questions.schedule_keys(context)
+  end
+
+  @impl true
+  @doc "No tool yet on a site whose extensions have not got the one it usually reads through."
+  def first_answers(context) do
+    case context[:site_id] |> readers() |> offered?() do
+      true -> %{}
+      false -> %{"tool" => ""}
+    end
+  end
+
+  defp offered?(tools), do: Enum.any?(tools, fn {_name, key} -> key == @usual_tool end)
+
+  # The site's tools that read records, as the Setup of a tool step names them.
+  defp readers(site_id) do
+    for %{name: name, risk: :read, resource: resource} = tool <- Catalog.library(site_id),
+        Tools.records_hold(tool) != [],
+        do: {"#{Tools.readable(name, resource)} · #{name}", name}
   end
 
   @impl true

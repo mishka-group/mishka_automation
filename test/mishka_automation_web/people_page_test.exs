@@ -414,6 +414,16 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert has_element?(view, project <> "[value=all]")
     end
 
+    test "opened from an address with a project, the Project box names it", ctx do
+      project =
+        Ash.get!(MishkaAutomation.Project, ctx.project_id, actor: ctx.admin, tenant: ctx.site.id)
+
+      view = open(as(ctx.admin), @path <> "?project=" <> project.id)
+
+      assert has_element?(view, "[data-testid=people-project] input[value='#{project.name}']")
+      refute has_element?(view, "[data-testid=people-project] input[value='All projects']")
+    end
+
     test "is read a page at a time", ctx do
       for _ <- 1..11, do: person!(ctx)
 
@@ -1023,6 +1033,26 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       |> Ash.create()
 
     ops
+  end
+
+  # A publisher of the test's project who also holds the permissions `extra`.
+  defp publisher!(ctx, extra) do
+    user = create_user_with_permissions!([@workflow | extra], site_id: ctx.site.id)
+    role!(ctx, user, :publisher, true, ctx.site)
+    user
+  end
+
+  # Makes `person` the publisher of `project` and takes the admin, its first one, out.
+  defp only_publisher!(ctx, person, project) do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    MishkaAutomation.change_member_role!(
+      project_member(ctx, person, project.id),
+      :publisher,
+      opts
+    )
+
+    MishkaAutomation.remove_member!(project_member(ctx, ctx.admin, project.id), opts)
   end
 
   defp take_away(view, project_id) do
@@ -1719,6 +1749,72 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       view = open(as(runner))
       refute has_element?(view, "[data-testid=people-give]")
       assert render_click(view, "give", %{}) =~ "You may not give a role here."
+    end
+
+    test "a publisher is offered a role only with the permission for projects, in their own projects",
+         ctx do
+      publisher = publisher!(ctx, [])
+      someone = person!(ctx, :runner, true)
+      ops = second_role!(ctx, someone, ctx.admin)
+      path = @path <> "/" <> someone.id
+      edit = &~s([data-testid=person-role][data-project="#{&1}"] [data-testid=person-role-edit])
+
+      refute has_element?(open(as(publisher)), "[data-testid=people-give]")
+      view = open(as(publisher), path)
+      assert has_element?(view, "[data-testid=person-role]")
+
+      for offer <- ~w(person-add-role person-role-edit person-role-remove person-remove),
+          do: refute(has_element?(view, "[data-testid=#{offer}]"))
+
+      publisher = publisher!(ctx, ["admin:dashboard:automation:project"])
+
+      assert has_element?(open(as(publisher)), "[data-testid=people-give]")
+      view = open(as(publisher), path)
+      assert has_element?(view, "[data-testid=person-add-role]")
+      assert has_element?(view, edit.(ctx.project_id))
+      refute has_element?(view, edit.(ops.id))
+
+      # Removal is a full admin's alone, and so is giving the roles back.
+      refute has_element?(view, "[data-testid=person-remove]")
+    end
+
+    test "Give the roles back is offered only to who may take a person out", ctx do
+      publisher = publisher!(ctx, ["admin:dashboard:automation:project"])
+      leaver = person!(ctx, :runner, true)
+
+      Scope.create(
+        Removal,
+        :remove,
+        %{user_id: leaver.id, reason: "Left"},
+        ctx.admin,
+        ctx.site.id
+      )
+
+      for {reader, offered?} <- [{publisher, false}, {ctx.admin, true}] do
+        view = open(as(reader), @path <> "/" <> leaver.id)
+        assert has_element?(view, "[data-testid=person-gone]")
+        assert has_element?(view, "[data-testid=person-give-back]") == offered?
+      end
+    end
+
+    test "taking the only publisher of a project out says what it means, by a role and by Remove",
+         ctx do
+      person = person!(ctx, :editor, true)
+      lonely = second_role!(ctx, person, ctx.admin)
+      said = &(&1 |> render() |> unmarked() =~ "They are the only publisher of Ops")
+
+      view = open(as(ctx.admin), @path <> "/" <> person.id)
+      take_away(view, lonely.id)
+      refute said.(view)
+
+      only_publisher!(ctx, person, lonely)
+      view = open(as(ctx.admin), @path <> "/" <> person.id)
+      take_away(view, lonely.id)
+      assert said.(view)
+
+      view = open(as(ctx.admin), @path <> "/" <> person.id)
+      view |> element("[data-testid=person-remove]") |> render_click()
+      assert said.(view)
     end
 
     test "a master acting in a picked site gives roles and removes people there", ctx do

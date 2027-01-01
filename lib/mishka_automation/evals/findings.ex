@@ -464,22 +464,25 @@ defmodule MishkaAutomation.Evals.Findings do
   ## Counted
 
   @doc """
-  How many findings that stand `actor` reads, on `site_id` or on every site (`nil`, a master): the new
-  and the known ones, the new ones that keep a run from going on, and how many runs they keep. One
-  query.
+  How many findings that stand `actor` reads, on `site_id` or on every site (`nil`, a master), only
+  those of `kept` (a `:check`'s name, a `:workflow_id`; nil for every one): the new and the known ones,
+  the new ones that keep a run from going on, and how many runs they keep. One query.
   """
-  @spec counts(map(), String.t() | nil) :: %{
+  @spec counts(map(), String.t() | nil, %{
+          optional(:check) => String.t() | nil,
+          optional(:workflow_id) => String.t() | nil
+        }) :: %{
           new: non_neg_integer(),
           known: non_neg_integer(),
           keep: non_neg_integer(),
           runs: non_neg_integer()
         }
-  def counts(actor, site_id) do
+  def counts(actor, site_id, kept \\ %{}) do
     keeps = Ash.Query.filter(Finding, keeps)
     opts = Scope.opts(actor, site_id)
 
     Finding
-    |> Ash.Query.for_read(Scope.action(actor, :rows), %{}, opts)
+    |> Ash.Query.for_read(Scope.action(actor, :rows), kept, opts)
     |> Ash.Query.unset([:sort, :load])
     |> Ash.aggregate!(
       [

@@ -17,8 +17,9 @@ defmodule MishkaAutomation.Template.Page.Try do
 
   `steps/3` reads what the run did, one query for its step runs, as the words of the panel: each
   of the template's steps is `:waits`, `:running`, `:done`, `:written` (an outside action written
-  down, not done), `:answered` (a person's step answered by the sandbox), `:failed` (with its
-  error) or `:skipped` (the run ended without it). Its `detail` says what the step found or would
+  down, not done), `:answered` (a person's step answered by the sandbox), `:not_well` (it ran
+  and went the way its type counts as not well, as a check that answers `unhealthy`; `outcome` says
+  which), `:failed` (with its error) or `:skipped` (the run ended without it). Its `detail` says what the step found or would
   have done, from what the run kept: a check's status and how long it took, the text of a card
   and who it would ask, the method and address of a call written down.
 
@@ -41,7 +42,8 @@ defmodule MishkaAutomation.Template.Page.Try do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Run, Scope, SiteClock, StepRun, Workflow}
+  alias MishkaAutomation.Decisions.People, as: CardPeople
+  alias MishkaAutomation.{People, Run, Scope, SiteClock, StepRun, Workflow}
   alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Page.Entry
 
@@ -203,7 +205,8 @@ defmodule MishkaAutomation.Template.Page.Try do
 
   @doc """
   What each of `entry`'s steps did in the run `run` (`%{state:, ...}`): `%{id:, name:, kind:,
-  status:, error:}` in the template's order.
+  status:, outcome:, error:, detail:}` in the template's order. One query, and one more for the names
+  of the people its cards ask.
   """
   @spec steps(Entry.t(), Run.t() | nil, keyword()) :: [map()]
   def steps(entry, nil, _opts),
@@ -214,10 +217,35 @@ defmodule MishkaAutomation.Template.Page.Try do
     ended? = ended?(run)
     settings = Map.new((run.definition || %{})["steps"] || [], &{&1["id"], &1["settings"] || %{}})
 
+    named = settings |> Map.values() |> named(opts[:actor])
+
     Enum.map(entry.steps, fn step ->
-      latest = runs |> Map.get(step.id, []) |> List.last()
-      Map.merge(step, found(latest, Map.get(settings, step.id, %{}), ended?))
+      latest = runs |> Map.get(step.id, []) |> telling()
+
+      step
+      |> Map.merge(found(latest, Map.get(settings, step.id, %{}), ended?, named))
+      |> Map.put(:outcome, latest && latest.outcome)
     end)
+  end
+
+  # The step run its row tells of: its last one, but of a step that ran for several items the first
+  # that did not go well.
+  defp telling(runs) do
+    case List.last(runs) do
+      %{state: :failed} = failed -> failed
+      last -> Enum.find(runs, last, &(status(&1, true).status == :not_well))
+    end
+  end
+
+  @doc """
+  The people the cards of these steps' `settings` ask by name (`user:<id>`), by id, as `actor` may
+  read them (`MishkaAutomation.People.by_id/2`), for `found/4`. One query, none when they name nobody.
+  """
+  @spec named([map()], map() | nil) :: %{String.t() => %{id: String.t(), name: String.t()}}
+  def named(settings, actor) do
+    settings
+    |> Enum.flat_map(&CardPeople.named_ids(%{asked: &1["answered_by"]}))
+    |> People.by_id(actor)
   end
 
   @doc """
@@ -240,33 +268,40 @@ defmodule MishkaAutomation.Template.Page.Try do
 
   @doc """
   What one step did in a try, from its latest step run (nil when it has none yet), its settings
-  in the run's definition and whether the run has ended: `%{status:, error:, detail:}`, the words
-  of the panel (see the moduledoc).
+  in the run's definition, whether the run has ended and the people its card asks (`named/2`):
+  `%{status:, error:, detail:}`, the words of the panel (see the moduledoc).
   """
-  @spec found(StepRun.t() | nil, map(), boolean()) :: %{
+  @spec found(StepRun.t() | nil, map(), boolean(), %{
+          String.t() => %{id: String.t(), name: String.t()}
+        }) :: %{
           status: atom(),
           error: String.t() | nil,
           detail: String.t() | nil
         }
-  def found(step_run, settings, ended?) do
+  def found(step_run, settings, ended?, named) do
     found = status(step_run, ended?)
-    Map.put(found, :detail, detail(found.status, step_run, settings))
+    Map.put(found, :detail, detail(found.status, step_run, settings, named))
   end
 
-  defp detail(_status, %{output: %{"stand_in" => true}, outcome: outcome}, _settings),
+  defp detail(_status, %{output: %{"stand_in" => true}, outcome: outcome}, _settings, _named),
     do: gettext("Answered by its stand-in: {$outcome}.", outcome: outcome)
 
-  defp detail(:answered, _step_run, %{"prompt" => prompt} = settings) do
-    gettext("The card: \"{$prompt}\" It would ask {$who}.",
+  defp detail(:answered, _step_run, %{"prompt" => prompt} = settings, named) do
+    gettext("The card: \"{$prompt}\" It would ask: {$who}.",
       prompt: prompt,
-      who: Enum.join(settings["answered_by"] || [], ", ")
+      who: CardPeople.who(settings["answered_by"] || [], named)
     )
   end
 
-  defp detail(:written, %{output: %{"would" => %{"method" => method, "url" => url}}}, _settings),
-    do: gettext("It would send {$method} {$url}.", method: method, url: url)
+  defp detail(
+         :written,
+         %{output: %{"would" => %{"method" => method, "url" => url}}},
+         _settings,
+         _named
+       ),
+       do: gettext("It would send {$method} {$url}.", method: method, url: url)
 
-  defp detail(_status, %{output: %{"latency_ms" => ms} = output}, _settings)
+  defp detail(_status, %{output: %{"latency_ms" => ms} = output}, _settings, _named)
        when is_integer(ms) do
     case output do
       %{"status" => code, "reason" => reason} when is_binary(reason) and reason != "" ->
@@ -287,7 +322,7 @@ defmodule MishkaAutomation.Template.Page.Try do
     end
   end
 
-  defp detail(_status, _step_run, _settings), do: nil
+  defp detail(_status, _step_run, _settings, _named), do: nil
 
   @doc """
   When the try's draft starts next on its own: the next time of its schedule trigger in its time
@@ -330,7 +365,13 @@ defmodule MishkaAutomation.Template.Page.Try do
 
   defp status(%{recorded: true}, _ended), do: %{status: :written, error: nil}
   defp status(%{state: :skipped}, _ended), do: %{status: :skipped, error: nil}
-  defp status(_step_run, _ended), do: %{status: :done, error: nil}
+
+  defp status(%{type: type, outcome: outcome}, _ended) do
+    case outcome in failures(type) do
+      true -> %{status: :not_well, error: nil}
+      false -> %{status: :done, error: nil}
+    end
+  end
 
   @doc """
   The stand-ins that send the try `workflow` down its not-well path ("Try the not-well path"):
@@ -344,15 +385,21 @@ defmodule MishkaAutomation.Template.Page.Try do
   def not_well(_workflow), do: %{}
 
   defp failure(%{"id" => id, "type" => type}) do
-    with {:ok, module} <- MishkaAutomation.Plugins.fetch(:step_types, type),
-         [outcome | _rest] <- module.info().failures do
-      %{id => %{"outcome" => outcome, "output" => %{}}}
-    else
-      _no_failure -> nil
+    case failures(type) do
+      [outcome | _rest] -> %{id => %{"outcome" => outcome, "output" => %{}}}
+      [] -> nil
     end
   end
 
   defp failure(_step), do: nil
+
+  # The outcomes the step type `type` counts as not well, none for one that is gone.
+  defp failures(type) do
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
+      {:ok, module} -> module.info().failures
+      _gone -> []
+    end
+  end
 
   @doc "Whether `run` has ended, and how: `:none` (not started), `:running`, `:ok`, `:warned` (with a warning) or `:failed`."
   @spec outcome(Run.t() | nil) :: :none | :running | :ok | :warned | :failed

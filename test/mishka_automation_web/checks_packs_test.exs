@@ -385,7 +385,19 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
         view = page(conn, only)
         assert has_element?(view, "[data-testid=checks-findings-workflow]", "Write the news")
         assert count(view) < all
+
+        assert view |> element("[data-testid=checks-findings-view-new]") |> render() =~
+                 ~r/>\s*#{count(view)}\s*</
+
         refute has_element?(view, drawer)
+
+        view |> element("[data-testid=checks-findings-workflow]") |> render_click()
+        settled(view)
+
+        assert view |> element("[data-testid=checks-findings-view-new]") |> render() =~
+                 ~r/>\s*#{all}\s*</
+
+        view = page(conn, only)
 
         view |> element("[data-testid=check-finding]:first-of-type") |> render_click()
         to = view |> settled() |> assert_patch()

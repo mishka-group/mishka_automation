@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Project.Losses do
   @moduledoc """
   What goes for good with a project that is deleted, beside its people's roles: the rows whose
-  reference to it is `on_delete: :delete`, counted by the project's own aggregates in one query, on
+  reference to it is `on_delete: :delete`, and its budgets, counted by the project's own aggregates in one query, on
   its site alone. Whoever asks for the delete reads them first ("With it go for good: 1 coding task
   and 3 notes.").
 
@@ -18,11 +18,11 @@ defmodule MishkaAutomation.Project.Losses do
   | `made_memory_count` | the memories an admin made for it; its own one is made and goes with it |
   | `source_count` | the sources that capture into its memories |
   | `saved_template_count` | the templates saved for it |
+  | `budget_count` | the budget set for it (`MishkaAutomation.Resources.Changes.DropBudgets`) |
   | `log_line_count` | the lines the site's log keeps about it |
 
   Everything is counted, what the person may not read too, as a number alone: it goes all the same.
-  The records a linked memory finds are not its own and stay, and so does a budget set for the
-  project.
+  The records a linked memory finds are not its own and stay.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -38,6 +38,7 @@ defmodule MishkaAutomation.Project.Losses do
     :made_memory_count,
     :source_count,
     :saved_template_count,
+    :budget_count,
     :log_line_count
   ]
 
@@ -105,6 +106,12 @@ defmodule MishkaAutomation.Project.Losses do
     do:
       gettext(
         ".input {$count :number}\n.match $count\none {{1 saved template}}\n* {{{$count} saved templates}}",
+        count: count
+      )
+
+  defp one({:budget_count, count}),
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 budget}}\n* {{{$count} budgets}}",
         count: count
       )
 

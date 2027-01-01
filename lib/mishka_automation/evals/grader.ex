@@ -141,9 +141,9 @@ defmodule MishkaAutomation.Evals.Grader do
         "The most one reading may cost, in US dollars, with what it prepared in `context.prepared`.",
       optional: true
 
-    callback :unpriced, [prepared :: term()], [String.t()],
+    callback :unpriced, [options :: struct() | map(), prepared :: term()], [String.t()],
       doc:
-        "The models it asks whose price nobody knows, out of what it prepared: `worst/2` counts them as nothing.",
+        "The models one reading with these options asks whose price nobody knows, out of what it prepared: `worst/2` counts them as nothing.",
       optional: true
   end
 
