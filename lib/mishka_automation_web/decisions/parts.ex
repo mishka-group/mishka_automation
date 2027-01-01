@@ -23,8 +23,9 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.{Card, Settings}
+  alias MishkaAutomation.StepType.Recover
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Decisions.{AnswerFixPanel, Asker, Draft, ToolKey}
+  alias MishkaAutomationWeb.Decisions.{AnswerFixPanel, Asker, Draft, Press, ToolKey}
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -167,7 +168,14 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   def state_entry(%{state: :cancelled, decision: %{"withdrawn" => _why}}), do: withdrawn_entry()
   def state_entry(%{state: :cancelled}), do: gone_entry()
-  def state_entry(%{answer_kind: kind}), do: answer_entry(kind)
+
+  def state_entry(%{answer_kind: kind} = card) do
+    case Recover.answered(card) do
+      nil -> answer_entry(kind)
+      "stop" -> entry(:bad, "x", Recover.label("stop"))
+      way -> entry(:ok, "check", Recover.label(way))
+    end
+  end
 
   @doc """
   The look of the pane with no card chosen: grey with an inbox on every tab and filter
@@ -528,11 +536,8 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     Map.merge(entry, %{edge: edge, soft: soft})
   end
 
-  defp card_tag(%{state: :answered, answer_kind: kind}), do: answer_entry(kind)
-  defp card_tag(%{state: :expired}), do: expired_entry()
-  defp card_tag(%{state: :taken_back}), do: taken_back_entry()
-  defp card_tag(%{state: :cancelled} = card), do: state_entry(card)
-  defp card_tag(card), do: class_entry(card.card_class)
+  defp card_tag(%{state: :open} = card), do: class_entry(card.card_class)
+  defp card_tag(card), do: state_entry(card)
 
   defp deck_from(%{state: :open, given_to_id: me} = card, me) when is_binary(me),
     do: gettext("Given to you") <> " · " <> from(card)
@@ -777,6 +782,63 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     """
   end
 
+  @doc """
+  The buttons of the card of a failed group: try it again, carry on, or stop the run
+  (`MishkaAutomation.StepType.Recover.ways/0`). Each presses `"recover"` with the card, what was read of
+  it and its `answer`.
+  """
+  attr(:card, :map, required: true)
+  attr(:guarded, :boolean, default: false)
+  attr(:testid, :string, required: true)
+  attr(:class, :any, default: nil)
+
+  def recover_ways(assigns) do
+    ~H"""
+    <Components.action_button
+      :for={way <- Recover.ways()}
+      variant={way_look(way)}
+      class={@class}
+      phx-click="recover"
+      phx-value-id={@card.id}
+      phx-value-version={Press.version(@card)}
+      phx-value-answer={way}
+      disabled={@guarded}
+      data-testid={"#{@testid}-#{way}"}
+    >
+      {Recover.label(way)}
+    </Components.action_button>
+    """
+  end
+
+  defp way_look("again"), do: :primary
+  defp way_look("stop"), do: :danger_outline
+  defp way_look(_carry_on), do: :secondary
+
+  @doc """
+  The question "Stop the run" of such a card asks first, with a reason the person may leave out.
+  """
+  @spec stop_question() :: keyword()
+  def stop_question,
+    do: [
+      title: gettext("Stop the run?"),
+      body: gettext("The run ends as failed. This cannot be taken back."),
+      tone: :danger,
+      confirm_label: Recover.label("stop"),
+      reason: [
+        label: gettext("Why (kept with the run, may be left empty)"),
+        placeholder: gettext("The shop it asks is closed today")
+      ]
+    ]
+
+  @doc "The answer `way` of such a card as it is sent, with what the person wrote in `params`, if anything."
+  @spec recover_answer(String.t(), map()) :: map()
+  def recover_answer(way, params) do
+    case params |> Map.get("reason", "") |> String.trim() |> String.slice(0, 500) do
+      "" -> %{"answer" => way}
+      note -> %{"answer" => way, "note" => note}
+    end
+  end
+
   @doc "The result box of an answered card."
   attr(:card, :map, required: true)
   attr(:me, :string, required: true)
@@ -884,7 +946,12 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   defp done_text(%{purpose: :extension}),
     do: gettext("The extension that asked was told the answer.")
 
-  defp done_text(_card), do: gettext("The run went on with the answer.")
+  defp done_text(card) do
+    case Recover.answered(card) do
+      nil -> gettext("The run went on with the answer.")
+      way -> Recover.then_line(way) <> "."
+    end
+  end
 
   # The state of the card's run, read with the deck (`MishkaAutomation.Wait`'s `run_state`).
   defp run_state(%{run_state: state}) when is_atom(state), do: state

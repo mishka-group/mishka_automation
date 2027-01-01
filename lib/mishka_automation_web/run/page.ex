@@ -37,6 +37,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   alias MishkaAutomation.Engine.{CoveredWrites, Sandbox}
   alias MishkaAutomation.Knowledge.StepNotes
   alias MishkaAutomation.Spend.{Gate, GroupCap, ProviderCap}
+  alias MishkaAutomation.StepType.Recover
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.Run.StepWords
@@ -764,6 +765,10 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp answer_of(%{outcome: "rejected"}), do: %{label: gettext("Rejected"), tone: :bad}
   defp answer_of(%{outcome: "answered"}), do: %{label: gettext("Answered"), tone: :ok}
   defp answer_of(%{outcome: "changes"}), do: %{label: gettext("Changes asked"), tone: :info}
+
+  defp answer_of(%{type: "recover", outcome: way}) when way in ["again", "carry_on"],
+    do: %{label: Recover.label(way), tone: :ok}
+
   defp answer_of(_step_run), do: nil
 
   defp ended, do: %{label: gettext("Ended, no answer"), tone: :mute}
@@ -1483,23 +1488,33 @@ defmodule MishkaAutomationWeb.Run.Page do
   @doc """
   What the waiting panel says about the run's open card for `person` (#57): whether they may answer
   it (`MishkaAutomation.Decisions.Audience.may?/2`, one query, as the answer itself is checked),
-  whether it is an approval (Approve and Reject are offered on this page; a question is answered
-  on Decisions), and, for someone who may not answer, who can: the first two people, then "and n
-  more" (`MishkaAutomation.Decisions.People.shown/1`).
+  whether it is an approval (Approve and Reject are offered on this page) or the card of a failed
+  group (`recover?`, its three ways are; a question is answered on Decisions), and, for someone who
+  may not answer, who can: the first two people, then "and n more"
+  (`MishkaAutomation.Decisions.People.shown/1`).
   """
-  @spec answer(Run.t(), map()) :: %{may?: boolean(), approval?: boolean(), who: String.t() | nil}
+  @spec answer(Run.t(), map()) :: %{
+          may?: boolean(),
+          approval?: boolean(),
+          recover?: boolean(),
+          who: String.t() | nil
+        }
   def answer(run, person) do
     case card(run) do
-      nil -> %{may?: false, approval?: false, who: nil}
+      nil -> %{may?: false, approval?: false, recover?: false, who: nil}
       card -> answer_of(card, person)
     end
   end
 
   defp answer_of(card, person) do
     may? = Audience.may?(card, person && person.id)
-    approval? = (card.decision || %{})["kind"] == "approval"
 
-    %{may?: may?, approval?: approval?, who: if(may?, do: nil, else: who(card, person))}
+    %{
+      may?: may?,
+      approval?: (card.decision || %{})["kind"] == "approval",
+      recover?: Recover.card?(card.decision),
+      who: if(may?, do: nil, else: who(card, person))
+    }
   end
 
   defp who(card, person) do

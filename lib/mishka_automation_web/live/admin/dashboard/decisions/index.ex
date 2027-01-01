@@ -116,6 +116,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Resources.Validations.MayTakeBack
   alias MishkaAutomation.{Scope, Topics}
   alias MishkaAutomation.Settings.Features
+  alias MishkaAutomation.StepType.Recover
   alias MishkaAutomation.Wait
   alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
@@ -768,6 +769,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_event("answer", params, socket),
     do: with_read_card(socket, params, &answer(socket, &1, answer_of(&1, socket.assigns.choice)))
 
+  def handle_event("recover", %{"answer" => "stop"} = params, socket) do
+    with_read_card(
+      socket,
+      params,
+      &Ask.ask(socket, Parts.stop_question(), &1, "do_recover_stop", pressed(&1, params))
+    )
+  end
+
+  def handle_event("recover", %{"answer" => way} = params, socket),
+    do: with_read_card(socket, params, &recover(socket, &1, way, %{}))
+
+  def handle_event("do_recover_stop", params, socket),
+    do: with_read_card(socket, params, &recover(socket, &1, "stop", params))
+
   # A card whoever may answer it can only close: its note is gone, or only the person it acts as may
   # read what it is about.
   def handle_event("close_card", params, socket) do
@@ -1415,6 +1430,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp back_words(%{given_by_id: id}, %{id: id}), do: gettext("The card is only yours again.")
   defp back_words(_card, _user), do: gettext("The card is no longer given to anyone.")
 
+  # The card of a failed group takes one of its own three ways.
+  defp recover(socket, card, way, params) do
+    case way in Recover.ways() do
+      true ->
+        answered(socket, card, Parts.recover_answer(way, params), fn ->
+          Recover.then_line(way) <> "."
+        end)
+
+      false ->
+        socket
+    end
+  end
+
   defp answer(socket, _card, nil),
     do: Toast.push(socket, :warn, gettext("Pick one of the three answers first."))
 
@@ -1755,11 +1783,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp lately_cols,
     do: "grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_150px_170px_70px_minmax(0,1.4fr)]"
 
-  defp lately_entry(%{state: state} = card) when state in [:expired, :taken_back, :cancelled],
-    do: Parts.state_entry(card)
-
-  defp lately_entry(card), do: Parts.answer_entry(card.answer_kind)
-
   # Why a cancelled card ended stands beside it, under "Then".
   defp via(%{state: :cancelled}), do: nil
 
@@ -2001,7 +2024,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       <Parts.veiled card={@card} />
       <Components.drawer_section title={gettext("The answer")}>
         <Components.drawer_rows rows={[
-          {gettext("Answer"), Parts.answer_entry(@card.answer_kind).label, nil},
+          {gettext("Answer"), Parts.state_entry(@card).label, nil},
           {gettext("By"), by_name(@card, @me), nil},
           {gettext("Where"), via(@card), nil},
           {gettext("The run waited"), Parts.waited(@card.waited_seconds), nil}
@@ -2273,6 +2296,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     assigns =
       assign(assigns,
         question: d["kind"] == "question",
+        recover: Recover.card?(d),
         options: options,
         fields: if(options, do: [], else: Parts.fields(card)),
         ok_text: ok_text(card.card_class, d["kind"])
@@ -2284,7 +2308,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       class="sticky bottom-0 z-10 -mx-4 mt-3 hidden flex-col gap-2 border-t border-[#ecebe6] bg-[#f6f5f2]/95 px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur max-[900px]:flex"
       data-testid="phone-bar"
     >
-      <div class="flex gap-2">
+      <div :if={@recover} class="flex gap-2">
+        <Parts.recover_ways
+          card={@card}
+          guarded={@guarded}
+          testid="phone-way"
+          class="h-[52px]! flex-[1_1_0] rounded-[15px]! px-1.5! leading-[normal]"
+        />
+      </div>
+      <div :if={!@recover} class="flex gap-2">
         <button
           type="button"
           phx-click="open_reject"
@@ -2406,6 +2438,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         open: card.state == :open,
         state: Parts.state_entry(card),
         question: d["kind"] == "question",
+        recover: Recover.card?(d),
         next_rows: Parts.next_rows(card),
         options: options,
         fields: if(options, do: [], else: Parts.fields(card)),
@@ -2530,7 +2563,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         </span>
         <Components.pill
           :if={!@open}
-          entry={Parts.answer_entry(@card.answer_kind)}
+          entry={Parts.state_entry(@card)}
           testid="chosen-status"
         />
       </div>
@@ -2637,7 +2670,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           </div>
 
           <div :if={@d["risk"]} class="mt-4" data-testid="chosen-risk">
-            <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("What a yes leads to")}</div>
+            <div class="text-[10.5px] font-bold text-[#6f6d68]">
+              {if @recover,
+                do: gettext("What going on leads to"),
+                else: gettext("What a yes leads to")}
+            </div>
             <div class="mt-2 rounded-xl border border-[#f3e3c3] bg-[#fdf8ee] px-[13px] py-[11px] text-[12.5px] font-semibold leading-[1.5] text-[#3a382f] [overflow-wrap:anywhere]">
               {@d["risk"]}
             </div>
@@ -2648,7 +2685,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             class="mt-4 text-[10.5px] font-bold text-[#6f6d68]"
             data-testid="chosen-next-title"
           >
-            {next_title(@open, @question)}
+            {next_title(@open, @question or @recover)}
           </div>
           <ol
             :if={@next_rows != []}
@@ -2740,6 +2777,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               </div>
             </div>
             <div class="mt-5 flex flex-wrap gap-2.5 max-[900px]:hidden">
+              <Parts.recover_ways
+                :if={@recover}
+                card={@card}
+                guarded={@guarded}
+                testid="chosen-way"
+                class="h-10 leading-[normal]"
+              />
               <button
                 :if={@question && @fields != []}
                 type="submit"
@@ -2751,7 +2795,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 {@ok_text}
               </button>
               <button
-                :if={!(@question && @fields != [])}
+                :if={!@recover && !(@question && @fields != [])}
                 type="button"
                 phx-click={if @question, do: "answer", else: "approve"}
                 phx-value-card={@card.id}
@@ -2777,6 +2821,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 {changes_text(@card)}
               </Components.action_button>
               <Components.action_button
+                :if={!@recover}
                 class="h-10 border-[#f0dcd8] bg-[#fdf3f1]! leading-[normal] text-[#c0473d]"
                 phx-click="open_reject"
                 phx-value-id={@card.id}
@@ -3125,6 +3170,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         "A refusal is kept with its reason. You can take an answer back for {$minutes} minutes, in Knowledge.",
         minutes: div(KnowledgeShareUndo.undo_seconds(), 60)
       )
+
+  defp answer_note(%{decision: %{"kind" => "recover"}}),
+    do: gettext("An answer cannot be changed afterwards.")
 
   defp answer_note(card) do
     case {card.purpose, Card.lesson?(card)} do

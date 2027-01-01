@@ -54,7 +54,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   attr(:lane, :list, required: true)
   attr(:user, :map, required: true)
   attr(:may, :map, required: true)
-  attr(:answer, :map, default: %{may?: false, approval?: false, who: nil})
+  attr(:answer, :map, default: %{may?: false, approval?: false, recover?: false, who: nil})
   attr(:held_by, :map, default: nil)
   attr(:outside, :list, default: [], doc: "of `MishkaAutomationWeb.Run.Page.outside/1`")
   attr(:stopped_by, :string, default: nil, doc: "of `MishkaAutomationWeb.Run.Page.stopped_by/2`")
@@ -213,6 +213,12 @@ defmodule MishkaAutomationWeb.Run.Parts do
           >
             {approve_label(@card)}
           </Components.action_button>
+          <MishkaAutomationWeb.Decisions.Parts.recover_ways
+            :if={@answer.may? and @answer.recover?}
+            card={@card}
+            guarded={Press.guarded?(@guarded, @card)}
+            testid="run-way"
+          />
         </:actions>
       </.panel_box>
 

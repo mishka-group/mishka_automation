@@ -1029,6 +1029,9 @@
   them" lists them. Before, the archived ones were in the number and not in the list.
 - While Automation is switched off for a site, a run that waits its turn is held until it is on again. Before, it could
   begin when a place was free. The band and the question say that a run that has begun goes on to its end.
+- The card of a group that failed and asks a person has the three answers it asks for, "Try it again", "Carry on" and
+  "Stop the run" with a reason if there is one, on Decisions, on a phone and on the run's page. Before, it had Approve and
+  Reject, and Approve failed the run. Any other answer is refused, whoever sends it.
 - "What changed" in the Publish window can be written by a model: the spark at the foot of the box compares the draft with
   the live version and fills the field. Nothing is published by it, "Put mine back" gives your own text again, and what you
   type meanwhile stays. The gear beside it picks another model for this window. Settings, Models and providers has the job
