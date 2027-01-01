@@ -117,8 +117,10 @@ defmodule MishkaAutomation.Builder.PublishNote.Writer do
 
   It reads what the window lists, the live version against the draft
   (`MishkaAutomation.Builder.Publishing.changed_fields/2`), each part with its short texts before and now.
-  A value under a name that reads like a secret is named, never told. A workflow that was never published is
-  told by its name, its own description, what starts it and its steps. Only a person who may publish the
+  A value under a name that reads like a secret is named, never told, and so is one written for the machine
+  (`MishkaAutomation.Builder.WhatChanged.code?/1`): a model quotes what it reads, and nobody reads
+  `30 14 * * *`. A start is told by when it starts, "Every day at 14:30". A workflow that was never published
+  is told by its own description, what starts it and its steps. Only a person who may publish the
   workflow gets a note, and a draft with nothing new in it asks no model.
   """
 
@@ -163,29 +165,54 @@ defmodule MishkaAutomation.Builder.PublishNote.Writer do
     end
   end
 
-  @doc "One part that differs, as lines the model reads: its heading, then each field before and now."
+  @doc """
+  One part that differs, as lines the model reads: its heading, then each field before and now, in words a
+  person would use. A start that became one of another kind, or that starts at another time, says that alone
+  of what its title says.
+  """
   @spec lines(WhatChanged.change()) :: [String.t()]
+  def lines(%{starts: starts} = change) do
+    title = WhatChanged.title(%{change | name: starts.now || starts.before})
+    [title | started(change)]
+  end
+
   def lines(%{fields: fields} = change),
     do: [WhatChanged.title(change) | Enum.map(fields, &field/1)]
 
+  defp started(%{how: :changed, fields: fields, starts: %{before: same, now: same}}),
+    do: Enum.map(fields, &field/1)
+
+  defp started(%{how: :changed, fields: fields, starts: starts}) do
+    beside = if(starts.one_type?, do: Enum.reject(fields, &coded?/1), else: [])
+    ["- Starts: before: #{starts.before} | now: #{starts.now}" | Enum.map(beside, &field/1)]
+  end
+
+  defp started(_added_or_removed), do: []
+
   defp field(%{hidden?: true, label: label}), do: "- #{label}: changed, and its value is hidden"
 
-  defp field(%{label: label, before: before, now: now}),
-    do: "- #{label}: before: #{before || "nothing"} | now: #{now || "nothing"}"
+  defp field(%{label: label, before: before, now: now} = field) do
+    case coded?(field) do
+      true -> "- #{label}: changed"
+      false -> "- #{label}: before: #{before || "nothing"} | now: #{now || "nothing"}"
+    end
+  end
+
+  defp coded?(%{before: before, now: now}),
+    do: WhatChanged.code?(before) or WhatChanged.code?(now)
 
   # Nothing stands before the first version, so it is told by what it is.
-  defp about(%{draft: draft} = workflow) do
+  defp about(%{draft: draft}) do
     said = Lines.received_text(get_in(draft, ["meta", "description"]) || "")
-    starts = for trigger <- draft["triggers"] || [], do: "Starts: #{WhatChanged.start(trigger)}"
+
+    starts =
+      for trigger <- draft["triggers"] || [],
+          do: "Starts: #{WhatChanged.start_words(trigger)}"
 
     steps =
       for step <- draft["steps"] || [], do: "Step: #{step["name"] || step["id"]}#{type(step)}"
 
-    [
-      "Its name: #{workflow.name}"
-      | if(said == "", do: [], else: ["What it says of itself: #{said}"])
-    ] ++
-      starts ++ steps
+    if(said == "", do: [], else: ["What it says of itself: #{said}"]) ++ starts ++ steps
   end
 
   defp type(%{"type" => type}) do

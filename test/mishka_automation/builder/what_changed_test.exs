@@ -202,6 +202,27 @@ defmodule MishkaAutomation.Builder.WhatChangedTest do
              for({before, now} <- Map.values(said), word <- [before, now], word in raw, do: word)
   end
 
+  test "a start's choices and a type are told in the words their own form gives them", ctx do
+    missed = ["triggers", Access.at(0), "settings", "missed"]
+    zone = ["triggers", Access.at(0), "settings", "timezone"]
+
+    draft =
+      @draft
+      |> put_in(missed, "each")
+      |> put_in(zone, "Europe/Berlin")
+      |> put_in(["steps", Access.at(2), "type"], "http")
+
+    said =
+      for change <- told(ctx.workflow, draft),
+          field <- change.fields,
+          into: %{},
+          do: {unmarked(field.label), {field.before, field.now}}
+
+    assert said["Missed"] == {"Run once, as soon as it is back", "Run every missed time"}
+    assert said["Timezone"] == {"Same as the site", "Europe/Berlin"}
+    assert said["Type"] == {"Wait", "Call a web address"}
+  end
+
   test "a secret that changed is named and never shown", %{workflow: workflow} do
     [first, second] =
       for word <- ~w(first-one second-one),
