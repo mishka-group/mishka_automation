@@ -74,8 +74,8 @@
   time; its row says when ("could not be read, tries again at 05:20"). Before, it waited for the next night. A robots.txt that
   could not be read is called that, no longer a site that does not allow it, and a page that answers 503 is not taken as gone.
 - Markdown is read by MDEx on every server. Its fast native parser is a dependency of its own now, which
-  `mix mishka_automation.install` adds (or the line `{:mdex_native, "~> 0.5"}`); without it the pure Elixir one reads the same,
-  slower.
+  `mix mishka_automation.install` adds. **A site that has Automation already adds the line `{:mdex_native, "~> 0.5"}` to its
+  dependencies.** Without it the pure Elixir one reads the same, slower, and the server says so in its log as it starts.
 - A page's nesting, size and attributes are limited by the parser's own limits. Of a link, a file or a crawl's first page over a
   limit Knowledge says which one ("This page is nested too deeply to be read."), a crawl counts any other as failed, and a
   check that reads such a text has no result.
