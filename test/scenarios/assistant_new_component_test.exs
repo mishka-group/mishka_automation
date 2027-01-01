@@ -275,6 +275,7 @@ defmodule MishkaAutomation.Scenarios.AssistantNewComponentTest do
     assert document =~ "{1 + 1} &lt;b&gt;"
     assert document =~ "Late on Friday"
     assert document =~ ~s(nonce="a-nonce")
+    assert document =~ "bg-white"
 
     assert {:error, "" <> _sentence} =
              NewComponent.preview(

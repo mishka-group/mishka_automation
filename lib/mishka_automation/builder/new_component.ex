@@ -149,10 +149,11 @@ defmodule MishkaAutomation.Builder.NewComponent do
 
     with :ok <- AgentHeex.check(component.template),
          {:ok, html} <- drawn(component, site_id) do
-      # What is drawn is read as markup once more, where a brace would be code.
+      # What is drawn is read as markup once more, where a brace would be code. It stands on the white
+      # paper of a page, whatever colour the editor around it has.
       {document, _note} =
         RuntimePreview.render_example(
-          "<div phx-no-curly-interpolation>#{html}</div>",
+          ~s(<div class="fixed inset-0 overflow-auto bg-white p-4" phx-no-curly-interpolation>#{html}</div>),
           PageComponents.site_name(site_id),
           nonce
         )

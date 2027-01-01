@@ -70,7 +70,7 @@ defmodule MishkaAutomationWeb.Builder.NewComponent do
         srcdoc={elem(@drawn, 1)}
         sandbox="allow-scripts"
         title={gettext("Preview of {$name}, with sample words", name: @component["name"])}
-        class="block h-56 w-full border-0 border-t border-current/15 bg-white"
+        class="block h-56 w-full border-0 border-t border-current/15"
         data-testid="new-component-preview"
       ></iframe>
       <details class="border-t border-current/15" open>
