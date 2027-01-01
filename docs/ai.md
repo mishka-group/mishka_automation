@@ -1279,16 +1279,20 @@ MishkaAutomation.ask(%{
 ## The note of what changed
 
 A "What changed" field lets a model write its text: the spark at the foot of the box compares the two versions
-and fills the field, and the person reads it, changes it and saves it, or not. The publish window of a workflow
-has it.
+and fills the field, and the person reads it, changes it and saves it, or not. The publish window of the builder
+has it, and needs it; the one of the workflow's own page has it for who wants to say it.
 
 - **`MishkaAutomation.ChangeNote`** knows no kind of record: the caller hands it the lines of what differs, and it
   answers one or two plain sentences of at most 160 letters in the language of the page. It is a private question
   on the job `what_changed` (low effort, falls to `default`), so its usage row names that job.
 - **`Builder.PublishNote.Writer`** is the caller of a publish. It checks at each press that the person may publish
   the workflow, and reads what the window lists (`Builder.Publishing.changed_fields/2`), with the values hidden
-  that a run's data hides. A first version is told by its name, its starts and its steps; a draft with nothing
-  new asks no model.
+  that a run's data hides. A model quotes what it reads, so a start is told as "Every day at 14:30" and never by
+  its cron line, and a key, an id or a stored list is only said to have changed (`Builder.WhatChanged.code?/1`).
+  A first version is told by its own description, its starts and its steps, without the workflow's name; a draft
+  with nothing new asks no model.
+- **`Builder.PublishAsked`** is what both windows ask; their forms are `Builder.PublishNote` and
+  `Workflow.Page.PublishForm`.
 - **`MishkaAutomationWeb.ChangeNoteWriter`** draws the bar inside a gervaz text area whose field says
   `extra fn state -> %{writer: state.defaults[:writer]} end`. Another "What changed" field needs that line, a
   `writer` in its form's defaults and a function that answers `{:ok, text}` or `{:error, sentence}`.

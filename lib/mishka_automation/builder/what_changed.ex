@@ -22,8 +22,11 @@ defmodule MishkaAutomation.Builder.WhatChanged do
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.{PipeKind, Plugins}
   alias MishkaAutomation.Resources.Calculations.VersionChanges
+  alias MishkaAutomation.SiteClock
+  alias MishkaAutomation.Triggers.TriggerForm
   alias MishkaAutomation.Workflow.OwnWords
   alias MishkaAutomation.Workflow.Page.MemoryLimitsForm
+  alias MishkaAutomation.Workflow.Trigger.{Event, Webhook}
 
   @hidden "[hidden]"
   @most 240
@@ -37,12 +40,21 @@ defmodule MishkaAutomation.Builder.WhatChanged do
           hidden?: boolean()
         }
 
-  @typedoc "One part that differs: of which kind, how, its name when it has one, and its fields when it was changed."
+  @typedoc """
+  One part that differs: of which kind, how, its name when it has one, and its fields when it was changed.
+  A start has its `starts` too: what starts the workflow before and now (`start_words/1`), nil where it was
+  not there, and whether both are of one type.
+  """
   @type change :: %{
-          kind: atom(),
-          how: :added | :removed | :changed | :order,
-          name: String.t() | nil,
-          fields: [field()]
+          required(:kind) => atom(),
+          required(:how) => :added | :removed | :changed | :order,
+          required(:name) => String.t() | nil,
+          required(:fields) => [field()],
+          optional(:starts) => %{
+            before: String.t() | nil,
+            now: String.t() | nil,
+            one_type?: boolean()
+          }
         }
 
   @doc "The parts that differ, in the order of `VersionChanges.named/2`."
@@ -103,6 +115,19 @@ defmodule MishkaAutomation.Builder.WhatChanged do
   defp pointed(path), do: path |> Enum.reverse() |> Enum.find(&is_binary/1) |> NamedIds.kind()
 
   defp of_kind(kind, [], _names), do: [%{kind: kind, how: :order, name: nil, fields: []}]
+
+  defp of_kind(:trigger_changed = kind, items, names) do
+    for {before, now} = item <- items do
+      starts = %{
+        before: before && start_words(before),
+        now: now && start_words(now),
+        one_type?: before["type"] == now["type"]
+      }
+
+      kind |> change(item, names) |> Map.put(:starts, starts)
+    end
+  end
+
   defp of_kind(kind, items, names), do: Enum.map(items, &change(kind, &1, names))
 
   defp change(kind, {nil, item}, _names),
@@ -129,13 +154,13 @@ defmodule MishkaAutomation.Builder.WhatChanged do
   end
 
   defp change(kind, {before, now}, names) do
-    labels = labels(kind, now)
+    words = {plugins(kind), labels(kind, now), names}
 
     %{
       kind: kind,
       how: :changed,
       name: name(kind, now),
-      fields: before |> differing(now) |> Enum.map(&field(&1, before, now, {labels, names}))
+      fields: before |> differing(now) |> Enum.map(&field(&1, before, now, words))
     }
   end
 
@@ -157,6 +182,48 @@ defmodule MishkaAutomation.Builder.WhatChanged do
       _unknown -> trigger["type"]
     end
   end
+
+  @doc """
+  As `start/1`, in words alone: where the title of the type has to show a cron line, or the key of an event
+  this server does not know, it is the title without it, "On a schedule". The name of a signal stays.
+  """
+  @spec start_words(map()) :: String.t() | nil
+  def start_words(trigger) do
+    {title, settings} = {start(trigger), trigger["settings"] || %{}}
+    raw = for {key, "" <> value} <- settings, key != "name", shows?(title, value), do: key
+
+    case raw do
+      [] -> title
+      keys -> start(Map.put(trigger, "settings", Map.drop(settings, keys)))
+    end
+  end
+
+  defp shows?(title, value), do: code?(value) and String.contains?(title || "", value)
+
+  @code [
+    # The five fields of a cron line.
+    ~r/\A[\d*\/,-]+(\s+[\da-z*\/,-]+){4}\z/i,
+    # An id, wherever it stands.
+    ~r/[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}/i,
+    # A key, such as blog:post:published or not_empty, and one value of a run, {{input.title}}.
+    ~r/\A[a-z]\w*(:\w+)+\z/,
+    ~r/\A\w+_\w+\z/,
+    ~r/\A\{\{[^{}]*\}\}\z/,
+    ~r/\A(?=\S*\d)[\w-]{20,}\z/,
+    # A list or a map, as it is stored.
+    ~r/\A(\{"|\[["{\[])/
+  ]
+
+  @doc """
+  Whether `value` is written for the machine and says nothing in a sentence: a cron line, an id, a key, a
+  place in the run's data.
+
+      iex> Enum.filter(["0 2 * * *", "blog:post:published", "Write 3 lines", "12:30"], &MishkaAutomation.Builder.WhatChanged.code?/1)
+      ["0 2 * * *", "blog:post:published"]
+  """
+  @spec code?(String.t() | nil) :: boolean()
+  def code?(nil), do: false
+  def code?(value), do: Enum.any?(@code, &Regex.match?(&1, value))
 
   defp goes_on(nil), do: gettext("The run ends")
   defp goes_on(to), do: gettext("Goes on to {$step}", step: to)
@@ -195,7 +262,12 @@ defmodule MishkaAutomation.Builder.WhatChanged do
     %{label: word(key), before: own(key, before[key]), now: own(key, now[key]), hidden?: false}
   end
 
-  defp field(path, before, now, {labels, names}) do
+  defp field(["type"], before, now, {plugins, _labels, _names}) when plugins != nil do
+    {before, now} = {type(plugins, before["type"]), type(plugins, now["type"])}
+    %{label: word("type"), before: before, now: now, hidden?: false}
+  end
+
+  defp field(path, before, now, {_plugins, labels, names}) do
     {was, is} = {before |> Lines.received() |> at(path), now |> Lines.received() |> at(path)}
     {before, now} = {said(path, was, names), said(path, is, names)}
     # Two texts that differ and are shown alike differ in a secret in the middle of them.
@@ -205,6 +277,15 @@ defmodule MishkaAutomation.Builder.WhatChanged do
 
     {before, now} = if(hidden?, do: {nil, nil}, else: cut(before, now))
     %{label: label(path, labels), before: before, now: now, hidden?: hidden?}
+  end
+
+  defp type(_plugins, nil), do: nil
+
+  defp type(plugins, key) do
+    case Plugins.fetch(plugins, key) do
+      {:ok, module} -> module.info().label
+      :error -> key
+    end
   end
 
   # What was picked in a form, in that form's words, and what an id points at by its name.
@@ -244,6 +325,18 @@ defmodule MishkaAutomation.Builder.WhatChanged do
   defp choices(["mode", "sandbox"]), do: sandbox_modes()
   defp choices(["mode"]), do: GroupSetup.choices(:group_modes)
   defp choices(["review"]), do: StepGuard.reviews()
+  defp choices(["missed", "settings"]), do: TriggerForm.missed_options()
+
+  defp choices(["timezone", "settings"]),
+    do: [{gettext("Same as the site"), SiteClock.same()}]
+
+  defp choices(["verify", "settings"]), do: Webhook.verify_options(false)
+  defp choices(["respond", "settings"]), do: Webhook.respond_options()
+  defp choices(["own_changes", "settings"]), do: Event.own_changes_options()
+
+  defp choices(["fallback", "settings"]),
+    do: Event.fallback_options(:changeset) ++ GroupSetup.choices(:fallbacks)
+
   defp choices(["fallback" | _in]), do: GroupSetup.choices(:fallbacks)
   defp choices(["kind"]), do: GroupSetup.choices(:pipe_kinds)
   defp choices(_path), do: []
@@ -341,9 +434,7 @@ defmodule MishkaAutomation.Builder.WhatChanged do
 
   defp labels(kind, %{"type" => type})
        when kind in [:steps_changed, :trigger_changed] and is_binary(type) do
-    plugins = if(kind == :steps_changed, do: :step_types, else: :trigger_types)
-
-    with {:ok, module} <- Plugins.fetch(plugins, type),
+    with {:ok, module} <- Plugins.fetch(plugins(kind), type),
          true <- function_exported?(module, :labels, 0) do
       Map.new(module.labels(), fn {name, label} -> {to_string(name), label} end)
     else
@@ -352,6 +443,10 @@ defmodule MishkaAutomation.Builder.WhatChanged do
   end
 
   defp labels(_kind, _item), do: %{}
+
+  defp plugins(:steps_changed), do: :step_types
+  defp plugins(:trigger_changed), do: :trigger_types
+  defp plugins(_kind), do: nil
 
   defp label(["settings", name | rest], labels) when is_binary(name),
     do: joined([labels[name] || humanized(name) | Enum.map(rest, &word/1)])

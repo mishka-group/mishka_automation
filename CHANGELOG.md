@@ -1055,7 +1055,9 @@
   moment.
 - "What changed" in the Publish window can be written by a model: the spark at the foot of the box compares the draft with
   the live version and fills the field. Nothing is published by it, "Put mine back" gives your own text again, and what you
-  type meanwhile stays. The gear beside it picks another model for this window. Settings, Models and providers has the job
+  type meanwhile stays; once you typed again or kept yours, only that counts. The note says when a workflow starts in
+  words, never as a cron line. The publish window of the workflow's own page has the same field, if you want to say it.
+  The gear beside it picks another model for this window. Settings, Models and providers has the job
   "What changed" for the model that writes it, and "Always this model" so nobody picks another. With no model, or the
   budget spent, the spark is pale and says why.
 - A project that only archived workflows hold says why it has no Delete. Its budget is counted in the question before a
