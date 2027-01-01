@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Evals.PackCheckTest do
   @moduledoc """
   One check of a pack, set on a site (#420): on from a later profile, or only written down, with why. A
-  security check takes two people. That no agent or key may do either is in
+  security check takes two people, and so does a pack that holds one. That no agent or key may do either is in
   `MishkaAutomation.Hub.AgentActionsTest`.
   """
   # A card's answer is heard by a global hook.
@@ -13,8 +13,8 @@ defmodule MishkaAutomation.Evals.PackCheckTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.Evals.Packs
-  alias MishkaAutomation.{Scope, Wait}
+  alias MishkaAutomation.{CheckPack, Scope, Wait}
+  alias MishkaAutomation.Evals.{PackRule, Packs}
 
   setup :automation_site
 
@@ -169,6 +169,112 @@ defmodule MishkaAutomation.Evals.PackCheckTest do
     test "its answer is the card's alone: nobody calls it", ctx do
       assert {:error, %Ash.Error.Forbidden{}} =
                set(ctx, %{check_id: "text.secrets", yes: true}, :check_agreed, nil)
+    end
+  end
+
+  describe "a pack that holds a security check" do
+    @off %{reason: "We move to another one."}
+
+    defp off?(ctx), do: Packs.fetch(["content"], ctx.site.id)["content"].off != nil
+
+    test "is not switched off by one person, a master too", ctx do
+      for actor <- [ctx.admin, create_user_with_permissions!(["admin:dashboard:*"])] do
+        assert refused(ctx, @off, :switch_off, actor) =~ "one person can't switch it off"
+      end
+
+      refute off?(ctx)
+    end
+
+    test "is off once a second person agrees, never the one who asked, and on by one", ctx do
+      set!(ctx, @off, :ask_switch_off)
+      refute off?(ctx)
+
+      [card] = asks(ctx)
+      assert unmarked(card.decision["prompt"]) =~ "It holds security checks"
+      assert refused(ctx, @off, :ask_switch_off, second(ctx)) =~ "asked about this pack already"
+
+      yes = %{"answer" => "approved"}
+      assert {:error, _not_their_own} = MishkaAutomation.answer_wait(card, yes, opts(ctx))
+      refute off?(ctx)
+
+      MishkaAutomation.answer_wait!(card, yes, actor: second(ctx), tenant: ctx.site.id)
+      assert %{"content" => pack} = Packs.fetch(["content"], ctx.site.id)
+      assert %{row: %{off_reason: "We move to another one.", overrides: none}} = pack
+      assert off?(ctx) and none == %{}
+      assert refused(ctx, @off, :ask_switch_off) =~ "switched off already"
+
+      set!(ctx, %{}, :switch_on)
+      refute off?(ctx)
+    end
+
+    test "stays on when the second person says no, or the question is taken back", ctx do
+      set!(ctx, @off, :ask_switch_off)
+      [card] = asks(ctx)
+      no = %{"answer" => "rejected", "note" => "Keep it."}
+      MishkaAutomation.answer_wait!(card, no, actor: second(ctx), tenant: ctx.site.id)
+      refute off?(ctx)
+
+      set!(ctx, @off, :ask_switch_off)
+      assert %{overrides: %{} = none} = set!(ctx, %{}, :switch_on)
+      assert {none, asks(ctx)} == {%{}, []}
+    end
+
+    test "a site's own pack follows it, and one without such a check does not", ctx do
+      {:ok, made} = Scope.create(CheckPack, :make, %{name: "Ours"}, ctx.admin, ctx.site.id)
+      ctx = %{ctx | pack: made}
+      assert refused(ctx, @off, :ask_switch_off) =~ "No second person is needed"
+
+      set!(ctx, %{check: %{check: "text.secrets", name: "Keys", from: "light"}}, :add_check)
+      assert refused(ctx, @off, :switch_off) =~ "one person can't switch it off"
+    end
+
+    test "a security check a person added leaves it with a second person's yes alone", ctx do
+      added = %{check: %{check: "text.secrets", name: "Keys", from: "light"}}
+      %{checks: [%{"id" => id, "security" => true}]} = set!(ctx, added, :add_check)
+      given = %{check_id: id, reason: "It is asked twice."}
+
+      assert refused(ctx, %{check_id: id}, :remove_check) =~ "one person can't make it weaker"
+      asked = set!(ctx, given, :ask_remove_check)
+      assert refused(ctx, given, :ask_remove_check) =~ "asked about this check already"
+      assert check(ctx, id)
+
+      # Taken back, as any question about a check.
+      set!(ctx, %{check_id: id})
+      assert {asked.overrides != %{}, asks(ctx)} == {true, []}
+
+      set!(ctx, given, :ask_remove_check)
+      [card] = asks(ctx)
+      assert unmarked(card.decision["prompt"]) =~ "\"Keys\" would leave the pack"
+      yes = %{"answer" => "approved"}
+      MishkaAutomation.answer_wait!(card, yes, actor: second(ctx), tenant: ctx.site.id)
+      refute check(ctx, id)
+      assert {:ok, %{checks: [], overrides: none}} = Packs.row("content", ctx.admin)
+      assert none == %{}
+    end
+
+    test "a check whose plugin is gone is of security as long as it was", ctx do
+      gone = %{"id" => "a1", "check" => "gone.keys", "name" => "Keys", "security" => true}
+      assert PackRule.two_people?(Packs.of_row(%{ctx.pack | checks: [gone]}))
+
+      {:ok, made} = Scope.create(CheckPack, :make, %{name: "Ours"}, ctx.admin, ctx.site.id)
+      refute PackRule.two_people?(Packs.of_row(made))
+      assert PackRule.two_people?(Packs.of_row(%{made | checks: [gone]}))
+    end
+
+    test "only the steps whose packs differ are read, and what they no longer run is said", ctx do
+      steps = &%{"steps" => [%{"id" => "write", "checks" => &1}, %{"id" => "ask"}]}
+      lost = &PackRule.lost(steps.(&1), steps.(&2), ctx.site.id)
+      strict = Packs.ref("content", "strict")
+
+      assert {[%{step: "write", pack: pack, checks: [_secrets]}], [_one]} =
+               queries(fn -> lost.([strict], []) end)
+
+      assert unmarked(pack) == "Content"
+      assert {[], []} = queries(fn -> lost.([strict], [strict]) end)
+      assert {[], []} = queries(fn -> lost.([%{"check" => "text.links"}], []) end)
+      assert lost.([strict], [%{"check" => "text.secrets"}]) == []
+      assert lost.([], [strict]) == []
+      assert PackRule.lost(nil, steps.([]), ctx.site.id) == []
     end
   end
 end

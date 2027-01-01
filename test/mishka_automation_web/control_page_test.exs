@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Engine.Lane
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
@@ -146,6 +147,49 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       assert text(view, "[data-testid=control-vital-running] [data-role=note]") =~
                ~r/^#{read.runs.running} runs?, #{read.pulse.busy} of #{read.pulse.at_once} places in use$/
+    end
+
+    test "the model calls say how many are out of the site's limit, and how long the next one waits",
+         ctx do
+      note = fn ->
+        text(open(ctx.admin), "[data-testid=control-vital-models] [data-role=note]")
+      end
+
+      assert unmarked(note.()) =~ "0 of 20 out now, 0 tokens"
+
+      run = start_run!(%{workflow_id: ctx.quiet.id, input: %{}}, opts(ctx))
+
+      for {step_id, lane} <- [{"ask", :call}, {"note", :work}] do
+        MishkaAutomation.StepRun
+        |> Ash.Changeset.for_create(
+          :record,
+          %{
+            run_id: run.id,
+            step_id: step_id,
+            type: "ai.agent",
+            key: "#{run.id}:#{step_id}:1",
+            execution_id: "#{run.id}:#{step_id}:1:1",
+            lane: lane
+          },
+          tenant: ctx.site.id,
+          context: %{private: %{ash_oban?: true}}
+        )
+        |> Ash.create!()
+      end
+
+      assert %{out: 1, limit: 20, behind: 0} = Page.read(ctx.admin).calls_out
+
+      %{"primary_key" => %{"id" => run.id}}
+      |> MishkaAutomation.Engine.Workers.Advance.new(queue: Lane.calls())
+      |> Ecto.Changeset.change(
+        state: "available",
+        scheduled_at: DateTime.add(DateTime.utc_now(), -90)
+      )
+      |> MishkaAutomation.Repo.insert!()
+
+      assert %{behind: behind} = Page.read(ctx.admin).calls_out
+      assert behind >= 90_000
+      assert unmarked(note.()) =~ ~r/^1 of 20 out now, the next in line waits 1m 3\ds$/
     end
 
     test "a box of the map writes a thousand and more with its separator", ctx do
@@ -1062,7 +1106,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       {read, many} = queries(fn -> Page.read(ctx.admin) end)
 
       assert length(few) == length(many)
-      assert length(many) <= 25
+      assert length(many) <= 27
 
       work = read.work
       assert work.total == 1_006
@@ -1687,7 +1731,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       refute render(view) =~ "sent in one message after"
     end
 
-    test "Tell offers a site admin only their site's people, each as name, email and site", ctx do
+    test "Tell offers a site admin only their site's people, each by name", ctx do
       create_user!(site_id: ctx.site.id, email: "lena.fischer@site.test")
       create_user_with_permissions!(["admin:dashboard:*"], email: "boss@master.test")
       other = create_site!()
@@ -1697,9 +1741,10 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       view |> element("[data-testid=control-new-alert]") |> render_click()
       options = tell_options(view, "e")
 
-      assert "Lena Fischer - lena.fischer@site.test - #{ctx.site.name}" in options
-      assert Enum.all?(options, &String.ends_with?(&1, " - " <> ctx.site.name))
-      refute Enum.any?(options, &(&1 =~ "boss@master.test" or &1 =~ "other.test"))
+      assert "Lena Fischer" in options
+      refute "Boss" in options
+      assert Enum.count(options, &String.starts_with?(&1, "Lena")) == 1
+      refute Enum.any?(options, &(&1 =~ "@"))
     end
 
     test "Tell asks a master for a site first, then offers its people and the masters", ctx do
@@ -1729,9 +1774,10 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       refute render(view) =~ "Pick a site first"
       options = tell_options(view, "e")
 
-      assert "Lena Fischer - lena.fischer@site.test - #{ctx.site.name}" in options
-      assert "Boss - boss@master.test - master" in options
-      refute Enum.any?(options, &(&1 =~ "other.test"))
+      assert "Lena Fischer" in options
+      assert "Boss" in options
+      refute "Lena Other" in options
+      refute Enum.any?(options, &(&1 =~ "@"))
 
       view
       |> form("#control-alert-form-1-form")
@@ -1878,7 +1924,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert alert_names(view) == [back.id]
     end
 
-    test "New alert's Tell chip names the person on the page, with their address and site: a site admin and a master in one site; a master on All sites picks a site first",
+    test "New alert's Tell chip names the person on the page, by name and with no address: a site admin and a master in one site; a master on All sites picks a site first",
          ctx do
       master = create_user_with_permissions!(["admin:dashboard:*"])
       in_one_site = create_user_with_permissions!(["admin:dashboard:*"])
@@ -1900,7 +1946,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
         assert chip == MishkaAutomationWeb.Pickers.person_label(user, %{current_user: user}),
                inspect(user.email)
 
-        assert chip =~ " - #{user.email} - "
+        refute chip =~ "@"
       end
 
       view = open(master)

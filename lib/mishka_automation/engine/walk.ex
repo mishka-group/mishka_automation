@@ -49,6 +49,8 @@ defmodule MishkaAutomation.Engine.Walk do
       `slice_seconds`, or that has no room left for one more attempt, writes where it is and
       queues its successor (`MishkaAutomation.Engine.Limits`). One attempt of a step is held to
       `attempt_max_seconds`.
+    * A job runs the steps of its own lane (`MishkaAutomation.Engine.Lane`): before one of the other
+      lane it writes where it is and queues its successor there.
     * A step's outcome follows the one edge with that `on`; with none, the cursor has ended. When
       the outcome did not go well, or steps after it did not run for it
       (`MishkaAutomation.StepType.unfollowed/3`), the cursor's data keeps it as `ended_on`.
@@ -114,7 +116,8 @@ defmodule MishkaAutomation.Engine.Walk do
   `:run_id`, `:step_id` and `:branch_id`; measurements `:slice` and `:run_ms` (its time so far).
 
   `[:mishka_cms, :automation_walk, :yielded]` when a job stops before a step and queues its
-  successor, with `:site_id`, `:run_id`, `:branch_id` and `:step_id`; measurement `:steps_done`.
+  successor, with `:site_id`, `:run_id`, `:branch_id`, `:step_id` and the `:lane` its successor
+  runs in; measurement `:steps_done`.
 
   `[:mishka_cms, :automation_loop, :exhausted]` when a loop's cap is used up and the cursor takes
   its `exhausted_to` (nil when its path ends there), with `:site_id`, `:run_id`, `:from`, `:to` and `:exhausted_to`.
@@ -142,6 +145,7 @@ defmodule MishkaAutomation.Engine.Walk do
     CoveredWrites,
     EndedOn,
     Hooks,
+    Lane,
     Limits,
     Lines,
     Needs,
@@ -277,7 +281,8 @@ defmodule MishkaAutomation.Engine.Walk do
   defp held(_state), do: :go
 
   # A job yields before a step once it ran past its slice, when one more attempt would not
-  # end before the job's timeout (`MishkaAutomation.Engine.Limits`), or when its server stops.
+  # end before the job's timeout (`MishkaAutomation.Engine.Limits`), when the step is of the other
+  # lane, or when its server stops.
   defp fits(state) do
     started = Map.get_lazy(state, :started_ms, fn -> System.monotonic_time(:millisecond) end)
 
@@ -288,8 +293,11 @@ defmodule MishkaAutomation.Engine.Walk do
         System.monotonic_time(:millisecond)
       )
 
-    if yield? or Restart.stopping?(state), do: :yield, else: :go
+    if yield? or other_lane?(state) or Restart.stopping?(state), do: :yield, else: :go
   end
+
+  defp other_lane?(%{queue: queue, steps: steps, current: id}),
+    do: Lane.of_queue(queue) not in [nil, Lane.of_step(steps[id])]
 
   defp yield(state) do
     :telemetry.execute(
@@ -299,7 +307,8 @@ defmodule MishkaAutomation.Engine.Walk do
         site_id: state.run.site_id,
         run_id: state.run.id,
         branch_id: state.owner.place(state).branch_id,
-        step_id: state.current
+        step_id: state.current,
+        lane: Lane.of_step(state.steps[state.current])
       }
     )
 
@@ -327,7 +336,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
     read = Words.read_by(step, given)
     vouched = Floor.vouched_at(state.data, if(place.branch_id, do: state.run.data))
-    hold = Floor.hold(step, facts)
+    hold = Floor.hold(step, facts, state.run.site_id)
 
     held =
       Floor.held(hold, %{
@@ -1020,6 +1029,14 @@ defmodule MishkaAutomation.Engine.Walk do
     %{input: data, context: MishkaAutomation.Engine.Step.given(context, piece.actor)}
   end
 
+  # After the step, its origin carries the marks of its answer: what a plugin keeps of it holds them too.
+  defp held(piece, output) do
+    marks =
+      piece.step |> Words.of_answer(piece.touched, output, piece.resume, piece.told) |> Words.of()
+
+    piece |> given() |> update_in([:context, :origin], &(&1 && Origin.marked(&1, marks)))
+  end
+
   # A step past its own time limit fails; otherwise the plugins before it may stop it or set it
   # otherwise, once per piece and once more each time a person's answer wakes it. A later part goes
   # on unasked, with what they set before the first one.
@@ -1152,10 +1169,11 @@ defmodule MishkaAutomation.Engine.Walk do
       Map.merge(piece, %{
         log: Map.get(done, :log, []),
         effects: Map.get(done, :effects, []),
-        receipt_id: Map.get(done, :receipt_id)
+        receipt_id: Map.get(done, :receipt_id),
+        told: Words.told(done)
       })
 
-    case Hooks.after_run(state.run, piece.step, step_run, outcome, output, given(piece)) do
+    case Hooks.after_run(state.run, piece.step, step_run, outcome, output, held(piece, output)) do
       :ok ->
         done(Map.get(done, :recorded, false), outcome, output, step_run, piece, state)
 
@@ -1375,7 +1393,8 @@ defmodule MishkaAutomation.Engine.Walk do
     do: max(DateTime.diff(deadline, DateTime.utc_now(), :millisecond), 0)
 
   defp done(recorded?, outcome, output, step_run, piece, state) do
-    words = Words.of_answer(piece.step, piece.touched, output, piece.resume)
+    words =
+      Words.of_answer(piece.step, piece.touched, output, piece.resume, Map.get(piece, :told))
 
     attributes = %{
       state: :succeeded,
@@ -2062,6 +2081,7 @@ defmodule MishkaAutomation.Engine.Walk do
         attempt: piece.attempt,
         key: Piece.key(piece.scope, piece.step["id"], piece.visit),
         execution_id: Piece.execution_id(piece),
+        lane: Lane.of_step(piece.step),
         input: Map.get(piece, :input),
         risk_kind: Gate.kind(facts),
         risk_class: facts.risk_class,

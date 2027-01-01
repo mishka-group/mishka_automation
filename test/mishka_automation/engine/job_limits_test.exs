@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Engine.JobLimitsTest do
     :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     Work.reset()
-    on_exit(fn -> Application.delete_env(:mishka_automation, :engine) end)
+    before = Application.get_env(:mishka_automation, :engine, [])
+    on_exit(fn -> Application.put_env(:mishka_automation, :engine, before) end)
   end
 
   setup :automation_site

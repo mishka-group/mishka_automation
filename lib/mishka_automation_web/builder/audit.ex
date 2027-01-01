@@ -69,6 +69,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_way_out`: a group no pipe leaves, where a run ends | note | Groups and pipes | — |
   | `script`: a Run a Lua script step on a site that turned Lua off, one with no limits of its own, or one that asks for more than its site allows | warning | Steps | — |
   | `script`: a Lua script holds what looks like a key typed into its code, one row per line (`MishkaAutomation.Script.typed_keys/1`); a run's page shows the code of a step to whoever reads the run | warning | Steps | — |
+  | `outside_words`: steps that ask a person at every level, since they send on or act by words somebody outside the site may have written (`MishkaAutomation.Guard.Ahead`), one row for all | note | People | — |
+  | `trusted_start`: a webhook that starts it is a source the site trusts (`MishkaAutomation.Guard.Trusted`) | note | People | — |
   | `script`: a group's Done when expression is empty ("Its Done when is empty") or not one expression of its language ("Its Done when cannot be read") | error | Groups and pipes | — |
   | `script`: a loop's expression is empty ("Its loop is empty") or not one expression of its language ("Its loop cannot be read"), on its pipe | error | Groups and pipes | — |
   | `script`: a Lua script, a group's Lua Done when or a Lua loop calls what the `lua` sandbox refuses (`os.execute`, `io.open`, `require`…) or an action it may not call, one row per call (`MishkaAutomation.Script.refused_calls/2`) | warning | Steps, or Groups and pipes | — |
@@ -83,6 +85,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `answer_twice`: another live workflow of the site answers the same event, named when the person may see it; a publish is refused. Not told of a paused workflow, which a publish leaves paused | error | Answer the caller | — |
   | `answer_slow`: a step on such a line asks a model | warning | Answer the caller | — |
   | `type_off`: a step whose type the site turned off (`MishkaAutomation.Resources.Changes.StepTypesOn.off/2`), while there is something to publish: what is live runs on, and a publish is refused | warning | Steps | — |
+  | `security_checks`: a step no longer runs the security checks its packs have it run in the live version (`MishkaAutomation.Evals.PackRule.lost/3`), while there is something to publish | warning | Steps | — |
   | `examples`: the workflow's examples stop its draft, or did not check it yet, while there is something to publish (`MishkaAutomation.Evals.Publish.by_examples/3`), where a publish waits for what the person decides in its window | warning | Before you publish | — |
   | `sandbox`: never tried in the sandbox, while there is something to publish | warning | Before you publish | "Try it now" (the Preview window) |
   | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`), such as `ai_no_key` (no model answers an AI step) and `model_unsafe` (a model a step asks failed Safety, `MishkaAutomation.Evals.Safety.held/2`) | its own, error when it names none | its own | a `builder:audit:fixes` plugin's |
@@ -113,7 +116,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Coding.Machines.Named
   alias MishkaAutomation.Connection.Missing
   alias MishkaAutomation.Engine.{Origin, Walk}
-  alias MishkaAutomation.Evals.Publish
+  alias MishkaAutomation.Evals.{PackRule, Publish}
+  alias MishkaAutomation.Guard.Trusted
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hub.Rule
   alias MishkaAutomation.Hub.Rules.Kept
@@ -132,7 +136,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Triggers.{Answering, Events, OnlyWhen}
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.{Called, Circle, Draft, Handed, StarterPermission}
-  alias MishkaAutomationWeb.Builder.{ConnectWindow, Document, Helpers, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{ConnectWindow, Document, Guard, Helpers, TriggerPart}
   alias MishkaAutomationWeb.Evals.PublishCheck
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Localized
@@ -171,6 +175,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         empty ++
         to_do ++
         outside_unasked(draft, workflow, Document.site_of(ctx)) ++
+        from_outside(draft, Document.site_of(ctx), ctx[:id]) ++
         waits_each_time(draft, workflow, Document.site_of(ctx)) ++
         no_mail(draft, Document.site_of(ctx)) ++
         mail_nobody(draft, Document.site_of(ctx), ctx[:id], workflow) ++
@@ -970,6 +975,63 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
+  # What words from outside change, its trusted sources read once.
+  defp from_outside(draft, site_id, workflow_id) do
+    trusted = Trusted.of(draft, site_id, workflow_id)
+    trusted_starts(trusted) ++ outside_words(draft, site_id, trusted)
+  end
+
+  # One finding for the workflow, at its first such step, with the others named.
+  defp outside_words(draft, site_id, trusted) do
+    asking = Guard.asking(draft, site_id, trusted)
+
+    case for(%{"id" => id} = step <- List.wrap(draft["steps"]), id in asking, do: step) do
+      [] ->
+        []
+
+      [first | _more] = steps ->
+        [
+          %{
+            rule: "outside_words",
+            level: :note,
+            group: people_group(),
+            node: first["id"],
+            message: gettext("Asks first, for words from outside the site"),
+            detail:
+              gettext(
+                "Somebody outside the site may have written what these steps use, so a person looks first, at every level: {$steps}.",
+                steps: Enum.map_join(steps, ", ", &(&1["name"] || &1["id"]))
+              ),
+            suggestion:
+              gettext(
+                "To let one run alone, hand it a sorted answer (a label, a yes or no, a number, a date) instead of the text."
+              ),
+            fixes: []
+          }
+        ]
+    end
+  end
+
+  defp trusted_starts(%{starts: starts}) do
+    for {key, title} <- starts do
+      memory_target(
+        %{
+          rule: "trusted_start",
+          level: :note,
+          group: people_group(),
+          message: gettext("\"{$title}\" is a trusted source", title: title),
+          detail:
+            gettext(
+              "What it sends is treated as your own words. If customers can write into it, a note or a name, turn trust off on its card."
+            ),
+          suggestion: gettext("Its card is on the workflow's Triggers tab."),
+          fixes: []
+        },
+        %{trigger: key}
+      )
+    end
+  end
+
   # Nobody sits there when a schedule or an event starts it, so it is said before it waits.
   defp waits_each_time(draft, workflow, site_id) do
     level = (workflow && workflow.level) || 1
@@ -1131,7 +1193,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           |> MishkaAutomation.Workflow.Definition.dump()
           |> MishkaAutomation.Memory.Plan.findings(site_id,
             level: level,
-            retry: own_retries(draft)
+            retry: own_retries(draft),
+            workflow_id: ctx[:id]
           )
 
         {:error, _errors} ->
@@ -1606,6 +1669,32 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       }
     end
   end
+
+  # Whoever edits the workflow may take a pack off a step: it is seen here before it is live.
+  defp security_checks(draft, %{site_id: site_id} = workflow) do
+    for %{step: id, pack: pack, checks: checks} <-
+          PackRule.lost(live_definition(workflow), draft, site_id) do
+      %{
+        rule: "security_checks",
+        level: :warning,
+        group: steps_group(),
+        node: id,
+        message: gettext("This step no longer runs the security checks of {$pack}", pack: pack),
+        detail:
+          gettext(
+            "The live version runs them here: {$checks}. Once this is published, none does.",
+            checks: Enum.join(checks, ", ")
+          ),
+        suggestion:
+          gettext(
+            "Pick the pack again under the step's checks, in the profile it had, or publish it as it is."
+          ),
+        fixes: []
+      }
+    end
+  end
+
+  defp security_checks(_draft, _not_saved_yet), do: []
 
   # What its examples hold, as the publish of this very draft would be told: they stop it, or did not
   # check it yet. What is decided there is decided in the publish window. Nothing is asked once a model
@@ -2406,6 +2495,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
       false ->
         type_off(draft, Document.site_of(ctx), workflow) ++
+          security_checks(draft, workflow) ++
           examples(document, to_do, ctx, workflow) ++ sandbox(workflow, draft)
     end
   end

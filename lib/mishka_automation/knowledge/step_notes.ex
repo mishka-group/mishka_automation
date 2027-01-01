@@ -104,6 +104,13 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
 
   def read(_data), do: :none
 
+  @doc "Whether a note the step of `settings` was given (`notes.given`) holds words from outside the site."
+  @spec from_outside?(struct() | map() | nil) :: boolean()
+  def from_outside?(%{notes: %{given: %{notes: [_one | _more] = notes}}}),
+    do: Enum.any?(notes, &(&1.from_outside == true))
+
+  def from_outside?(_given_none), do: false
+
   @doc """
   Whether `step` of a definition reads the approved lessons in its reach: it is given them before it asks
   (`given_lessons?/1`), or its type's settings hold `lessons`, as a Coding agent's do, and its own don't turn them off.
@@ -167,7 +174,8 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
       "text" => hit.cite.passage,
       "from" => hit.cite.address || kept_for(hit.scope),
       "note_id" => hit.note_id,
-      "version" => hit.cite.version
+      "version" => hit.cite.version,
+      "from_outside" => hit.from_outside
     }
 
   # A page has its address; a note is told by who it is for.

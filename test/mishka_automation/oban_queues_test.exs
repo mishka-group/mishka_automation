@@ -4,13 +4,13 @@
 
 defmodule MishkaAutomation.ObanQueuesTest do
   @moduledoc """
-  The engine's three queues (`MishkaAutomation.Engine`, "Queues"): a run's steps on
+  The engine's queues (`MishkaAutomation.Engine`, "Queues"): a run's steps on
   `automation_runs`, a group's branches on `automation_branches`, and everything that keeps time
   on `automation`, every scheduler job included, so a slow step never holds a slot a tick, an
   expiry or an alert needs. Knowledge captures, parses and cuts on its own, `knowledge_index`, and embeds
   and deletes a retired space's vectors on its own, `knowledge_embed`, so a large import or a
   change of model never slows a run; its eval suites run on `knowledge_eval`, and
-  so does a prompt in shadow, which asks a model after a run (#339). A source that
+  so does a prompt in shadow, which asks a model after a run (#339), and the lesson writer after a coding task (#423). A source that
   captures by itself runs on `knowledge_capture` (#238), so a slow site to crawl never holds a
   slot of the index.
   """
@@ -25,7 +25,8 @@ defmodule MishkaAutomation.ObanQueuesTest do
     {MishkaAutomation.KnowledgeSpace, :embed} => :knowledge_embed,
     {MishkaAutomation.KnowledgeSpace, :purge} => :knowledge_embed,
     {MishkaAutomation.EvalSuite, :run} => :knowledge_eval,
-    {MishkaAutomation.PromptShadow, :look} => :knowledge_eval
+    {MishkaAutomation.PromptShadow, :look} => :knowledge_eval,
+    {MishkaAutomation.CodingTask, :teach} => :knowledge_eval
   }
 
   defp triggers do
@@ -68,6 +69,8 @@ defmodule MishkaAutomation.ObanQueuesTest do
       Enum.map(triggers(), fn {_resource, trigger} -> trigger.queue end) ++
         Enum.map(scheduled_actions(), fn {_resource, schedule} -> schedule.queue end)
 
+    # a run and a branch hop to the call lane, which no trigger starts in
+    used = [MishkaAutomation.Engine.Lane.calls() | used]
     assert Enum.sort(Enum.uniq(used)) == Enum.sort(declared)
     assert MishkaAutomation.Test.Engine.queues() == declared
 
@@ -75,6 +78,7 @@ defmodule MishkaAutomation.ObanQueuesTest do
              :automation,
              :automation_runs,
              :automation_branches,
+             :automation_calls,
              :knowledge_index,
              :knowledge_capture,
              :knowledge_embed,

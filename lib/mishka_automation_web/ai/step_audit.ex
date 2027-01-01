@@ -62,7 +62,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   alias MishkaAutomation.{Budget, Decisions, Plugins, ProjectMember}
   alias MishkaAutomation.Builder.OwnerReach
   alias MishkaAutomation.Evals.Safety
-  alias MishkaAutomation.Guard.{Ahead, Said}
+  alias MishkaAutomation.Guard.{Ahead, Said, Trusted, Words}
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Settings.{Providers, SiteLimits, StandIns}
@@ -107,7 +107,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
     ai
     |> outside(draft)
-    |> reading(draft, site_id)
+    |> reading(draft, site_id, ctx[:id])
     |> judged(Enum.filter(asking, &people_only?/1), site_id, ctx)
     |> Kernel.++(skills(List.wrap(draft["steps"]), site_id, ctx))
     |> Enum.map(&Map.merge(&1, %{level: :warning, editors: [WorkflowKind.key()], priority: 200}))
@@ -163,12 +163,12 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
     end)
   end
 
-  # Each step with the marks of the words from outside it will read.
-  defp reading([], _draft, _site_id), do: []
+  # Each step with the marks of a stranger's words it will read.
+  defp reading([], _draft, _site_id, _workflow_id), do: []
 
-  defp reading(steps, draft, site_id) do
-    read = Ahead.read(draft, site_id)
-    Enum.map(steps, &Map.put(&1, :words, Map.get(read, &1.id, [])))
+  defp reading(steps, draft, site_id, workflow_id) do
+    read = Ahead.read(draft, site_id, Trusted.of(draft, site_id, workflow_id))
+    Enum.map(steps, &Map.put(&1, :words, read |> Map.get(&1.id, []) |> Words.strangers()))
   end
 
   defp from_outside?(trigger) do

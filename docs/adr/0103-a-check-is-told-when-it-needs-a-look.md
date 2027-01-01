@@ -31,7 +31,9 @@ change a site could make to a plugin's pack was to switch all of it off.
    change is kept in `CheckPack.overrides` with why, who and when, and a check never does more than its pack brings it
    with.
 4. **A security check takes two people** to get weaker, as a finding of one does (#337): a card in Decisions, which whoever
-   asked can't answer. Making it strict again takes one.
+   asked can't answer. Making it strict again takes one. A pack follows the rule of its checks: switching off one that
+   holds a security check, or taking such a check out, takes two as well (`Evals.PackRule`). Taking a pack off a step is the
+   workflow's own change; the Audit says which security checks no longer run.
 5. **No key, agent or assistant may set a check**: it never lets its own work through.
 6. **A check is repaired** when it said no in one round and yes in a later round of the same series: the same run, step and
    check in one try at the step. A loop that comes back is another try, and so is each item of a For each group. The rule

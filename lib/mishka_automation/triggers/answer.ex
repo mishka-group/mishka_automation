@@ -108,9 +108,7 @@ defmodule MishkaAutomation.Triggers.Answer do
   def at_once do
     asked = Defaults.shipped().memory.answer_at_once
 
-    room =
-      :mishka_cms_core |> Application.fetch_env!(:repo) |> pool_size() |> div(@share) |> max(1)
-
+    room = Defaults.connections() |> div(@share) |> max(1)
     own = :mishka_automation |> Application.get_env(:memory, []) |> Map.new()
 
     if is_map_key(own, :answer_at_once) and asked > room do
@@ -122,8 +120,6 @@ defmodule MishkaAutomation.Triggers.Answer do
 
     min(asked, room)
   end
-
-  defp pool_size(repo), do: Keyword.get(repo.config(), :pool_size, 10)
 
   @doc """
   The spec of an answering `trigger` (its settings say `delivery: "answer"`) whose event is answered

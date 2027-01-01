@@ -186,8 +186,31 @@ defmodule MishkaAutomation.ModelJob do
     end
   end
 
+  calculations do
+    calculate :model_name, :string, expr(model.name) do
+      description "What a page calls the model that does it."
+    end
+  end
+
   identities do
     identity :job_in_site, [:job]
+  end
+
+  @doc """
+  The jobs whose model answers for `job`, in order: itself, the one that stands in for it when the site set it no
+  model (`stands_in` of its kind, and so on), and `default`.
+  """
+  @spec chain(String.t()) :: [String.t()]
+  def chain(job), do: Enum.uniq(stood_in(job, [], 2) ++ ["default"])
+
+  defp stood_in(job, before, left) do
+    with true <- left > 0,
+         {:ok, module} <- Plugins.fetch(:model_jobs, job),
+         %{stands_in: next} when is_binary(next) <- module.info() do
+      stood_in(next, [job | before], left - 1)
+    else
+      _nobody -> Enum.reverse([job | before])
+    end
   end
 
   @doc """

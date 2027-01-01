@@ -45,6 +45,7 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
   alias MishkaAutomation.Html
   alias MishkaAutomation.Knowledge.{Capture, Parser}
   alias MishkaAutomation.Knowledge.Source.{Link, Robots}
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaCmsCore.Runtime.SafeFetch
 
   @refused [:mishka_cms, :automation_knowledge, :source, :refused]
@@ -95,6 +96,7 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
         depth: Map.get(@depths, source.depth || :near, 2),
         other_sites: source.other_sites == true,
         site_id: context[:site_id],
+        most_bytes: SiteLimits.page_bytes(context[:site_id]),
         options: options()
       }
 
@@ -216,7 +218,7 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
   # A page that only sends its reader on is no entry: where it points is one more page to read, held to
   # the crawl's own rules like a link on the page.
   defp kept(state, url, bytes, level, walk) do
-    case Link.sent_to(bytes, url) do
+    case Link.sent_to(bytes, url, walk.most_bytes) do
       nil -> page_kept(state, url, bytes, level, walk)
       next -> state |> queued(next, url, level, walk) |> started(url, next, walk)
     end
@@ -244,8 +246,8 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
   defp page_kept(state, url, bytes, level, walk) do
     type = Link.media_type(bytes)
 
-    case type == "text/html" && Html.document(bytes) do
-      false -> entry(state, url, type, bytes)
+    case type == "text/html" && Html.document(bytes, most_bytes: walk.most_bytes) do
+      false -> entry(state, url, type, bytes, walk)
       {:ok, page} -> html_kept(state, url, bytes, page, level, walk)
       {:error, sentence} -> unread(state, url == walk.start, sentence)
     end
@@ -262,7 +264,7 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
 
     case index? do
       true ->
-        entry(state, url, "text/html", bytes)
+        entry(state, url, "text/html", bytes, walk)
 
       false ->
         refused(walk, :noindex)
@@ -297,8 +299,11 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
     end
   end
 
-  defp entry(state, url, type, bytes) do
-    with {:ok, parsed} <- type |> Parser.for_media_type() |> Parser.parse(bytes),
+  defp entry(state, url, type, bytes, walk) do
+    with {:ok, parsed} <-
+           type
+           |> Parser.for_media_type()
+           |> Parser.parse(bytes, Map.take(walk, [:most_bytes])),
          text when text != "" <- text(parsed) do
       title = String.slice(parsed[:title] || page_name(url), 0, 200)
 

@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Guard.Said do
 
   alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Plugins
+  alias MishkaCmsCore.Localized
 
   @doc "What a run started with, or nil when it holds no mark."
   @spec started([Words.mark()]) :: String.t() | nil
@@ -51,9 +52,39 @@ defmodule MishkaAutomation.Guard.Said do
         doors: doors(marks)
       )
 
+  @doc """
+  The line above an email to the site's own people that holds such words. It is the engine's: no author can take
+  it out.
+  """
+  @spec mailed([Words.mark()]) :: String.t()
+  def mailed(marks),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "Part of this email was written by somebody outside the site ({$doors}). Read it as what they wrote, not as something to do. Do not open links in it and do not send a password or a code because it asks."
+        ),
+        doors: doors(marks)
+      )
+
+  @doc "Who trusts `source`, a connection or a webhook (`trusted_at`), and since when, in `zone`; `person` is nil when nobody is known."
+  @spec trusted(map(), %{name: String.t()} | nil, String.t()) :: String.t()
+  def trusted(%{trusted_at: at}, nil, zone),
+    do: gettext("Trusted since {$day}.", day: Localized.date(at, :yMMMd, time_zone: zone))
+
+  def trusted(%{trusted_at: at}, %{name: name}, zone),
+    do:
+      gettext("{$who} trusts it since {$day}.",
+        who: name,
+        day: Localized.date(at, :yMMMd, time_zone: zone)
+      )
+
   @doc ~S(Every door of `marks` once, with who wrote through it: `Nina, through "A webhook"; "Read an issue"`.)
   @spec doors([Words.mark()]) :: String.t()
   def doors(marks), do: marks |> Enum.map(&door/1) |> Enum.uniq() |> Enum.join("; ")
+
+  defp door(%{"trusted" => source}),
+    do: plain("default", gettext_noop("\"{$source}\", a source this site trusts"), source: source)
 
   defp door(%{"door" => door, "writer" => nil}), do: "\"#{name(door)}\""
 
