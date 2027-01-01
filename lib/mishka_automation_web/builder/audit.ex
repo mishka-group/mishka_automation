@@ -174,8 +174,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         empty ++
         to_do ++
         outside_unasked(draft, workflow, Document.site_of(ctx)) ++
-        trusted_starts(draft, Document.site_of(ctx), ctx[:id]) ++
-        outside_words(draft, Document.site_of(ctx), ctx[:id]) ++
+        from_outside(draft, Document.site_of(ctx), ctx[:id]) ++
         waits_each_time(draft, workflow, Document.site_of(ctx)) ++
         no_mail(draft, Document.site_of(ctx)) ++
         mail_nobody(draft, Document.site_of(ctx), ctx[:id], workflow) ++
@@ -975,9 +974,15 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
+  # What words from outside change, its trusted sources read once.
+  defp from_outside(draft, site_id, workflow_id) do
+    trusted = Trusted.of(draft, site_id, workflow_id)
+    trusted_starts(trusted) ++ outside_words(draft, site_id, trusted)
+  end
+
   # One finding for the workflow, at its first such step, with the others named.
-  defp outside_words(draft, site_id, workflow_id) do
-    asking = Guard.asking(draft, site_id, workflow_id)
+  defp outside_words(draft, site_id, trusted) do
+    asking = Guard.asking(draft, site_id, trusted)
 
     case for(%{"id" => id} = step <- List.wrap(draft["steps"]), id in asking, do: step) do
       [] ->
@@ -1006,9 +1011,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
-  defp trusted_starts(draft, site_id, workflow_id) do
-    for {key, title} <-
-          Trusted.of(%{"triggers" => draft["triggers"]}, site_id, workflow_id).starts do
+  defp trusted_starts(%{starts: starts}) do
+    for {key, title} <- starts do
       memory_target(
         %{
           rule: "trusted_start",

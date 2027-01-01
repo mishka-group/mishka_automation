@@ -52,8 +52,12 @@ defmodule MishkaAutomation.SandboxStandInTest do
 
   defp step(steps, id), do: Enum.find(steps, &(&1.step_id == id))
 
-  defp for_real(%{"id" => "check"} = step), do: Map.put(step, "sandbox", %{"mode" => "run"})
-  defp for_real(step), do: step
+  # The draft of `workflow` with no step set to run for real.
+  defp written_down(workflow),
+    do:
+      Map.update!(workflow.draft, "steps", fn steps ->
+        Enum.map(steps, &Map.delete(&1, "sandbox"))
+      end)
 
   test "a read answers its stand-in, not the site, and the path for that answer runs", ctx do
     stub_net(fn _conn -> flunk("a stand-in step asked the site") end)
@@ -107,17 +111,17 @@ defmodule MishkaAutomation.SandboxStandInTest do
 
     workflow = make(ctx, "watch_site", %{"address" => @public, "approver" => "role:publisher"})
 
+    # The template's author picked it: its try says how the address does.
+    {_run, steps} = try!(ctx, workflow, %{}, %{})
+    refute step(steps, "check").recorded
+    assert_received {:asked, "93.184.215.14"}
+
+    workflow = MishkaAutomation.save_draft!(workflow, written_down(workflow), ctx.opts)
     {_run, steps} = try!(ctx, workflow, %{}, %{})
     check = step(steps, "check")
     assert check.outcome == "healthy" and check.recorded
     assert %{"healthy" => true, "sample" => true, "would" => %{"url" => @public}} = check.output
     refute_received {:asked, _host}
-
-    draft = Map.update!(workflow.draft, "steps", fn steps -> Enum.map(steps, &for_real/1) end)
-    workflow = MishkaAutomation.save_draft!(workflow, draft, ctx.opts)
-    {_run, steps} = try!(ctx, workflow, %{}, %{})
-    refute step(steps, "check").recorded
-    assert_received {:asked, "93.184.215.14"}
   end
 
   test "each item of a fan-out answers the stand-in of its step", ctx do

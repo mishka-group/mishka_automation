@@ -64,10 +64,10 @@ defmodule MishkaAutomationWeb.Builder.Guard do
   def outside(draft, site_id, workflow_id),
     do: Ahead.steps(draft, site_id, Trusted.of(draft, site_id, workflow_id))
 
-  @doc "The ids of the steps of `draft` that ask a person for the words from outside they use (`outside/3`)."
-  @spec asking(map(), String.t() | nil, String.t() | nil) :: [String.t()]
-  def asking(draft, site_id, workflow_id),
-    do: for({id, %{held: [_one | _more]}} <- outside(draft, site_id, workflow_id), do: id)
+  @doc "The ids of the steps of `draft` that ask a person for the words from outside they use, its `trusted` sources known."
+  @spec asking(map(), String.t() | nil, Trusted.t()) :: [String.t()]
+  def asking(draft, site_id, trusted),
+    do: for({id, %{held: [_one | _more]}} <- Ahead.steps(draft, site_id, trusted), do: id)
 
   @doc """
   How a step that `held/3` lets run `way`, for `reason`, runs with what is known of the words from outside it will read

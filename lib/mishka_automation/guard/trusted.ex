@@ -68,7 +68,7 @@ defmodule MishkaAutomation.Guard.Trusted do
   @doc """
   The trusted sources `definition` (string keys) names on the site `site_id`, its starts those of the workflow
   `workflow_id` (nil for one that is not kept yet). One read for its connections and one for its webhooks, each only when it
-  names one.
+  names one that may be trusted (`may/1`).
   """
   @spec of(map(), String.t() | nil, String.t() | nil) :: t()
   def of(definition, site_id, workflow_id) when is_binary(site_id) do
@@ -78,11 +78,14 @@ defmodule MishkaAutomation.Guard.Trusted do
           uniq: true,
           do: String.downcase(name)
 
-    webhook? = definition["triggers"] |> List.wrap() |> Enum.any?(&(&1["type"] == "webhook"))
+    signed? =
+      definition["triggers"]
+      |> List.wrap()
+      |> Enum.any?(&(may(%{type: &1["type"], settings: &1["settings"]}) == :ok))
 
     %{
       connections: connections(names, site_id),
-      starts: if(webhook?, do: starts(workflow_id, site_id), else: %{})
+      starts: if(signed?, do: starts(workflow_id, site_id), else: %{})
     }
   end
 
