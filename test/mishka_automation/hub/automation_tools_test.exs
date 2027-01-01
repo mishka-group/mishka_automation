@@ -88,6 +88,7 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
                 {MishkaAutomation.Builder.Agent, :try},
                 {MishkaAutomation.Builder.PageParts, :read_pictures},
                 {MishkaAutomation.Builder.PageParts, :read_components},
+                {MishkaAutomation.Builder.PageParts, :write_details},
                 {Run, :read},
                 {MishkaAutomation.Run.Agent, :read_answer},
                 {MishkaAutomation.Receipts.Agent, :read_receipt},
