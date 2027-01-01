@@ -173,6 +173,19 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
       assert %{"kept" => 0, "changed" => 0, "unchanged" => 2} = again.last_run
     end
 
+    test "a page nested too deeply is one that could not be read, and the start says so", ctx do
+      deep = page("Refunds", String.duplicate("<div>", 2_000))
+      address = "https://docs.example.com/docs"
+
+      serve_site(%{ctx.site | "/docs/refunds" => deep})
+      ran = ctx.memory |> source!(ctx.admin, kind: "crawl", address: address) |> run_source!()
+      assert %{"found" => 1, "kept" => 1, "failed" => 1} = ran.last_run
+
+      serve_site(%{ctx.site | "/docs" => deep})
+      ran = ran |> Ash.reload!(authorize?: false) |> run_source!()
+      assert ran.last_run["sentence"] == "This page is nested too deeply to be read."
+    end
+
     test "a page that only sends its reader on is never kept: its target is read in its place",
          ctx do
       stub = fn to ->

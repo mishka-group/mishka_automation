@@ -25,6 +25,7 @@ defmodule MishkaAutomation.Evals.Check.AltText do
 
   alias MishkaAutomation.Evals.Check.{Read, Records}
   alias MishkaAutomation.Evals.Verdict
+  alias MishkaAutomation.Html
   alias MishkaAutomation.Knowledge.Parser.Markdown
 
   @kept 50
@@ -46,16 +47,23 @@ defmodule MishkaAutomation.Evals.Check.AltText do
   @impl true
   def grade(%{data: data}, %{path: path}, _context) do
     case Read.value(data, path) do
-      {:ok, value} -> value |> images() |> judged()
+      {:ok, value} -> value |> images() |> Read.known(&judged/1)
       {:none, missing} -> missing
     end
   end
 
-  # Every image, as `{record, where, whether it says what it shows}`.
+  # Every image, as `{record, where, whether it says what it shows}`, or why a text cannot be read.
   defp images(value) do
-    for {id, record} <- Records.each(value),
-        {field, found} <- fields(record, []),
-        {named?, number} <- Enum.with_index(found, 1),
+    read = for {id, record} <- Records.each(value), field <- fields(record, []), do: {id, field}
+
+    case for {_id, {_field, {:error, sentence}}} <- read, do: sentence do
+      [sentence | _more] -> {:error, sentence}
+      [] -> {:ok, Enum.flat_map(read, &placed/1)}
+    end
+  end
+
+  defp placed({id, {field, found}}) do
+    for {named?, number} <- Enum.with_index(found, 1),
         do: {id, Enum.join(field ++ [image(number)], ", "), named?}
   end
 
@@ -115,7 +123,10 @@ defmodule MishkaAutomation.Evals.Check.AltText do
   defp nodes(%{"content" => content}) when is_list(content), do: Enum.flat_map(content, &nodes/1)
   defp nodes(_other), do: []
 
-  defp written(text), do: html(text) ++ Enum.map(Markdown.inside(text).images, &says?/1)
+  defp written(text) do
+    with images when is_list(images) <- html(text),
+         do: images ++ Enum.map(Markdown.inside(text).images, &says?/1)
+  end
 
   defp html(text) do
     case String.contains?(text, "<img") do
@@ -123,11 +134,12 @@ defmodule MishkaAutomation.Evals.Check.AltText do
         []
 
       true ->
-        text
-        |> LazyHTML.from_fragment()
-        |> LazyHTML.query("img")
-        |> LazyHTML.attributes()
-        |> Enum.map(&(says?(attribute(&1, "alt")) or decoration?(&1)))
+        with {:ok, page} <- Html.fragment(text) do
+          page
+          |> LazyHTML.query("img")
+          |> LazyHTML.attributes()
+          |> Enum.map(&(says?(attribute(&1, "alt")) or decoration?(&1)))
+        end
     end
   end
 

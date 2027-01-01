@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Guard.Clean do
 
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Guard.Words
+  alias MishkaAutomation.Html
 
   @most 50_000
   @parsed 400_000
@@ -39,6 +40,7 @@ defmodule MishkaAutomation.Guard.Clean do
   @joiners ~r/(?<=[^\s\x{200C}\x{200D}])([\x{200C}\x{200D}])(?=[^\s\x{200C}\x{200D}])|[\x{200C}\x{200D}]+/u
   @markup ~r/<(?:[a-z!?\/])/i
   @word ~r/<(\/?)([a-z][\w.:]*)(?=[>,])/i
+  @any_markup ~r/<!--.*?(?:-->|\z)|<(script|style|template|noscript|iframe|object)\b.*?(?:<\/\1\b[^>]*>|\z)|<[^>]*>?/si
   @unended ~r/<(?=\/?[a-z])/i
   @unshown_link ~r/^[ \t]*\[[^\]\n]*\]:[ \t]*(?:#|<>).*$/m
   @keys ~r/\b(?:sk-[A-Za-z0-9_-]{16,}|(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{20,}|xox[abeprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,})|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)/s
@@ -152,12 +154,14 @@ defmodule MishkaAutomation.Guard.Clean do
     Enum.join(ended ++ [Regex.replace(@unended, rest, "&lt;")], ">")
   end
 
+  # Of a page that cannot be read only the words stay, with no markup: what it hides cannot be told from what it shows.
   defp tree(text) do
-    case text =~ ~r/<(?:!doctype|html)\b/i do
-      true -> LazyHTML.from_document(text)
-      false -> LazyHTML.from_fragment(text)
+    whole? = text =~ ~r/<(?:!doctype|html)\b/i
+
+    case if(whole?, do: Html.document(text), else: Html.fragment(text)) do
+      {:ok, page} -> LazyHTML.to_tree(page)
+      {:error, _not_read} -> [Regex.replace(@any_markup, text, " ")]
     end
-    |> LazyHTML.to_tree()
   end
 
   defp said(text) when is_binary(text), do: text

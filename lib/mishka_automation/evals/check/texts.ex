@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Evals.Check.Texts do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Html
   alias MishkaAutomation.Knowledge.Parser.Markdown
 
   @breaks ~r{</(?:p|h[1-6]|li|blockquote|pre|td|th|figcaption)>|<br\s*/?>}i
@@ -29,13 +30,21 @@ defmodule MishkaAutomation.Evals.Check.Texts do
   @type part :: %{where: String.t(), text: String.t(), links: [String.t()]}
 
   @doc """
-  The paragraphs of `value`, in order, an empty one left out.
+  The paragraphs of `value`, in order, an empty one left out. A part that cannot be read answers why: a check then has no
+  result, since it would judge what it did not see.
 
       iex> MishkaAutomation.Evals.Check.Texts.parts("See [it](https://example.com/a).")
-      [%{where: "", text: "See it.", links: ["https://example.com/a"]}]
+      {:ok, [%{where: "", text: "See it.", links: ["https://example.com/a"]}]}
   """
-  @spec parts(term()) :: [part()]
-  def parts(value), do: value |> read([]) |> Enum.reject(&(&1.text == "" and &1.links == []))
+  @spec parts(term()) :: {:ok, [part()]} | {:error, String.t()}
+  def parts(value) do
+    found = read(value, [])
+
+    case for %{unread: sentence} <- found, do: sentence do
+      [sentence | _more] -> {:error, sentence}
+      [] -> {:ok, Enum.reject(found, &(&1.text == "" and &1.links == []))}
+    end
+  end
 
   # An editor's document, or its JSON as the core keeps it.
   defp read(%{"type" => "doc", "content" => blocks}, at) when is_list(blocks),
@@ -72,14 +81,18 @@ defmodule MishkaAutomation.Evals.Check.Texts do
   end
 
   defp html(piece) do
-    read = LazyHTML.from_fragment(piece)
+    case Html.fragment(piece) do
+      {:ok, read} ->
+        %{
+          text: read |> LazyHTML.text() |> squeezed(),
+          links:
+            (read |> LazyHTML.query("a[href]") |> LazyHTML.attribute("href")) ++
+              (read |> LazyHTML.query("img[src]") |> LazyHTML.attribute("src"))
+        }
 
-    %{
-      text: read |> LazyHTML.text() |> squeezed(),
-      links:
-        (read |> LazyHTML.query("a[href]") |> LazyHTML.attribute("href")) ++
-          (read |> LazyHTML.query("img[src]") |> LazyHTML.attribute("src"))
-    }
+      {:error, sentence} ->
+        %{text: "", links: [], unread: sentence}
+    end
   end
 
   defp markdown(text) do

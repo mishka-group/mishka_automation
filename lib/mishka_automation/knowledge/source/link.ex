@@ -49,6 +49,7 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Html
   alias MishkaAutomation.Knowledge.Source.Feed
   alias MishkaCmsCore.Runtime.SafeFetch
 
@@ -195,10 +196,11 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
   end
 
   defp refresh(bytes) do
-    bytes
-    |> LazyHTML.from_document()
-    |> LazyHTML.query(~s(head > meta[http-equiv="refresh" i]))
-    |> LazyHTML.attribute("content")
+    with {:ok, page} <- Html.document(bytes) do
+      page
+      |> LazyHTML.query(~s(head > meta[http-equiv="refresh" i]))
+      |> LazyHTML.attribute("content")
+    end
   end
 
   defp not_a_feed(bytes) do
