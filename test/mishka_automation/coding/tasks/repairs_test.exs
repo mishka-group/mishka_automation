@@ -181,8 +181,20 @@ defmodule MishkaAutomation.Coding.Tasks.RepairsTest do
       drain()
     end
 
-    defp taught!(_ctx),
-      do: AshOban.Test.schedule_and_run_triggers({CodingTask, :teach}, with_recursion: true)
+    # The schedule's own look, on the engine's queue, and the jobs it makes, on the one of the evals.
+    defp taught! do
+      AshOban.Test.schedule_and_run_triggers({CodingTask, :teach}, queue: :automation)
+      Oban.drain_queue(queue: :knowledge_eval)
+    end
+
+    # A job for the task, whether it is due or not: the job looks for itself.
+    defp asked_again!(ctx, id) do
+      CodingTask
+      |> Ash.get!(id, tenant: ctx.site.id, authorize?: false)
+      |> AshOban.run_trigger(:teach)
+
+      Oban.drain_queue(queue: :knowledge_eval)
+    end
 
     test "a check that failed and was repaired becomes a lesson of its repository, once", ctx do
       {workflow, run} = start!(ctx)
@@ -192,13 +204,13 @@ defmodule MishkaAutomation.Coding.Tasks.RepairsTest do
         "test" => {"failed", @lines}
       })
 
-      taught!(ctx)
+      asked_again!(ctx, id)
       assert Ash.read!(LessonReview, tenant: ctx.site.id, authorize?: false) == []
 
       assert %{result: "failed"} = hand_in!(ctx.agent, id)
       hand!(ctx, id, %{"lib/feed.ex" => "published\n"}, %{})
       says!(ctx.stand_in, %{"does" => "new", "lesson" => "Filter drafts in every list."})
-      taught!(ctx)
+      taught!()
 
       said = JSON.encode!(AI.assert_asked(ctx.stand_in).body)
       assert said =~ "Guests see drafts in the feed"
@@ -223,7 +235,7 @@ defmodule MishkaAutomation.Coding.Tasks.RepairsTest do
       assert [%{kind: :coding, task_id: ^id, failed_round: 1, passed_round: 2}] = evidence(review)
 
       # Looked at once: no second question, and no second review.
-      taught!(ctx)
+      asked_again!(ctx, id)
       assert [_one] = Ash.read!(LessonReview, tenant: ctx.site.id, authorize?: false)
     end
   end

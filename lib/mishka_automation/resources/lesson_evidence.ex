@@ -12,6 +12,7 @@ defmodule MishkaAutomation.LessonEvidence do
   | `:answer` | a person refused an answer or sent it back (`card`) |
   | `:check` | a step's check failed, and passed after a repair |
   | `:coding` | a check of a coding task failed in one round of what was handed in, and passed in a later one (`task`) |
+  | `:agent` | an agent read a run over the MCP hub and proposed the lesson |
   | `:reading` | a person read a run and said what was wrong |
   | `:finding` | a person wrote the lesson from a finding |
 
@@ -35,7 +36,7 @@ defmodule MishkaAutomation.LessonEvidence do
   alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
-  @kinds [:answer, :check, :coding, :reading, :finding]
+  @kinds [:answer, :check, :coding, :agent, :reading, :finding]
   @readers [
     "admin:dashboard:automation:knowledge",
     "admin:api:automation:knowledge",

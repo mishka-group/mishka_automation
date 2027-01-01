@@ -58,6 +58,7 @@ defmodule MishkaAutomation.Knowledge.Lesson do
   alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.{CodingTask, KnowledgeMemory, KnowledgeNote, LessonReview, Run}
   alias MishkaAutomation.Decisions.Card
+  alias MishkaAutomation.Guard
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Knowledge.{StepMemories, Systems}
   alias MishkaAutomation.Learning.{Evidence, Judged, Repair}
@@ -65,6 +66,7 @@ defmodule MishkaAutomation.Knowledge.Lesson do
 
   @least 10
   @title 80
+  @source 300
   @suggested 5
 
   @doc """
@@ -167,7 +169,10 @@ defmodule MishkaAutomation.Knowledge.Lesson do
          nil <- Enum.find(of_step, &(&1.current_version.text == text)),
          :ok <- room(Enum.count(of_step, &(&1.state == :needs_approval))),
          {:ok, memory} <- memory(run),
-         {:ok, note} <- learn(suggested(run, step_id, memory, text, why), site(run), actor) do
+         outside? = Guard.Words.everything(run.data) != [],
+         lesson = suggested(run, step_id, memory, %{text: text, why: why, outside: outside?}),
+         rows = [%{kind: :agent, run_id: run.id, step_id: step_id, outside: outside?}],
+         {:ok, note} <- resting_on(lesson, rows, site(run), actor) do
       {:ok, note, :new}
     else
       %{id: _id} = there -> {:ok, there, :there}
@@ -211,17 +216,19 @@ defmodule MishkaAutomation.Knowledge.Lesson do
     |> Ash.read!()
   end
 
-  defp suggested(run, step_id, memory, text, why),
+  defp suggested(run, step_id, memory, %{text: text, why: why, outside: outside?}),
     do: %{
       memory_id: memory.id,
       workflow_id: run.workflow_id,
-      title: title(text),
+      title: title(text, outside?),
       text: text,
       source:
-        plain("default", gettext_noop("An agent proposed it from run {$number}: {$why}"),
+        "default"
+        |> plain(gettext_noop("An agent proposed it from run {$number}: {$why}"),
           number: Words.number(run),
-          why: why |> String.split() |> Enum.join(" ")
-        ),
+          why: one_line(why)
+        )
+        |> with_mark(outside?),
       added_in_run_id: run.id,
       about_workflow_id: run.workflow_id,
       about_step_id: step_id,
@@ -342,11 +349,12 @@ defmodule MishkaAutomation.Knowledge.Lesson do
   # Whoever decides reads this on the card, so it says when the work had read a stranger's words.
   defp with_mark(said, false), do: said
 
-  defp with_mark(said, true),
-    do:
-      said <>
-        ". " <>
-        plain("default", gettext_noop("The work had read words from outside the site."))
+  defp with_mark(said, true) do
+    mark =
+      ". " <> plain("default", gettext_noop("The work had read words from outside the site."))
+
+    String.slice(said, 0, @source - String.length(mark)) <> mark
+  end
 
   defp taken_in([], _site_id), do: :ok
 
@@ -427,8 +435,10 @@ defmodule MishkaAutomation.Knowledge.Lesson do
 
   defp title(text, false), do: title(text)
 
+  defp one_line(text), do: text |> String.split() |> Enum.join(" ")
+
   defp title(text) do
-    line = text |> String.split() |> Enum.join(" ")
+    line = one_line(text)
     cut = String.slice(line, 0, @title)
     if cut == line, do: line, else: String.trim_trailing(cut) <> "…"
   end

@@ -880,7 +880,7 @@ defmodule MishkaAutomation.CodingTask do
     end
 
     bypass [
-      action([:quiet, :tell_step, :look_again, :trim, :trimmed, :engine_read]),
+      action([:quiet, :tell_step, :look_again, :teach, :trim, :trimmed, :engine_read]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -932,13 +932,13 @@ defmodule MishkaAutomation.CodingTask do
     # A line is announced by itself, so a call that only wrote one is not two messages.
     publish_all :update, [[nil, :site_id], "agents"],
       event: "task",
-      except: [:hear, :given, :tell_step, :sent, :look_again],
+      except: [:hear, :given, :tell_step, :sent, :look_again, :teach],
       filter: &MishkaAutomation.CodingTask.moved?/1
 
     # The page of the run that waits for it says who has it.
     publish_all :update, ["run", :run_id],
       event: "task",
-      except: [:hear, :given, :tell_step, :sent, :look_again],
+      except: [:hear, :given, :tell_step, :sent, :look_again, :teach],
       filter: &MishkaAutomation.CodingTask.moved?/1
   end
 
