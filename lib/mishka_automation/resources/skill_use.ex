@@ -101,7 +101,8 @@ defmodule MishkaAutomation.SkillUse do
 
       change atomic_update(
                :files_read,
-               expr(fragment("array_append(?, ?)", files_read, ^arg(:path)))
+               expr(fragment("array_append(?, ?)", files_read, ^arg(:path))),
+               cast_atomic?: false
              )
 
       change atomic_update(:tokens, expr(tokens + ^arg(:more)))

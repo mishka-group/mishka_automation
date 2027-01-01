@@ -594,6 +594,74 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       assert html =~ "at least one check"
     end
 
+    defp skill!(ctx, name) do
+      text = "---\nname: #{name}\ndescription: Any answer.\n---\nEnd with the line DONE."
+      by = [actor: ctx.admin, tenant: ctx.site.id]
+
+      %{title: name, files: [%{path: "SKILL.md", text: text}]}
+      |> MishkaAutomation.create_skill!(by)
+      |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, by)
+    end
+
+    @skills "#coding-task-window [data-testid=ai-picks-skills]"
+
+    defp plain!(view) do
+      press(view, "agents-new-task")
+      form = "#coding-task-window form"
+      view |> form(form, %{"form" => %{"from" => "plain"}}) |> render_change()
+      _read = render_async(view)
+      form
+    end
+
+    test "gives its agent the skills that are picked, for a site admin and a master", ctx do
+      skill!(ctx, "house-style")
+      AdminSite.keep(ctx.master, ctx.site.id)
+
+      for {conn, title} <- [{ctx.conn, "Sort the list"}, {ctx.master_conn, "Sort it again"}] do
+        view = open(conn)
+        form = plain!(view)
+        assert has_element?(view, @skills)
+        view |> element(@skills <> " [data-testid=ai-pick-add]") |> render_click()
+        _read = render_async(view)
+        row = @skills <> " [data-testid=ai-pick-row][data-name='house-style']"
+        view |> element(row) |> render_click()
+        _read = render_async(view)
+
+        assert has_element?(
+                 view,
+                 @skills <> " [data-testid=ai-pick-card][data-name='house-style']"
+               )
+
+        plain = %{"from" => "plain", "title" => title, "wanted" => "Sort it."}
+        view |> form(form, %{"form" => plain}) |> render_submit()
+        _read = render_async(view)
+
+        assert [%{skills: [_one]} = task] = Enum.filter(tasks(ctx), &(&1.title == title))
+        assert [%{slug: "house-style", version: 1}] = Tasks.Skills.of(task)
+      end
+    end
+
+    test "offers no skill to a person who may not read them, and with a workflow says why not",
+         ctx do
+      CodeShelf.connection!([actor: ctx.admin, tenant: ctx.site.id], %{name: "GitHub"})
+      skill!(ctx, "house-style")
+      _workflow = factory!(ctx)
+
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+      refute has_element?(view, @skills)
+      assert has_element?(view, "#coding-task-window", "its step Coding agent names them")
+
+      _form = plain!(open(ctx.conn))
+
+      writes = [@agents, @agents <> ":write", "admin:dashboard:automation:run"]
+      person = member!(ctx, ctx.project, :runner, writes)
+      view = build_conn_for_host() |> log_in(person) |> open()
+      _form = plain!(view)
+      refute has_element?(view, @skills)
+      refute has_element?(view, "#coding-task-window", "its step Coding agent names them")
+    end
+
     test "starts the factory workflow that is picked, with what was chosen", ctx do
       CodeShelf.connection!([actor: ctx.admin, tenant: ctx.site.id], %{name: "GitHub"})
       workflow = factory!(ctx)

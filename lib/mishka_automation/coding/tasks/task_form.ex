@@ -19,6 +19,8 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
     * With no repository (`from: :plain`) it is always one task: what is wanted, the values its agent works
       with and the fields of the answer, which the site checks when the agent hands it in; files come back
       with it.
+    * One task may have skills of the Library (`MishkaAutomationWeb.Builder.Picks`), for a person who may read
+      them. The step of a workflow names its own, so with one picked the form says so and asks for none.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -31,6 +33,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
   alias MishkaAutomation.Coding.Tasks.TaskForm.{Save, Shaped}
   alias MishkaAutomation.Coding.WorkRows
   alias MishkaAutomation.Helpers.SiteField
+  alias MishkaAutomationWeb.Builder.Picks
   alias MishkaAutomationWeb.Coding.TaskChoices, as: Choices
   alias MishkaAutomationWeb.Pickers
 
@@ -82,7 +85,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         end
 
         group :rules do
-          fields [:level, :checks, :rounds, :budget]
+          fields [:skills, :level, :checks, :rounds, :budget]
 
           ui do
             columns 2
@@ -134,6 +137,19 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
             dgettext(
               "mishka_gervaz",
               "It shows under \"Ready to pull now\". Any agent that is connected through the hub may claim it, and a machine with a runner takes it by itself."
+            )
+          end
+        end
+
+        notice :skills do
+          position {:before_group, :rules}
+          type :info
+          show_when &(not Choices.alone?(&1))
+
+          content fn ->
+            dgettext(
+              "mishka_gervaz",
+              "Its skills are the workflow's own: its step Coding agent names them."
             )
           end
         end
@@ -454,6 +470,16 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           end
         end
 
+        field :skills, Picks do
+          visible &Choices.skills?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Skills") end
+            extra %{reader: :agent}
+          end
+        end
+
         field :level, :choice_cards do
           default "1"
           options &Choices.levels/0
@@ -566,6 +592,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         :fields,
         :agent,
         :machine_id,
+        :skills,
         :level,
         :checks,
         :rounds,
@@ -648,6 +675,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
     attribute :fields, {:array, :map}, default: [], public?: true
     attribute :agent, :string, default: "any", allow_nil?: false, public?: true
     attribute :machine_id, :uuid, public?: true
+    attribute :skills, :map, public?: true
 
     attribute :level, :integer,
       default: 1,
@@ -801,14 +829,29 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
       form
       |> Map.take(@kept)
       |> Map.put(:checks, TaskChoices.only(form.checks))
+      |> Map.put(:skill_names, names(form.skills))
       |> Map.merge(worker(form))
       |> Map.merge(work(form))
 
     with :ok <- runs_there(form.project_id, actor, site_id),
          {:ok, params} <- read(params, form, actor, site_id),
-         {:ok, task} <- Scope.create(CodingTask, :add, params, actor, site_id),
-         do: {:ok, %{form | task: task}}
+         {:ok, task} <- Scope.create(CodingTask, :add, params, actor, site_id) do
+      {:ok, %{form | task: task}}
+    else
+      {:error, error} -> {:error, on_skills(error)}
+    end
   end
+
+  defp names(%{"skills" => names}) when is_list(names), do: Enum.filter(names, &is_binary/1)
+  defp names(_none), do: []
+
+  # What the task says of its skills stands under the field that picked them.
+  defp on_skills(%{errors: errors} = refusal) do
+    %{refusal | errors: Enum.map(errors, &on_skills/1)}
+  end
+
+  defp on_skills(%{field: :skill_names} = error), do: %{error | field: :skills}
+  defp on_skills(error), do: error
 
   # As `CodingTask :add` asks, said on the field.
   defp runs_there(project_id, actor, site_id) do

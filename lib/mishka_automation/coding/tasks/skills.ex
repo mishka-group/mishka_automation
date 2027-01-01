@@ -30,8 +30,9 @@ defmodule MishkaAutomation.Coding.Tasks.Skills do
   require Ash.Query
 
   alias MishkaAutomation.Coding.Step.Job
-  alias MishkaAutomation.{CodingTask, Skills, SkillUse}
+  alias MishkaAutomation.{CodingTask, Scope, Skill, Skills, SkillUse}
   alias MishkaAutomation.Skills.{Access, Uses}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @letters 20_000
   @main "SKILL.md"
@@ -91,6 +92,21 @@ defmodule MishkaAutomation.Coding.Tasks.Skills do
       {:error, sentence} -> {:error, sentence}
       [title | _more] -> {:error, kept_for_others(title)}
     end
+  end
+
+  @doc """
+  Whether `actor` may read the skills of `site_id`: a master or a person of the site, who holds what
+  `MishkaAutomation.Skill` asks of a reader (`MishkaAutomation.Skill.readers/0`). `context` is that of the
+  call, which says where it comes from. No query for a person whose permissions are read.
+  """
+  @spec reader?(map() | nil, String.t() | nil, map()) :: boolean()
+  def reader?(actor, site_id, context \\ %{})
+  def reader?(nil, _site_id, _context), do: false
+  def reader?(_actor, nil, _context), do: false
+
+  def reader?(actor, site_id, context) do
+    (Scope.master?(actor) or actor.site_id == site_id) and
+      AccessPermissions.match?(actor, context, permissions: Skill.readers())
   end
 
   defp kept_for_others(title),
