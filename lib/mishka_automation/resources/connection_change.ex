@@ -6,7 +6,8 @@ defmodule MishkaAutomation.ConnectionChange do
   @moduledoc """
   One entry of a connection's history (#72, "What changed"; #15): it was added (`added`), its
   secret was replaced (`secret_replaced`), its settings changed (`changed`), it was tested
-  (`tested`, with the test's `outcome`), paused (`paused`), resumed (`resumed`) or removed
+  (`tested`, with the test's `outcome`), paused (`paused`), resumed (`resumed`), trusted
+  (`trusted`), not trusted any more (`untrusted`) or removed
   (`removed`). Each keeps who did it (`by`), when (`inserted_at`), the reason they gave
   (`reason`) and the connection's name at that moment, never its secret, sealed or not.
 
@@ -31,7 +32,17 @@ defmodule MishkaAutomation.ConnectionChange do
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
-  @kinds [:added, :secret_replaced, :changed, :tested, :paused, :resumed, :removed]
+  @kinds [
+    :added,
+    :secret_replaced,
+    :changed,
+    :tested,
+    :paused,
+    :resumed,
+    :trusted,
+    :untrusted,
+    :removed
+  ]
   @readers ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
 
   postgres do

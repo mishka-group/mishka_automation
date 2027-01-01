@@ -99,6 +99,7 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
       score: hit.score,
       share: hit.share,
       passages: hit.passages,
+      from_outside: hit.from_outside,
       cite: cite(hit.cite)
     }
 

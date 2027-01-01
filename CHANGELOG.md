@@ -127,6 +127,23 @@
     card shows that address. With the host written in the step and the words in its path or query it runs, and it stays
     with that host: an address that moved to another site fails the step. A tool of an outside server that reads asks when
     it is handed such words, and "Links resolve" opens only links of the site and of the hosts the workflow names.
+  - An email with such words that goes only to people of this site goes by the level, and says which part was written
+    outside. Settings, Limits, has a switch to ask there too. Such words are shown as text, with no live link, on a card, in
+    the bell and in the mail.
+  - A coding task that was handed such words runs in the strict sandbox. An event no extension described counts as from
+    outside.
+  - A connection or a webhook that checks a signature can be trusted by a person who manages it: its words then count as
+    the site's own, and only a step that cannot be taken back still asks. The button is in the connection's "Danger zone"
+    and beside the webhook in Triggers; changing where it leads, or how it is checked, takes the trust away. The Audit
+    names a workflow that starts by one.
+  - A note of Knowledge remembers that its text came from outside: a link, a page of a source, or a run that read such
+    words. A run or an agent that finds it asks as if it had read them itself.
+  - The Guard tab of a step says what words from outside change for it: that it asks at every level, what would let it run
+    alone, or why its level still decides.
+  - "Check a web address" is only written down in the sandbox, as every web request is, unless its step is set to run for
+    real there. The run's log says when a person read the words from outside and let the run go on, and the Audit names the
+    steps that will ask because of such words.
+  - A code block in a text from outside reaches the model as it was written, with its markup.
   - The Audit says when a step gives words from outside to an agent with tools, and when a workflow that runs in memory would
     send them on.
   - Classify and Extract read words from outside by themselves with more care: an answer that does not fit is asked for once

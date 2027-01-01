@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Guard.Clean do
   @moduledoc """
   A text from outside as a model gets it (#391, ADR 0100): what a reader of the page would not see is taken out first.
-  The engine does it for every step that asks a model (`given/1`), so no door and no step's author does anything for
+  The engine does it for every step that asks a model or an agent (`given/1`), so no door and no step's author does anything for
   it. What the run keeps and what people see stays as it came.
 
   Taken out of a marked text (`MishkaAutomation.Guard.Words`):
@@ -18,12 +18,15 @@ defmodule MishkaAutomation.Guard.Clean do
       shape of a well-known key;
     * **what is too long**: a text is cut at #{50_000} letters.
 
+  A block of code between fences of Markdown, which a reader sees as it is written, keeps its markup; its letters and
+  keys are cleaned as any other's. One inside a comment or a hidden element goes with it, and a whole HTML page has none.
+
   This makes a text shorter and plainer. It is not what holds a run: the marks do.
   """
 
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Guard.Words
-  alias MishkaAutomation.Html
+  alias MishkaAutomation.{Html, Markdown}
 
   @most 50_000
   @parsed 400_000
@@ -43,6 +46,9 @@ defmodule MishkaAutomation.Guard.Clean do
   @any_markup ~r/<!--.*?(?:-->|\z)|<(script|style|template|noscript|iframe|object)\b.*?(?:<\/\1\b[^>]*>|\z)|<[^>]*>?/si
   @unended ~r/<(?=\/?[a-z])/i
   @unshown_link ~r/^[ \t]*\[[^\]\n]*\]:[ \t]*(?:#|<>).*$/m
+  @fences ["```", "~~~"]
+  @page ~r/<(?:!doctype|html)\b/i
+  @kept ~r/\x{E000}(\d+)\x{E001}/u
   @keys ~r/\b(?:sk-[A-Za-z0-9_-]{16,}|(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{20,}|xox[abeprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,})|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)/s
 
   @doc "The most letters a text keeps."
@@ -124,15 +130,71 @@ defmodule MishkaAutomation.Guard.Clean do
   defp plain?(rest, _count), do: rest == ""
 
   defp read(text) do
+    {text, blocks} = fenced(text)
+
     text
     |> shown()
-    |> String.replace(@unseen, "")
-    |> String.replace(@joiners, "\\1")
+    |> seen()
     |> String.replace(@unshown_link, "")
+    |> with_blocks(blocks)
     |> String.replace(@keys, "[hidden]")
     |> Lines.received_text()
     |> String.slice(0, @most)
   end
+
+  defp seen(text),
+    do: text |> String.replace(@unseen, "") |> String.replace(@joiners, "\\1")
+
+  # Each block of code is a numbered sign while the markup around it is read, so one that is not shown is gone too.
+  # MDEx says where the blocks are; a text it does not read has none.
+  defp fenced(text) do
+    with true <- String.contains?(text, "<") and String.contains?(text, @fences),
+         text = String.replace(text, ["\r\n", "\r"], "\n"),
+         {:ok, document} <- Markdown.parse(text),
+         [_one | _more] = places <- places(document) do
+      without(text, places)
+    else
+      _no_code -> {text, %{}}
+    end
+  end
+
+  # The first and the last line of each closed block of code, in their order; none in a whole page of HTML.
+  defp places(document) do
+    case Enum.any?(document, &page?/1) do
+      true ->
+        []
+
+      false ->
+        for %MDEx.CodeBlock{fenced: true, closed: true, sourcepos: place} <- document,
+            do: {elem(place.start, 0), elem(place.end, 0)}
+    end
+  end
+
+  defp page?(%kind{literal: markup}) when kind in [MDEx.HtmlBlock, MDEx.HtmlInline],
+    do: markup |> String.downcase() |> String.contains?(["<!doctype", "<html"])
+
+  defp page?(_node), do: false
+
+  # The text with a numbered sign for each block, and the blocks by their number.
+  defp without(text, places) do
+    {rest, _line, signed, blocks} =
+      places
+      |> Stream.with_index()
+      |> Enum.reduce({String.split(text, "\n"), 1, [], %{}}, fn {{from, to}, n},
+                                                                {lines, line, signed, blocks} ->
+        {before, lines} = Enum.split(lines, from - line)
+        {block, lines} = Enum.split(lines, to - from + 1)
+        signed = ["\u{E000}#{n}\u{E001}" | Enum.reverse(before, signed)]
+        {lines, to + 1, signed, Map.put(blocks, to_string(n), Enum.join(block, "\n"))}
+      end)
+
+    {signed |> Enum.reverse(rest) |> Enum.join("\n"), blocks}
+  end
+
+  defp with_blocks(text, blocks) when blocks == %{}, do: text
+
+  defp with_blocks(text, blocks),
+    do: Regex.replace(@kept, text, fn sign, n -> blocks |> Map.get(n, sign) |> seen() end)
 
   defp shown(text) do
     case text =~ @markup do
@@ -156,9 +218,7 @@ defmodule MishkaAutomation.Guard.Clean do
 
   # Of a page that cannot be read only the words stay, with no markup: what it hides cannot be told from what it shows.
   defp tree(text) do
-    whole? = text =~ ~r/<(?:!doctype|html)\b/i
-
-    case if(whole?, do: Html.document(text), else: Html.fragment(text)) do
+    case if(text =~ @page, do: Html.document(text), else: Html.fragment(text)) do
       {:ok, page} -> LazyHTML.to_tree(page)
       {:error, _not_read} -> [Regex.replace(@any_markup, text, " ")]
     end

@@ -76,6 +76,7 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
             :ends_at,
             :refused_at,
             :failed_why,
+            :trusted_at,
             :last_used_at,
             :inserted_at
           ]

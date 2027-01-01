@@ -23,7 +23,8 @@ defmodule MishkaAutomation.Hooks.ReceiptEvents do
       key: Finished.event(),
       label: gettext_noop("The CMS checked what a tool changed (a receipt)"),
       fields: Finished.fields(),
-      instead_of: ["agent:receipt:finished"]
+      instead_of: ["agent:receipt:finished"],
+      words: :ours
     }
 
     {:reply, %{data | events: events ++ [finished]}}

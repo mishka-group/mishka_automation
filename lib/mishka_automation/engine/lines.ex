@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Engine.Lines do
   | `log_debug`, `log_info`, `log_warn`, `log_error` | a step answered lines to write (`log:`, `MishkaAutomation.StepType.Log`) | "{step}: {its line}", at the level it named |
   | `wait_opened` | a step asks a person | "{step}: a card was sent. The run is parked." |
   | `step_late` | a step ended after its run was stopped, or its group ended without it | "{step}: ended after the run had stopped it. Nothing followed." |
-  | `card_answered` | a step goes on after a card that is not a person's step's own (the level's gate, an agent's tools) | "{step}: {who} approved the card", "{step}: {who} rejected the card: {their words}", "{step}: nobody answered the card in time" |
+  | `card_answered` | a step goes on after a card that is not a person's step's own (the level's gate, an agent's tools) | "{step}: {who} approved the card", "{step}: {who} read the words from outside and let the run go on" ("I read it, go on"), "{step}: {who} rejected the card: {their words}", "{step}: nobody answered the card in time" |
   | `tool_called`, `tool_slow`, `tool_refused`, `tool_failed` | a tool a step called has answered (`tool_called/3`), at once | "{tool} answered in {ms} ms through {server}", "{tool} failed: {why}" |
   | `agent_session`, `agent_failed`, `agent_stopped` | the coding agent a step waits for is done (`MishkaAutomation.Run.SiteLines`) | "{agent} finished its session: 14 turns, $0.58", or that it told no turns and no cost |
   | `chunk_step` | a step of a for-each's chunk ran | "{step}: {n} items of chunk {key}, {failed} failed" (one line per chunk, never per item) |
@@ -581,6 +581,19 @@ defmodule MishkaAutomation.Engine.Lines do
            ),
            step: step,
            server: server
+         )
+
+  defp answered_sentence(
+         %{answer: %{"answer" => "approved", "vouch" => true}, decision: %{"may_vouch" => true}},
+         step,
+         who
+       ),
+       do:
+         plain(
+           "default",
+           gettext_noop("{$step}: {$who} read the words from outside and let the run go on"),
+           step: step,
+           who: who
          )
 
   defp answered_sentence(%{answer: %{"answer" => "approved"}}, step, who),

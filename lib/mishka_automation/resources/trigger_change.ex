@@ -10,11 +10,13 @@ defmodule MishkaAutomation.TriggerChange do
     * `secret_replaced` (#56): a webhook trigger got a new secret, so the old address and signature
       stopped. It keeps the trigger, its workflow and the trigger's title at that moment, never the
       secret, sealed or not.
+    * `trusted` and `untrusted`: a person of the site trusted a signed webhook or took that back, or it fell by
+      itself with nobody named (`MishkaAutomation.Resources.Changes.Trust`).
     * `settings_changed`: a workflow's settings were saved. It keeps the workflow, its name at that
       moment and which settings changed (`fields`), never their values.
 
   A row is written only inside the action that makes the change, the trigger's `:new_secret`
-  (`MishkaAutomation.Resources.Changes.SecretReplaced`) or the workflow's `:update_settings`
+  (`MishkaAutomation.Resources.Changes.SecretReplaced`) and those that turn its trust, or the workflow's `:update_settings`
   (`MishkaAutomation.Resources.Changes.PutSettings`), so the change and its line are kept together
   or not at all: `:record` passes only that way, and no person may call it. The history is append
   only and outlives its trigger: `trigger_id` points at no row.
@@ -51,7 +53,7 @@ defmodule MishkaAutomation.TriggerChange do
     defaults [:read]
 
     create :record do
-      description "Keeps one line of the history; only the trigger's `:new_secret` and the workflow's `:update_settings` write it."
+      description "Keeps one line of the history; only the trigger's `:new_secret` and its trust, and the workflow's `:update_settings` write it."
       accept [:trigger_id, :workflow_id, :title, :kind, :fields, :by_id]
     end
   end
@@ -93,7 +95,7 @@ defmodule MishkaAutomation.TriggerChange do
       allow_nil? false
       public? true
       default :secret_replaced
-      constraints one_of: [:secret_replaced, :settings_changed]
+      constraints one_of: [:secret_replaced, :trusted, :untrusted, :settings_changed]
     end
 
     attribute :fields, {:array, :string} do
