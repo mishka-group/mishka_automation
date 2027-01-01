@@ -256,6 +256,7 @@
       />
       <MishkaAutomationWeb.Workflow.Parts.run_notes
         workflow={@run.workflow}
+        user={@current_user}
         off={@run_off}
         refusal={@run_refusal}
       />
@@ -289,6 +290,7 @@
       <MishkaAutomationWeb.Workflow.Parts.run_start
         :if={@run && @run_open}
         form={run_form_id(assigns) <> "-form"}
+        workflow={@run.workflow}
         off={@run_off}
       />
     </:footer>

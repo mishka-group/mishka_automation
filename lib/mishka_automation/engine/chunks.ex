@@ -124,9 +124,12 @@ defmodule MishkaAutomation.Engine.Chunks do
     Enum.all?(body, &plain?(now, &1)) and not may_hold?(state, body)
   end
 
+  defp may_ask?(step, site_id),
+    do: Floor.hold(step, Gate.of(step, site_id), site_id) != :never
+
   # A step that may ask a person once it read words from outside, where such words are or a step brings them.
   defp may_hold?(state, body) do
-    Enum.any?(body, &(Floor.hold(&1, Gate.of(&1, state.run.site_id)) != :never)) and
+    Enum.any?(body, &may_ask?(&1, state.run.site_id)) and
       (Words.everything(state.run.data || %{}) != [] or Words.everything(state.data) != [] or
          Enum.any?(body, &Words.door?/1))
   end
@@ -410,12 +413,12 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   defp moved(
          cursor,
-         %{status: :ok, value: %{outcome: outcome, output: output}},
+         %{status: :ok, value: %{outcome: outcome, output: output} = value},
          state,
          {id, read}
        ) do
     output = MishkaAutomation.Shapes.to_data(output)
-    marks = Words.of_answer(state.steps[id], read, output)
+    marks = Words.of_answer(state.steps[id], read, output, nil, Words.told(value))
     answer = Words.kept_on(%{"outcome" => outcome, "output" => output}, marks)
 
     cursor = %{

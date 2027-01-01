@@ -424,6 +424,45 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       refute has_element?(view, "[data-testid=people-project] input[value='All projects']")
     end
 
+    test "the Project box lists the projects a person may see, and names only those", ctx do
+      ops = create_project!(%{name: "Harbour works"}, actor: ctx.admin, tenant: ctx.site.id)
+      person = person!(ctx)
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+
+      listed? = fn user ->
+        user |> Page.projects() |> Enum.any?(&(unmarked(elem(&1, 0)) =~ "Harbour works"))
+      end
+
+      assert listed?.(ctx.admin)
+      assert listed?.(master)
+      refute listed?.(person)
+      assert length(Page.projects(person)) == 2
+
+      box = "[data-testid=people-project] input"
+      view = open(as(person), @path <> "?project=" <> ops.id)
+      refute render(view) =~ "Harbour works"
+      refute has_element?(view, box <> "[value='All projects']")
+
+      view = open(as(ctx.admin), @path <> "?project=" <> ops.id)
+      assert has_element?(view, box <> "[value='Harbour works']")
+    end
+
+    test "the Project box names a project the address picks, on a site with many", ctx do
+      for n <- 1..20,
+          do: create_project!(%{name: "Area #{n + 10}"}, actor: ctx.admin, tenant: ctx.site.id)
+
+      last = create_project!(%{name: "Zebra"}, actor: ctx.admin, tenant: ctx.site.id)
+      box = "[data-testid=people-project] input"
+
+      view = open(as(ctx.admin), @path <> "?project=" <> last.id)
+      assert has_element?(view, box <> "[value='Zebra']")
+
+      view = open(as(ctx.admin))
+      render_patch(view, @path <> "?project=" <> last.id)
+      settled(view)
+      assert has_element?(view, box <> "[value='Zebra']")
+    end
+
     test "is read a page at a time", ctx do
       for _ <- 1..11, do: person!(ctx)
 

@@ -90,6 +90,25 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftWebhookTest do
     assert post.made_by_id == ctx.workflow.owner_id
   end
 
+  test "a signed webhook the site trusts opens the page without asking, and still waits for the approval",
+       ctx do
+    page!()
+    facts!(ctx)
+    writes!(ctx)
+    %{trigger: trigger, secret: secret} = trusted_webhook!(ctx, ctx.workflow)
+    body = JSON.encode!(%{"url" => url()})
+    path = "/webhooks/automation/#{trigger.id}/#{trigger.secret_hint}"
+
+    called = build_conn_for_host() |> signed(secret, body) |> post(path, body)
+    assert %{"result" => "started"} = json_response(called, 202)
+    drain()
+
+    assert [run] = MishkaAutomation.list_runs!(opts(ctx))
+    assert card!(ctx, run).purpose == :step
+    assert answer!(ctx, run, %{"answer" => "approved"}).state == :succeeded
+    assert [_post] = BlogDesk.posts(ctx.site.id)
+  end
+
   test "a call with no address starts nothing and says what is missing", ctx do
     assert %{"note" => note} = json_response(call(ctx, %{"link" => url()}), 200)
     assert unmarked(note) =~ "The address of the page"

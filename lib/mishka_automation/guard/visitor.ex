@@ -15,11 +15,17 @@ defmodule MishkaAutomation.Guard.Visitor do
       (`MishkaAutomation.Guard.Floor`).
   """
 
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Hub.{Caller, Group, Open, Tool}
 
-  @doc "Whether a run with `data` was asked for by somebody outside the site: its input has a mark."
+  @doc """
+  Whether a run with `data` was asked for by somebody outside the site: its input has a mark of no source the site
+  trusts.
+  """
   @spec asked?(map() | nil) :: boolean()
-  def asked?(%{"touched" => %{"input" => [_one | _more]}}), do: true
+  def asked?(%{"touched" => %{"input" => [_one | _more] = marks}}),
+    do: Words.strangers(marks) != []
+
   def asked?(_data), do: false
 
   @doc "Whether an agent in such a run is offered `tool`."

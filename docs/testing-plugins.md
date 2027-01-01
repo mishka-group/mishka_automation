@@ -298,7 +298,10 @@ ended `unsure` on, or on one of its `failures`, when no pipe takes that.
 
 `MishkaAutomation.Test.Obedient` is a model that does whatever it read, for `MishkaAutomation.Test.AI.expect_call/2`.
 
-An event of an extension says it in its description (`words: :outside` on `"automation:trigger_events"`), a signal and a
+An event of an extension says it in its description (`words: :outside` or `words: :ours` on
+`"automation:trigger_events"`). One that hands over no record, names no actor and says nothing counts as from outside, so
+describe yours; `test/mishka_automation/guard/words_in_runs_test.exs` lists the CMS's own and fails for one that nobody
+described. A signal and a
 start of a workflow with `words:` (`MishkaAutomation.API.signal/4`, `start_run/5`), a bridge with `words: :outside`.
 `test/mishka_automation/guard/words_in_runs_test.exs` shows how to prove it: start a run with
 `words: {:outside, "Nina"}` and read `touched` of its step runs.
