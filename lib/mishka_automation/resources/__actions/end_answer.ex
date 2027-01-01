@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   | its step ended `ok` | `done`, or `asks` when nothing landed: it is the person's turn. Only a question of theirs answered with no change is `done` |
   | its step ended `ok` after a try of the draft | `done`, or `asks` when it ends in a question and changed nothing |
   | its step ended `capped` | `stopped`, with the limit it reached |
-  | its step ended `stopped`: nobody said yes to a card of it (`MishkaAutomation.AI.Assistant.Card`) | `done` when something landed, else `stopped`, with who said no to what |
+  | its step ended `stopped`: nobody said yes to a card of it (`MishkaAutomation.Decisions.Refused`) | `done` when something landed, else `stopped`, with who said no to what |
   | its step ended `refused` or `no_tools`, or it failed | `failed`, with why |
   | a person stopped it | `stopped` |
 
@@ -50,8 +50,8 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.{AgentTurn, AssistantMessage, People, Run, StepRun}
-  alias MishkaAutomation.AI.Assistant.Card
   alias MishkaAutomation.Builder.{Pictures, Subject}
+  alias MishkaAutomation.Decisions.Refused
   alias MishkaCmsCore.Runtime.Media.Derivatives
 
   @answered [:mishka_cms, :automation_assistant, :answered]
@@ -245,7 +245,7 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
 
   # A person said no to a part of it, or nobody answered: what else it did stays.
   defp how(%{"outcome" => "stopped", "output" => %{"text" => text}}, run, message) do
-    note = Card.refused(run.id, run.site_id)
+    note = Refused.why_not(run.id, run.site_id)
     answer = %{text: text && named(text, message), note: note, tried: []}
 
     case message.changed do
