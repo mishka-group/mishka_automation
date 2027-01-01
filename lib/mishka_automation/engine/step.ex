@@ -57,6 +57,7 @@ defmodule MishkaAutomation.Engine.Step do
 
   alias MishkaAutomation.Engine.{Actor, Origin, Sandbox}
   alias MishkaAutomation.Guard.Clean
+  alias MishkaAutomation.Knowledge.StepNotes
   alias MishkaAutomation.Tools.Handed
 
   @impl true
@@ -78,14 +79,29 @@ defmodule MishkaAutomation.Engine.Step do
       context = with_sent_back(context, input)
 
       case Sandbox.instead(module, settings, context |> tried() |> Map.put(:data, input)) do
-        :run -> run_as(module, %{settings: settings, input: input}, once(context, params))
-        recorded -> recorded
+        :run ->
+          module
+          |> run_as(%{settings: settings, input: input}, once(context, params))
+          |> with_notes(settings)
+
+        recorded ->
+          recorded
       end
     end
   end
 
-  # A model gets what people outside wrote as a reader of it sees it.
-  defp for_model(data, :ai), do: Clean.given(data)
+  # A note it was given may hold words from outside, and then so does what it answers.
+  defp with_notes({:ok, %{output: _answer} = done} = answered, settings) do
+    case StepNotes.from_outside?(settings) do
+      true -> {:ok, Map.put(done, :from_outside, true)}
+      false -> answered
+    end
+  end
+
+  defp with_notes(answered, _settings), do: answered
+
+  # A model and an agent get what people outside wrote as a reader of it sees it.
+  defp for_model(data, kind) when kind in [:ai, :agent], do: Clean.given(data)
   defp for_model(data, _asks_none), do: data
 
   # A chunk and a run in memory have no row of the step's own to write on; neither holds such a step

@@ -281,6 +281,11 @@ defmodule MishkaAutomation.Hub.Auth do
         do: group
   end
 
+  @doc "`query` of users, held to the masters and the staff of `site_id` (`MishkaAutomation.Hub.Caller.staff_of?/2`)."
+  @spec staff(Ash.Query.t(), String.t() | nil) :: Ash.Query.t()
+  def staff(query, site_id),
+    do: Ash.Query.filter(query, is_nil(site_id) or ^staff_of(site_id))
+
   defp staff_of(site_id) do
     expr(
       site_id == ^site_id and

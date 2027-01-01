@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
       saved secret, unless its address moves to another host: then the secret is typed again. One
       that did not come whole is refused (`MishkaAutomation.Connection.Secret`);
     * a new secret, address, kind or option is not tested yet, whatever the last test or call said;
+    * another address or kind is not one the site trusts yet (`MishkaAutomation.Guard.Trusted`);
     * `ends_in` sets `ends_at` ("never", or 30, 90 or 365 days from now; "keep" changes nothing);
     * `paused` switches it off or on.
 
@@ -33,6 +34,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
   alias MishkaAutomation.Connection.{Address, Secret}
   alias MishkaAutomation.{Plugins, Shapes}
   alias MishkaAutomation.Resources.Actions.Sign
+  alias MishkaAutomation.Resources.Changes.Trust
   alias MishkaAutomation.StepType.Net
 
   @days %{"30" => 30, "90" => 90, "365" => 365}
@@ -45,6 +47,16 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
     |> ends()
     |> paused()
     |> untested()
+    |> untrusted()
+  end
+
+  # The trust of the site is in the place it was given for.
+  defp untrusted(changeset) do
+    case Changeset.changing_attribute?(changeset, :base_url) or
+           Changeset.changing_attribute?(changeset, :kind) do
+      true -> Trust.off(changeset)
+      false -> changeset
+    end
   end
 
   # What the last test or call said was of another secret, or of another place.

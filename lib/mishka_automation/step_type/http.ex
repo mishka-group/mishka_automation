@@ -94,7 +94,7 @@ defmodule MishkaAutomation.StepType.Http do
 
   alias MishkaAutomation.Connection.{Calls, Skips}
   alias MishkaAutomation.Engine.{Lines, Origin}
-  alias MishkaAutomation.Guard.Floor
+  alias MishkaAutomation.Guard.{Floor, Trusted}
   alias MishkaAutomation.StepType.{Helpers, Net}
   alias MishkaAutomation.Tools.Handed
 
@@ -462,6 +462,10 @@ defmodule MishkaAutomation.StepType.Http do
   def reaches(_no_address), do: :anyone
 
   @impl MishkaAutomation.StepType
+  @doc "The connection it signs in with."
+  def through(settings), do: settings["connection"]
+
+  @impl MishkaAutomation.StepType
   @doc "The status is a number."
   def typed(_settings), do: %{"status" => %{"number" => true}}
 
@@ -577,7 +581,7 @@ defmodule MishkaAutomation.StepType.Http do
           sample_every: context[:sample_every]
         })
 
-        answer
+        through(answer, response, connection)
 
       {:error, why, sentence} ->
         refused(sentence, %{vars: [why: why]})
@@ -614,7 +618,7 @@ defmodule MishkaAutomation.StepType.Http do
           ms: ms
         })
 
-        answer
+        through(answer, response, connection)
 
       {:error, %Ash.Error.Invalid{errors: [%{message: sentence} = refusal | _]}} ->
         refused(sentence, refusal)
@@ -634,6 +638,16 @@ defmodule MishkaAutomation.StepType.Http do
     |> Net.request()
     |> answered(settings.expect_status)
   end
+
+  # The answer of a connection the site trusts, when its own host gave it.
+  defp through({:ok, answer}, {:ok, response}, connection) do
+    case Net.away?(response) do
+      true -> {:ok, answer}
+      false -> {:ok, Map.put(answer, :through, Trusted.name(connection))}
+    end
+  end
+
+  defp through(answer, _response, _connection), do: answer
 
   @final [:not_here, :unattended, :in_the_clear]
 

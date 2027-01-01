@@ -716,6 +716,15 @@ defmodule MishkaAutomation.KnowledgeNote do
       description "Where it came from, in a line: a link, a file's name, a chat."
     end
 
+    attribute :from_outside, :boolean do
+      allow_nil? false
+      public? true
+      writable? false
+      default false
+
+      description "Words of somebody outside the site are in it: it was read from the web, or kept by a run that had read such words."
+    end
+
     attribute :summary, :string do
       public? true
       constraints max_length: 1000

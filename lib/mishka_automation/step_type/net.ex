@@ -177,7 +177,9 @@ defmodule MishkaAutomation.StepType.Net do
   defp sent(%{url: url} = request, hops) do
     with {:ok, address} <- resolved_address({:ok, url}),
          {:ok, response} <- asked(request, address) do
-      followed(response, request, hops)
+      response
+      |> Req.Response.put_private(:net_away, request[:away] == true)
+      |> followed(request, hops)
     end
   end
 
@@ -220,7 +222,11 @@ defmodule MishkaAutomation.StepType.Net do
   defp left(_response, %{stay: sentence}, _hops) when is_binary(sentence),
     do: {:refused, sentence}
 
-  defp left(_response, next, hops), do: sent(next, hops - 1)
+  defp left(_response, next, hops), do: next |> Map.put(:away, true) |> sent(hops - 1)
+
+  @doc "Whether the answer `response` of `request/1` came from another host than the one asked, by a redirect."
+  @spec away?(Req.Response.t()) :: boolean()
+  def away?(response), do: Req.Response.get_private(response, :net_away, false)
 
   # Where a redirect goes. What signs a request, and any header a value of the run may fill, is
   # for the server the person named.
