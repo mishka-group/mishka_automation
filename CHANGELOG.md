@@ -3,6 +3,11 @@
 ## 0.0.1
 
 - Initial version
+- The assistant of the workflow editor leaves whole workflows (#446). What a change leaves is judged before it lands: the
+  start is joined to the first group, a new group with no step is left out, and a pipe to a group with no step is refused
+  with a sentence that says what is missing. The same holds for an agent you connect. A new step may leave its group out.
+- A start that no pipe leaves is marked "Starts here" on the step a run begins at, and the Audit says so, with "Join
+  them".
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
 - A role picked under "Add people" of a project is gone after its drawer was closed with Discard.
 - The Overview says what it counts: today's share is of the runs that ended, as the pulse's is, a spend under a dollar

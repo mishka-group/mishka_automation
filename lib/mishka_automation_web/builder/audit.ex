@@ -62,6 +62,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `empty_group`: a group holds no step at any depth (`MishkaAutomation.Workflow.Draft.filled/2`), nor a trigger, and its pipes split or join | error | Groups and pipes | "Remove the group", with the empty groups inside it (never a start's) |
   | `empty_group`: an empty group a run skips (`MishkaAutomation.Workflow.Draft.skipped?/2`), or one inside another | warning | Groups and pipes | "Remove the group" |
   | `unreached`: nothing leads into a group | error | Groups and pipes | "Connect it" (from the group before it; for a group inside another, into the group on the canvas holding it) |
+  | `start_alone`: the main start's group holds no step and no pipe leaves it, so the canvas does not show where a run begins (`MishkaAutomation.Workflow.Draft.alone/1`) | warning | Groups and pipes | "Join them", from the start to the one group nothing leads to, or to where a run begins |
   | `loop_cap`: a loop has no cap, or one over the ceiling | error | Groups and pipes | "Cap it at 2" |
   | `pipe_rule`: a condition is half written | error | Groups and pipes | "Make it Otherwise" |
   | `pipe_kind`: a pipe's kind is unknown, or its fields do not fit it | error | Groups and pipes | "Make it Otherwise" |
@@ -169,6 +170,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       starts ++
         unasked(found, to_do) ++
         empty ++
+        start_alone(draft, document) ++
         to_do ++
         outside_unasked(draft, workflow, Document.site_of(ctx)) ++
         waits_each_time(draft, workflow, Document.site_of(ctx)) ++
@@ -912,6 +914,43 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       message: gettext("No steps yet"),
       detail: gettext("A run that comes into this group finds nothing to do.")
     }
+
+  defp start_alone(draft, document) do
+    case Draft.alone(draft) do
+      nil ->
+        []
+
+      %{start: start, begins: begins} = alone ->
+        [
+          %{
+            rule: "start_alone",
+            level: :warning,
+            group: groups_group(),
+            container: start,
+            message: gettext("No pipe leaves the start"),
+            detail: where_it_begins(label(document, begins), led_to(alone) == begins),
+            suggestion: gettext("Join it to {$group}.", group: label(document, led_to(alone))),
+            fixes: [%{fix: "join", label: gettext("Join them")}]
+          }
+        ]
+    end
+  end
+
+  defp where_it_begins(group, true),
+    do:
+      gettext("A run begins at {$group} all the same, and the canvas does not show it.",
+        group: group
+      )
+
+  defp where_it_begins(group, false),
+    do:
+      gettext("A run would begin at {$group}, only because that group was made first.",
+        group: group
+      )
+
+  # Where the start surely leads: the one group nothing leads to, else where a run begins.
+  defp led_to(%{unled: [group]}), do: group
+  defp led_to(%{begins: group}), do: group
 
   defp remove_group_fix(true), do: []
   defp remove_group_fix(false), do: [%{fix: "remove", label: gettext("Remove the group")}]
@@ -2672,6 +2711,15 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     |> connected()
   end
 
+  defp fixed("start_alone", "join", _found, document, ctx) do
+    %{start: start} = alone = document |> Document.to_draft() |> Draft.alone()
+
+    case plain_pipe(start, led_to(alone), document, ctx) do
+      {:ok, op} -> {:ops, [op], gettext("Fixed: joined the start")}
+      {:error, sentence} -> {:error, sentence}
+    end
+  end
+
   defp fixed(rule, "after", found, document, _ctx)
        when rule in ["answer_start", "answer_durable"] do
     alone? = match?([_only], TriggerPart.ordered(document.nodes))
@@ -2773,21 +2821,31 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp connect_op(document, group, ctx) do
-    with from when is_binary(from) <- before(document, group),
-         {:ok, item} <- Document.new_edge(from, group, document, ctx) do
-      {:ok,
-       %{
-         kind: :add_edge,
-         item: Map.put(item, "data", %{"kind" => Plugins.key(Always)})
-       }}
-    else
+    case before(document, group) do
+      nil -> {:error, drawn_by_hand()}
+      from -> plain_pipe(from, group, document, ctx)
+    end
+  end
+
+  defp plain_pipe(from, to, document, ctx) do
+    case Document.new_edge(from, to, document, ctx) do
+      {:ok, item} ->
+        {:ok,
+         %{
+           kind: :add_edge,
+           item: Map.put(item, "data", %{"kind" => Plugins.key(Always)})
+         }}
+
       {:error, sentence} ->
         {:error, sentence}
 
-      _loop_or_none ->
-        {:error, gettext("Draw this pipe on the canvas: it goes back to an earlier group.")}
+      _loop ->
+        {:error, drawn_by_hand()}
     end
   end
+
+  defp drawn_by_hand,
+    do: gettext("Draw this pipe on the canvas: it goes back to an earlier group.")
 
   # Any pipe becomes an `always` one through the pipe kinds (`Document.convert/5`); a loop, which
   # stays a loop with its cap, only loses the half-written rule.

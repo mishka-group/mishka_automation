@@ -1892,6 +1892,16 @@ What a person talks to about a workflow's draft. One message is one run with one
 person, and it changes that draft alone (ADR 0053). What it says it changed is computed.
 _Avoid_: copilot, chatbot, AI agent
 
+**Whole** (of a draft an agent changed):
+The draft all ops of one call leave together (`MishkaAutomation.Builder.Whole`). What has one right answer is
+**mended** and named in the call's answer; what the person should still hear is **left**.
+_Avoid_: repaired, auto-fixed
+
+**Start that stands alone**:
+A start whose group holds no step and no pipe leaves it, while other groups hold steps. A run begins at the first of
+them all the same, marked "Starts here".
+_Avoid_: orphan start, disconnected trigger
+
 **Talk**:
 What was asked of the assistant about one workflow and what it answered
 (`MishkaAutomation.AssistantMessage`). Whoever may edit the workflow reads it and may clear it.
