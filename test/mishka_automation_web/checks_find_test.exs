@@ -101,6 +101,25 @@ defmodule MishkaAutomationWeb.ChecksFindTest do
       |> LazyHTML.query("[data-testid=check-finding]")
       |> Enum.map(&LazyHTML.text/1)
 
+  test "the loop says how many steps passed at the first try, and leads to what still fails",
+       ctx do
+    view = ctx.admin |> as() |> page([])
+    refute has_element?(view, "[data-testid=checks-loop-since]")
+
+    found!(ctx, "Tulips")
+    view = ctx.admin |> as() |> page([])
+    better = view |> element("[data-testid=checks-loop-better]") |> render() |> unmarked()
+    assert better =~ "0 of 1 checked steps passed at the first try."
+    assert better =~ "this is a count, not a proof"
+
+    assert view |> element("[data-testid=checks-loop-steps] [data-role=before]") |> render() =~
+             "last week"
+
+    press(view, "checks-loop-still")
+    assert assert_patch(view) =~ "tab=findings"
+    assert has_element?(view, "[data-testid=check-finding]")
+  end
+
   describe "the findings" do
     test "are searched by what was said, the step and the check; the words are in the address",
          ctx do

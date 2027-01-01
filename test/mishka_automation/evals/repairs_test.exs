@@ -13,8 +13,9 @@ defmodule MishkaAutomation.Evals.RepairsTest do
   require Ash.Query
 
   alias MishkaAutomation.Evals.Repairs
+  alias MishkaAutomation.Learning.Week
   alias MishkaAutomation.Settings.SiteLimits
-  alias MishkaAutomation.{StepCheck, Wait}
+  alias MishkaAutomation.{StepCheck, StepRun, Wait}
   alias MishkaAutomation.Test.AI
 
   @short %{"check" => "rule.length", "options" => %{"path" => "output.text", "most" => 10}}
@@ -95,6 +96,30 @@ defmodule MishkaAutomation.Evals.RepairsTest do
     [finding] = MishkaAutomation.Finding |> Ash.read!([load: :repair] ++ opts(ctx))
     assert %{over_why: :fixed, repair: %{rounds: rounds, passed_in: 2}} = finding
     assert [%{round: 1, status: :fail, reason: "" <> _why}, %{round: 2, status: :pass}] = rounds
+  end
+
+  test "the week counts who passed at the first try, beside the week before, and what was repaired",
+       ctx do
+    run!(ctx, draft(%{}, []), ["A long text about tea", "Green tea"])
+
+    assert %{first: %{of: 1, passed: 0}, repaired: 1, before: %{first: %{of: 0, passed: 0}}} =
+             Week.numbers(ctx.admin)
+
+    before = run!(ctx, draft(%{}, []), ["Green tea"])
+    assert %{first: %{of: 2, passed: 1}, repaired: 1} = Week.numbers(ctx.admin)
+
+    # No action moves a run into last week.
+    StepRun
+    |> Ash.Query.filter(run_id == ^before.id)
+    |> Ash.read!(opts(ctx))
+    |> Enum.each(
+      &Ash.Seed.update!(&1, %{inserted_at: DateTime.add(DateTime.utc_now(), -8, :day)})
+    )
+
+    assert %{first: %{of: 1, passed: 0}, before: %{first: %{of: 1, passed: 1}, steps: steps}} =
+             Week.numbers(ctx.admin)
+
+    assert steps >= 2
   end
 
   test "a loop that comes back to the step starts anew: its yes repairs nothing of the time before",

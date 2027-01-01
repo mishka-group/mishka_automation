@@ -9,7 +9,11 @@ defmodule MishkaAutomationWeb.Checks.Loop do
   their examples said and the ones a person published, in a row that closes on itself, each with its
   number of the last seven days (`MishkaAutomation.Learning.Week`) and a press that opens where it is
   seen. A step a person takes is amber, one that happens by itself is grey, and the one where a prompt answers
-  beside the live version is filled. A place the person may not open is drawn with no link.
+  beside the live version is filled. A place the person may not open is drawn with no link. Under each
+  stands the number of the week before.
+
+  Under the loop stands whether the work got better: how many checked steps passed at the first try, this week
+  and the one before, and what else came of it, each a press from its tab.
 
   It is a section of Checks and learning (`MishkaAutomationWeb.Checks.Section`), above its tabs, and
   reads nothing of the address; its links into this page open the tab Lessons, on `lessons`, or Prompts.
@@ -17,8 +21,9 @@ defmodule MishkaAutomationWeb.Checks.Loop do
   ## Test ids
 
   `checks-loop`, each `checks-loop-<steps|rejected|proposed|approved|versions|evals|shadow|promoted>`
-  (`data-role="value"` and `"note"`, `data-kind`),
-  `checks-loop-loading`, `checks-loop-error`.
+  (`data-role="value"`, `"note"` and `"before"`, `data-kind`),
+  `checks-loop-loading`, `checks-loop-error`, `checks-loop-since` with `checks-loop-better`,
+  `checks-loop-still`, `checks-loop-also` and each `checks-loop-also-<repaired|retired>`.
   """
 
   use Phoenix.LiveComponent
@@ -26,7 +31,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
 
   alias MishkaAutomation.Learning.Week
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.Checks.{Section, Versions}
+  alias MishkaAutomationWeb.Checks.{Findings, Section, Versions}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -43,6 +48,19 @@ defmodule MishkaAutomationWeb.Checks.Loop do
           ~w(steps checked rejected proposed waiting approved versions tried stopped shadows shadowing shares sharing promoted)a,
           0
         )
+        |> Map.put(:before, nil)
+
+  # What each step of the loop counts, in its order.
+  @counted [
+    [:steps],
+    [:rejected],
+    [:proposed],
+    [:approved],
+    [:versions],
+    [:tried],
+    [:shadows, :shares],
+    [:promoted]
+  ]
 
   @impl true
   def mount(socket), do: {:ok, assign(socket, numbers: nil, failed?: false, refresh_due: nil)}
@@ -54,6 +72,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
     new_socket =
       socket
       |> assign(id: assigns.id, context: context, may: may(context.actor))
+      |> assign(:finds?, Findings.reads?(context.actor))
       |> first()
 
     {:ok, new_socket}
@@ -167,10 +186,108 @@ defmodule MishkaAutomationWeb.Checks.Loop do
             {gettext("the next run reads the approved lesson")}
           </span>
         </div>
+        <.since :if={@numbers} numbers={@numbers} context={@context} finds?={@finds?} />
       </Section.card>
     </div>
     """
   end
+
+  attr(:numbers, :map, required: true)
+  attr(:context, :map, required: true)
+  attr(:finds?, :boolean, required: true)
+
+  # Whether the work got better: what the numbers of two weeks say, and where to look next.
+  defp since(assigns) do
+    assigns = assign(assigns, :also, also(assigns.numbers, assigns.finds?))
+
+    ~H"""
+    <div
+      :if={@numbers.first.of > 0 or @also != []}
+      class="mt-7 grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-x-6 gap-y-4 border-t border-[#f0efea] pt-4 max-[760px]:grid-cols-1"
+      data-testid="checks-loop-since"
+    >
+      <div :if={@numbers.first.of > 0} data-testid="checks-loop-better">
+        <h3 class="m-0 text-[11.5px] font-bold text-[#6f6d68]">{gettext("Did it get better?")}</h3>
+        <p class="m-0 mt-1 text-[13.5px] font-bold leading-[1.5] text-[#17161a]">
+          {first_tries(@numbers)}
+        </p>
+        <p class="m-0 mt-0.5 text-[12px] font-medium leading-[1.5] text-[#6f6d68]">
+          {gettext("Other things changed too: this is a count, not a proof.")}
+          <.link
+            :if={@finds?}
+            patch={Section.tab_path("findings", %{"findings" => "new"})}
+            class="font-bold text-[#4f4bcc] no-underline hover:underline"
+            data-testid="checks-loop-still"
+          >
+            {gettext("See what still fails")}
+          </.link>
+        </p>
+      </div>
+      <div :if={@also != []} data-testid="checks-loop-also">
+        <h3 class="m-0 text-[11.5px] font-bold text-[#6f6d68]">{gettext("Also this week")}</h3>
+        <div class="mt-1.5 flex flex-wrap gap-2">
+          <.link
+            :for={{key, words, tone, to} <- @also}
+            patch={to}
+            class={[
+              "inline-flex items-center rounded-full px-2.5 py-1 text-[11.5px] font-bold no-underline hover:underline max-[640px]:min-h-11",
+              tone
+            ]}
+            data-testid={"checks-loop-also-" <> key}
+          >
+            {words}
+          </.link>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp first_tries(%{first: %{of: of, passed: passed}, before: %{first: %{of: 0}}}),
+    do:
+      gettext("{$passed} of {$of} checked steps passed at the first try.",
+        passed: Localized.number(passed),
+        of: Localized.number(of)
+      )
+
+  defp first_tries(%{first: %{of: of, passed: passed}, before: %{first: before}}),
+    do:
+      gettext(
+        "{$passed} of {$of} checked steps passed at the first try. Last week {$before} of {$of_before}.",
+        passed: Localized.number(passed),
+        of: Localized.number(of),
+        before: Localized.number(before.passed),
+        of_before: Localized.number(before.of)
+      )
+
+  # What came of it beside the eight numbers, each a press from where it stands.
+  defp also(numbers, finds?) do
+    Enum.filter(
+      [
+        finds? && numbers.repaired > 0 &&
+          {"repaired", repaired(numbers.repaired), "bg-[#edf7f1] text-[#177a53]",
+           Section.tab_path("findings", %{"findings" => "fixed"})},
+        numbers.retired > 0 &&
+          {"retired", retired(numbers.retired), "bg-[#f2f1ec] text-[#5c5a54]",
+           Section.tab_path("lessons", %{"lessons" => "retired"})}
+      ],
+      & &1
+    )
+  end
+
+  defp repaired(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 step repaired its work in its run}}\n* {{{$count} steps repaired their work in their run}}",
+        count: count
+      )
+
+  defp retired(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 lesson retired}}\n* {{{$count} lessons retired}}",
+        count: count
+      )
 
   attr(:step, :map, required: true)
   attr(:read?, :boolean, required: true)
@@ -215,9 +332,22 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       <span class="px-1 text-center text-[10.5px] font-medium text-[#6f6d68]" data-role="note">
         {@step.sub}
       </span>
+      <span
+        :if={@step.before}
+        class={["px-1 text-center text-[10.5px] font-semibold", before(@step)]}
+        data-role="before"
+      >
+        {gettext("last week {$count}", count: Localized.number(@step.before))}
+      </span>
     </.dynamic_tag>
     """
   end
+
+  # Only fewer refusals are good by themselves; more of the others is more, not better.
+  defp before(%{key: "rejected", before: before, count: count}) when count < before,
+    do: "text-[#177a53]"
+
+  defp before(_step), do: "text-[#8a877f]"
 
   defp kind(kind), do: Map.fetch!(@kinds, kind)
 
@@ -234,7 +364,6 @@ defmodule MishkaAutomationWeb.Checks.Loop do
     [
       %{
         key: "steps",
-        value: Localized.number(numbers.steps),
         name: gettext("Step runs"),
         sub: recorded(numbers),
         icon: "pulse",
@@ -243,7 +372,6 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       },
       %{
         key: "rejected",
-        value: Localized.number(numbers.rejected),
         name: gettext("Rejected"),
         sub: gettext("refused or sent back"),
         icon: "x",
@@ -252,7 +380,6 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       },
       %{
         key: "proposed",
-        value: Localized.number(numbers.proposed),
         name: gettext("Lessons proposed"),
         sub: waiting(numbers.waiting),
         icon: "spark",
@@ -261,7 +388,6 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       },
       %{
         key: "approved",
-        value: Localized.number(numbers.approved),
         name: gettext("Approved"),
         sub: gettext("a person picks how far it reaches"),
         icon: "user",
@@ -270,7 +396,6 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       },
       %{
         key: "versions",
-        value: Localized.number(numbers.versions),
         name: gettext("New prompt version"),
         sub: gettext("a step asks its model something else"),
         icon: "doc",
@@ -279,7 +404,6 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       },
       %{
         key: "evals",
-        value: Localized.number(numbers.tried),
         name: gettext("Eval set"),
         sub: stopped(numbers),
         icon: "beaker",
@@ -288,7 +412,6 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       },
       %{
         key: "shadow",
-        value: Localized.number(numbers.shadows + numbers.shares),
         name: gettext("Shadow, then 5%"),
         sub: shadowing(numbers),
         icon: "eye",
@@ -297,7 +420,6 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       },
       %{
         key: "promoted",
-        value: Localized.number(numbers.promoted),
         name: gettext("Promoted"),
         sub: gettext("a person says yes"),
         icon: "checkc",
@@ -305,7 +427,19 @@ defmodule MishkaAutomationWeb.Checks.Loop do
         to: versions
       }
     ]
-    |> Enum.map(&Map.merge(&1, %{first?: false, last?: false, to: &1.to || nil}))
+    |> Enum.zip_with(@counted, fn step, of ->
+      count = Enum.sum_by(of, &numbers[&1])
+      before = numbers.before && Enum.sum_by(of, &numbers.before[&1])
+
+      Map.merge(step, %{
+        value: Localized.number(count),
+        count: count,
+        before: before,
+        first?: false,
+        last?: false,
+        to: step.to || nil
+      })
+    end)
     |> List.update_at(0, &%{&1 | first?: true})
     |> List.update_at(-1, &%{&1 | last?: true})
   end
