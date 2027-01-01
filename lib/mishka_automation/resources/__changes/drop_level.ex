@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Resources.Changes.DropLevel do
   which the ledger keeps. The level it arrives at has the end it had when the workflow was raised from
   it (`MishkaAutomation.Workflow.RaiseBack.put_end/2`), so one that has passed drops it again on the
   next tick.
-  A workflow whose raise was lowered or that is already at level 1 stays as it is.
+  A workflow whose raise was lowered or that is already at level 1 stays as it is. The draft is the
+  workflow's newest (`MishkaAutomation.Resources.Changes.Draft.put_newest/3`).
 
   With `why: :failures` (`MishkaAutomation.Workflow :drop_for_failures`) it drops one level because
   its last runs ended failed in a row (the argument `failed`, how many): a raise running ends
@@ -70,10 +71,8 @@ defmodule MishkaAutomation.Resources.Changes.DropLevel do
     do: Changeset.force_change_attribute(changeset, :level_until, nil)
 
   defp drop(%{data: %{level: level}} = changeset, why) do
-    draft = Draft.in_block(changeset.data.draft, "limits", "level", level - 1)
-
     changeset
-    |> Draft.put(draft)
+    |> Draft.put_newest(&Draft.in_block(&1.draft, "limits", "level", min(&1.level, level - 1)))
     |> Changeset.force_change_attributes(%{level: level - 1, level_reason: why})
     |> RaiseBack.put_end(level - 1)
   end
