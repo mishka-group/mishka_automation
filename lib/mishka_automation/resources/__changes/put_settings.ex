@@ -121,7 +121,7 @@ defmodule MishkaAutomation.Resources.Changes.PutSettings do
     Map.put(draft, "meta", meta)
   end
 
-  # A blank one is nil here, and refused as the workflow's name.
+  # An emptied name goes in too, so the workflow's own is not put back and the save is refused.
   defp named(meta, {:ok, name}), do: Map.put(meta, "name", name)
   defp named(meta, :error), do: meta
 
