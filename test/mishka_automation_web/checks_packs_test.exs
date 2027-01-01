@@ -71,6 +71,12 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
     published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
   end
 
+  # What the checks `checks` found on one run.
+  defp found!(ctx, checks) do
+    run!(ctx, workflow!(ctx, checks))
+    Ash.read!(Finding, opts(ctx))
+  end
+
   defp run!(ctx, workflow) do
     run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
     drain()
@@ -96,10 +102,84 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
                words("1 failed")
              )
 
-      assert has_element?(view, pack("cms") <> " [data-testid=checks-pack-rate]", "no gate yet")
+      assert has_element?(view, pack("cms") <> " [data-testid=checks-pack-rate]", "no result yet")
 
       view |> element("[data-testid=checks-packs-profile-standard]") |> render_click()
       assert has_element?(view, pack("content") <> " [data-check='text.spelling'][data-on=true]")
+    end
+
+    test "a pack opens its checks and its workflows, a check what it found, and Back each of them",
+         ctx do
+      finding =
+        ctx |> found!([Packs.ref("content", "light")]) |> Enum.find(&(&1.pack == "content"))
+
+      for conn <- [as(ctx.admin), ctx.master_conn] do
+        view = page(conn)
+        row = pack("content") <> " [data-testid=checks-pack-check]"
+        assert has_element?(view, row <> " [data-testid=checks-pack-found]", "found")
+
+        view |> element(pack("content") <> " [data-testid=checks-pack-open]") |> render_click()
+        in_pack = Routes.checks_path(pack: "content")
+        assert_patch(view, in_pack)
+        settled(view)
+
+        assert has_element?(view, "[data-testid=checks-pack-user]", "Write the news")
+        assert has_element?(view, "[data-testid=checks-pack-user]", words("Write it (Light)"))
+        assert has_element?(view, "[data-testid=checks-pack-findings]", "See its")
+
+        view
+        |> element("[data-testid=checks-pack-drawer-check]", finding.check_name)
+        |> render_click()
+
+        in_check = assert_patch(view)
+        assert in_check =~ "check="
+        settled(view)
+        assert has_element?(view, "[data-testid=checks-check-finding]", finding.said)
+
+        # The address of a check, and Back to its pack.
+        {:ok, again, _html} = live(conn, in_check)
+        assert again |> settled() |> has_element?("[data-testid=checks-check-drawer]")
+        view = render_patch(view, in_pack) && settled(view)
+        assert has_element?(view, "[data-testid=checks-pack-drawer]")
+        refute has_element?(view, "[data-testid=checks-check-drawer]")
+
+        view = again
+        press(view, "checks-check-findings")
+
+        # The browser keeps the part after the # for itself.
+        assert_patch(
+          view,
+          Routes.checks_path(tab: "findings", findings: "all", check: finding.check_name)
+        )
+
+        assert has_element?(view, "[data-testid=checks-findings-check]", finding.check_name)
+
+        assert view
+               |> render()
+               |> LazyHTML.from_fragment()
+               |> LazyHTML.query("[data-testid=finding-check]")
+               |> Enum.all?(&(LazyHTML.text(&1) =~ finding.check_name))
+      end
+    end
+
+    test "a pack or a check that is gone is said so, and closing leaves the address", ctx do
+      for query <- [[pack: "made.gone"], [pack: "content", check: "gone"]] do
+        view = page(as(ctx.admin), query)
+        assert has_element?(view, "[data-testid=checks-pack-gone]")
+        render_click(view, "close_window", %{"id" => "checks-packs-drawer"})
+        assert_patch(view, Routes.checks_path())
+      end
+    end
+
+    test "an Undo pressed on another tab brings the pack back where it is seen", ctx do
+      view = page(as(ctx.admin), pack: "content")
+      view |> press("checks-pack-off") |> yes("The policy page moves this week")
+      assert has_element?(view, pack("content") <> "[data-off=true]")
+
+      press(view, "checks-tabs-lessons")
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      settled(view)
+      assert has_element?(view, pack("content") <> "[data-off=false]")
     end
 
     test "the packs of code say where they run, and that a site without a server runner needs one",
@@ -117,14 +197,14 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
         end
 
         refute has_element?(view, line.("content"))
-        view |> element(pack("js") <> " button[phx-click=pack]") |> render_click()
+        view |> element(pack("js") <> " [data-testid=checks-pack-open]") |> render_click()
         assert has_element?(view, drawer <> " a[href='#{Routes.agents_path()}']", "Pair one")
       end
 
       runner!(ctx)
       view = page(as(ctx.admin), profile: "standard")
       assert has_element?(view, line.("js"), "on the server runner")
-      view |> element(pack("js") <> " button[phx-click=pack]") |> render_click()
+      view |> element(pack("js") <> " [data-testid=checks-pack-open]") |> render_click()
       assert has_element?(view, drawer, "on the server runner")
     end
 
@@ -132,11 +212,14 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
       view = page(as(ctx.admin), profile: "light")
       shown = fn -> view |> render() |> unmarked() end
 
-      view |> element(pack("content") <> " button[phx-click=pack]") |> render_click()
+      view |> element(pack("content") <> " [data-testid=checks-pack-open]") |> render_click()
       assert shown.() =~ ~r/\d+ of \d+ checks on/
       assert shown.() =~ "Profile: Light"
 
-      view |> element(pack("content") <> " [data-check='text.spelling']") |> render_click()
+      view
+      |> element("[data-testid=checks-pack-drawer-check]", "spelling")
+      |> render_click()
+
       assert shown.() =~ "Off in Light"
       view |> element("[data-testid=checks-packs-profile-standard]") |> render_click()
       assert shown.() =~ "On in Standard"
@@ -145,7 +228,7 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
     test "an admin and a master switch one off with a reason, and on again", ctx do
       for conn <- [as(ctx.admin), ctx.master_conn] do
         view = page(conn)
-        view |> element(pack("content") <> " button[phx-click=pack]") |> render_click()
+        view |> element(pack("content") <> " [data-testid=checks-pack-open]") |> render_click()
         view |> press("checks-pack-off") |> yes("The policy page moves this week")
 
         assert has_element?(view, pack("content") <> "[data-off=true]")
@@ -283,11 +366,10 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
       assert ChecksWords.when_fails(:rule, "ask") == "A person is asked"
     end
 
-    test "on All sites it asks for a site, and nothing is changed", ctx do
+    test "on All sites no pack is there, and its head buttons open nothing", ctx do
       AdminSite.keep(ctx.master, AdminSite.all())
       view = page(ctx.master_conn)
-      assert has_element?(view, "[data-testid=checks-packs-all-sites]")
-      refute has_element?(view, "[data-testid=checks-pack]")
+      refute has_element?(view, "[data-testid=checks-packs]")
 
       for key <- ["new_pack", "new_check"],
           do:
@@ -300,11 +382,20 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
     end
 
     test "who only reads the page changes no pack", ctx do
-      view = ctx |> person(["admin:dashboard:automation:checks"]) |> as() |> page()
-      view |> element(pack("content") <> " button[phx-click=pack]") |> render_click()
+      reader = person(ctx, ["admin:dashboard:automation:checks"])
+      view = reader |> as() |> page()
+      view |> element(pack("content") <> " [data-testid=checks-pack-open]") |> render_click()
       assert has_element?(view, "[data-testid=checks-pack-drawer]")
       refute has_element?(view, "[data-testid=checks-pack-off]")
       refute has_element?(view, "[data-testid=checks-pack-add]")
+
+      view = page(as(reader), new: "pack")
+      refute has_element?(view, "[data-testid=checks-new-pack-save]")
+
+      view = page(as(reader), pack: "content", check: "text.links")
+      assert has_element?(view, "[data-testid=checks-check-found]", "may not open workflows")
+      refute has_element?(view, "[data-testid=checks-check-findings]")
+      view = page(as(reader), tab: "findings")
       assert has_element?(view, "[data-testid=checks-findings-closed]")
     end
   end
@@ -350,7 +441,7 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
         run = run!(ctx, workflow)
         assert run.state == :waiting
 
-        view = page(conn)
+        view = page(conn, tab: "findings")
         assert has_element?(view, "[data-testid=checks-findings-gate][data-state=closed]")
         row = "[data-testid=check-finding][data-seen=new]"
         assert has_element?(view, row, "Image has no alt text")
@@ -362,7 +453,7 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
         drain()
         assert reload(ctx, run).state == :succeeded
 
-        view = page(conn, findings: "known")
+        view = page(conn, tab: "findings", findings: "known")
         assert has_element?(view, "[data-testid=check-finding][data-seen=known]")
         view |> element("[data-testid=check-finding]:first-of-type") |> render_click()
         settled(view)
@@ -376,11 +467,11 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
       workflow = workflow!(ctx, [Packs.ref("content", "light")])
       run!(ctx, workflow)
       run!(ctx, workflow!(ctx, [Packs.ref("content", "light")], "<p>One.</p><img src='/a.webp'>"))
-      only = [findings: "all", workflow: workflow.id]
+      only = [tab: "findings", findings: "all", workflow: workflow.id]
       drawer = "[data-testid=checks-finding-drawer]"
 
       for conn <- [as(ctx.admin), ctx.master_conn] do
-        view = page(conn, findings: "all")
+        view = page(conn, tab: "findings", findings: "all")
         all = count(view)
         view = page(conn, only)
         assert has_element?(view, "[data-testid=checks-findings-workflow]", "Write the news")
@@ -421,9 +512,12 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
 
     test "New, Known and one check are in the address; a new finding shows by itself", ctx do
       workflow = workflow!(ctx, [%{"check" => "text.alt_text"}])
-      view = page(as(ctx.admin), findings: "new", check: "Every image has alt text")
+
+      view =
+        page(as(ctx.admin), tab: "findings", findings: "new", check: "Every image has alt text")
+
       assert has_element?(view, "[data-testid=checks-findings-check]", "Every image has alt text")
-      assert has_element?(view, "[data-testid=check-findings-empty]", "Nothing new")
+      assert has_element?(view, "[data-testid=check-findings-empty]", "No new finding of")
 
       ref = watch_telemetry([LivePage.settled_event()])
       run!(ctx, workflow)
@@ -438,8 +532,99 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
       assert has_element?(
                view,
                "[data-testid=check-findings-empty]",
-               "Nothing is marked as known"
+               "No known finding of"
              )
+    end
+
+    test "a repaired one is under Fixed, its drawer says so, and nothing may be done to it",
+         ctx do
+      [finding] = found!(ctx, [%{"check" => "text.alt_text"}])
+
+      {:ok, _over} =
+        finding
+        |> Ash.Changeset.for_update(:over, %{over_why: :fixed},
+          tenant: ctx.site.id,
+          authorize?: false
+        )
+        |> Ash.update()
+
+      for conn <- [as(ctx.admin), ctx.master_conn] do
+        view = page(conn, tab: "findings")
+        assert has_element?(view, "[data-testid=check-findings-empty]", "Nothing new")
+        press(view, "checks-findings-view-fixed")
+        assert has_element?(view, "[data-testid=finding-seen]", "Fixed")
+
+        view |> element("[data-testid=check-finding]") |> render_click()
+        settled(view)
+        assert has_element?(view, "[data-testid=checks-finding-note]", "It was repaired")
+        refute has_element?(view, "[data-testid=checks-finding-know]")
+        refute has_element?(view, "[data-testid=checks-finding-block]")
+      end
+    end
+
+    test "a view keeps the chips, a chip's × keeps the view, and the empty list offers both",
+         ctx do
+      found!(ctx, [Packs.ref("content", "light")])
+      other = workflow!(ctx, [])
+      kept = [tab: "findings", findings: "fixed", pack: "content", workflow: other.id]
+
+      for conn <- [as(ctx.admin), ctx.master_conn] do
+        view = page(conn, kept)
+        assert has_element?(view, "[data-testid=checks-findings-pack]", "Content")
+        assert has_element?(view, "[data-testid=check-findings-empty]", "what is picked above")
+        refute has_element?(view, "[data-testid=checks-findings-gate]")
+
+        press(view, "checks-findings-view-new")
+        assert_patch(view, Routes.checks_path(Keyword.put(kept, :findings, "new")))
+
+        press(view, "checks-findings-workflow")
+        assert_patch(view, Routes.checks_path(tab: "findings", findings: "new", pack: "content"))
+        assert has_element?(view, "[data-testid=check-finding]")
+
+        view = page(conn, kept)
+        press(view, "check-findings-all")
+        assert_patch(view, Routes.checks_path(Keyword.put(kept, :findings, "all")))
+        press(view, "check-findings-every")
+        assert_patch(view, Routes.checks_path(tab: "findings", findings: "all"))
+        assert has_element?(view, "[data-testid=check-finding]")
+      end
+    end
+
+    test "before any step was checked it says where checks are picked", ctx do
+      view = page(as(ctx.admin), tab: "findings")
+
+      assert has_element?(
+               view,
+               "[data-testid=checks-findings-unchecked]",
+               "Pick a pack on a step"
+             )
+    end
+
+    test "its drawer leads to its check, its pack, its workflow and its run", ctx do
+      finding =
+        ctx |> found!([Packs.ref("content", "light")]) |> Enum.find(&(&1.pack == "content"))
+
+      view = page(as(ctx.admin), tab: "findings", finding: finding.id)
+      to = &"[data-testid=checks-finding-to-#{&1}]"
+
+      assert has_element?(
+               view,
+               to.("workflow") <> "[href='#{Routes.workflow_path(finding.workflow_id)}']"
+             )
+
+      assert has_element?(view, to.("run"), "#")
+      assert has_element?(view, to.("step"))
+      view |> element(to.("check")) |> render_click()
+      settled(view)
+      assert has_element?(view, "[data-testid=checks-check-drawer]")
+      assert has_element?(view, "[data-testid=checks-check-finding]", finding.said)
+
+      # A master on All sites has no pack to open, so these two are words there.
+      AdminSite.keep(ctx.master, AdminSite.all())
+      view = page(ctx.master_conn, tab: "findings", finding: finding.id)
+      assert has_element?(view, "[data-testid=checks-finding-drawer]", finding.check_name)
+      refute has_element?(view, to.("check"))
+      refute has_element?(view, to.("pack"))
     end
 
     test "one of a security check asks a second person, who finds it in Decisions", ctx do
@@ -447,7 +632,7 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
       key = "sk_" <> "live_" <> String.duplicate("a1B2", 6)
       run!(ctx, workflow!(ctx, [%{"check" => "text.secrets"}], "Use #{key}."))
 
-      view = page(as(ctx.admin))
+      view = page(as(ctx.admin), tab: "findings")
       refute render(view) =~ key
       view |> element("[data-testid=check-finding]") |> render_click()
       settled(view)
@@ -464,7 +649,7 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
     test "a master on All sites sees every site's, each with its site", ctx do
       run!(ctx, workflow!(ctx, [%{"check" => "text.alt_text"}]))
       AdminSite.keep(ctx.master, AdminSite.all())
-      view = page(ctx.master_conn)
+      view = page(ctx.master_conn, tab: "findings")
       assert has_element?(view, "[data-testid=finding-site]", ctx.site.name)
       view |> element("[data-testid=check-finding]") |> render_click()
       assert view |> settled() |> has_element?("[data-testid=checks-finding-drawer]")

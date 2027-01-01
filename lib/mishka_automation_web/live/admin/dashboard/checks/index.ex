@@ -10,21 +10,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   The page itself is a frame: each section is a `:panel` part of `automation.checks`
   (`MishkaAutomation.Events.checks_page/0`, `MishkaAutomation.Hooks.ChecksPage`), a live component
   that reads by itself, and a plugin on `"checks:sections"`
-  (`MishkaAutomation.Events.checks_sections/0`) is handed `%{page:, context:, sections:}` and hides
-  or reorders them. What a section is given, hears and asks is in
-  `MishkaAutomationWeb.Checks.Section`. The head's buttons are the page's `:header_action` parts; one
-  whose `area` is `"one_site"` is pale on All sites and says why.
+  (`MishkaAutomation.Events.checks_sections/0`) is handed `%{page:, context:, sections:, tabs:}` and
+  hides or reorders them and the tabs, or names a tab anew. What a section is given, hears and asks is
+  in `MishkaAutomationWeb.Checks.Section`. The head's buttons are the page's `:header_action` parts;
+  one whose `area` is `"one_site"` is pale on All sites and says why.
 
-  A site admin sees their site, a master the picked one, or every site on All sites, where a section
-  that is one site's says so. The page opens with its own permission or the workflows';
-  `MishkaAutomation.Settings.Features` (`:checks`) hides it.
+  ## Tabs
+
+  A section stands above the tabs (`area: "top"`) or in the tab its `area` names, `checks`, `findings`,
+  `lessons` or `prompts`; any other brings a tab of its own. `tab` in the address says which is shown,
+  the first for a word that is none. Only the sections of that tab are drawn, so only they read. A press
+  on a tab leaves the words of the other tabs behind; what led to a tab from elsewhere
+  (`MishkaAutomationWeb.Routes.checks_tab_path/2`) brings its own and puts the tabs in view.
+
+  A site admin sees their site, a master the picked one, or every site on All sites, where one line
+  says what is one site's and those sections (`one_site?/0`) are not drawn. The page opens with its own
+  permission or the workflows'; `MishkaAutomation.Settings.Features` (`:checks`) hides it.
 
   Live: it follows `MishkaAutomation.Topics.checks/1` and what each section names (`topics/1`), and
   tells the sections what moved, a burst together (`LivePage.heard_row/4`).
 
   ## Test ids
 
-  `automation-checks-page`, `checks-evals` (`MishkaAutomationWeb.Evals.Pill`), `checks-eval-set`
+  `automation-checks-page`, `checks-tabs` (each `checks-tabs-<tab>`), `checks-tab` (`data-tab`),
+  `checks-all-sites`, `checks-pick-site`, `checks-evals` (`MishkaAutomationWeb.Evals.Pill`), `checks-eval-set`
   (`MishkaAutomationWeb.Checks.EvalSet`), each `checks-section-<key>` and `checks-head-<key>`; the
   sections' own in their modules.
   """
@@ -39,6 +48,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Events, Topics}
+  alias MishkaAutomation.Hooks.ChecksPage
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.Checks.{EvalSet, Section}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter, Undo}
@@ -47,9 +57,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Windows}
   alias MishkaGervaz.Toast
   alias MishkaInstaller.Event.Hook
+  alias Phoenix.LiveView.JS
 
   @page Events.checks_page()
-  @areas ~w(top proof learning)
+  @top "top"
   @eval_set "checks-eval-set"
 
   @impl true
@@ -70,14 +81,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
       params: %{}
     }
 
-    sections = sections(context)
+    {sections, tabs} = frame(context)
 
     socket
-    |> assign(page_title: gettext("Checks and learning"), context: context, sections: sections)
+    |> assign(page_title: gettext("Checks and learning"), context: context)
+    |> assign(sections: sections, tabs: tabs, tab: nil)
     |> assign(head: PageParts.all(@page, :header_action, context), moved: MapSet.new())
     |> Ask.attach()
     |> Windows.attach()
-    |> Leave.attach(params: [])
+    |> Leave.attach(params: ["tab", "new"])
     |> assign(:shown_windows, [])
     |> attach_hook(:checks_windows, :after_render, &closed/1)
     |> Toast.attach()
@@ -91,24 +103,57 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   end
 
   @doc """
-  The sections of the page for `context`: the `:panel` parts of `automation.checks`, as the plugins
-  of `"checks:sections"` leave them.
+  The sections of the page for `context`, the `:panel` parts of `automation.checks`, and its tabs, as
+  the plugins of `"checks:sections"` leave them. A tab no section stands in is none.
   """
-  @spec sections(map()) :: [PageParts.Part.t()]
-  def sections(context) do
+  @spec frame(map()) :: {[PageParts.Part.t()], [%{key: String.t(), label: String.t()}]}
+  def frame(context) do
     parts = PageParts.all(@page, :panel, context)
+    tabs = tabs(parts)
+    seed = %{page: @page, context: context, sections: parts, tabs: tabs}
 
-    case Hook.call(Events.checks_sections(), %{page: @page, context: context, sections: parts}) do
-      %{sections: kept} when is_list(kept) -> Enum.filter(kept, &is_struct(&1, PageParts.Part))
-      _other -> parts
-    end
+    handed =
+      case Hook.call(Events.checks_sections(), seed) do
+        %{} = handed -> handed
+        _none -> seed
+      end
+
+    sections = listed(handed[:sections], &is_struct(&1, PageParts.Part), parts)
+    own = Enum.map(tabs, & &1.key)
+    stand = MapSet.new(sections, &place(&1, own))
+
+    kept =
+      handed[:tabs]
+      |> listed(&match?(%{key: "" <> _key, label: "" <> _label}, &1), tabs)
+      |> Enum.filter(&MapSet.member?(stand, &1.key))
+
+    {sections, kept}
   end
+
+  defp listed(given, kept?, _before) when is_list(given), do: Enum.filter(given, kept?)
+  defp listed(_none, _kept?, before), do: before
+
+  # The page's tabs, then one for each section that names none of them.
+  defp tabs(parts) do
+    own = ChecksPage.tabs()
+    keys = Enum.map(own, & &1.key)
+
+    own ++
+      for(
+        %{key: key, label: label} = part <- parts,
+        place(part, keys) == key,
+        do: %{key: key, label: label || key}
+      )
+  end
+
+  # Where a section stands: above the tabs, in the tab its area names, or in its own.
+  defp place(%{area: area, key: key}, tabs),
+    do: if(area in [@top | tabs], do: area, else: key)
 
   defp topics(site_id, sections) do
     own =
       for %{component: component} <- sections,
-          component != nil and Code.ensure_loaded?(component) and
-            function_exported?(component, :topics, 1),
+          says?(component, :topics, 1),
           topic <- component.topics(site_id),
           do: topic
 
@@ -116,8 +161,47 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   end
 
   @impl true
-  def handle_params(params, _uri, socket),
-    do: {:noreply, update(socket, :context, &%{&1 | params: kept(params)})}
+  def handle_params(params, _uri, %{assigns: %{tabs: tabs, tab: before}} = socket) do
+    kept = kept(params)
+    tab = Enum.find_value(tabs, tab(tabs), &(&1.key == kept["tab"] && &1.key))
+
+    new_socket =
+      socket
+      |> update(:context, &%{&1 | params: kept})
+      |> left(before, tab)
+      |> assign(:tab, tab)
+      |> drawn()
+
+    {:noreply, new_socket}
+  end
+
+  defp tab([%{key: first} | _others]), do: first
+  defp tab([]), do: nil
+
+  # The sections of the tab that was left go, so their windows and questions do too.
+  defp left(socket, before, tab) when before in [nil, tab], do: socket
+
+  defp left(%{assigns: %{open_windows: open}} = socket, _before, _tab),
+    do: Enum.reduce(open, assign(socket, :question, nil), &Windows.close(&2, &1))
+
+  # What is drawn: what stands above the tabs, and in the one that is shown. On All sites what is one
+  # site's is not.
+  defp drawn(%{assigns: %{sections: sections, tab: tab, context: context} = assigns} = socket) do
+    shown = Enum.reject(sections, &(context.all_sites and one_site?(&1)))
+    {top, others} = Enum.split_with(shown, &(area(&1, assigns) == @top))
+    assign(socket, top: top, here: Enum.filter(others, &(area(&1, assigns) == tab)))
+  end
+
+  defp area(part, %{tabs: tabs}),
+    do: place(part, Enum.map(ChecksPage.tabs(), & &1.key) ++ Enum.map(tabs, & &1.key))
+
+  defp one_site?(%{component: component}),
+    do: says?(component, :one_site?, 0) and component.one_site?()
+
+  defp says?(nil, _name, _arity), do: false
+
+  defp says?(component, name, arity),
+    do: Code.ensure_loaded?(component) and function_exported?(component, name, arity)
 
   # The words of the address, never a nested value.
   defp kept(params), do: Map.filter(params, fn {_name, value} -> is_binary(value) end)
@@ -126,7 +210,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   def handle_event("head", %{"key" => key} = params, %{assigns: %{head: head}} = socket) do
     case Enum.find(head, &(&1.key == key)) do
       nil -> {:noreply, socket}
-      %{handle: nil} -> {:noreply, tell(socket, {:head, key, params})}
+      %{handle: nil} = part -> {:noreply, tell_in(socket, part.area, {:head, key, params})}
       %{handle: {module, function}} -> {:noreply, apply(module, function, [socket, params])}
     end
   end
@@ -154,6 +238,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   def handle_info({:checks_go, changes}, %{assigns: %{context: context}} = socket),
     do: {:noreply, push_patch(socket, to: Section.path(context, changes))}
 
+  def handle_info({:checks_tell, message}, socket), do: {:noreply, tell(socket, message)}
+
+  # Its section may be in a tab that is not shown.
+  def handle_info({:toast_undo, undo} = message, %{assigns: %{sections: sections}} = socket) do
+    case Enum.find(sections, &undoes?(&1, undo)) do
+      nil -> {:noreply, tell(socket, message)}
+      part -> {:noreply, tell_in(socket, area(part, socket.assigns), message)}
+    end
+  end
+
   def handle_info({:checks_forget, stale?}, socket), do: {:noreply, Undo.forget(socket, stale?)}
 
   def handle_info(%Phoenix.Socket.Broadcast{topic: topic} = message, socket) do
@@ -175,8 +269,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
     |> tell({:moved, if(MapSet.size(topics) == 0, do: :all, else: topics)})
   end
 
-  defp tell(%{assigns: %{sections: sections}} = socket, message, only \\ nil) do
-    for %{component: component} = part when component != nil <- sections,
+  defp undoes?(%{component: component}, undo),
+    do: says?(component, :undoes?, 1) and component.undoes?(undo)
+
+  # Opens the tab first, so that its sections are there to hear it.
+  defp tell_in(%{assigns: %{tab: shown, tabs: tabs}} = socket, tab, message) do
+    case tab == shown or not Enum.any?(tabs, &(&1.key == tab)) do
+      true ->
+        tell(socket, message)
+
+      false ->
+        send(self(), {:checks_tell, message})
+        push_patch(socket, to: Section.tab_path(tab))
+    end
+  end
+
+  # What is drawn hears it.
+  defp tell(%{assigns: %{top: top, here: here}} = socket, message, only \\ nil) do
+    for %{component: component} = part when component != nil <- top ++ here,
         id = Section.id(part),
         only in [nil, id],
         do: send_update(component, id: id, heard: message)
@@ -187,8 +297,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
 
   @impl true
   def render(assigns) do
-    assigns =
-      assign(assigns, placed: Enum.group_by(assigns.sections, &area/1), eval_set: @eval_set)
+    assigns = assign(assigns, :eval_set, @eval_set)
 
     ~H"""
     <div
@@ -231,24 +340,60 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
               class={["max-[640px]:h-11", Map.get(part, :tone) == :secondary && "h-10!"]}
               data-testid={"checks-head-" <> part.key}
             >
-              {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
+              {words(part.label)}
             </Components.action_button>
           </span>
         </:actions>
       </Components.page_head>
 
-      <.section :for={part <- Map.get(@placed, "top", [])} part={part} context={@context} />
-      <.pair
-        parts={Map.get(@placed, "proof", [])}
-        context={@context}
-        columns="grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]"
+      <.section :for={part <- @top} part={part} context={@context} />
+
+      <p
+        :if={@context.all_sites}
+        class="m-0 rounded-xl border border-[#dcdbf5] bg-[#f2f1fc] px-3.5 py-2.5 text-[12.5px] font-semibold leading-[1.5] text-[#4f4bcc]"
+        data-testid="checks-all-sites"
+      >
+        {gettext(
+          "Packs, lessons and prompts are one site's. Pick a site at the top. Findings are shown for every site."
+        )}
+      </p>
+
+      <Components.tabs
+        id="checks-tabs"
+        testid="checks-tabs"
+        label={gettext("The parts of this page")}
+        options={for tab <- @tabs, do: %{value: tab.key, label: words(tab.label)}}
+        value={@tab}
+        js={&JS.patch(Routes.checks_path(%{"tab" => &1}))}
+        panel="checks-tab"
+        list_class="flex scroll-mt-20 gap-0.5 overflow-x-auto border-b border-[#ecebe6] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button]:flex-none"
       />
-      <.pair
-        parts={Map.get(@placed, "learning", [])}
-        context={@context}
-        columns="grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
-      />
-      <.section :for={part <- Map.get(@placed, "other", [])} part={part} context={@context} />
+      <div
+        id="checks-tab"
+        role="tabpanel"
+        aria-labelledby={"checks-tabs-#{@tab}"}
+        class="flex flex-col gap-6"
+        data-testid="checks-tab"
+        data-tab={@tab}
+      >
+        <.section :for={part <- @here} part={part} context={@context} />
+        <Components.list_state
+          :if={@here == [] and @context.all_sites}
+          status={:empty}
+          title={gettext("This is one site's")}
+          text={gettext("Pick a site at the top to see and change it.")}
+          testid="checks-pick-site"
+        >
+          <:action>
+            <.link
+              patch={Section.tab_path("findings")}
+              class="text-[12.5px] font-bold text-[#4f4bcc] no-underline hover:underline"
+            >
+              {gettext("See the findings of every site")}
+            </.link>
+          </:action>
+        </Components.list_state>
+      </div>
 
       <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
@@ -262,22 +407,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
 
   defp cannot(_part, _context), do: nil
 
-  defp area(%{area: area}) when area in @areas, do: area
-  defp area(_part), do: "other"
-
-  attr(:parts, :list, required: true)
-  attr(:context, :map, required: true)
-  attr(:columns, :string, required: true)
-
-  defp pair(assigns) do
-    ~H"""
-    <div :if={@parts != []} class={["grid items-start gap-4 max-[1100px]:grid-cols-1", @columns]}>
-      <div :for={part <- @parts} class={["min-w-0", length(@parts) == 1 && "col-span-full"]}>
-        <.section part={part} context={@context} />
-      </div>
-    </div>
-    """
-  end
+  defp words(label), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", label)
 
   attr(:part, :map, required: true)
   attr(:context, :map, required: true)
