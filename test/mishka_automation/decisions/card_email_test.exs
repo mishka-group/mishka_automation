@@ -85,17 +85,18 @@ defmodule MishkaAutomation.Decisions.CardEmailTest do
     text =
       ~s|<a href="https://evil.test">press</a> <img src="https://evil.test/b.png"> ![c](https://evil.test/c.png)|
 
-    card = card!(ctx, %{"prompt" => text})
+    card = card!(ctx, %{"title" => text, "prompt" => "Go?"})
     assert [%{subject: subject}] = emails(ctx, "automation_card_new")
     assert_received {:email, %{subject: ^subject, html_body: html}}
 
-    assert html |> LazyHTML.from_fragment() |> LazyHTML.query("img") |> Enum.empty?()
+    page = LazyHTML.from_fragment(html)
+    assert LazyHTML.text(page) =~ "press"
+    assert page |> LazyHTML.query("img") |> Enum.empty?()
 
-    hrefs = html |> LazyHTML.from_fragment() |> LazyHTML.query("a") |> LazyHTML.attribute("href")
+    hrefs = page |> LazyHTML.query("a") |> LazyHTML.attribute("href")
     assert Enum.any?(hrefs, &(&1 =~ card.id))
     refute Enum.any?(hrefs, &(&1 =~ "evil.test"))
 
-    refute html =~ "<img"
     drain()
 
     assert [%{body: body}] =
