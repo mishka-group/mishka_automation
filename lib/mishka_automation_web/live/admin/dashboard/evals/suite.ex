@@ -1483,6 +1483,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           kase={elem(@drawer, 1)}
           may?={@may_write?}
           edits?={not is_nil(@case_form)}
+          user={@reader}
         />
       </Windows.drawer>
 

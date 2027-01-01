@@ -5,16 +5,20 @@
 defmodule MishkaAutomationWeb.Checks.Findings do
   @moduledoc """
   "Findings" on Checks and learning (#337, design board Checks): what the checks found on live runs
-  (`MishkaAutomation.Finding`, its `:check_findings` table), what is new, known or fixed, or all of it. A
+  (`MishkaAutomation.Finding`, its `:check_findings` table), what is new, known, fixed or ended, or all of it. A
   finding opens a drawer, where a person marks it as known with a reason, makes a known one block again,
   or asks a second person about one of a security check.
 
   The section of the tab Findings (`MishkaAutomationWeb.Checks.Section`). It reads these parameters of
   the address:
 
-    * `findings`: `new`, `known`, `fixed` or `all`; `new` for any other word;
-    * `check` (a check's name), `pack` (its key) and `workflow` (its id): what the list is kept to, each
-      a chip whose × takes it away and leaves the view as it is. A view keeps the chips;
+    * `findings`: `new`, `known`, `fixed`, `ended` or `all`; `new` for any other word. The first four
+      make up all of them;
+    * `check` (its entry, `MishkaAutomation.Evals.Packs.entry/2`, which stays when it gets another name),
+      `pack` (its key), `workflow` and `run` (their ids): what the list is kept
+      to, each a chip whose × takes it away and leaves the view as it is. A view keeps the chips. "+ Check",
+      "+ Workflow" and "+ Pack" pick one of those something was found of, read when it is pressed;
+    * `q`: the words it is searched by (`MishkaAutomationWeb.Checks.Find`);
     * `finding` (its id): the one whose drawer is open. A press puts it there, and the address opens it
       again, whatever became of it.
 
@@ -27,9 +31,10 @@ defmodule MishkaAutomationWeb.Checks.Findings do
 
   ## Test ids
 
-  `checks-findings`, `checks-findings-view-<new|known|fixed|all>`, `checks-findings-gate` (`data-state`),
-  `checks-findings-check`, `checks-findings-pack`, `checks-findings-workflow`, `checks-findings-closed`,
-  `checks-findings-unchecked`; the drawer's in `MishkaAutomationWeb.Checks.FindingDrawer`, the rows' in
+  `checks-findings`, `checks-findings-view-<new|known|fixed|ended|all>`, `checks-findings-gate` (`data-state`),
+  `checks-findings-check`, `checks-findings-pack`, `checks-findings-workflow`, `checks-findings-run`,
+  `checks-findings-closed`, `checks-findings-unchecked`; the search box's and the pickers' in
+  `MishkaAutomationWeb.Checks.Find`, the drawer's in `MishkaAutomationWeb.Checks.FindingDrawer`, the rows' in
   `MishkaAutomationWeb.Templates.CheckFindings`.
   """
 
@@ -38,10 +43,11 @@ defmodule MishkaAutomationWeb.Checks.Findings do
 
   require Ash.Query
 
+  alias MishkaAutomation.Evals.Candidates
   alias MishkaAutomation.Evals.Findings, as: FindingRows
   alias MishkaAutomation.Evals.Packs
-  alias MishkaAutomation.{Finding, People, Scope, StepCheck, Topics, Workflow}
-  alias MishkaAutomationWeb.Checks.{FindingDrawer, FormWindow, Section, Words}
+  alias MishkaAutomation.{Finding, People, Run, Scope, StepCheck, Topics, Workflow}
+  alias MishkaAutomationWeb.Checks.{Find, FindingDrawer, FormWindow, Section, Words}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
@@ -50,8 +56,9 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   alias MishkaGervaz.Toast
 
   @drawer "checks-findings-drawer"
-  @views ~w(new known fixed all)
-  @chips ~w(check pack workflow)
+  @views ~w(new known fixed ended all)
+  @chips ~w(check pack workflow run)
+  @kept [:check, :pack, :workflow, :run]
   @reads ["admin:dashboard:automation:workflow"]
 
   @doc "What it hears beside the page's own topics: a finding that moved."
@@ -82,9 +89,13 @@ defmodule MishkaAutomationWeb.Checks.Findings do
          open: nil,
          finding: nil,
          address: nil,
+         check: nil,
          pack: nil,
          workflow: nil,
-         names: %{}
+         run: nil,
+         names: %{},
+         pick: nil,
+         choices: nil
        )}
 
   @impl true
@@ -96,9 +107,15 @@ defmodule MishkaAutomationWeb.Checks.Findings do
     new_socket =
       socket
       |> assign(id: assigns.id, context: context)
-      |> assign(view: view(params["findings"]), check: word(params["check"], 160))
+      |> assign(view: view(params["findings"]))
       |> assign(may?: reads?(context.actor))
-      |> kept_to(word(params["pack"], 120), Helpers.uuid(params["workflow"]))
+      |> Find.follow(params["q"])
+      |> kept_to(%{
+        check: word(params["check"], 260),
+        pack: word(params["pack"], 120),
+        workflow: Helpers.uuid(params["workflow"]),
+        run: Helpers.uuid(params["run"])
+      })
       |> counted_anew(before)
       |> first()
       |> opened(Helpers.uuid(params["finding"]))
@@ -111,34 +128,76 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   defp word(given, most) when is_binary(given) and given != "", do: String.slice(given, 0, most)
   defp word(_none, _most), do: nil
 
-  # The pack and the workflow it is kept to, and their names, as the person may read them.
-  defp kept_to(%{assigns: %{pack: pack, workflow: id}} = socket, pack, id), do: socket
+  # What it is kept to, and the names of it, as the person may read them.
+  defp kept_to(%{assigns: %{context: context} = assigns} = socket, kept) do
+    cond do
+      Map.take(assigns, @kept) == kept ->
+        socket
 
-  defp kept_to(socket, nil, nil), do: assign(socket, pack: nil, workflow: nil, names: %{})
+      Enum.all?(kept, fn {_of, id} -> is_nil(id) end) ->
+        socket |> assign(kept) |> assign(names: %{})
 
-  defp kept_to(%{assigns: %{context: %{actor: actor, site_id: site_id}}} = socket, pack, id) do
-    socket
-    |> assign(pack: pack, workflow: id, names: %{})
-    |> MishkaGervaz.Messages.start_async(:names, fn ->
-      names = %{pack: pack && pack_name(pack, site_id), workflow: id && name(id, actor, site_id)}
-      {{pack, id}, names}
+      true ->
+        socket |> assign(kept) |> assign(names: %{}) |> named_anew(kept, context)
+    end
+  end
+
+  defp named_anew(socket, kept, %{actor: actor, site_id: site_id}) do
+    MishkaGervaz.Messages.start_async(socket, :names, fn ->
+      {kept,
+       for({of, id} when id != nil <- kept, into: %{}, do: {of, name(of, id, actor, site_id)})}
     end)
   end
 
-  defp pack_name(key, nil), do: named_pack(Packs.brought([key]), key)
-  defp pack_name(key, site_id), do: named_pack(Packs.fetch([key], site_id), key)
+  # As its pack calls it now; a check of a step's own, or one that left its pack, as it was called when
+  # it found something last.
+  defp name(:check, entry, actor, site_id) do
+    with nil <- check_name(Packs.of_entry(entry), site_id),
+         %{rows: [%{check_name: name}]} <-
+           FindingRows.newest(actor, site_id, %{check: entry}, 1) do
+      name
+    else
+      %{rows: []} -> nil
+      name -> name
+    end
+  end
+
+  defp name(:pack, key, _actor, site_id), do: pack_name(key, site_id)
+
+  defp name(:workflow, id, actor, site_id) do
+    workflow = one_of(Workflow, :name, id, actor, site_id)
+    workflow && workflow.name
+  end
+
+  defp name(:run, id, actor, site_id) do
+    run = one_of(Run, :number, id, actor, site_id)
+    run && run.number
+  end
+
+  defp check_name(nil, _site_id), do: nil
+
+  defp check_name({pack, id}, site_id) do
+    with %{checks: checks} <- packs([pack], site_id)[pack],
+         %{name: name} <- Enum.find(checks, &(&1.id == id)),
+         do: name
+  end
+
+  defp pack_name(key, site_id), do: named_pack(packs([key], site_id), key)
+
+  # A pack made by hand is one site's, so on All sites only those of plugins are known.
+  defp packs(keys, nil), do: Packs.brought(keys)
+  defp packs(keys, site_id), do: Packs.fetch(keys, site_id)
 
   defp named_pack(packs, key), do: packs[key] && packs[key].name
 
-  defp name(id, actor, site_id) do
+  defp one_of(resource, field, id, actor, site_id) do
     action = if Scope.master?(actor), do: :read_any, else: :read
 
-    Workflow
+    resource
     |> Ash.Query.for_read(action, %{}, Scope.opts(actor, site_id))
     |> Ash.Query.filter(id == ^id)
-    |> Ash.Query.select([:id, :name])
+    |> Ash.Query.select([:id, field])
     |> Ash.read_one!()
-    |> then(&(&1 && &1.name))
   end
 
   # The address names another finding than before: its drawer opens, once the page is connected, and
@@ -172,10 +231,16 @@ defmodule MishkaAutomationWeb.Checks.Findings do
 
   # What the list is kept to, as the counts' read takes it.
   defp kept(%{assigns: assigns}),
-    do: %{check: assigns[:check], pack: assigns.pack, workflow_id: assigns.workflow}
+    do: %{
+      check: assigns[:check],
+      pack: assigns.pack,
+      workflow_id: assigns.workflow,
+      run_id: assigns.run,
+      q: assigns[:q]
+    }
 
-  defp chipped?(%{check: nil, pack: nil, workflow: nil}), do: false
-  defp chipped?(_kept), do: true
+  defp narrowed?(%{check: nil, pack: nil, workflow: nil, run: nil, q: nil}), do: false
+  defp narrowed?(_kept), do: true
 
   # The list is kept to something else than `before`: counted again. The first count is `first/1`'s.
   defp counted_anew(%{assigns: %{started?: true}} = socket, before) do
@@ -191,7 +256,7 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   # none at all, whether anything was checked.
   defp read(%{assigns: %{context: %{actor: actor, site_id: site_id}}} = socket) do
     kept = kept(socket)
-    any? = chipped?(socket.assigns)
+    any? = narrowed?(socket.assigns)
 
     fn ->
       counts = FindingRows.views(actor, site_id, kept)
@@ -223,6 +288,8 @@ defmodule MishkaAutomationWeb.Checks.Findings do
     assign(socket, :open, nil)
   end
 
+  defp heard(socket, {:checks_find, text}), do: Find.typed(socket, text)
+
   defp heard(socket, {:answer, "finding_know", %{"id" => id, "reason" => why}}),
     do: changed(socket, id, :know, %{why: why})
 
@@ -251,7 +318,13 @@ defmodule MishkaAutomationWeb.Checks.Findings do
     |> Ash.Query.load(asked_by: [:name, :email])
     |> Ash.read_one!()
     |> named(actor)
+    |> exampled(actor)
   end
+
+  defp exampled(nil, _actor), do: nil
+
+  defp exampled(finding, actor),
+    do: Ash.Resource.put_metadata(finding, :example, Candidates.about(finding, actor))
 
   # Who called it known and who asked, as the reader may name them.
   defp named(nil, _actor), do: nil
@@ -324,7 +397,23 @@ defmodule MishkaAutomationWeb.Checks.Findings do
     do: {:noreply, Section.go(socket, %{"findings" => view})}
 
   def handle_event("every", _params, socket),
-    do: {:noreply, Section.go(socket, Map.from_keys(@chips, nil))}
+    do: {:noreply, Section.go(socket, Map.from_keys(["q" | @chips], nil))}
+
+  # The same button again puts its picker away.
+  def handle_event("pick", %{"key" => key}, %{assigns: %{pick: key}} = socket),
+    do: {:noreply, assign(socket, pick: nil, choices: nil)}
+
+  def handle_event("pick", %{"key" => key}, %{assigns: %{context: context, may?: true}} = socket)
+      when key in ["check", "pack", "workflow"] do
+    %{actor: actor, site_id: site_id} = context
+
+    new_socket =
+      socket
+      |> assign(pick: key, choices: nil)
+      |> MishkaGervaz.Messages.start_async(:choices, fn -> {key, choices(key, actor, site_id)} end)
+
+    {:noreply, new_socket}
+  end
 
   def handle_event("know", _params, %{assigns: %{finding: %{} = finding}} = socket),
     do:
@@ -332,6 +421,25 @@ defmodule MishkaAutomationWeb.Checks.Findings do
 
   def handle_event("ask", _params, %{assigns: %{finding: %{} = finding}} = socket),
     do: {:noreply, Section.ask(socket, FindingDrawer.ask(), "finding_ask", %{"id" => finding.id})}
+
+  def handle_event("example", _params, %{assigns: %{finding: %{} = finding}} = socket) do
+    case Candidates.of_finding(finding, socket.assigns.context.actor) do
+      {:ok, suite} ->
+        Toast.send_toast(
+          :ok,
+          gettext(
+            "Its run waits to be read. Say there what a good answer is, and it is an example."
+          ),
+          navigate: Routes.eval_suite_path(suite.id),
+          link_label: gettext("Read it")
+        )
+
+      :none ->
+        Toast.send_toast(:info, gettext("Its run can't be made an example any more."))
+    end
+
+    {:noreply, again(socket)}
+  end
 
   def handle_event("block", _params, %{assigns: %{finding: %{} = finding}} = socket),
     do: {:noreply, changed(socket, finding.id, :block_again, %{})}
@@ -356,20 +464,63 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   def handle_async(:finding, {:exit, _reason}, socket),
     do: {:noreply, assign(socket, :finding, :gone)}
 
-  def handle_async(
-        :names,
-        {:ok, {{pack, id}, names}},
-        %{assigns: %{pack: pack, workflow: id}} = socket
-      ),
-      do: {:noreply, assign(socket, :names, names)}
+  def handle_async(:names, {:ok, {kept, names}}, %{assigns: assigns} = socket) do
+    case Map.take(assigns, @kept) do
+      ^kept -> {:noreply, assign(socket, :names, names)}
+      _of_another -> {:noreply, socket}
+    end
+  end
 
-  def handle_async(:names, _of_another, socket), do: {:noreply, socket}
+  def handle_async(:names, _unread, socket), do: {:noreply, socket}
+
+  def handle_async(:choices, {:ok, {key, choices}}, %{assigns: %{pick: key}} = socket),
+    do: {:noreply, assign(socket, :choices, choices)}
+
+  def handle_async(:choices, {:ok, _of_another}, socket), do: {:noreply, socket}
+
+  def handle_async(:choices, {:exit, _reason}, socket) do
+    Toast.send_toast(:error, gettext("They could not be read. Press it again."))
+    {:noreply, assign(socket, pick: nil, choices: nil)}
+  end
+
+  # Two of one name say their packs.
+  defp choices("check", actor, site_id) do
+    choices = FindingRows.choices(:check, actor, site_id)
+    twice = choices -- Enum.uniq_by(choices, &elem(&1, 0))
+    twice = MapSet.new(twice, &elem(&1, 0))
+
+    of =
+      for {name, entry} <- choices, name in twice, {pack, _id} = Packs.of_entry(entry), do: pack
+
+    packs = if of == [], do: %{}, else: packs(of, site_id)
+
+    choices
+    |> Enum.map(fn {name, entry} ->
+      {if(name in twice, do: in_pack(name, Packs.of_entry(entry), packs), else: name), entry}
+    end)
+    |> Enum.sort()
+  end
+
+  defp choices("workflow", actor, site_id),
+    do: :workflow |> FindingRows.choices(actor, site_id) |> Enum.sort()
+
+  defp choices("pack", actor, site_id) do
+    keys = for {key, key} <- FindingRows.choices(:pack, actor, site_id), do: key
+    packs = packs(keys, site_id)
+    keys |> Enum.map(&{named_pack(packs, &1) || &1, &1}) |> Enum.sort()
+  end
+
+  defp in_pack(name, nil, _packs), do: gettext("{$check} · on a step", check: name)
+
+  defp in_pack(name, {pack, _id}, packs),
+    do: gettext("{$check} · {$pack}", check: name, pack: named_pack(packs, pack) || pack)
 
   ## What it shows
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :chips, chips(assigns, assigns.names))
+    chips = chips(assigns, assigns.names)
+    assigns = assign(assigns, chips: chips, offers: offers(chips), nothing: nothing(assigns))
 
     ~H"""
     <div id="checks-findings-section">
@@ -386,7 +537,11 @@ defmodule MishkaAutomationWeb.Checks.Findings do
             testid="checks-findings-view"
           />
         </Section.head>
-        <div :if={@may? and @chips != []} class="mt-3 flex max-w-full flex-wrap gap-2">
+        <div
+          :if={@may? and @checked? != false}
+          class="mt-3 flex max-w-full flex-wrap items-center gap-2"
+        >
+          <Find.box of={:findings} q={@q} round={@find_round} user={@context.actor} />
           <Section.only
             :for={{key, text, title} <- @chips}
             to={Section.path(@context, %{key => nil})}
@@ -395,6 +550,13 @@ defmodule MishkaAutomationWeb.Checks.Findings do
           >
             {text}
           </Section.only>
+          <Find.picks
+            offers={@offers}
+            pick={@pick}
+            choices={@choices}
+            user={@context.actor}
+            target={@myself}
+          />
         </div>
         <p
           :if={!@may?}
@@ -410,7 +572,9 @@ defmodule MishkaAutomationWeb.Checks.Findings do
           testid="checks-findings-error"
         />
         <.gate
-          :if={@may? and @counts != nil and @checked? and @view == "new" and @chips == []}
+          :if={
+            @may? and @counts != nil and @checked? and @view == "new" and @chips == [] and is_nil(@q)
+          }
           counts={@counts}
         />
         <Components.list_state
@@ -426,7 +590,24 @@ defmodule MishkaAutomationWeb.Checks.Findings do
             </Components.action_button>
           </:action>
         </Components.list_state>
-        <div :if={@may? and @checked? != false} class="mt-3">
+        <Components.list_state
+          :if={@nothing}
+          status={:empty}
+          title={@nothing.title}
+          text={@nothing.text}
+          testid="checks-findings-none"
+        >
+          <:action>
+            <Components.action_button
+              phx-click="every"
+              phx-target={@myself}
+              data-testid="checks-findings-every"
+            >
+              {gettext("Show every finding")}
+            </Components.action_button>
+          </:action>
+        </Components.list_state>
+        <div :if={@may? and @checked? != false and is_nil(@nothing)} class="mt-3">
           <.live_component
             module={Table}
             id="check-findings"
@@ -447,37 +628,67 @@ defmodule MishkaAutomationWeb.Checks.Findings do
     """
   end
 
+  # What it is kept to has no finding in any view, so no view is offered for it.
+  defp nothing(%{counts: %{all: 0}, checked?: true, q: nil} = assigns) do
+    if narrowed?(assigns), do: assigns |> gone?() |> Words.nothing()
+  end
+
+  defp nothing(_some), do: nil
+
+  # A name that was asked for and is not there. Nothing is said before the names are read.
+  defp gone?(%{names: names} = assigns),
+    do: Enum.any?(@kept, &(assigns[&1] != nil and is_map_key(names, &1) and is_nil(names[&1])))
+
   # All, in the table's own word: over ones too.
-  defp filters(view, %{check: check, pack: pack, workflow_id: workflow}),
+  defp filters(view, %{workflow_id: workflow, run_id: run} = kept),
     do: %{
       filters: %{
         seen: if(view == "all", do: "any", else: view),
-        check: check,
-        pack: pack,
-        workflow: workflow
+        check: kept.check,
+        pack: kept.pack,
+        workflow: workflow,
+        run: run,
+        q: kept.q
       }
     }
 
-  defp chips(%{check: check, pack: pack, workflow: workflow}, names) do
+  # What the list is not kept to yet; a run is where a link leads.
+  defp offers(chips) do
+    for {key, words} <- [
+          {"check", gettext("Check")},
+          {"workflow", gettext("Workflow")},
+          {"pack", gettext("Pack")}
+        ],
+        not List.keymember?(chips, key, 0),
+        do: {key, words}
+  end
+
+  defp chips(%{check: check, pack: pack, workflow: workflow, run: run}, names) do
     [
       check &&
-        {"check", gettext("Check: {$check}", check: check), gettext("Show every check again")},
+        {"check", gettext("Check: {$check}", check: names[:check] || gettext("one check")),
+         gettext("Show every check again")},
       pack &&
         {"pack", gettext("Pack: {$pack}", pack: names[:pack] || gettext("one pack")),
          gettext("Show every pack again")},
       workflow &&
         {"workflow",
          gettext("Workflow: {$workflow}", workflow: names[:workflow] || gettext("one workflow")),
-         gettext("Show every workflow again")}
+         gettext("Show every workflow again")},
+      run && {"run", run_words(names[:run]), gettext("Show every run again")}
     ]
     |> Enum.filter(& &1)
   end
+
+  defp run_words(nil), do: gettext("One run")
+  defp run_words(number), do: gettext("Run {$run}", run: "##{number}")
 
   defp views(counts, context) do
     for {name, label, count} <- [
           {"new", gettext("New"), counts && counts.new},
           {"known", gettext("Known"), counts && counts.known},
           {"fixed", gettext("Fixed"), counts && counts.fixed},
+          {"ended", gettext("Ended"), counts && counts.ended},
           {"all", gettext("All"), counts && counts.all}
         ],
         do: %{

@@ -12,6 +12,11 @@ defmodule MishkaAutomation.StepCheck do
   The engine writes them (`write/4`, `MishkaAutomation.Engine.StepChecks`), all of an attempt in one
   insert, once by the step run and the place: a job that runs again finds them. Nobody else writes
   one. Who may read the run reads them, and they go with it.
+
+  The rounds of one try at the step share its `series`. Each round is a visit of its own, so a loop that
+  comes back to the step, and each item of a For each group, begins another series. That is what
+  `repaired` stands on: the first no of a check in a series whose later round said yes, in the round
+  `repaired_in` (`MishkaAutomation.Evals.Repairs`).
   """
 
   use Ash.Resource,
@@ -21,11 +26,19 @@ defmodule MishkaAutomation.StepCheck do
     authorizers: [Ash.Policy.Authorizer],
     fragments: [MishkaAutomation.Resources.Fragments.RunRecordPolicies]
 
+  import Ash.Expr, only: [expr: 1]
+
   require Ash.Query
 
   alias MishkaAutomation.Evals.{Findings, Verdict}
 
   @statuses [:pass, :fail, :no_result, :skipped]
+  # The same check of the same step in the same series.
+  @same expr(
+          run_id == parent(run_id) and step_id == parent(step_id) and series == parent(series) and
+            check == parent(check) and place == parent(place) and
+            (name == parent(name) or (is_nil(name) and is_nil(parent(name))))
+        )
   @whens [:hold, :ask, :note]
 
   postgres do
@@ -71,9 +84,11 @@ defmodule MishkaAutomation.StepCheck do
         :step_id,
         :place,
         :round,
+        :series,
         :check,
         :check_version,
         :pack,
+        :asked_in,
         :name,
         :work,
         :when_fails,
@@ -128,6 +143,13 @@ defmodule MishkaAutomation.StepCheck do
       description "1 for the step's first output, one more for each time it was asked to fix it."
     end
 
+    attribute :series, :string do
+      public? true
+      constraints max_length: 80
+
+      description "The rounds that belong together: the same text in each of them, another one when the step begins anew. Nil on a row older than it."
+    end
+
     attribute :check, :string do
       allow_nil? false
       public? true
@@ -144,6 +166,15 @@ defmodule MishkaAutomation.StepCheck do
       public? true
       constraints max_length: 120
       description "The pack it was read for; nil for a check of the step's own."
+    end
+
+    attribute :asked_in, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+      constraints items: [max_length: 260]
+
+      description "The packs it was asked for and its entry in each, such as `content` and `content/text.alt_text`; `step/` and its key for a check of the step's own."
     end
 
     attribute :name, :string do
@@ -203,6 +234,45 @@ defmodule MishkaAutomation.StepCheck do
       allow_nil? false
       public? true
     end
+
+    has_many :later_rounds, __MODULE__ do
+      public? true
+      no_attributes? true
+
+      filter expr(^@same and round > parent(round))
+
+      description "What the same check said in the later rounds of its series."
+    end
+
+    has_many :earlier_rounds, __MODULE__ do
+      public? true
+      no_attributes? true
+
+      filter expr(^@same and round < parent(round))
+
+      description "What the same check said in the earlier rounds of its series."
+    end
+  end
+
+  calculations do
+    calculate :repaired,
+              :boolean,
+              expr(
+                status == :fail and exists(later_rounds, status == :pass) and
+                  not exists(earlier_rounds, status == :fail)
+              ) do
+      public? true
+
+      description "Whether this is the first time the check said no in its series, and a later round said yes: once for each repair."
+    end
+  end
+
+  aggregates do
+    min :repaired_in, :later_rounds, :round do
+      public? true
+      filter expr(status == :pass)
+      description "The first later round of its series that it passed."
+    end
   end
 
   identities do
@@ -239,8 +309,10 @@ defmodule MishkaAutomation.StepCheck do
           step_id: step_run.step_id,
           place: place,
           round: round,
+          series: series(step_run, round),
           when_fails: check["when_fails"] || "hold",
           pack: check["pack"],
+          asked_in: Findings.asked_in(check),
           name: Findings.name(check),
           work: work
         })
@@ -256,6 +328,9 @@ defmodule MishkaAutomation.StepCheck do
 
     :ok
   end
+
+  # Each round is the visit after the one before it, so they stay as far apart in one series.
+  defp series(%{branch_id: branch, visit: visit}, round), do: "#{branch}:#{visit - round}"
 
   @doc "How often the checks of `query` answered on live runs, and how many answers were no and unknown: one aggregate."
   @spec answered(Ash.Query.t(), keyword()) :: %{
