@@ -496,7 +496,7 @@ the step added up) and `card`.
   file to read: turns 1 to 3 are kept for the reads, `AI.Skills.turns/1`); a second miss takes `invalid`
   (extract), `unsure` (classify, when allowed) or fails the step.
 - **Words from outside** ([ADR 0100](adr/0100-words-from-outside-lower-rights.md)) reach every step of these as a reader of them sees them
-  (`MishkaAutomation.Guard.Clean`). Extract and Classify then read as `MishkaAutomation.Guard.Reader` says: with no pipe for `invalid`,
+  (`MishkaAutomation.Guard.Clean`, which also says when such a text is HTML and when it stays as it was typed). Extract and Classify then read as `MishkaAutomation.Guard.Reader` says: with no pipe for `invalid`,
   `unsure` or `refused` a person looks at the step, and their typed answers go on with no mark.
 - **A classify step's outcomes** are its labels: `c:MishkaAutomation.StepType.outcomes_of/1`,
   read through `StepType.outcomes/2` by the Definition's edge check, a try's stand-ins, the
