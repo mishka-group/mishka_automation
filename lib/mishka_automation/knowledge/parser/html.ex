@@ -65,7 +65,7 @@ defmodule MishkaAutomation.Knowledge.Parser.Html do
   defp letters(nodes, link?, counts), do: Enum.reduce(nodes, counts, &letter(&1, link?, &2))
 
   defp letter(text, link?, {inside, all}) when is_binary(text) do
-    size = text |> String.split() |> Enum.map(&String.length/1) |> Enum.sum()
+    size = text |> String.split() |> Enum.sum_by(&String.length/1)
     {if(link?, do: inside + size, else: inside), all + size}
   end
 

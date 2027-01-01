@@ -50,12 +50,12 @@ defmodule MishkaAutomation.Knowledge.Chunker.Structure do
 
   defp joined(pieces, _settings), do: pieces
 
-  defp last_joined([before, last], settings) do
+  defp last_joined([before, last] = pieces, settings) do
     with true <- small?(last, settings),
          %{} = both <- fitting(before, last, settings.max) do
       [both]
     else
-      _stays -> [before, last]
+      _stays -> pieces
     end
   end
 

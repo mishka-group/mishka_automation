@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Knowledge.LeftOutTest do
   test "each block brought back, in any order, makes the page whole again" do
     {text, left_out} = cleaned()
     assert text == "# Mugs\n\nA blue mug.\n\nIt holds tea."
-    assert length(left_out) == 3
+    assert [_skip, _share, _cookies] = left_out
 
     for order <- [[0, 1, 2], [2, 1, 0], [1, 2, 0]] do
       {whole, _left_out} =
