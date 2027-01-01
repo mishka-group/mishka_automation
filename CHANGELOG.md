@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- A decision's card tells a text with HTML in words only when the HTML parser, asked to write what it read, writes the very
+  same text. Any other text is shown as it is written.
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
 - A role picked under "Add people" of a project is gone after its drawer was closed with Discard.
 - The Overview says what it counts: today's share is of the runs that ended, as the pulse's is, a spend under a dollar
