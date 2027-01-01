@@ -102,7 +102,7 @@ defmodule MishkaAutomation.Triggers.WaitingRaceTest do
     together(1..2, fn _server ->
       TurnedAway.count(ctx.row, :turned_away)
       TurnedAway.flush()
-      Waiting.turning_away(ctx.workflow.id, ctx.site.id)
+      Waiting.turning_away([ctx.workflow.id], ctx.site.id)
     end)
 
     assert Ash.sum!(StartCount, :turned_away, authorize?: false, tenant: ctx.site.id) == 12
