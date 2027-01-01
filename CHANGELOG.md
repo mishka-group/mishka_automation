@@ -50,6 +50,11 @@
   you pick one; when none fits it says so and opens the media library. Without a permission for the library it places none.
   An address of a picture nobody gave is refused. An agent connected to the site finds both with `media.find` and
   `components.find`. Before, the assistant could place no picture and copied a component's markup.
+- Knowledge reads a note's Markdown as GitHub does: a title with a line under it, a quote, indented code, a dividing line,
+  a small table (`| - |`) and "# Learn C#" are read right, and a text a page or a table brings in is never taken for a
+  heading or a list. A CSV file may separate by semicolons beside commas in quotes and may end its lines as old Macs do.
+  A page's nested lists and its lists of terms keep every item.
+- "Every image has alt text" and "Links resolve" leave out what is written as code.
 - The pages say plainly what each level does and what opens the next one. In New workflow, and in a new coding task,
   levels 3 and 4 say "Opens after 30 runs at level 2, the last 20 all good. Then a person says yes.", in the numbers of the
   site's own rule. Each card has an example, and a help under them tells what a good run is. Level 3 says that today it

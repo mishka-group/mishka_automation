@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Evals.Check.Texts do
   The words and the links of a value, paragraph by paragraph, for a check that reads a text
   (`MishkaAutomation.Evals.Check.Links`, `MishkaAutomation.Evals.Check.Spelling`): Markdown, HTML,
   an editor's document (`%{"type" => "doc"}`), or a map or list that holds any of these. Code is
-  left out, since neither its words nor its addresses are the text's.
+  left out, since neither its words nor its addresses are the text's, and so are the marks of Markdown
+  and HTML.
 
   `where` names the place as a person looks for it: the field, then the paragraph, "content,
   paragraph 6". A value of one paragraph names none.
@@ -22,7 +23,6 @@ defmodule MishkaAutomation.Evals.Check.Texts do
   @breaks ~r{</(?:p|h[1-6]|li|blockquote|pre|td|th|figcaption)>|<br\s*/?>}i
   @tags ~r{</?(?:p|h[1-6]|ul|ol|li|a|div|br|strong|em|blockquote|img|table|section|article)[\s/>]}i
   @address ~r/https?:\/\/(?:\[[0-9a-f:.]+\][^\s<>"'`\\|)\]}]*|[^\s<>"'`\\|)\]}]+)/iu
-  @markdown_link ~r{\]\(\s*<?((?:/|\#|mailto:|tel:)[^)\s>]*)>?[^)]*\)}u
   @beside ~w(card made usage)
 
   @typedoc "One paragraph: where it is, its words, and the addresses it leads to."
@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Evals.Check.Texts do
   The paragraphs of `value`, in order, an empty one left out.
 
       iex> MishkaAutomation.Evals.Check.Texts.parts("See [it](https://example.com/a).")
-      [%{where: "", text: "See [it](https://example.com/a).", links: ["https://example.com/a"]}]
+      [%{where: "", text: "See it.", links: ["https://example.com/a"]}]
   """
   @spec parts(term()) :: [part()]
   def parts(value), do: value |> read([]) |> Enum.reject(&(&1.text == "" and &1.links == []))
@@ -99,14 +99,12 @@ defmodule MishkaAutomation.Evals.Check.Texts do
   defp block(_other), do: []
 
   defp words(text) do
-    text = String.replace(text, ~r/`[^`]*`/u, " ")
+    %{text: text, links: links} = Markdown.inside(text)
 
-    inside = for [_all, link] <- Regex.scan(@markdown_link, text), do: link
-
-    outside =
+    bare =
       for [link] <- Regex.scan(@address, text), do: String.replace(link, ~r/[.,;:!?*_]+$/, "")
 
-    %{text: squeezed(text), links: outside ++ inside}
+    %{text: text, links: Enum.uniq(links ++ bare)}
   end
 
   defp piece(%{"type" => type}) when type in ["codeBlock", "code_block"],

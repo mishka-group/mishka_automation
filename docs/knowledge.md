@@ -247,11 +247,23 @@ file with another size or time is changed. A plugin source captures by itself by
 
 A parser answers `%{title, language, blocks}`: an ordered list of blocks (`heading` with its
 level, `paragraph`, `list`, `table`, `code`), so the chunker can cut on structure. Built in: plain
-text, Markdown, HTML (through `lazy_html`, with navigation, scripts and styles dropped), CSV (a
+text, Markdown (through `mdex_native`, comrak's CommonMark with GitHub's tables, ADR 0101), HTML
+(through `lazy_html`, with navigation, scripts and styles dropped), CSV (through `nimble_csv`, a
 table block per sheet, the header kept with every group of rows) and PDF (through Poppler's
 `pdftotext` when the server has it; without it the file is kept, the capture says "PDF reading is
 not set up on this server." with what to install, and Settings, Knowledge, "Reading files" shows
 PDF as Off; the install note is in the README). A spreadsheet or another format is a parser plugin keyed by media type.
+
+- **Marks stay as they are typed** (`**14 days**`, a link with its address), so a search finds both. A
+  backslash that keeps a line's first mark from being read is left out (`1986\. A good year`).
+- **What Capture writes is read back the same** (`Capture.markdown/1`, a property test): a text that
+  begins like a list or a heading gets that backslash.
+- **The items of a list inside an item** stand in the same list; code, a table or a heading of an item
+  is a block of its own. A parser that walks a tree uses `Parser.grouped/1` for it.
+- **A text over 5 MB**, or one the library needs more than 5 seconds or 100 MB for, is read as plain
+  text: its words are found, its structure is not.
+- **When a parser reads better than before**, nothing has to be indexed again: a note keeps its
+  pieces until it changes, and then only the pieces that differ are written and embedded.
 
 ### A recording (built, #316)
 

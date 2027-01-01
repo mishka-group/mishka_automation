@@ -25,9 +25,9 @@ defmodule MishkaAutomation.Evals.Check.AltText do
 
   alias MishkaAutomation.Evals.Check.{Read, Records}
   alias MishkaAutomation.Evals.Verdict
+  alias MishkaAutomation.Knowledge.Parser.Markdown
 
   @kept 50
-  @picture ~r/!\[(?<alt>(?:[^\]\\]|\\.)*)\]\([^)\s]+[^)]*\)/u
 
   defmodule Options do
     @moduledoc "Which value is read, all of the step's output unless named."
@@ -115,7 +115,7 @@ defmodule MishkaAutomation.Evals.Check.AltText do
   defp nodes(%{"content" => content}) when is_list(content), do: Enum.flat_map(content, &nodes/1)
   defp nodes(_other), do: []
 
-  defp written(text), do: html(text) ++ markdown(text)
+  defp written(text), do: html(text) ++ Enum.map(Markdown.inside(text).images, &says?/1)
 
   defp html(text) do
     case String.contains?(text, "<img") do
@@ -138,13 +138,6 @@ defmodule MishkaAutomation.Evals.Check.AltText do
 
   defp attribute(attributes, name),
     do: attributes |> List.keyfind(name, 0, {name, nil}) |> elem(1)
-
-  defp markdown(text) do
-    for %{"alt" => alt} <- Regex.scan(@picture, text, capture: :all_names) |> Enum.map(&named/1),
-        do: says?(alt)
-  end
-
-  defp named([alt]), do: %{"alt" => alt}
 
   defp says?(alt), do: is_binary(alt) and String.trim(alt) != ""
 end
