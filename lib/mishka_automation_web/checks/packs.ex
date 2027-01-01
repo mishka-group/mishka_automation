@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
 
   It reads off the paint: the packs, how many workflows use each, their newest results and how many
   findings stand (`MishkaAutomation.Evals.Packs`, `MishkaAutomation.Evals.PackGates`,
-  `MishkaAutomation.Evals.Findings.standing/4`), four queries whatever their number, again when a pack
+  `MishkaAutomation.Evals.Findings.standing/3`), four queries whatever their number, again when a pack
   changes or a run moved, at most once every two seconds. An open drawer reads its own with them: the
   workflows that use a pack and how much it found, or a check's newest findings. Its last 30 days are
   the page's (`context.numbers`).
@@ -218,8 +218,9 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   end
 
   defp standing(packs, keys, actor, site_id) do
-    names = for %{checks: checks} <- packs, check <- checks, do: PackDrawer.name(check)
-    FindingRows.standing(actor, site_id, names, keys)
+    entries = for pack <- packs, check <- pack.checks, do: PackDrawer.entry(pack, check)
+
+    FindingRows.standing(actor, site_id, keys ++ entries)
   end
 
   # What the open drawer shows of its own, once the packs are read: nothing when what it names is gone.
@@ -247,11 +248,11 @@ defmodule MishkaAutomationWeb.Checks.Packs do
 
   defp asked(_pack, nil, _closed, _most), do: fn -> %{users: nil, all: nil} end
 
-  defp asked(_pack, check, %{context: %{actor: actor, site_id: site_id}, finds?: finds?}, _most) do
-    name = PackDrawer.name(check)
+  defp asked(pack, check, %{context: %{actor: actor, site_id: site_id}, finds?: finds?}, _most) do
+    entry = PackDrawer.entry(pack, check)
 
     fn ->
-      %{newest: if(finds?, do: FindingRows.newest(actor, site_id, %{check: name}, @newest))}
+      %{newest: if(finds?, do: FindingRows.newest(actor, site_id, %{check: entry}, @newest))}
     end
   end
 
@@ -645,7 +646,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
             pack={pack}
             profile={@profile}
             gates={@gates[pack.key]}
-            found={(@found && @found.checks) || %{}}
+            found={@found || %{}}
             used={@used[pack.key] || 0}
             place?={@place?}
             context={@context}
@@ -791,8 +792,8 @@ defmodule MishkaAutomationWeb.Checks.Packs do
           check={check}
           key={@pack.key}
           on?={!@off? and Packs.on?(check, @profile)}
-          unsteady?={MapSet.member?(@unsteady, check.name)}
-          found={(@found[PackDrawer.name(check)] || %{found: 0}).found}
+          unsteady?={MapSet.member?(@unsteady, PackDrawer.entry(@pack, check))}
+          found={@found[PackDrawer.entry(@pack, check)] || %{found: 0, new: 0}}
           context={@context}
         />
         <p :if={@pack.checks == []} class="m-0 px-2 text-xs font-medium text-[#6f6d68]">
@@ -875,7 +876,12 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   attr(:key, :string, required: true)
   attr(:on?, :boolean, required: true)
   attr(:unsteady?, :boolean, required: true)
-  attr(:found, :integer, required: true)
+
+  attr(:found, :map,
+    required: true,
+    doc: "how many of its findings stand, and how many are `new`"
+  )
+
   attr(:context, :map, required: true)
 
   defp check(assigns) do
@@ -906,13 +912,14 @@ defmodule MishkaAutomationWeb.Checks.Packs do
       <span
         class={[
           "text-right text-[11px]",
-          (@found > 0 && "font-bold text-[#a23a52]") || "font-medium text-[#6f6d68]"
+          (@found.new > 0 && "font-bold text-[#a23a52]") || "font-medium text-[#6f6d68]"
         ]}
         data-testid="checks-pack-found"
       >
         {cond do
           !@check.there? -> gettext("gone")
-          @found > 0 -> gettext("{$count} found", count: @found)
+          @found.new > 0 -> gettext("{$count} new", count: @found.new)
+          @found.found > 0 -> gettext("{$count} known", count: @found.found)
           @on? -> nil
           true -> gettext("off")
         end}

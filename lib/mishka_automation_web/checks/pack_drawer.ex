@@ -41,7 +41,11 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias Phoenix.LiveView.JS
 
-  @doc "The name of a check, which its findings are found by."
+  @doc "What the findings of `check` of `pack` are found by in the address (`MishkaAutomation.Evals.Packs.entry/2`)."
+  @spec entry(Packs.t(), Packs.check()) :: String.t()
+  def entry(%{key: key}, %{id: id}), do: Packs.entry(key, id)
+
+  @doc "The name of a check."
   @spec name(Packs.check()) :: String.t()
   def name(check), do: check.name || check.check
 
@@ -186,7 +190,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   attr(:packs, :any, required: true, doc: "the packs, nil while they are read")
   attr(:used, :map, required: true)
   attr(:gates, :map, required: true)
-  attr(:found, :any, required: true, doc: "`MishkaAutomation.Evals.Findings.standing/4`, or nil")
+  attr(:found, :any, required: true, doc: "`MishkaAutomation.Evals.Findings.standing/3`, or nil")
   attr(:finds?, :boolean, required: true, doc: "whether the person may read what checks found")
 
   attr(:details, :any,
@@ -233,7 +237,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
         pack={@pack}
         used={@used[@pack.key] || 0}
         gates={@gates[@pack.key]}
-        found={(@found && @found.checks) || %{}}
+        found={@found || %{}}
         details={@details}
         context={@context}
         profile={@profile}
@@ -344,7 +348,8 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
 
             %{
               title: name(check),
-              note: line([Words.kind(check.kind), from(check), standing(@found[name(check)])]),
+              note:
+                line([Words.kind(check.kind), from(check), standing(@found[entry(@pack, check)])]),
               tone: if(on?, do: :ok, else: :mute),
               patch: Section.path(@context, %{"pack" => @pack.key, "check" => check.id}),
               testid: "checks-pack-drawer-check"
@@ -555,7 +560,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   defp check(assigns) do
     assigns =
       assign(assigns,
-        name: name(assigns.check),
+        entry: entry(assigns.pack, assigns.check),
         newest: of(assigns.details, :newest),
         care: cared(assigns.context.numbers, assigns.pack, assigns.check),
         set: assigns.check.set || %{}
@@ -587,7 +592,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
           {Words.kind_text(@check.kind)}
         </p>
       </Components.drawer_section>
-      <.found name={@name} finds?={@finds?} newest={@newest} />
+      <.found entry={@entry} finds?={@finds?} newest={@newest} />
       <Components.drawer_section title={gettext("Facts")}>
         <Components.drawer_rows rows={[
           {gettext("Costs"), Words.cost(@check.cost)},
@@ -618,7 +623,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
         <Components.action_button
           :if={@finds?}
           variant={:primary}
-          patch={Section.tab_path("findings", %{"findings" => "all", "check" => @name})}
+          patch={Section.tab_path("findings", %{"findings" => "all", "check" => @entry})}
           data-testid="checks-check-findings"
         >
           {gettext("See all its findings")}
@@ -743,7 +748,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   defp of(%{} = details, name), do: details[name]
   defp of(nil, _name), do: nil
 
-  attr(:name, :string, required: true)
+  attr(:entry, :string, required: true)
   attr(:finds?, :boolean, required: true)
   attr(:newest, :any, required: true)
 
@@ -781,7 +786,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
               patch:
                 Section.tab_path("findings", %{
                   "findings" => "all",
-                  "check" => @name,
+                  "check" => @entry,
                   "finding" => finding.id
                 }),
               testid: "checks-check-finding"

@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Evals.Packs do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  import MishkaCmsCore.Localized, only: [plain: 3]
+  import Ash.Expr, only: [expr: 1]
 
   require Ash.Query
 
@@ -34,6 +34,8 @@ defmodule MishkaAutomation.Evals.Packs do
 
   @ref "pack:"
   @made "made."
+  # What the entry of a step's own check begins with, where a pack's has the pack.
+  @own "step"
   @profiles ~w(light standard strict)
   @strictest ~w(hold ask note)
   # An option that says what a check does without it.
@@ -388,8 +390,8 @@ defmodule MishkaAutomation.Evals.Packs do
   are switched off. A check of a pack carries `"pack"`, its `"name"` and, for one the site made, its
   `"id"` and since when it is there (`"since"`).
 
-  The same check with the same options in two packs is asked once: its name says the packs, it does
-  the strictest of what they do when it fails, and it counts for the first.
+  The same check with the same options in two packs is asked once: it has the name the first gives it,
+  does the strictest of what they do when it fails, and counts for both (`"asked_in"`, `asked_in/1`).
   """
   @spec expand([map()], String.t()) :: {[map()], [String.t()]}
   def expand(checks, site_id) do
@@ -403,15 +405,15 @@ defmodule MishkaAutomation.Evals.Packs do
     {lines, off} =
       Enum.map_reduce(checks, [], fn check, off -> line(named(check), check, packs, off) end)
 
-    {lines |> Enum.concat() |> once(packs), Enum.reverse(off)}
+    {lines |> Enum.concat() |> once(), Enum.reverse(off)}
   end
 
-  defp once(checks, packs) do
+  defp once(checks) do
     same = Enum.group_by(checks, &asks/1)
 
     checks
     |> Enum.uniq_by(&asks/1)
-    |> Enum.map(&merged(&1, same[asks(&1)], packs))
+    |> Enum.map(&merged(&1, same[asks(&1)]))
   end
 
   # A line of the step's own is never taken for a pack's.
@@ -422,21 +424,16 @@ defmodule MishkaAutomation.Evals.Packs do
 
   defp asks(check), do: check
 
-  defp merged(%{"pack" => _key} = check, [_one, _two | _more] = same, packs) do
-    names = same |> Enum.map(&packs[&1["pack"]].name) |> Enum.uniq() |> Enum.join(", ")
-
-    named =
-      plain("default", gettext_noop("{$check} (in {$packs})"), check: check["name"], packs: names)
-
+  defp merged(%{"pack" => _key} = check, [_one, _two | _more] = same) do
     Map.merge(check, %{
-      "name" => String.slice(named, 0, 160),
+      "asked_in" => same |> Enum.flat_map(& &1["asked_in"]) |> Enum.uniq(),
       "when_fails" =>
         Enum.find(@strictest, &(&1 in Enum.map(same, fn one -> one["when_fails"] end))),
       "timeout_seconds" => same |> Enum.map(& &1["timeout_seconds"]) |> Enum.max()
     })
   end
 
-  defp merged(check, _same, _packs), do: check
+  defp merged(check, _same), do: check
 
   defp line(nil, check, _packs, off), do: {[check], off}
 
@@ -456,12 +453,73 @@ defmodule MishkaAutomation.Evals.Packs do
         "when_fails" => check.when_fails,
         "timeout_seconds" => check.timeout_seconds,
         "pack" => pack.key,
+        "asked_in" => [pack.key, entry(pack.key, check.id)],
         "name" => check.name,
         "id" => check.made && check.id,
         "since" => check.made && check.made["added_at"]
       }
     end
   end
+
+  @doc """
+  What the check `id` of the pack `pack` is called in an address, and in what a step check and a finding
+  keep of where they come from (`asked_in`). It stays when the check or its pack gets another name.
+
+      iex> MishkaAutomation.Evals.Packs.entry("content", "text.alt_text")
+      "content/text.alt_text"
+  """
+  @spec entry(String.t(), String.t()) :: String.t()
+  def entry(pack, id), do: pack <> "/" <> id
+
+  @doc """
+  The pack and the id of the check an entry names, or nil for one of a step's own or for other words.
+
+      iex> MishkaAutomation.Evals.Packs.of_entry("content/text.alt_text")
+      {"content", "text.alt_text"}
+      iex> MishkaAutomation.Evals.Packs.of_entry("step/text.links")
+      nil
+  """
+  @spec of_entry(String.t()) :: {String.t(), String.t()} | nil
+  def of_entry(entry) do
+    case String.split(entry, "/", parts: 2) do
+      [@own, _check] -> nil
+      [pack, id] when pack != "" and id != "" -> {pack, id}
+      _other_words -> nil
+    end
+  end
+
+  @doc """
+  The packs a line was asked for and its entry in each; for a check of the step's own one entry, which
+  says the `name` too when a person's words make it another check.
+
+      iex> MishkaAutomation.Evals.Packs.asked_in(%{"check" => "text.alt_text", "pack" => "content"}, "Alt text")
+      ["content", "content/text.alt_text"]
+      iex> MishkaAutomation.Evals.Packs.asked_in(%{"check" => "text.links"}, nil)
+      ["step/text.links"]
+  """
+  @spec asked_in(map(), String.t() | nil) :: [String.t()]
+  def asked_in(%{"asked_in" => [_one | _more] = entries}, _words), do: entries
+
+  def asked_in(%{"check" => check, "pack" => "" <> pack}, _words),
+    do: [pack, entry(pack, check)]
+
+  def asked_in(%{"check" => check}, nil), do: [entry(@own, check)]
+
+  def asked_in(%{"check" => check}, words) do
+    hash = :crypto.hash(:sha256, words) |> Base.encode16(case: :lower) |> binary_part(0, 12)
+    [entry(@own, check) <> "/" <> hash]
+  end
+
+  @doc "The entry among what `asked_in/2` gave that an address names first."
+  @spec first_entry([String.t()]) :: String.t() | nil
+  def first_entry(asked_in), do: Enum.find(asked_in, &String.contains?(&1, "/"))
+
+  @doc """
+  The rows that were asked for `key`, a pack's key or an entry: a filter on `asked_in`, which the
+  findings have an index for.
+  """
+  @spec asked_for(String.t()) :: Ash.Expr.t()
+  def asked_for(key), do: expr(fragment("? @> ?::text[]", asked_in, ^[key]))
 
   @doc """
   The keys of the checks of code that the packs of `checks` ask for, each once

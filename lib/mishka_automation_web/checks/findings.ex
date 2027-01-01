@@ -5,15 +5,17 @@
 defmodule MishkaAutomationWeb.Checks.Findings do
   @moduledoc """
   "Findings" on Checks and learning (#337, design board Checks): what the checks found on live runs
-  (`MishkaAutomation.Finding`, its `:check_findings` table), what is new, known or fixed, or all of it. A
+  (`MishkaAutomation.Finding`, its `:check_findings` table), what is new, known, fixed or ended, or all of it. A
   finding opens a drawer, where a person marks it as known with a reason, makes a known one block again,
   or asks a second person about one of a security check.
 
   The section of the tab Findings (`MishkaAutomationWeb.Checks.Section`). It reads these parameters of
   the address:
 
-    * `findings`: `new`, `known`, `fixed` or `all`; `new` for any other word;
-    * `check` (a check's name), `pack` (its key), `workflow` and `run` (their ids): what the list is kept
+    * `findings`: `new`, `known`, `fixed`, `ended` or `all`; `new` for any other word. The first four
+      make up all of them;
+    * `check` (its entry, `MishkaAutomation.Evals.Packs.entry/2`, which stays when it gets another name),
+      `pack` (its key), `workflow` and `run` (their ids): what the list is kept
       to, each a chip whose × takes it away and leaves the view as it is. A view keeps the chips. "+ Check",
       "+ Workflow" and "+ Pack" pick one of those something was found of, read when it is pressed;
     * `q`: the words it is searched by (`MishkaAutomationWeb.Checks.Find`);
@@ -29,7 +31,7 @@ defmodule MishkaAutomationWeb.Checks.Findings do
 
   ## Test ids
 
-  `checks-findings`, `checks-findings-view-<new|known|fixed|all>`, `checks-findings-gate` (`data-state`),
+  `checks-findings`, `checks-findings-view-<new|known|fixed|ended|all>`, `checks-findings-gate` (`data-state`),
   `checks-findings-check`, `checks-findings-pack`, `checks-findings-workflow`, `checks-findings-run`,
   `checks-findings-closed`, `checks-findings-unchecked`; the search box's and the pickers' in
   `MishkaAutomationWeb.Checks.Find`, the drawer's in `MishkaAutomationWeb.Checks.FindingDrawer`, the rows' in
@@ -54,8 +56,9 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   alias MishkaGervaz.Toast
 
   @drawer "checks-findings-drawer"
-  @views ~w(new known fixed all)
+  @views ~w(new known fixed ended all)
   @chips ~w(check pack workflow run)
+  @kept [:check, :pack, :workflow, :run]
   @reads ["admin:dashboard:automation:workflow"]
 
   @doc "What it hears beside the page's own topics: a finding that moved."
@@ -86,6 +89,7 @@ defmodule MishkaAutomationWeb.Checks.Findings do
          open: nil,
          finding: nil,
          address: nil,
+         check: nil,
          pack: nil,
          workflow: nil,
          run: nil,
@@ -103,10 +107,11 @@ defmodule MishkaAutomationWeb.Checks.Findings do
     new_socket =
       socket
       |> assign(id: assigns.id, context: context)
-      |> assign(view: view(params["findings"]), check: word(params["check"], 160))
+      |> assign(view: view(params["findings"]))
       |> assign(may?: reads?(context.actor))
       |> Find.follow(params["q"])
       |> kept_to(%{
+        check: word(params["check"], 260),
         pack: word(params["pack"], 120),
         workflow: Helpers.uuid(params["workflow"]),
         run: Helpers.uuid(params["run"])
@@ -123,10 +128,10 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   defp word(given, most) when is_binary(given) and given != "", do: String.slice(given, 0, most)
   defp word(_none, _most), do: nil
 
-  # The pack, the workflow and the run it is kept to, and their names, as the person may read them.
+  # What it is kept to, and the names of it, as the person may read them.
   defp kept_to(%{assigns: %{context: context} = assigns} = socket, kept) do
     cond do
-      Map.take(assigns, [:pack, :workflow, :run]) == kept ->
+      Map.take(assigns, @kept) == kept ->
         socket
 
       Enum.all?(kept, fn {_of, id} -> is_nil(id) end) ->
@@ -144,6 +149,19 @@ defmodule MishkaAutomationWeb.Checks.Findings do
     end)
   end
 
+  # As its pack calls it now; a check of a step's own, or one that left its pack, as it was called when
+  # it found something last.
+  defp name(:check, entry, actor, site_id) do
+    with nil <- check_name(Packs.of_entry(entry), site_id),
+         %{rows: [%{check_name: name}]} <-
+           FindingRows.newest(actor, site_id, %{check: entry}, 1) do
+      name
+    else
+      %{rows: []} -> nil
+      name -> name
+    end
+  end
+
   defp name(:pack, key, _actor, site_id), do: pack_name(key, site_id)
 
   defp name(:workflow, id, actor, site_id) do
@@ -156,8 +174,19 @@ defmodule MishkaAutomationWeb.Checks.Findings do
     run && run.number
   end
 
-  defp pack_name(key, nil), do: named_pack(Packs.brought([key]), key)
-  defp pack_name(key, site_id), do: named_pack(Packs.fetch([key], site_id), key)
+  defp check_name(nil, _site_id), do: nil
+
+  defp check_name({pack, id}, site_id) do
+    with %{checks: checks} <- packs([pack], site_id)[pack],
+         %{name: name} <- Enum.find(checks, &(&1.id == id)),
+         do: name
+  end
+
+  defp pack_name(key, site_id), do: named_pack(packs([key], site_id), key)
+
+  # A pack made by hand is one site's, so on All sites only those of plugins are known.
+  defp packs(keys, nil), do: Packs.brought(keys)
+  defp packs(keys, site_id), do: Packs.fetch(keys, site_id)
 
   defp named_pack(packs, key), do: packs[key] && packs[key].name
 
@@ -436,7 +465,7 @@ defmodule MishkaAutomationWeb.Checks.Findings do
     do: {:noreply, assign(socket, :finding, :gone)}
 
   def handle_async(:names, {:ok, {kept, names}}, %{assigns: assigns} = socket) do
-    case Map.take(assigns, [:pack, :workflow, :run]) do
+    case Map.take(assigns, @kept) do
       ^kept -> {:noreply, assign(socket, :names, names)}
       _of_another -> {:noreply, socket}
     end
@@ -454,23 +483,44 @@ defmodule MishkaAutomationWeb.Checks.Findings do
     {:noreply, assign(socket, pick: nil, choices: nil)}
   end
 
-  defp choices("check", actor, site_id), do: FindingRows.choices(:check, actor, site_id)
+  # Two of one name say their packs.
+  defp choices("check", actor, site_id) do
+    choices = FindingRows.choices(:check, actor, site_id)
+    twice = choices -- Enum.uniq_by(choices, &elem(&1, 0))
+    twice = MapSet.new(twice, &elem(&1, 0))
+
+    of =
+      for {name, entry} <- choices, name in twice, {pack, _id} = Packs.of_entry(entry), do: pack
+
+    packs = if of == [], do: %{}, else: packs(of, site_id)
+
+    choices
+    |> Enum.map(fn {name, entry} ->
+      {if(name in twice, do: in_pack(name, Packs.of_entry(entry), packs), else: name), entry}
+    end)
+    |> Enum.sort()
+  end
 
   defp choices("workflow", actor, site_id),
     do: :workflow |> FindingRows.choices(actor, site_id) |> Enum.sort()
 
   defp choices("pack", actor, site_id) do
     keys = for {key, key} <- FindingRows.choices(:pack, actor, site_id), do: key
-    packs = if site_id, do: Packs.fetch(keys, site_id), else: Packs.brought(keys)
+    packs = packs(keys, site_id)
     keys |> Enum.map(&{named_pack(packs, &1) || &1, &1}) |> Enum.sort()
   end
+
+  defp in_pack(name, nil, _packs), do: gettext("{$check} · on a step", check: name)
+
+  defp in_pack(name, {pack, _id}, packs),
+    do: gettext("{$check} · {$pack}", check: name, pack: named_pack(packs, pack) || pack)
 
   ## What it shows
 
   @impl true
   def render(assigns) do
     chips = chips(assigns, assigns.names)
-    assigns = assign(assigns, chips: chips, offers: offers(chips))
+    assigns = assign(assigns, chips: chips, offers: offers(chips), nothing: nothing(assigns))
 
     ~H"""
     <div id="checks-findings-section">
@@ -540,7 +590,24 @@ defmodule MishkaAutomationWeb.Checks.Findings do
             </Components.action_button>
           </:action>
         </Components.list_state>
-        <div :if={@may? and @checked? != false} class="mt-3">
+        <Components.list_state
+          :if={@nothing}
+          status={:empty}
+          title={@nothing.title}
+          text={@nothing.text}
+          testid="checks-findings-none"
+        >
+          <:action>
+            <Components.action_button
+              phx-click="every"
+              phx-target={@myself}
+              data-testid="checks-findings-every"
+            >
+              {gettext("Show every finding")}
+            </Components.action_button>
+          </:action>
+        </Components.list_state>
+        <div :if={@may? and @checked? != false and is_nil(@nothing)} class="mt-3">
           <.live_component
             module={Table}
             id="check-findings"
@@ -560,6 +627,17 @@ defmodule MishkaAutomationWeb.Checks.Findings do
     </div>
     """
   end
+
+  # What it is kept to has no finding in any view, so no view is offered for it.
+  defp nothing(%{counts: %{all: 0}, checked?: true, q: nil} = assigns) do
+    if narrowed?(assigns), do: assigns |> gone?() |> Words.nothing()
+  end
+
+  defp nothing(_some), do: nil
+
+  # A name that was asked for and is not there. Nothing is said before the names are read.
+  defp gone?(%{names: names} = assigns),
+    do: Enum.any?(@kept, &(assigns[&1] != nil and is_map_key(names, &1) and is_nil(names[&1])))
 
   # All, in the table's own word: over ones too.
   defp filters(view, %{workflow_id: workflow, run_id: run} = kept),
@@ -588,7 +666,8 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   defp chips(%{check: check, pack: pack, workflow: workflow, run: run}, names) do
     [
       check &&
-        {"check", gettext("Check: {$check}", check: check), gettext("Show every check again")},
+        {"check", gettext("Check: {$check}", check: names[:check] || gettext("one check")),
+         gettext("Show every check again")},
       pack &&
         {"pack", gettext("Pack: {$pack}", pack: names[:pack] || gettext("one pack")),
          gettext("Show every pack again")},
@@ -609,6 +688,7 @@ defmodule MishkaAutomationWeb.Checks.Findings do
           {"new", gettext("New"), counts && counts.new},
           {"known", gettext("Known"), counts && counts.known},
           {"fixed", gettext("Fixed"), counts && counts.fixed},
+          {"ended", gettext("Ended"), counts && counts.ended},
           {"all", gettext("All"), counts && counts.all}
         ],
         do: %{

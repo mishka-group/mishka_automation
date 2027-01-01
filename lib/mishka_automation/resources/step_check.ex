@@ -88,6 +88,7 @@ defmodule MishkaAutomation.StepCheck do
         :check,
         :check_version,
         :pack,
+        :asked_in,
         :name,
         :work,
         :when_fails,
@@ -165,6 +166,15 @@ defmodule MishkaAutomation.StepCheck do
       public? true
       constraints max_length: 120
       description "The pack it was read for; nil for a check of the step's own."
+    end
+
+    attribute :asked_in, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+      constraints items: [max_length: 260]
+
+      description "The packs it was asked for and its entry in each, such as `content` and `content/text.alt_text`; `step/` and its key for a check of the step's own."
     end
 
     attribute :name, :string do
@@ -302,6 +312,7 @@ defmodule MishkaAutomation.StepCheck do
           series: series(step_run, round),
           when_fails: check["when_fails"] || "hold",
           pack: check["pack"],
+          asked_in: Findings.asked_in(check),
           name: Findings.name(check),
           work: work
         })

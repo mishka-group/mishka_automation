@@ -170,8 +170,12 @@ defmodule MishkaAutomationWeb.Checks.Care do
     """
   end
 
-  defp findings(%{check: check}),
-    do: Section.tab_path("findings", %{"findings" => "all", "check" => PackDrawer.name(check)})
+  defp findings(%{pack: pack, check: check}),
+    do:
+      Section.tab_path("findings", %{
+        "findings" => "all",
+        "check" => PackDrawer.entry(pack, check)
+      })
 
   @doc "What is offered for a check that needs a look: a change of `MishkaAutomationWeb.Checks.PackDrawer`, or nil."
   @spec offer(CheckHealth.care()) :: String.t() | nil

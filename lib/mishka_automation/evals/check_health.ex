@@ -101,7 +101,8 @@ defmodule MishkaAutomation.Evals.CheckHealth do
 
     aggregates =
       Enum.flat_map(checks, fn {{_key, pack, check}, n} ->
-        of = of(Ash.Query.new(StepCheck), pack, check, :name)
+        entry = Packs.entry(pack, check.id)
+        of = Ash.Query.filter(StepCheck, ^Packs.asked_for(entry))
 
         [
           {Reads.key(:asked, n), :count, query: of},
@@ -110,7 +111,7 @@ defmodule MishkaAutomation.Evals.CheckHealth do
           {Reads.key(:unknown, n), :count, query: Ash.Query.filter(of, status == :no_result)},
           {Reads.key(:cost, n), :sum, query: of, field: :cost},
           {Reads.key(:ms, n), :sum, query: of, field: :ms},
-          Reads.share(StepCheck, Reads.key(:repaired, n), repaired(pack, check))
+          Reads.share(StepCheck, Reads.key(:repaired, n), repaired(entry))
         ]
       end)
 
@@ -121,18 +122,14 @@ defmodule MishkaAutomation.Evals.CheckHealth do
     |> Ash.aggregate!(aggregates, tenant: site_id, authorize?: false)
   end
 
-  defp repaired(pack, %{check: key, made: nil}),
-    do: Ash.Expr.expr(pack == ^pack and check == ^key and repaired)
-
-  defp repaired(pack, %{check: key, name: name}),
-    do: Ash.Expr.expr(pack == ^pack and check == ^key and name == ^name and repaired)
+  defp repaired(entry), do: Ash.Expr.expr(^Packs.asked_for(entry) and repaired)
 
   defp found(checks, since, site_id) do
     keys = for {{_key, pack, _check}, _n} <- checks, uniq: true, do: pack
 
     aggregates =
       Enum.flat_map(checks, fn {{_key, pack, check}, n} ->
-        of = of(Ash.Query.new(Finding), pack, check, :check_name)
+        of = Ash.Query.filter(Finding, ^Packs.asked_for(Packs.entry(pack, check.id)))
 
         [
           {Reads.key(:found, n), :count, query: of},
@@ -145,16 +142,6 @@ defmodule MishkaAutomation.Evals.CheckHealth do
     |> Ash.Query.filter(pack in ^keys and last_at >= ^since)
     |> Ash.aggregate!(aggregates, tenant: site_id, authorize?: false)
   end
-
-  # A plugin's check is one of its pack by its key; those made here may share one, so they go by name.
-  defp of(query, pack, %{check: key, made: nil}, _field),
-    do: Ash.Query.filter(query, pack == ^pack and check == ^key)
-
-  defp of(query, pack, %{check: key, name: name}, field),
-    do:
-      query
-      |> Ash.Query.filter(pack == ^pack and check == ^key)
-      |> Ash.Query.filter(^Ash.Expr.ref(field) == ^name)
 
   defp numbers(answers, n),
     do: %{
@@ -238,7 +225,7 @@ defmodule MishkaAutomation.Evals.CheckHealth do
 
   @doc """
   The checks of `packs` that need a look, by what weighs most: `month` is what `month/2` counted,
-  `unsteady` the names of the checks whose answers differ, by their pack. A pack that is off is left out.
+  `unsteady` the entries (`MishkaAutomation.Evals.Packs.entry/2`) whose answers differ, by their pack. A pack that is off is left out.
   """
   @spec care([Packs.t()], %{key() => numbers()}, %{String.t() => Enumerable.t()}) :: [care()]
   def care(packs, month, unsteady) do
@@ -246,7 +233,8 @@ defmodule MishkaAutomation.Evals.CheckHealth do
       for %{off: nil} = pack <- packs,
           check <- pack.checks,
           numbers = month[{pack.key, check.id}],
-          flag = flag(numbers, check, check.name in (unsteady[pack.key] || [])),
+          flag =
+            flag(numbers, check, Packs.entry(pack.key, check.id) in (unsteady[pack.key] || [])),
           do: %{pack: pack, check: check, flag: flag, numbers: numbers}
 
     Enum.sort_by(found, &{rank(&1.flag), -&1.numbers.asked})

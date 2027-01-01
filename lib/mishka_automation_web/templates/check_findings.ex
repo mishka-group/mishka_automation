@@ -147,7 +147,7 @@ defmodule MishkaAutomationWeb.Templates.CheckFindings do
     case for(name <- names, Helpers.filter_value(state, name), do: name) do
       _kept when is_binary(words) -> {:words, words}
       [] -> nil
-      [:check] -> gettext("the check \"{$check}\"", check: Helpers.filter_value(state, :check))
+      [:check] -> gettext("this check")
       [:pack] -> gettext("this pack")
       [:workflow] -> gettext("this workflow")
       [:run] -> gettext("this run")

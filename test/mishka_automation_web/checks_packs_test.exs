@@ -116,7 +116,7 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
       for conn <- [as(ctx.admin), ctx.master_conn] do
         view = page(conn)
         row = pack("content") <> " [data-testid=checks-pack-check]"
-        assert has_element?(view, row <> " [data-testid=checks-pack-found]", "found")
+        assert has_element?(view, row <> " [data-testid=checks-pack-found]", words("1 new"))
 
         view |> element(pack("content") <> " [data-testid=checks-pack-open]") |> render_click()
         in_pack = Routes.checks_path(pack: "content")
@@ -149,7 +149,7 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
         # The browser keeps the part after the # for itself.
         assert_patch(
           view,
-          Routes.checks_path(tab: "findings", findings: "all", check: finding.check_name)
+          Routes.checks_path(tab: "findings", findings: "all", check: "content/" <> finding.check)
         )
 
         assert has_element?(view, "[data-testid=checks-findings-check]", finding.check_name)
@@ -514,13 +514,17 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
       workflow = workflow!(ctx, [%{"check" => "text.alt_text"}])
 
       view =
-        page(as(ctx.admin), tab: "findings", findings: "new", check: "Every image has alt text")
+        page(as(ctx.admin), tab: "findings", findings: "new", check: "step/text.alt_text")
 
-      assert has_element?(view, "[data-testid=checks-findings-check]", "Every image has alt text")
-      assert has_element?(view, "[data-testid=check-findings-empty]", "No new finding of")
+      # Nothing says its name yet.
+      assert has_element?(view, "[data-testid=checks-findings-check]", "one check")
+      assert has_element?(view, "[data-testid=checks-findings-none]")
 
-      ref = watch_telemetry([LivePage.settled_event()])
+      # Held while it happens, so that letting it go is one move of everything, read at once.
+      render_click(view, "live_hold", %{})
       run!(ctx, workflow)
+      ref = watch_telemetry([LivePage.settled_event()])
+      render_click(view, "live_release", %{})
       assert_receive {[:mishka_cms, :live_page, :settled], ^ref, _counts, _page}
       settled(view)
       assert has_element?(view, "[data-testid=check-finding]")
@@ -564,9 +568,8 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
 
     test "a view keeps the chips, a chip's × keeps the view, and the empty list offers both",
          ctx do
-      found!(ctx, [Packs.ref("content", "light")])
-      other = workflow!(ctx, [])
-      kept = [tab: "findings", findings: "fixed", pack: "content", workflow: other.id]
+      [%{workflow_id: id} | _more] = found!(ctx, [Packs.ref("content", "light")])
+      kept = [tab: "findings", findings: "fixed", pack: "content", workflow: id]
 
       for conn <- [as(ctx.admin), ctx.master_conn] do
         view = page(conn, kept)
@@ -584,9 +587,11 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
         view = page(conn, kept)
         press(view, "check-findings-all")
         assert_patch(view, Routes.checks_path(Keyword.put(kept, :findings, "all")))
-        press(view, "check-findings-every")
-        assert_patch(view, Routes.checks_path(tab: "findings", findings: "all"))
         assert has_element?(view, "[data-testid=check-finding]")
+
+        view = page(conn, kept)
+        press(view, "check-findings-every")
+        assert_patch(view, Routes.checks_path(tab: "findings", findings: "fixed"))
       end
     end
 

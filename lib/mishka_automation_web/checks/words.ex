@@ -182,8 +182,22 @@ defmodule MishkaAutomationWeb.Checks.Words do
         "What checks find is part of a workflow's runs, and you may not open workflows here."
       )
 
+  @doc "What the findings say when nothing was ever found of what they are kept to, `gone?` when it is not there."
+  @spec nothing(boolean()) :: %{title: String.t(), text: String.t()}
+  def nothing(true),
+    do: %{
+      title: gettext("There is no such thing here"),
+      text: gettext("What the address names was taken away, or it never was on this site.")
+    }
+
+  def nothing(false),
+    do: %{
+      title: gettext("It has found nothing yet"),
+      text: gettext("No finding is kept for what is picked above, in any view.")
+    }
+
   @doc """
-  What an empty list of findings says in the view `view` (`new`, `known`, `fixed`, `all`), kept to
+  What an empty list of findings says in the view `view` (`new`, `known`, `fixed`, `ended`, `all`), kept to
   `only` (its check, pack or workflow, in words) or to nothing.
   """
   @spec none(String.t(), String.t() | nil) :: %{title: String.t(), text: String.t()}
@@ -217,6 +231,12 @@ defmodule MishkaAutomationWeb.Checks.Words do
         )
     }
 
+  def none("ended", nil),
+    do: %{
+      title: gettext("Nothing ended without a repair"),
+      text: gettext("What a person let through, or whose run ended, is listed here.")
+    }
+
   def none(_all, nil),
     do: %{
       title: gettext("Nothing was found yet"),
@@ -237,5 +257,6 @@ defmodule MishkaAutomationWeb.Checks.Words do
 
   defp none_of("new", only), do: gettext("No new finding of {$only}", only: only)
   defp none_of("known", only), do: gettext("No known finding of {$only}", only: only)
+  defp none_of("ended", only), do: gettext("No ended finding of {$only}", only: only)
   defp none_of("fixed", only), do: gettext("No fixed finding of {$only}", only: only)
 end

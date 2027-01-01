@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
 
   import MishkaCmsCore.Localized, only: [unmark: 1]
 
+  alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Finding
   alias MishkaAutomationWeb.Checks.{Section, Words}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
@@ -283,10 +284,13 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
   end
 
   # A pack is one site's, so on All sites its drawer does not open.
-  defp to_check(%{pack: "" <> key, check_name: name}, %{all_sites: false}),
-    do: Section.tab_path("checks", %{"pack" => key, "check" => name})
+  defp to_check(%{asked_in: asked_in}, %{all_sites: false}) do
+    with "" <> entry <- Packs.first_entry(asked_in),
+         {pack, id} <- Packs.of_entry(entry),
+         do: Section.tab_path("checks", %{"pack" => pack, "check" => id})
+  end
 
-  defp to_check(_own, _context), do: nil
+  defp to_check(_finding, _context), do: nil
 
   defp to_pack(%{pack: "" <> key}, %{all_sites: false}),
     do: Section.tab_path("checks", %{"pack" => key})

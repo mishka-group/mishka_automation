@@ -9,9 +9,15 @@
   - A check's drawer shows the newest findings of that check, and a pack's drawer shows its checks and its workflows by
     name. "See all its findings" opens the tab Findings with the check, the pack or the workflow named as a chip; its ×
     takes that filter alone away.
-  - Findings have the view Fixed. A finding that was repaired, let through or stopped with its run says so, and no longer
-    stands under New. A finding's drawer leads to its check, its pack, its workflow, its step and its run.
-  - An empty list says which view and which filter is empty, with a button to the next place to look.
+  - Findings have the views Fixed and Ended: what was repaired, and what a person let through or whose run ended. New,
+    Known, Fixed and Ended make up All. A finding's drawer leads to its check, its pack, its workflow, its step and its run.
+  - A check that two packs ask keeps its own name, and what it finds counts for it in both. Its address stays the same
+    when it gets another name.
+  - A card of a pack says how many findings of a check are new, or that they are all known. "Lessons proposed" counts as
+    waiting only what the tab Lessons lists under "Waiting for a yes".
+  - An open prompt version is in the address too, so Back closes it and a link opens it.
+  - An empty list says which view and which filter is empty, with a button to the next place to look. An address that
+    names a check, a pack, a workflow or a run that is not there says so.
   - "Needs you now" stands under the loop: new findings that keep runs waiting, lessons that wait for a yes, prompts that
     came through shadow, and checks that need a look, each a press from where you settle it. The tabs say how much waits
     in them.

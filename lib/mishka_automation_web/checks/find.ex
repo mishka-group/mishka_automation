@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Checks.Find do
   alias MishkaAutomationWeb.Checks.Section
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
-  alias Phoenix.LiveView.Socket
+  alias Phoenix.LiveView.{JS, Socket}
 
   @doc "The words `q` of the address as the section keeps them: `q`, and `find_round`, a new box when they came from elsewhere."
   @spec follow(Socket.t(), term()) :: Socket.t()
@@ -48,7 +48,8 @@ defmodule MishkaAutomationWeb.Checks.Find do
         socket
 
       words ->
-        socket |> assign(:typed, words) |> Section.go(Map.merge(also, %{"q" => words}))
+        Section.go_page(Map.merge(also, %{"q" => words}))
+        assign(socket, :typed, words)
     end
   end
 
@@ -126,15 +127,20 @@ defmodule MishkaAutomationWeb.Checks.Find do
       <p :if={@choices == []} class="m-0 text-[12.5px] font-medium text-[#6f6d68]">
         {gettext("Nothing here to pick from yet.")}
       </p>
-      <.live_component
+      <div
         :if={@choices not in [nil, []]}
-        module={MishkaGervaz.Form.Web.Live}
-        id={"checks-pick-form-" <> @pick}
-        resource={ChecksPick}
-        current_user={@user}
-        submit={:external}
-        defaults={%{key: @pick, choices: @choices}}
-      />
+        id={"checks-picker-" <> @pick}
+        phx-mounted={JS.focus_first()}
+      >
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={"checks-pick-form-" <> @pick}
+          resource={ChecksPick}
+          current_user={@user}
+          submit={:external}
+          defaults={%{key: @pick, choices: @choices}}
+        />
+      </div>
     </div>
     """
   end

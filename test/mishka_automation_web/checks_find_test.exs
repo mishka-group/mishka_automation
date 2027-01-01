@@ -47,6 +47,17 @@ defmodule MishkaAutomationWeb.ChecksFindTest do
     settled(view)
   end
 
+  # What the picker of `key` offers once its box is pressed.
+  defp listed(view, key) do
+    press(view, "checks-pick-" <> key)
+
+    view
+    |> element("[data-testid=checks-picker] [id^=search-select-]")
+    |> render_hook("relation_focus", %{"filter" => "pick"})
+
+    view |> settled() |> element("[data-testid=checks-picker]") |> render() |> unmarked()
+  end
+
   defp pick(view, key, value) do
     press(view, "checks-pick-" <> key)
 
@@ -58,7 +69,7 @@ defmodule MishkaAutomationWeb.ChecksFindTest do
   end
 
   # A live run of a workflow `name` whose picture has no alt text, and what was found in it.
-  defp found!(ctx, name, project \\ nil) do
+  defp found!(ctx, name, given \\ []) do
     draft = %{
       "meta" => %{"name" => name},
       "triggers" => [%{"type" => "manual"}],
@@ -70,12 +81,12 @@ defmodule MishkaAutomationWeb.ChecksFindTest do
           "type" => "data.transform",
           "name" => "Write #{name}",
           "settings" => %{"set" => %{"text" => ~s(<img src="/#{name}.webp">)}},
-          "checks" => [Packs.ref("content", "light")]
+          "checks" => given[:checks] || [Packs.ref("content", "light")]
         }
       ]
     }
 
-    id = (project || ctx.project).id
+    id = (given[:project] || ctx.project).id
     workflow = published_workflow!(%{project_id: id, draft: draft}, opts(ctx))
     run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
     drain()
@@ -137,8 +148,7 @@ defmodule MishkaAutomationWeb.ChecksFindTest do
       found!(ctx, "Mugs")
       view = page(as(ctx.admin), @findings)
 
-      press(view, "checks-pick-workflow")
-      assert has_element?(view, "[data-testid=checks-picker]", "Mugs")
+      assert listed(view, "workflow") =~ "Mugs"
       press(view, "checks-pick-workflow")
       refute has_element?(view, "[data-testid=checks-picker]")
 
@@ -148,11 +158,11 @@ defmodule MishkaAutomationWeb.ChecksFindTest do
       refute has_element?(view, "[data-testid=checks-picker]")
       refute Enum.any?(rows(view), &(&1 =~ "Mugs"))
 
-      pick(view, "check", @alt)
+      pick(view, "check", "content/text.alt_text")
+      assert has_element?(view, "[data-testid=checks-findings-check]", @alt)
       assert Enum.all?(rows(view), &(&1 =~ @alt))
 
-      press(view, "checks-pick-pack")
-      assert has_element?(view, "[data-testid=checks-picker]", "Content")
+      assert listed(view, "pack") =~ "Content"
 
       view
       |> element("[data-testid=checks-picker] form")
@@ -167,7 +177,7 @@ defmodule MishkaAutomationWeb.ChecksFindTest do
          ctx do
       found!(ctx, "Tulips")
       theirs = create_project!(actor: ctx.admin, tenant: ctx.site.id)
-      found!(ctx, "Mugs", theirs)
+      found!(ctx, "Mugs", project: theirs)
       member = person(ctx, ["admin:dashboard:automation:workflow"])
 
       MishkaAutomation.add_member!(
@@ -176,15 +186,101 @@ defmodule MishkaAutomationWeb.ChecksFindTest do
       )
 
       view = page(as(member), @findings)
-      press(view, "checks-pick-workflow")
-      assert has_element?(view, "[data-testid=checks-picker]", "Mugs")
-      refute has_element?(view, "[data-testid=checks-picker]", "Tulips")
+      offered = listed(view, "workflow")
+      assert offered =~ "Mugs"
+      refute offered =~ "Tulips"
 
       AdminSite.keep(ctx.master, AdminSite.all())
       view = page(ctx.master_conn, @findings)
-      press(view, "checks-pick-workflow")
-      assert has_element?(view, "[data-testid=checks-picker]", "Tulips")
+      assert listed(view, "workflow") =~ "Tulips"
     end
+
+    test "one of a check that two packs ask counts for it in both, and each leads to it", ctx do
+      {:ok, pack} = Scope.create(CheckPack, :make, %{name: "House rules"}, ctx.admin, ctx.site.id)
+      alt = %{check: "text.alt_text", from: "light"}
+      {:ok, %{checks: [%{"id" => id}]}} = Scope.update(pack, :add_check, %{check: alt}, ctx.admin)
+      refs = [Packs.ref("content", "light"), Packs.ref(pack.key, "light")]
+      found!(ctx, "Tulips", checks: refs)
+
+      for conn <- [as(ctx.admin), ctx.master_conn],
+          {key, id} <- [{"content", "text.alt_text"}, {pack.key, id}] do
+        view = page(conn, %{"pack" => key, "check" => id})
+        assert text(view, "checks-check-found") =~ "1 of 1"
+        assert has_element?(view, "[data-testid=checks-check-month]", "1")
+        press(view, "checks-check-findings")
+        assert [row] = rows(view)
+        assert row =~ @alt
+        refute row =~ "(in"
+        assert has_element?(view, "[data-testid=checks-findings-check]", @alt)
+      end
+
+      # From the finding back to its check.
+      view = page(as(ctx.admin), Map.put(@findings, "pack", pack.key))
+      view |> element("[data-testid=check-finding]") |> render_click()
+      settled(view)
+      press(view, "checks-finding-to-check")
+      assert has_element?(view, "[data-testid=checks-check-drawer]")
+
+      # Two checks of one name say their packs.
+      view = page(as(ctx.admin), @findings)
+      found!(ctx, "Mugs", checks: [Packs.ref(pack.key, "light")])
+      picker = listed(view, "check")
+      assert picker =~ @alt <> " · Content"
+      assert picker =~ @alt <> " · House rules"
+    end
+
+    test "of what is not there, or never found anything, no view is offered", ctx do
+      found!(ctx, "Tulips")
+
+      for {query, says} <- [
+            {%{"check" => "nope"}, "There is no such thing here"},
+            {%{"check" => "content/nope"}, "There is no such thing here"},
+            {%{"pack" => "made.nope"}, "There is no such thing here"},
+            {%{"check" => "content/text.links"}, "It has found nothing yet"}
+          ] do
+        view = page(as(ctx.admin), Map.put(query, "tab", "findings"))
+        assert has_element?(view, "[data-testid=checks-findings-none]", says)
+        refute has_element?(view, "[data-testid=check-findings-all]")
+        press(view, "checks-findings-every")
+        refute rows(view) == []
+      end
+    end
+
+    test "New, Known, Fixed and Ended make up All, and what a stopped run left is under Ended",
+         ctx do
+      %{run: run} = found!(ctx, "Tulips")
+      found!(ctx, "Mugs")
+      MishkaAutomation.cancel_run!(MishkaAutomation.get_run!(run.id, opts(ctx)), opts(ctx))
+      drain()
+
+      view = page(as(ctx.admin), @findings)
+      counts = Map.new(~w(new known fixed ended all), &{&1, count(view, &1)})
+      assert %{"ended" => ended, "new" => new, "all" => all} = counts
+      assert ended > 0 and new > 0
+      assert counts |> Map.delete("all") |> Map.values() |> Enum.sum() == all
+
+      press(view, "checks-findings-view-ended")
+      assert length(rows(view)) == ended
+      assert Enum.all?(rows(view), &(&1 =~ "Tulips"))
+    end
+
+    defp count(view, name) do
+      [count] =
+        Regex.run(~r/(\d+)\s*$/, text(view, "checks-findings-view-" <> name),
+          capture: :all_but_first
+        )
+
+      String.to_integer(count)
+    end
+
+    defp text(view, testid),
+      do:
+        view
+        |> element("[data-testid=#{testid}]")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.text()
+        |> unmarked()
 
     test "a finding's drawer leads to all of its run", ctx do
       %{run: run} = found!(ctx, "Tulips")
