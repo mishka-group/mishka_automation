@@ -55,6 +55,9 @@ defmodule MishkaAutomationWeb.UIAdapter do
       empty; the same markup with the design's icon.
     * `alert/1` with `type: :neutral`: the design's grey info box, without the stock icon, title
       and `role="alert"`.
+    * `alert/1` of a refused save (a form's sentences that no field shows): the stock one is a
+      16px padded box with 14px text and a 20px icon that touches the field over it; here it is a
+      small box 15px under the field, its icon on the first line, still `role="alert"`.
     * `upload_file_input/1`: the stock one also lists the raw file endings and MIME types it takes;
       an upload here says them in words, in its description.
     * `question/1` with nothing to type: the design's confirm is 484px wide with a Space Grotesk
@@ -164,6 +167,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
         "px-6 pt-[18px] pb-5",
         "[&_[data-role=gervaz-form-steps]]:-mx-6 [&_[data-role=gervaz-form-steps]]:mb-[18px] [&_[data-role=gervaz-form-steps]]:border-b [&_[data-role=gervaz-form-steps]]:border-[#f0efea] [&_[data-role=gervaz-form-steps]]:-mt-[18px] [&_[data-role=gervaz-form-steps]]:px-6 [&_[data-role=gervaz-form-steps]]:pt-0",
         "[&_form_.grid.gap-4]:gap-y-[15px] [&_.grid>div:has(>[data-role=gervaz-hidden-field]:only-child)]:hidden",
+        "[&_[id$=-form-errors]:not(:has(~div))]:mb-0",
         assigns[:steady] == true &&
           "sm:h-[min(460px,calc(100dvh-240px))] sm:flex-none overflow-y-auto"
       ]
@@ -656,6 +660,19 @@ defmodule MishkaAutomationWeb.UIAdapter do
       ]}
     >
       {@content}
+    </div>
+    """
+  end
+
+  def alert(%{type: :error, inner_block: [_ | _]} = assigns) do
+    ~H"""
+    <div
+      data-role="automation-refusal"
+      role="alert"
+      class="mt-[15px] flex items-start gap-2 rounded-[10px] border border-[#f0d5dc] bg-[#fdf4f6] px-3 py-2 text-xs leading-[1.45] font-semibold text-[#a23a52] [overflow-wrap:anywhere]"
+    >
+      <Components.glyph name="info" size={13} class="mt-[2px] flex-none" />
+      <div class="min-w-0 flex-auto [&_p]:m-0">{render_slot(@inner_block)}</div>
     </div>
     """
   end

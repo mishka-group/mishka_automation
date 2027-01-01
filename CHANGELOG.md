@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- "Run now" of a paused workflow says before the press that it starts nothing, with "Turn it on" for who may, and the
+  box of a refused save is small and stands apart from the fields, in every form.
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
 - A role picked under "Add people" of a project is gone after its drawer was closed with Discard.
 - The Overview says what it counts: today's share is of the runs that ended, as the pulse's is, a spend under a dollar
