@@ -34,6 +34,7 @@ defmodule MishkaAutomation.StepType.HealthCheck do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Html
   alias MishkaAutomation.StepType.Net
 
   @impl MishkaAutomation.StepType
@@ -239,14 +240,16 @@ defmodule MishkaAutomation.StepType.HealthCheck do
 
   defp described(%{body: body} = response, true) when is_binary(body) do
     case response |> Req.Response.get_header("content-type") |> Enum.join() do
-      "text/html" <> _charset -> body |> LazyHTML.from_document() |> named()
+      "text/html" <> _charset -> named(Html.document(body))
       _no_page -> :ok
     end
   end
 
   defp described(_response, _not_asked), do: :ok
 
-  defp named(page) do
+  defp named({:error, sentence}), do: sentence
+
+  defp named({:ok, page}) do
     title = page |> LazyHTML.query("head title") |> LazyHTML.text()
 
     descriptions =

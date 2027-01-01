@@ -42,6 +42,12 @@ defmodule MishkaAutomation.Evals.Check.Read do
     end
   end
 
+  @doc "What `judge` says of a text that could be read, or no result and why it could not."
+  @spec known({:ok, term()} | {:error, String.t()}, (term() -> Verdict.answer())) ::
+          Verdict.answer()
+  def known({:ok, read}, judge), do: judge.(read)
+  def known({:error, sentence}, _judge), do: Verdict.no_result(sentence)
+
   @doc "The verdict of a rule about something that is not there."
   @spec missing(map(), String.t()) :: Verdict.answer()
   def missing(%{"failed" => failed}, path),
