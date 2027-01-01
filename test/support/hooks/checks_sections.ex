@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Test.Hooks.ChecksSection do
   @moduledoc """
   A test extension that adds a section to Checks and learning (`"automation.checks"`, kind
-  `:panel`, area `"proof"`) and a head button: a live component that shows what the page gives and
+  `:panel`), which names no tab and so brings its own, and a head button that opens it: a live component that shows what the page gives and
   tells it, and presses everything a section may ask of the page
   (`MishkaAutomationWeb.Checks.Section`).
   """
@@ -22,7 +22,6 @@ defmodule MishkaAutomation.Test.Hooks.ChecksSection do
       key: "test.checks",
       label: "Audits",
       order: 25,
-      area: "proof",
       component: __MODULE__
     }
 
@@ -30,7 +29,13 @@ defmodule MishkaAutomation.Test.Hooks.ChecksSection do
   end
 
   def call(%{page: "automation.checks", kind: :header_action, parts: parts} = data),
-    do: {:reply, %{data | parts: parts ++ [%{key: "test.audit", label: "New audit", order: 10}]}}
+    do:
+      {:reply,
+       %{
+         data
+         | parts:
+             parts ++ [%{key: "test.audit", label: "New audit", order: 10, area: "test.checks"}]
+       }}
 
   def call(data), do: {:reply, data}
 
@@ -91,8 +96,39 @@ defmodule MishkaAutomation.Test.Hooks.ChecksSection do
 end
 
 defmodule MishkaAutomation.Test.Hooks.ChecksSectionsHidden do
-  @moduledoc "A test plugin on `\"checks:sections\"` that hides the page's loop."
+  @moduledoc """
+  A test plugin on `"checks:sections"` that hides the page's loop and its tab Prompts, and puts the
+  tab Findings first under a name of its own.
+  """
 
-  def call(%{sections: sections} = data),
-    do: {:reply, %{data | sections: Enum.reject(sections, &(&1.key == "automation.checks.loop"))}}
+  def call(%{sections: sections, tabs: tabs} = data) do
+    {[findings], others} = Enum.split_with(tabs, &(&1.key == "findings"))
+
+    {:reply,
+     %{
+       data
+       | sections: Enum.reject(sections, &(&1.key == "automation.checks.loop")),
+         tabs: [%{findings | label: "Problems"} | Enum.reject(others, &(&1.key == "prompts"))]
+     }}
+  end
+end
+
+defmodule MishkaAutomation.Test.Hooks.ChecksFindingsSection do
+  @moduledoc "A test extension whose section joins the tab Findings of Checks and learning."
+
+  alias MishkaAutomation.Test.Hooks.ChecksSection
+
+  def call(%{page: "automation.checks", kind: :panel, parts: parts} = data) do
+    part = %{
+      key: "test.joined",
+      label: "Audits",
+      order: 5,
+      area: "findings",
+      component: ChecksSection
+    }
+
+    {:reply, %{data | parts: parts ++ [part]}}
+  end
+
+  def call(data), do: {:reply, data}
 end

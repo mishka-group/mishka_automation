@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Coding.Step.SessionSetup do
   @moduledoc """
   The Setup of a Coding agent step (`MishkaAutomation.Coding.Step.Session`): the machine or the agent, the task, the
-  values it works with, the fields of its answer, the fix rounds and the hours it waits; and for work on
+  values it works with, the skills its agent follows, the fields of its answer, the fix rounds and the hours it waits; and for work on
   code the connection, the repositories it reaches (`MishkaAutomation.Coding.RepositoryPicker`) and the
   checks. Saved as it is typed (`MishkaAutomation.Builder.Typed`).
   """
@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   alias MishkaAutomation.Coding.WorkRows
   alias MishkaAutomation.{Plugins, Shapes}
   alias MishkaAutomation.Workflow.RunsOn
+  alias MishkaAutomationWeb.Builder.Picks
   alias MishkaAutomationWeb.Coding.TaskChoices, as: Choices
   alias MishkaAutomationWeb.FormState
 
@@ -216,6 +217,15 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
           value_rows("{{input.rows}}")
         end
 
+        field :skills, Picks do
+          readonly &AskSetup.looking?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Skills") end
+            extra %{reader: :agent}
+          end
+        end
+
         field :fields, :nested do
           live_errors true
           readonly &AskSetup.looking?/1
@@ -386,6 +396,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
     attribute :choices, :string, public?: true, constraints: [max_length: 300]
     attribute :input, {:array, :map}, public?: true, default: []
     attribute :fields, {:array, :map}, public?: true, default: []
+    attribute :skills, :map, public?: true
     attribute :rounds, :integer, public?: true, constraints: [min: 0, max: 5]
     attribute :hours, :integer, public?: true, constraints: [min: 1, max: 72]
     attribute :trusted, :boolean, public?: true, default: false
@@ -460,6 +471,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
       choices: settings["choices"],
       input: List.wrap(settings["input"]),
       fields: settings["fields"] |> List.wrap() |> Enum.map(&WorkRows.kinded/1),
+      skills: %{"skills" => List.wrap(settings["skills"])},
       rounds: settings["rounds"],
       hours: settings["hours"],
       trusted: settings["trusted"] == true
@@ -495,6 +507,10 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   defp setting("machine", picked), do: {:ok, Choices.picked(picked)}
 
   defp setting("checks", keys), do: {:ok, keys |> List.wrap() |> Enum.reject(&(&1 in [nil, ""]))}
+
+  defp setting("skills", %{"skills" => names}) when is_list(names),
+    do: {:ok, names |> Enum.filter(&is_binary/1) |> Enum.uniq()}
+
   defp setting("trusted", value), do: {:ok, value in [true, "true", "on"]}
   defp setting("input", rows), do: {:ok, Rows.kept(rows, &WorkRows.value/1)}
   defp setting("fields", rows), do: {:ok, Rows.kept(rows, &Rows.field/1)}

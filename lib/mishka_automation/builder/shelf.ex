@@ -2,11 +2,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.AI.Builder.Shelf do
+defmodule MishkaAutomation.Builder.Shelf do
   @moduledoc """
-  What the pickers of an AI step (`MishkaAutomationWeb.AI.Inspector.Picks`) and the Tools and
+  What the pickers of a step (`MishkaAutomationWeb.Builder.Picks`) and the Tools and
   Skills tabs of the Builder's Library (`MishkaAutomationWeb.AI.Library`) list: the hub's tools a
-  site offers and the skills an AI step of it may load. Each entry is
+  site offers and the skills a step of it may load. Each entry is
   `%{name:, title:, sub:, source:, group:, risk:, held:, owner?:}`.
 
   `group` is where the Library lists it (`place/1`): a tool of the CMS (`:cms`), of Knowledge or the
@@ -20,14 +20,14 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   other workflows (`MishkaAutomation.Skills.Access`). `shut?/1` is whether it cannot be picked.
 
   `owner?` is false for a tool the workflow's owner may not use
-  (`MishkaAutomation.AI.Builder.OwnerReach`): a run nobody starts by hand goes on without it.
+  (`MishkaAutomation.Builder.OwnerReach`): a run nobody starts by hand goes on without it.
 
   `tokens` is what a skill adds to each call of the step (its `SKILL.md`), and `more` what its other
   files hold, sent only when the model asks for one; both nil for a tool.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.AI.Builder.OwnerReach
+  alias MishkaAutomation.Builder.OwnerReach
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.{Skills, Tools}
   alias MishkaAutomation.Skills.Access
@@ -53,7 +53,8 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   one read of the site's outside servers; skills from one read of the site's and the
   global rows, those with a live version, and the plugins' skills. `about` may say `workflow_id:`
   (nil for one not saved yet): then its owner is read too, for a tool's `owner?`, and its project
-  and owner when a skill is kept for some workflows.
+  and owner when a skill is kept for some workflows. For a coding task with no workflow it says
+  `project_id:`, and `viewer` is who makes it.
   """
   @spec read(:tools | :skills, String.t(), map(), keyword()) :: [entry()]
   def read(kind, site_id, viewer, about \\ [])
@@ -138,18 +139,24 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   defp beyond(_tools, _site_id, _viewer, _no_workflow), do: MapSet.new()
 
   # The skills kept for other workflows than this one, which is read only when one is kept at all.
-  defp kept(rows, site_id, viewer, workflow_id: id) do
+  defp kept(rows, site_id, viewer, workflow_id: id),
+    do: shut_to(rows, fn -> Access.of(id, site_id, viewer) end)
+
+  defp kept(rows, _site_id, viewer, project_id: id),
+    do: shut_to(rows, fn -> %{project_id: id, owner_id: viewer.id} end)
+
+  defp kept(_rows, _site_id, _viewer, _no_workflow), do: []
+
+  defp shut_to(rows, of) do
     case Enum.reject(rows, &(&1.who == :site)) do
       [] ->
         []
 
       some ->
-        of = Access.of(id, site_id, viewer)
+        of = of.()
         for row <- some, not Access.open?(row, of), do: row.slug
     end
   end
-
-  defp kept(_rows, _site_id, _viewer, _no_workflow), do: []
 
   @doc "Whether `entry` cannot be put on a step: a rule keeps it from every agent, or it is kept for others."
   @spec shut?(entry()) :: boolean()

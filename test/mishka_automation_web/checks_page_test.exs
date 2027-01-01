@@ -27,13 +27,14 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
 
   alias MishkaAutomation.{KnowledgeNote, Scope, Wait}
   alias MishkaAutomation.Learning.Week
-  alias MishkaAutomation.Test.Hooks.{ChecksSection, ChecksSectionsHidden}
+  alias MishkaAutomation.Test.Hooks.{ChecksFindingsSection, ChecksSection, ChecksSectionsHidden}
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @checks "admin:dashboard:automation:checks"
+  @query Application.compile_env!(:mishka_cms_core, :repo).config()[:telemetry_prefix] ++ [:query]
 
   defp as(user), do: log_in(build_conn_for_host(), user)
 
@@ -71,6 +72,17 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
         event: "changed",
         payload: %{}
       })
+
+  @mine "test.checks"
+
+  defp shown(view),
+    do:
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid^=checks-section-]")
+      |> LazyHTML.attribute("data-testid")
+      |> Enum.map(&(&1 |> String.split(".") |> List.last()))
 
   defp press(view, testid), do: view |> element("[data-testid=#{testid}]") |> render_click()
 
@@ -228,17 +240,17 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
       admin = person(ctx, [@checks])
 
       for conn <- [ctx.master_conn, as(admin)] do
-        view = open(conn, Routes.checks_path(audit: "six"))
+        view = open(conn, Routes.checks_path(tab: @mine, audit: "six"))
         assert has_element?(view, "[data-testid=test-checks][data-site='#{ctx.site.id}']")
         assert view |> element("[data-testid=test-checks]") |> render() =~ "six"
       end
     end
 
     test "changes the address, opens its drawer and asks through the page", ctx do
-      view = open(ctx.master_conn, Routes.checks_path(lessons: "active"))
+      view = open(ctx.master_conn, Routes.checks_path(tab: @mine, lessons: "active"))
 
       press(view, "test-checks-go")
-      assert_patch(view, Routes.checks_path(audit: "seven", lessons: "active"))
+      assert_patch(view, Routes.checks_path(tab: @mine, audit: "seven", lessons: "active"))
 
       press(view, "test-checks-open")
       assert_push_event(view, "gervaz:exec-js", %{target: "test-checks-drawer"})
@@ -257,6 +269,7 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
 
     test "hears a head button, its own topics and the page's, a burst once", ctx do
       view = open(ctx.master_conn)
+      refute has_element?(view, "[data-testid=test-checks]")
       press(view, "checks-head-test\\.audit")
       assert [head] = heard(view)
       assert head =~ ":head" and head =~ "test.audit"
@@ -276,7 +289,7 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
     end
 
     test "waits while the page is paused, and may have missed anything on Resume", ctx do
-      view = open(ctx.master_conn)
+      view = open(ctx.master_conn, Routes.checks_path(tab: @mine))
       render_click(view, "live_hold", %{})
       ref = watch_telemetry([LivePage.settled_event()])
       broadcast(hd(ChecksSection.topics(ctx.site.id)))
@@ -287,11 +300,112 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
       assert heard(view) == ["moved everything"]
     end
 
-    test "another plugin on checks:sections hides the page's own loop", ctx do
+    test "another plugin on checks:sections hides the page's own loop and a tab, and moves one",
+         ctx do
       :ok = plug_in("checks:sections", ChecksSectionsHidden)
       view = open(ctx.master_conn)
       refute has_element?(view, "[data-testid=checks-loop]")
-      assert has_element?(view, "[data-testid=test-checks]")
+      assert tabs(view) == ~w(findings checks lessons test.checks)
+
+      assert has_element?(
+               view,
+               "[data-testid=checks-tabs-findings][aria-selected=true]",
+               "Problems"
+             )
+
+      refute has_element?(view, "[data-testid=checks-versions]")
+    end
+
+    test "one that names a tab stands in it by its order, and brings none", ctx do
+      :ok = plug_in("dashboard:page_parts", ChecksFindingsSection)
+      view = open(ctx.master_conn, Routes.checks_path(tab: "findings"))
+      assert shown(view) == ~w(loop joined findings)
+      refute "test.joined" in tabs(view)
+    end
+  end
+
+  defp tabs(view),
+    do:
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=checks-tabs] [role=tab]")
+      |> LazyHTML.attribute("data-testid")
+      |> Enum.map(&String.replace_prefix(&1, "checks-tabs-", ""))
+
+  describe "the tabs" do
+    test "each has an address, draws its sections alone, and an unknown word opens the first",
+         ctx do
+      for conn <- [ctx.master_conn, ctx |> person(["admin:dashboard:automation:*"]) |> as()] do
+        view = open(conn)
+        assert tabs(view) == ~w(checks findings lessons prompts)
+        assert shown(view) == ~w(loop packs judge)
+
+        for {tab, there} <- [
+              {"findings", ~w(loop findings)},
+              {"lessons", ~w(loop lessons)},
+              {"prompts", ~w(loop versions)},
+              {"checks", ~w(loop packs judge)}
+            ] do
+          press(view, "checks-tabs-" <> tab)
+          assert_patch(view, Routes.checks_path(tab: tab))
+          assert view |> settled() |> shown() == there
+          assert has_element?(view, "[data-testid=checks-tabs-#{tab}][aria-selected=true]")
+        end
+
+        assert conn |> open(Routes.checks_path(tab: "nowhere")) |> shown() ==
+                 ~w(loop packs judge)
+      end
+    end
+
+    test "a tab that is not shown reads nothing", ctx do
+      tables = fn path ->
+        ref = watch_telemetry([@query])
+        open(ctx.master_conn, path)
+        :telemetry.detach(ref)
+        sources(ref)
+      end
+
+      findings = "mishka_automation_findings"
+      packs = "mishka_automation_check_packs"
+      assert packs in tables.(Routes.checks_path())
+      on_findings = tables.(Routes.checks_path(tab: "findings"))
+      assert findings in on_findings
+      refute packs in on_findings
+      on_prompts = tables.(Routes.checks_path(tab: "prompts"))
+      refute packs in on_prompts or findings in on_prompts
+    end
+
+    defp sources(ref) do
+      receive do
+        {@query, ^ref, _measured, %{source: source}} -> [source | sources(ref)]
+      after
+        0 -> []
+      end
+    end
+
+    test "a window of the tab that is left closes with it", ctx do
+      view = open(ctx.master_conn, Routes.checks_path(new: "pack"))
+      assert has_element?(view, "[data-testid=checks-new-pack-save]")
+      press(view, "checks-tabs-lessons")
+      settled(view)
+      refute has_element?(view, "[data-testid=checks-new-pack-save]")
+      press(view, "checks-tabs-checks")
+      refute has_element?(view, "[data-testid=checks-new-pack-save]")
+    end
+
+    test "on All sites one line says what is one site's, and Findings is there", ctx do
+      AdminSite.keep(ctx.master, AdminSite.all())
+      view = open(as(ctx.master))
+      assert has_element?(view, "[data-testid=checks-all-sites]")
+      assert shown(view) == ~w(loop)
+      view |> element("[data-testid=checks-pick-site] a") |> render_click()
+      assert view |> settled() |> shown() == ~w(loop findings)
+
+      for tab <- ~w(lessons prompts) do
+        view = open(as(ctx.master), Routes.checks_path(tab: tab))
+        assert has_element?(view, "[data-testid=checks-pick-site]")
+      end
     end
   end
 end

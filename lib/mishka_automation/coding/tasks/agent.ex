@@ -49,8 +49,32 @@ defmodule MishkaAutomation.Coding.Tasks.Agent do
     end
 
     action :read_context, :map do
-      description "What you need for a task you claimed: what is wanted, the input to work with, the shape your output must have, how to work and, when it has a repository, its branch and the checks it must pass."
+      description "What you need for a task you claimed: what is wanted, the input to work with, the shape your output must have, how to work and, when it has a repository, its branch and the checks it must pass. skills are the rules of the site you follow."
       argument :task_id, :uuid, allow_nil?: false, description: "The task you claimed."
+      run Tool
+    end
+
+    action :read_skill, :map do
+      description "Reads one file of a skill of your task: one its files name in tasks.context, or SKILL.md, its instructions. A long one comes in parts."
+      argument :task_id, :uuid, allow_nil?: false, description: "The task you claimed."
+
+      argument :skill, :string,
+        allow_nil?: false,
+        constraints: [max_length: 40],
+        description: "The skill's name, as tasks.context gives it."
+
+      argument :path, :string,
+        allow_nil?: false,
+        default: "SKILL.md",
+        constraints: [max_length: 200],
+        description: "The file's path, as its skill names it."
+
+      argument :part, :integer,
+        allow_nil?: false,
+        default: 1,
+        constraints: [min: 1],
+        description: "Which part of a long file."
+
       run Tool
     end
 

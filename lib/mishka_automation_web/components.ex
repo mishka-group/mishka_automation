@@ -1460,7 +1460,8 @@ defmodule MishkaAutomationWeb.Components do
 
   @doc """
   Cards with a coloured dot, one per `%{title: "Permission", note: "May this person…", tone: :ok}`
-  (`:note` and `:tone` may be left out; tones as `drawer_note/1`).
+  (`:note` and `:tone` may be left out; tones as `drawer_note/1`). One with `:patch` or `:navigate` is
+  a link, with an arrow; `:testid` names it.
   """
   attr(:items, :list, required: true)
   attr(:roomy, :boolean, default: false, doc: "as a block of a record page lays them out")
@@ -1474,12 +1475,17 @@ defmodule MishkaAutomationWeb.Components do
 
     ~H"""
     <div class={["flex flex-col", (@roomy && "gap-2 px-5 pb-4") || "gap-1.5"]}>
-      <div
+      <.dynamic_tag
         :for={item <- @items}
+        tag_name={if item[:patch] || item[:navigate], do: "a", else: "div"}
+        {item_link(item)}
         class={[
           "flex items-start gap-2.5 border border-[#ecebe6] bg-[#faf9f6]",
-          (@roomy && "rounded-xl px-3 py-2.5") || "rounded-[11px] px-[11px] py-[9px]"
+          (@roomy && "rounded-xl px-3 py-2.5") || "rounded-[11px] px-[11px] py-[9px]",
+          (item[:patch] || item[:navigate]) &&
+            "mk-row no-underline hover:border-[#dcdbf5] max-[640px]:min-h-11"
         ]}
+        data-testid={item[:testid]}
       >
         <span class={["mt-[5px] size-2 flex-none rounded-full", item.dot]}></span>
         <span class="min-w-0 flex-auto">
@@ -1493,10 +1499,25 @@ defmodule MishkaAutomationWeb.Components do
             {item.note}
           </span>
         </span>
-      </div>
+        <span
+          :if={item[:patch] || item[:navigate]}
+          class="mt-0.5 flex-none text-[#8a877f]"
+          aria-hidden="true"
+        >
+          <.glyph name="chevr" size={13} />
+        </span>
+      </.dynamic_tag>
     </div>
     """
   end
+
+  defp item_link(%{patch: "" <> to}),
+    do: [href: to, "data-phx-link": "patch", "data-phx-link-state": "push"]
+
+  defp item_link(%{navigate: "" <> to}),
+    do: [href: to, "data-phx-link": "redirect", "data-phx-link-state": "push"]
+
+  defp item_link(_plain), do: []
 
   @doc """
   Code on the dark block, with a Copy button (the `CopyToClipboard` hook) when it has an `id`.

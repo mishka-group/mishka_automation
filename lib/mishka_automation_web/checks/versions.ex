@@ -14,13 +14,13 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   back with a reason (`MishkaAutomation.VersionShare`). A version that went live without a stage shows it as
   passed over.
 
-  It is a section of Checks and learning (`MishkaAutomationWeb.Checks.Section`) and reads `prompt`
+  It is the section of the tab Prompts (`MishkaAutomationWeb.Checks.Section`), one site's own, and reads `prompt`
   (`workflow:step`, the one published last when it names none) and `versions` (`all` for every one)
   from the address.
 
   ## Test ids
 
-  `checks-versions`, `checks-versions-<pick|sites|role|empty|error|loading|more|foot|set|worn|suite>`, each
+  `checks-versions`, `checks-versions-<pick|role|empty|error|loading|more|foot|set|worn|suite>`, each
   `checks-version` (`data-number`, `data-state`) with its `checks-version-<count|mark|track|says>`, and in the
   drawer `checks-version-<drawer|lines|others|evals|shadow|shadow-start|shadow-stop|share|share-start|share-stop>`
   and the windows `checks-shadow` and `checks-share` (`checks-share-<acts|steps|pace|over|over-press>`).
@@ -74,6 +74,10 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     do:
       Topics.workflows(site_id) ++
         Topics.eval_runs(site_id) ++ Topics.shadows(site_id) ++ Topics.shares(site_id)
+
+  @doc "A prompt is one site's own."
+  @spec one_site?() :: true
+  def one_site?, do: true
 
   @impl true
   def mount(socket),
@@ -365,7 +369,6 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   def render(assigns) do
     assigns =
       assign(assigns,
-        one_site?: is_binary(assigns.context.site_id),
         live: assigns.read && Enum.find(assigns.read.versions, &(&1.state == :live)),
         picked: assigns.read && assigns.read.picked
       )
@@ -398,14 +401,11 @@ defmodule MishkaAutomationWeb.Checks.Versions do
           </div>
         </Section.head>
 
-        <.line :if={!@one_site?} testid="checks-versions-sites">
-          {gettext("A prompt is one site's own. Pick a site at the top to see its versions.")}
-        </.line>
-        <.line :if={@one_site? and !@reads?} testid="checks-versions-role">
+        <.line :if={!@reads?} testid="checks-versions-role">
           {gettext("A prompt belongs to a workflow, and your role does not open Workflows.")}
         </.line>
 
-        <div :if={@one_site? and @reads?} class="mt-[13px]" aria-busy={is_nil(@read) && "true"}>
+        <div :if={@reads?} class="mt-[13px]" aria-busy={is_nil(@read) && "true"}>
           <Section.failed
             :if={@failed?}
             title={gettext("The versions could not be read")}
@@ -426,6 +426,9 @@ defmodule MishkaAutomationWeb.Checks.Versions do
           </.line>
           <.line :if={@read && !@picked && !@read.asked?} testid="checks-versions-empty">
             {gettext("No live workflow has a step that asks a model yet.")}
+            <.link navigate={Routes.workflows_path()} class="font-bold text-[#4f4bcc]">
+              {gettext("Open Workflows")}
+            </.link>
           </.line>
           <div
             :if={@picked}
@@ -449,7 +452,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
           </ul>
           <.link
             :if={@read && @read.more?}
-            patch={Section.path(@context, %{"versions" => "all"}) <> "#prompt-versions"}
+            patch={Section.path(@context, %{"versions" => "all"})}
             class="mt-2.5 inline-flex text-[12px] font-bold text-[#4f4bcc] no-underline hover:underline"
             data-testid="checks-versions-more"
           >

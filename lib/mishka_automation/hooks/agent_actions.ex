@@ -805,6 +805,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :for_step,
              :for_eval,
              :next_round,
+             :holding_skill,
              :drop,
              :given,
              :tell_step,
@@ -997,6 +998,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {SkillFile, [:read], @primary},
           {SkillFile, [:live], "the live files an AI step sends, read by the step itself"},
           {SkillFile, [:at_versions], "the files of a draft an eval run tries"},
+          {SkillFile, [:of_versions],
+           "the files of the versions a coding task keeps; its agent reads them with tasks.context and tasks.skill"},
           {SkillFile, [:write], "a version's file, written only by its version's write"},
           {SkillUse, :all, @engine}
         ] ++

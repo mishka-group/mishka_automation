@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   | `nobody_can_answer` | an approval or a question, no AI step, that names only people, itself or as the workflow does for it (`MishkaAutomation.Workflow.Answerers`), and none of them can open Decisions: its cards wait for a full admin. A role or a permission it names counts as somebody |
   | `ai_never_allowed` | an agent step that names a tool the site never allows in a workflow, at any level (`MishkaAutomation.BlockRule`): its model never sees it and no approval changes it. Said once a step, each tool named |
   | `ai_tool_stopped` | an agent step that names a tool the site turned off or set to Never in the Library: its model never sees it, so the agent works without it. Read from the settings' memory, no query |
-  | `ai_not_for_owner` | an agent step that names a tool the workflow's owner may not use (`MishkaAutomation.AI.Builder.OwnerReach`): a run that acts as them goes on without it, or ends `no_tools`. A run another person starts has that person's rights, and the words say so |
+  | `ai_not_for_owner` | an agent step that names a tool the workflow's owner may not use (`MishkaAutomation.Builder.OwnerReach`): a run that acts as them goes on without it, or ends `no_tools`. A run another person starts has that person's rights, and the words say so |
   | `model_left_out` | a step on a job whose second model did not pass Safety (`MishkaAutomation.Evals.Safety.left_out/2`): that one answers nothing, and the publish goes on. Where the site stops there it is the to-do item `model_unsafe` instead |
   | `ai_skill_kept` | a step names a skill its site keeps for other workflows (`MishkaAutomation.Skills.Access`), as its live version does: it goes on using it. A step that newly names one is the to-do item of the same rule, which holds the publish |
   | `ai_outside_changes` | an agent step a start from outside reaches, with tools that change something and ask nobody, each named. "Ask before them" (`ask_before/1`) puts them in the step's `ask_before` |
@@ -55,10 +55,11 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
   require Ash.Query
 
-  alias MishkaAutomation.AI.Builder.{Offers, OwnerReach}
+  alias MishkaAutomation.AI.Builder.Offers
   alias MishkaAutomation.AI.{Judge, Unanswered}
   alias MishkaAutomation.AI.StepType.Compare
   alias MishkaAutomation.{Budget, Decisions, Plugins, ProjectMember}
+  alias MishkaAutomation.Builder.OwnerReach
   alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.Guard.{Ahead, Said}
   alias MishkaAutomation.Hub.{Catalog, Rules}
@@ -107,6 +108,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
     |> outside(draft)
     |> reading(draft, site_id)
     |> judged(Enum.filter(asking, &people_only?/1), site_id, ctx)
+    |> Kernel.++(kept_skills(List.wrap(draft["steps"]), site_id, ctx))
     |> Enum.map(&Map.merge(&1, %{level: :warning, editors: [WorkflowKind.key()], priority: 200}))
   end
 
@@ -125,7 +127,6 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
     Enum.flat_map(steps, &not_given/1) ++
       no_key(steps, site_id) ++
       left_out(steps, site_id) ++
-      kept_skills(steps, site_id, ctx) ++
       Enum.flat_map(steps, &judge(&1, site_id)) ++
       caps(agents, site_id) ++
       over_rounds(agents, SiteLimits.agent_rounds(site_id)) ++
@@ -253,9 +254,11 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
   ## A skill kept for other workflows that its live version uses already
 
+  # Of every step that takes skills, a coding agent's too.
+  defp kept_skills(_steps, site_id, _ctx) when not is_binary(site_id), do: []
+
   defp kept_skills(steps, site_id, ctx) do
-    for %{live?: true} = kept <-
-          steps |> Enum.map(& &1.step) |> Access.shut(ctx[:id], site_id, ctx[:actor]) do
+    for %{live?: true} = kept <- Access.shut(steps, ctx[:id], site_id, ctx[:actor]) do
       %{
         key: "ai-skill-kept-#{kept.step}-#{kept.slug}",
         rule: "ai_skill_kept",
