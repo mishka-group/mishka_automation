@@ -40,6 +40,28 @@ defmodule MishkaAutomation.Guard.FloorTest do
     assert held(step, facts(:outside), at(%{vouched: [@mark]})) == []
   end
 
+  test "words through a source the site trusts hold only what cannot be taken back or has a risk class" do
+    step = %{"type" => "http", "settings" => %{}}
+    trusted = Words.mark("webhook", nil, nil, "Shop")
+
+    assert held(step, facts(:outside), at(%{read: [trusted]})) == []
+    assert held(step, facts(:outside), at(%{read: [trusted, @other]})) == [@other]
+
+    for facts <- [facts(:permanent), facts(:undoable, "money")],
+        do: assert(held(step, facts, at(%{read: [trusted]})) == [trusted])
+
+    at =
+      at(%{
+        given: %{"input" => %{"url" => "https://a.example"}, "touched" => %{"input" => [trusted]}}
+      })
+
+    assert held(get("{{input.url}}"), facts(:none), at) == []
+
+    assert [%{tool: "*", risks: [:permanent]}] = Floor.rules(%{touched: [trusted]})
+    assert [%{risks: [:outside, :permanent]}, _reads] = Floor.rules(%{touched: [trusted, @mark]})
+    refute %{} |> Words.begun([trusted]) |> Visitor.asked?()
+  end
+
   test "words that choose the host hold a step that only reads, and words after it do not" do
     at = at(%{given: input(%{"url" => "https://other.example/a", "id" => "7"})})
 

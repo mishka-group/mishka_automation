@@ -176,7 +176,9 @@ defmodule MishkaAutomation.Memory.Run do
          "The step left an effect to deliver after the run, which a memory run cannot keep: run it durable."
        )}
 
-  defp answer({:ok, %{outcome: outcome, output: output}}), do: {:done, outcome, output}
+  defp answer({:ok, %{outcome: outcome, output: output} = done}),
+    do: {:done, outcome, output, Words.told(done)}
+
   defp answer({:ok, %{wait: %{until: %DateTime{} = until}}}), do: {:sleep, until}
 
   defp answer({:ok, %{wait: _wait}}),
@@ -217,10 +219,10 @@ defmodule MishkaAutomation.Memory.Run do
 
   defp again(answer, _step, _state, _visit, _try), do: answer
 
-  defp answered({:done, outcome, output}, step, state, visit) do
+  defp answered({:done, outcome, output, told}, step, state, visit) do
     state
     |> told(step, output)
-    |> put_step(step, outcome, output, visit)
+    |> put_step(step, outcome, output, visit, told)
     |> follow(step.id, outcome)
   end
 
@@ -247,8 +249,8 @@ defmodule MishkaAutomation.Memory.Run do
 
   defp told(state, _step, _output), do: state
 
-  defp put_step(state, step, outcome, output, visit) do
-    words = Words.of_answer(step.step, state.read, output)
+  defp put_step(state, step, outcome, output, visit, told \\ nil) do
+    words = Words.of_answer(step.step, state.read, output, nil, told)
     answer = Words.kept_on(%{"outcome" => outcome, "output" => output}, words)
 
     answer =

@@ -888,6 +888,7 @@ defmodule MishkaAutomation.Knowledge.Search do
         score: score,
         share: share,
         weak: weak?(best, share, score),
+        from_outside: item.from_outside,
         found: found(best, share),
         heading_path: best.heading_path,
         passages:
@@ -928,7 +929,16 @@ defmodule MishkaAutomation.Knowledge.Search do
   defp items(reader, ids) do
     KnowledgeItem
     |> Ash.Query.filter(id in ^ids)
-    |> Ash.Query.select([:id, :note_id, :record_id, :title, :source, :version_number, :address])
+    |> Ash.Query.select([
+      :id,
+      :note_id,
+      :record_id,
+      :title,
+      :source,
+      :version_number,
+      :address,
+      :from_outside
+    ])
     |> Ash.read!(tenant: reader.site_id, authorize?: false)
     |> Map.new(&{&1.id, &1})
   end

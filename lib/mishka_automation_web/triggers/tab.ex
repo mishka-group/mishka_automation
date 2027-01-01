@@ -46,6 +46,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
 
   require Ash.Query
 
+  alias MishkaAutomation.Guard.{Said, Trusted}
   alias MishkaAutomation.Memory.Stats
   alias MishkaAutomation.Resources.Changes.SyncTriggers
   alias MishkaAutomation.Resources.Fragments.WorkflowStarts
@@ -75,6 +76,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
        editing: nil,
        removing: nil,
        renewing: nil,
+       trusting: nil,
        secret: nil,
        round: 0,
        followed: nil,
@@ -131,6 +133,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           today: SiteClock.today(workflow.site_id),
           host: Words.host(workflow.site_id),
           may?: may?(workflow, context.actor),
+          may_trust?: may_trust?(triggers, context.actor, workflow.site_id),
+          trusted_by: trusted_by(triggers, context.actor),
           error?: false
         )
 
@@ -141,6 +145,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           today: SiteClock.today(workflow.site_id),
           host: nil,
           may?: false,
+          may_trust?: false,
+          trusted_by: %{},
           error?: true
         )
     end
@@ -168,6 +174,23 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
       tenant: workflow.site_id,
       maybe_is: false
     )
+  end
+
+  defp may_trust?(triggers, actor, site_id) do
+    case Enum.find(triggers, &(&1.type == "webhook")) do
+      nil ->
+        false
+
+      webhook ->
+        Ash.can?({webhook, Scope.action(actor, :trust)}, actor, tenant: site_id, maybe_is: false)
+    end
+  end
+
+  defp trusted_by(triggers, actor) do
+    case for(%{trusted_by_id: id} when id != nil <- triggers, do: id) do
+      [] -> %{}
+      ids -> MishkaAutomation.People.by_id(ids, actor)
+    end
   end
 
   ## What it hears
@@ -309,6 +332,24 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
 
   def handle_event("remove", _params, socket), do: {:noreply, socket}
 
+  def handle_event("ask_trust", %{"id" => id}, socket),
+    do: {:noreply, assign(socket, :trusting, find(socket, id))}
+
+  def handle_event("cancel_trust", _params, socket),
+    do: {:noreply, assign(socket, :trusting, nil)}
+
+  def handle_event("trust", _params, %{assigns: %{trusting: %Trigger{} = trigger}} = socket),
+    do: {:noreply, trusted(socket, trigger, :trust)}
+
+  def handle_event("trust", _params, socket), do: {:noreply, socket}
+
+  def handle_event("untrust", %{"id" => id}, socket) do
+    case find(socket, id) do
+      %Trigger{} = trigger -> {:noreply, trusted(socket, trigger, :untrust)}
+      nil -> {:noreply, socket}
+    end
+  end
+
   def handle_event("ask_new_secret", %{"id" => id}, socket),
     do: {:noreply, assign(socket, :renewing, find(socket, id))}
 
@@ -338,6 +379,27 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   end
 
   def handle_event("new_secret", _params, socket), do: {:noreply, socket}
+
+  defp trusted(socket, trigger, turn) do
+    case {Scope.update(trigger, turn, socket.assigns.context.actor), turn} do
+      {{:ok, turned}, :trust} ->
+        Toast.send_toast(:ok, gettext("\"{$title}\" is a trusted source.", title: turned.title))
+
+      {{:ok, turned}, :untrust} ->
+        Toast.send_toast(
+          :ok,
+          gettext(
+            "\"{$title}\" is not trusted any more. Runs that had begun keep what they were given.",
+            title: turned.title
+          )
+        )
+
+      {refused, _turn} ->
+        refused(refused, gettext("You may not say which sources this site trusts."))
+    end
+
+    socket |> assign(:trusting, nil) |> read()
+  end
 
   # What a value of the trigger or the state of its workflow refuses is said in its own words.
   defp refused({:error, %Ash.Error.Invalid{} = error}, _may_not),
@@ -553,6 +615,19 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
             >
               {gettext("Start: {$start}", start: @starts[trigger.start_key])}
             </Components.chip>
+            <Components.chip
+              :if={trigger.trusted_at}
+              testid="trigger-trusted"
+              title={
+                Said.trusted(
+                  trigger,
+                  @trusted_by[trigger.trusted_by_id],
+                  SiteClock.zone(@record.site_id)
+                )
+              }
+            >
+              <Components.glyph name="shield" size={11} /> {gettext("Trusted source")}
+            </Components.chip>
           </.head>
           <span class="text-right text-xs font-medium text-[#6f6d68]" data-testid="trigger-last">
             {Words.last(trigger, @in_memory_at)}<br />
@@ -627,6 +702,13 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           )}
         </p>
         <p
+          :if={trigger.type == "webhook"}
+          class="m-0 mt-2 text-xs font-medium text-[#6f6d68]"
+          data-testid="trigger-words"
+        >
+          {whose_words(trigger)}
+        </p>
+        <p
           :if={trigger.from_draft and card_changed?(@record.draft, trigger)}
           class="m-0 mt-2 text-xs font-semibold text-[#8a6414]"
           data-testid="trigger-builder-changed"
@@ -668,6 +750,27 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
             data-testid="trigger-new-secret"
           >
             {gettext("Make a new secret")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@may_trust? and trigger.trusted_at == nil and Trusted.may(trigger) == :ok}
+            icon="shield"
+            why={@rests}
+            phx-click="ask_trust"
+            phx-value-id={trigger.id}
+            phx-target={@myself}
+            data-testid="trigger-trust"
+          >
+            {gettext("Trust it")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@may_trust? and trigger.trusted_at != nil}
+            icon="shield"
+            phx-click="untrust"
+            phx-value-id={trigger.id}
+            phx-target={@myself}
+            data-testid="trigger-untrust"
+          >
+            {gettext("Stop trusting it")}
           </Components.action_button>
           <Components.action_button
             icon="beaker"
@@ -752,6 +855,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
 
       <.remove_window :if={@removing} removing={@removing} myself={@myself} />
       <.renew_window :if={@renewing} renewing={@renewing} myself={@myself} />
+      <.trust_window :if={@trusting} trusting={@trusting} myself={@myself} />
     </div>
     """
   end
@@ -862,6 +966,61 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           data-testid="trigger-remove-confirm"
         >
           {gettext("Remove it")}
+        </Components.action_button>
+      </div>
+    </.overlay>
+    """
+  end
+
+  defp whose_words(%{trusted_at: %DateTime{}}),
+    do:
+      gettext(
+        "What it sends counts as this site's own words. What cannot be taken back still asks a person."
+      )
+
+  defp whose_words(trigger) do
+    asks =
+      gettext(
+        "What it sends counts as words from outside the site: a step that opens an address it names, or sends its words on, asks a person first."
+      )
+
+    case Trusted.may(trigger) do
+      :ok -> asks <> " " <> gettext("Trust it when only your own people write into that system.")
+      {:error, why} -> asks <> " " <> why
+    end
+  end
+
+  defp trust_window(assigns) do
+    ~H"""
+    <.overlay
+      id="trigger-trust-window"
+      close="cancel_trust"
+      myself={@myself}
+      testid="trigger-trust-window"
+    >
+      <h2 class={["m-0 text-lg font-semibold text-[#17161a]", Components.space_font()]}>
+        {gettext("Trust \"{$title}\"?", title: @trusting.title)}
+      </h2>
+      <p class="m-0 mt-2 text-[13px] font-medium text-[#3a382f]">
+        {gettext(
+          "What it sends then counts as this site's own words, so a step that uses them runs by its level. Trust only a system that your own people write into. If customers can write into it, a note or a name, leave this off. What cannot be taken back asks a person either way."
+        )}
+      </p>
+      <div class="mt-4 flex justify-end gap-2">
+        <Components.action_button
+          phx-click="cancel_trust"
+          phx-target={@myself}
+          data-testid="trigger-trust-cancel"
+        >
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          phx-click="trust"
+          phx-target={@myself}
+          data-testid="trigger-trust-confirm"
+        >
+          {gettext("Trust it")}
         </Components.action_button>
       </div>
     </.overlay>

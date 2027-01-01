@@ -88,6 +88,7 @@ defmodule MishkaAutomation.Engine.Piece do
   alias Jido.Flow.Ref
   alias MishkaAutomation.{Engine, Plugins, StepType}
   alias MishkaAutomation.Engine.Errors
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Hub.Error.Raised
 
   @steps MishkaAutomation.Engine.Steps
@@ -337,7 +338,8 @@ defmodule MishkaAutomation.Engine.Piece do
          log: Map.get(done, :log, []),
          effects: Map.get(done, :effects, []),
          receipt_id: Map.get(done, :receipt_id)
-       }}
+       }
+       |> Map.merge(Words.told(done))}
 
   defp step_answer({:ok, %{wait: wait} = answer}), do: {:wait, with_lines(wait, answer)}
 

@@ -816,6 +816,12 @@ _Avoid_: trusted user, allow list
 A person's "I read it, go on" on a card: the words read so far lower nothing more in that one run.
 _Avoid_: trust, approve (approving a card lets one step run), whitelist
 
+**Trusted source**:
+A connection or a webhook whose words somebody of the site said count as the site's own. Their mark stays and
+names it, and a step that cannot be taken back asks all the same. A webhook can be one only while it checks a
+signature.
+_Avoid_: safe source, allow list, known writer (that is a person outside)
+
 **People of this site**:
 Who signs in to the site and works on it. Words from outside that go only to them go by the level, and the
 message says which part came from outside.

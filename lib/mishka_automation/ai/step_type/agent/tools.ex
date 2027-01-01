@@ -89,11 +89,12 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   alias MishkaAutomation.AI.Skills
   alias MishkaAutomation.AI.StepType.Extract
   alias MishkaAutomation.AssistantMessage
-  alias MishkaAutomation.Engine.{Hooks, Lines}
+  alias MishkaAutomation.Engine.{Hooks, Lines, Origin}
   alias MishkaAutomation.Evals.Trial
   alias MishkaAutomation.Events
   alias MishkaAutomation.Guard.{Clean, Floor, Visitor, Words}
   alias MishkaAutomation.Hub.{Asked, Call, Caller, Catalog, Error, Open, Tool}
+  alias MishkaAutomation.Knowledge.StepNotes
   alias MishkaAutomation.Receipts.ToolReceipt
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomationWeb.Builder.WorkflowKind
@@ -166,7 +167,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
            visitor: visitor?,
            unread: Floor.of_origin(context[:origin]),
            outside: Words.mark("ai.agent", nil, context[:step_id]),
-           heard: Enum.any?(calls, &heard?/1),
+           heard: Enum.any?(calls, &heard?/1) or StepNotes.from_outside?(settings),
            vouched: vouched(context[:origin]),
            sandbox: context[:sandbox] == true,
            told: told(context),
@@ -293,7 +294,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
      left_out ++ for({_wire, name} <- names, do: {name, :visitor})}
   end
 
-  # A tool of an outside server that answered: what it said is not the site's.
+  # A tool that answered in words from outside: one of an outside server, or Knowledge with a note that holds them.
+  defp heard?(%{"heard" => true}), do: true
+
   defp heard?(%{"tool" => "outside:" <> _tool, "state" => state}),
     do: state not in ["asked", "denied", "refused", "blocked", "capped"]
 
@@ -582,7 +585,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   # A read of an outside server hands it what the model wrote, so it reaches outside too.
   defp held?(plan, %{tool: tool, effect: effect}) do
     outside? = is_binary(Map.get(tool, :server_id))
-    (effect != :none or outside?) and (unread(plan) != [] or (plan.visitor and outside?))
+    marks = unread(plan)
+    strangers? = Words.strangers(marks) != [] or (plan.visitor and outside?)
+    (effect == :permanent and marks != []) or ((effect != :none or outside?) and strangers?)
   end
 
   defp asked(decision, call, plan, entry, args) do
@@ -742,7 +747,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     key = "#{plan.key}:#{id}"
     started = System.monotonic_time()
 
-    caller = if plan.visitor, do: Visitor.caller(plan.caller, entry.tool), else: plan.caller
+    own = having_read(plan.caller, unread(plan))
+    caller = if plan.visitor, do: Visitor.caller(own, entry.tool), else: own
     args = arguments(args)
 
     answer =
@@ -757,10 +763,24 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     if caller.open,
       do: Call.log(plan.caller, entry.name, elem(answer, 0), %{args: args, started: started})
 
-    if is_binary(Map.get(entry.tool, :server_id)), do: Process.put(@heard, true)
+    if is_binary(Map.get(entry.tool, :server_id)) or Words.from_outside?(elem(answer, 1)),
+      do: heard(id)
+
     ms = System.convert_time_unit(System.monotonic_time() - started, :native, :millisecond)
     logged(answer, plan, entry, %{key: key, ms: ms})
     answer |> as_read(entry.tool) |> handed(id)
+  end
+
+  # What the call writes says whose words it may hold, an answer of an earlier tool included.
+  defp having_read(%Caller{origin: %{} = origin} = caller, [_one | _more] = marks),
+    do: %{caller | origin: Origin.marked(origin, marks)}
+
+  defp having_read(caller, _none), do: caller
+
+  # Kept with the turn's call beside its state, so the calls of a later piece go by it too.
+  defp heard(id) do
+    Process.put(@heard, true)
+    state({:heard, id}, true)
   end
 
   # What an outside server answers reaches the model as a reader of it sees it.

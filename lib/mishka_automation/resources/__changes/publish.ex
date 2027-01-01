@@ -313,7 +313,8 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
       |> Definition.dump()
       |> Plan.findings(site_id,
         level: Changeset.get_attribute(changeset, :level),
-        retry: own_retries(stored)
+        retry: own_retries(stored),
+        workflow_id: changeset.data.id
       )
 
     case {Memory.on?(site_id), found} do

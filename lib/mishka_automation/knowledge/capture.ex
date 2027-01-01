@@ -238,7 +238,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   @doc """
   Reads `input` once through the capturing source `key`, as `context.actor` on
-  `context.site_id`: `{:ok, %{title, text, source, tags, kind, language, size, seconds}}`, the text
+  `context.site_id`: `{:ok, %{title, text, source, tags, kind, words, language, size, seconds}}`, the text
   in Markdown, or the sentence that says why not. What "Add a note" does for a link and a file, and
   a capture's first step.
 
@@ -265,6 +265,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
          source: fetched[:source],
          tags: Enum.filter(List.wrap(fetched[:tags]), &is_binary/1),
          kind: source.kind,
+         words: source.words,
          language: parsed.language,
          size: byte_size(fetched.text),
          seconds: parsed[:seconds]
@@ -606,7 +607,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
     |> Ash.Changeset.for_create(:add, args,
       actor: actor,
       tenant: capture.site_id,
-      context: Map.put(context, :captured, true)
+      context: Map.merge(context, %{captured: true, from_outside: read.words == :outside})
     )
     |> Ash.create()
     |> case do

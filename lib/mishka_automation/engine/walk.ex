@@ -1020,6 +1020,14 @@ defmodule MishkaAutomation.Engine.Walk do
     %{input: data, context: MishkaAutomation.Engine.Step.given(context, piece.actor)}
   end
 
+  # After the step, its origin carries the marks of its answer: what a plugin keeps of it holds them too.
+  defp held(piece, output) do
+    marks =
+      piece.step |> Words.of_answer(piece.touched, output, piece.resume, piece.told) |> Words.of()
+
+    piece |> given() |> update_in([:context, :origin], &(&1 && Origin.marked(&1, marks)))
+  end
+
   # A step past its own time limit fails; otherwise the plugins before it may stop it or set it
   # otherwise, once per piece and once more each time a person's answer wakes it. A later part goes
   # on unasked, with what they set before the first one.
@@ -1152,10 +1160,11 @@ defmodule MishkaAutomation.Engine.Walk do
       Map.merge(piece, %{
         log: Map.get(done, :log, []),
         effects: Map.get(done, :effects, []),
-        receipt_id: Map.get(done, :receipt_id)
+        receipt_id: Map.get(done, :receipt_id),
+        told: Words.told(done)
       })
 
-    case Hooks.after_run(state.run, piece.step, step_run, outcome, output, given(piece)) do
+    case Hooks.after_run(state.run, piece.step, step_run, outcome, output, held(piece, output)) do
       :ok ->
         done(Map.get(done, :recorded, false), outcome, output, step_run, piece, state)
 
@@ -1375,7 +1384,8 @@ defmodule MishkaAutomation.Engine.Walk do
     do: max(DateTime.diff(deadline, DateTime.utc_now(), :millisecond), 0)
 
   defp done(recorded?, outcome, output, step_run, piece, state) do
-    words = Words.of_answer(piece.step, piece.touched, output, piece.resume)
+    words =
+      Words.of_answer(piece.step, piece.touched, output, piece.resume, Map.get(piece, :told))
 
     attributes = %{
       state: :succeeded,

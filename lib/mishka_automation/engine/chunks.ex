@@ -412,12 +412,12 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   defp moved(
          cursor,
-         %{status: :ok, value: %{outcome: outcome, output: output}},
+         %{status: :ok, value: %{outcome: outcome, output: output} = value},
          state,
          {id, read}
        ) do
     output = MishkaAutomation.Shapes.to_data(output)
-    marks = Words.of_answer(state.steps[id], read, output)
+    marks = Words.of_answer(state.steps[id], read, output, nil, Words.told(value))
     answer = Words.kept_on(%{"outcome" => outcome, "output" => output}, marks)
 
     cursor = %{

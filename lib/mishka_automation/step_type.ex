@@ -388,6 +388,15 @@ defmodule MishkaAutomation.StepType do
           may take them anywhere. It asks first when one of them is from outside.
       """
 
+    callback :through, [settings :: map()], String.t() | nil,
+      optional: true,
+      doc: """
+      The name of the connection the step's answer comes through, from its settings as data (string keys). A type that
+      has it puts `through: name` beside `outcome` and `output` in what `run/2` answers when the site trusts that
+      connection and the whole answer came from its own host: its words then count as the site's own
+      (`MishkaAutomation.Guard.Trusted`).
+      """
+
     callback :words_of,
              [settings :: map(), output :: term()],
              :ours | :outside | :passes | {:outside, writer :: String.t() | nil},
@@ -927,6 +936,18 @@ defmodule MishkaAutomation.StepType do
       module.reaches(Map.get(step, "settings") || %{})
     else
       _says_none -> :anyone
+    end
+  end
+
+  @doc "The name of the connection the answer of `step` (a stored step) comes through (`c:through/1`), or nil."
+  @spec through(map()) :: String.t() | nil
+  def through(%{"type" => type} = step) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
+         true <- function_exported?(module, :through, 1),
+         "" <> _name = name when name != "" <- module.through(Map.get(step, "settings") || %{}) do
+      name
+    else
+      _through_none -> nil
     end
   end
 

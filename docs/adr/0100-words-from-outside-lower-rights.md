@@ -51,6 +51,10 @@ What a step asks for depends on where the words go, and not only on what its typ
 - **People of this site.** A mail to them alone goes by the level. It shows which part came from outside, as text
   with no live link. A site may ask there too.
 - **A coding agent.** It works in the strict sandbox once such words reach its task.
+- **A trusted source.** A person who manages the site may say that a connection or a signed webhook speaks for the
+  site. Its words then go by the level, except in a step that cannot be taken back or has a risk class, and a
+  coding agent stays in its strict sandbox. No run, no agent and no key can say so.
+- **Knowledge.** A note keeps whether its text came from outside, and brings the mark to each run that finds it.
 
 ## What else was weighed
 
@@ -70,4 +74,4 @@ What a step asks for depends on where the words go, and not only on what its typ
 - A workflow with no door in it behaves exactly as before, and no step costs a query more.
 - The words an admin meets are in `GLOSSARY.md`; which test holds which part is in
   `docs/ai-security-review.md`, "Words from outside".
-- What a marked run stores keeps its mark only within runs; stored words that carry it on are a later step (#397).
+- A note of Knowledge keeps the mark. Other stored words that carry it on are a later step (#397).

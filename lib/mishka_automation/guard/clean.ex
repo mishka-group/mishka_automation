@@ -18,6 +18,9 @@ defmodule MishkaAutomation.Guard.Clean do
       shape of a well-known key;
     * **what is too long**: a text is cut at #{50_000} letters.
 
+  A block of code between fences of Markdown, which a reader sees as it is written, keeps its markup; its letters and
+  keys are cleaned as any other's. One inside a comment or a hidden element goes with it, and a whole HTML page has none.
+
   This makes a text shorter and plainer. It is not what holds a run: the marks do.
   """
 
@@ -43,6 +46,9 @@ defmodule MishkaAutomation.Guard.Clean do
   @any_markup ~r/<!--.*?(?:-->|\z)|<(script|style|template|noscript|iframe|object)\b.*?(?:<\/\1\b[^>]*>|\z)|<[^>]*>?/si
   @unended ~r/<(?=\/?[a-z])/i
   @unshown_link ~r/^[ \t]*\[[^\]\n]*\]:[ \t]*(?:#|<>).*$/m
+  @fenced ~r/^ {0,3}(?:(`{3,})[^`\n]*|(~{3,})[^\n]*)\n(?:.*?\n)??(?: {0,3})(?:\1`*|\2~*)[ \t]*$/ms
+  @page ~r/<(?:!doctype|html)\b/i
+  @kept ~r/\x{E000}(\d+)\x{E001}/u
   @keys ~r/\b(?:sk-[A-Za-z0-9_-]{16,}|(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{20,}|xox[abeprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,})|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)/s
 
   @doc "The most letters a text keeps."
@@ -124,15 +130,41 @@ defmodule MishkaAutomation.Guard.Clean do
   defp plain?(rest, _count), do: rest == ""
 
   defp read(text) do
+    {text, blocks} = fenced(text)
+
     text
     |> shown()
-    |> String.replace(@unseen, "")
-    |> String.replace(@joiners, "\\1")
+    |> seen()
     |> String.replace(@unshown_link, "")
+    |> with_blocks(blocks)
     |> String.replace(@keys, "[hidden]")
     |> Lines.received_text()
     |> String.slice(0, @most)
   end
+
+  defp seen(text),
+    do: text |> String.replace(@unseen, "") |> String.replace(@joiners, "\\1")
+
+  # Each block of code is a numbered sign while the markup around it is read, so one that is not shown is gone too.
+  defp fenced(text) do
+    with true <- text =~ @markup and not (text =~ @page),
+         [_one | _more] = blocks <- for([block | _fence] <- Regex.scan(@fenced, text), do: block) do
+      {parts, [rest]} = @fenced |> Regex.split(text) |> Enum.split(-1)
+
+      signed =
+        for {part, n} <- Enum.with_index(parts), do: [part, "\u{E000}", to_string(n), "\u{E001}"]
+
+      {IO.iodata_to_binary([signed, rest]),
+       blocks |> Enum.with_index() |> Map.new(fn {block, n} -> {to_string(n), block} end)}
+    else
+      _no_code -> {text, %{}}
+    end
+  end
+
+  defp with_blocks(text, blocks) when blocks == %{}, do: text
+
+  defp with_blocks(text, blocks),
+    do: Regex.replace(@kept, text, fn sign, n -> blocks |> Map.get(n, sign) |> seen() end)
 
   defp shown(text) do
     case text =~ @markup do
@@ -156,9 +188,7 @@ defmodule MishkaAutomation.Guard.Clean do
 
   # Of a page that cannot be read only the words stay, with no markup: what it hides cannot be told from what it shows.
   defp tree(text) do
-    whole? = text =~ ~r/<(?:!doctype|html)\b/i
-
-    case if(whole?, do: Html.document(text), else: Html.fragment(text)) do
+    case if(text =~ @page, do: Html.document(text), else: Html.fragment(text)) do
       {:ok, page} -> LazyHTML.to_tree(page)
       {:error, _not_read} -> [Regex.replace(@any_markup, text, " ")]
     end
