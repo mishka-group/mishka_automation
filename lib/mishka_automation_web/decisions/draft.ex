@@ -22,10 +22,15 @@ defmodule MishkaAutomationWeb.Decisions.Draft do
 
   attr(:text, :string, required: true)
 
+  attr(:links?, :boolean,
+    default: true,
+    doc: "False for words from outside: no link of theirs is live."
+  )
+
   @doc "The text drawn, with its own HTML under it when it has any."
   # sobelow_skip ["XSS.Raw"]
   def draft(assigns) do
-    assigns = assign(assigns, :html, html(assigns.text))
+    assigns = assign(assigns, :html, assigns.text |> html() |> linked(assigns.links?))
 
     ~H"""
     <div
@@ -69,6 +74,9 @@ defmodule MishkaAutomationWeb.Decisions.Draft do
     >{@text}</p>
     """
   end
+
+  defp linked("" <> html, false), do: HtmlSanitizeEx.Scrubber.scrub(html, __MODULE__.Unlinked)
+  defp linked(html, _live), do: html
 
   @opening 400
 
@@ -168,6 +176,24 @@ defmodule MishkaAutomationWeb.Decisions.Draft.Scrubber do
         {"span", [], with_address(children, href)}
     end
   end
+end
+
+defmodule MishkaAutomationWeb.Decisions.Draft.Unlinked do
+  @moduledoc "Keeps the words of each link of a cleaned draft, and no link."
+  @behaviour HtmlSanitizeEx.Scrubber
+
+  @impl true
+  def before_scrub(html), do: html
+
+  @impl true
+  def scrub({"a", _attributes, children}), do: {"span", [], children}
+  def scrub(node), do: node
+
+  @impl true
+  def scrub_attributes(_tag, attributes), do: attributes
+
+  @impl true
+  def scrub_attribute(_tag, attribute), do: attribute
 end
 
 defmodule MishkaAutomationWeb.Decisions.Draft.Apart do

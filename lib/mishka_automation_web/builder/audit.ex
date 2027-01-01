@@ -69,6 +69,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_way_out`: a group no pipe leaves, where a run ends | note | Groups and pipes | — |
   | `script`: a Run a Lua script step on a site that turned Lua off, one with no limits of its own, or one that asks for more than its site allows | warning | Steps | — |
   | `script`: a Lua script holds what looks like a key typed into its code, one row per line (`MishkaAutomation.Script.typed_keys/1`); a run's page shows the code of a step to whoever reads the run | warning | Steps | — |
+  | `outside_words`: steps that ask a person at every level, since they send on or act by words somebody outside the site may have written (`MishkaAutomation.Guard.Ahead`), one row for all | note | People | — |
+  | `trusted_start`: a webhook that starts it is a source the site trusts (`MishkaAutomation.Guard.Trusted`) | note | People | — |
   | `script`: a group's Done when expression is empty ("Its Done when is empty") or not one expression of its language ("Its Done when cannot be read") | error | Groups and pipes | — |
   | `script`: a loop's expression is empty ("Its loop is empty") or not one expression of its language ("Its loop cannot be read"), on its pipe | error | Groups and pipes | — |
   | `script`: a Lua script, a group's Lua Done when or a Lua loop calls what the `lua` sandbox refuses (`os.execute`, `io.open`, `require`…) or an action it may not call, one row per call (`MishkaAutomation.Script.refused_calls/2`) | warning | Steps, or Groups and pipes | — |
@@ -115,6 +117,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Connection.Missing
   alias MishkaAutomation.Engine.{Origin, Walk}
   alias MishkaAutomation.Evals.{PackRule, Publish}
+  alias MishkaAutomation.Guard.Trusted
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hub.Rule
   alias MishkaAutomation.Hub.Rules.Kept
@@ -133,7 +136,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Triggers.{Answering, Events, OnlyWhen}
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.{Called, Circle, Draft, Handed, StarterPermission}
-  alias MishkaAutomationWeb.Builder.{ConnectWindow, Document, Helpers, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{ConnectWindow, Document, Guard, Helpers, TriggerPart}
   alias MishkaAutomationWeb.Evals.PublishCheck
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Localized
@@ -172,6 +175,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         empty ++
         to_do ++
         outside_unasked(draft, workflow, Document.site_of(ctx)) ++
+        from_outside(draft, Document.site_of(ctx), ctx[:id]) ++
         waits_each_time(draft, workflow, Document.site_of(ctx)) ++
         no_mail(draft, Document.site_of(ctx)) ++
         mail_nobody(draft, Document.site_of(ctx), ctx[:id], workflow) ++
@@ -971,6 +975,63 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
+  # What words from outside change, its trusted sources read once.
+  defp from_outside(draft, site_id, workflow_id) do
+    trusted = Trusted.of(draft, site_id, workflow_id)
+    trusted_starts(trusted) ++ outside_words(draft, site_id, trusted)
+  end
+
+  # One finding for the workflow, at its first such step, with the others named.
+  defp outside_words(draft, site_id, trusted) do
+    asking = Guard.asking(draft, site_id, trusted)
+
+    case for(%{"id" => id} = step <- List.wrap(draft["steps"]), id in asking, do: step) do
+      [] ->
+        []
+
+      [first | _more] = steps ->
+        [
+          %{
+            rule: "outside_words",
+            level: :note,
+            group: people_group(),
+            node: first["id"],
+            message: gettext("Asks first, for words from outside the site"),
+            detail:
+              gettext(
+                "Somebody outside the site may have written what these steps use, so a person looks first, at every level: {$steps}.",
+                steps: Enum.map_join(steps, ", ", &(&1["name"] || &1["id"]))
+              ),
+            suggestion:
+              gettext(
+                "To let one run alone, hand it a sorted answer (a label, a yes or no, a number, a date) instead of the text."
+              ),
+            fixes: []
+          }
+        ]
+    end
+  end
+
+  defp trusted_starts(%{starts: starts}) do
+    for {key, title} <- starts do
+      memory_target(
+        %{
+          rule: "trusted_start",
+          level: :note,
+          group: people_group(),
+          message: gettext("\"{$title}\" is a trusted source", title: title),
+          detail:
+            gettext(
+              "What it sends is treated as your own words. If customers can write into it, a note or a name, turn trust off on its card."
+            ),
+          suggestion: gettext("Its card is on the workflow's Triggers tab."),
+          fixes: []
+        },
+        %{trigger: key}
+      )
+    end
+  end
+
   # Nobody sits there when a schedule or an event starts it, so it is said before it waits.
   defp waits_each_time(draft, workflow, site_id) do
     level = (workflow && workflow.level) || 1
@@ -1132,7 +1193,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           |> MishkaAutomation.Workflow.Definition.dump()
           |> MishkaAutomation.Memory.Plan.findings(site_id,
             level: level,
-            retry: own_retries(draft)
+            retry: own_retries(draft),
+            workflow_id: ctx[:id]
           )
 
         {:error, _errors} ->

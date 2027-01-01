@@ -122,8 +122,9 @@ defmodule MishkaAutomation.Triggers.Events do
   ## Whose words it hands over
 
   A description may say it: `words: :outside` for what a visitor wrote, `words: :ours` for what staff did.
-  Without it the event's actor and its resource tell (`touched/3`). A run that starts on words from outside
-  handles them with more care (`MishkaAutomation.Guard.Words`).
+  Without it the event's actor and its resource tell (`touched/3`), and one that hands over no record and names
+  nobody counts as from outside. A run that starts on words from outside handles them with more care
+  (`MishkaAutomation.Guard.Words`). What the CMS itself fires is described by where its name begins (`words/1`).
 
   ## The payload
 
@@ -149,6 +150,33 @@ defmodule MishkaAutomation.Triggers.Events do
   alias MishkaInstaller.Event.Discovery
 
   @event MishkaAutomation.Events.trigger_events()
+
+  # The events the CMS fires with no record of a resource: a request holds what its visitor sent, and a file, a note
+  # or a comment of a review may come from anybody.
+  @cms [
+    {"web:", :outside},
+    {"api:", :outside},
+    {"auth:", :outside},
+    {"mail:", :outside},
+    {"notify:", :outside},
+    {"runtime:page:", :outside},
+    {"runtime:render:", :outside},
+    {"runtime:tenant:", :outside},
+    {"runtime:", :ours},
+    {"seo:", :ours},
+    {"settings:", :ours},
+    {"account:", :outside},
+    {"builder:review:", :outside},
+    {"builder:", :ours},
+    {"cms_core:media:after_purge", :outside},
+    {"cms_core:media:after_replace", :outside},
+    {"cms_core:user:master_creation_refused", :outside},
+    {"failure:", :ours},
+    {"installer:", :ours},
+    {"knowledge:", :outside},
+    {"sidebar:", :ours},
+    {"topbar:", :ours}
+  ]
   @engine %{private: %{ash_oban?: true}}
   @own ["automation", "mishka_installer"]
   @depth 3
@@ -713,26 +741,46 @@ defmodule MishkaAutomation.Triggers.Events do
       of a kind a visitor may make, such as a comment, since it holds what the visitor wrote.
 
   It asks no query: whether a visitor may make one is read from the resource's own policies. An event with a
-  plain map that names nobody has none, unless its extension said so.
+  plain map that names nobody is from outside, unless its extension said that its words are the site's own.
   """
   @spec touched(String.t(), term(), map() | nil) :: [Words.mark()]
   def touched(key, record, meta) do
+    case words(key) do
+      :ours -> []
+      :outside -> [Words.mark("event", by(meta))]
+      nil -> by_whom(key, record, meta || %{})
+    end
+  end
+
+  @doc """
+  Whose words the event `key` is said to hand over, by its extension or, for one the CMS fires itself, by where its
+  name begins; nil when nobody said it.
+
+      iex> MishkaAutomation.Triggers.Events.words("runtime:compile:after_page")
+      :ours
+      iex> MishkaAutomation.Triggers.Events.words("web:request:redirected")
+      :outside
+      iex> MishkaAutomation.Triggers.Events.words("shop:order:paid")
+      nil
+  """
+  @spec words(String.t()) :: :ours | :outside | nil
+  def words(key) do
     case described()[key] do
-      %{words: :ours} -> []
-      %{words: :outside} -> [Words.mark("event", by(meta))]
-      _unsaid -> by_whom(key, record, meta || %{})
+      %{words: words} when words in [:ours, :outside] ->
+        words
+
+      _unsaid ->
+        Enum.find_value(@cms, fn {start, words} -> String.starts_with?(key, start) && words end)
     end
   end
 
   @doc "Whether the event `key` may hand over words from outside, told before it is heard (`touched/3`). No query."
   @spec may_bring?(String.t() | nil, String.t() | nil) :: boolean()
   def may_bring?(key, site_id) when is_binary(key) do
-    case described()[key] do
-      %{words: words} when words in [:ours, :outside] ->
-        words == :outside
-
-      _unsaid ->
-        with({resource, _where} <- record(key), do: visitors?(resource, site_id)) || false
+    case {words(key), record(key)} do
+      {nil, {resource, _where}} -> visitors?(resource, site_id)
+      {nil, nil} -> visitors?(nil, site_id)
+      {words, _record} -> words == :outside
     end
   end
 
@@ -761,8 +809,8 @@ defmodule MishkaAutomation.Triggers.Events do
   defp by(%{actor: %{email: _email} = actor}), do: People.display(actor)
   defp by(_nobody), do: nil
 
-  # Whether the event is of an action that makes a record. One of any save may be a change of it.
-  defp made?(_key, nil), do: false
+  # Whether the event is of an action that makes a record, or of no record. One of any save may be a change of it.
+  defp made?(_key, nil), do: true
 
   defp made?(key, resource) do
     case key |> String.split(":") |> List.last() do
@@ -785,7 +833,8 @@ defmodule MishkaAutomation.Triggers.Events do
 
   defp resource_of(_plain), do: nil
 
-  defp visitors?(nil, _site_id), do: false
+  # Of no record nobody knows who wrote it.
+  defp visitors?(nil, _site_id), do: true
 
   # A changeset with no input: no change of the action runs, only its policies are read.
   defp visitors?(resource, site_id) do

@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Scenarios.SecondBrainTest do
   import MishkaAutomation.Test.SecondBrain
 
   import MishkaAutomation.Test.UrlToDraft,
-    only: [last_try!: 2, models!: 2, opens!: 2, page!: 1, url: 0]
+    only: [last_try!: 2, models!: 2, opens!: 2, page!: 1, signed: 3, trusted_webhook!: 2, url: 0]
 
   import Plug.Conn, only: [put_req_header: 3]
   import Req.Test, only: [set_req_test_to_shared: 1]
@@ -233,6 +233,21 @@ defmodule MishkaAutomation.Scenarios.SecondBrainTest do
       assert {key, run.state, run.started_by_kind} == {key, :succeeded, :webhook}
       assert outcome(run, step)
     end
+  end
+
+  test "a signed webhook the site trusts opens the address it sends without asking", ctx do
+    page!("<html><body></body></html>")
+    workflow = made!(ctx, "save_article")
+    %{trigger: trigger, secret: secret} = trusted_webhook!(ctx, workflow)
+    body = JSON.encode!(%{"url" => url()})
+    path = "/webhooks/automation/#{trigger.id}/#{trigger.secret_hint}"
+
+    called = build_conn_for_host() |> signed(secret, body) |> post(path, body)
+    assert %{"result" => "started"} = json_response(called, 202)
+    drain()
+
+    assert [run] = MishkaAutomation.list_runs!(opts(ctx))
+    assert {run.state, run.started_by_kind, outcome(run, "fetch")} == {:succeeded, :webhook, "ok"}
   end
 
   describe "Save an article" do
