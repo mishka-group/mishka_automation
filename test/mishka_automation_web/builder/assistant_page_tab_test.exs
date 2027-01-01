@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.{Scope, Wait}
   alias MishkaAutomation.Test.{AI, AssistantPage}
+  alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.EditorSession
   alias MishkaCmsBuilder.States.EditorSessionState
   alias MishkaCmsCore.Accounts.AdminSite
@@ -59,10 +60,12 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
     }
   end
 
+  defp sign_in(person), do: build_conn_for_host() |> log_in(person)
+
   defp tab(person, page) do
     {:ok, view, _html} =
-      build_conn_for_host()
-      |> log_in(person)
+      person
+      |> sign_in()
       |> live("/admin/dashboard/runtime/builder/page/#{page.id}")
 
     render_async(view)
@@ -481,6 +484,36 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
       end
 
       assert Serializer.serialize(session(ctx.page).tree) =~ "Contact Us"
+    end
+
+    test "a new component is seen before the yes, in the talk and in Decisions", ctx do
+      view = tab(ctx.master, ctx.page)
+
+      AI.expect_call(
+        ctx.stand_in,
+        {:tool_call, "components-add",
+         %{
+           "input" => %{
+             "name" => "opening-hours",
+             "description" => "When the shop is open.",
+             "template" => ~s(<section><h3>{@title}</h3></section>),
+             "attributes" => [%{"name" => "title", "default" => "Open today"}]
+           }
+         }}
+      )
+
+      asked!(view, "Make a component of our opening hours.")
+      card = open_card(ctx)
+      {:ok, deck, _html} = ctx.master |> sign_in() |> live(Routes.decisions_path(card.id))
+
+      for page <- [settled(view), deck] do
+        render_async(page)
+        assert has_element?(page, "[data-testid=new-component-markup]", "<h3>{@title}</h3>")
+        assert has_element?(page, "[data-testid=new-component-takes]", "title")
+        frame = page |> element("[data-testid=new-component-preview]") |> render()
+        assert frame =~ "Open today"
+        assert frame =~ ~s(sandbox="allow-scripts")
+      end
     end
 
     test "who may not answer reads who it waits for, and a yes in Decisions goes on for both",

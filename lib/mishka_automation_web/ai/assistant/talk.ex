@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Scope
   alias MishkaAutomation.Spend.Words
+  alias MishkaAutomationWeb.Builder.NewComponent
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaCmsBuilderWeb.Live.Panels
@@ -453,6 +454,13 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
         class="mt-1 max-h-44 overflow-y-auto whitespace-pre-wrap break-words text-[12px] font-medium text-(--pb-text-2)"
         phx-no-format
       >{@card.decision["body"]}</p>
+      <.live_component
+        :for={{component, place} <- Enum.with_index(@card.decision["components"] || [])}
+        module={NewComponent}
+        id={"assistant-card-#{@card.id}-#{place}"}
+        component={component}
+        site_id={@card.site_id}
+      />
       <p
         :if={not @may?}
         data-testid="assistant-card-who"
@@ -516,6 +524,11 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   defp did(%{"tool" => "components.find"}), do: gettext("Looked for a component of the site")
   defp did(%{"tool" => "pages.find"}), do: gettext("Looked for another page or a layout")
   defp did(%{"tool" => "workflows.check"}), do: gettext("Checked the draft")
+
+  defp did(%{"tool" => "components.add", "state" => state}) when state in ["ran", "approved"],
+    do: gettext("Made a new component")
+
+  defp did(%{"tool" => "components.add"}), do: gettext("Wrote a new component")
 
   defp did(%{"tool" => "page.details", "arguments" => %{"input" => none}}) when none == %{},
     do: gettext("Read the title and the description")

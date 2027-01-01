@@ -1448,8 +1448,8 @@ assistant works on is a `Builder.Subject`, named by the key of its editor: `Subj
 sentence an answer ends with, so nothing else asks which editor it is.
 
 - **Its tools** are `builder:document:read`, `builder:document:apply`, `media.find`, `components.find`,
-  `page.details` and `pages.find`, its skill `editing-a-page`. "This" is the element the person has chosen. It never
-  publishes, uploads, makes or changes a component, or touches an address. Without one of the last four, by the
+  `page.details`, `pages.find` and `components.add`, its skill `editing-a-page`. "This" is the element the person has
+  chosen. It never publishes, uploads, changes a component that is there, or touches an address. Without one of the last five, by the
   person's permissions or a rule of the site, it still works, and says what it may not do.
 - **A picture** (#412) comes from the site's media library and is named `media:<id>` (`Builder.Pictures`).
   The model writes that alone; our code writes the address, the sizes and the alt text as the editor's own
@@ -1473,6 +1473,13 @@ sentence an answer ends with, so nothing else asks which editor it is.
   it back" for it; a draft that was changed since stays. A component that is there is not changed from here.
 - **A component** is placed by its call, as the palette places it (`Builder.PageComponents`): the best three
   for the words are told with their attributes and slots, the others by name.
+- **A new component** (`components.add`, `Builder.NewComponent`) is made only when the person asks for one, and only
+  after a yes: a rule of Automation asks whatever the site set (`Hooks.HubDefaultRules`). The card shows what it draws
+  with sample words, its markup and its attributes, in the talk and in Decisions (`Builder.NewComponent` of the web
+  part). It is the site's own, and holds markup and attributes alone: no Elixir, no script, no address of a picture and
+  no slot. A name the site, a shared component or an archived one has is refused, so nothing that is there changes. All
+  of that is checked before the card (`Hooks.ComponentPrechecks`), by drawing it too, so a yes is never followed by a
+  failure the check could see. After the yes it stands on no page until the answer inserts its call in the draft.
 - **The look** is free within the site's own colours, which the prompt names from the theme
   (`Builder.PageLook`), the main one first. A class no page used before is styled in the draft's preview and, once the page is
   published, in the site's compiled CSS.
@@ -1497,7 +1504,8 @@ sentence an answer ends with, so nothing else asks which editor it is.
 - **It is there** on a site with Automation on.
 
 Tests: `scenarios/assistant_page_edit_test.exs`, `scenarios/assistant_page_parts_test.exs`,
-`scenarios/assistant_page_details_test.exs`,
+`scenarios/assistant_page_details_test.exs`, `scenarios/assistant_other_document_test.exs`,
+`scenarios/assistant_new_component_test.exs`,
 `scenarios/assistant_card_test.exs`, `builder/pictures_test.exs`, `builder/picture_sizes_test.exs`,
 `builder/page_changed_test.exs`, `hub/page_parts_test.exs`, `builder/assistant_page_tab_test.exs`.
 

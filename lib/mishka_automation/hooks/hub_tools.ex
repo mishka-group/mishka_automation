@@ -54,7 +54,9 @@ defmodule MishkaAutomation.Hooks.HubTools do
     * `page.details`: the title, the description and the share picture of the open page, for the page editor's
       assistant alone (`MishkaAutomation.Builder.PageDetails`);
     * `pages.find`: the other pages and the layouts it may change beside that page, for the same assistant
-      alone (`MishkaAutomation.Builder.PageList`).
+      alone (`MishkaAutomation.Builder.PageList`);
+    * `components.add`: a new component of the site, after a person said yes to its markup, for the same
+      assistant alone (`MishkaAutomation.Builder.NewComponent`).
 
   Themes (#215), in the group `content`, the two reads also in `read`:
 
@@ -125,6 +127,13 @@ defmodule MishkaAutomation.Hooks.HubTools do
     "admin:api:runtime:layout",
     "admin:api:runtime:error_page",
     "admin:api:runtime:component"
+  ]
+  # Who may write a component.
+  @components [
+    "admin:dashboard:runtime:component",
+    "admin:api:runtime:component",
+    "admin:dashboard:code",
+    "admin:api:code"
   ]
   @knowledge_writers [
     "admin:dashboard:automation:knowledge:write",
@@ -434,6 +443,16 @@ defmodule MishkaAutomation.Hooks.HubTools do
         needs: @pages,
         summary:
           "Finds other pages and the layouts of the site by words: title, address and the source and id to give builder:document:read and builder:document:apply. A page's menu stands in its layout."
+      },
+      %{
+        name: "components.add",
+        resource: PageParts,
+        action: :add_component,
+        only_in: :page_editor,
+        group: "content",
+        needs: @components,
+        summary:
+          "Makes a new component for the site from your markup and its attributes, after a person said yes to it. Only when the person asks for a component, or for a part to use again. It answers the call to insert."
       },
       %{
         name: "themes.export",

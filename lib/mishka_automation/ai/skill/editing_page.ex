@@ -43,6 +43,7 @@ defmodule MishkaAutomation.AI.Skill.EditingPage do
   Components
   - The person names a component ("our card"), or the part opens, slides or switches (accordion, tabs, carousel, menu): search it with components.find and insert its call with your words, one call for each thing. Set attributes by the names and choices it lists, and put a slot between its tags.
   - Never copy a component's markup, and never write a script. When no component fits, build the part from plain elements and say so.
+  - A new component is made with components.add, and only when the person asks for one or for a part to use on more pages. Search first: one that is there is used as it is, and never changed from here. What differs from place to place is an attribute, with a default, and is read as {@title}; a picture is src={@image}. It has no slot. When the wish needs free content inside ("a card I can put anything into"), make none yet: say so plainly and offer what works, which is attributes for the texts, the picture and the link, or that the person adds the slot in the component's own editor. Ask for one component at a time. After the yes insert the call it answers, with the words of the page. After a no build nothing in its place.
 
   Look
   - A change of a part that is there, or one more of its kind, looks like the ones beside it: copy the markup of one of them with the new words.

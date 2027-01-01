@@ -14,14 +14,17 @@ defmodule MishkaAutomation.Builder.PageParts do
   | `:read_components` | `components.find` | `MishkaAutomation.Builder.PageComponents.search/2` |
   | `:write_details` | `page.details` | `MishkaAutomation.Builder.PageDetails.run/2` |
   | `:read_pages` | `pages.find` | `MishkaAutomation.Builder.PageList.search/2` |
+  | `:add_component` | `components.add` | `MishkaAutomation.Builder.NewComponent.add/3` |
 
   Each works as the caller, on the caller's site: a site user's own, a master's the one the call names.
-  The last two are the assistant's alone: one writes the page its person has open, the other names what it
-  may change beside it.
+  The last three are the assistant's alone: one writes the page its person has open, one names what it may
+  change beside it, and one makes a new component after a person said yes.
   """
   use Ash.Resource, domain: MishkaAutomation
 
-  alias MishkaAutomation.Builder.{PageComponents, PageDetails, PageList, Pictures}
+  alias MishkaAutomation.Builder.{NewComponent, PageComponents, PageDetails, PageList, Pictures}
+
+  @types ~r/\A(string|integer|float|boolean|list)\z/
 
   actions do
     action :read_pictures, :map do
@@ -83,6 +86,53 @@ defmodule MishkaAutomation.Builder.PageParts do
 
       run fn %{arguments: arguments} = input, context ->
         PageDetails.run(arguments, Map.put(of(context), :origin, origin(input)))
+      end
+    end
+
+    action :add_component, :map do
+      description "Makes a new component for the site, after a person said yes to its markup. One that is there is never changed."
+
+      argument :name, :string do
+        description "Small letters, with a - between words, such as opening-hours. No component of the site has it yet."
+        allow_nil? false
+        constraints max_length: 60
+      end
+
+      argument :description, :string do
+        description "What it is for, in one sentence a person reads."
+        allow_nil? false
+        constraints max_length: 300
+      end
+
+      argument :template, :string do
+        description "Its HEEx: one element with Tailwind classes, attributes read as {@title}. No slot, script, style, Elixir or address of a picture."
+        allow_nil? false
+        constraints max_length: 8_000
+      end
+
+      argument :attributes, {:array, :map} do
+        description "What the markup reads with @: each a name, and a type other than a text. One with no default and not needed is empty when it is not given."
+        default []
+
+        constraints max_length: 20,
+                    items: [
+                      fields: [
+                        name: [type: :string, allow_nil?: false, constraints: [max_length: 40]],
+                        type: [type: :string, constraints: [match: @types]],
+                        default: [type: :term],
+                        choices: [type: {:array, :string}],
+                        needed: [type: :boolean],
+                        help: [type: :string, constraints: [max_length: 200]]
+                      ]
+                    ]
+      end
+
+      run fn %{arguments: arguments} = input, context ->
+        NewComponent.add(
+          NewComponent.given(arguments),
+          Map.put(of(context), :origin, origin(input)),
+          input.context[:shared] || %{}
+        )
       end
     end
   end
