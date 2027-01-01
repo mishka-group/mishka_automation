@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Knowledge.Parser.Html do
   The core parser `html`, through `LazyHTML` (the browser engine's parser, lexbor): a page's
   headings, paragraphs, lists, tables and preformatted code, in order. What is not the page's
   words is dropped: scripts, styles, templates, forms, frames, pictures and the page's
-  navigation, header, footer and side bars. The title is the page's `<title>`, else its first
+  navigation, header, footer and side bars. A header inside `<article>` or `<main>` is the
+  text's own, often with its title, so its words stay. The title is the page's `<title>`, else its first
   `<h1>`; the language is the `lang` of `<html>`.
   """
   use MishkaAutomation.Knowledge.Parser,
@@ -25,7 +26,7 @@ defmodule MishkaAutomation.Knowledge.Parser.Html do
   def parse(binary, _options) when is_binary(binary) do
     case String.valid?(binary) do
       true ->
-        tree = binary |> LazyHTML.from_document() |> LazyHTML.to_tree()
+        tree = binary |> LazyHTML.from_document() |> LazyHTML.to_tree() |> own_headers(false)
         blocks = tree |> walk([]) |> Enum.reverse()
 
         {:ok,
@@ -35,6 +36,17 @@ defmodule MishkaAutomation.Knowledge.Parser.Html do
         {:error, "The page is not UTF-8, so it cannot be read."}
     end
   end
+
+  # A header inside the page's main text is read as a plain division, and the page's own is dropped.
+  defp own_headers(nodes, inside?), do: Enum.map(nodes, &own_header(&1, inside?))
+
+  defp own_header({"header", attrs, children}, true),
+    do: {"div", attrs, own_headers(children, true)}
+
+  defp own_header({tag, attrs, children}, inside?),
+    do: {tag, attrs, own_headers(children, inside? or tag in ["article", "main"])}
+
+  defp own_header(node, _inside?), do: node
 
   # The blocks of `nodes`, kept in reverse, with the loose words between blocks a paragraph.
   defp walk(nodes, blocks) do

@@ -136,6 +136,23 @@ defmodule MishkaAutomation.Knowledge.ParsersTest do
   end
 
   describe "html" do
+    test "keeps the header of an article or of the main part, and drops the page's own" do
+      site = "<header><h1>Bloom Shop</h1><p>Open today</p></header>"
+      own = "<header><nav>Menu</nav><h1>Tulips</h1><p>By Sara</p></header><p>20% off</p>"
+
+      for tag <- ["article", "main"] do
+        parsed = blocks(Parser.Html, "<body>#{site}<#{tag}>#{own}</#{tag}></body>")
+
+        assert parsed.title == "Tulips"
+
+        assert parsed.blocks == [
+                 %{type: :heading, level: 1, text: "Tulips"},
+                 %{type: :paragraph, text: "By Sara"},
+                 %{type: :paragraph, text: "20% off"}
+               ]
+      end
+    end
+
     test "reads the page's words without its menus, scripts and styles" do
       parsed =
         blocks(Parser.Html, """
