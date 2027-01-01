@@ -123,6 +123,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomationWeb.Decisions.{Asker, Draft, Parts, Press, RejectWindow, ToolKey}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.{PersonLink, RecordSite, Routes}
+  alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
@@ -635,8 +636,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     |> Ash.Query.filter(id == ^id)
     |> Ash.read_one()
     |> case do
-      {:ok, %{stopped_by_id: by} = run} ->
-        %{run: run, stopped_by: by && MishkaAutomation.People.by_id([by], actor)[by][:name]}
+      {:ok, %{} = run} ->
+        %{run: run, stopped_by: RunPage.stopped_by(run, actor)}
 
       _not_theirs ->
         %{run: nil, stopped_by: nil}

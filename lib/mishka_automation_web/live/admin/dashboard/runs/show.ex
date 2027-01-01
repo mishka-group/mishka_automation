@@ -1041,6 +1041,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   defp trigger(%{started_by_kind: :person}), do: gettext("By hand")
   defp trigger(%{started_by_kind: :bot}), do: gettext("A wake of the bot")
+  defp trigger(%{started_by_kind: :workflow}), do: gettext("Another workflow")
+  defp trigger(%{started_by_kind: :source}), do: gettext("A start of another extension")
 
   defp trigger(%{started_by_kind: kind}) do
     case Enum.find(Design.trigger_kinds(), &(&1 == kind)) do

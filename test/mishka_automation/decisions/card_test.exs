@@ -323,6 +323,19 @@ defmodule MishkaAutomation.Decisions.CardTest do
       assert wait.decision["look"] == nil
     end
 
+    test "says a picture or a file by its name, or by its size when none stands beside it", ctx do
+      content = 3_000 |> :crypto.strong_rand_bytes() |> Base.encode64()
+      picture = %{"filename" => "kiln.png", "data" => "data:image/png;base64," <> content}
+      input = %{"photo" => picture, "scan" => content, "note" => String.duplicate("A word. ", 60)}
+      wait = card!(ctx, [ask("ask")], [], %{}, input)
+
+      said = Map.new(rows(wait))
+      assert unmarked(said["Photo"]) =~ "data: kiln.png"
+      assert unmarked(said["Scan"]) =~ "a file, 2.9 KB"
+      assert said["Note"] =~ "A word. A word."
+      refute inspect(wait.decision) =~ binary_part(content, 0, 40)
+    end
+
     test "leaves the id of a record it calls by its title to the whole, and a bare id on the card",
          ctx do
       id = Ash.UUIDv7.generate()

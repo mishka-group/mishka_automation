@@ -910,6 +910,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
     {:ok, child_view, _html} = live(ctx.conn, @root <> started.id)
     assert has_element?(child_view, "[data-testid=run-fact-parent_run]", "Parent")
+    assert has_element?(child_view, "[data-testid=run-fact-trigger]", "Another workflow")
     assert has_element?(child_view, ~s(a[href="#{@root}#{run.id}"]))
     assert has_element?(child_view, "[data-testid=run-fact-started_by]", "Run #")
   end
@@ -1321,7 +1322,16 @@ defmodule MishkaAutomationWeb.RunPageTest do
       reject(view, %{"note" => "Not ours to send.", "reason_kind" => "should_not"})
       assert %{reason_kind: :should_not, answer: %{"note" => "Not ours to send."}} = card(ctx)
       drain()
-      refute MishkaAutomation.get_run!(ctx.run.id, ctx.opts).state == :waiting
+      assert MishkaAutomation.get_run!(ctx.run.id, ctx.opts).state == :cancelled
+
+      # The run it stopped says who did.
+      text = "[data-testid=run-stopped-text]"
+      {:ok, mine, _html} = live(ctx.conn, @root <> ctx.run.id)
+      assert has_element?(mine, text, "You rejected its card")
+
+      master = create_user_with_permissions!(["*"], site_id: nil)
+      {:ok, theirs, _html} = live(log_in(build_conn_for_host(), master), @root <> ctx.run.id)
+      assert theirs |> element(text) |> render() |> unmarked() =~ "Boss rejected its card"
     end
 
     test "a card that changed while its refusal was written is not answered", ctx do

@@ -1032,6 +1032,9 @@
 - The card of a group that failed and asks a person has the three answers it asks for, "Try it again", "Carry on" and
   "Stop the run" with a reason if there is one, on Decisions, on a phone and on the run's page. Before, it had Approve and
   Reject, and Approve failed the run. Any other answer is refused, whoever sends it.
+- A run that a refused card stopped names who rejected it ("You rejected its card"). A run another workflow started says so
+  under "Trigger". A card says a picture or a file the run started with by its name or its size, no more by its content.
+- The page of a draft with an AI step opens when its eval suites cannot be read, without them.
 - "What changed" in the Publish window can be written by a model: the spark at the foot of the box compares the draft with
   the live version and fills the field. Nothing is published by it, "Put mine back" gives your own text again, and what you
   type meanwhile stays. The gear beside it picks another model for this window. Settings, Models and providers has the job

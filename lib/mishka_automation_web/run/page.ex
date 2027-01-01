@@ -33,7 +33,7 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   alias MishkaAutomation.{Budget, ModelProvider, PipeKind, Plugins, Run, StepRun, StepType, Wait}
   alias MishkaAutomation.Builder.PipeRule
-  alias MishkaAutomation.Decisions.{Audience, People}
+  alias MishkaAutomation.Decisions.{Audience, Card, People}
   alias MishkaAutomation.Engine.{CoveredWrites, Sandbox}
   alias MishkaAutomation.Knowledge.StepNotes
   alias MishkaAutomation.Spend.{Gate, GroupCap, ProviderCap}
@@ -1308,14 +1308,41 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   @doc """
   The name of the person who stopped `run`, or who archived its workflow, as `reader` may read it
-  (`MishkaAutomation.People.by_id/2`); nil for any other run. One query for a stopped run, none for
-  any other.
+  (`MishkaAutomation.People.by_id/2`), and `{:rejected, id, name}` of the one whose refusal of its last
+  card stopped it; nil for any other run. One query for a stopped run, two for one no person
+  stopped by hand, none for any other.
   """
-  @spec stopped_by(Run.t(), map()) :: String.t() | nil
+  @spec stopped_by(Run.t(), map()) ::
+          String.t() | {:rejected, String.t(), String.t() | nil} | nil
   def stopped_by(%{stopped_by_id: id}, reader) when is_binary(id),
     do: MishkaAutomation.People.by_id([id], reader)[id][:name]
 
+  def stopped_by(%{state: :cancelled, id: id, site_id: site_id}, reader) do
+    Wait
+    |> Ash.Query.filter(run_id == ^id and kind == :decision and state == :answered)
+    |> Ash.Query.select([:answered_by_id, :answer_kind, :decision])
+    |> Ash.Query.sort(answered_at: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+    |> rejected_by(reader)
+  end
+
   def stopped_by(_run, _reader), do: nil
+
+  defp rejected_by(
+         %{answer_kind: :rejected, answered_by_id: "" <> id, decision: decision},
+         reader
+       ) do
+    case Card.on_reject(decision) do
+      {"stop", _to, _rule} ->
+        {:rejected, id, MishkaAutomation.People.by_id([id], reader)[id][:name]}
+
+      _goes_on ->
+        nil
+    end
+  end
+
+  defp rejected_by(_no_refusal, _reader), do: nil
 
   defp reads(%{site_id: site_id}, person), do: [actor: person, tenant: site_id]
 
