@@ -39,7 +39,7 @@ defmodule MishkaAutomation.AI.Limits do
 
   @impl GenServer
   def init(nil) do
-    :ets.new(@table, [:named_table, :public, :set, write_concurrency: true])
+    :ets.new(@table, [:named_table, :public, :set, write_concurrency: :auto])
     {:ok, nil}
   end
 
@@ -53,9 +53,9 @@ defmodule MishkaAutomation.AI.Limits do
     ensure()
     %{"rpm" => rpm, "tpm" => tpm} = MishkaAutomation.ModelProvider.limits(provider)
     {minute, left} = now()
-    forget(site_id, id, minute)
 
     requests = :ets.update_counter(@table, {site_id, id, :requests, minute}, 1, {nil, 0})
+    if requests == 1, do: forget(site_id, id, minute)
     tokens = tokens(site_id, id, minute)
 
     case requests <= NodeTable.share(rpm, nodes) and tokens < NodeTable.share(tpm, nodes) do
@@ -82,7 +82,8 @@ defmodule MishkaAutomation.AI.Limits do
     end
   end
 
-  # Every count of `site_id`'s provider `id` older than `minute`, however long ago its last call.
+  # Every count of `site_id`'s provider `id` older than `minute`, however long ago its last call. Its
+  # key is not whole, so it reads the whole table: once a minute, never for each call.
   defp forget(site_id, id, minute) do
     :ets.select_delete(@table, [{{{site_id, id, :_, :"$1"}, :_}, [{:<, :"$1", minute}], [true]}])
   end
