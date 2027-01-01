@@ -254,6 +254,10 @@ defmodule MishkaAutomation.AI.StepType.Answer do
   @doc "Which machine has an own agent's task, and the task's page."
   defdelegate outside_told(task_ids, site_id), to: MishkaAutomation.Coding.Step.Job, as: :told
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     with :call <- Step.sandbox(__MODULE__, settings, data, context, "answered"),

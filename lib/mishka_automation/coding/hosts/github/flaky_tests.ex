@@ -117,6 +117,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.FlakyTests do
   @doc "Why it cannot run now: the site switched its coding agents off."
   def cannot(_settings, context), do: Signed.cannot(context)
 
+  @impl StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: settings}, context) do
     case context[:sandbox] == true and

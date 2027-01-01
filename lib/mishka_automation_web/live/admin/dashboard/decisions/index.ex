@@ -108,6 +108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Decisions.{AnswerForm, ChangesForm, DeckForm, GiveForm, People}
   alias MishkaAutomation.Decisions.{Card, CardForm, NamedRecords, RejectForm, RulesForm, Settings}
   alias MishkaAutomation.Engine.CoveredWrites
+  alias MishkaAutomation.Guard.Said
   alias MishkaAutomation.Hub.AskedCard
   alias MishkaAutomation.Knowledge.ShareCard
   alias MishkaAutomation.Resources.Changes.KnowledgeShareUndo
@@ -120,6 +121,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.{Asker, Draft, Parts, Press, RejectWindow, ToolKey}
+  alias MishkaAutomationWeb.Guard.WordsLine
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.{PersonLink, RecordSite, Routes}
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
@@ -2438,6 +2440,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           >
             {gettext("Site: {$site}", site: @site)}
           </div>
+          <WordsLine.line said={Said.asked(@d["touched"] || [])} testid="chosen-words" class="mt-2.5" />
         </div>
         <Parts.urgent card={@card} testid="chosen-urgent" />
         <Components.action_button

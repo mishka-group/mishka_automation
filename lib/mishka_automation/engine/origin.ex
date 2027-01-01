@@ -59,6 +59,9 @@ defmodule MishkaAutomation.Engine.Origin do
   read it: what it changes starts a new chain, so the builder's Audit warns about a step that calls
   one (`keeps_chain?/1`, `MishkaAutomation.Workflow.Definition.warnings/2`, `own_address`).
 
+  The marks of words from outside that the step read go with it (`touched`, ADR 0100), on every one of
+  these ways, so the run it starts knows whose words it was handed.
+
   An extension's code that runs inside a step hands the origin on itself: `origin:` of
   `MishkaAutomation.API.start_run/5` and `signal/4`.
 
@@ -81,6 +84,7 @@ defmodule MishkaAutomation.Engine.Origin do
 
   require Logger
 
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Settings.Defaults
   alias MishkaCmsCore.Runtime.OriginValidator
   alias MishkaCmsCore.Runtime.Plugs.SiteLookupPlug
@@ -92,8 +96,13 @@ defmodule MishkaAutomation.Engine.Origin do
   @salt "mishka automation origin "
   @max_age 300
 
-  @typedoc "Where a write came from."
-  @type t :: %{workflow_id: String.t(), run_id: String.t(), depth: non_neg_integer()}
+  @typedoc "Where a write came from, with the marks of what its step read (`MishkaAutomation.Guard.Words`), when it read any."
+  @type t :: %{
+          required(:workflow_id) => String.t(),
+          required(:run_id) => String.t(),
+          required(:depth) => non_neg_integer(),
+          optional(:touched) => [Words.mark()]
+        }
 
   @doc "Attach to it to hear a hop of a chain refused (see the moduledoc)."
   @spec stopped_event() :: [atom()]
@@ -103,6 +112,16 @@ defmodule MishkaAutomation.Engine.Origin do
   @spec of_run(map()) :: t()
   def of_run(run),
     do: %{workflow_id: run.workflow_id, run_id: run.id, depth: Map.get(run, :signal_depth) || 0}
+
+  @doc "`origin` with the marks of what its step read; `origin` itself when it read none."
+  @spec marked(t(), [Words.mark()]) :: t()
+  def marked(origin, []), do: origin
+  def marked(origin, marks), do: Map.put(origin, :touched, marks)
+
+  @doc "The marks an origin carries."
+  @spec touched(t() | nil) :: [Words.mark()]
+  def touched(%{touched: marks}), do: marks
+  def touched(_none), do: []
 
   @doc """
   The Ash options a step's write passes, with its context's origin in the shared context, `opts`
@@ -131,13 +150,23 @@ defmodule MishkaAutomation.Engine.Origin do
   context), with atom or string keys; nil when it is not one.
   """
   @spec from(term()) :: t() | nil
-  def from(%{workflow_id: workflow_id, run_id: run_id, depth: depth})
+  def from(%{workflow_id: workflow_id, run_id: run_id, depth: depth} = given)
       when is_binary(workflow_id) and is_binary(run_id) and is_integer(depth) and depth >= 0,
-      do: %{workflow_id: workflow_id, run_id: run_id, depth: depth}
+      do:
+        marked(
+          %{workflow_id: workflow_id, run_id: run_id, depth: depth},
+          Words.from(given[:touched])
+        )
 
   # A job's arguments come back from JSON with string keys.
-  def from(%{"workflow_id" => workflow_id, "run_id" => run_id, "depth" => depth}),
-    do: from(%{workflow_id: workflow_id, run_id: run_id, depth: depth})
+  def from(%{"workflow_id" => workflow_id, "run_id" => run_id, "depth" => depth} = given),
+    do:
+      from(%{
+        workflow_id: workflow_id,
+        run_id: run_id,
+        depth: depth,
+        touched: given["touched"]
+      })
 
   def from(_given), do: nil
 
@@ -224,7 +253,8 @@ defmodule MishkaAutomation.Engine.Origin do
     data = %{
       "workflow_id" => origin.workflow_id,
       "run_id" => origin.run_id,
-      "depth" => origin.depth
+      "depth" => origin.depth,
+      "touched" => touched(origin)
     }
 
     Phoenix.Token.sign(endpoint(), @salt <> site_id, data)

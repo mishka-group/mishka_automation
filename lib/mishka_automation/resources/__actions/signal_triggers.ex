@@ -45,6 +45,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   require Logger
 
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Memory.Fire, as: MemoryFire
   alias MishkaAutomation.Memory.Triggers, as: MemoryTriggers
   alias MishkaAutomation.Resources.Actions.Fire
@@ -57,7 +58,8 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   Sends the named signal `name` on `site_id`: every trigger of the site that listens on it gets a
   `:hear` job with `payload` and `event_id` (`opts`), and so starts its workflow. Answers how many
   triggers were queued. An `:origin` (`MishkaAutomation.Engine.Origin`) makes what it starts the next
-  in that run's chain.
+  in that run's chain. `:words` says whose words `payload` holds (`:outside` or `{:outside, writer}`,
+  `MishkaAutomation.Guard.Words`).
   """
   @spec signal(String.t(), String.t(), map(), keyword()) :: non_neg_integer()
   def signal(site_id, name, payload \\ %{}, opts \\ []) do
@@ -69,7 +71,8 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
         payload: payload,
         event_id: opts[:event_id],
         depth: opts[:depth] || (origin && Origin.next_depth(origin)),
-        origin: origin
+        origin: origin,
+        touched: Words.handed(opts[:words], "signal")
       },
       tenant: site_id,
       context: @engine
@@ -94,7 +97,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
   @doc """
   Queues the `:hear` job of each trigger of `site_id` in `trigger_ids` that still listens, with
-  `arguments` (`:event_id`, `:payload`, `:depth`, `:once`, `:origin`). One read; answers how many
+  `arguments` (`:event_id`, `:payload`, `:depth`, `:once`, `:origin`, `:touched`). One read; answers how many
   were queued.
   """
   @spec hear(String.t(), [String.t()], map()) :: non_neg_integer()
@@ -140,6 +143,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
       MemoryFire.fire(entry, arguments[:event_id], arguments[:payload] || %{},
         started_by_kind: :event,
         origin: arguments[:origin],
+        touched: arguments[:touched],
         depth: arguments[:depth]
       )
 
@@ -184,8 +188,8 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
     action_arguments =
       arguments
-      |> Map.take([:event_id, :payload, :depth, :once, :origin])
-      |> Map.reject(fn {_name, value} -> is_nil(value) end)
+      |> Map.take([:event_id, :payload, :depth, :once, :origin, :touched])
+      |> Map.reject(fn {_name, value} -> value in [nil, []] end)
 
     Enum.each(room, &AshOban.run_trigger(&1, :hear, action_arguments: action_arguments))
     room

@@ -128,6 +128,15 @@ defmodule MishkaAutomation.StepType.HealthCheck do
       timeout_ms: gettext("Wait at most (ms)")
     }
 
+  @impl MishkaAutomation.StepType
+  @doc "What it measured is its own."
+  def typed(_settings),
+    do: %{
+      "healthy" => %{"yes_no" => true},
+      "status" => %{"number" => true},
+      "latency_ms" => %{"number" => true}
+    }
+
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do
     started = System.monotonic_time(:millisecond)

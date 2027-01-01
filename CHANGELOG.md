@@ -4,6 +4,10 @@
 
 - Initial version
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
+  - A run knows which of its values somebody outside the site wrote: a webhook, a sent form, a visitor's comment, an
+    issue, a page it read. Its page and the card in Decisions say so, with who wrote it when that is known ("This step
+    read words from outside the site: Nina, through "Read an issue""), and the next workflow it starts knows it too. A
+    label out of a list, a yes or no, a number and a date are clean again.
   - Each search for people finds them by the words of their name or address ("lena fischer"): who is told, who answers,
     who is asked instead, an alert, a budget, a role, the owner of a workflow. Before, some searched the address alone.
   - A loop set to fail the run after its last round says so on the canvas and in the Outline: "Redo, at most 3 runs,

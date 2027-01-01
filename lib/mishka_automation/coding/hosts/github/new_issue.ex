@@ -162,6 +162,26 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.NewIssue do
   @doc "Why it cannot run now: the site switched its coding agents off."
   def cannot(_settings, context), do: Signed.cannot(context)
 
+  @impl StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
+  @impl StepType
+  @doc "Who opened it wrote its words; an answer without them has none."
+  def words_of(_settings, %{"title" => _words} = issue), do: {:outside, issue["by"]}
+  def words_of(_settings, _no_words), do: :passes
+
+  @impl StepType
+  @doc "Its number and the counts beside it."
+  def typed(_settings) do
+    %{
+      "number" => %{"number" => true},
+      "cut" => %{"yes_no" => true},
+      "pull" => %{"yes_no" => true},
+      "waiting" => %{"number" => true}
+    }
+  end
+
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do
     data = Map.get(params, :input) || %{}

@@ -48,6 +48,7 @@ defmodule MishkaAutomation.Memory.Run do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.{Origin, Piece}
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.Plan
   alias MishkaAutomation.StepType
@@ -60,19 +61,24 @@ defmodule MishkaAutomation.Memory.Run do
   @doc """
   Walks `plan` from the entry of the start `ctx.start_key` with `input`. `ctx` holds `:key` (the
   run's key), `:site_id`, `:actor`, `:deadline` (a monotonic millisecond), `:max_delay_ms`,
-  `:start_type`, `:depth`, the depth of the event that started it (0 when not given), and
-  `:answer`, what is called with the run's answer (nothing when not given).
+  `:start_type`, `:depth`, the depth of the event that started it (0 when not given), `:touched`, the marks of its
+  input (`MishkaAutomation.Guard.Words`), and `:answer`, what is called with the run's answer (nothing when not given).
   """
   @spec walk(Plan.t(), map(), map()) :: {outcome(), map()}
   def walk(%Plan{} = plan, input, ctx) do
     state = %{
       plan: plan,
       ctx: ctx,
-      data: %{
-        "input" => input,
-        "steps" => %{},
-        "trigger" => %{"start" => ctx.start_key, "type" => ctx[:start_type]}
-      },
+      data:
+        Words.given(
+          %{
+            "input" => input,
+            "steps" => %{},
+            "trigger" => %{"start" => ctx.start_key, "type" => ctx[:start_type]}
+          },
+          Words.begun(%{}, ctx[:touched] || [])
+        ),
+      read: [],
       spends_as: Ecto.UUID.generate(),
       visits: %{},
       edges: %{},
@@ -99,6 +105,7 @@ defmodule MishkaAutomation.Memory.Run do
         visit = Map.get(state.visits, id, 0) + 1
         state = %{state | visits: Map.put(state.visits, id, visit)}
         step = Map.fetch!(state.plan.steps, id)
+        state = %{state | read: Words.read_by(step.step, state.data)}
         answer = attempt(step, state, visit, 1, nil)
         events(state, step, answer)
         answered(answer, step, state, visit)
@@ -116,7 +123,12 @@ defmodule MishkaAutomation.Memory.Run do
 
   defp context(step, state, visit, resume) do
     key = state.ctx.key
-    origin = %{workflow_id: state.plan.workflow_id, run_id: key, depth: state.ctx[:depth] || 0}
+
+    origin =
+      Origin.marked(
+        %{workflow_id: state.plan.workflow_id, run_id: key, depth: state.ctx[:depth] || 0},
+        state.read
+      )
 
     %{
       run_id: key,
@@ -221,13 +233,15 @@ defmodule MishkaAutomation.Memory.Run do
   defp told(state, _step, _output), do: state
 
   defp put_step(state, step, outcome, output, visit) do
-    answer = %{"outcome" => outcome, "output" => output}
+    words = Words.of_answer(step.step, state.read, output)
+    answer = Words.kept_on(%{"outcome" => outcome, "output" => output}, words)
 
     answer =
       case step.keep_rounds do
         true ->
           kept = get_in(state.data, ["steps", step.id, "rounds"]) || []
-          Map.put(answer, "rounds", kept ++ [Map.put(answer, "round", visit)])
+          rounds = kept ++ [Map.put(answer, "round", visit)]
+          answer |> Words.of_rounds(kept) |> Map.put("rounds", rounds)
 
         false ->
           answer

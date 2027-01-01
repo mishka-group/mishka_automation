@@ -96,6 +96,13 @@ Reading words from outside lowers what a run may do, whatever the words say
 ([ADR 0100](adr/0100-words-from-outside-lower-rights.md)): the engine marks them and the mark follows
 them, a typed answer alone ends it, and a person is asked before a step sends marked text out.
 
+| Question | Answer | Held by |
+|---|---|---|
+| Which words are marked | What comes through a webhook, a form, an event a visitor caused, "Read an issue" when somebody outside the repository wrote in it, an HTTP call, a tool of an outside server, and every start or step type that says so (`words`). | `guard/words_test.exs` "a webhook is a door", "a step that reads the world", "an issue of people of the repository"; `guard/words_in_runs_test.exs` "a webhook's words", "a form's words", "an event is from outside when a visitor did it" |
+| Can a step lose the mark | No. The engine keeps it for every value a step read; a type that says nothing of it hands it on. | `guard/words_test.exs` "a mark goes through any chain of steps and ends at a typed answer alone"; `guard/words_in_runs_test.exs` "in a real run a mark is lost only after a typed answer", "a step whose type says nothing" |
+| Does it survive the run's ways | A retry, a loop's rounds, a for-each, a group at once, a run in memory and a run started again keep it; another workflow, a signal and a CMS event the run causes carry it on. | `guard/words_in_runs_test.exs`, a test for each |
+| What ends it | A field that can be only what the step said beforehand: a label of its list, a yes or no, a number, a date. The engine checks the value, so free text in such a field keeps the mark. What a person answered is theirs. | `guard/words_test.exs` "a typed field whose value is not of its kind", "what a person answered" |
+
 ## Money
 
 | Question | Answer | Held by |

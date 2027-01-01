@@ -234,6 +234,10 @@ defmodule MishkaAutomation.AI.StepType.Agent do
   defp tools(%{"tools" => names}), do: names || []
   defp tools(_none), do: []
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     with :call <- Step.sandbox(__MODULE__, settings, data, context, "ok") do

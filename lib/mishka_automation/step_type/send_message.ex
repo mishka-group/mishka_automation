@@ -217,6 +217,10 @@ defmodule MishkaAutomation.StepType.SendMessage do
         do: {name, value}
   end
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do
     meta = %{site_id: context[:site_id], run_id: context[:run_id], channel: settings.channel}

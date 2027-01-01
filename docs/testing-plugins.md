@@ -263,6 +263,24 @@ proves it for Shape data.
 A step whose output holds a list of records with fields known from its settings names them in
 `lists/1`, so a field no record has is a warning too, as `item` in a loop over the list.
 
+### A step or a start that brings words from outside
+
+A step type that reads what somebody outside the site wrote says `words: :outside`, and a start type the same; one that
+knows it only from the answer answers `words_of/2` (`:outside`, `:ours`, `:passes`, or `{:outside, writer}` to name who).
+Nothing else is needed: the engine marks the value and keeps the mark ([ADR 0100](adr/0100-words-from-outside-lower-rights.md),
+`MishkaAutomation.Guard.Words`). Three things decide how long a mark goes with a value:
+
+- a type with no `reads/1` may have read the whole run, so its answer takes every mark of it. One that reads only the
+  `{{path}}` texts of its settings answers `[]`;
+- a field that can be only a label of a list, a yes or no, a number or a date is named in `typed/1`
+  (`%{"kind" => %{"label" => ["bug", "question"]}}`), and the next step that reads it reads no mark;
+- a type that says nothing at all hands on what it read.
+
+An event of an extension says it in its description (`words: :outside` on `"automation:trigger_events"`), a signal and a
+start of a workflow with `words:` (`MishkaAutomation.API.signal/4`, `start_run/5`), a bridge with `words: :outside`.
+`test/mishka_automation/guard/words_in_runs_test.exs` shows how to prove it: start a run with
+`words: {:outside, "Nina"}` and read `touched` of its step runs.
+
 ### The words a step is asked for by
 
 An agent finds a step with `workflows.step_types` by its key, label and summary. When people ask for
@@ -585,7 +603,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:coding:checks"` | `%{modules: [...]}` | `MishkaAutomation.Coding.Check` modules, what the server runner runs on a hand-in: a command, its time and what it needs ([coding.md](coding.md)) | `coding/seam_test.exs` |
 | `"automation:coding:hosts"` | `%{modules: [...]}` | `MishkaAutomation.Coding.Host` modules, where repositories, issues and pull requests are | `coding/seam_test.exs` |
 | `"automation:channel:heard"` | `%{heard:, outcome: nil}` | `outcome: %{by:, note:}` when the hook takes what a chat told; one that finds an outcome leaves it (`MishkaAutomation.Channels`) | `channels_test.exs` |
-| `"automation:trigger_events"` | `%{events: []}` | `%{key:, label:, fields:, id:, instead_of:, answer:, after:, once:}`, a label and field list for an event the code fires, the raw events it stands for in the picker, and for one that waits for a workflow's answer how that goes back (`:changeset`, `{:key, name}` or `{module, function}`, `MishkaAutomation.Triggers.Answer.Shape`), the event that tells the same once it is done and the words of the Audit's button that starts there (`MishkaAutomation.Triggers.Events.told_after/1`) | `plugin_points_test.exs` |
+| `"automation:trigger_events"` | `%{events: []}` | `%{key:, label:, fields:, id:, instead_of:, answer:, after:, once:, words:}`, a label and field list for an event the code fires, the raw events it stands for in the picker, and for one that waits for a workflow's answer how that goes back (`:changeset`, `{:key, name}` or `{module, function}`, `MishkaAutomation.Triggers.Answer.Shape`), the event that tells the same once it is done and the words of the Audit's button that starts there (`MishkaAutomation.Triggers.Events.told_after/1`) | `plugin_points_test.exs` |
 | `"automation:workflow:to_do"` | `%{workflow:, items:}` | items, one per thing still to do; an open one holds the publish and may say why (`detail`), link to where it is done (`action: "go"`, `href`, `verb`) and be pinned on steps in the Audit (`places`) | `workflow_to_do_test.exs` |
 | `"knowledge:note:before_save"` | `%{note:, text:, memory:, writer:, through:, site_id:, hold: false, refuse: nil, reason: nil}` | `hold: true` and a `reason` to keep the note waiting for a person, or a sentence in `refuse` to keep nothing; a plugin that raises or cannot run holds it | `knowledge/before_save_test.exs` |
 | `"knowledge:parsers"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Parser` modules; the first that names an item's media type reads it | `knowledge/index_plugins_test.exs` |

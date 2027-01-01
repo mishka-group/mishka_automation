@@ -282,6 +282,15 @@ defmodule MishkaAutomation.StepType do
       derives: "validate(boolean)",
       doc: "Whether a run of it makes something public (a post, a page)."
 
+    field :words, atom(),
+      default: :passes,
+      derives: "validate(enum=Atom[ours::outside::passes])",
+      doc: """
+      Whose words its answer holds (`MishkaAutomation.Guard.Words`, ADR 0100): `:outside` when nobody of the
+      site wrote them, `:ours` when it brought its own, `:passes` when it makes them from what it read.
+      Whatever it says, what it read keeps its marks.
+      """
+
     field :risk_class, String.t(),
       derives:
         "validate(optional=[string, max_len=80, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$])",
@@ -355,6 +364,26 @@ defmodule MishkaAutomation.StepType do
       The paths its settings read beside their `{{path}}` texts, from the settings as data (string
       keys): the list a rule filters, the address a check takes from an earlier step. The Audit
       judges them as any path a step reads.
+      A type that has it says that it reads nothing else of the run. One that does not may have read
+      anything, so its answer keeps every mark of the run (`MishkaAutomation.Guard.Words`).
+      """
+
+    callback :words_of,
+             [settings :: map(), output :: term()],
+             :ours | :outside | :passes | {:outside, writer :: String.t() | nil},
+             optional: true,
+             doc: """
+             Whose words this answer holds, in place of `:words`, from the settings as data (string keys)
+             and the output: "Read an issue" answers `:outside` only when somebody outside wrote in it. With
+             `{:outside, writer}` it names who did.
+             """
+
+    callback :typed, [settings :: map()], %{String.t() => MishkaAutomation.Guard.Typed.kind()},
+      optional: true,
+      doc: """
+      The fields of its output that can be only what the step said beforehand, each with its kind
+      (`MishkaAutomation.Guard.Typed`): a label out of a list, a yes or no, a number, a date. The engine checks the
+      value; such a field carries no mark of words from outside on. The step's `"error"` has none.
       """
 
     callback :filters, [settings :: map()], [{String.t(), String.t(), map()}],

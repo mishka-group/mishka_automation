@@ -68,10 +68,12 @@ defmodule MishkaAutomation.Triggers.Answer do
   require Logger
 
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Memory.{Control, Fire, Gate, Stats, Triggers}
   alias MishkaAutomation.Resources.Actions.Fire, as: DurableFire
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Triggers.Answer.Shape
+  alias MishkaAutomation.Triggers.Events
   alias MishkaAutomation.Triggers.OnlyWhen
 
   @helpers MishkaAutomation.Triggers.Answer.Helpers
@@ -150,7 +152,15 @@ defmodule MishkaAutomation.Triggers.Answer do
     began = now()
     deadline = began + Defaults.answer_ms(spec.timeout_ms, site_id)
     origin = Origin.of_meta(meta)
-    said = waited(fn -> work(spec, site_id, data, origin, deadline) end, deadline)
+
+    said =
+      waited(
+        fn ->
+          touched = Words.union(Events.touched(event, data, meta), Origin.touched(origin))
+          work(spec, site_id, data, {origin, touched}, deadline)
+        end,
+        deadline
+      )
 
     {outcome, decision, fallback} = decided(said, spec)
     told(event, site_id, spec, outcome, fallback, now() - began)
@@ -212,7 +222,7 @@ defmodule MishkaAutomation.Triggers.Answer do
   end
 
   # In the helper.
-  defp work(spec, site_id, data, origin, deadline) do
+  defp work(spec, site_id, data, {origin, touched}, deadline) do
     input = Shape.input(data)
 
     with {:ok, %{trigger: trigger, workflow: workflow} = entry} <-
@@ -225,6 +235,7 @@ defmodule MishkaAutomation.Triggers.Answer do
         wait: true,
         started_by_kind: :event,
         depth: origin && Origin.next_depth(origin),
+        touched: touched,
         within: max(deadline - now(), 0)
       )
       |> read(spec, data)

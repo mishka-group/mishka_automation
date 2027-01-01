@@ -139,6 +139,7 @@ defmodule MishkaAutomation.Engine.Piece do
           optional(:set) => map(),
           optional(:input) => map(),
           optional(:origin) => MishkaAutomation.Engine.Origin.t() | nil,
+          optional(:touched) => [MishkaAutomation.Guard.Words.mark()],
           optional(:log) => list(),
           optional(:effects) => list(),
           optional(:receipt_id) => String.t() | nil

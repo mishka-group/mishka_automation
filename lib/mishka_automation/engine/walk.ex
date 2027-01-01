@@ -157,6 +157,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   alias MishkaAutomation.Engine.Needs.Notice
   alias MishkaAutomation.Evals.Findings
+  alias MishkaAutomation.Guard.Words
   import MishkaAutomation.Engine.Helpers, only: [moved: 1, step_name: 1, step_name: 2]
   alias MishkaAutomation.{BlockRule, People, PlainWords, Shapes, StepType}
   alias MishkaAutomation.Hub.Rules.Kept
@@ -322,6 +323,8 @@ defmodule MishkaAutomation.Engine.Walk do
 
     given = state |> owner.given() |> at_visit(state.data, step["id"], visit)
 
+    read = Words.read_by(step, given)
+
     {way, state} = way_now(state, step, facts, answer, {visit, resume})
 
     way =
@@ -335,7 +338,8 @@ defmodule MishkaAutomation.Engine.Walk do
       site_id: state.run.site_id,
       actor_id: state.run.started_by_id,
       actor: state.run_actor,
-      origin: Origin.of_run(state.run),
+      origin: state.run |> Origin.of_run() |> Origin.marked(read),
+      touched: read,
       step: step,
       visit: visit,
       attempt: attempt,
@@ -1335,10 +1339,13 @@ defmodule MishkaAutomation.Engine.Walk do
     do: max(DateTime.diff(deadline, DateTime.utc_now(), :millisecond), 0)
 
   defp done(recorded?, outcome, output, step_run, piece, state) do
+    words = Words.of_answer(piece.step, piece.touched, output, piece.resume)
+
     attributes = %{
       state: :succeeded,
       outcome: outcome,
       output: output,
+      touched: Words.of(words),
       recorded: recorded?,
       effects: piece.effects,
       receipt_id: Map.get(piece, :receipt_id)
@@ -1356,7 +1363,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
       {next, state, checked} =
         state
-        |> put_step(piece.step["id"], outcome, output)
+        |> put_step(piece.step["id"], outcome, output, words)
         |> CoveredWrites.keep(piece, outcome)
         |> StepChecks.look(piece, step_run, done)
 
@@ -1524,7 +1531,7 @@ defmodule MishkaAutomation.Engine.Walk do
         state |> put_in_data(["attempts", id], review["attempt"] + 1) |> walk()
 
       {"error", _answer} ->
-        failed_on(state, step, review["message"])
+        failed_on(state, step, review["message"], Words.from(review["touched"]))
     end
   end
 
@@ -1694,16 +1701,17 @@ defmodule MishkaAutomation.Engine.Walk do
         look_at(state, piece, state.failed, %{
           "on" => "error",
           "message" => message,
-          "attempt" => piece.attempt
+          "attempt" => piece.attempt,
+          "touched" => piece.touched
         })
 
       _none ->
-        failed_on(state, piece.step, message)
+        failed_on(state, piece.step, message, piece.touched)
     end
   end
 
   # A step failed for good: its "error" edge, or the cursor fails with its message.
-  defp failed_on(state, %{"id" => id} = step, message) do
+  defp failed_on(state, %{"id" => id} = step, message, read) do
     case edge(state, id, "error") do
       nil ->
         fail(
@@ -1715,7 +1723,11 @@ defmodule MishkaAutomation.Engine.Walk do
         )
 
       _edge ->
-        state |> put_step(id, "error", %{"error" => message}) |> follow("error")
+        failed = %{"error" => message}
+
+        state
+        |> put_step(id, "error", failed, Words.of_answer(step, read, failed))
+        |> follow("error")
     end
   end
 
@@ -1889,11 +1901,12 @@ defmodule MishkaAutomation.Engine.Walk do
   Keeps a step's outcome and output in the cursor's data and counts it as done. A step a loop
   that keeps its rounds runs again (`keep_rounds`, `MishkaAutomation.Workflow.Draft`) also keeps
   every round under `rounds`, in order, each with its `round` (1 the first time), `outcome` and
-  `output`; `outcome` and `output` stay the last round's.
+  `output`; `outcome` and `output` stay the last round's. `words` is what the answer holds of marks of
+  words from outside (`MishkaAutomation.Guard.Words.of_answer/4`), kept beside it.
   """
-  @spec put_step(state(), String.t(), String.t(), term()) :: state()
-  def put_step(state, id, outcome, output) do
-    answer = %{"outcome" => outcome, "output" => output}
+  @spec put_step(state(), String.t(), String.t(), term(), map() | nil) :: state()
+  def put_step(state, id, outcome, output, words \\ nil) do
+    answer = Words.kept_on(%{"outcome" => outcome, "output" => output}, words)
 
     state
     |> put_in_data(["steps", id], with_rounds(answer, state, id))
@@ -1906,7 +1919,11 @@ defmodule MishkaAutomation.Engine.Walk do
     case steps[id] do
       %{"keep_rounds" => true} ->
         round = Map.put(answer, "round", get_in(data, ["visits", id]) || 1)
-        Map.put(answer, "rounds", (get_in(data, ["steps", id, "rounds"]) || []) ++ [round])
+        before = get_in(data, ["steps", id, "rounds"]) || []
+
+        answer
+        |> Words.of_rounds(before)
+        |> Map.put("rounds", before ++ [round])
 
       _one ->
         answer
@@ -1975,6 +1992,7 @@ defmodule MishkaAutomation.Engine.Walk do
         risk_kind: Gate.kind(facts),
         risk_class: facts.risk_class,
         level_gate: level_gate,
+        touched: Map.get(piece, :touched, []),
         tool: MishkaAutomation.Tools.Use.tool_of(piece.step)
       },
       state.opts
@@ -2068,6 +2086,12 @@ defmodule MishkaAutomation.Engine.Walk do
     end
   end
 
+  # A person's card says whose words it asks about (`MishkaAutomation.Guard.Said`).
+  defp marked(%{decision: %{} = decision} = attributes, [_one | _more] = marks),
+    do: %{attributes | decision: Map.put(decision, :touched, marks)}
+
+  defp marked(attributes, _none), do: attributes
+
   defp opened(state, key) do
     MishkaAutomation.Wait
     |> Ash.Query.for_read(:engine_read, %{}, state.opts)
@@ -2076,7 +2100,10 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   defp open_new(state, piece, attributes) do
-    attributes = Map.update(attributes, :until, nil, &earliest(&1, wait_cap(state, attributes)))
+    attributes =
+      attributes
+      |> Map.update(:until, nil, &earliest(&1, wait_cap(state, attributes)))
+      |> marked(Map.get(piece, :touched, []))
 
     MishkaAutomation.Wait
     |> Ash.Changeset.for_create(

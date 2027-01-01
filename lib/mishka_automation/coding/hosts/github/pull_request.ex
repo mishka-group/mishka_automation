@@ -259,6 +259,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
   @doc "Its run goes on without it, so its coding task is stopped and nobody pushes any more."
   def outside_closed(task_id, site_id), do: Job.drop(task_id, site_id)
 
+  @impl StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do
     asked = filled(settings, Map.get(params, :input) || %{})
