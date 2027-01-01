@@ -379,8 +379,20 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
         assert_in_delta runs.well_share, 3 / 5, 0.001
       end
 
+      # One that ended well today, beside today's sandbox, running and cancelled ones.
+      run!(ctx, ctx.healthy, %{state: :succeeded})
+      today = RunList.run_counts(ctx.admin, "today")
+      assert today.well_share > today.well / today.total
+
       view = open(ctx.admin)
       assert value(view, "overview-pulse-asked") == "2"
+      # The tile of today counts its share as the pulse does: of the runs that ended.
+      assert has_element?(
+               view,
+               "[data-testid=overview-band-today]",
+               words("#{Parts.share(today.well_share)} of the ended finished well")
+             )
+
       assert has_element?(view, "[data-testid=overview-pulse-failed] [data-role=window]", "24 h")
 
       assert href(view, "overview-pulse-failed") ==
