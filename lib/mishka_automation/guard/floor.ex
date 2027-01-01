@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Guard.Floor do
 
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Guard.Words
-  alias MishkaAutomation.Hub.Rule
+  alias MishkaAutomation.Hub.{Rule, Servers}
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.{Helpers, Net}
   alias MishkaAutomation.Trust.Gate
@@ -225,7 +225,7 @@ defmodule MishkaAutomation.Guard.Floor do
             line: gettext_noop("The run read words from outside the site.")
           },
           %Rule{
-            tool: "outside:*",
+            tool: Servers.any_tool(),
             cap: :ask,
             risks: [:read],
             source: :outside,
