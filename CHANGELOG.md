@@ -8,6 +8,8 @@
 - A text from outside that is no HTML reaches a model as it was typed: `Map<K, V>`, `x <y`, an address in `<...>`, a block of
   code. Of HTML the parser says what a page shows; where a comment or a tag never ends, one sentence says that the rest is
   left out, and so does one for a page over a limit. Nothing of it is read by a regular expression any more.
+- "Run now" of a paused workflow says before the press that it starts nothing, with "Turn it on" for who may, and the
+  box of a refused save is small and stands apart from the fields, in every form.
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
 - A role picked under "Add people" of a project is gone after its drawer was closed with Discard.
 - The Overview says what it counts: today's share is of the runs that ended, as the pulse's is, a spend under a dollar
