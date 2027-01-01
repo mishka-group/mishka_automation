@@ -38,6 +38,7 @@ defmodule MishkaAutomationWeb.Checks.Findings do
 
   require Ash.Query
 
+  alias MishkaAutomation.Evals.Candidates
   alias MishkaAutomation.Evals.Findings, as: FindingRows
   alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.{Finding, People, Scope, StepCheck, Topics, Workflow}
@@ -251,7 +252,13 @@ defmodule MishkaAutomationWeb.Checks.Findings do
     |> Ash.Query.load(asked_by: [:name, :email])
     |> Ash.read_one!()
     |> named(actor)
+    |> exampled(actor)
   end
+
+  defp exampled(nil, _actor), do: nil
+
+  defp exampled(finding, actor),
+    do: Ash.Resource.put_metadata(finding, :example, Candidates.about(finding, actor))
 
   # Who called it known and who asked, as the reader may name them.
   defp named(nil, _actor), do: nil
@@ -332,6 +339,25 @@ defmodule MishkaAutomationWeb.Checks.Findings do
 
   def handle_event("ask", _params, %{assigns: %{finding: %{} = finding}} = socket),
     do: {:noreply, Section.ask(socket, FindingDrawer.ask(), "finding_ask", %{"id" => finding.id})}
+
+  def handle_event("example", _params, %{assigns: %{finding: %{} = finding}} = socket) do
+    case Candidates.of_finding(finding, socket.assigns.context.actor) do
+      {:ok, suite} ->
+        Toast.send_toast(
+          :ok,
+          gettext(
+            "Its run waits to be read. Say there what a good answer is, and it is an example."
+          ),
+          navigate: Routes.eval_suite_path(suite.id),
+          link_label: gettext("Read it")
+        )
+
+      :none ->
+        Toast.send_toast(:info, gettext("Its run can't be made an example any more."))
+    end
+
+    {:noreply, again(socket)}
+  end
 
   def handle_event("block", _params, %{assigns: %{finding: %{} = finding}} = socket),
     do: {:noreply, changed(socket, finding.id, :block_again, %{})}

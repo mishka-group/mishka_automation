@@ -7,6 +7,9 @@ defmodule MishkaAutomationWeb.Checks.Words do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Spend.Words, as: Spend
+  alias MishkaAutomationWeb.Evals.Words
+
   @doc "A kind of check."
   @spec kind(atom()) :: String.t()
   def kind(:rule), do: gettext("rule")
@@ -88,6 +91,41 @@ defmodule MishkaAutomationWeb.Checks.Words do
         count: count
       )
 
+  @doc "How many times."
+  @spec times(non_neg_integer()) :: String.t()
+  def times(count),
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 time}}\n* {{{$count} times}}",
+        count: count
+      )
+
+  @doc """
+  What `numbers` (`t:MishkaAutomation.Evals.CheckHealth.numbers/0`) took each time it was asked, and what
+  a model's answer cost, "7.4 s and $0.0040"; nil when it never answered.
+  """
+  @spec each(map()) :: String.t() | nil
+  def each(%{asked: 0}), do: nil
+
+  def each(%{asked: asked, ms: ms, cost: cost}) do
+    time = Words.time(div(ms, asked))
+
+    case cost do
+      nil ->
+        time
+
+      cost ->
+        gettext("{$time} and {$money}",
+          time: time,
+          money: cost |> Decimal.div(asked) |> Spend.cost(0, 4)
+        )
+    end
+  end
+
+  @doc "What was spent on `numbers` in all, or nil for none."
+  @spec spent(map()) :: String.t() | nil
+  def spent(%{cost: nil}), do: nil
+  def spent(%{cost: cost}), do: Spend.cost(cost, 0)
+
   @doc "What became of a finding (`stands` loaded), and the tone of it in a list of a drawer."
   @spec seen(map()) :: %{text: String.t(), tone: atom()}
   def seen(%{state: :over, over_why: :fixed}), do: %{text: gettext("Fixed"), tone: :ok}
@@ -103,6 +141,22 @@ defmodule MishkaAutomationWeb.Checks.Words do
     do: %{text: gettext("New: only written down"), tone: :warn}
 
   def seen(_new), do: %{text: gettext("New: it blocks"), tone: :danger}
+
+  @doc """
+  How the repair of a finding (`repair` loaded) went, and its tone, or nil when its step was asked once
+  and nothing came of it.
+  """
+  @spec repair(map()) :: %{text: String.t(), tone: atom()} | nil
+  def repair(%{repair: %{passed_in: round}}) when is_integer(round),
+    do: %{text: gettext("Repaired in round {$round}", round: round), tone: :ok}
+
+  def repair(%{state: :over, over_why: :fixed}),
+    do: %{text: gettext("Repaired in a later run"), tone: :ok}
+
+  def repair(%{repair: %{rounds: [_one, _two | _more] = rounds}}),
+    do: %{text: gettext("{$count} rounds, not fixed", count: length(rounds)), tone: :warn}
+
+  def repair(_asked_once), do: nil
 
   @doc "What a finding's check answered, with the colours of its pill."
   @spec verdict(atom()) :: %{text: String.t(), class: String.t()}

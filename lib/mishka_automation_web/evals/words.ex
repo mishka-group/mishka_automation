@@ -429,6 +429,7 @@ defmodule MishkaAutomationWeb.Evals.Words do
   @spec waits(map()) :: String.t()
   def waits(%{why: :rejected}), do: gettext("A person refused it")
   def waits(%{why: :changes}), do: gettext("A person sent it back")
+  def waits(%{why: :check}), do: gettext("A check found something in it")
   def waits(%{why: :picked}), do: gettext("Approved, picked at random")
   def waits(_candidate), do: gettext("One of its runs")
 

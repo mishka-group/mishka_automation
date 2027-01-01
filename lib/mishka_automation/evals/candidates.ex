@@ -10,6 +10,8 @@ defmodule MishkaAutomation.Evals.Candidates do
       `candidates/1`), when a person presses "Read your runs";
     * `of_answer/2` takes the run of a card just answered
       (`MishkaAutomation.Evals.Source.Answers.of_card/2`);
+    * `of_finding/2` takes the run a check found something in ("Make it an example", #420), and
+      `about/2` says what became of it;
     * `next/2` is the one to read now, `waiting/1` how many wait, and `kinds/1` the kinds of problem
       named so far.
   """
@@ -87,11 +89,61 @@ defmodule MishkaAutomation.Evals.Candidates do
   end
 
   # The run goes on after its card, so it is asked what it did so far, not whether it ended.
-  defp answered?(card) do
+  defp answered?(%{run_id: run_id, site_id: site_id}) do
     Run
-    |> Ash.Query.filter(id == ^card.run_id and not sandbox)
+    |> Ash.Query.filter(id == ^run_id and not sandbox)
     |> Runs.answered_by_a_model()
-    |> Ash.exists?(tenant: card.site_id, authorize?: false)
+    |> Ash.exists?(tenant: site_id, authorize?: false)
+  end
+
+  @typedoc """
+  What became of a finding's run in its workflow's suite: the `candidate` made of it, nil for none, and
+  whether a person can make one of it now (`may?`).
+  """
+  @type about :: %{suite: EvalSuite.t(), candidate: EvalCandidate.t() | nil, may?: boolean()}
+
+  @doc """
+  What became of the run of `finding` (`MishkaAutomation.Finding`) in its workflow's suite, for an `actor`
+  who may change it; nil when there is no suite, no run, or it is not theirs to change. Three queries at most.
+  """
+  @spec about(map(), map()) :: about() | nil
+  def about(%{last_run_id: nil}, _actor), do: nil
+
+  def about(%{workflow_id: workflow_id, site_id: site_id} = finding, actor) do
+    suite =
+      EvalSuite
+      |> Ash.Query.filter(kind == :workflow and workflow_id == ^workflow_id)
+      |> Ash.read_one!(tenant: site_id, authorize?: false)
+
+    if suite && Ash.can?({suite, :configure}, actor, tenant: site_id),
+      do: about_run(suite, finding)
+  end
+
+  defp about_run(%{id: id} = suite, %{last_run_id: run_id, site_id: site_id}) do
+    candidate =
+      EvalCandidate
+      |> Ash.Query.filter(suite_id == ^id and run_id == ^run_id)
+      |> Ash.read_one!(tenant: site_id, authorize?: false)
+
+    unread? = match?(%{state: :waiting, why: :run}, candidate)
+    may? = (is_nil(candidate) and answered?(%{run_id: run_id, site_id: site_id})) or unread?
+    %{suite: suite, candidate: candidate, may?: may?}
+  end
+
+  @doc """
+  Notes the run `finding` was met in last for its workflow's suite, where a person reads it before it is
+  an example: `:none` when `about/2` says it can't be made one.
+  """
+  @spec of_finding(map(), map()) :: {:ok, EvalSuite.t()} | :none
+  def of_finding(finding, actor) do
+    case about(finding, actor) do
+      %{may?: true, suite: suite} ->
+        :ok = noted([%{run_id: finding.last_run_id, why: :check}], suite, Plugins.key(Runs))
+        {:ok, suite}
+
+      _not_now ->
+        :none
+    end
   end
 
   @doc "How many runs of `suite` wait to be read, as `actor` may read them."

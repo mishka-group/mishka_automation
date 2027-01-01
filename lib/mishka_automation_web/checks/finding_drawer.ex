@@ -6,7 +6,9 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
   @moduledoc """
   The drawer of one finding on Checks and learning (#337): what the check said and where, with its
   check, its pack, its workflow, its step and its run a press away; whether it keeps its run from going
-  on, or what became of it; who called it known and why; and what may be done about it
+  on, or what became of it; what its check said in each round of that run; who called it known and why;
+  whether its run is an example of its workflow (`MishkaAutomation.Evals.Candidates.about/2`, for who may
+  change them); and what may be done about it
   (`MishkaAutomationWeb.Checks.Findings` answers the presses). `know/0` and `ask/0` are the questions
   asked first, each with a reason that is kept with the finding.
 
@@ -14,7 +16,8 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
 
   `checks-finding-drawer` (`data-seen`), `checks-finding-gone`, `checks-finding-seen`,
   `checks-finding-to-<check|pack|workflow|step|run>`, `checks-finding-why`, `checks-finding-note`,
-  `checks-finding-run`, `checks-finding-know`, `checks-finding-ask`, `checks-finding-block`.
+  `checks-finding-rounds` with each `checks-finding-round`, `checks-finding-example`,
+  `checks-finding-make-example`, `checks-finding-run`, `checks-finding-know`, `checks-finding-ask`, `checks-finding-block`.
   """
 
   use Phoenix.Component
@@ -109,7 +112,8 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
     assigns =
       assign(assigns,
         verdict: Words.verdict(assigns.finding.verdict),
-        names: assigns.finding.__metadata__.names
+        names: assigns.finding.__metadata__.names,
+        example: assigns.finding.__metadata__.example
       )
 
     ~H"""
@@ -123,6 +127,24 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
       </div>
       <Components.drawer_section title={gettext("The finding")}>
         <Components.drawer_rows rows={rows(@finding, @context, @may?)} />
+      </Components.drawer_section>
+      <.rounds finding={@finding} />
+      <Components.drawer_section
+        :if={@example && @example.candidate}
+        title={gettext("Example of its workflow")}
+      >
+        <p
+          class="m-0 text-[13px] font-medium text-[#3a382f]"
+          data-testid="checks-finding-example"
+        >
+          {example(@example.candidate)}
+          <.link
+            navigate={Routes.eval_suite_path(@example.suite.id)}
+            class="font-bold text-[#4f4bcc] no-underline hover:underline"
+          >
+            {gettext("Open its examples")}
+          </.link>
+        </p>
       </Components.drawer_section>
       <Components.drawer_section :if={@finding.seen == :known} title={gettext("Why it is known")}>
         <p class="m-0 text-[13px] font-medium text-[#3a382f]" data-testid="checks-finding-why">
@@ -174,10 +196,73 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
         >
           {gettext("Make it block again")}
         </Components.action_button>
+        <Components.action_button
+          :if={@example && @example.may?}
+          title={
+            gettext(
+              "A person reads the run first, and says what a good answer is. Then each new prompt and lesson is tried on it."
+            )
+          }
+          phx-click="example"
+          phx-target={@myself}
+          data-testid="checks-finding-make-example"
+        >
+          {gettext("Make it an example")}
+        </Components.action_button>
       </div>
     </div>
     """
   end
+
+  attr(:finding, :map, required: true)
+
+  defp rounds(%{finding: %{repair: %{rounds: rounds} = repair}} = assigns) do
+    assigns = assign(assigns, rounds: rounds, passed_in: repair.passed_in)
+
+    ~H"""
+    <Components.drawer_section
+      title={gettext("How it was repaired")}
+      testid="checks-finding-rounds"
+    >
+      <Components.drawer_list items={
+        for round <- @rounds,
+            do: %{
+              title: gettext("Round {$round}: {$said}", round: round.round, said: said(round.status)),
+              note: unmark(round.reason || ""),
+              tone: round_tone(round.status),
+              testid: "checks-finding-round"
+            }
+      } />
+      <p
+        :if={is_nil(@passed_in) and @finding.state == :open}
+        class="m-0 mt-2 text-[12.5px] font-medium text-[#5c5a54]"
+      >
+        {if @finding.keeps,
+          do: gettext("It was not repaired. Its run waits."),
+          else: gettext("It was not repaired.")}
+      </p>
+    </Components.drawer_section>
+    """
+  end
+
+  defp rounds(assigns), do: ~H""
+
+  defp said(:pass), do: gettext("passed")
+  defp said(:fail), do: gettext("failed")
+  defp said(:skipped), do: gettext("not asked")
+  defp said(_no_result), do: gettext("gave no answer")
+
+  defp round_tone(:pass), do: :ok
+  defp round_tone(:fail), do: :danger
+  defp round_tone(_other), do: :warn
+
+  defp example(%{state: :waiting}),
+    do: gettext("Its run waits for a person to read it. Then it is an example.")
+
+  defp example(%{state: state}) when state in [:good, :not_good],
+    do: gettext("A person read its run, and it is an example.")
+
+  defp example(_passed_over), do: gettext("A person read its run and made no example of it.")
 
   # Where a word of it leads, drawn as a link; the word alone where there is no way.
   defp to(nil, _testid, _kind, _to), do: nil
