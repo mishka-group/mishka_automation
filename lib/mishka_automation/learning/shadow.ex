@@ -39,6 +39,7 @@ defmodule MishkaAutomation.Learning.Shadow do
 
   alias MishkaAutomation.Engine.StepChecks
   alias MishkaAutomation.Evals.{Month, Numbers, Publish, Trial}
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.{Plugins, PromptShadow, PromptShadowAnswer, Run, StepCheck, StepRun}
   alias MishkaAutomation.Settings.SiteLimits
@@ -305,7 +306,7 @@ defmodule MishkaAutomation.Learning.Shadow do
       kept: %{},
       reads: %{}
     )
-    |> judged(live, run, shadow)
+    |> judged(live, workflow.live_version.definition, run, shadow)
     |> case do
       {:stop, sentence} ->
         {:stop, sentence}
@@ -321,6 +322,17 @@ defmodule MishkaAutomation.Learning.Shadow do
         |> then(&Ash.Changeset.for_create(PromptShadowAnswer, :keep, &1, system(shadow)))
         |> Ash.create!()
     end
+  end
+
+  # What the draft read has the marks the run's steps had.
+  defp marked(given, data) do
+    given
+    |> Words.given(data)
+    |> Map.update!("steps", fn steps ->
+      Map.new(steps, fn {id, step} ->
+        {id, Words.beside(step, get_in(data, ["steps", id, "touched"]) || [])}
+      end)
+    end)
   end
 
   # Every other step answers what it answered in the run, and one the run never came to asks nobody.
@@ -350,20 +362,26 @@ defmodule MishkaAutomation.Learning.Shadow do
     end
   end
 
-  defp judged({:stop, sentence}, _live, _run, _shadow), do: {:stop, sentence}
+  defp judged({:stop, sentence}, _live, _definition, _run, _shadow), do: {:stop, sentence}
 
-  defp judged({:no_result, sentence, spent}, _live, _run, _shadow),
+  defp judged({:no_result, sentence, spent}, _live, _definition, _run, _shadow),
     do: %{draft: :unknown, found: [sentence], cost: spent[:cost]}
 
-  defp judged({:ok, %{data: %{"steps" => steps} = data, cost: cost}}, live, run, shadow) do
+  defp judged(
+         {:ok, %{data: %{"steps" => steps} = data, cost: cost}},
+         live,
+         definition,
+         run,
+         shadow
+       ) do
     case steps[shadow.step_id] do
       %{"outcome" => outcome, "output" => output} when is_binary(outcome) ->
         read =
           StepChecks.judge(
             live,
             %{outcome: outcome, output: output},
-            %{"input" => run.input || %{}, "steps" => steps},
-            %{site_id: shadow.site_id, actor: run.started_by}
+            marked(%{"input" => run.input || %{}, "steps" => steps}, run.data || %{}),
+            %{site_id: shadow.site_id, actor: run.started_by, steps: definition["steps"]}
           )
 
         %{

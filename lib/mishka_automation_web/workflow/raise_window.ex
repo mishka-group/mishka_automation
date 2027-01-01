@@ -87,7 +87,7 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
 
   defp missing(workflow, to) do
     measured = for %{met?: false, text: text} <- Page.evidence(workflow).checks, do: text
-    lines = workflow.site_id |> Trust.rule() |> Checklist.required(to)
+    lines = workflow |> Trust.rule_of() |> Checklist.required(to)
     measured ++ Enum.map(lines, &gettext("Not on record: {$line}", line: Checklist.name(&1)))
   end
 

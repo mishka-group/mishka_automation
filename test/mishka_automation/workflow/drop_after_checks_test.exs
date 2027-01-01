@@ -129,6 +129,16 @@ defmodule MishkaAutomation.Workflow.DropAfterChecksTest do
     assert ran!(ctx, tried, [@long, @long, @long], %{sandbox: true}).level == 3
   end
 
+  test "a workflow's own rule wins over the site's number", ctx do
+    workflow = workflow!(ctx, 3)
+    rule = %{runs: 30, in_a_row: 20, drop_after: 3, drop_checks: 1}
+
+    {:ok, _set} =
+      MishkaAutomation.Scope.update(workflow, :set_trust_rule, %{rule: rule}, ctx.admin)
+
+    assert ran!(ctx, workflow, [@long]).level == 2
+  end
+
   test "the site sets the number, and who raised it is told", ctx do
     {:ok, _saved} =
       StandIns.save_plugin_settings(ctx.admin, ctx.site.id, Trust.plugin(), %{

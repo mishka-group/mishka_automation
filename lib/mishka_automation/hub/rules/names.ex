@@ -50,6 +50,7 @@ defmodule MishkaAutomation.Hub.Rules.Names do
       "runtime:media:get",
       "runtime:media:by_type",
       "runtime:media:by_category",
+      "media.find",
       "knowledge.read_file"
     ]
   ]

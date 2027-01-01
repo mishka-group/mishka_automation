@@ -66,12 +66,12 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
     do: call_tool(caller, "runs.start", %{"input" => %{"workflow_id" => workflow.id}})
 
   describe "the catalogue" do
-    test "by hand, reads, the builder's draft, a start, Knowledge (its sources too), a theme's copy and a coding agent's own work: no publish of a workflow, answer, level or policy tool" do
+    test "by hand, reads, the builder's draft, a start, Knowledge (its sources too), what a page may hold, a theme's copy and a coding agent's own work: no publish of a workflow, answer, level or policy tool" do
       ours =
         for tool <- Catalog.tools(), tool.app == :mishka_automation, not tool.derived, do: tool
 
       assert Enum.map(ours, & &1.name) |> Enum.sort() ==
-               ~w(knowledge.add_source knowledge.ask knowledge.save knowledge.search machines.pair receipts.read receipts.recent runs.answer runs.read runs.start tasks.ask tasks.claim tasks.context tasks.list tasks.progress tasks.release tasks.skill tasks.submit themes.compare themes.export themes.import themes.publish themes.undo workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.step_types workflows.try workflows.undo)
+               ~w(components.find knowledge.add_source knowledge.ask knowledge.save knowledge.search machines.pair media.find receipts.read receipts.recent runs.answer runs.read runs.start tasks.ask tasks.claim tasks.context tasks.list tasks.progress tasks.release tasks.skill tasks.submit themes.compare themes.export themes.import themes.publish themes.undo workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.step_types workflows.try workflows.undo)
 
       for %Tool{resource: resource, action: action} <- ours,
           do:
@@ -86,6 +86,8 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
                 {MishkaAutomation.Builder.Agent, :undo},
                 {MishkaAutomation.Builder.Agent, :read_problems},
                 {MishkaAutomation.Builder.Agent, :try},
+                {MishkaAutomation.Builder.PageParts, :read_pictures},
+                {MishkaAutomation.Builder.PageParts, :read_components},
                 {Run, :read},
                 {MishkaAutomation.Run.Agent, :read_answer},
                 {MishkaAutomation.Receipts.Agent, :read_receipt},

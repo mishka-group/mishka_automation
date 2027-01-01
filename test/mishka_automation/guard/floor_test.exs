@@ -17,24 +17,78 @@ defmodule MishkaAutomation.Guard.FloorTest do
   defp facts(effect, class \\ nil),
     do: %{effect: effect, risk_class: class, human?: false, reads_only?: effect == :none}
 
-  defp way(way, facts, marks, shown? \\ false), do: Floor.way(way, facts, marks, fn -> shown? end)
+  defp at(more \\ %{}),
+    do: Map.merge(%{given: %{}, read: [@mark], steps: [], site_id: nil}, more)
 
-  test "only a step that reaches outside, cannot be taken back or has a risk class is held" do
-    for facts <- [facts(:outside), facts(:permanent), facts(:undoable, "money")] do
-      assert way(:alone, facts, [@mark]) == :ask
-      assert way(:covered, facts, [@mark]) == :ask
-      assert way(:alone, facts, [@mark], true) == :covered
-    end
+  defp held(step, facts, at), do: step |> Floor.hold(facts) |> Floor.held(at)
+
+  defp get(url),
+    do: %{"type" => "http", "settings" => %{"url" => url, "method" => "GET"}}
+
+  defp input(words),
+    do: %{"input" => words, "touched" => %{"input" => [@mark]}}
+
+  test "any word holds a step that reaches outside, cannot be taken back or has a risk class" do
+    step = %{"type" => "http", "settings" => %{}}
+
+    for facts <- [facts(:outside), facts(:permanent), facts(:undoable, "money")],
+        do: assert(held(step, facts, at()) == [@mark])
 
     for facts <- [facts(:none), facts(:undoable)],
-        do: assert(way(:alone, facts, [@mark]) == :alone)
+        do: assert(held(step, facts, at()) == [])
+
+    assert held(step, facts(:outside), at(%{vouched: [@mark]})) == []
   end
 
-  test "it makes nothing looser, and a step without marks is not looked at" do
-    assert way(:ask, facts(:outside), [@mark], true) == :ask
-    assert way(nil, facts(:outside), [@mark], true) == nil
+  test "words that choose the host hold a step that only reads, and words after it do not" do
+    at = at(%{given: input(%{"url" => "https://other.example/a", "id" => "7"})})
 
-    assert Floor.way(:alone, facts(:outside), [], fn -> flunk("nothing to show") end) == :alone
+    assert held(get("{{input.url}}"), facts(:none), at) == [@mark]
+    assert held(get("https://{{input.id}}.example.com/"), facts(:none), at) == [@mark]
+    assert held(get("https://api.example/{{input.id}}?q={{input.url}}"), facts(:none), at) == []
+    assert held(get("{{input.url}}"), facts(:none), Map.put(at, :vouched, [@mark])) == []
+  end
+
+  test "words that chose a host the author wrote elsewhere hold nothing once it is known" do
+    at =
+      at(%{
+        given: input(%{"url" => "https://SHOP.example/a"}),
+        steps: [get("https://shop.example/{{input.id}}")]
+      })
+
+    assert held(get("{{input.url}}"), facts(:none), at) == []
+    assert held(get("{{input.url}}"), facts(:none), Map.put(at, :ahead, true)) == [@mark]
+
+    for url <- [
+          "https://shop.example.evil.example/",
+          "https://shop.example@evil.example/",
+          "shop"
+        ],
+        do:
+          assert(
+            held(get("{{input.url}}"), facts(:none), %{at | given: input(%{"url" => url})}) ==
+              [@mark]
+          )
+  end
+
+  test "a tool of an outside server that reads is held by what it is handed, one of the CMS is not" do
+    at = at(%{given: input(%{"q" => "secret"})})
+    use = &%{"type" => "cms.tool_call", "settings" => %{"tool" => &1, "args" => %{"q" => &2}}}
+
+    assert held(use.("outside:web:fetch", "{{input.q}}"), facts(:none), at) == [@mark]
+    assert held(use.("outside:web:fetch", "news"), facts(:none), at) == []
+    assert held(use.("board.notices", "{{input.q}}"), facts(:none), at) == []
+  end
+
+  test "a held step asks where its level would let it run, unless a person saw the words" do
+    for way <- [:alone, :covered] do
+      assert Floor.way(way, [@mark], fn -> false end) == :ask
+      assert Floor.way(way, [@mark], fn -> true end) == :covered
+    end
+
+    assert Floor.way(:ask, [@mark], fn -> true end) == :ask
+    assert Floor.way(nil, [@mark], fn -> true end) == nil
+    assert Floor.way(:alone, [], fn -> flunk("nothing to show") end) == :alone
   end
 
   test "a card showed a value only when it reads that path itself, as it is now" do
@@ -72,8 +126,9 @@ defmodule MishkaAutomation.Guard.FloorTest do
     {:ok, caller} =
       Caller.builder(%{site_id: Ash.UUID.generate(), group: "all", origin: %{touched: [@mark]}})
 
-    assert [rule] = Rules.of_caller(caller, nil) |> Enum.filter(&(&1.source == :outside))
-    assert %{tool: "*", cap: :ask, risks: [:outside, :permanent]} = rule
+    assert [any, outside] = Rules.of_caller(caller, nil) |> Enum.filter(&(&1.source == :outside))
+    assert %{tool: "*", cap: :ask, risks: [:outside, :permanent]} = any
+    assert %{tool: "outside:*", cap: :ask, risks: [:read]} = outside
 
     for origin <- [nil, %{}, %{touched: []}, %{touched: [@mark], vouched: [@mark]}],
         do: assert(Floor.rules(origin) == [])

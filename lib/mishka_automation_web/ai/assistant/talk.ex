@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.AnswerFix
+  alias MishkaAutomation.Builder.{AnswerFix, Pictures}
   alias MishkaAutomation.People
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Scope
@@ -105,6 +105,9 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       </p>
       <p class="mt-2">
         {gettext("Choose an element first, and \"this\" means that one.")}
+      </p>
+      <p class="mt-2">
+        {gettext("It can use the pictures of your media library and the components of your site.")}
       </p>
     </div>
     """
@@ -228,6 +231,13 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
           phx-no-format
         >{bare(@message.text)}</p>
 
+        <.pictures
+          :if={@message.pictures != []}
+          pictures={@message.pictures}
+          pick?={@newest? and @may_ask?}
+          id={@message.id}
+          target={@target}
+        />
         <.changed :if={@message.changed != []} {assigns} />
         <.trial :if={is_map(@message.trial)} trial={@message.trial} target={@target} />
         <.tried :if={@message.note || @message.tried != []} message={@message} />
@@ -247,6 +257,49 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
         </p>
       </div>
     </li>
+    """
+  end
+
+  attr(:pictures, :list, required: true)
+  attr(:pick?, :boolean, required: true, doc: "whether a press answers the question now")
+  attr(:id, :string, required: true)
+  attr(:target, :any, required: true)
+
+  # The pictures a question is about: a press answers it with that one.
+  defp pictures(assigns) do
+    ~H"""
+    <ul
+      data-testid="assistant-pictures"
+      aria-label={gettext("Pictures to pick from")}
+      class="m-0 mt-2 grid list-none grid-cols-2 gap-2 p-0"
+    >
+      <li :for={picture <- @pictures} class="min-w-0">
+        <button
+          type="button"
+          phx-click="picture"
+          phx-value-id={@id}
+          phx-value-picture={picture["id"]}
+          phx-target={@target}
+          disabled={not @pick?}
+          data-testid="assistant-picture"
+          aria-label={gettext("Use this picture: {$name}", name: picture["name"])}
+          class="flex w-full flex-col overflow-hidden rounded-[10px] border border-(--pb-border) bg-(--pb-float) p-0 text-start enabled:cursor-pointer enabled:hover:border-(--pb-focus-line-3) phx-click-loading:opacity-60"
+        >
+          <img
+            src={picture["thumb"]}
+            alt=""
+            loading="lazy"
+            class="aspect-[4/3] w-full bg-(--pb-subtle) object-cover"
+          />
+          <span
+            dir="auto"
+            class="block w-full truncate px-2 py-1.5 text-[11px] font-semibold text-(--pb-text-2)"
+          >
+            {picture["name"]}
+          </span>
+        </button>
+      </li>
+    </ul>
     """
   end
 
@@ -380,6 +433,8 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   defp did(%{"tool" => "workflows.read_graph"}), do: gettext("Read the draft")
   defp did(%{"tool" => "builder:document:read"}), do: gettext("Read the draft")
   defp did(%{"tool" => "workflows.step_types"}), do: gettext("Looked for the steps it needs")
+  defp did(%{"tool" => "media.find"}), do: gettext("Looked for a picture in the media library")
+  defp did(%{"tool" => "components.find"}), do: gettext("Looked for a component of the site")
   defp did(%{"tool" => "workflows.check"}), do: gettext("Checked the draft")
 
   defp did(%{"tool" => "workflows.try", "state" => "started"}), do: gettext("Tries the draft")
@@ -688,6 +743,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
             (tries != [] or assigns.message.changed != []),
         again?: assigns.may_ask? and is_nil(assigns.budget) and nothing_done?(assigns.message),
         old_answers: old_answers(assigns),
+        library?: library?(assigns),
         said: if(assigns.undo != :undone, do: said_next(assigns.message, assigns.page?))
       )
 
@@ -695,7 +751,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
     <section
       :if={
         @newest? and
-          (@said || @first != [] || @later != [] || @budget || @again?)
+          (@said || @first != [] || @later != [] || @budget || @again? || @library?)
       }
       class="mt-2.5"
       data-testid="assistant-next"
@@ -758,6 +814,15 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
           {gettext("Ask it again")}
         </button>
         <button
+          :if={@library?}
+          type="button"
+          phx-click={Phoenix.LiveView.JS.push("open_sheet", value: %{sheet: "assets"})}
+          data-testid="assistant-library"
+          class={quiet()}
+        >
+          {gettext("Open the media library")}
+        </button>
+        <button
           :if={@first != [] or @later != []}
           type="button"
           phx-click={Phoenix.LiveView.JS.push("set_rail_tab", value: %{tab: "audit"})}
@@ -777,6 +842,10 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
     </section>
     """
   end
+
+  # The library is beside a page, for who may change it.
+  defp library?(%{page?: page?, may_undo?: may?, message: message}),
+    do: page? and may? and message.no_picture
 
   # The step whose remembered good answers are still the old ones, after a fix that changed the draft.
   defp old_answers(%{undo: :undone}), do: nil
@@ -858,5 +927,6 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   end
 
   # A model asked for plain sentences still marks a word now and then; the marks are not words.
-  defp bare(text), do: String.replace(text, ["**", "`"], "")
+  # Nor is the id of a picture, while it is being written.
+  defp bare(text), do: text |> Pictures.reworded(%{}) |> String.replace(["**", "`"], "")
 end

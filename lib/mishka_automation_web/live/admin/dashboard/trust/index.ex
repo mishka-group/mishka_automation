@@ -14,7 +14,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
     * **The ladder** (`MishkaAutomationWeb.Trust.Parts.levels/1`): the workflows on each level,
       each a link to them, how many ask to climb each step (a link to Requests kept to that move),
-      this month's raises and drops by themselves, and the site's rule to go up.
+      this month's raises and drops by themselves, and the site's rule to go up, which a person with the
+      settings area changes in a drawer (`MishkaAutomationWeb.Trust.SiteRule`, its test ids there).
     * **Requests**: the table on `MishkaAutomation.Wait`
       (`MishkaAutomation.Resources.Fragments.LevelRequestTable`, drawn by
       `MishkaAutomationWeb.Templates.TrustRequestRows`), those with every check on record first, 20
@@ -133,12 +134,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   alias MishkaAutomation.Decisions.RejectForm
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Resources.Fragments.LevelChangeTable
-  alias MishkaAutomation.Settings.{Installed, Store}
+  alias MishkaAutomation.Settings.{Installed, StandInForm, Store}
   alias MishkaAutomation.Trust.{BudgetForm, ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Meanwhile, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
-  alias MishkaAutomationWeb.Trust.{Budgets, Decide, Page, Parts, Rules}
+  alias MishkaAutomationWeb.Trust.{Budgets, Decide, Page, Parts, Rules, SiteRule}
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, UrlNames, Windows}
   alias MishkaGervaz.Toast
@@ -182,6 +183,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(page_title: gettext("Autonomy levels"), context: %{actor: user})
       |> assign(tab: nil, params: %{}, history_state: nil, history_filters: %{})
       |> assign(request_state: nil, rule: Trust.rule(user.site_id))
+      |> assign(rule_values: nil, rule_own: AsyncResult.loading(), rule_refused: 0)
       |> assign(head: AsyncResult.loading())
       |> assign(head_at: nil, head_timer: nil, month_at: nil, month_timer: nil)
       |> assign(ended_in: MapSet.new(), blocked: MapSet.new())
@@ -805,6 +807,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     {:noreply, new_socket}
   end
 
+  def handle_event("rule_settings", _params, socket) do
+    user = socket.assigns.current_user
+
+    case SiteRule.may?(user) do
+      true ->
+        new_socket =
+          socket
+          |> update(:form_round, &(&1 + 1))
+          |> assign(rule_values: SiteRule.values(user), rule_own: AsyncResult.loading())
+          |> assign(:rule_refused, 0)
+          |> Panel.read(:rule_own, fn -> SiteRule.own(user) end)
+          |> Windows.open(SiteRule.id(), :drawer)
+
+        {:noreply, new_socket}
+
+      false ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_event("rule_open", %{"id" => id}, socket) when is_binary(id) do
     user = socket.assigns.current_user
 
@@ -1059,11 +1081,42 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     {:noreply, new_socket}
   end
 
-  # Budget was switched on or off, here or on Settings, or the price list was refreshed.
+  # Budget was switched on or off, here or on Settings, the price list was refreshed, or the site's rule changed.
   def handle_info({:automation_settings, _site_id, _key}, socket) do
-    on? = Installed.budget_on?(socket.assigns.current_user.site_id)
-    {:noreply, assign(socket, budget_on?: on?, prices: Spend.Prices.state())}
+    site_id = socket.assigns.current_user.site_id
+
+    new_socket =
+      assign(socket,
+        budget_on?: Installed.budget_on?(site_id),
+        prices: Spend.Prices.state(),
+        rule: Trust.rule(site_id)
+      )
+
+    {:noreply, new_socket}
   end
+
+  def handle_info({:form_saved, :create, %StandInForm{}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(SiteRule.id())
+      |> assign(:rule, Trust.rule(socket.assigns.current_user.site_id))
+      |> Toast.push(:ok, gettext("The rule is saved. It holds from now on."))
+
+    {:noreply, new_socket}
+  end
+
+  # Gervaz moves the focus to the top of a refused form in the update it queued just now; the move to the
+  # refused input comes after that one.
+  def handle_info({:form_failed, _form_id, _failure}, socket) do
+    send(self(), :focus_refused)
+    {:noreply, socket}
+  end
+
+  def handle_info(:focus_refused, socket),
+    do: {:noreply, update(socket, :rule_refused, &(&1 + 1))}
+
+  def handle_info({:form_cancelled, StandInForm}, socket),
+    do: {:noreply, Windows.close(socket, SiteRule.id())}
 
   def handle_info(
         %Phoenix.Socket.Broadcast{
@@ -1317,7 +1370,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
         phx-mounted={JS.patch(@land, replace: true)}
       ></span>
 
-      <Parts.levels head={@head} rule={@rule} />
+      <Parts.levels head={@head} rule={@rule} change?={SiteRule.may?(@current_user)} />
 
       <div class="grid grid-cols-[minmax(0,1fr)_minmax(320px,380px)] items-start gap-4 max-[980px]:grid-cols-1">
         <section
@@ -1599,6 +1652,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
           </Components.action_button>
         </:actions>
       </Windows.drawer>
+
+      <SiteRule.drawer
+        :if={@rule_values}
+        values={@rule_values}
+        own={@rule_own}
+        form_id={"trust-rule-form-#{@form_round}"}
+        refused={@rule_refused}
+        user={@current_user}
+      />
 
       <.block_window :if={@blocking?} round={@form_round} user={@current_user} />
 

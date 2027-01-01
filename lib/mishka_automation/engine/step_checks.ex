@@ -58,6 +58,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
 
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Evals.{Findings, Grader, Grading, OfRun, Packs, Runner, Trial, Verdict}
+  alias MishkaAutomation.Guard.{Floor, Words}
   alias MishkaAutomation.{Plugins, StepCheck, StepType}
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Tools.Handed
@@ -102,12 +103,11 @@ defmodule MishkaAutomation.Engine.StepChecks do
     started = System.monotonic_time(:millisecond)
     round = round(state, step)
     {checks, off} = Packs.expand(checks, state.run.site_id)
+    given = state.owner.given(state)
 
     read =
       checks
-      |> Enum.zip(
-        verdicts(checks, data(state.owner.given(state), step, done), of_run(state, step, round))
-      )
+      |> Enum.zip(verdicts(checks, data(given, step, done), of_run(state, step, round, given)))
       |> Enum.map(&warns/1)
       |> Kernel.++(Enum.map(beside, &stamped(&1, round)))
       |> then(&Findings.note(state, step, &1, done))
@@ -167,11 +167,12 @@ defmodule MishkaAutomation.Engine.StepChecks do
   @doc """
   What the checks of `step` say of `done` (`outcome`, `output`), an answer its run never had: a draft's in
   shadow (`MishkaAutomation.Learning.Shadow`). `given` is what the run's steps answered, as a check reads
-  them (`input`, `steps`), `context` its `site_id` and `actor`. Nothing is kept and no run is held.
+  them (`input`, `steps`, each with its marks of words from outside), `context` its `site_id`, its `actor` and
+  the `steps` of its workflow. Nothing is kept and no run is held.
   """
   @spec judge(map(), %{outcome: String.t(), output: map() | nil}, map(), map()) ::
           [{map(), Verdict.t()}]
-  def judge(step, done, given, %{site_id: site_id, actor: actor}) do
+  def judge(step, done, given, %{site_id: site_id, actor: actor} = context) do
     {checks, _off} = step |> of() |> Packs.expand(site_id)
 
     context = %{
@@ -180,6 +181,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
       run_id: nil,
       workflow_id: nil,
       actor: actor,
+      hosts: may_open(step["id"], context[:steps] || [], given, []),
       example: nil,
       try: 1
     }
@@ -204,8 +206,9 @@ defmodule MishkaAutomation.Engine.StepChecks do
     end
   end
 
-  defp of_run(state, step, round),
+  defp of_run(state, step, round, given),
     do: %{
+      hosts: hosts(state, step, given),
       step: step["id"],
       site_id: state.run.site_id,
       run_id: state.run.id,
@@ -216,6 +219,19 @@ defmodule MishkaAutomation.Engine.StepChecks do
       example: nil,
       try: round
     }
+
+  defp hosts(%{data: data, run: run, owner: owner} = state, %{"id" => id}, given) do
+    vouched = Floor.vouched_at(data, if(owner.place(state).branch_id, do: run.data))
+    may_open(id, Map.values(state.steps), given, vouched)
+  end
+
+  # The hosts a check may ask about an answer that holds words from outside nobody vouched for; nil for any.
+  defp may_open(id, steps, given, vouched) do
+    case ["steps.#{id}"] |> Words.at_paths(given) |> Floor.unread(vouched) do
+      [] -> nil
+      _marks -> Floor.hosts(steps, given, vouched)
+    end
+  end
 
   defp verdicts(checks, data, %{try: round} = context) do
     prepared =

@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Resources.Calculations.RequestStanding do
       is not);
     * `"ready"`: nothing is missing.
 
-  `rules` holds the rule of each site by its id (`MishkaAutomation.Trust.Checklist.rules/1`).
+  `rules` holds the rule of each site by its id (`MishkaAutomation.Trust.Checklist.rules/1`); the numbers of
+  the workflow's own rule win over them, as in `MishkaAutomation.Workflow.Trust.rule_of/1`.
   """
 
   use Ash.Resource.Calculation
@@ -42,7 +43,7 @@ defmodule MishkaAutomation.Resources.Calculations.RequestStanding do
              END) THEN 'checks'
            ELSE 'ready'
          END
-         FROM (SELECT ?::jsonb AS seen, ? -> 'evidence' AS recorded, ?::jsonb -> (?)::text AS rule,
+         FROM (SELECT ?::jsonb AS seen, ? -> 'evidence' AS recorded, (?::jsonb -> (?)::text) || COALESCE(?, '{}'::jsonb) AS rule,
                       COALESCE(? ->> 'to', (? + 1)::text) AS goes_to
                OFFSET 0) AS x)
         """,
@@ -50,6 +51,7 @@ defmodule MishkaAutomation.Resources.Calculations.RequestStanding do
         decision,
         ^arg(:rules),
         site_id,
+        workflow.trust_rule,
         decision,
         workflow.level
       )

@@ -279,10 +279,16 @@ defmodule MishkaAutomation.Settings.Installed do
     for {id, true} <- Store.map(@off, site_id), into: MapSet.new(), do: id
   end
 
-  @doc "The short name of the plugin `id` that brings step types, as its page has it. No query."
+  @doc "The short name of the plugin `id`, as its page has it. No query."
   @spec title(String.t()) :: String.t()
   def title(@coding), do: gettext("Coding agents")
-  def title(id), do: Extensions.humanise(id)
+
+  def title(id) do
+    case Trust.plugin() do
+      ^id -> gettext("Autonomy levels")
+      _installed -> Extensions.humanise(id)
+    end
+  end
 
   @doc "Whether switching `plugin` off on `site_id` needs a reason: a workflow uses it. One count for a plugin every workflow uses."
   @spec needs_reason?(plugin(), String.t() | nil) :: boolean()

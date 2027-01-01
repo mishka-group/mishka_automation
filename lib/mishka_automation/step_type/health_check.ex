@@ -9,7 +9,8 @@ defmodule MishkaAutomation.StepType.HealthCheck do
   `max_latency_ms`, and the body holds `contains` when it is set; otherwise `unhealthy`. A server
   that cannot be reached, or whose answer is larger than the site reads, is `unhealthy` too: an unhealthy answer is what this step is for, not a
   failure of the step. An address that moved is asked where it went
-  (`MishkaAutomation.StepType.Net`), unless `expect_status` names a redirect's own status.
+  (`MishkaAutomation.StepType.Net`), unless `expect_status` names a redirect's own status. When words from
+  outside the site are in the address, one that moved to another host is answered by the redirect itself.
 
   `url_from` reads the address from the step's data instead, as a dotted path: `item` for the
   item of a group that runs for each item, `input.site` for a run's input. An address the path
@@ -34,7 +35,11 @@ defmodule MishkaAutomation.StepType.HealthCheck do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Guard.Floor
+  alias MishkaAutomation.Html
   alias MishkaAutomation.StepType.Net
+  alias MishkaAutomation.Tools.Handed
 
   @impl MishkaAutomation.StepType
   @doc "Other names people know it by."
@@ -151,8 +156,10 @@ defmodule MishkaAutomation.StepType.HealthCheck do
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do
     started = System.monotonic_time(:millisecond)
-    address = address(settings, Map.get(params, :input) || %{})
-    result = asked(address, settings, context)
+    input = Map.get(params, :input) || %{}
+    address = address(settings, input)
+    stay = if stays?(settings, input, context), do: :answer
+    result = asked(address, settings, Map.put(context, :stay, stay))
     latency = System.monotonic_time(:millisecond) - started
     {outcome, output} = judge(result, latency, settings)
 
@@ -174,6 +181,36 @@ defmodule MishkaAutomation.StepType.HealthCheck do
   def reads(%{"url_from" => path}) when is_binary(path), do: [path]
   def reads(_settings), do: []
 
+  @impl MishkaAutomation.StepType
+  @doc "The address it asks."
+  def reaches(%{"url_from" => path}) when is_binary(path) and path != "",
+    do: {:address, from(path)}
+
+  def reaches(%{"url" => url}) when is_binary(url), do: {:address, url}
+  def reaches(_settings), do: :anyone
+
+  defp from(path), do: "{{" <> path <> "}}"
+
+  @impl MishkaAutomation.StepType
+  @doc "The address it would ask, as the card a person lets the step run on says it, a secret hidden."
+  def card(settings, context) do
+    data = context[:data] || %{}
+    place = gettext("What it asks")
+    said = fn data -> [{gettext("Address"), settings |> address(data) |> said()}] end
+
+    %{
+      prompt: gettext("A call to a web address"),
+      body: data |> Lines.received() |> said.() |> Handed.lines(place) |> Enum.join("\n"),
+      look: data |> Lines.received() |> said.() |> Handed.listed(place),
+      handed: data |> said.() |> Enum.map(&Tuple.to_list/1) |> Handed.seal()
+    }
+  end
+
+  defp stays?(%{url_from: path}, input, context) when is_binary(path) and path != "",
+    do: path |> from() |> Floor.stays?(input, context)
+
+  defp stays?(_settings, _input, _context), do: false
+
   defp address(%{url_from: from}, input) when is_binary(from) and from != "" do
     case get_in(input, String.split(from, ".")) do
       url when is_binary(url) and url != "" ->
@@ -192,7 +229,8 @@ defmodule MishkaAutomation.StepType.HealthCheck do
       url: url,
       timeout_ms: settings.timeout_ms,
       site_id: context[:site_id],
-      follow: Net.follow?(settings.expect_status)
+      follow: Net.follow?(settings.expect_status),
+      stay: context[:stay]
     })
   end
 
@@ -239,14 +277,16 @@ defmodule MishkaAutomation.StepType.HealthCheck do
 
   defp described(%{body: body} = response, true) when is_binary(body) do
     case response |> Req.Response.get_header("content-type") |> Enum.join() do
-      "text/html" <> _charset -> body |> LazyHTML.from_document() |> named()
+      "text/html" <> _charset -> named(Html.document(body))
       _no_page -> :ok
     end
   end
 
   defp described(_response, _not_asked), do: :ok
 
-  defp named(page) do
+  defp named({:error, sentence}), do: sentence
+
+  defp named({:ok, page}) do
     title = page |> LazyHTML.query("head title") |> LazyHTML.text()
 
     descriptions =

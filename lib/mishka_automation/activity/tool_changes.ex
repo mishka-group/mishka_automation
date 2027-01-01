@@ -30,6 +30,9 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
   A key or sign-in let to change what is live without asking (`tool_live_alone`, a warning) or set to
   ask again (`tool_live_asks`, ADR 0098) links to its Rules tab.
+
+  The settings of a plugin changed (`tool_plugin_settings`, the rule of the Autonomy levels among them) says
+  what changed and links to its Settings tab.
   """
 
   use MishkaCmsCore.ProviderRegistry, event: "activity:sources", priority: 50
@@ -40,12 +43,13 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   alias AshPostgres.DataLayer.Info
   alias MishkaAutomation.Hub.Rule
   alias MishkaAutomation.{HubClient, HubMcp, ToolChange, Tools}
+  alias MishkaAutomation.Settings.Installed
   alias MishkaCmsCore.Activity.{Helpers, Query}
 
   @resource to_string(MishkaAutomation.ToolChange)
   @rule_actions ~w(tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_rule_deleted)a
   @live_actions ~w(tool_live_alone tool_live_asks)a
-  @actions ~w(tool_live_alone tool_live_asks tool_policy tool_off tool_on tool_reads_confirmed tool_reads_withdrawn tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_rule_deleted tool_mcp_opened tool_closed_sites tool_open_limits tool_group_off tool_group_on tool_cards_ended)a
+  @actions ~w(tool_live_alone tool_live_asks tool_policy tool_off tool_on tool_reads_confirmed tool_reads_withdrawn tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_rule_deleted tool_mcp_opened tool_closed_sites tool_open_limits tool_group_off tool_group_on tool_cards_ended tool_plugin_settings)a
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
   def id, do: "automation_tools"
@@ -75,7 +79,8 @@ defmodule MishkaAutomation.Activity.ToolChanges do
       {"tool_cards_ended",
        gettext("Waiting questions of an agent ended with its person's access")},
       {"tool_live_alone", gettext("A key was let to change what is live without asking")},
-      {"tool_live_asks", gettext("A key asks again before it changes what is live")}
+      {"tool_live_asks", gettext("A key asks again before it changes what is live")},
+      {"tool_plugin_settings", gettext("The settings of a plugin were changed")}
     ]
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
@@ -117,7 +122,7 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
     %{
       id: "automation-tool-" <> to_string(row["event_id"]),
-      resource_label: gettext("Automation tool"),
+      resource_label: resource_label(action),
       action: action,
       severity: (looser? && :warn) || :info,
       tone: nil,
@@ -131,6 +136,12 @@ defmodule MishkaAutomation.Activity.ToolChanges do
       message: message(action, payload)
     }
   end
+
+  defp resource_label(:tool_plugin_settings), do: gettext("Automation plugin")
+  defp resource_label(_tool), do: gettext("Automation tool")
+
+  defp link(:tool_plugin_settings, "plugin:" <> id, _payload, _site_id),
+    do: MishkaAutomationWeb.Routes.plugin_path(id, "settings")
 
   defp link(action, _tool, %{"mcp_key" => key}, site_id)
        when action in @rule_actions and is_binary(key),
@@ -195,6 +206,16 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   defp badge(:tool_cards_ended), do: gettext("ENDED")
   defp badge(:tool_live_alone), do: gettext("LIVE")
   defp badge(:tool_live_asks), do: gettext("LIVE")
+  defp badge(:tool_plugin_settings), do: gettext("SETTINGS")
+
+  defp message(:tool_plugin_settings, payload) do
+    plugin = payload["tool"] |> String.replace_prefix("plugin:", "") |> Installed.title()
+
+    gettext("The settings of {$plugin} were changed. {$changes}",
+      plugin: plugin,
+      changes: payload["reason"] || ""
+    )
+  end
 
   defp message(action, payload) do
     what = action |> what(payload) |> placed(action, payload)

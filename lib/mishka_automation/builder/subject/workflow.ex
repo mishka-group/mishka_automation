@@ -54,6 +54,9 @@ defmodule MishkaAutomation.Builder.Subject.Workflow do
   def building, do: ~w(workflows.step_types workflows.apply)
 
   @impl true
+  def finding, do: []
+
+  @impl true
   def anything?(%{document_id: id, site_id: site_id}) do
     case MishkaAutomation.get_workflow(id, tenant: site_id, authorize?: false) do
       {:ok, %{draft: %{"steps" => [_one | _more]}}} -> true

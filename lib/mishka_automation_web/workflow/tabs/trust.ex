@@ -24,7 +24,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   raise it, when the rule holds, else what is missing in a toast. "Raise anyway" beside it is the
   page's window too (`raise_anyway`, `MishkaAutomationWeb.Workflow.RaiseWindow`): for a master and the
   site's owner, while the rule does not hold and no request is open, and it rests while the workflow is
-  failing. A publisher who is neither reads who may. The evidence is measured from
+  failing. A publisher who is neither reads who may. Under the level stands the rule it goes by, its site's
+  or its own, with the page's window to set it (`own_rule`, `own_rule_site`,
+  `MishkaAutomationWeb.Workflow.RuleWindow`, its test ids there). The evidence is measured from
   its runs (`MishkaAutomationWeb.Workflow.Page.evidence/1`). Under it, read after the tab opened,
   how many of the changes its tools made the CMS verified (`MishkaAutomation.Receipts.counts/2`, one
   query, #84), only for a workflow that left a receipt, and how the checks on its steps went
@@ -57,7 +59,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Budgets.{Cells, Form}
   alias MishkaAutomationWeb.Trust.{History, Parts, Rules, When}
-  alias MishkaAutomationWeb.Workflow.{Page, RaiseWindow, StepChecks}
+  alias MishkaAutomationWeb.Workflow.{Page, RaiseWindow, RuleWindow, StepChecks}
   alias MishkaCmsCoreWeb.Live.Admin.Panel
 
   @impl true
@@ -306,6 +308,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
             </ul>
           </div>
         </section>
+
+        <RuleWindow.card workflow={@workflow} may?={@may?} />
 
         <section
           class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"

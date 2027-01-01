@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   gate measures (`MishkaAutomation.Wait :request_rows` kept to its id, three queries). It says:
 
     * **What we measured**: runs at this level, good runs in a row and failed runs in the
-      site's window of days, each against what the site's rule asks (`MishkaAutomationWeb.Trust.Request`);
+      site's window of days, each against what its rule asks (`MishkaAutomationWeb.Trust.Request`);
     * **Your checklist**: only the checks this move needs (`MishkaAutomation.Trust.Checklist`),
       each with what was put on record, "Check it" (`MishkaAutomation.Trust.RecordForm`), "Set
       the date" (`MishkaAutomation.Trust.ExpiryForm`) and "Take it off" (the card's
@@ -975,7 +975,9 @@ defmodule MishkaAutomationWeb.Trust.Decide do
           <Components.drawer_section title={gettext("Everything the gate measured")}>
             <Components.drawer_rows rows={evidence_rows(@request.numbers, @request.rule)} />
           </Components.drawer_section>
-          <Components.drawer_section title={gettext("The site's rule")}>
+          <Components.drawer_section title={
+            if @request.own_rule?, do: gettext("Its own rule"), else: gettext("The site's rule")
+          }>
             <Components.drawer_rows rows={rule_rows(@request.rule)} />
           </Components.drawer_section>
           <Components.drawer_section title={gettext("Every line of the gate")}>

@@ -35,6 +35,12 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   alias MishkaAutomation.Hub.Rules.Names
   alias MishkaAutomation.Settings.Store
+  alias MishkaAutomation.ToolChange
+  alias MishkaCmsCore.Activity.Behaviours.UnionSource
+  alias MishkaCmsCore.Runtime.Setting
+
+  # The most characters of a line's why (`MishkaAutomation.ToolChange`'s `reason`).
+  @line 500
 
   @tool_policy "automation.tools.policy"
   @tools_off "automation.tools.off"
@@ -112,20 +118,78 @@ defmodule MishkaAutomation.Settings.StandIns do
   @doc """
   Saves the plugin `id`'s own settings `values` for `site_id` as `actor`: a switch on or off, a
   choice among its options, a whole number in its range, or `{:error, refused}` with a sentence for each
-  refused key by its name and nothing saved.
+  refused key by its name and nothing saved. When it changes something, one line of the activity log keeps
+  who did and what changed, kept with the values or not at all (`MishkaAutomation.ToolChange`'s
+  `:plugin_settings`).
   """
   @spec save_plugin_settings(map(), String.t() | nil, String.t(), map()) ::
           {:ok, map()} | {:error, term()}
   def save_plugin_settings(actor, site_id, id, values) do
     case MishkaAutomation.Settings.PluginSettings.fields(id) do
       [_ | _] = keys ->
-        with {:ok, kept} <- checked_values(keys, values),
-             do: put(actor, site_id, plugin_key(id), kept)
+        with {:ok, kept} <- checked_values(keys, values) do
+          before = plugin_settings(%{id: id, settings: keys}, site_id)
+          keep_plugin(actor, site_id, id, kept, changes(keys, before, kept))
+        end
 
       [] ->
         {:error, :refused}
     end
   end
+
+  defp keep_plugin(actor, site_id, id, kept, []), do: put(actor, site_id, plugin_key(id), kept)
+
+  defp keep_plugin(actor, site_id, id, kept, changes) do
+    line = %{tool: "plugin:" <> id, reason: changes |> Enum.join(" ") |> String.slice(0, @line)}
+
+    outcome =
+      Ash.transact([ToolChange, Setting], fn ->
+        with {:ok, kept} <- Store.write(actor, site_id, plugin_key(id), kept),
+             {:ok, _line} <-
+               Ash.create(ToolChange, line,
+                 action: :plugin_settings,
+                 actor: actor,
+                 tenant: site_id,
+                 authorize?: false
+               ),
+             do: {:ok, kept}
+      end)
+
+    :ok = Store.written(actor, site_id, plugin_key(id), outcome)
+    if match?({:ok, _kept}, outcome), do: UnionSource.changed(site_id)
+    outcome
+  end
+
+  # What a save changes, a sentence each: "Runs at its level: 30 to 40."
+  defp changes(keys, before, kept) do
+    for key <- keys,
+        name = key[:name],
+        before[name] != kept[name],
+        do: changed(Map.new(key), before[name], kept[name])
+  end
+
+  defp changed(%{label: label, type: :number}, from, to),
+    do: gettext("{$setting}: {$from} to {$to}.", setting: label, from: from, to: to)
+
+  defp changed(%{label: label, type: type}, _from, to) when type in [:toggle, :checkbox] do
+    case to do
+      true -> gettext("{$setting}: turned on.", setting: label)
+      _off -> gettext("{$setting}: turned off.", setting: label)
+    end
+  end
+
+  defp changed(%{label: label, type: :select, options: options}, from, to),
+    do:
+      gettext("{$setting}: {$from} to {$to}.",
+        setting: label,
+        from: option(options, from),
+        to: option(options, to)
+      )
+
+  defp changed(%{label: label}, _from, _to), do: gettext("{$setting}: changed.", setting: label)
+
+  defp option(options, value),
+    do: Enum.find_value(options, to_string(value), fn {label, key} -> key == value && label end)
 
   ## Tools
 

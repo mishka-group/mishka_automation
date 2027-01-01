@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
   alias MishkaAutomationWeb.Trust.Cells
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
-  @kinds ~w(raised dropped refused undone closed expired)
+  @kinds ~w(raised dropped refused undone closed expired rule)
 
   # What the first and the last column read, in both views.
   @what [

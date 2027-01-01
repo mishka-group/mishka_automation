@@ -276,6 +276,12 @@ Nothing else is needed: the engine marks the value and keeps the mark ([ADR 0100
   (`%{"kind" => %{"label" => ["bug", "question"]}}`), and the next step that reads it reads no mark;
 - a type that says nothing at all hands on what it read.
 
+Where such words go decides what the step may do by itself. A type whose step only reads and opens an address answers
+`reaches/1` with `{:address, text}`, the address as its settings write it (`"{{input.url}}"`): words from outside that
+choose the host ask a person first. One that hands values to another server answers `{:sends, paths}` and asks when one of
+them is from outside. A type that says nothing is held by its `effect` alone, so prove yours with a start of such words at
+level 4 and a card in `MishkaAutomation.Wait`.
+
 `words_of/2` is asked with `nil` for the output before any run, by the Audit: answer there what the step may bring.
 
 What the marks take away needs nothing of you either (`MishkaAutomation.Guard.Floor`): a step whose `effect` is `:outside` or

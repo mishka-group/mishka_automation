@@ -39,6 +39,13 @@ defmodule MishkaAutomation.Hooks.HubTools do
     * `runs.start`: starts a run (`Run :start`), as a bot named after the agent's client and in
       the chain of the run a call comes from (`MishkaAutomation.Resources.Changes.HubStart`).
 
+  What a page may hold (#412), in the group `content` and in `read`:
+
+    * `media.find`: pictures of the media library, found by words
+      (`MishkaAutomation.Builder.Pictures`);
+    * `components.find`: the site's components with the call that places each
+      (`MishkaAutomation.Builder.PageComponents`).
+
   Themes (#215), in the group `content`, the two reads also in `read`:
 
     * `themes.export`: this site's theme as one bundle (`MishkaAutomation.Theme.Agent
@@ -83,7 +90,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
 
   use MishkaInstaller.Event.Hook, event: "hub:tools", initial: %{priority: 10}
 
-  alias MishkaAutomation.Builder.Agent
+  alias MishkaAutomation.Builder.{Agent, PageParts}
   alias MishkaAutomation.Knowledge.Agent, as: KnowledgeAgent
   alias MishkaAutomation.Knowledge.OwnCall
   alias MishkaAutomation.{KnowledgeNote, KnowledgeSource, Run, ThemeImport, Workflow}
@@ -94,6 +101,20 @@ defmodule MishkaAutomation.Hooks.HubTools do
   @workflows ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @runs @workflows ++ ["admin:dashboard:automation:run", "admin:api:automation:run"]
   @receipts ["admin:dashboard:agent:receipts", "admin:api:agent:receipts"]
+  @media ["admin:dashboard:runtime:media", "admin:api:runtime:media"]
+  # Who may open the page editor on one of its sections, in the admin or through the API.
+  @pages [
+    "admin:dashboard:code",
+    "admin:dashboard:runtime:page",
+    "admin:dashboard:runtime:layout",
+    "admin:dashboard:runtime:error_page",
+    "admin:dashboard:runtime:component",
+    "admin:api:code",
+    "admin:api:runtime:page",
+    "admin:api:runtime:layout",
+    "admin:api:runtime:error_page",
+    "admin:api:runtime:component"
+  ]
   @knowledge_writers [
     "admin:dashboard:automation:knowledge:write",
     "admin:api:automation:knowledge:write"
@@ -289,6 +310,24 @@ defmodule MishkaAutomation.Hooks.HubTools do
         needs: @knowledge_writers,
         summary:
           "Adds a source that captures by itself to a memory you may write: a site to crawl (kind crawl, address, depth page, near or site), a feed (kind feed, address) or a folder of the media library (kind folder, folder_id), read every hour, night or week, at most cap notes a day. It asks a person first."
+      },
+      %{
+        name: "media.find",
+        resource: PageParts,
+        action: :read_pictures,
+        group: "content",
+        needs: @media,
+        summary:
+          "Finds pictures of the site's media library by words (the newest without): name, alt text, folder, size and shape. Write a picture's value, such as media:<id>, where its address goes in builder:document:apply; its address, alt text and sizes are written for you."
+      },
+      %{
+        name: "components.find",
+        resource: PageParts,
+        action: :read_components,
+        group: "content",
+        needs: @pages,
+        summary:
+          "Finds components of the site by words or by name: the best three with the call that places each in builder:document:apply, its attributes and slots, and the names of the others."
       },
       %{
         name: "themes.export",

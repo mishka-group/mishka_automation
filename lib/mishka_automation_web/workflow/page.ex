@@ -1305,7 +1305,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   """
   @spec checks(map(), map()) :: [%{met?: boolean(), text: String.t()}]
   def checks(workflow, numbers) do
-    rule = Trust.rule(workflow.site_id)
+    rule = Trust.rule_of(workflow)
 
     [runs_check(numbers, rule)] ++
       spread_check(numbers, rule) ++ [row_check(numbers, rule), failed_check(numbers, rule)]
@@ -1437,5 +1437,5 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       gettext("It asked to go up. The request waits for an answer of a person who may raise it.")
 
   defp not_ready(why, workflow, _numbers) when why in [:draft, :paused, :archived],
-    do: AskLevel.refusal(why, workflow.site_id)
+    do: AskLevel.refusal(why, workflow)
 end

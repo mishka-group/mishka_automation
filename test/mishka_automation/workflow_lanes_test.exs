@@ -177,7 +177,9 @@ defmodule MishkaAutomation.WorkflowLanesTest do
       :raise_level,
       :master_raise_level,
       :undo_raise,
-      :master_undo_raise
+      :master_undo_raise,
+      :set_trust_rule,
+      :master_set_trust_rule
     ]
 
     test "every update action is a person's or the engine's" do

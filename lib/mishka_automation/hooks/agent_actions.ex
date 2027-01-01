@@ -87,6 +87,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * **A whole draft written around the builder** (`Workflow :save_draft`): an agent keeps one
       with `workflows.draft`, which holds the stamp it read and goes through the builder's session
       a person has open, and `MishkaAutomation.Builder.Agent` is those hand-written tools' own.
+    * **What a page may hold** (`MishkaAutomation.Builder.PageParts`, #412): the hand-written
+      `media.find` and `components.find` are its two actions' own.
     * **Knowledge's search for an agent** (`MishkaAutomation.Knowledge.Agent`, #240): the
       hand-written `knowledge.search` and `knowledge.ask` are its two actions' own.
     * **What a run answers its caller** (`MishkaAutomation.Run.Agent`, #146): the hand-written
@@ -157,7 +159,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * `:person`: people and trust. A person's roles and their removal from Automation
       (`ProjectMember`, `Removal`); answering, giving or taking back a decision card and its
       proof (`Wait :answer`, `:give`, `:take_back`, `:put_evidence`, `:undo_level_answer`);
-      raising a level or taking a raise back (`Workflow :raise_level`, `:undo_raise`);
+      raising a level, taking a raise back or setting a workflow's own rule to go up and to drop
+      (`Workflow :raise_level`, `:undo_raise`, `:set_trust_rule`);
       setting, changing or deleting a budget (`Budget :set`, `:change`, `:remove`), which may raise
       what a site spends;
       publishing (`Workflow :publish`, `:restore`, `:go_live`), and letting a version answer a share of the runs
@@ -408,6 +411,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Workflow.Page.PublishForm, "Workflow :go_live"},
     {MishkaAutomation.Workflow.Page.AskForm, "Workflow :ask_level"},
     {MishkaAutomation.Workflow.Page.RaiseForm, "Workflow :raise_level"},
+    {MishkaAutomation.Workflow.Page.OwnRuleForm, "Workflow :set_trust_rule"},
     {MishkaAutomation.Workflow.Page.MemoryCapForm, "Workflow :control_memory"},
     {MishkaAutomation.Workflow.Page.MemoryLimitsForm, "Workflow :control_memory"},
     {MishkaAutomation.Settings.SecretForm, "Connection :update"},
@@ -490,6 +494,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {HubDoor, :all, "the hub's own eight tools: find_tools, call_tool and the rest"},
           {MishkaAutomation.Builder.Agent, :all,
            "the workflow builder's own tools, hand-written: workflows.read_graph, .apply, .undo, .check and .draft"},
+          {MishkaAutomation.Builder.PageParts, :all,
+           "what a page may hold, hand-written: media.find and components.find"},
           {MishkaAutomation.Knowledge.Agent, :all,
            "Knowledge's own tools for an agent, hand-written: knowledge.search and knowledge.ask"},
           {MishkaAutomation.Run.Agent, :all, "a run's answer, hand-written: runs.answer"},
@@ -752,7 +758,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {BlockRule, [:master_get], @one_row},
           {TriggerChange, :all, "a trigger's history, " <> @line <> ", Trigger :new_secret"},
           {ToolChange, [:read], "read through the core's activity log"},
-          {ToolChange, [:cards_ended], @engine},
+          {ToolChange, [:cards_ended, :plugin_settings], @engine},
           {ScriptSitesChange, [:read], "read through the core's activity log"},
           {MemoryAction, [:read], "read through the core's activity log"},
           {MemoryAction, [:record], @engine},
@@ -1032,7 +1038,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {ProjectMember, [:add, :change_role, :remove]},
     {Removal, [:remove, :give_back]},
     {Wait, [:answer, :give, :take_back, :put_evidence, :undo_level_answer]},
-    {Workflow, [:publish, :restore, :go_live, :raise_level, :undo_raise, :destroy]},
+    {Workflow,
+     [:publish, :restore, :go_live, :raise_level, :undo_raise, :set_trust_rule, :destroy]},
     {VersionShare,
      [:start, :master_start, :pass_over, :master_pass_over, :take_back, :master_take_back]},
     {Skill,

@@ -118,7 +118,7 @@ defmodule MishkaAutomation.Scenarios.EvalsModelTest do
     # It is no result of the suite, nor of the night.
     assert %{last_run: %{why: "night", passing: 12}} = shown(ctx.suite, ctx)
     # The hub's own suite ran beside it, with no model.
-    assert %{cases: 24, passing: 24, ended: 2} = Overview.full(ctx.admin)
+    assert %{cases: 26, passing: 26, ended: 2} = Overview.full(ctx.admin)
 
     # Nothing changed, so the next night asks neither.
     _full = night.()

@@ -119,12 +119,14 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   The ladder: the four levels rising, each a link to the Workflows kept to it with how many
   workflows stand on it and their share, an arrow between two levels with how many ask to climb
   it (a link to Requests kept to that move), the share strip, this month's raises and drops by
-  themselves, and the site's rule to go up with a link to change it. `head` is the `AsyncResult`
+  themselves, and the site's rule to go up, with the button that changes it
+  (`MishkaAutomationWeb.Trust.SiteRule`) for a reader who may (`change?`). `head` is the `AsyncResult`
   of `MishkaAutomationWeb.Trust.Page.head/2`, `rule` the site's
   (`MishkaAutomation.Workflow.Trust.rule/1`).
   """
   attr(:head, AsyncResult, required: true)
   attr(:rule, :map, required: true)
+  attr(:change?, :boolean, default: false)
 
   def levels(assigns) do
     result = assigns.head.result
@@ -336,13 +338,15 @@ defmodule MishkaAutomationWeb.Trust.Parts do
           {gettext("What drops a level")}
         </span>
         <.rule_chip :for={{count, words} <- drop_parts(@rule)} count={count} words={words} drops />
-        <.link
-          navigate={Routes.plugin_path("mishka_automation_trust", "settings")}
-          class="ml-auto text-[11.5px] font-bold text-[#4f4bcc] underline-offset-2 hover:underline"
+        <button
+          :if={@change?}
+          type="button"
+          phx-click="rule_settings"
+          class="ml-auto cursor-pointer border-0 bg-transparent p-0 text-[11.5px] font-bold text-[#4f4bcc] underline-offset-2 hover:underline"
           data-testid="trust-rule-change"
         >
           {gettext("Change the rule")}
-        </.link>
+        </button>
       </div>
     </section>
     """

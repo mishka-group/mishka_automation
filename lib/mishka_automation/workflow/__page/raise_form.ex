@@ -167,7 +167,7 @@ defmodule MishkaAutomation.Workflow.Page.RaiseForm do
         until: RaiseForm.ends_at(day, workflow.site_id),
         reason: why,
         anyway: why,
-        evidence: Trust.snapshot(workflow.evidence, %{}, Trust.rule(workflow.site_id))
+        evidence: Trust.snapshot(workflow.evidence, %{}, Trust.rule_of(workflow))
       }
     end
   end

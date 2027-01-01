@@ -22,8 +22,6 @@ defmodule MishkaAutomation.Resources.Changes.PutSettings do
 
   use Ash.Resource.Change
 
-  require Ash.Query
-
   alias Ash.Changeset
   alias Ash.Resource.Change.OptimisticLock
   alias MishkaAutomation.Resources.Changes.Draft
@@ -34,41 +32,17 @@ defmodule MishkaAutomation.Resources.Changes.PutSettings do
   def change(changeset, _opts, context) do
     draft = changeset.data.draft || %{}
     ids = other_people(Changeset.get_argument(changeset, :answered_by), draft)
-    name = {:ok, Changeset.get_attribute(changeset, :name)}
+    name = Map.fetch(changeset.attributes, :name)
 
     changeset
-    |> Draft.put(draft |> told(name, changeset) |> answered(ids))
+    |> Draft.put_newest(&(&1.draft |> told(name, changeset) |> answered(ids)))
     |> stamped(ids, context)
-    |> Changeset.before_action(&on_newest(&1, ids))
     |> Changeset.after_action(&logged(&1, &2, ids, context.actor))
   end
 
   @doc "The ids of the people the workflow of `changeset` names now to answer its cards."
   @spec people(Changeset.t()) :: [String.t()]
   def people(%{data: %{draft: draft}}), do: Answerers.people(draft || %{})
-
-  defp on_newest(%{data: %{draft: read}} = changeset, ids) do
-    case newest(changeset) do
-      ^read ->
-        changeset
-
-      newest ->
-        name = Map.fetch(changeset.attributes, :name)
-        Draft.put(changeset, (newest || %{}) |> told(name, changeset) |> answered(ids))
-    end
-  end
-
-  defp newest(%{data: %{id: id, site_id: site_id}, resource: resource}) do
-    resource
-    |> Ash.Query.filter(id == ^id)
-    |> Ash.Query.select([:draft])
-    |> Ash.Query.lock(:for_update)
-    |> Ash.read_one!(tenant: site_id, authorize?: false)
-    |> case do
-      nil -> nil
-      %{draft: draft} -> draft
-    end
-  end
 
   defp logged(changeset, workflow, ids, actor) do
     case changed(changeset, ids) do

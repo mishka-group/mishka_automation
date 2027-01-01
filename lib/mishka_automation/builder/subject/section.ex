@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Builder.Subject.Section do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Builder.Pictures
   alias MishkaCmsCore.Runtime.Authoring.Section
 
   @impl true
@@ -62,6 +63,9 @@ defmodule MishkaAutomation.Builder.Subject.Section do
 
   @impl true
   def building, do: ["builder:document:apply"]
+
+  @impl true
+  def finding, do: [Pictures.tool()]
 
   @impl true
   def anything?(_message), do: true

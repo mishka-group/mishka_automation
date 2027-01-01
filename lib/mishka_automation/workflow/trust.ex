@@ -32,6 +32,12 @@ defmodule MishkaAutomation.Workflow.Trust do
         runs: 30, in_a_row: 20, drop_after: 3, drop_checks: 3, spread_days: 3, window_days: 7, request_days: 30,
         checks: %{2 => ["scope"], 3 => ["scope", "failures", "undo"]}
 
+  A workflow may have its own rule (`trust_rule`, `MishkaAutomation.Workflow.TrustRule`): four of the
+  numbers, `runs`, `in_a_row`, `drop_after` and `drop_checks`, which win over its site's, easier or stricter,
+  whatever the site sets later. Whatever reads the rule for one workflow reads `rule_of/1`; the days and
+  the checks a person writes down are always the site's. An own rule changes only when a workflow may ask
+  and when it drops, never what a level lets a step do, who may raise, or how long a raise lasts.
+
   ## The gate
 
   A gate has eight lines (`lines/0`). Three are measured (`measured/2`): "Good and bad cases
@@ -73,6 +79,7 @@ defmodule MishkaAutomation.Workflow.Trust do
   require Ash.Query
 
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Workflow.TrustRule
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @lines ~w(scope failures cases runs silent undo remain expiry)
@@ -268,6 +275,43 @@ defmodule MishkaAutomation.Workflow.Trust do
     }
   end
 
+  @doc """
+  The rule `workflow` goes by: its site's (`rule/1`) with the numbers of its own rule over it when it has one
+  (`trust_rule`). A workflow read without its `trust_rule` is refused, never answered with the site's.
+  """
+  @spec rule_of(%{
+          :site_id => String.t() | nil,
+          :trust_rule => map() | nil,
+          optional(atom()) => term()
+        }) :: map()
+  def rule_of(%{site_id: site_id, trust_rule: nil}), do: rule(site_id)
+
+  def rule_of(%{site_id: site_id, trust_rule: own}) when is_map(own) and not is_struct(own) do
+    Map.merge(
+      rule(site_id),
+      Map.new(TrustRule.numbers(), &{&1, Map.fetch!(own, Atom.to_string(&1))})
+    )
+  end
+
+  @doc "The four numbers of `rule` a workflow may have as its own, as it keeps them (`MishkaAutomation.Workflow.TrustRule`)."
+  @spec own(map()) :: %{String.t() => pos_integer()}
+  def own(rule), do: Map.new(TrustRule.numbers(), &{Atom.to_string(&1), Map.fetch!(rule, &1)})
+
+  @doc """
+  The own numbers of `rule` that are easier than `than`'s: fewer runs or runs in a row before it may ask,
+  more runs before it drops.
+
+      iex> site = %{runs: 30, in_a_row: 20, drop_after: 3, drop_checks: 3}
+      iex> MishkaAutomation.Workflow.Trust.looser(%{site | runs: 8, drop_after: 1}, site)
+      [:runs]
+  """
+  @spec looser(map(), map()) :: [atom()]
+  def looser(rule, than),
+    do: Enum.filter(TrustRule.numbers(), &looser?(&1, Map.fetch!(rule, &1), Map.fetch!(than, &1)))
+
+  defp looser?(name, number, than) when name in [:runs, :in_a_row], do: number < than
+  defp looser?(_drops, number, than), do: number > than
+
   defp checked(value, default) when is_binary(value) do
     case value |> String.split(",", trim: true) |> ordered() do
       [] -> default
@@ -416,7 +460,8 @@ defmodule MishkaAutomation.Workflow.Trust do
   def failing_text, do: gettext("It is failing now. Fix it first.")
 
   @doc """
-  Whether `workflow` (its `evidence`, `shown_state` and `open_request_id` loaded) may ask to go up:
+  Whether `workflow` (its `evidence`, `shown_state` and `open_request_id` loaded) may ask to go up by its
+  rule (`rule_of/1`):
   `:ok`, or why not (`:top`, `:draft`, `:paused`, `:archived`, `:failing`, `:asked`, `:runs`,
   `:spread` (the runs spread over fewer days than the rule's `spread_days`), `:in_a_row`,
   `:failed`).
@@ -431,7 +476,7 @@ defmodule MishkaAutomation.Workflow.Trust do
 
   def may_ask(%{evidence: evidence} = workflow) do
     numbers = numbers(evidence)
-    rule = rule(Map.get(workflow, :site_id))
+    rule = rule_of(workflow)
 
     cond do
       numbers.runs < rule.runs -> {:error, :runs}

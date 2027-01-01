@@ -171,6 +171,82 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
     end
   end
 
+  describe "the pictures of the media library" do
+    setup ctx do
+      pictures =
+        for {name, words} <- [{"tree", "A tree with lights"}, {"wreath", "A green wreath"}] do
+          create_media!(
+            site_id: ctx.site.id,
+            name: name,
+            type: :images,
+            description: words,
+            relative_path: "/uploads/#{ctx.site.id}/media/#{name}.webp"
+          )
+        end
+
+      person =
+        create_user_with_permissions!(
+          ["admin:dashboard:runtime:page", "admin:dashboard:runtime:media"],
+          site_id: ctx.site.id
+        )
+
+      %{pictures: pictures, person: person}
+    end
+
+    defp finds(ctx, words) do
+      AI.expect_call(
+        ctx.stand_in,
+        {:tool_call, "media-find", %{"input" => %{"words" => words}}}
+      )
+    end
+
+    test "a question shows them small, and a press on one is the answer", ctx do
+      [tree, wreath] = ctx.pictures
+      view = tab(ctx.person, ctx.page)
+      finds(ctx, "christmas")
+      AI.expect_call(ctx.stand_in, {:text, "This media:#{tree.id} or media:#{wreath.id}?"})
+      asked!(view, "Add a Christmas picture.")
+
+      assert has_element?(view, @newest, "This A tree with lights or A green wreath?")
+      refute has_element?(view, "[data-testid=assistant-tab]", tree.id)
+      assert has_element?(view, "[data-testid=assistant-picture]", "A tree with lights")
+
+      for _call <- 1..2, do: AI.assert_asked(ctx.stand_in)
+      AI.expect_call(ctx.stand_in, {:text, "Fine."})
+
+      view
+      |> element("[data-testid=assistant-picture]", "A green wreath")
+      |> render_click()
+
+      settled(view)
+      drain()
+      settled(view)
+
+      assert has_element?(
+               view,
+               "[data-testid=assistant-message][data-role=person]",
+               "Use this picture: A green wreath"
+             )
+
+      assert JSON.encode!(AI.assert_asked(ctx.stand_in).body) =~
+               "The picture they picked is media:#{wreath.id}"
+
+      # The question is answered: its pictures stay to read, and no press asks again.
+      refute has_element?(view, "[data-testid=assistant-picture]:not([disabled])")
+    end
+
+    test "when none fits, one press opens the library beside the page", ctx do
+      view = tab(ctx.person, ctx.page)
+      finds(ctx, "submarine")
+      AI.expect_call(ctx.stand_in, {:text, "No picture of a submarine is there."})
+      asked!(view, "Add a picture of a submarine.")
+
+      refute has_element?(view, "[data-testid=assistant-picture]")
+      view |> element("[data-testid=assistant-library]") |> render_click()
+      assert has_element?(settled(view), "#pb-assets")
+    end
+  end
+
   test "a starter is written after what stands in the box, and sends nothing", ctx do
     view = tab(ctx.admin, ctx.page)
     chip = element(view, "[data-testid=assistant-chip]", "Make it responsive")

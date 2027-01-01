@@ -192,8 +192,8 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
              ["automation", "automation.overview", "automation.control_room"]
   end
 
-  # The menu every board of the design has, on a wide page and in a phone's sheet. The one other
-  # name: the boards say "Trust and budgets" where the owner chose "Autonomy levels" (2026-12-24).
+  # The menu every board of the design has, on a wide page and in a phone's sheet, with what the
+  # owner chose: "Autonomy levels" for the boards' "Trust and budgets", and Projects under People.
   @design [
     {"Overview", ["Control room"]},
     {"Workflows", ["Runs", "Templates"]},
@@ -202,7 +202,7 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
     {"Library", ["MCP hub", "Knowledge"]},
     {"Autonomy levels", ["Checks and learning", "Evals"]},
     {"Coding agents", []},
-    {"People", []},
+    {"People", ["Projects"]},
     {"Settings", []}
   ]
 
@@ -229,7 +229,6 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
     "agents.job" => "agents",
     "agents.machine" => "agents",
     "people.person" => "people",
-    "projects" => "people",
     "settings.connection" => "settings",
     "settings.provider" => "settings",
     "settings.plugin" => "settings"
@@ -238,7 +237,7 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
   defp tree(entries),
     do: Enum.map(entries, &{&1.label, Enum.map(&1.children, fn e -> e.label end)})
 
-  test "the menu is the design's: its names, their order, and what stands under each" do
+  test "the menu is the design's, with Projects under People: its names, their order, and what stands under each" do
     admin =
       create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: create_site!().id)
 
@@ -277,7 +276,7 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
           {"runs/one", ["automation.workflows", "automation.runs"]},
           {"hub/clients/one", ["automation.library", "automation.hub"]},
           {"settings/plugins/one", ["automation.settings"]},
-          {"projects", ["automation.people"]}
+          {"projects", ["automation.people", "automation.projects"]}
         ],
         do:
           assert(

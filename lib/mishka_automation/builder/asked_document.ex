@@ -18,15 +18,30 @@ defmodule MishkaAutomation.Builder.AskedDocument do
   was refused with why, as `MishkaAutomation.Resources.Actions.BuilderAgent` does for a workflow. An
   apply reads the document before it and after it, for the names of what changed, and answers under
   `placed` where each new or moved element stands now, so a model that meant another place can move it.
+
+  ## Pictures
+
+  A picture of the library that an edit names is written out before the edit is made
+  (`MishkaAutomation.Builder.Pictures.fill/2`), for the assistant (`run/3`) and for every other caller
+  (`pictured/3`), as the person the call is for. The assistant may not bring another: an address that is
+  neither in the document nor in what people wrote in the last messages of the talk was made up, and the
+  call is refused with a sentence.
   """
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.AssistantMessage
-  alias MishkaAutomation.Builder.{Door, PageChanged, Subject}
+  alias MishkaAutomation.Builder.{Door, PageChanged, Pictures, Subject}
   alias MishkaAutomation.Hub.{AnswerData, Error}
 
   @document MishkaCmsBuilder.AgentDocument
   @through [:read_document, :apply_ops]
   @arguments ~w(source id draft_id node_id status label ops dry_run)a
+  # The messages of the talk a person's own address of a picture may be in: what the model is sent, the
+  # message it answers and its answer.
+  @talk 8
 
   @typedoc "As `AshAi.Tools.execute/4` answers, its data made JSON."
   @type answer :: {:ok, map(), map()} | {:error, String.t()}
@@ -41,6 +56,46 @@ defmodule MishkaAutomation.Builder.AskedDocument do
   end
 
   def run(_tool, _args, _context), do: :none
+
+  @doc """
+  `args` of `tool` with the pictures its edits name written out, for a call that is not the assistant's;
+  those of any other tool as they are.
+  """
+  @spec pictured(map(), map(), map()) :: {:ok, map()} | {:error, String.t()}
+  def pictured(
+        %{resource: @document, action: %{name: :apply_ops}},
+        %{"input" => %{"ops" => ops} = input} = args,
+        context
+      ) do
+    read = fn ->
+      @document
+      |> Ash.ActionInput.for_action(
+        :read_document,
+        input |> given() |> Map.take([:source, :id, :draft_id, :status]),
+        actor: context.actor,
+        tenant: context.tenant,
+        context: context.context
+      )
+      |> Ash.run_action()
+    end
+
+    case Pictures.fill(ops, person(context, read)) do
+      {:ok, %{sent: sent}} -> {:ok, put_in(args, ["input", "ops"], sent)}
+      {:error, sentence} -> {:error, Error.because(sentence)}
+    end
+  end
+
+  def pictured(_tool, args, _context), do: {:ok, args}
+
+  # Who the call is for, as the library is read.
+  defp person(%{actor: actor, tenant: tenant} = context, document) do
+    %{
+      actor: actor,
+      site_id: Map.get(actor || %{}, :site_id) || tenant,
+      origin: get_in(context, [:context, :shared, :automation_origin]),
+      document: document
+    }
+  end
 
   @doc """
   Keeps on the assistant's answer that an apply was refused before it ran (`"hub:checks"`), and why;
@@ -87,24 +142,63 @@ defmodule MishkaAutomation.Builder.AskedDocument do
     end
   end
 
-  defp through(:apply_ops, %{dry_run: true} = args, answer, context),
-    do: door(:apply_ops, args, answer, context)
-
   defp through(:apply_ops, args, answer, context) do
     with {:ok, before} <- document(answer, context),
-         {:ok, landed} <- door(:apply_ops, args, answer, context),
-         {:ok, after_it} <- document(answer, context) do
-      noted(answer, PageChanged.lines(args[:ops], before, after_it), landed)
-      {:ok, Map.put(landed, :placed, PageChanged.placed(args[:ops], before, after_it))}
+         {:ok, %{sent: sent, said: said}} <-
+           Pictures.fill(args[:ops], person(context, fn -> {:ok, before} end)),
+         :ok <- given_pictures(args[:ops], before, answer),
+         {:ok, landed} <- door(:apply_ops, Map.put(args, :ops, sent), answer, context),
+         {:ok, placed} <- landed(args, said, {before, landed}, answer, context) do
+      {:ok, placed}
     else
       {:error, error} ->
-        tried(answer, args[:label], sentence(error))
+        if !args[:dry_run], do: tried(answer, args[:label], sentence(error))
         {:error, error}
     end
   end
 
   defp through(:read_document, args, answer, context),
     do: door(:read_document, args, answer, context)
+
+  defp landed(%{dry_run: true}, _said, {_before, landed}, _answer, _context), do: {:ok, landed}
+
+  defp landed(_args, said, {before, landed}, answer, context) do
+    with {:ok, after_it} <- document(answer, context) do
+      noted(answer, PageChanged.lines(said, before, after_it), landed)
+      {:ok, Map.put(landed, :placed, PageChanged.placed(said, before, after_it))}
+    end
+  end
+
+  # A model's own address of a picture would be drawn as a broken one.
+  defp given_pictures(ops, %{heex: heex}, answer) do
+    case Pictures.unknown(ops, heex, fn -> words(answer) end) do
+      nil ->
+        :ok
+
+      address ->
+        {:error,
+         plain(
+           "default",
+           gettext_noop(
+             "{$address} is not a picture of this site. Take one with media.find and write its media:<id>, or leave the picture out and say so."
+           ),
+           address: String.slice(address, 0, 200)
+         )}
+    end
+  end
+
+  defp words(%{document_kind: kind, document_id: id, site_id: site_id}) do
+    AssistantMessage
+    |> Ash.Query.for_read(:of_document, %{document_kind: kind, document_id: id},
+      tenant: site_id,
+      authorize?: false
+    )
+    |> Ash.Query.select([:role, :text])
+    |> Ash.Query.limit(@talk)
+    |> Ash.read!(page: false)
+    |> Enum.filter(&(&1.role == :person))
+    |> Enum.map_join(" ", & &1.text)
+  end
 
   defp document(%{document_kind: kind, document_id: id} = answer, context),
     do: door(:read_document, %{source: kind, id: id}, answer, context)

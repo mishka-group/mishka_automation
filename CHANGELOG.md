@@ -3,6 +3,7 @@
 ## 0.0.1
 
 - Initial version
+- The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
 - Checks and learning has four tabs under its loop: Checks, Findings, Lessons and Prompts (#420). Each tab, filter and open
   drawer is in the address, so a link opens the same thing and the browser's Back goes one step back. Only the tab you
   see is read.
@@ -21,6 +22,8 @@
   - Settings, Limits has "Letters of lessons a step reads" (3,000 as shipped). The nearest lessons are read first, and the
     step's log names what was left out. Before, the newest twenty were read however long they were.
   - A plugin may drop or reorder the lessons before they are read (`"automation:lessons:pick"`).
+- A page's nesting is limited. Of a link, a file or a crawl's first page over the limit Knowledge says "This page is nested
+  too deeply to be read.", a crawl counts any other as failed, and a check that reads such a text has no result.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
     workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other
@@ -36,6 +39,10 @@
     card says why. "I read it, go on" on the card lets the rest of that run go by its level. An agent with tools that read
     such words asks before each tool that changes something or reaches outside, whatever the tool's rule, and when they
     started the run it reads only what a signed-out visitor of the site may.
+  - What counts is where such words go. A call that only reads asks a person first when they choose its address, and the
+    card shows that address. With the host written in the step and the words in its path or query it runs, and it stays
+    with that host: an address that moved to another site fails the step. A tool of an outside server that reads asks when
+    it is handed such words, and "Links resolve" opens only links of the site and of the hosts the workflow names.
   - The Audit says when a step gives words from outside to an agent with tools, and when a workflow that runs in memory would
     send them on.
   - Classify and Extract read words from outside by themselves with more care: an answer that does not fit is asked for once
@@ -69,6 +76,11 @@
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
+- The assistant in the page editor places pictures of your media library, with the alt text and sizes kept there, and the
+  components of your site, and makes new parts in your own colours. When two or three pictures fit it shows them small and
+  you pick one; when none fits it says so and opens the media library. Without a permission for the library it places none.
+  An address of a picture nobody gave is refused. An agent connected to the site finds both with `media.find` and
+  `components.find`. Before, the assistant could place no picture and copied a component's markup.
 - Knowledge reads a note's Markdown as GitHub does: a title with a line under it, a quote, indented code, a dividing line,
   a small table (`| - |`) and "# Learn C#" are read right, and a text a page or a table brings in is never taken for a
   heading or a list. A CSV file may separate by semicolons beside commas in quotes and may end its lines as old Macs do.
@@ -78,6 +90,14 @@
   levels 3 and 4 say "Opens after 30 runs at level 2, the last 20 all good. Then a person says yes.", in the numbers of the
   site's own rule. Each card has an example, and a help under them tells what a good run is. Level 3 says that today it
   asks as level 2 does. Before, the closed cards said "Needs evidence first".
+- "Change the rule" on Autonomy levels opens the site's rule in a drawer on that page, with the workflows that have their
+  own rule under it. A change of it, and of any plugin's settings, is a line of the activity log with what changed.
+- A workflow may have its own rule to go up and to drop, on its Trust tab: the runs before it may ask, the last ones in a
+  row, and the failed or held runs that lower it. It wins over the site's. A publisher sets one as strict as the site's or
+  stricter; an easier number takes a master or the site's owner, a reason, and a workflow that is not failing. The level
+  history keeps each change. Hosts run `mix ash.codegen` and `mix ash.migrate` for a new column.
+- Lowering or raising a level, a level that drops by itself, and the memory switch keep what the editor saved at the same
+  moment. Before, the draft went back to what it was when the page had read it.
 - "Raise anyway" on a workflow's Trust tab: a master or the site's owner raises it one level before its rule is met,
   with a reason and an end day (7 days unless you pick another, 3 months at most). The window says first what is missing
   and how many of its steps then run alone, those that only steer the run or write to the log too, and the message after

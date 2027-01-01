@@ -1124,6 +1124,12 @@ defmodule MishkaAutomationWeb.People.Page do
   defp level_text(%{kind: :refused, level: level}, name),
     do: gettext("Refused to raise \"{$name}\" to {$n}", name: name, n: level)
 
+  defp level_text(%{kind: :rule, evidence: %{"rule" => %{"to" => nil}}}, name),
+    do: gettext("Set \"{$name}\" back to the site's rule", name: name)
+
+  defp level_text(%{kind: :rule}, name),
+    do: gettext("Gave \"{$name}\" its own rule", name: name)
+
   defp level_text(_undone, name), do: gettext("Took back an answer on \"{$name}\"", name: name)
 
   defp run_tone(%{state: :failed}), do: :bad

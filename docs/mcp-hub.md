@@ -151,6 +151,22 @@ the same rule as the Knowledge page. In code mode the same tools are `cms.knowle
 A workflow's Lua script step has its own `knowledge.search(question, options)` and
 `knowledge.save(note)`, as the run (`MishkaAutomation.Knowledge.ScriptApi`).
 
+## What a page may hold
+
+Two reads for an agent that edits a page with `builder:document:apply`, in the groups `content` and `read`:
+
+| Tool | Who | What it answers |
+|---|---|---|
+| `media.find` | who may work on the media library | up to eight pictures for the `words` (the newest without): `picture` (`media:<id>`), name, alt text, folder, size and shape |
+| `components.find` | who may open the page editor | the best three components for the `words`, each with the `call` that places it, its attributes and slots, and the names of the others |
+
+`media:<id>` as the `src` of an edit is written out before the edit is made: the address, the sizes and the
+alt text of the library. A picture the person may not use, or of another site, refuses the call.
+
+```json
+{"kind": "insert", "index": 0, "template": "<img src=\"media:0199c1e2-0000-7000-8000-000000000001\" class=\"w-full\" />"}
+```
+
 ## A theme from one site to another
 
 An agent connected to the MCP of both sites copies a theme with five tools (ADR 0054). Links between

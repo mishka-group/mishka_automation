@@ -46,11 +46,15 @@ defmodule MishkaAutomation.Resources.Changes.UndoRaise do
     end
   end
 
+  # The level is asked again of the newest workflow: one that moved meanwhile is not taken back.
   defp back_to(changeset, level, until) do
-    draft = Draft.in_block(changeset.data.draft, "limits", "level", level)
-
     changeset
-    |> Draft.put(draft)
+    |> Draft.put_newest(fn workflow ->
+      case refusal(workflow, level, until) do
+        nil -> Draft.in_block(workflow.draft, "limits", "level", level)
+        message -> {:error, :level, message}
+      end
+    end)
     |> Changeset.force_change_attributes(%{
       level: level,
       level_reason: gettext("The raise was taken back."),

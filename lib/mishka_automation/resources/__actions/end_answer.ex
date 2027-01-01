@@ -27,8 +27,14 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   a publish and what is worth a look, not the notes that ask nothing of anyone. The cost is what the
   run's model calls cost.
 
+  A question that names pictures of the media library (`media:<id>`, `MishkaAutomation.Builder.Pictures`)
+  keeps them in `pictures`, which the talk shows small for the person to pick one (#412); the text says
+  each by its words. An answer whose run looked for a picture and placed none says so in `no_picture`, and
+  the talk leads to the library.
+
   One read for every run that ends, by the partial index on `run_id`; for an answer, one read of
-  the run, the Audit's own, and one update, and for a failed one a read of its step.
+  the run, the Audit's own, and one update, for a failed one a read of its step, and in the page editor
+  one of the run's calls and one of the pictures it names.
 
   ## Telemetry
 
@@ -43,7 +49,8 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.{AgentTurn, AssistantMessage, People, Run, StepRun}
-  alias MishkaAutomation.Builder.Subject
+  alias MishkaAutomation.Builder.{Pictures, Subject}
+  alias MishkaCmsCore.Runtime.Media.Derivatives
 
   @answered [:mishka_cms, :automation_assistant, :answered]
   @ended [:succeeded, :failed, :cancelled, :skipped]
@@ -116,6 +123,7 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
       run
       |> how(message)
       |> led_on(run, message, to_do)
+      |> with_pictures(run, message)
       |> Map.merge(%{cost: run.cost, to_do: to_do}),
       tenant: message.site_id,
       authorize?: false
@@ -125,6 +133,50 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   end
 
   defp ended(_going, message), do: message
+
+  # The most a question shows; the model is asked for two or three.
+  @shown 4
+
+  # No id of a picture is left in the words, and a question shows the pictures it names.
+  defp with_pictures(ended, run, message) do
+    case Pictures.tool() in Subject.of(message.document_kind).finding() do
+      true -> ended |> shown(message) |> looked(run)
+      false -> ended
+    end
+  end
+
+  defp shown(%{text: "" <> text} = ended, message) do
+    pictures = text |> Pictures.ids() |> Pictures.shown(message.site_id)
+    words = Map.new(pictures, fn {id, media} -> {id, Pictures.alt(media)} end)
+    ended = Map.put(ended, :text, text |> Pictures.reworded(words) |> String.trim())
+
+    case ended.state do
+      :asks -> Map.put(ended, :pictures, text |> Pictures.ids() |> kept_of(pictures))
+      _told -> ended
+    end
+  end
+
+  defp shown(ended, _message), do: ended
+
+  defp kept_of(ids, pictures) do
+    for id <- Enum.take(ids, @shown), media = pictures[id] do
+      %{"id" => id, "name" => Pictures.alt(media), "thumb" => Derivatives.url(media, :thumb)}
+    end
+  end
+
+  defp looked(%{pictures: [_one | _more]} = ended, _run), do: ended
+
+  defp looked(ended, run) do
+    calls = calls(run)
+    looked? = Enum.any?(calls, &(&1["tool"] == Pictures.tool() and &1["state"] == "ran"))
+    Map.put(ended, :no_picture, looked? and not Enum.any?(calls, &placed?/1))
+  end
+
+  defp placed?(%{"tool" => "builder:document:apply", "state" => state, "arguments" => arguments})
+       when state in ["ran", "approved"],
+       do: arguments |> JSON.encode!() |> Pictures.ids() != []
+
+  defp placed?(_call), do: false
 
   defp told({:ok, message}, run, _was) do
     :telemetry.execute(
@@ -234,7 +286,9 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   defp answered(_run, _changed, _text), do: %{state: :done}
 
   # Read for a question that changed nothing only.
-  defp built?(run, subject) do
+  defp built?(run, subject), do: run |> calls() |> Enum.any?(&(&1["tool"] in subject.building()))
+
+  defp calls(run) do
     AgentTurn
     |> Ash.Query.for_read(:of_step, %{run_id: run.id, step_id: @step},
       tenant: run.site_id,
@@ -243,7 +297,6 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
     |> Ash.Query.select([:calls])
     |> Ash.read!()
     |> Enum.flat_map(& &1.calls)
-    |> Enum.any?(&(&1["tool"] in subject.building()))
   end
 
   defp asks?(text), do: is_binary(text) and String.match?(text, ~r/[?؟？]/u)

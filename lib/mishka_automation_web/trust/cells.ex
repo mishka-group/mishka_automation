@@ -191,7 +191,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
     ~H"""
     <span
       class={["whitespace-nowrap", value(), @done? && "text-[#177a53]"]}
-      title={gettext("Runs that finished at this level, against what the site's rule asks")}
+      title={gettext("Runs that finished at this level, against what its rule asks")}
       data-testid="trust-request-runs"
     >
       {@text}

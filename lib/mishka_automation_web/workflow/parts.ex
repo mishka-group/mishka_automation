@@ -1615,8 +1615,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     }
   end
 
-  defp lower_words(%{site_id: site_id}) do
-    rule = Trust.rule(site_id)
+  defp lower_words(workflow) do
+    rule = Trust.rule_of(workflow)
 
     gettext(
       ".input {$row :number}\n.match $row\none {{It takes effect at once. To go up again it needs {$runs} runs at the lower level, the last one good.}}\n* {{It takes effect at once. To go up again it needs {$runs} runs at the lower level, the last {$row} in a row good.}}",

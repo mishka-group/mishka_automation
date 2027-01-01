@@ -47,6 +47,9 @@ defmodule MishkaAutomation.Builder.Subject do
   @doc "The hub's tools a model uses for a wish, not for a question about what is there."
   @callback building() :: [String.t()]
 
+  @doc "The hub's tools a model finds pictures of the media library with there, none for a workflow."
+  @callback finding() :: [String.t()]
+
   @doc "Whether there is something in the record a question could be about."
   @callback anything?(MishkaAutomation.AssistantMessage.t()) :: boolean()
 

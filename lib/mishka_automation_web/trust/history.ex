@@ -20,11 +20,13 @@ defmodule MishkaAutomationWeb.Trust.History do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Workflow.TrustRule
   alias MishkaAutomationWeb.Trust.When
+  alias MishkaAutomationWeb.Workflow.RuleWindow
 
-  @kinds [:raised, :dropped, :refused, :undone, :closed, :expired, :created]
+  @kinds [:raised, :dropped, :refused, :undone, :closed, :expired, :rule, :created]
 
-  @doc "The kind of an entry in a word: Raised, Lowered, Refused, Taken back, Closed, Expired."
+  @doc "The kind of an entry in a word: Raised, Lowered, Refused, Taken back, Closed, Expired, Rule."
   @spec kind_name(atom() | String.t()) :: String.t()
   def kind_name(kind) when is_binary(kind),
     do: kind_name(Enum.find(@kinds, :changed, &(Atom.to_string(&1) == kind)))
@@ -35,11 +37,12 @@ defmodule MishkaAutomationWeb.Trust.History do
   def kind_name(:undone), do: gettext("Taken back")
   def kind_name(:closed), do: gettext("Closed")
   def kind_name(:expired), do: gettext("Expired")
+  def kind_name(:rule), do: gettext("Rule")
   def kind_name(:created), do: gettext("Created")
   def kind_name(_kind), do: gettext("Changed")
 
   @doc """
-  The dot of an entry: grey when made, closed, expired or taken back, green when raised, amber when
+  The dot of an entry: grey when made, closed, expired, taken back or given a rule, green when raised, amber when
   refused, rose when lowered.
   """
   @spec dot(map()) :: String.t()
@@ -71,6 +74,14 @@ defmodule MishkaAutomationWeb.Trust.History do
 
   def title(%{kind: :refused, level: level}),
     do: gettext("Asked for level {$n}, refused", n: level)
+
+  def title(%{kind: :rule, evidence: %{"rule" => %{"to" => nil}}}),
+    do: gettext("It goes by the site's rule again")
+
+  def title(%{kind: :rule, evidence: %{"rule" => %{"from" => %{}}}}),
+    do: gettext("Its own rule was changed")
+
+  def title(%{kind: :rule}), do: gettext("It got its own rule")
 
   def title(%{kind: :undone, from: level, level: level}),
     do: gettext("The refusal was taken back")
@@ -131,8 +142,54 @@ defmodule MishkaAutomationWeb.Trust.History do
     )
   end
 
-  def note(%{by_id: id} = entry, id) when is_binary(id), do: your_note(entry)
-  def note(entry, _me), do: their_note(entry)
+  def note(%{kind: :rule} = entry, me) do
+    [said(%{entry | reason: full_stop(entry.reason)}, me), rule_text(entry.evidence)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
+
+  def note(entry, me), do: said(entry, me)
+
+  defp said(%{by_id: id} = entry, id) when is_binary(id), do: your_note(entry)
+  defp said(entry, _me), do: their_note(entry)
+
+  defp full_stop(reason) when reason in [nil, ""], do: nil
+  defp full_stop(reason), do: String.trim_trailing(reason, ".") <> "."
+
+  # The numbers of a rule's entry: what it goes by since, what it went by before, and which were easier.
+  defp rule_text(%{"rule" => %{"to" => to, "from" => from, "site" => site} = rule}) do
+    now = gettext("Now: {$rule}.", rule: rule_words(to || site))
+    before = gettext("Before: {$rule}.", rule: rule_words(from || site))
+
+    Enum.join([now, before | easier(rule["looser"], site)], " ")
+  end
+
+  defp rule_text(_evidence), do: nil
+
+  defp easier([_one | _more] = names, site) do
+    [
+      gettext("Easier than the site's: {$numbers}.",
+        numbers: Enum.map_join(names, ", ", &"#{number_name(&1)} (#{site[&1]})")
+      )
+    ]
+  end
+
+  defp easier(_none, _site), do: []
+
+  defp number_name(name) do
+    TrustRule.numbers()
+    |> Enum.find(&(Atom.to_string(&1) == name))
+    |> TrustRule.label()
+  end
+
+  defp rule_words(rule) do
+    numbers = Map.new(TrustRule.numbers(), &{&1, rule[Atom.to_string(&1)]})
+
+    gettext("{$up}; down after {$down}",
+      up: RuleWindow.up(numbers),
+      down: RuleWindow.down(numbers)
+    )
+  end
 
   @doc "The runs its checks held before a drop, `id` and `number` each; none for any other entry."
   @spec held_runs(map()) :: [map()]

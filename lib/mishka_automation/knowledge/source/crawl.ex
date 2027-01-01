@@ -42,6 +42,7 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Html
   alias MishkaAutomation.Knowledge.{Capture, Parser}
   alias MishkaAutomation.Knowledge.Source.{Link, Robots}
   alias MishkaCmsCore.Runtime.SafeFetch
@@ -242,17 +243,26 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
 
   defp page_kept(state, url, bytes, level, walk) do
     type = Link.media_type(bytes)
-    {index?, follow?} = meta_robots(type, bytes)
+
+    case type == "text/html" && Html.document(bytes) do
+      false -> entry(state, url, type, bytes)
+      {:ok, page} -> html_kept(state, url, bytes, page, level, walk)
+      {:error, sentence} -> unread(state, url == walk.start, sentence)
+    end
+  end
+
+  defp html_kept(state, url, bytes, page, level, walk) do
+    {index?, follow?} = meta_robots(page)
 
     state =
       case follow? and below?(level, walk.depth) do
-        true -> type |> links(bytes) |> Enum.reduce(state, &queued(&2, &1, url, level + 1, walk))
+        true -> page |> links() |> Enum.reduce(state, &queued(&2, &1, url, level + 1, walk))
         false -> state
       end
 
     case index? do
       true ->
-        entry(state, url, type, bytes)
+        entry(state, url, "text/html", bytes)
 
       false ->
         refused(walk, :noindex)
@@ -319,10 +329,9 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
     end
   end
 
-  defp meta_robots("text/html", bytes) do
+  defp meta_robots(page) do
     words =
-      bytes
-      |> LazyHTML.from_document()
+      page
       |> LazyHTML.query(~s(meta[name="robots" i]))
       |> LazyHTML.attribute("content")
       |> Enum.flat_map(&String.split(String.downcase(&1), ~r/[\s,]+/u, trim: true))
@@ -331,16 +340,7 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
      "nofollow" not in words and "none" not in words}
   end
 
-  defp meta_robots(_type, _bytes), do: {true, false}
-
-  defp links("text/html", bytes) do
-    bytes
-    |> LazyHTML.from_document()
-    |> LazyHTML.query("a[href]")
-    |> LazyHTML.attribute("href")
-  end
-
-  defp links(_type, _bytes), do: []
+  defp links(page), do: page |> LazyHTML.query("a[href]") |> LazyHTML.attribute("href")
 
   defp bump(state, key), do: Map.update!(state, key, &(&1 + 1))
 

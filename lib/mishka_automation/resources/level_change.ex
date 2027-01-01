@@ -13,7 +13,9 @@ defmodule MishkaAutomation.LevelChange do
   `evidence["undoes"]` is the entry it takes back), or a request to go up that ended by itself:
   `closed` when its workflow moved (its level changed, or it was paused or archived), `expired`
   when nobody answered it in time (`from` the level it was asked from, `level` the one it asked
-  for, `evidence["request_id"]` the request; `MishkaAutomation.Resources.Changes.LevelRequestEnded`).
+  for, `evidence["request_id"]` the request; `MishkaAutomation.Resources.Changes.LevelRequestEnded`), or its own rule set, changed or taken away
+  (`rule`: `from` and `level` are the level it has, `evidence["rule"]` the numbers before and after, the
+  site's of that moment and which were easier; `MishkaAutomation.Resources.Changes.SetTrustRule`).
   Only `created`, `raised` and `dropped` change a level (`MishkaAutomation.Workflow`'s
   `level_since`). Each keeps
   why, who, the evidence on record at that moment and, for a raise, the day it ends (`until`) and,
@@ -30,7 +32,7 @@ defmodule MishkaAutomation.LevelChange do
   the MCP hub, every action that writes a row (making a workflow, lowering its level); the raise
   is kept for a person on `MishkaAutomation.Workflow`'s `:raise_level` instead. The ledger is append only: there is no update or destroy action.
 
-  `:ledger` reads one site's raises, drops, refusals and requests that closed or expired (not the
+  `:ledger` reads one site's raises, drops, refusals, changes of a rule and requests that closed or expired (not the
   level a workflow was made at),
   `:master_ledger` every site's (a master on All sites), the newest first, kept by `kind` and found
   by the words of `q` (the workflow's name as the row keeps it, the reason, who). It reads as its workflow does
@@ -80,7 +82,7 @@ defmodule MishkaAutomation.LevelChange do
       description "One site's ledger, the newest first, kept by kind, by who (nobody, with alone) and since a time, and found by words."
 
       argument :kind, :atom,
-        constraints: [one_of: [:raised, :dropped, :refused, :closed, :expired]]
+        constraints: [one_of: [:raised, :dropped, :refused, :closed, :expired, :rule]]
 
       argument :q, :string, constraints: [max_length: 120]
       argument :alone, :boolean, default: false
@@ -95,7 +97,7 @@ defmodule MishkaAutomation.LevelChange do
       multitenancy :bypass
 
       argument :kind, :atom,
-        constraints: [one_of: [:raised, :dropped, :refused, :closed, :expired]]
+        constraints: [one_of: [:raised, :dropped, :refused, :closed, :expired, :rule]]
 
       argument :q, :string, constraints: [max_length: 120]
       argument :alone, :boolean, default: false
@@ -173,7 +175,17 @@ defmodule MishkaAutomation.LevelChange do
       allow_nil? false
       public? true
       default :created
-      constraints one_of: [:created, :raised, :dropped, :refused, :undone, :closed, :expired]
+
+      constraints one_of: [
+                    :created,
+                    :raised,
+                    :dropped,
+                    :refused,
+                    :undone,
+                    :closed,
+                    :expired,
+                    :rule
+                  ]
     end
 
     attribute :evidence, :map do

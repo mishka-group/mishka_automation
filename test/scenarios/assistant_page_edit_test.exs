@@ -251,7 +251,10 @@ defmodule MishkaAutomation.Scenarios.AssistantPageEditTest do
     told = JSON.encode!(body)
     assert told =~ "Where does this go?"
     assert told =~ link
-    assert Assistant.tools("page") == ~w(builder:document:read builder:document:apply)
+
+    assert Assistant.tools("page") ==
+             ~w(builder:document:read builder:document:apply media.find components.find)
+
     refute told =~ "workflows-apply"
   end
 
