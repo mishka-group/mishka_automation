@@ -247,8 +247,8 @@ file with another size or time is changed. A plugin source captures by itself by
 
 A parser answers `%{title, language, blocks}`: an ordered list of blocks (`heading` with its
 level, `paragraph`, `list`, `table`, `code`), so the chunker can cut on structure. Built in: plain
-text, Markdown (through `mdex_native`, comrak's CommonMark with GitHub's tables, ADR 0101), HTML
-(through `lazy_html`, with navigation, scripts and styles dropped; a page's nesting is limited, `MishkaAutomation.Html`), CSV (through `nimble_csv`, a
+text, Markdown (through MDEx, CommonMark with GitHub's tables, by its native or its pure Elixir parser,
+`MishkaAutomation.Markdown`, ADR 0101), HTML (through `lazy_html`, with navigation, scripts and styles dropped; a page's nesting is limited, `MishkaAutomation.Html`), CSV (through `nimble_csv`, a
 table block per sheet, the header kept with every group of rows) and PDF (through Poppler's
 `pdftotext` when the server has it; without it the file is kept, the capture says "PDF reading is
 not set up on this server." with what to install, and Settings, Knowledge, "Reading files" shows

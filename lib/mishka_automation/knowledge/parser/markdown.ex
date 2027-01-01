@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Knowledge.Parser.Markdown do
   @moduledoc """
   The core parser `markdown`, the one a note's text is read with: its blocks, not its look. The
-  text is read by `MDExNative`, comrak's CommonMark with GitHub's tables, and its tree becomes
-  blocks (ADR 0101):
+  text is read by MDEx (`MishkaAutomation.Markdown`), CommonMark with GitHub's tables, and its tree
+  becomes blocks (ADR 0101):
 
     * a heading, `# Title` or a line with `===` under it; a first level-one heading is the title;
     * code, in a fence with its language, or indented;
@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Knowledge.Parser.Markdown do
   being read (`\\# 1 in the list`, `1986\\. A good year`), and the one of a cell's `\\|`, also
   inside code, where a backslash before such a pipe is written twice.
 
-  A text larger than 5 MB, or one that takes the library more than 5 seconds or 100 MB, is read as
+  A text larger than 5 MB, or one that takes MDEx more than 5 seconds or 100 MB, is read as
   plain text (`MishkaAutomation.Knowledge.Parser.Text`), so its words are still found.
   """
   use MishkaAutomation.Knowledge.Parser,
@@ -33,17 +33,15 @@ defmodule MishkaAutomation.Knowledge.Parser.Markdown do
 
   alias MishkaAutomation.Knowledge.Parser
   alias MishkaAutomation.Knowledge.Parser.Text
+  alias MishkaAutomation.Markdown
 
-  @most 5_000_000
-  @options MDEx.Options.validate!(
-             extension: [table: true, front_matter_delimiter: "---"],
-             parse: [leave_link_reference_definitions: true],
-             budget: [parse_time: 5_000, parse_memory: 100_000_000]
-           )
-
+  @doc """
+  Reads `binary` into blocks. The option `reader` names one of `t:MishkaAutomation.Markdown.parser/0` in place of the
+  app env's.
+  """
   @impl true
-  def parse(binary, _options) when is_binary(binary) do
-    case read(binary) do
+  def parse(binary, options) when is_binary(binary) do
+    case read(binary, options[:reader] || Markdown.parser()) do
       {:ok, blocks} -> {:ok, %{title: title(blocks), language: nil, blocks: blocks}}
       {:error, _not_utf8_or_over_a_limit} -> Text.parse(binary, %{})
     end
@@ -58,7 +56,7 @@ defmodule MishkaAutomation.Knowledge.Parser.Markdown do
   """
   @spec inside(String.t()) :: %{text: String.t(), links: [String.t()], images: [String.t()]}
   def inside(text) do
-    case MDExNative.parse_document(text, @options) do
+    case Markdown.parse(text) do
       {:ok, %{nodes: nodes}} ->
         {words, links, images} = Enum.reduce(nodes, {[], [], []}, &inside/2)
         %{text: written(words), links: Enum.reverse(links), images: Enum.reverse(images)}
@@ -97,10 +95,8 @@ defmodule MishkaAutomation.Knowledge.Parser.Markdown do
   defp written(words),
     do: words |> Enum.reverse() |> IO.iodata_to_binary() |> String.split() |> Enum.join(" ")
 
-  defp read(binary) when byte_size(binary) > @most, do: {:error, :size}
-
-  defp read(binary) do
-    with {:ok, %{nodes: nodes}} <- MDExNative.parse_document(binary, @options) do
+  defp read(binary, reader) do
+    with {:ok, %{nodes: nodes}} <- Markdown.parse(binary, reader) do
       lines = binary |> :binary.split(["\r\n", "\n", "\r"], [:global]) |> List.to_tuple()
       {:ok, nodes |> blocks({lines, 0}, []) |> Enum.reverse() |> Parser.grouped()}
     end

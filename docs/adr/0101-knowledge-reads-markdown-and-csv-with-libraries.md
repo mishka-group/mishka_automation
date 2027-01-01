@@ -7,9 +7,9 @@ This says which library reads each format now, and what keeps a library from tak
 
 ## The decision
 
-1. **Markdown: `mdex_native`**, the Rust library comrak behind a NIF, CommonMark with GitHub's tables. It answers a tree with
-   the place of each node in the text, so a line's marks, links and code are kept as they are typed. We use it
-   without `mdex`, which adds HTML, Slack and LiveView output we have no need of.
+1. **Markdown: MDEx** (`mdex`), CommonMark with GitHub's tables, with both of its parsers: `mdex_native`, the Rust library
+   comrak behind a NIF, and `mdex_pure`, the same in Elixir (amended below). It answers a tree with the place of each node in
+   the text, so a line's marks, links and code are kept as they are typed.
 2. **CSV: `nimble_csv`**, pure Elixir. Two things stay ours: the guess of the separator, and a quote inside a field
    (`5" pipe`), which the library refuses and people write.
 3. **HTML: `lazy_html` and our own walk stay.** The library does the hard part; which words are a page's own is our rule.
@@ -71,9 +71,6 @@ Spaces around a field are still left out, also in quotes: a cell of a note has n
 
 - **earmark_parser**, pure Elixir. It cannot crash the server, but a text of half a megabyte holds it for more than a minute,
   and it is not CommonMark.
-- **mdex_pure**, comrak written again in Elixir by the author of `mdex_native`. Two weeks old, "experimental" by its own word,
-  and 6 to 20 times slower. It answers the same tree and takes the same options, so it is one module name away, should
-  native code ever be a problem.
 - **rusty_csv** and **csv**: as strict about quotes as nimble_csv, the first young, the second wrong about bare CR.
 - **Our own CSV reader with its faults fixed.** About as much code as the guess and the quotes around the library, and the
   slow part would stay ours.
@@ -82,9 +79,28 @@ Spaces around a field are still left out, also in quotes: a cell of a note has n
 
 ## What it costs
 
-Two dependencies with their own (`mdex_core`; `nimble_options` and `rustler_precompiled` were there). The NIF is downloaded
-ready made for Linux (gnu and musl) and macOS on both processors, so no Rust is needed. Licences: `mdex_native` MIT, comrak
-BSD-2-Clause, `mdex_core` and `nimble_csv` Apache-2.0.
+Four dependencies with their own (`mdex_core`; `nimble_options` and `rustler_precompiled` were there). The NIF is downloaded
+ready made, so no Rust is needed. Licences: `mdex` and `mdex_native` MIT, comrak BSD-2-Clause, `mdex_pure`, `mdex_core` and
+`nimble_csv` Apache-2.0.
 
 Notes are not indexed again. A note keeps its pieces until it changes, and then only the pieces that differ are new. A crawled
 page whose text is now written differently counts as changed once, at its next round.
+
+## Amended 2027-01-01: MDEx with both of its parsers
+
+The first decision took `mdex_native` alone. It has ready-made binaries for macOS, for Linux on x86_64, aarch64, riscv64 and
+32-bit ARM, for FreeBSD and for Windows. On any other server its compile stops, and a host there could not install Automation at all. So:
+
+- **`mdex` and `mdex_pure` are always there, `mdex_native` is an optional dependency** that the host adds
+  (`mix mishka_automation.install`, or `--pure` to leave it out).
+- **`config :mishka_automation, MishkaAutomation.Markdown, parser: :auto`** picks: `:auto`, as shipped, is the native parser and the
+  pure one where the native cannot be loaded; `:native` and `:pure` name one.
+- **`MishkaAutomation.Markdown` asks the parser itself**, by the behaviour both share (`MDEx.Parser`). MDEx picks one for the
+  whole server by `config :mdex`, which belongs to the host, and has no choice for one call.
+- **The limits hold for both**: 5 MB, 5 seconds, 100 MB. The pure parser takes the same budget and reads in a process of its
+  own, which is stopped at a limit; then the text is read as plain text.
+
+Both columns of the bench stand above. Over 1,225 Markdown files of this repository and its libraries the native one took 0.9 seconds
+and the pure one 4.3, and the two trees were the same for every one of them, and for 60,000 random texts made of hostile pieces.
+No case is known where they differ, so every case of the parser's tests, the hostile texts and the round trip through Capture run
+on both, from one list.
