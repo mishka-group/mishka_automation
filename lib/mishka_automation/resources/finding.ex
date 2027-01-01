@@ -42,6 +42,7 @@ defmodule MishkaAutomation.Finding do
       MishkaAutomation.Resources.Fragments.FindingAdmin
     ]
 
+  alias MishkaAutomation.Resources.Calculations.FindingRepair
   alias MishkaAutomation.Resources.Changes.{AskKnown, KnowFinding}
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -481,6 +482,12 @@ defmodule MishkaAutomation.Finding do
               expr(stands and seen == :new and when_fails != :note and last_run.state == :waiting) do
       public? true
       description "It keeps the run that met it from going on."
+    end
+
+    calculate :repair, :map, FindingRepair do
+      public? true
+
+      description "What its check said in each round of the run that met it last (`rounds`), and the round that passed (`passed_in`)."
     end
   end
 

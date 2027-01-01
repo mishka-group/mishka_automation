@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Resources.Preparations.FindingRows do
     |> Ash.Query.load([
       :keeps,
       :stands,
+      :repair,
       last_run: [:number, :state],
       workflow: [:name, :owner_id],
       known_by: [:name, :email],
