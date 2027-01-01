@@ -29,6 +29,21 @@ defmodule MishkaAutomation.Evals.Check.AltTextTest do
     assert where(verdict) == ["intro, image 2", "text, image 1"]
   end
 
+  test "a picture written in code is no picture, and one with a title or a reference is" do
+    text = """
+    `![](/shown-as-code.webp)`
+
+        ![](/in-a-block.webp)
+
+    ![A (blue) mug](</a b.webp> "Mug") and ![][b]
+
+    [b]: /b.webp
+    """
+
+    assert %{status: :fail, measure: 1} = verdict = said(text)
+    assert where(verdict) == ["image 2"]
+  end
+
   test "a decoration needs none, and an editor's document is read as a text is" do
     assert %{status: :pass} = said(~s(<img src="/line.svg" role="presentation">))
 

@@ -4,16 +4,28 @@
 
 defmodule MishkaAutomation.Knowledge.Parser.Csv do
   @moduledoc """
-  The core parser `csv`: one table, its first row the header, which the chunker keeps with every
-  group of rows. Fields follow RFC 4180: a field in double quotes may hold commas, line breaks and
-  doubled quotes. A semicolon or a tab is the separator when the first line has more of them than
-  commas, as a spreadsheet saved in many languages writes it.
+  The core parser `csv`, through `NimbleCSV` (RFC 4180): one table, its first row the header, which
+  the chunker keeps with every group of rows. A field in double quotes may hold commas, line breaks
+  and doubled quotes. A semicolon or a tab is the separator when the first line has more of them
+  outside its quotes than commas, as a spreadsheet saved in many languages writes it.
+
+  A quote that stands inside a field (`5" pipe`), which the library refuses, is read as it is typed.
+  The spaces around a field are left out.
   """
   use MishkaAutomation.Knowledge.Parser,
     key: "csv",
     label: "CSV",
     summary: "Reads a CSV file as one table, its first row the header.",
     media_types: ["text/csv", "text/tab-separated-values"]
+
+  @newlines ["\r\n", "\n", "\r"]
+  @readers %{"," => __MODULE__.Commas, ";" => __MODULE__.Semicolons, "\t" => __MODULE__.Tabs}
+
+  for {separator, reader} <- @readers,
+      do: NimbleCSV.define(reader, separator: separator, newlines: @newlines, moduledoc: false)
+
+  # Stands for a loose quote while the library reads; no text holds it (a Unicode noncharacter).
+  @kept_quote "\uFFFF"
 
   @impl true
   def parse(binary, _options) when is_binary(binary) do
@@ -34,64 +46,35 @@ defmodule MishkaAutomation.Knowledge.Parser.Csv do
       {:ok, [["a", "b"], ["1,5", ~s(say "hi")]]}
   """
   @spec rows(String.t()) :: {:ok, [[String.t()]]} | {:error, String.t()}
-  def rows(text), do: text |> fields(separator(text), [], [], "") |> done()
+  def rows(text) do
+    separator = separator(text)
+    reader = Map.fetch!(@readers, separator)
+
+    with :loose_quote <- read(reader, text, &String.trim/1) do
+      read(reader, String.replace(text, loose_quote(separator), @kept_quote), fn field ->
+        field |> String.replace(@kept_quote, "\"") |> String.trim()
+      end)
+    end
+  end
+
+  defp read(reader, text, field) do
+    rows = reader.parse_string(text, skip_headers: false)
+    {:ok, for(row <- rows, row != [""], do: Enum.map(row, field))}
+  rescue
+    error in NimbleCSV.ParseError ->
+      case error.message do
+        "expected escape character" <> _ -> {:error, "A quoted field is never closed."}
+        _unexpected -> :loose_quote
+      end
+  end
+
+  # A quote inside a field: a whole field in quotes is stepped over, and any quote left is one.
+  defp loose_quote(separator) do
+    ~r/(?:\A|[#{separator}\r\n])"[^"]*+(?:""[^"]*+)*+"(?=[#{separator}\r\n]|\z)(*SKIP)(*F)|"/
+  end
 
   defp separator(text) do
-    first = text |> String.split(~r/\R/u, parts: 2) |> hd()
-
-    [",", ";", "\t"]
-    |> Enum.max_by(&(first |> String.split(&1) |> length()))
+    first = text |> String.split(@newlines, parts: 2) |> hd() |> String.replace(~r/"[^"]*"/, "")
+    Enum.max_by([",", ";", "\t"], &(first |> String.split(&1) |> length()))
   end
-
-  # A field at a time: `row` the fields of the row so far, `rows` the rows, `field` the field.
-  defp fields("", _sep, row, rows, field), do: {:ok, Enum.reverse(row([field | row], rows))}
-
-  defp fields(<<"\"", rest::binary>>, sep, row, rows, ""), do: quoted(rest, sep, row, rows, "")
-
-  defp fields(<<"\r\n", rest::binary>>, sep, row, rows, field),
-    do: fields(rest, sep, [], row([field | row], rows), "")
-
-  defp fields(<<"\n", rest::binary>>, sep, row, rows, field),
-    do: fields(rest, sep, [], row([field | row], rows), "")
-
-  defp fields(<<char::utf8, rest::binary>>, sep, row, rows, field) do
-    case <<char::utf8>> == sep do
-      true -> fields(rest, sep, [field | row], rows, "")
-      false -> fields(rest, sep, row, rows, field <> <<char::utf8>>)
-    end
-  end
-
-  defp quoted("", _sep, _row, _rows, _field), do: {:error, "A quoted field is never closed."}
-
-  defp quoted(<<"\"\"", rest::binary>>, sep, row, rows, field),
-    do: quoted(rest, sep, row, rows, field <> "\"")
-
-  defp quoted(<<"\"", rest::binary>>, sep, row, rows, field),
-    do: after_quote(rest, sep, row, rows, field)
-
-  defp quoted(<<char::utf8, rest::binary>>, sep, row, rows, field),
-    do: quoted(rest, sep, row, rows, field <> <<char::utf8>>)
-
-  defp after_quote("", sep, row, rows, field), do: fields("", sep, row, rows, field)
-
-  defp after_quote(<<"\r\n", rest::binary>>, sep, row, rows, field),
-    do: fields(<<"\n", rest::binary>>, sep, row, rows, field)
-
-  defp after_quote(<<char::utf8, rest::binary>> = all, sep, row, rows, field) do
-    cond do
-      <<char::utf8>> == sep -> fields(rest, sep, [field | row], rows, "")
-      char == ?\n -> fields(all, sep, row, rows, field)
-      true -> {:error, "A quoted field has text after its closing quote."}
-    end
-  end
-
-  defp row(fields, rows) do
-    case Enum.reverse(fields) do
-      [""] -> rows
-      row -> [Enum.map(row, &String.trim/1) | rows]
-    end
-  end
-
-  defp done({:ok, rows}), do: {:ok, rows}
-  defp done(error), do: error
 end
