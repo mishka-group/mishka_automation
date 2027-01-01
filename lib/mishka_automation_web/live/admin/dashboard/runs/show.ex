@@ -798,6 +798,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   def handle_event("part", %{"key" => key} = params, socket),
     do: {:noreply, PageParts.handle(socket.assigns.header_parts, key, socket, params)}
 
+  def handle_event("run_resume", _params, %{assigns: %{run: %Run{} = run}} = socket) do
+    new_socket =
+      socket
+      |> Starts.resume(run.workflow_id)
+      |> refresh()
+
+    {:noreply, new_socket}
+  end
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   # The card an answer was pressed on, only while it is still the one the run asks and what the
