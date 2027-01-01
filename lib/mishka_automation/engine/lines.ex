@@ -364,7 +364,7 @@ defmodule MishkaAutomation.Engine.Lines do
       )
 
   defp done_sentence(step, {:answered, outcome, {_id, who}})
-       when outcome in ["approved", "rejected", "answered", "changes"],
+       when outcome in ["approved", "rejected", "answered", "changes", "again", "carry_on"],
        do:
          plain(
            "default",
@@ -373,6 +373,8 @@ defmodule MishkaAutomation.Engine.Lines do
              "rejected" -> gettext_noop("{$step}: {$who} rejected")
              "answered" -> gettext_noop("{$step}: {$who} answered")
              "changes" -> gettext_noop("{$step}: {$who} asked for changes")
+             "again" -> gettext_noop("{$step}: {$who} had it tried again")
+             "carry_on" -> gettext_noop("{$step}: {$who} let the run carry on")
            end,
            step: step_name(step),
            who: person(who)

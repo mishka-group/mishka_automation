@@ -952,6 +952,36 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
            }
   end
 
+  test "a date long past is asked about before the answer goes", ctx do
+    fields = [
+      %{"name" => "day", "type" => "date", "label" => "Day"},
+      %{"name" => "title", "type" => "string", "label" => "Title"}
+    ]
+
+    step = put_in(brief("brief"), ["settings", "form"], %{"fields" => fields})
+    run!(ctx, "Briefs", [step])
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    id = card_id(view)
+
+    send_day = fn day ->
+      answer = %{"day" => day, "title" => "Spring"}
+
+      view
+      |> form("#question-#{id}-form", %{"form" => %{"answer" => answer}})
+      |> render_submit()
+
+      render(view)
+    end
+
+    send_day.("2016-05-01")
+    assert has_element?(view, "#admin-question", words("Day: 2016-05-01"))
+    assert card!(ctx, id).state == :open
+
+    view |> form("#admin-question-dialog", %{}) |> render_submit()
+    assert card!(ctx, id).answer["answer"] == %{"day" => "2016-05-01", "title" => "Spring"}
+  end
+
   test "a card made elsewhere slides in with a toast, and one answered elsewhere leaves", ctx do
     run!(ctx, "First", [ask("ask", "Approve the first post")])
     {:ok, view, _html} = live(ctx.conn, @path)
@@ -1080,6 +1110,8 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     render_async(view)
     view |> element("[data-testid=decisions-rules]") |> render_click()
     rules = "[id^=rules-form] form"
+    assert has_element?(view, rules, "Built in, nobody changed it.")
+    refute has_element?(view, rules, "Set for this site.")
 
     view
     |> form(rules, %{"form" => %{"remind_after" => "15", "ends_after" => "4", "channels" => [""]}})
@@ -1101,6 +1133,8 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
     assert render(view) =~ "The reminders and end times are saved."
     assert MishkaAutomation.Decisions.Settings.get(ctx.site.id).ends_after == 4
+    view |> element("[data-testid=decisions-rules]") |> render_click()
+    assert has_element?(view, rules, "Set for this site.")
   end
 
   test "a site admin and a master with the site picked set how often a card reminds", ctx do
@@ -1172,6 +1206,11 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
     {:ok, view, _html} = live(ctx.conn, @path)
     render_async(view)
+
+    asked = "[data-testid=chosen-wants] [data-testid=card-changes]"
+    assert has_element?(view, asked, "Plainer.")
+    name = MishkaAutomation.People.display(ctx.admin)
+    assert has_element?(view, asked, words("#{name} asked for changes"))
 
     for {rounds, button} <- [
           {"chosen-rounds", "chosen-changes"},

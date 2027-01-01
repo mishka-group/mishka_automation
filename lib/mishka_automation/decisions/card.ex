@@ -51,6 +51,8 @@ defmodule MishkaAutomation.Decisions.Card do
       checks, whose `back_to` is that step itself);
     * `rounds_used`: how many rounds of changes the run had, once it may be sent back no more;
       `rounds_text/1` says it where the button was;
+    * `changes`: on a card that asks again after "Ask for changes", the `note` of that answer and the
+      name of who wrote it (`by`, "A master" for a master);
     * `step_name`, `step_number`, `steps_total`, `workflow_id`, `workflow_name`, `project_name`
       and `run_number`: the from line, kept so a person who may answer the card but not read the
       workflow still reads where it comes from. The steps are the ones a person made on the run's
@@ -268,6 +270,12 @@ defmodule MishkaAutomation.Decisions.Card do
     field :job_path, String.t(), derives: "validate(optional=[string, max_len=200])"
     field :may_send_back, boolean(), default: false, derives: "validate(boolean)"
     field :rounds_used, integer(), derives: "validate(optional=[integer])"
+
+    sub_field :changes, struct() do
+      field :note, String.t(), enforce: true, derives: "validate(string, max_len=2000)"
+      field :by, String.t(), derives: "validate(optional=[string, max_len=200])"
+    end
+
     field :level_gate, boolean(), default: false, derives: "validate(boolean)"
 
     field :review, String.t(),
