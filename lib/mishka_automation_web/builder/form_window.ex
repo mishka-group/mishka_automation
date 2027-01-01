@@ -77,7 +77,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
 
   defp made(%{assigns: %{session: session, current_user: user, form: form}} = socket, record) do
     outcome =
-      DocumentSession.apply_op(session.token, record.op,
+      applied(form, session.token, record,
         actor: user,
         params: %{"id" => session.resource_id}
       )
@@ -99,6 +99,12 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
         Parts.say(socket, :error, refusal(reason))
     end
   end
+
+  # History calls a setting by its path, so a value written into one is named as the toast says it.
+  defp applied(:value_pick, token, %{op: op, said: said}, opts),
+    do: DocumentSession.apply_ops(token, [op], String.trim_trailing(said, "."), opts)
+
+  defp applied(_form, token, %{op: op}, opts), do: DocumentSession.apply_op(token, op, opts)
 
   # A change can move what it chose (a new loop widens the gap its pipe runs under), so the canvas
   # is asked to keep it in view once the change is drawn.
