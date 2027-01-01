@@ -43,7 +43,7 @@ defmodule MishkaAutomation.Learning.Shadow do
   alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.{Plugins, PromptShadow, PromptShadowAnswer, Run, StepCheck, StepRun}
   alias MishkaAutomation.Settings.SiteLimits
-  alias MishkaAutomation.Workflow
+  alias MishkaAutomation.{VersionShare, Workflow}
   alias MishkaAutomation.Workflow.{Definition, Draft}
 
   @a_look 5
@@ -465,6 +465,30 @@ defmodule MishkaAutomation.Learning.Shadow do
     |> Map.values()
     |> Enum.filter(&(&1.version_id == workflow.live_version_id and &1.compared > 0))
     |> Enum.sort_by(& &1.step_name)
+  end
+
+  @ready 20
+
+  @doc """
+  The prompts of the site of `actor` that wait for a person: written in a draft as they ran in shadow,
+  compared there, no worse than the live version they stood beside, and not published nor answering a
+  share of the runs. Of the newest #{@ready} that ended, as `actor` may read them. Two queries.
+  """
+  @spec ready(map()) :: [PromptShadow.t()]
+  def ready(%{site_id: site_id} = actor) do
+    PromptShadow
+    |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
+    |> Ash.Query.filter(
+      state == :done and version_id == workflow.live_version_id and compared > 0 and
+        worse <= better and workflow.state != :archived and workflow.listed and
+        not exists(VersionShare, workflow_id == parent(workflow_id) and state == :running)
+    )
+    |> Ash.Query.sort(finished_at: :desc, id: :desc)
+    |> Ash.Query.limit(@ready)
+    |> Ash.Query.load(workflow: [:id, :name, :draft, :site_id, :step_retries])
+    |> Ash.read!(page: false)
+    |> Enum.uniq_by(&{&1.workflow_id, &1.step_id})
+    |> Enum.filter(&(mark(drafted(&1.workflow, &1.step_id)) == &1.mark))
   end
 
   @doc "What `shadow`, read with its counts, found so far."

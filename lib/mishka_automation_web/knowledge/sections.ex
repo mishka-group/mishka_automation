@@ -49,6 +49,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.{NoteForm, Numbers, Systems}
+  alias MishkaAutomationWeb.Checks.Section
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Knowledge.Words
   alias MishkaCmsCore.Localized
@@ -66,6 +67,8 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
     a: "bg-[#fbf0e3] text-[#8a5a00]"
   }
   @ladder [:step, :run, :workflow, :project, :site]
+  # No ring of their own: a repository's lessons are read by coding agents alone, one's own by nobody else.
+  @beside [:repository, :personal]
   @rings [
     {:site, "rounded-[20px] bg-[#fcfcfe] p-[9px]"},
     {:project, "mt-[7px] rounded-[17px] bg-[#f6f5fd] p-[9px]"},
@@ -576,20 +579,19 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       )
 
   # "Looked in": the ladder from the step out to the site, each with the hits found there, and
-  # the reader's own notes after it when one was found. No number before a question is answered.
+  # then a repository's lessons and the reader's own notes when one was found. No number before a question is answered.
   defp looked(nil), do: Enum.map(@ladder, &{&1, nil, &1 == List.last(@ladder)})
 
   defp looked(result) do
     counts = Enum.frequencies_by(result.hits, & &1.scope)
-    personal = Map.get(counts, :personal, 0)
-    shown = @ladder ++ if(personal > 0, do: [:personal], else: [])
+    shown = @ladder ++ Enum.filter(@beside, &(Map.get(counts, &1, 0) > 0))
     last = List.last(shown)
     Enum.map(shown, &{&1, Map.get(counts, &1, 0), &1 == last})
   end
 
   ## Scopes
 
-  @doc "Scopes, narrow to wide: the five rings and Yours alone, each with its notes; a press filters."
+  @doc "Scopes, narrow to wide: the five rings, a repository's lessons when there are some, and Yours alone, each with its notes; a press filters."
   def scopes(assigns) do
     numbers = ok(assigns.context.numbers)
     by_scope = numbers && ((numbers.notes && numbers.notes.by_scope) || %{})
@@ -607,32 +609,41 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         <.ring rings={rings()} by_scope={@by_scope} picked={@picked} />
       </div>
       <button
+        :for={scope <- beside(@by_scope, @picked)}
         type="button"
         phx-click="knowledge_scope"
-        phx-value-scope="personal"
-        aria-pressed={to_string(@picked == "personal")}
+        phx-value-scope={scope}
+        aria-pressed={to_string(@picked == Atom.to_string(scope))}
         class={[
           "mt-[9px] flex w-full cursor-pointer items-center gap-[9px] rounded-xl border border-dashed bg-white px-3 py-[9px] text-start text-xs font-bold",
-          (@picked == "personal" && "border-[#5b57d6] text-[#4f4bcc]") ||
+          (@picked == Atom.to_string(scope) && "border-[#5b57d6] text-[#4f4bcc]") ||
             "border-[#dcdbf5] text-[#3a382f]"
         ]}
-        data-testid="knowledge-ring-personal"
-        data-count={@by_scope && Map.get(@by_scope, :personal, 0)}
+        data-testid={"knowledge-ring-#{scope}"}
+        data-count={@by_scope && Map.get(@by_scope, scope, 0)}
       >
-        <Components.glyph name="user" size={14} />
+        <Components.glyph name={if(scope == :personal, do: "user", else: "code")} size={14} />
         <span class="flex-auto">
-          {gettext("Yours alone")}
-          <span :if={@picked == "personal"} class="font-semibold text-[#6f6d68]">
+          {Words.scope_name(scope)}
+          <span :if={@picked == Atom.to_string(scope)} class="font-semibold text-[#6f6d68]">
             · {gettext("showing")}
           </span>
         </span>
-        <.scope_count by_scope={@by_scope} scope={:personal} />
+        <.scope_count by_scope={@by_scope} scope={scope} />
       </button>
     </section>
     """
   end
 
   defp rings, do: @rings
+
+  # Most sites have no lesson of a repository, so its row is there only when one is, or is filtered by.
+  defp beside(by_scope, picked) do
+    Enum.filter(@beside, fn scope ->
+      scope == :personal or picked == Atom.to_string(scope) or
+        (is_map(by_scope) and Map.get(by_scope, scope, 0) > 0)
+    end)
+  end
 
   attr(:by_scope, :map, required: true)
   attr(:scope, :atom, required: true)
@@ -997,12 +1008,21 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
     [memory_name, scope, run] |> Enum.reject(&(&1 in [nil, false, ""])) |> Enum.join(" · ")
   end
 
+  # A lesson is one site's own on Checks and learning.
+  defp lessons(%{site_id: site_id, actor: actor}) do
+    case is_binary(site_id) and Section.opens?(actor) do
+      true -> [navigate: Routes.checks_path(tab: "lessons")]
+      false -> [patch: Routes.knowledge_path(kind: "les")]
+    end
+  end
+
   ## Asking to be shared wider
 
   @doc """
   Asking to be shared wider (#235): the open share requests the person may read
   (`MishkaAutomation.KnowledgeShareRequest`'s `:knowledge_share_requests` table, live), their
-  count, and Lessons, the notes of that kind.
+  count, and Lessons, which opens them on Checks and learning, or the notes of that kind for who may not
+  open that page or has no one site picked.
   """
   def share(assigns) do
     numbers = ok(assigns.context.numbers)
@@ -1022,7 +1042,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         </div>
         <span class="inline-flex flex-none items-center gap-2.5">
           <.link
-            patch={Routes.knowledge_path(kind: "les")}
+            {lessons(@context)}
             class="text-xs font-bold text-[#4f4bcc] no-underline"
             data-testid="knowledge-share-lessons"
           >

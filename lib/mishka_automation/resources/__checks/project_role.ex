@@ -19,7 +19,8 @@ defmodule MishkaAutomation.Resources.Checks.ProjectRole do
   `MishkaAutomation.Version` or a `MishkaAutomation.Run`, `[:run, :workflow]` for a `MishkaAutomation.StepRun` or a
   `MishkaAutomation.Wait`, `[:from_workflow]` for a `MishkaAutomation.SavedTemplate`,
   `[:suite, :workflow]` for an example or a run of a workflow's eval suite and
-  `[:run, :suite, :workflow]` for a result of one. It is a filter
+  `[:run, :suite, :workflow]` for a result of one, and `[:shadow, :workflow]` for an answer of a prompt
+  in shadow. It is a filter
   check, so a list, a count and a search show only what the actor may see; on a create it is
   checked against the new row inside the action's transaction. Reading the table costs no query
   (the core's settings are in memory).
@@ -133,6 +134,9 @@ defmodule MishkaAutomation.Resources.Checks.ProjectRole do
 
   defp member([:run, :suite, :workflow], roles),
     do: expr(exists(run.suite.workflow, is_nil(bot_id) and exists(project.members, ^held(roles))))
+
+  defp member([:shadow, :workflow], roles),
+    do: expr(exists(shadow.workflow, is_nil(bot_id) and exists(project.members, ^held(roles))))
 
   # A row of the project itself: a member, a saved template, a coding task.
   defp member(resource, roles) when is_atom(resource),

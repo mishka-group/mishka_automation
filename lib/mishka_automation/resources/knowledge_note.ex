@@ -149,6 +149,10 @@ defmodule MishkaAutomation.KnowledgeNote do
       index [:replaces_id], where: "replaces_id IS NOT NULL", all_tenants?: true
       index [:added_in_run_id], where: "added_in_run_id IS NOT NULL", all_tenants?: true
       index [:about_workflow_id], where: "about_workflow_id IS NOT NULL", all_tenants?: true
+
+      index [:project_id, :about_repository],
+        name: "mishka_automation_knowledge_notes_repository_index",
+        where: "scope = 'repository'"
     end
   end
 
@@ -343,7 +347,8 @@ defmodule MishkaAutomation.KnowledgeNote do
         :from_card_ids,
         :about_workflow_id,
         :about_step_id,
-        :about_ask_id
+        :about_ask_id,
+        :about_repository
       ]
 
       argument :text, :string, allow_nil?: false, constraints: [max_length: 200_000]
@@ -784,6 +789,13 @@ defmodule MishkaAutomation.KnowledgeNote do
       public? true
       constraints max_length: 120
       description "For a lesson, the step whose card a person answered."
+    end
+
+    attribute :about_repository, :string do
+      public? true
+      constraints max_length: 200
+
+      description "For a lesson that came from work on a repository, that repository (`owner/name`, as `MishkaAutomation.CodingTask` names it)."
     end
 
     attribute :from_card_ids, {:array, :uuid} do

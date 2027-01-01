@@ -161,7 +161,7 @@ defmodule MishkaAutomation.AI.Judge do
   @spec canonical(String.t(), map()) :: {atom(), String.t()} | nil
   def canonical(id, %{kind: kind, wire: wire}) do
     with {:ok, plugin} <- Provider.fetch(kind),
-         {:ok, %{provider: provider, id: id}} <- ReqLLM.model(plugin.spec(%{wire: wire}, id)),
+         {:ok, %{provider: provider, id: id}} <- Provider.look(plugin.spec(%{wire: wire}, id)),
          {:ok, %{provider: provider, id: canonical}} <- LLMDB.model(provider, id) do
       {provider, canonical}
     else

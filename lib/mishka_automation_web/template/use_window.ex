@@ -59,6 +59,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
 
   attr(:usual, :any, default: nil, doc: "the page's read of its last runs' cost")
   attr(:level, :integer, default: 1, doc: "`MishkaAutomation.Template.start_level/3`")
+  attr(:why, :any, default: nil, doc: "why it is 1 (`MishkaAutomation.Template.start/3`)")
   attr(:lacking, :list, default: [], doc: "`MishkaAutomation.Template.lacking/3`'s sentences")
   attr(:context, :map, required: true)
   attr(:projects, :list, default: [], doc: "the projects it may be made in, as `{name, id}`")
@@ -119,7 +120,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
             checked={@featured}
           />
         </form>
-        <Parts.begins level={@level} cost={Parts.cost_of(@entry, @usual)} class="mb-3" />
+        <Parts.begins level={@level} why={@why} cost={Parts.cost_of(@entry, @usual)} class="mb-3" />
         <Parts.lacking sentences={@lacking} class="mb-3" />
         <div :if={@missing != []} class="mb-3 flex flex-col gap-1.5">
           <p

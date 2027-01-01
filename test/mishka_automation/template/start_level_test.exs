@@ -91,6 +91,9 @@ defmodule MishkaAutomation.Template.StartLevelTest do
 
     test "starts at level 1 when it changes something first, or asks nobody" do
       assert level([change(), approval(), change("again")]) == 1
+      assert why([change(), approval(), change("again")]) == {:changes_first, "change"}
+      assert why([read(), change()]) == :no_yes
+      assert why([read(), approval(), change()]) == nil
       assert level([read(), change()]) == 1
     end
 
@@ -125,9 +128,13 @@ defmodule MishkaAutomation.Template.StartLevelTest do
     test "that cannot be read starts at level 1" do
       assert StartLevel.of(%{"steps" => "none"}, nil) == 1
       assert StartLevel.of(%{}, nil) == 1
+      assert StartLevel.why(%{}, nil) == :no_yes
     end
 
-    defp level(steps, more \\ %{}) do
+    defp level(steps, more \\ %{}), do: steps |> drawn(more) |> StartLevel.of(nil)
+    defp why(steps), do: steps |> drawn(%{}) |> StartLevel.why(nil)
+
+    defp drawn(steps, more) do
       %{
         "meta" => %{"name" => "One"},
         "triggers" => [%{"type" => "manual"}],
@@ -135,7 +142,6 @@ defmodule MishkaAutomation.Template.StartLevelTest do
         "steps" => steps
       }
       |> Map.merge(more)
-      |> StartLevel.of(nil)
     end
 
     defp in_group(step, group), do: %{step | "group" => group}

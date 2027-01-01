@@ -129,6 +129,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         use_answers: %{},
         use_first: %{},
         use_level: 1,
+        use_why: nil,
         use_projects: {[], nil},
         use_instead: %{},
         use_typed: Kept.nothing(),
@@ -197,6 +198,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         answers = Kept.answers(typed, entry, Template.default_answers(entry, context))
         needs = Template.needs(entry, context[:site_id], context.actor, answers)
 
+        {level, why} = Template.start(entry, answers, context[:site_id])
+
         socket
         |> opened_again()
         |> assign(
@@ -204,7 +207,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
           use_typed: typed,
           use_answers: answers,
           use_first: answers,
-          use_level: Template.start_level(entry, answers, context[:site_id]),
+          use_level: level,
+          use_why: why,
           use_projects: use_projects(entry, context, typed.meta["project_id"]),
           use_instead: Need.picked(needs, typed.meta["instead"]),
           use_needs: needs,
@@ -700,8 +704,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   defp choose_again(%{assigns: %{entry: %{key: key}}} = socket), do: choose(socket, key)
   defp choose_again(socket), do: socket
 
-  defp use_level(%{assigns: %{entry: %{} = entry, use_context: context}} = socket, answers),
-    do: assign(socket, :use_level, Template.start_level(entry, answers, context[:site_id]))
+  defp use_level(%{assigns: %{entry: %{} = entry, use_context: context}} = socket, answers) do
+    {level, why} = Template.start(entry, answers, context[:site_id])
+    assign(socket, use_level: level, use_why: why)
+  end
 
   defp use_level(socket, _answers), do: socket
 
@@ -807,6 +813,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         instead={@use_instead}
         lacking={@use_lacking}
         level={@use_level}
+        why={@use_why}
         projects={elem(@use_projects, 0)}
         project_id={elem(@use_projects, 1)}
         usual={@usual}

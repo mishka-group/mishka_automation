@@ -10,8 +10,8 @@ defmodule MishkaAutomation.Learning.Week do
     * `steps`: the step runs of real runs, those of a sandbox try or an eval aside, and `checked`,
       those of them a check looked at (`MishkaAutomation.StepCheck`, #337);
     * `rejected`: the cards of real runs a person refused or sent back;
-    * `proposed`: the lessons that came, and `waiting`, those that still wait for a person, whatever
-      their age;
+    * `proposed`: the lessons that came, and `waiting`, those the Lessons tab lists as
+      proposed (`MishkaAutomation.Learning.Lessons`), whatever their age, and `retired`;
     * `approved`: the lessons a person let runs read;
     * `promoted`: the versions a person published in which a step asks its model something else than in the
       version before; the first version of a workflow is none;
@@ -22,7 +22,13 @@ defmodule MishkaAutomation.Learning.Week do
     * `shadows`: the prompts that ran beside the live version (`MishkaAutomation.PromptShadow`), and
       `shadowing`, those that do now;
     * `shares`: the versions that took a share of the runs (`MishkaAutomation.VersionShare`), and
-      `sharing`, those that do now.
+      `sharing`, those that do now;
+    * `first`: the step runs a check looked at for the first time (round 1 of a series) and, as `passed`,
+      those of them no check failed then; `repaired`, those of them whose failed check passed in a later
+      round of the same series (`MishkaAutomation.Evals.Repairs`).
+
+  `before` holds the same counts of the seven days before, of what came in them: `steps`, `rejected`,
+  `proposed`, `approved`, `versions`, `tried`, `shadows`, `shares`, `promoted` and `first`.
 
   They are plain counts, as the Control room's are: whoever may open the page reads them, and a
   lesson's words are read apart, as the person (`MishkaAutomation.Resources.Checks.KnowledgeReach`).
@@ -46,6 +52,7 @@ defmodule MishkaAutomation.Learning.Week do
   }
 
   alias MishkaAutomation.Evals.Provide
+  alias MishkaAutomation.Learning.Lessons
 
   @typedoc "What `numbers/1` answers."
   @type t :: %{
@@ -62,44 +69,117 @@ defmodule MishkaAutomation.Learning.Week do
           shadowing: non_neg_integer(),
           shares: non_neg_integer(),
           sharing: non_neg_integer(),
-          promoted: non_neg_integer()
+          promoted: non_neg_integer(),
+          retired: non_neg_integer(),
+          repaired: non_neg_integer(),
+          first: first(),
+          before: %{
+            steps: non_neg_integer(),
+            rejected: non_neg_integer(),
+            proposed: non_neg_integer(),
+            approved: non_neg_integer(),
+            versions: non_neg_integer(),
+            tried: non_neg_integer(),
+            shadows: non_neg_integer(),
+            shares: non_neg_integer(),
+            promoted: non_neg_integer(),
+            first: first()
+          }
         }
+
+  @typedoc "How many step runs were checked for the first time, and how many passed."
+  @type first :: %{of: non_neg_integer(), passed: non_neg_integer()}
+
+  # The name of a count of the week before, beside its own.
+  @before %{
+    steps: :steps_before,
+    rejected: :rejected_before,
+    proposed: :proposed_before,
+    approved: :approved_before,
+    shadows: :shadows_before,
+    shares: :shares_before,
+    promoted: :promoted_before,
+    of: :of_before,
+    passed: :passed_before
+  }
+
+  @came ~w(steps rejected proposed approved versions tried shadows shares promoted first)a
 
   @doc "The numbers for the page of `user`: their site's, or every site's for a master on All sites."
   @spec numbers(map()) :: t()
   def numbers(%{site_id: site_id} = user) do
     opts = [actor: user, tenant: site_id, authorize?: false]
 
-    lessons =
-      KnowledgeNote
-      |> Ash.Query.for_read(:engine_read, %{}, opts)
-      |> Ash.Query.filter(kind == :lesson)
-      |> Ash.aggregate!(
-        [
-          {:proposed, :count, query: Ash.Query.filter(KnowledgeNote, inserted_at > ago(7, :day))},
-          {:waiting, :count, query: Ash.Query.filter(KnowledgeNote, state == :needs_approval)}
-        ],
-        opts
-      )
+    weeks =
+      [
+        lessons(opts),
+        steps(site_id, opts),
+        rejected(opts),
+        approved(opts),
+        beside(PromptShadow, {:shadows, :shadowing}, opts),
+        beside(Ash.Query.filter(VersionShare, not is_nil(version_id)), {:shares, :sharing}, opts)
+      ]
+      |> Enum.reduce(&Map.merge/2)
+      |> Map.merge(prompts(promoted(site_id, opts), tried(opts)))
 
-    lessons
-    |> Map.merge(steps(site_id, opts))
-    |> Map.merge(%{rejected: rejected(opts), approved: approved(opts)})
-    |> Map.merge(prompts(promoted(site_id, opts), tried(opts)))
-    |> Map.merge(beside(PromptShadow, {:shadows, :shadowing}, opts))
-    |> Map.merge(
-      beside(Ash.Query.filter(VersionShare, not is_nil(version_id)), {:shares, :sharing}, opts)
-    )
+    weeks
+    |> Map.new(fn
+      {name, {this, _before}} -> {name, this}
+      {name, now} -> {name, now}
+    end)
+    |> Map.put(:before, Map.new(@came, &{&1, elem(weeks[&1], 1)}))
   end
 
-  defp prompts(promoted, tried) do
+  # What came in the week, and in the one before, of `of`'s rows by the moment `at`.
+  defp twice(name, of, at) do
+    at = Ash.Expr.ref(at)
+
+    [
+      {name, :count, query: Ash.Query.filter(of, ^at > ago(7, :day))},
+      {before(name), :count,
+       query: Ash.Query.filter(of, ^at > ago(14, :day) and ^at <= ago(7, :day))}
+    ]
+  end
+
+  # The counts of `twice/3`, side by side.
+  defp pairs(counts, names),
+    do:
+      Enum.reduce(names, counts, fn name, counts ->
+        {before, counts} = Map.pop!(counts, before(name))
+        Map.update!(counts, name, &{&1, before})
+      end)
+
+  defp before(name), do: Map.fetch!(@before, name)
+
+  defp lessons(opts) do
+    KnowledgeNote
+    |> Ash.Query.for_read(:engine_read, %{}, opts)
+    |> Ash.Query.filter(kind == :lesson)
+    |> Ash.aggregate!(
+      [
+        {:waiting, :count, query: Lessons.on(KnowledgeNote, :proposed)},
+        {:retired, :count,
+         query: KnowledgeNote |> Lessons.on(:retired) |> Ash.Query.filter(old_at > ago(7, :day))}
+        | twice(:proposed, KnowledgeNote, :inserted_at)
+      ],
+      opts
+    )
+    |> pairs([:proposed])
+  end
+
+  defp prompts({promoted, promoted_before} = both, tried) do
+    now = Enum.filter(tried, & &1.calculations.now)
+    before = tried -- now
+
     %{
-      versions: promoted + Enum.count(tried, &(&1.state != :done)),
-      tried: length(tried),
-      stopped: Enum.count(tried, & &1.calculations.stopped),
-      promoted: promoted
+      versions: {promoted + drafts(now), promoted_before + drafts(before)},
+      tried: {length(now), length(before)},
+      stopped: Enum.count(now, & &1.calculations.stopped),
+      promoted: both
     }
   end
+
+  defp drafts(tried), do: Enum.count(tried, &(&1.state != :done))
 
   # A workflow whose prompts Prompt versions lists (`MishkaAutomation.Learning.Prompts.prompts/1`), so a number
   # leads to what it counts.
@@ -111,18 +191,24 @@ defmodule MishkaAutomation.Learning.Week do
           workflow.live_version.ai_step_count > 0
       )
 
-  # Those of the week, and those that run now.
+  # Those of the week and of the one before, and those that run now.
   defp beside(of, {all, now}, opts) do
     %{resource: resource} = query = Ash.Query.new(of)
 
     query
     |> Ash.Query.for_read(if(opts[:tenant], do: :read, else: :engine_read), %{}, opts)
-    |> Ash.Query.filter(state == :running or inserted_at > ago(7, :day))
+    |> Ash.Query.filter(state == :running or inserted_at > ago(14, :day))
     |> listed()
     |> Ash.aggregate!(
-      [{all, :count}, {now, :count, query: Ash.Query.filter(resource, state == :running)}],
+      [
+        {now, :count, query: Ash.Query.filter(resource, state == :running)},
+        {all, :count,
+         query: Ash.Query.filter(resource, state == :running or inserted_at > ago(7, :day))},
+        {before(all), :count, query: Ash.Query.filter(resource, inserted_at <= ago(7, :day))}
+      ],
       opts
     )
+    |> pairs([all])
   end
 
   # A step that asks a model and is not in the version before as it is now, but was there.
@@ -132,7 +218,7 @@ defmodule MishkaAutomation.Learning.Week do
     Version
     |> Ash.Query.for_read(if(site_id, do: :read, else: :read_any), %{}, opts)
     |> Ash.Query.filter(
-      published_at > ago(7, :day) and ai_step_count > 0 and not candidate and
+      published_at > ago(14, :day) and ai_step_count > 0 and not candidate and
         fragment(
           """
           EXISTS (
@@ -155,19 +241,23 @@ defmodule MishkaAutomation.Learning.Week do
         )
     )
     |> listed()
-    |> Ash.count!(opts)
+    |> Ash.aggregate!(twice(:promoted, Version, :published_at), opts)
+    |> pairs([:promoted])
+    |> Map.fetch!(:promoted)
   end
 
-  # The newest run of each draft, by the fingerprint of what its models are sent.
+  # The newest run of each draft of the two weeks, by the fingerprint of what its models are sent; `now`
+  # says that it is of this one.
   defp tried(opts) do
     EvalRun
     |> Ash.Query.for_read(:everywhere, %{}, opts)
-    |> Ash.Query.filter(why == "publish" and state != :failed and inserted_at > ago(7, :day))
+    |> Ash.Query.filter(why == "publish" and state != :failed and inserted_at > ago(14, :day))
     |> Ash.Query.filter(
       suite.workflow.listed and suite.workflow.state != :archived and
         suite.workflow.live_version.ai_step_count > 0
     )
     |> Ash.Query.select([:id, :suite_id, :state])
+    |> Ash.Query.calculate(:now, :boolean, expr(inserted_at > ago(7, :day)))
     |> Ash.Query.calculate(:mark, :string, expr(fragment("?->>'mark'", about)))
     |> Ash.Query.calculate(
       :stopped,
@@ -182,30 +272,57 @@ defmodule MishkaAutomation.Learning.Week do
   defp steps(site_id, opts) do
     StepRun
     |> Ash.Query.for_read(if(site_id, do: :read, else: :every_site), %{}, opts)
-    |> Ash.Query.filter(inserted_at > ago(7, :day) and not run.sandbox)
-    |> Ash.aggregate!(
-      [
-        {:steps, :count},
-        {:checked, :count,
-         query: Ash.Query.filter(StepRun, exists(StepCheck, step_run_id == parent(id)))}
-      ],
-      opts
-    )
+    |> Ash.Query.filter(inserted_at > ago(14, :day) and not run.sandbox)
+    |> Ash.aggregate!(checks_of_steps(), opts)
+    |> pairs([:steps, :of, :passed])
+    |> firsts()
+  end
+
+  defp checks_of_steps do
+    week = Ash.Query.filter(StepRun, inserted_at > ago(7, :day))
+    first = Ash.Query.filter(StepRun, exists(StepCheck, step_run_id == parent(id) and round == 1))
+
+    passed =
+      Ash.Query.filter(
+        first,
+        not exists(StepCheck, step_run_id == parent(id) and round == 1 and status == :fail)
+      )
+
+    [
+      {:checked, :count,
+       query: Ash.Query.filter(week, exists(StepCheck, step_run_id == parent(id)))},
+      {:repaired, :count,
+       query:
+         Ash.Query.filter(
+           week,
+           exists(StepCheck, step_run_id == parent(id) and round == 1 and repaired)
+         )}
+    ] ++
+      twice(:steps, StepRun, :inserted_at) ++
+      twice(:of, first, :inserted_at) ++ twice(:passed, passed, :inserted_at)
+  end
+
+  defp firsts(%{of: {of, of_before}, passed: {passed, passed_before}} = counts) do
+    counts
+    |> Map.drop([:of, :passed])
+    |> Map.put(:first, {%{of: of, passed: passed}, %{of: of_before, passed: passed_before}})
   end
 
   defp rejected(opts) do
     Wait
     |> Ash.Query.for_read(:cards, %{}, opts)
     |> Ash.Query.filter(
-      answered_at > ago(7, :day) and answer_kind in [:rejected, :changes] and not run.sandbox
+      answered_at > ago(14, :day) and answer_kind in [:rejected, :changes] and not run.sandbox
     )
-    |> Ash.count!(opts)
+    |> Ash.aggregate!(twice(:rejected, Wait, :answered_at), opts)
+    |> pairs([:rejected])
   end
 
   defp approved(opts) do
     KnowledgeShareRequest
     |> Ash.Query.for_read(:engine_read, %{}, opts)
-    |> Ash.Query.filter(origin == :lesson and state == :approved and decided_at > ago(7, :day))
-    |> Ash.count!(opts)
+    |> Ash.Query.filter(origin == :lesson and state == :approved and decided_at > ago(14, :day))
+    |> Ash.aggregate!(twice(:approved, KnowledgeShareRequest, :decided_at), opts)
+    |> pairs([:approved])
   end
 end

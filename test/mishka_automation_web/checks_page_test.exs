@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
   require Ash.Query
 
   alias MishkaAutomation.{KnowledgeNote, Scope, Wait}
-  alias MishkaAutomation.Learning.Week
+  alias MishkaAutomation.Learning.{Lessons, Week}
   alias MishkaAutomation.Test.Hooks.{ChecksFindingsSection, ChecksSection, ChecksSectionsHidden}
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.Routes
@@ -218,6 +218,17 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
       assert has_element?(view, "[data-testid=checks-loop-proposed]", "none waits for you")
     end
 
+    test "a lesson that was dismissed waits for nobody, as its tab says", ctx do
+      admin = refused!(ctx)
+      assert %{proposed: 1, waiting: 1} = Week.numbers(admin)
+
+      {:ok, _narrow} =
+        Lessons.dismiss(share_request(lesson(ctx)).id, "It is in the house style.", admin)
+
+      assert %{proposed: 1, waiting: 0} = Week.numbers(admin)
+      assert %{proposed: 0} = Lessons.counts(admin)
+    end
+
     test "another site's numbers are not its site's, and are every site's for a master", ctx do
       _admin = refused!(ctx)
       other = create_site!()
@@ -319,7 +330,7 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
     test "one that names a tab stands in it by its order, and brings none", ctx do
       :ok = plug_in("dashboard:page_parts", ChecksFindingsSection)
       view = open(ctx.master_conn, Routes.checks_path(tab: "findings"))
-      assert shown(view) == ~w(loop joined findings)
+      assert shown(view) == ~w(loop needs joined findings)
       refute "test.joined" in tabs(view)
     end
   end
@@ -339,13 +350,13 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
       for conn <- [ctx.master_conn, ctx |> person(["admin:dashboard:automation:*"]) |> as()] do
         view = open(conn)
         assert tabs(view) == ~w(checks findings lessons prompts)
-        assert shown(view) == ~w(loop packs judge)
+        assert shown(view) == ~w(loop needs care packs spend judge)
 
         for {tab, there} <- [
-              {"findings", ~w(loop findings)},
-              {"lessons", ~w(loop lessons)},
-              {"prompts", ~w(loop versions)},
-              {"checks", ~w(loop packs judge)}
+              {"findings", ~w(loop needs findings)},
+              {"lessons", ~w(loop needs lessons)},
+              {"prompts", ~w(loop needs versions)},
+              {"checks", ~w(loop needs care packs spend judge)}
             ] do
           press(view, "checks-tabs-" <> tab)
           assert_patch(view, Routes.checks_path(tab: tab))
@@ -354,7 +365,7 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
         end
 
         assert conn |> open(Routes.checks_path(tab: "nowhere")) |> shown() ==
-                 ~w(loop packs judge)
+                 ~w(loop needs care packs spend judge)
       end
     end
 
@@ -366,14 +377,16 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
         sources(ref)
       end
 
-      findings = "mishka_automation_findings"
-      packs = "mishka_automation_check_packs"
-      assert packs in tables.(Routes.checks_path())
+      # The page's own numbers read each table once, whichever tab is shown.
+      times = fn read, table -> Enum.count(read, &(&1 == "mishka_automation_" <> table)) end
+      on_checks = tables.(Routes.checks_path())
       on_findings = tables.(Routes.checks_path(tab: "findings"))
-      assert findings in on_findings
-      refute packs in on_findings
       on_prompts = tables.(Routes.checks_path(tab: "prompts"))
-      refute packs in on_prompts or findings in on_prompts
+
+      assert times.(on_checks, "check_packs") > 1
+      assert times.(on_findings, "check_packs") == 1
+      assert times.(on_prompts, "check_packs") == 1
+      assert times.(on_findings, "findings") > times.(on_prompts, "findings")
     end
 
     defp sources(ref) do
@@ -398,9 +411,9 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
       AdminSite.keep(ctx.master, AdminSite.all())
       view = open(as(ctx.master))
       assert has_element?(view, "[data-testid=checks-all-sites]")
-      assert shown(view) == ~w(loop)
+      assert shown(view) == ~w(loop needs)
       view |> element("[data-testid=checks-pick-site] a") |> render_click()
-      assert view |> settled() |> shown() == ~w(loop findings)
+      assert view |> settled() |> shown() == ~w(loop needs findings)
 
       for tab <- ~w(lessons prompts) do
         view = open(as(ctx.master), Routes.checks_path(tab: tab))

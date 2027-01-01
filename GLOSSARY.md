@@ -1523,6 +1523,22 @@ until it gets worse. A fixed one was repaired before its run went on. New and Kn
 was fixed, let through or stopped with its run is history. One of a security check is marked by two people.
 _Avoid_: issue, violation, baseline, suppression
 
+**Repaired** (of a check):
+It said no in one round and yes in a later round of the same series: the same run, step and check, in one try
+at the step (`MishkaAutomation.Evals.Repairs`). A loop that comes back, and each item of a For each group, is a
+try of its own.
+_Avoid_: healed, retried
+
+**Needs a look** (of a check):
+It stood out in the last 30 days (`MishkaAutomation.Evals.CheckHealth`, ADR 0103): unsteady, gives no answer,
+overruled often, slow or costly, or never fails. Checks and learning says why and offers what settles it; nothing
+changes by itself.
+
+**Set** (of a check):
+What a site made of one check of a pack (`overrides` of `MishkaAutomation.CheckPack`): on from a later profile, or only
+written down, with why, who and when. Of a security check two people set it.
+_Avoid_: override on screen, exception
+
 **Proofreader**:
 Who reads a text of one language for the check "Grammar and spelling"
 (`MishkaAutomation.Evals.Proofreader`, plugin kind `:proofreaders`). English ships with Automation; a
@@ -1647,7 +1663,7 @@ kept, and still readable.
 _Avoid_: revision, history row, snapshot
 
 **Scope (of a note)**:
-Who a note is for inside its memory: the site, a project, a workflow, a run, a step or one person
+Who a note is for inside its memory: the site, a project, a repository (a lesson alone), a workflow, a run, a step or one person
 (`KnowledgeNote.scope`, `MishkaAutomation.Knowledge.NoteScope`). Not a hub key's scope.
 _Avoid_: visibility, audience, reach (that is a piece's tags)
 
@@ -1838,9 +1854,15 @@ _Avoid_: promotion, publish request, approval (that is a decision card's)
 
 **Lesson**:
 A note of the kind Lesson: a reviewer's reason, kept from a rejected or sent back draft when "Keep
-this as a lesson" was on (`Knowledge.Lesson`). It waits for a person, and until then no step reads it. An AI step
-with "Add notes and lessons" on reads the newest five approved ones (`Knowledge.StepNotes`).
+this as a lesson" was on (`Knowledge.Lesson`). It waits for a person, and until then nobody is given it. An
+approved one is read by every AI step and coding task in its reach that does not turn lessons off, the nearest first, twenty
+at most and no more letters than the site's limit (`Learning.LessonReach`).
 _Avoid_: feedback, learning, rule, instruction
+
+**Reach (of a lesson)**:
+Where a lesson is read: its step, its workflow, the repository it came from, its project or the whole site. It is the note's
+scope, picked by who approves it.
+_Avoid_: target, audience, level
 
 **Who can find it** (of a note):
 The Note page's answer, for each kind of reader (its own scope, its project's workflows, another

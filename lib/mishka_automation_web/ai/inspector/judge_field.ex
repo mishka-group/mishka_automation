@@ -96,7 +96,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.JudgeField do
       >
         {elem(@said, 1)}
         <.link
-          navigate={Routes.settings_path("models")}
+          href={Routes.settings_path("models")}
           class="font-extrabold text-(--pb-focus) no-underline"
         >
           {gettext("Which model does which job")}

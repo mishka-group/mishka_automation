@@ -967,7 +967,8 @@ answer, from the next step on. They name no model and no AI module, so they work
 whose settings hold the two fields.
 
 - **Read**: the run's own reader. The lessons (kind `lesson`, `fresh`, of the step, its workflow, its
-  project or the site, newest twenty) in one read, then a search in the memories the step and the workflow name,
+  project or the site, the nearest first, twenty at most and no more letters than the site's limit,
+  `MishkaAutomation.Learning.LessonReach`) in one read, then a search in the memories the step and the workflow name,
   told to leave those lessons out (`without:` of a search), so a lesson takes no note's place. A
   waiting note, a personal one, another workflow's and another site's are in neither.
 - **Queries**: the lessons in one read and one insert of those read, none with lessons and both switches
@@ -1071,6 +1072,11 @@ records) is held back at the index instead: its row under "What waits" has "Inde
 note. A private text a person writes by hand into their own notebook is found by them alone, with
 no question.
 
+**A lesson's note and its page (built, #420).** The note of a lesson says above its text that it is one and where it
+stands, with "Open the lesson" for whoever may open Checks and learning. There, a lesson has "Open the note" and the
+list "Open in Knowledge". An agent reads those of a place with `lessons.active`, one with `lessons.read`, and proposes one with `lessons.propose`
+(`MishkaAutomation.Checks.Agent`).
+
 **A lesson in the prompt (built, #339).** "Make it part of the prompt" on an active lesson
 (`MishkaAutomation.Learning.Rewrite`) puts it as the last line of the instructions of the step it came from, in
 the draft of its workflow: a person may say it in their own words first. The instructions are sent as written,
@@ -1129,9 +1135,17 @@ the note, never an instruction.
   not run by hand only, and never takes the turn of a run a person asked for. `runs_on: :hand` turns it off
   for a workflow. A lesson kept from a card by hand has no trial.
 - **A person decides** (`Learning.Lessons`, the section `Checks.Lessons`): Approve with the place it
-  reaches (the step, the workflow, the project, the site), Dismiss, Retire with a reason, Bring back, each
+  reaches (the step, the workflow, the repository it came from, the project, the site), Dismiss, Retire with a reason, Bring back, each
   with Undo. They are the lesson's share request and the note's own steps, so Knowledge and Decisions
   tell the same.
+- **Who reads what** (`Learning.LessonReach`, #422): one read answers the lessons of a place for an AI step, a coding task
+  ([coding.md](coding.md), "Its lessons") and the fingerprint of a result: the narrowest reach first (step, workflow,
+  repository, project, site), then the one approved last; after the plugins of `"automation:lessons:pick"`; twenty at most and
+  no more letters than "Letters of lessons a step reads" (`automation.learning.letters`, 500 to 20,000, 3,000 as shipped).
+  A lesson is read whole or left out, and the step's log names the ones left out.
+- **Which places it may be given** (`Learning.LessonPlaces`): each with its name, its page and what it holds, such as
+  "3 AI steps and 1 coding agent", and none to a person who may not pick it. A repository is a place of a lesson that
+  came from work on one: only coding tasks of its project on it are given it (ADR 0106).
 - **What it changed** (`Learning.Effect`): the answers on its step's card approved the first time, 30
   days before it was active and since, as two counts. Under ten on a side it is too early to say; with
   fewer since, a person is asked whether to retire it. Never a percent, never a proof.

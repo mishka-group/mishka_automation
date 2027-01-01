@@ -27,6 +27,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   says what is one site's and those sections (`one_site?/0`) are not drawn. The page opens with its own
   permission or the workflows'; `MishkaAutomation.Settings.Features` (`:checks`) hides it.
 
+  The numbers that stand in more than one place are read once, here, and handed to every section
+  (`MishkaAutomationWeb.Checks.Numbers`): "Needs you now", the count beside each tab, and how each check
+  did in the last 30 days, which is read again once a minute at most, or when a pack changed.
+
   Live: it follows `MishkaAutomation.Topics.checks/1` and what each section names (`topics/1`), and
   tells the sections what moved, a burst together (`LivePage.heard_row/4`).
 
@@ -50,9 +54,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   alias MishkaAutomation.{Events, Topics}
   alias MishkaAutomation.Hooks.ChecksPage
   alias MishkaAutomation.Settings.Features
-  alias MishkaAutomationWeb.Checks.{EvalSet, Section}
+  alias MishkaAutomationWeb.Checks.{EvalSet, Numbers, Packs, Section}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter, Undo}
   alias MishkaAutomationWeb.Evals.Pill
+  alias MishkaAutomationWeb.Live.Refresh
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Windows}
   alias MishkaGervaz.Toast
@@ -62,6 +67,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   @page Events.checks_page()
   @top "top"
   @eval_set "checks-eval-set"
+  # How long the numbers of the last 30 days hold, in milliseconds.
+  @month 60_000
 
   @impl true
   def mount(_params, _session, socket) do
@@ -78,7 +85,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
       actor: reader,
       site_id: user.site_id,
       all_sites: is_nil(user.site_id),
-      params: %{}
+      params: %{},
+      numbers: nil
     }
 
     {sections, tabs} = frame(context)
@@ -90,10 +98,33 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
     |> Ask.attach()
     |> Windows.attach()
     |> Leave.attach(params: ["tab", "new"])
-    |> assign(:shown_windows, [])
+    |> assign(shown_windows: [], refresh_due: nil, month_at: nil)
     |> attach_hook(:checks_windows, :after_render, &closed/1)
     |> Toast.attach()
     |> MishkaAutomationWeb.Live.tables(&topics(&1, sections), &moved/1, halt: false)
+    |> counted()
+  end
+
+  # The numbers every section is handed, off the first paint.
+  defp counted(socket) do
+    case connected?(socket) do
+      true -> Refresh.refresh(socket, &read/1, now: true)
+      false -> socket
+    end
+  end
+
+  defp read(%{assigns: %{context: context, month_at: at}}) do
+    month? = is_nil(at) or System.monotonic_time(:millisecond) - at >= @month
+    numbers = Numbers.read(context, month?)
+    fn -> {month?, numbers.()} end
+  end
+
+  # What a pack changed is read at once, the rest in its turn.
+  defp counted_anew(%{assigns: %{context: %{site_id: site_id}}} = socket, topics) do
+    case site_id != nil and Section.moved?(topics, Packs.topics(site_id)) do
+      true -> socket |> assign(:month_at, nil) |> Refresh.refresh(&read/1, now: true)
+      false -> Refresh.refresh(socket, &read/1)
+    end
   end
 
   # A window or drawer that closed, however it did: its section hears `{:closed, id}`.
@@ -222,6 +253,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   end
 
   @impl true
+  def handle_async(:refresh, {:ok, {month?, numbers}}, socket) do
+    new_socket =
+      socket
+      |> update(:context, &%{&1 | numbers: Map.merge(&1.numbers || %{}, numbers)})
+      |> then(
+        &if(month?, do: assign(&1, :month_at, System.monotonic_time(:millisecond)), else: &1)
+      )
+      |> Refresh.refreshed(&read/1)
+
+    {:noreply, new_socket}
+  end
+
+  # Nothing stands on them alone: what needs them keeps what it had.
+  def handle_async(:refresh, {:exit, _reason}, socket),
+    do: {:noreply, Refresh.refreshed(socket, &read/1)}
+
+  @impl true
   def handle_info({:checks_window, :open, id}, socket), do: {:noreply, Windows.open(socket, id)}
 
   def handle_info({:checks_window, :open, id, :drawer}, socket),
@@ -259,14 +307,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
     {:noreply, new_socket}
   end
 
+  # The page's own read, and maybe a section's.
+  def handle_info(:refresh_due, %{assigns: %{refresh_due: due}} = socket) when is_reference(due),
+    do: {:noreply, socket |> Refresh.due(&read/1) |> tell(:refresh_due)}
+
   def handle_info(message, socket), do: {:noreply, tell(socket, message)}
 
   # Once for a burst. While the page was held its broadcasts waited unseen here, so on Resume none
   # is named and everything may have moved.
   defp moved(%{assigns: %{moved: topics}} = socket) do
+    topics = if MapSet.size(topics) == 0, do: :all, else: topics
+
     socket
     |> assign(:moved, MapSet.new())
-    |> tell({:moved, if(MapSet.size(topics) == 0, do: :all, else: topics)})
+    |> counted_anew(topics)
+    |> tell({:moved, topics})
   end
 
   defp undoes?(%{component: component}, undo),
@@ -362,7 +417,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
         id="checks-tabs"
         testid="checks-tabs"
         label={gettext("The parts of this page")}
-        options={for tab <- @tabs, do: %{value: tab.key, label: words(tab.label)}}
+        options={
+          for tab <- @tabs,
+              do: %{
+                value: tab.key,
+                label: words(tab.label),
+                count: Numbers.of_tab(@context.numbers, tab.key)
+              }
+        }
         value={@tab}
         js={&JS.patch(Routes.checks_path(%{"tab" => &1}))}
         panel="checks-tab"
@@ -414,7 +476,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
 
   defp section(assigns) do
     ~H"""
-    <div class="min-w-0" data-testid={"checks-section-" <> @part.key}>
+    <div
+      class="min-w-0 has-[>[data-none]]:hidden"
+      data-testid={"checks-section-" <> @part.key}
+    >
       <PageParts.part part={@part} id={Section.id(@part)} context={@context} />
     </div>
     """
