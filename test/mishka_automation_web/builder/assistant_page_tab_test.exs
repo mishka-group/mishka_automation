@@ -14,6 +14,8 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
   import MishkaCmsCore.Test.Text
 
   alias MishkaAutomation.AI.Hooks
+  alias MishkaAutomation.Hub.Rules
+  alias MishkaAutomation.{Scope, Wait}
   alias MishkaAutomation.Test.{AI, AssistantPage}
   alias MishkaCmsBuilder.EditorSession
   alias MishkaCmsBuilder.States.EditorSessionState
@@ -68,9 +70,11 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
     settled(view)
   end
 
-  defp said(view, id) do
+  defp said(view, id), do: said_of(view, "#{@newest} [data-testid=#{id}]")
+
+  defp said_of(view, selector) do
     view
-    |> element("#{@newest} [data-testid=#{id}]")
+    |> element(selector)
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.text()
@@ -348,6 +352,109 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
     refute_received {:ai_stand_in, _port, _seen}
     settled(view)
     refute has_element?(view, "[data-testid=assistant-message]")
+  end
+
+  describe "a change that asks a person first" do
+    setup ctx do
+      {:ok, _rule} =
+        Rules.add(ctx.admin, ctx.site.id, %{tool: "builder:document:apply", cap: :ask})
+
+      :ok
+    end
+
+    defp press(view, answer),
+      do: view |> element("[data-testid=assistant-card-#{answer}]") |> render_click()
+
+    # Somebody who edits pages and has no right in Automation.
+    defp page_editor(ctx),
+      do: create_user_with_permissions!(["admin:dashboard:runtime:page"], site_id: ctx.site.id)
+
+    defp open_card(ctx) do
+      Wait
+      |> Ash.Query.for_read(:deck_waiting, %{}, actor: ctx.admin, tenant: ctx.site.id)
+      |> Ash.read_one!()
+    end
+
+    # Every page hears what the run did.
+    defp goes_on(views) do
+      drain()
+      Enum.each(views, &settled/1)
+    end
+
+    for who <- [:admin, :master] do
+      @tag who: who
+      test "#{who}: a yes in the talk of a page that was loaded again changes that page", ctx do
+        person = ctx[ctx.who]
+        view = tab(person, ctx.page)
+        rewords(ctx, "Talk to us")
+        asked!(view, "Make the heading warmer.")
+
+        assert said_of(view, "[data-testid=assistant-card]") =~ "Let the assistant use"
+        assert has_element?(view, "#{@newest}[data-state=working]", "goes on after the answer")
+        assert has_element?(view, "[data-testid=assistant-card-open]")
+        refute has_element?(view, "[data-testid=assistant-card-who]")
+
+        GenServer.stop(view.pid)
+        view = tab(person, ctx.page)
+        AI.expect_call(ctx.stand_in, {:text, "The heading is warmer now."})
+        press(view, "yes")
+        refute has_element?(view, "[data-testid=assistant-card]")
+        goes_on([view])
+
+        assert has_element?(view, "#{@newest}[data-state=done]", "The heading is warmer now.")
+        assert said(view, "assistant-changed") =~ "1 change"
+        assert render(view) =~ "Talk to us"
+        assert has_element?(view, "[data-testid=assistant-undo]")
+      end
+    end
+
+    test "a no in one tab is heard in the other, and the answer says who said it", ctx do
+      [view, other] = for _tab <- 1..2, do: tab(ctx.admin, ctx.page)
+      rewords(ctx, "Talk to us")
+      asked!(view, "Make the heading warmer.")
+      assert has_element?(settled(other), "[data-testid=assistant-card-no]")
+
+      AI.expect_call(ctx.stand_in, {:text, "I left the heading as it is."})
+      press(view, "no")
+      goes_on([view, other])
+
+      for tab <- [view, other] do
+        refute has_element?(tab, "[data-testid=assistant-card]")
+        assert has_element?(tab, "#{@newest}[data-state=stopped]", "I left the heading as it is.")
+        assert said_of(tab, @newest) =~ "said no, so this was not done"
+      end
+
+      assert Serializer.serialize(session(ctx.page).tree) =~ "Contact Us"
+    end
+
+    test "who may not answer reads who it waits for, and a yes in Decisions goes on for both",
+         ctx do
+      view = ctx |> page_editor() |> tab(ctx.page)
+      rewords(ctx, "Talk to us")
+      watcher = ctx |> page_editor() |> tab(ctx.page)
+      asked!(view, "Make the heading warmer.")
+
+      assert has_element?(view, "[data-testid=assistant-card-yes]")
+      refute has_element?(view, "[data-testid=assistant-card-open]")
+      settled(watcher)
+      assert has_element?(watcher, "[data-testid=assistant-card-who]")
+      refute has_element?(watcher, "[data-testid=assistant-card-yes]")
+
+      card = open_card(ctx)
+      AI.expect_call(ctx.stand_in, {:text, "The heading is warmer now."})
+
+      assert {:ok, _} =
+               Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
+
+      goes_on([view, watcher])
+
+      for tab <- [view, watcher] do
+        refute has_element?(tab, "[data-testid=assistant-card]")
+        assert has_element?(tab, "#{@newest}[data-state=done]", "The heading is warmer now.")
+      end
+
+      assert render(view) =~ "Talk to us"
+    end
   end
 
   test "another page of the same editor has a talk of its own", ctx do

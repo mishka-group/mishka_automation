@@ -42,6 +42,11 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   it each such message, so a second person's page shows the talk and the work live. A message heard
   reads nothing, but a name the tab has not read yet.
 
+  In the page editor an answer may wait for a person (`MishkaAutomation.AI.Assistant.Card`): the tab hears
+  the cards of the run too, and draws the one it waits on with Yes and No, or who it waits for. Answered
+  in Decisions or on another page, it goes here as well. A page loaded again while its own answer works
+  takes it up, so what it still changes lands there.
+
   In the page editor the tab hears the same: it subscribes itself, and the page hands it what it hears
   (`MishkaAutomationWeb.AI.Assistant.Open.listens/3`). A page that goes on to another document shows
   that one's talk.
@@ -50,7 +55,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
   Opening reads who answers (three queries, `MishkaAutomation.AI.Assistant.standing/1`), a page of
   the talk (the workflow, the messages, their writers), how many revisions it has, and the turns of an
-  answer that works. All of
+  answer that works, and in the page editor the card it waits on. All of
   it off the page.
 
   ## Test ids
@@ -60,7 +65,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   `assistant-empty`, `assistant-earlier`, `assistant-message` (`data-role`, `data-state`),
   `assistant-changed`, `assistant-tried`, `assistant-apart`, `assistant-apart-yes`, `assistant-remember`, `assistant-pictures`, `assistant-picture`, `assistant-library`, `assistant-next`, `assistant-to-do`, `assistant-try`, `assistant-undo`,
   `assistant-undo-sure`, `assistant-undone`, `assistant-budget`, `assistant-cost`, `assistant-doing`,
-  `assistant-slow`, `assistant-stop`, `assistant-about`, `assistant-held`, `assistant-box`,
+  `assistant-slow`, `assistant-stop`, `assistant-card`, `assistant-card-yes`, `assistant-card-no`, `assistant-card-who`, `assistant-card-open`, `assistant-about`, `assistant-held`, `assistant-box`,
   `assistant-chip`, `assistant-room`, `assistant-send`, `assistant-clear`, `assistant-clear-sure`.
   """
   use Phoenix.LiveComponent
@@ -75,16 +80,20 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
     People,
     Scope,
     StepRun,
-    Topics
+    Topics,
+    Wait
   }
 
   alias MishkaAutomation.AI.Assistant
+  alias MishkaAutomation.AI.Assistant.Card
   alias MishkaAutomation.Builder.AnswerFix
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Spend.Gate
   alias MishkaAutomationWeb.AI.Assistant.{Head, Open, Talk}
   alias MishkaAutomationWeb.Builder.Parts
+  alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Run.Page
+  alias MishkaAutomationWeb.SidebarMenu
   alias MishkaCmsCore.Localized
   alias MishkaGervaz.Messages
   alias Phoenix.Socket.Broadcast
@@ -105,6 +114,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
     turns: %{},
     writes: nil,
     follows: nil,
+    card: nil,
     slow: nil,
     budgets: %{},
     sure: nil,
@@ -249,6 +259,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
       |> older(opened)
       |> stand()
       |> follow()
+      |> take_up()
       |> send_kept()
 
     {:noreply, new_socket}
@@ -270,6 +281,24 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
     do: {:noreply, update(socket, :budgets, &Map.merge(&1, budgets))}
 
   def handle_async({:budget, _id}, _failed, socket), do: {:noreply, socket}
+
+  def handle_async(:card, {:ok, nil}, socket), do: {:noreply, assign(socket, :card, nil)}
+
+  def handle_async(:card, {:ok, card}, %{assigns: %{current_user: person}} = socket) do
+    link? = SidebarMenu.opens?(person, "automation.decisions")
+    {:noreply, assign(socket, :card, Map.put(card, :decisions?, link?))}
+  end
+
+  def handle_async(:card, _failed, socket), do: {:noreply, socket}
+
+  # A page that was loaded again while its own answer works goes on with it. Why it can't is said once the
+  # person answers a card of it.
+  defp take_up(%{assigns: %{messages: messages} = assigns} = socket) do
+    with %{} = working <- Enum.find(messages, &(&1.state == :working)),
+         do: Assistant.take_up(Open.document(assigns.session), working, assigns.current_user)
+
+    socket
+  end
 
   # The sentence a workflow was started with ("Describe it") is sent once, by the page of who wrote it
   # that holds the draft. The answer that then follows it is heard as any other.
@@ -357,7 +386,21 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
     end)
   end
 
+  defp heard(%{assigns: %{follows: run_id}} = socket, %Broadcast{
+         payload: %{data: %Wait{run_id: run_id}}
+       })
+       when is_binary(run_id),
+       do: read_card(socket)
+
   defp heard(socket, _message), do: socket
+
+  # What the answer that works asks a person, as this one may answer it.
+  defp read_card(%{assigns: %{messages: messages, current_user: person}} = socket) do
+    case Enum.find(messages, &(&1.state == :working)) do
+      nil -> socket
+      working -> Messages.start_async(socket, :card, fn -> Card.read(working, person) end)
+    end
+  end
 
   # An answer is one revision more from its first change on, and one less once it is cleared.
   defp revised(socket, was, now),
@@ -400,19 +443,23 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
       nil ->
         if follows, do: unfollow(follows)
-        assign(socket, follows: nil, writes: nil, turns: %{}, slow: nil)
+        assign(socket, follows: nil, writes: nil, turns: %{}, slow: nil, card: nil)
 
       %{run_id: run_id} ->
         if follows, do: unfollow(follows)
         unfollow(run_id)
-        :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, Topics.agent(run_id))
+        Enum.each(topics(run_id), &(:ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1)))
         send_update_after(__MODULE__, [id: socket.assigns.id, slow: run_id], @slow_after)
-        assign(socket, follows: run_id)
+        new_socket = assign(socket, follows: run_id, card: nil)
+        if Open.page?(socket.assigns.session), do: read_card(new_socket), else: new_socket
     end
   end
 
   defp unfollow(run_id),
-    do: Phoenix.PubSub.unsubscribe(MishkaCmsCore.PubSub, Topics.agent(run_id))
+    do: Enum.each(topics(run_id), &Phoenix.PubSub.unsubscribe(MishkaCmsCore.PubSub, &1))
+
+  # Its turns, and the card it waits on.
+  defp topics(run_id), do: [Topics.agent(run_id) | Topics.cards_of_run(run_id)]
 
   ## Presses
 
@@ -437,6 +484,17 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
       :ok -> {:noreply, socket}
       {:error, sentence} -> {:noreply, Parts.say(socket, :error, sentence)}
     end
+  end
+
+  # The card the answer waits on, answered here as in Decisions: only as it was read.
+  def handle_event("card", %{"id" => id} = pressed, %{assigns: %{card: card}} = socket) do
+    new_socket =
+      case card do
+        %{card: %{id: ^id} = card} -> pressed(socket, card, pressed)
+        _answered -> Parts.say(socket, :error, gettext("This card was answered already."))
+      end
+
+    {:noreply, new_socket}
   end
 
   # The chip under an answer says it as the person: the assistant tries, and tells what each step did.
@@ -519,6 +577,33 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
       {:ok, _answer} -> socket
       {:error, :not_available} -> Parts.say(socket, :error, no_model())
       {:error, sentence} -> Parts.say(socket, :error, sentence)
+    end
+  end
+
+  defp pressed(socket, card, %{"version" => version, "answer" => answer}) do
+    case Press.read?(card, version) do
+      true -> answer_card(socket, card, if(answer == "yes", do: :yes, else: :no))
+      false -> socket |> Parts.say(:error, Press.changed_text()) |> read_card()
+    end
+  end
+
+  defp answer_card(%{assigns: %{current_user: me}} = socket, card, answer) do
+    with :ok <- ready_for(answer, socket.assigns),
+         {:ok, _answered} <- Card.answer(card, answer, me) do
+      assign(socket, :card, nil)
+    else
+      {:error, sentence} -> socket |> Parts.say(:error, sentence) |> read_card()
+    end
+  end
+
+  # What a yes lets through lands on this page, when the answer is the person's own.
+  defp ready_for(:no, _assigns), do: :ok
+
+  defp ready_for(:yes, %{session: session, messages: messages, current_user: me} = assigns) do
+    case {Open.locked(assigns), Enum.find(messages, &(&1.state == :working))} do
+      {nil, %{} = working} -> Assistant.take_up(Open.document(session), working, me)
+      {nil, nil} -> :ok
+      {sentence, _working} -> {:error, sentence}
     end
   end
 
@@ -652,6 +737,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
                 writes={@writes}
                 slow?={@slow != nil}
                 may_stop?={@locked == nil}
+                card={@card}
                 page?={@page?}
                 target={@myself}
               >

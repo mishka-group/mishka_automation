@@ -23,8 +23,11 @@ defmodule MishkaAutomation.Builder.Pictures do
 
   ## Who may
 
-  Whoever `media.find` is offered to: the media area's permission, and the hub's rules on that tool
-  (`allowed/1`). Anyone else is told so, and nothing is placed.
+  Whoever `media.find` is offered to (`allowed/1`): a holder of the media area's permission, as the hub
+  asks of everybody. In the page editor's assistant the person who asks may do what they may do there by
+  hand, so who picks a picture from the editor's Assets sheet finds and places one here too, without that
+  permission (`by_hand?/2`, the one place of this rule). The hub's rules on the tool are judged after it, so
+  "Never allowed" holds in both. Anyone else is told so, and nothing is placed.
 
   ## An address nobody gave
 
@@ -40,8 +43,10 @@ defmodule MishkaAutomation.Builder.Pictures do
   require Ash.Expr
   require Ash.Query
 
-  alias MishkaAutomation.Builder.{Fitting, PageComponents}
+  alias MishkaAutomation.Builder.{Fitting, PageComponents, PictureSizes}
+  alias MishkaAutomation.Guard.Clean
   alias MishkaAutomation.Hub.{Caller, Catalog}
+  alias MishkaAutomation.Scope
   alias MishkaCmsCore.Runtime.Authoring.Tree
   alias MishkaCmsCore.Runtime.Authoring.Tree.{Node, Serializer}
   alias MishkaCmsCore.Runtime.Media
@@ -52,6 +57,8 @@ defmodule MishkaAutomation.Builder.Pictures do
   @uuid "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
   @named Regex.compile!("media:(#{@uuid})", "i")
   @whole Regex.compile!("\\Amedia:(#{@uuid})\\z", "i")
+  # An id by itself, and not a part of an address.
+  @alone Regex.compile!("(?<![/=\\w.-])#{@uuid}(?![/\\w-])", "i")
   # Where an address begins, with something else for the id: a file's name. "Social media: …" is none.
   @misnamed Regex.compile!("(?:\\A|[\"'(])media:(?!#{@uuid})\\S", "i")
   # What the library says of a picture on an `<img>`, beside its address.
@@ -165,12 +172,16 @@ defmodule MishkaAutomation.Builder.Pictures do
   defp of_site(%{actor: actor, site_id: site_id}),
     do: Ash.Query.for_read(Media, :read, %{}, actor: actor, tenant: site_id)
 
+  # Words that came with a file are data: a model reads what a person would see of them.
   defp told(media) do
-    Map.merge(
-      %{picture: mark(media.id), name: media.name, alt: alt(media), folder: folder(media)},
-      size(media.dimensions)
-    )
-    |> Map.reject(fn {_key, value} -> is_nil(value) end)
+    words =
+      for {key, "" <> text} <- [name: media.name, alt: alt(media), folder: folder(media)],
+          into: %{},
+          do: {key, Clean.text(text)}
+
+    %{picture: mark(media.id)}
+    |> Map.merge(words)
+    |> Map.merge(size(media.dimensions))
   end
 
   defp folder(%{media_category: %{name: name}}), do: name
@@ -246,7 +257,8 @@ defmodule MishkaAutomation.Builder.Pictures do
   def ids(_none), do: []
 
   @doc """
-  `text` with each picture it names said by the words of `said` (id to words), or left out.
+  `text` with each picture it names said by the words of `said` (id to words), or left out, as is any other
+  id that stands alone: a person has no use for one. One in an address stays.
 
       iex> MishkaAutomation.Builder.Pictures.reworded("Is it media:0199c1e2-0000-7000-8000-000000000001 (the mug)?", %{})
       "Is it (the mug)?"
@@ -255,12 +267,59 @@ defmodule MishkaAutomation.Builder.Pictures do
   def reworded(text, said) do
     @named
     |> Regex.replace(text, fn _whole, id -> said[String.downcase(id)] || "" end)
+    |> then(&Regex.replace(@alone, &1, fn id -> said[String.downcase(id)] || "" end))
     |> String.replace(~r/\(\s*\)|`\s*`/u, "")
     |> String.replace(~r/[^\S\n]{2,}/u, " ")
     |> String.replace(~r/[^\S\n]+([.,;:!?؟])/u, "\\1")
   end
 
+  # An item of a list, and where one sentence ends and the next begins.
+  @item ~r/\A\s*(?:[-*•]|\d+[.)])\s/u
+  @sentence ~r/(?<=[.!?؟？])[^\S\n]+/u
+
+  @doc """
+  The words of the question `text` without the list of the pictures it names, which the person sees small
+  under it: a line or a sentence that holds nothing else, an item of a list, and a sentence that names
+  several. What asks the question stays.
+
+      iex> MishkaAutomation.Builder.Pictures.unlisted("Two fit. Which one?\\n\\n- An oak: media:0199c1e2-0000-7000-8000-000000000001")
+      "Two fit. Which one?"
+  """
+  @spec unlisted(String.t()) :: String.t()
+  def unlisted(text) do
+    text
+    |> String.split("\n")
+    |> Enum.flat_map(&unlisted_line/1)
+    |> Enum.join("\n")
+    |> String.replace(~r/\n{3,}/, "\n\n")
+    |> String.trim()
+  end
+
+  defp unlisted_line(line) do
+    kept = line |> String.split(@sentence) |> Enum.reject(&listed?/1) |> Enum.join(" ")
+    if kept == "" and line != "", do: [], else: [kept]
+  end
+
+  defp listed?(sentence) do
+    named = length(Regex.scan(@named, sentence))
+
+    named > 0 and not String.contains?(sentence, ["?", "؟", "？"]) and
+      (named > 1 or sentence =~ @item or not (Regex.replace(@named, sentence, "") =~ ~r/\p{L}/u))
+  end
+
   ## Who may
+
+  @doc """
+  Whether `caller` may use the tool named `name` though it holds none of its permissions: `media.find`
+  alone, for the assistant that answers in the page editor, when the person may read the library there by
+  hand. That it is this assistant is on its `origin` (`:page_editor`), which the Agent step writes and no
+  caller can. No query.
+  """
+  @spec by_hand?(String.t(), Caller.t()) :: boolean()
+  def by_hand?(@tool, %Caller{user: %{} = person, origin: %{page_editor: true}, site_id: site_id}),
+      do: Scope.may?(Media, :read, person, site_id)
+
+  def by_hand?(_another_tool, _caller), do: false
 
   @doc "Whether `media.find` is offered to the person the call is for, or the sentence that says why not."
   @spec allowed(ctx()) :: :ok | {:error, String.t()}
@@ -402,7 +461,7 @@ defmodule MishkaAutomation.Builder.Pictures do
   defp written_out(%{"kind" => "insert", "template" => "" <> heex} = op, _tree, ctx) do
     with true <- String.contains?(heex, @mark),
          {:ok, tree} <- Tree.parse(heex) do
-      nodes = Map.new(tree.nodes, fn {id, node} -> {id, pictured(node, ctx)} end)
+      nodes = Map.new(tree.nodes, fn {id, node} -> {id, pictured(node, tree, ctx)} end)
       heex = Serializer.serialize(%{tree | nodes: nodes})
       op = %{op | "template" => addressed(heex, ctx)}
       {op, op, []}
@@ -415,7 +474,7 @@ defmodule MishkaAutomation.Builder.Pictures do
     case src?(op) do
       true ->
         media = Map.fetch!(ctx.pictures, value |> ids() |> hd())
-        attributes = Derivatives.attributes(media)
+        attributes = Derivatives.attributes(media, sizes: sizes_there(op, tree))
         op = %{op | "value" => attributes["src"]}
         {op, Map.put(op, "picture", alt(media)), beside(op, tree, attributes, media)}
 
@@ -431,6 +490,61 @@ defmodule MishkaAutomation.Builder.Pictures do
   end
 
   defp written_out(op, _tree, _ctx), do: {op, op, []}
+
+  defp sizes_there(%{"node_id" => id}, %{} = tree) do
+    case Enum.find(Tree.walk(tree), &(Node.literal(&1, @id) == id)) do
+      nil -> PictureSizes.of(nil, nil)
+      node -> sizes(node, tree)
+    end
+  end
+
+  defp sizes_there(_op, _unread), do: PictureSizes.of(nil, nil)
+
+  defp sizes(%{parent_id: parent_id} = node, tree) do
+    around = parent_id && Tree.get(tree, parent_id)
+    PictureSizes.of(Node.literal(node, "class"), around && Node.literal(around, "class"))
+  end
+
+  @doc """
+  `ops`, as `fill/2` wrote them, with the `sizes` of each picture of the document `heex` whose width they
+  change by its classes or by those of the grid around it, so it still loads the file that fits. Only a
+  `sizes` written here is followed: another one is a person's own.
+  """
+  @spec resized([map()], String.t()) :: [map()]
+  def resized(ops, heex) do
+    classes =
+      for %{"kind" => "set_attr", "name" => "class", "node_id" => id, "value" => "" <> value} <-
+            ops,
+          into: %{},
+          do: {id, value}
+
+    with true <- classes != %{},
+         {:ok, tree} <- Tree.parse(heex) do
+      held =
+        for %{"name" => "sizes", "value" => sizes, "node_id" => id} <- ops,
+            into: %{},
+            do: {id, sizes}
+
+      ops ++ Enum.flat_map(Tree.walk(tree), &followed(&1, tree, classes, held))
+    else
+      _no_class_or_unread -> ops
+    end
+  end
+
+  defp followed(%{kind: :tag, tag: "img", parent_id: parent_id} = node, tree, classes, held) do
+    around = parent_id && Tree.get(tree, parent_id)
+    id = Node.literal(node, @id)
+    sizes = held[id] || Node.literal(node, "sizes")
+    now = PictureSizes.of(class(node, classes), around && class(around, classes))
+
+    if sizes not in [nil, now] and sizes == sizes(node, tree),
+      do: [set(id, "sizes", now)],
+      else: []
+  end
+
+  defp followed(_another, _tree, _classes, _held), do: []
+
+  defp class(node, classes), do: classes[Node.literal(node, @id)] || Node.literal(node, "class")
 
   # The rest of what an `<img>` that is there carries, each only where it is not so already.
   defp beside(%{"node_id" => id}, %{} = tree, attributes, media) do
@@ -469,17 +583,17 @@ defmodule MishkaAutomation.Builder.Pictures do
     end
   end
 
-  defp pictured(%{attrs: [_one | _more]} = node, ctx) do
+  defp pictured(%{attrs: [_one | _more]} = node, tree, ctx) do
     case picture(node) do
       nil -> node
-      id -> %{node | attrs: library(node, Map.fetch!(ctx.pictures, id), ctx)}
+      id -> %{node | attrs: library(node, tree, Map.fetch!(ctx.pictures, id), ctx)}
     end
   end
 
-  defp pictured(node, _ctx), do: node
+  defp pictured(node, _tree, _ctx), do: node
 
-  defp library(node, media, ctx) do
-    attributes = Derivatives.attributes(media)
+  defp library(node, tree, media, ctx) do
+    attributes = Derivatives.attributes(media, sizes: sizes(node, tree))
     takes = takes(node, ctx)
     says = Map.put(attributes, "alt", alt(media))
     kept = Enum.reject(node.attrs, fn attr -> is_tuple(attr) and elem(attr, 0) in takes end)

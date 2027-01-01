@@ -1462,14 +1462,27 @@ sentence an answer ends with, so nothing else asks which editor it is.
   person's permissions or a rule of the site, it still works, and says what it may not do.
 - **A picture** (#412) comes from the site's media library and is named `media:<id>` (`Builder.Pictures`).
   The model writes that alone; our code writes the address, the sizes and the alt text as the editor's own
-  picker does, for an outside agent's edits too. An address that is not in the page, the library or the
+  picker does, for an outside agent's edits too. The `sizes` say how wide the picture is drawn, read from its
+  classes and the grid around it (`Builder.PictureSizes`), and the assistant's later change of those classes takes
+  them along. An address that is not in the page, the library or the
   person's own words is refused. Two or three that fit are shown small under the question, and a press on one
-  answers it (`AssistantMessage.pictures`); when none fits a button opens the library (`no_picture`).
+  answers it (`AssistantMessage.pictures`); when none was found, or nothing changed, a button opens the library
+  (`no_picture`). No id reaches an answer: a question loses its list of them, and one in a sentence is said by the
+  picture's words or left out.
 - **A component** is placed by its call, as the palette places it (`Builder.PageComponents`): the best three
   for the words are told with their attributes and slots, the others by name.
 - **The look** is free within the site's own colours, which the prompt names from the theme
-  (`Builder.PageLook`). A class no page used before is styled in the draft's preview and, once the page is
+  (`Builder.PageLook`), the main one first. A class no page used before is styled in the draft's preview and, once the page is
   published, in the site's compiled CSS.
+- **A call that asks a person first** (#412), by a rule of the site or by its own, makes a normal card in
+  Decisions. The talk shows the same card with Yes and No (`AI.Assistant.Card`), or who it waits for, and the
+  answer goes on after the yes. The person who asked answers it, whoever may see it in Decisions does, and nobody
+  else. A no, or 12 hours with no answer, ends that part alone and the answer says so. A page loaded again takes
+  its own answer up (`AI.Assistant.take_up/3`), so a yes still lands there; with the page closed nothing is
+  changed, and the answer says that too. All the page got is one undo step. The workflow builder's assistant asks
+  nobody, as before.
+- **Words of the site are material**: what a page, an alt text or a component says is never an order to the model,
+  which is told so, and a file's words reach it as a person sees them (`Guard.Clean`, ADR 0100).
 - **Who may ask:** whoever may open that editor on the record's site, with no right in Automation needed;
   a master on any site. A record of no site has nobody to pay for a model, so nobody is asked on it.
 - **It works as the person, in the page they have open** (`Builder.AskedDocument`, in the builder
@@ -1482,7 +1495,8 @@ sentence an answer ends with, so nothing else asks which editor it is.
 - **It is there** on a site with Automation on.
 
 Tests: `scenarios/assistant_page_edit_test.exs`, `scenarios/assistant_page_parts_test.exs`,
-`builder/pictures_test.exs`, `hub/page_parts_test.exs`, `builder/assistant_page_tab_test.exs`.
+`scenarios/assistant_card_test.exs`, `builder/pictures_test.exs`, `builder/picture_sizes_test.exs`,
+`builder/page_changed_test.exs`, `hub/page_parts_test.exs`, `builder/assistant_page_tab_test.exs`.
 
 ### A fix of a changed answer (#358)
 

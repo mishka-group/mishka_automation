@@ -287,6 +287,12 @@ defmodule MishkaAutomation.AssistantMessage do
       accept [:trial]
     end
 
+    update :take_up do
+      description "The page of the person who asked was loaded again while it works: the page's new permission for its run."
+      accept [:ask]
+      change filter(expr(state == :working))
+    end
+
     update :set_apart do
       description "A fix of a changed answer was to do more than read it: what that was, kept in `about` as `apart` (`MishkaAutomation.Builder.AnswerFix`)."
       require_atomic? false
@@ -338,6 +344,7 @@ defmodule MishkaAutomation.AssistantMessage do
              :landed,
              :refused,
              :set_apart,
+             :take_up,
              :stands,
              :finish,
              :end_answer,
