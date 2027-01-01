@@ -199,6 +199,24 @@ defmodule MishkaAutomation.AI.Provider do
   @spec fetch(String.t() | nil) :: {:ok, module()} | :error
   def fetch(key), do: MishkaAutomation.Plugins.fetch(:model_providers, key)
 
+  @doc """
+  `ReqLLM.model/1` for a look at a model, with no warning for a `"provider:id"` the catalog does
+  not know: it is handed to ReqLLM as an inline model.
+  """
+  @spec look(ReqLLM.model_input()) :: {:ok, LLMDB.Model.t()} | {:error, term()}
+  def look(spec) when is_binary(spec) do
+    with [name, id] <- String.split(spec, ":", parts: 2),
+         {:error, _unknown} <- LLMDB.model(spec),
+         provider when is_atom(provider) and not is_nil(provider) <-
+           Enum.find(ReqLLM.Providers.list(), &(Atom.to_string(&1) == name)) do
+      ReqLLM.model(%{provider: provider, id: id})
+    else
+      _known_or_unreadable -> ReqLLM.model(spec)
+    end
+  end
+
+  def look(spec), do: ReqLLM.model(spec)
+
   @doc "The wires a row of `module` may pick: its own first, then the others it takes."
   @spec wires(module()) :: [atom()]
   def wires(module) do
@@ -240,7 +258,7 @@ defmodule MishkaAutomation.AI.Provider do
   end
 
   defp thinking_budget(%{thinking: true} = own, module, %{wire: :anthropic} = provider, id) do
-    case provider |> module.spec(id) |> ReqLLM.model() do
+    case provider |> module.spec(id) |> look() do
       {:ok, model} ->
         Map.put(own, :thinking_budget, not ModelHelpers.adaptive_thinking_required?(model))
 

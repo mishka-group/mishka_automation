@@ -433,8 +433,17 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
              ~s(The second model of the job "Default" is left out)
 
     assert text(editor, "publish-left-out") =~ said
-    assert has_element?(editor, "[data-testid=publish-left-out-jobs][href*='section=models']")
-    assert has_element?(editor, "[data-testid=publish-left-out-safety][href*='safety']")
+
+    assert has_element?(
+             editor,
+             "[data-testid=publish-left-out-jobs][href*='section=models']:not([data-phx-link])"
+           )
+
+    assert has_element?(
+             editor,
+             "[data-testid=publish-left-out-safety][href*='safety']:not([data-phx-link])"
+           )
+
     assert has_element?(editor, "[data-testid=publish-examples][data-state=to_try]")
     refute has_element?(editor, "[data-testid=publish-examples-safety]")
 

@@ -721,11 +721,29 @@ defmodule MishkaAutomationWeb.Overview.Parts do
             ></span>
           </span>
         </div>
-        <div class={[
-          "mt-1.5 flex justify-between text-[10px] text-[#6f6d68]",
-          Components.mono_font()
-        ]}>
+        <div
+          :if={@pulse != "7d"}
+          class={["mt-1.5 flex justify-between text-[10px] text-[#6f6d68]", Components.mono_font()]}
+        >
           <span :for={label <- @axis}>{label}</span>
+        </div>
+        <%!-- The bars' columns, so a day's name stands under the day's own bars. --%>
+        <div
+          :if={@pulse == "7d"}
+          class={["mt-1.5 grid gap-1 px-0.5 text-[10px] text-[#6f6d68]", Components.mono_font()]}
+          style={"grid-template-columns: repeat(#{length(@bars)}, minmax(0, 1fr))"}
+          data-testid="overview-pulse-days"
+        >
+          <span
+            :for={{label, bars} <- @axis}
+            class={[
+              "flex justify-center whitespace-nowrap",
+              label == gettext("today") && "justify-end!"
+            ]}
+            style={"grid-column: span #{bars}"}
+          >
+            {label}
+          </span>
         </div>
       </div>
 
@@ -808,9 +826,17 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   defp axis([], _pulse), do: []
 
+  # Each day of the bars with how many are its own. The oldest day may hold one bar, too narrow
+  # for a name.
   defp axis(bars, "7d") do
-    days = bars |> Enum.chunk_every(4) |> Enum.map(&weekday(hd(&1).at))
-    List.replace_at(days, -1, gettext("today"))
+    {earlier, [today]} =
+      bars |> Enum.chunk_by(&DateTime.to_date(&1.at)) |> Enum.split(-1)
+
+    days =
+      for [first | _rest] = day <- earlier,
+          do: {(match?([_one], day) && "") || weekday(first.at), length(day)}
+
+    days ++ [{gettext("today"), length(today)}]
   end
 
   defp axis(bars, _day) do
@@ -1385,8 +1411,8 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   ## Bots
 
-  @doc "Bots on duty: a card that says there are none until Automation has bots."
-  # TODO: list the site's teams of bots, their wakes and spend once Automation has bots
+  @doc "Bots on duty: a card that leads to Bots; it counts none itself."
+  # TODO: list the site's teams of bots, their wakes and spend
   def bots(assigns) do
     assigns =
       assigns
@@ -1401,8 +1427,15 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         data-testid="overview-bots-none"
       >
         {gettext(
-          "Automation has no bots yet. Their teams, who is awake and what they spend will stand here."
+          "Bots are not listed here yet. Their teams, who is awake and what they spend are on Bots."
         )}
+        <.link
+          navigate={Routes.bots_path()}
+          class="mt-2 block text-xs font-extrabold text-[#4f4bcc] no-underline"
+          data-testid="overview-bots-open"
+        >
+          {gettext("Open Bots")}
+        </.link>
       </div>
     </section>
     """

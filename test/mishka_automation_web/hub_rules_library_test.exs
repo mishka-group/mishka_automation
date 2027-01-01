@@ -331,6 +331,13 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
     assert attr(middle, "aria-label") =~ ~s(This site keeps this tool at "Only a person".)
     assert attr(choice(view, @update, "alone"), "aria-disabled") == "true"
     assert attr(choice(view, @update, "never"), "aria-disabled") == "false"
+
+    # Its row reads "A person", so the chip "Asks first" does not list it.
+    row = "[data-testid=library-tool][data-name='#{@update}']"
+    render_click(view, "pol", %{"pol" => "ask"})
+    refute has_element?(view, row)
+    render_click(view, "pol", %{"pol" => "person"})
+    assert has_element?(view, row)
   end
 
   test "Used by names the agents that called a tool through the hub, and opens its calls", ctx do

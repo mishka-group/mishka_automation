@@ -19,6 +19,11 @@ defmodule MishkaAutomation.Spend.WordsTest do
     assert unmarked(Words.title(3)) =~ "3 calls have no full cost"
   end
 
+  test "a tile in whole dollars writes a spend under a dollar as its cents, never as $0" do
+    assert unmarked(Words.dollars(Decimal.new("0.004"), 0)) == "<$0.01"
+    assert unmarked(Words.dollars(Decimal.new("0.5"), 0)) == "$0.50"
+  end
+
   test "a cost is known when it has a price, even one of 0" do
     assert Spend.known(Decimal.new(0), :none) == nil
     assert Spend.known(Decimal.new(0), :partial) == nil
