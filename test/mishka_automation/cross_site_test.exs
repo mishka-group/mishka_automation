@@ -1374,6 +1374,21 @@ defmodule MishkaAutomation.CrossSiteTest do
          [%{"id" => id}] = pack.checks
          Scope.update(pack, :remove_check, %{check_id: id}, actor)
        end, only: :site},
+      {CheckPack, [:set_check, :master_set_check], "sets a check of another site's pack",
+       fn actor, _home, there ->
+         pack = hd(there.rows[CheckPack])
+         [%{"id" => id}] = pack.checks
+         told = %{check_id: id, from: :strict, reason: "Only for long texts."}
+         Scope.update(pack, :set_check, told, actor)
+       end, only: :site},
+      # No check of the pack is of security, so its own site's question is refused too.
+      {CheckPack, [:ask_check, :master_ask_check],
+       "asks a second person about a check of another site's pack",
+       fn actor, _home, there ->
+         pack = hd(there.rows[CheckPack])
+         [%{"id" => id}] = pack.checks
+         Scope.update(pack, :ask_check, %{check_id: id, from: :strict, reason: "Slow."}, actor)
+       end, only: :site, control: false},
       {MishkaAutomation.Skill, [:create, :master_create],
        "keeps a skill for a project of another site",
        fn actor, home, there ->
@@ -2336,6 +2351,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {Finding, :note},
     {Finding, :over},
     {Finding, :agreed},
+    {CheckPack, :check_agreed},
     # The rows of a bulk action are kept by its own start.
     {MishkaAutomation.BulkRow, :add},
     {Connection, :sign},
