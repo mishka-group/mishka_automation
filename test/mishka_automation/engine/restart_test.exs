@@ -283,6 +283,27 @@ defmodule MishkaAutomation.Engine.RestartTest do
     assert [%{state: :succeeded, attempt: 1}] = of_run(StepRun, ctx, run)
   end
 
+  test "of all the jobs of a queue one asks it in a second, and the others hear what it said" do
+    test = self()
+    queue = "calls_#{System.unique_integer([:positive])}"
+    began = DateTime.utc_now()
+
+    looks =
+      for _job <- 1..50 do
+        Task.async(fn ->
+          Restart.began(Oban, queue, fn Oban, queue: ^queue ->
+            send(test, :asked)
+            %{shutdown_started_at: began}
+          end)
+        end)
+      end
+
+    assert began in Task.await_many(looks)
+    assert Restart.began(Oban, queue, fn _name, _queue -> send(test, :asked) end) == began
+    assert_received :asked
+    refute_received :asked
+  end
+
   test "a call gets the whole grace, a step that works 8 seconds of it" do
     assert 15_000 |> Restart.cut_ms(Restart.cut_after(:work)) == 8_000
     assert 15_000 |> Restart.cut_ms(Restart.cut_after(:call)) == 13_000

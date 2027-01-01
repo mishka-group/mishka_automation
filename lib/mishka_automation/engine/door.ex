@@ -86,7 +86,7 @@ defmodule MishkaAutomation.Engine.Door do
       left <= 0 ->
         :ok
 
-      Restart.stopping?(%{queue: queue}) ->
+      Restart.stops?(queue) ->
         :stops
 
       true ->
