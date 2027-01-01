@@ -90,6 +90,19 @@ defmodule MishkaAutomation.Learning.Week do
   @typedoc "How many step runs were checked for the first time, and how many passed."
   @type first :: %{of: non_neg_integer(), passed: non_neg_integer()}
 
+  # The name of a count of the week before, beside its own.
+  @before %{
+    steps: :steps_before,
+    rejected: :rejected_before,
+    proposed: :proposed_before,
+    approved: :approved_before,
+    shadows: :shadows_before,
+    shares: :shares_before,
+    promoted: :promoted_before,
+    of: :of_before,
+    passed: :passed_before
+  }
+
   @came ~w(steps rejected proposed approved versions tried shadows shares promoted first)a
 
   @doc "The numbers for the page of `user`: their site's, or every site's for a master on All sites."
@@ -136,9 +149,7 @@ defmodule MishkaAutomation.Learning.Week do
         Map.update!(counts, name, &{&1, before})
       end)
 
-  for name <- ~w(steps rejected proposed approved shadows shares promoted of passed)a do
-    defp before(unquote(name)), do: unquote(:"#{name}_before")
-  end
+  defp before(name), do: Map.fetch!(@before, name)
 
   defp lessons(opts) do
     KnowledgeNote

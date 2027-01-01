@@ -66,7 +66,7 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
     do: call_tool(caller, "runs.start", %{"input" => %{"workflow_id" => workflow.id}})
 
   describe "the catalogue" do
-    test "by hand, reads, the builder's draft, a start, Knowledge (its sources too), the checks and a lesson that waits, what a page may hold, a theme's copy and a coding agent's own work: no publish of a workflow, answer, level or policy tool" do
+    test "by hand, reads and what an agent may do itself: no publish of a workflow, answer, level or policy tool" do
       ours =
         for tool <- Catalog.tools(), tool.app == :mishka_automation, not tool.derived, do: tool
 
