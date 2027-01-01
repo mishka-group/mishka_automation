@@ -297,8 +297,9 @@ defmodule MishkaAutomation.Learning.Writer do
     |> Ash.read!(tenant: repair.site_id, authorize?: false)
   end
 
+  # One approved for the whole site is of no project any more.
   defp of_work(%{repository_key: key, project_id: project_id}) when is_binary(key),
-    do: expr(about_repository == ^key and project_id == ^project_id)
+    do: expr(about_repository == ^key and (project_id == ^project_id or scope == :site))
 
   defp of_work(%{workflow_id: workflow_id, step_id: step_id}),
     do: expr(about_workflow_id == ^workflow_id and about_step_id == ^step_id)

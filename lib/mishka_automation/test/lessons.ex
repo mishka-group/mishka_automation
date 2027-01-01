@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Test.Lessons do
 
   alias MishkaAutomation.Learning.Repair
   alias MishkaAutomation.LessonEvidence
-  alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Test.{AI, AIStandIn}
 
   @doc "A repaired check, see the moduledoc: of the repository `github.com/octo/shop` unless `given` says else."
   @spec repair(map(), map()) :: Repair.t()
@@ -48,7 +48,7 @@ defmodule MishkaAutomation.Test.Lessons do
   end
 
   @doc "`answer` is what the model of `stand_in` says the next time it is asked."
-  @spec says!(struct(), map()) :: :ok
+  @spec says!(AIStandIn.t(), map()) :: :ok
   def says!(stand_in, answer) do
     usual = %{"does" => "nothing", "lesson" => "", "of" => "", "why" => "It was a slip."}
     AI.expect_call(stand_in, {:object, Map.merge(usual, answer)})

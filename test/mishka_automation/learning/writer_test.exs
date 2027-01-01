@@ -385,8 +385,12 @@ defmodule MishkaAutomation.Learning.WriterTest do
       assert {:ok, %{came: :new, model: nil, note_id: id}} = Writer.review(repair(ctx))
       assert words(id, ctx) == "Tests: The feed still holds a draft."
       assert note(id, ctx).writer_model == nil
-      approved!(id, ctx)
-      assert {:ok, %{came: :same, note_id: ^id}} = Writer.review(repair(ctx))
+
+      for reach <- ["repository", "site"] do
+        request = approved!(id, ctx, reach)
+        assert {:ok, %{came: :same, note_id: ^id}} = Writer.review(repair(ctx))
+        {:ok, _open} = Scope.update(request, :undo, %{}, ctx.admin)
+      end
     end
 
     test "proposes no words of a check that hold an address", ctx do
