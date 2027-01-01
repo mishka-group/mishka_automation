@@ -83,6 +83,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
       |> assign(:loading?, assigns.state.loading == :loading)
       |> assign(:skeleton, @skeleton)
       |> assign(:q, Chrome.filter(assigns.state, :q))
+      |> assign(:past_last, past_last(assigns.state))
 
     ~H"""
     <div id={@static.id} class="flex flex-col gap-4" data-testid="workflows-lanes">
@@ -150,7 +151,28 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
             </div>
 
             <div
-              :if={@empty? and !@failed?}
+              :if={@empty? and !@failed? and @past_last != nil}
+              class="flex flex-col items-center gap-2 px-6 py-12 text-center"
+              data-testid="workflows-past-last"
+            >
+              <div class={["text-base font-semibold text-[#17161a]", Components.space_font()]}>
+                {gettext("This page is empty")}
+              </div>
+              <div class="max-w-[420px] text-xs font-medium text-[#6f6d68]">
+                {gettext("The list ends at page {$last}.", last: @past_last)}
+              </div>
+              <button
+                type="button"
+                phx-click="page"
+                phx-value-page={@past_last}
+                class="mk-b2 mt-1.5 inline-flex h-9 cursor-pointer items-center rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f]"
+              >
+                {gettext("Go to the last page")}
+              </button>
+            </div>
+
+            <div
+              :if={@empty? and !@failed? and @past_last == nil}
               class="flex flex-col items-center gap-2 px-6 py-12 text-center"
               data-testid="workflows-empty"
             >
@@ -231,6 +253,13 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
     </div>
     """
   end
+
+  # The last page of a list whose address asks for a later one; nil on a page it has.
+  defp past_last(%{page: page, total_pages: last})
+       when is_integer(page) and is_integer(last) and last > 0 and page > last,
+       do: last
+
+  defp past_last(_state), do: nil
 
   defp empty_text(nil),
     do: gettext("No workflow has this mix of project, owner, level, trigger and state.")

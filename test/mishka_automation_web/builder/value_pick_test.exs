@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
 
   import MishkaAutomation.Test.EditorSession
   import MishkaCmsCore.Test.Admin
+  import MishkaCmsCore.Test.Text
 
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
@@ -74,16 +75,8 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
     %{workflow: workflow}
   end
 
-  defp live_step(workflow, id) do
-    id_of = workflow.id
-
-    {:ok, %{document: document}} =
-      EditorSessionState.tokens()
-      |> Enum.map(&DocumentSession.fetch/1)
-      |> Enum.find(&match?({:ok, %{resource_id: ^id_of}}, &1))
-
-    MishkaCmsBuilder.Graph.get(document, id).data
-  end
+  defp live_step(workflow, id),
+    do: MishkaCmsBuilder.Graph.get(session(workflow).document, id).data
 
   @picker ~s|[data-testid=builder-form-value_pick] [id^="search-select-"][id$="-path"]|
 
@@ -149,6 +142,9 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
 
     refute has_element?(view, window)
     assert has_element?(view, "#step-flow-uses-list", "steps.fetch.output.body")
+
+    assert [%{label: label} | _older] = workflow |> session() |> DocumentSession.entries()
+    assert unmarked(label) == ~s({{steps.fetch.output.body}} was added to "Text it writes")
   end
 
   test "the open list stays in the window's body, and the foot with the button stays in view",

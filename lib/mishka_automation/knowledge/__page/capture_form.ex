@@ -294,11 +294,14 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
   notes, a PDF on a server that reads none) is refused before the library stores it
   (`MishkaAutomation.Knowledge.Source.File.takes/3`), and so is one that cannot be read or holds no
   text (`MishkaAutomation.Knowledge.Source.File.readable/2`): the file is read once here and once by
-  its capture. An upload wins over a file picked from the library.
+  its capture. An upload wins over a file picked from the library. Where the library holds a file of
+  the same name and another kind, it goes in under a free one (`refunds-md.md` beside `refunds.csv`).
   """
 
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
 
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
@@ -412,17 +415,35 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
   end
 
   defp uploaded(path, name, actor, site_id) do
+    name = free_name(name || Path.basename(path), actor, site_id)
+
     Media
     |> Ash.ActionInput.for_action(
       :upload,
-      %{file: Ash.Type.File.from_path(path), original_filename: name || Path.basename(path)},
+      %{file: Ash.Type.File.from_path(path), original_filename: name},
       actor: actor,
       tenant: site_id
     )
     |> Ash.run_action()
     |> case do
       {:ok, media} -> {:ok, media}
-      {:error, error} -> {:error, refusal(error, name || Path.basename(path))}
+      {:error, error} -> {:error, refusal(error, name)}
+    end
+  end
+
+  # The library's names leave the ending out, so `refunds.csv` there takes the name of `refunds.md`: a
+  # file of another kind goes in as `refunds-md.md`. One of the same kind keeps its name and is refused.
+  defp free_name(name, actor, site_id) do
+    ending = Path.extname(name)
+    kind = ending |> String.trim_leading(".") |> String.downcase()
+
+    Media
+    |> Ash.Query.filter(name == ^Media.upload_name(name))
+    |> Ash.Query.select([:id, :format])
+    |> Ash.read_one(actor: actor, tenant: site_id)
+    |> case do
+      {:ok, %{format: format}} when format != kind -> "#{Path.rootname(name)}-#{kind}#{ending}"
+      _free_or_the_same -> name
     end
   end
 

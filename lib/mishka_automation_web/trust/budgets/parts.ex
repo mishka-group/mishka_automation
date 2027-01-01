@@ -34,7 +34,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   This month: `trust-budget-site`, `trust-budget-spent`, `trust-budget-cap`,
   `trust-budget-projection`, `trust-budget-site-change`, `trust-budget-every-site`,
   `trust-budget-uncounted` (with `trust-budget-prices`; Today has it too), `trust-budget-days` (each `trust-budget-day` with `data-tone`), `trust-budget-limit`,
-  `trust-budget-chips` (each `trust-budget-chip-<all|workflow|team|project|person>`),
+  `trust-budget-chips` (each `trust-budget-chip-<all|workflow|project|person>`),
   `trust-budgets` (the table); Today: `trust-today-spent`, `trust-today-cap`, `trust-today-note`,
   `trust-today-hours` (each `trust-today-hour`), `trust-today-spenders` (each
   `trust-today-spender`, the last `trust-today-rest`); By model: `trust-models-bar`,
@@ -64,7 +64,6 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   @chips [
     {"all", :all},
     {"workflow", :workflows},
-    {"team", :teams},
     {"project", :projects},
     {"person", :people}
   ]
@@ -387,7 +386,6 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
 
   defp chip_name(:all), do: gettext("All")
   defp chip_name(:workflows), do: gettext("Workflows")
-  defp chip_name(:teams), do: gettext("Teams")
   defp chip_name(:projects), do: gettext("Projects")
   defp chip_name(:people), do: gettext("People")
 
@@ -973,9 +971,9 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   defp color(:eval, _index), do: "#3f7cc4"
   defp color(_model, index), do: Enum.at(@colors, rem(index, length(@colors)))
 
-  @doc "The key a model row sends when pressed: `model:<provider>:<model>`, `knowledge`, `tool`, `agent`, `eval` or `other`."
+  @doc "The key a model row sends when pressed: `model:<kind>:<provider's id or any>:<model>`, `knowledge`, `tool`, `agent`, `eval` or `other`."
   @spec key(MishkaAutomation.Spend.Budgets.part_key()) :: String.t()
-  def key({:model, provider, model}), do: "model:#{provider}:#{model}"
+  def key({:model, kind, provider_id, model}), do: "model:#{kind}:#{provider_id}:#{model}"
   def key(kind), do: Atom.to_string(kind)
 
   @doc "The part a pressed row's key names, or nil for one it does not know."
@@ -987,13 +985,19 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   def part_key("other"), do: :other
 
   def part_key("model:" <> rest) do
-    case String.split(rest, ":", parts: 2) do
-      [provider, model] -> {:model, blank(provider), blank(model)}
+    with [kind, provider_id, model] <- String.split(rest, ":", parts: 3),
+         {:ok, provider_id} <- provider_id(blank(provider_id)) do
+      {:model, blank(kind), provider_id, blank(model)}
+    else
       _not_a_model -> nil
     end
   end
 
   def part_key(_unknown), do: nil
+
+  defp provider_id(nil), do: {:ok, nil}
+  defp provider_id("any"), do: {:ok, :any}
+  defp provider_id(id), do: Ecto.UUID.cast(id)
 
   defp blank(""), do: nil
   defp blank(value), do: value
@@ -1019,6 +1023,10 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   defp part_note(%{kind: :eval}), do: gettext("Trying the examples of the workflows")
   defp part_note(%{kind: :other}), do: gettext("The models with less spend")
 
+  # A model's line says whose it is first: two providers of one kind may serve the same model.
+  defp part_note(%{provider_id: id} = part) when is_binary(id),
+    do: [provider_name(part), part |> Map.delete(:provider_id) |> part_note()] |> Enum.join(" · ")
+
   defp part_note(%{jobs: [_job | _more] = jobs, fallback_of: [_other | _others] = others}),
     do:
       gettext("{$jobs} · the fallback of {$others}",
@@ -1032,6 +1040,9 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
     do: gettext("The fallback of {$jobs}", jobs: job_names(jobs))
 
   defp part_note(_model), do: gettext("No job uses it now")
+
+  defp provider_name(%{provider_name: name}) when is_binary(name), do: name
+  defp provider_name(_gone), do: gettext("A provider that was removed")
 
   # The jobs in the order Settings lists them, by their names; one whose plugin is gone, by its key.
   defp job_names(keys) do

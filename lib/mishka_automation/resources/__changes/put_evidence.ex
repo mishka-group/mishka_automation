@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Resources.Changes.PutEvidence do
   alias MishkaAutomation.People
   alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Workflow.Trust
+  alias MishkaCmsCore.Localized
 
   @impl true
   def change(changeset, _opts, context) do
@@ -101,7 +102,7 @@ defmodule MishkaAutomation.Resources.Changes.PutEvidence do
         plain(
           "default",
           gettext_noop("The raise ends on {$day}. Then it goes back to level {$from}."),
-          day: SiteClock.text(until, "%-d %b %Y", changeset.data),
+          day: Localized.date(until, :yMMMd, time_zone: SiteClock.zone(changeset.data)),
           from: changeset.data.decision["from"]
         )
     })

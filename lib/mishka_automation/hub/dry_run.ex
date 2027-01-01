@@ -60,6 +60,7 @@ defmodule MishkaAutomation.Hub.DryRun do
   alias MishkaAutomation.Tools.Handed
   alias MishkaAutomation.Workflow
   alias MishkaAutomation.Workflow.InWords
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
 
   @hidden "•••"
@@ -213,9 +214,9 @@ defmodule MishkaAutomation.Hub.DryRun do
     do: values |> Tuple.to_list() |> Enum.map(&timed(&1, site_id)) |> List.to_tuple()
 
   defp timed(values, site_id) when is_list(values), do: Enum.map(values, &timed(&1, site_id))
-  defp timed(%Date{} = day, _site_id), do: Calendar.strftime(day, "%-d %b %Y")
+  defp timed(%Date{} = day, _site_id), do: Localized.date(day, :yMMMd)
 
-  defp timed(%DateTime{} = at, site_id), do: SiteClock.text(at, "%-d %b %Y, %H:%M", site_id)
+  defp timed(%DateTime{} = at, site_id), do: SiteClock.full(at, site_id)
 
   defp timed(%{} = value, site_id) when not is_struct(value),
     do: Map.new(value, fn {name, held} -> {name, timed(held, site_id)} end)

@@ -447,18 +447,19 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   # The numbers under the bars, as `MishkaAutomation.Run.List.run_counts/3` names them: finished
   # well (a person asked or not, warned ones aside), asked a person, failed, each with no sandbox run,
-  # and all.
+  # and all; the share is of those that ended.
   defp bar_runs(bars) do
     sum = fn key -> Enum.sum_by(bars, &Map.fetch!(&1, key)) end
     well = sum.(:ok) + sum.(:asked)
-    total = sum.(:total)
+    failed = sum.(:failed)
+    ended = well + sum.(:warned) + failed
 
     %{
       well: well,
       asked: sum.(:asked),
-      failed: sum.(:failed),
-      total: total,
-      well_share: if(total > 0, do: well / total)
+      failed: failed,
+      total: sum.(:total),
+      well_share: if(ended > 0, do: well / ended)
     }
   end
 

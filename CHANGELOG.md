@@ -1040,8 +1040,59 @@
 - A card that asks again after "Ask for changes" shows that note and who wrote it. "Reminders and end times" says under
   each field whether its value is this site's, every site's or built in. An answer with a date more than a year past asks
   "Is the year right?" first. Once a card is answered or ended its unread notices leave the bell.
+- The start cards of a paused workflow say that it starts nothing, one that runs in memory says when it last ran, and an
+  event that "Only when" turns away is counted also on a start that answers its caller.
+- A workflow that never ran says "Not run yet" in place of "Healthy", and a paused one offers no "Run now" in the list.
+  "New workflow" starts in the project the list shows, and a page past the last says so with a way back.
+- History names the value and the field after "+ Value from a step". "Check a web address" says where a value in braces
+  goes, and a second Otherwise line beside a Fan out says how steps run side by side.
+- Activity says who changed a workflow's settings and which ones. Saving them keeps a draft the builder saved at the same
+  moment.
 - "What changed" in the Publish window can be written by a model: the spark at the foot of the box compares the draft with
   the live version and fills the field. Nothing is published by it, "Put mine back" gives your own text again, and what you
   type meanwhile stays. The gear beside it picks another model for this window. Settings, Models and providers has the job
   "What changed" for the model that writes it, and "Always this model" so nobody picks another. With no model, or the
   budget spent, the spark is pale and says why.
+- A project that only archived workflows hold says why it has no Delete. Its budget is counted in the question before a
+  delete and goes with it; before, it stayed on Autonomy levels.
+- A project's People say of each person whether its decision cards reach them and how far they may raise a level, and the
+  four roles are described there in the words of the page People. "Close" over a role that was picked and not saved asks
+  first.
+- Taking the only publisher of a project away says what that means: only a full admin of Automation or a master can then
+  publish there.
+- "Give access", "Add a role", a role's "Edit" and "Take this role away" are offered to a publisher in their own projects,
+  when they hold the CMS permission for projects; "Remove from Automation" and "Give the roles back" to a full admin of
+  Automation and a master. Before, others were offered them and refused.
+- People opened from an address with a project names it in the Project box. Before, the box said "All projects".
+- "By model" of the budgets has a line for each provider, with its name. Before, one model on two providers of the same
+  kind was one line. On All sites a model stays one line for a kind of provider.
+- Budgets has no "Teams" chip: a team cannot have a budget yet.
+- The New and Known counts of the findings, and the line that says how many runs they keep, follow the workflow or the
+  check the list is kept to. Before, they stayed those of the whole site.
+- The foot of the Limits says that a workflow's own "Refused calls before its runs are skipped" may also be higher than
+  the site's, as it always was.
+- "Save the role" in a project's People stays inside the person's card. Before, it floated over the next person.
+- The Library says that the tools only a person runs count under "A person's", not under "Never".
+- "Add a server" names the hosts that the app's config lets the hub call without https. Before, it always said "Only https".
+- A tool whose action asks for a permission names it on its Library page, in "Try it" and in "What I get". Before, the page
+  said "Needs: Signed in" and the other two said only that the tool is not offered.
+- A template's try names the people its card would ask ("It would ask: Ana Lee"). Before, it printed the key the step keeps.
+- A try whose check did not go well, such as a page that answered too slowly, says "not well" on that step and in the
+  last line. Before, the step said "done" and the line "It worked".
+- The window "Use" of a template has a Project box. Before, it only said which project the draft goes to. A saved
+  template starts with the project it was saved for.
+- A saved template asks for a connection only when one of its steps signs in with one.
+- "Daily digest" picks its tool from the site's own tools that read records, and asks for one where Mishka Blog is not
+  installed. Before, it was a text box that took a tool nobody has, and only publishing found out.
+- A suite that was only tried by hand says above its cases that "Not run yet" means its own runs, and opens the run of
+  that try. Before, its head said "6 of 6 pass" over six cases that had not run.
+- A suite says "What a run costs isn't known" only for a model that would answer. Before, a second judge with no price was
+  enough, also when the first one reads every answer.
+- The form of a case says when a judge is "proven" and what its "no result" means.
+- The page Coding agents shows "Find flaky tests" among its factory templates. It was only in the gallery.
+- "Finished well" on the Overview and on Runs is the share of the real runs that finished or failed, as a workflow's own
+  share. Before, a try in the sandbox, a stopped run or one that still waits lowered it.
+- "Bots on duty" on the Overview says that Automation has no bots yet. Before, it showed made-up teams and dollars.
+- "Capture a file" takes `refunds.md` also where the media library holds `refunds.csv`: it goes in as `refunds-md`.
+- The days in reminders of a connection, in raises of a level, on cards and in the words of an outside server and of
+  GitHub are written in the reader's language, and so are the month and the weekdays on the Overview.

@@ -1004,7 +1004,7 @@ defmodule MishkaAutomation.Hub.Servers do
         gettext_noop(
           "This server is off: it stopped answering, so the hub does not call it until {$time}."
         ),
-        time: SiteClock.text(at, "%-d %b %Y, %H:%M", server)
+        time: SiteClock.full(at, server)
       )
 
   def sentence(:other_tool, _server),

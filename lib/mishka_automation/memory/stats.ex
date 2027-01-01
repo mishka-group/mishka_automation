@@ -29,6 +29,8 @@ defmodule MishkaAutomation.Memory.Stats do
   yet written.
   """
 
+  require Ash.Query
+
   alias MishkaAutomation.Memory.Plan
 
   @counts MishkaAutomation.Memory.Stats.Counts
@@ -121,6 +123,31 @@ defmodule MishkaAutomation.Memory.Stats do
       end
 
     slid(named(current), before && named(before), weight())
+  end
+
+  @doc """
+  When `workflow` last ran in memory, to the minute, as `actor` may read its counts: now when this node
+  ran it in the last minute, else the newest minute written of any node; nil when it never did.
+  """
+  @spec last_at(map(), map() | nil) :: DateTime.t() | nil
+  def last_at(%{id: id, site_id: site_id}, actor) do
+    case counts(id) do
+      %{started: started} when started > 0 -> DateTime.utc_now()
+      _quiet -> written_at(id, tenant: site_id, actor: actor)
+    end
+  end
+
+  defp written_at(workflow_id, opts) do
+    MishkaAutomation.MemoryStat
+    |> Ash.Query.filter(workflow_id == ^workflow_id and started > 0)
+    |> Ash.Query.sort(minute: :desc)
+    |> Ash.Query.select([:minute])
+    |> Ash.Query.limit(1)
+    |> Ash.read_one(opts)
+    |> case do
+      {:ok, %{minute: minute}} -> minute
+      _none -> nil
+    end
   end
 
   defp named(row),

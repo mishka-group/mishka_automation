@@ -68,7 +68,10 @@ defmodule MishkaAutomationWeb.People.Page do
   @spec site_id(map()) :: String.t() | nil
   def site_id(%{site_id: site_id}), do: site_id
 
-  @doc "The four roles, each with its name and what it allows, lowest first."
+  @doc """
+  The four roles, each with its name and what it allows, lowest first: the one list of their words,
+  which a project's People say too.
+  """
   @spec roles() :: [%{key: atom(), name: String.t(), text: String.t()}]
   def roles do
     [
@@ -90,7 +93,10 @@ defmodule MishkaAutomationWeb.People.Page do
       %{
         key: :publisher,
         name: gettext("Publisher"),
-        text: gettext("Also publishes a version, sets triggers and lowers a level.")
+        text:
+          gettext(
+            "Also publishes a version, sets triggers, lowers a level and manages its people."
+          )
       }
     ]
   end
@@ -225,11 +231,58 @@ defmodule MishkaAutomationWeb.People.Page do
 
   @doc """
   Whether `user` may give a person a role on People: a master, a full admin of Automation, or a
-  publisher of one of the projects of their site (one query, none for the first two). The
-  member's own policies decide each save.
+  publisher of one of the projects of their site who also holds the CMS permission for projects
+  (one query, none for the first two and for who lacks the permission). The member's own policies
+  decide each save.
   """
   @spec manager?(map()) :: boolean()
-  def manager?(user), do: Roster.owner?(user) or Roster.publisher?(site_id(user), user.id)
+  def manager?(user) do
+    Roster.owner?(user) or
+      (Roster.project_area?(user) and Roster.publisher?(site_id(user), user.id))
+  end
+
+  @doc """
+  The projects in which `user` may give, change and take away a role, from the `members` of the site
+  (`person/2`): `:all` for a master and a full admin of Automation, else those they publish in, and
+  none without the CMS permission for projects. No query.
+  """
+  @spec managed(map(), [map()]) :: :all | [String.t()]
+  def managed(user, members) do
+    cond do
+      Roster.owner?(user) ->
+        :all
+
+      Roster.project_area?(user) ->
+        for %{role: :publisher, user_id: id, project_id: project_id} <- members,
+            id == user.id,
+            do: project_id
+
+      true ->
+        []
+    end
+  end
+
+  @doc """
+  The names of the projects whose only publisher is the person `user_id`, from the `members` of the
+  site: whom a role's or a person's removal warns about. No query.
+  """
+  @spec last_publisher_in([map()], String.t()) :: [String.t()]
+  def last_publisher_in(members, user_id) do
+    for {_project_id, [%{user_id: ^user_id} = member]} <-
+          members |> Enum.filter(&(&1.role == :publisher)) |> Enum.group_by(& &1.project_id),
+        do: member.project || gettext("a project")
+  end
+
+  @doc "What taking the last publisher out of `projects` (their names) means, or nil when there is none."
+  @spec last_publisher_text([String.t()]) :: String.t() | nil
+  def last_publisher_text([]), do: nil
+
+  def last_publisher_text(projects) do
+    gettext(
+      "They are the only publisher of {$projects}: after this only a full admin of Automation or a master can publish there and manage its people.",
+      projects: Localized.list(projects)
+    )
+  end
 
   @doc """
   Where a card comes from and who asked: "Publish a post · asked by Lena Fischer". A level card

@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
   alias MishkaAutomation.Workflow
   alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index
-  alias MishkaAutomationWeb.Overview.Page
+  alias MishkaAutomationWeb.Overview.{Page, Parts}
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -279,6 +279,8 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert failed_note(view) == "In 1 workflow, 1 still failing"
       assert value(view, "overview-band-waiting") == "1"
       assert value(view, "overview-pulse-asked") == "1"
+      assert value(view, "overview-pulse-well") == "66.7%"
+      assert has_element?(view, "[data-testid=overview-bots-none]", "Automation has no bots yet.")
 
       assert href(view, "overview-band-workflows") == "/admin/dashboard/automation/workflows"
 
@@ -328,16 +330,32 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert Enum.sum_by(week, & &1.failed) == 1
     end
 
+    # Only English is among the languages a test has, so this holds the words, not a second language.
+    test "the month and the days under the bars are written by the calendar of the language",
+         ctx do
+      {:ok, bars} = Page.pulse(ctx.admin, "7d")
+      monday = Enum.map(bars, &%{&1 | at: ~U[2027-03-01 06:00:00Z], now?: false})
+
+      html = render_component(&Parts.pulse/1, pulse: "7d", bars: monday)
+      assert unmarked(html) =~ "Mon 06:00: "
+      assert Index.month_name(~D[2027-03-01]) == "March"
+    end
+
     test "the three numbers under the bars count the runs the bars draw, in either span", ctx do
       start = RunList.since("24h", DateTime.utc_now(), RunList.zone(ctx.site.id))
       run!(ctx, ctx.failing, %{state: :failed, inserted_at: start})
       run!(ctx, ctx.healthy, %{state: :succeeded, asked: true, inserted_at: start})
+      # None of these ended for real, so none is in the share.
+      run!(ctx, ctx.healthy, %{state: :succeeded, sandbox: true})
+      run!(ctx, ctx.healthy, %{state: :running})
+      run!(ctx, ctx.healthy, %{state: :cancelled})
 
       for span <- ["24h", "7d"] do
         {:ok, %{bars: bars, runs: runs}} = Page.fetch(:pulse, ctx.admin, span)
         assert runs.failed == Enum.sum_by(bars, & &1.failed), span
         assert runs.asked == Enum.sum_by(bars, & &1.asked), span
         assert runs.failed == 2
+        assert_in_delta runs.well_share, 3 / 5, 0.001
       end
 
       view = open(ctx.admin)

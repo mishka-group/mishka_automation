@@ -4,15 +4,20 @@
 
 defmodule MishkaAutomation.TriggerChange do
   @moduledoc """
-  A change of a webhook trigger's secret (#56): a person made a new one (`secret_replaced`), so
-  the old address and signature stopped. It keeps who did it (`by`), when (`at`), the trigger, its
-  workflow and the trigger's title at that moment, never the secret, sealed or not. One row is one
-  line of the core's activity log (`MishkaAutomation.Activity.TriggerChanges`).
+  A change a person made by hand that the core's activity log says in one line
+  (`MishkaAutomation.Activity.TriggerChanges`), with who did it (`by`) and when (`at`):
 
-  A row is written only inside the trigger's own `:new_secret` action
-  (`MishkaAutomation.Resources.Changes.SecretReplaced`), so the new secret and its line are kept
-  together or not at all: `:record` passes only that way, and no person may call it. The history
-  is append only and outlives its trigger: `trigger_id` points at no row.
+    * `secret_replaced` (#56): a webhook trigger got a new secret, so the old address and signature
+      stopped. It keeps the trigger, its workflow and the trigger's title at that moment, never the
+      secret, sealed or not.
+    * `settings_changed`: a workflow's settings were saved. It keeps the workflow, its name at that
+      moment and which settings changed (`fields`), never their values.
+
+  A row is written only inside the action that makes the change, the trigger's `:new_secret`
+  (`MishkaAutomation.Resources.Changes.SecretReplaced`) or the workflow's `:update_settings`
+  (`MishkaAutomation.Resources.Changes.PutSettings`), so the change and its line are kept together
+  or not at all: `:record` passes only that way, and no person may call it. The history is append
+  only and outlives its trigger: `trigger_id` points at no row.
   """
 
   use Ash.Resource,
@@ -46,8 +51,8 @@ defmodule MishkaAutomation.TriggerChange do
     defaults [:read]
 
     create :record do
-      description "Keeps one line of a trigger's history; only the trigger's `:new_secret` writes it."
-      accept [:trigger_id, :workflow_id, :title, :kind, :by_id]
+      description "Keeps one line of the history; only the trigger's `:new_secret` and the workflow's `:update_settings` write it."
+      accept [:trigger_id, :workflow_id, :title, :kind, :fields, :by_id]
     end
   end
 
@@ -74,21 +79,29 @@ defmodule MishkaAutomation.TriggerChange do
   attributes do
     uuid_v7_primary_key :id
 
-    attribute :trigger_id, :uuid, allow_nil?: false, public?: true
+    attribute :trigger_id, :uuid, public?: true
     attribute :workflow_id, :uuid, allow_nil?: false, public?: true
 
     attribute :title, :string do
       allow_nil? false
       public? true
       constraints max_length: 200, allow_empty?: true
-      description "The trigger's title when it changed."
+      description "The trigger's title, or the workflow's name, when it changed."
     end
 
     attribute :kind, :atom do
       allow_nil? false
       public? true
       default :secret_replaced
-      constraints one_of: [:secret_replaced]
+      constraints one_of: [:secret_replaced, :settings_changed]
+    end
+
+    attribute :fields, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+
+      description "The settings that changed, by their names in `MishkaAutomation.Workflow.Page.SettingsForm`."
     end
 
     create_timestamp :at, public?: true

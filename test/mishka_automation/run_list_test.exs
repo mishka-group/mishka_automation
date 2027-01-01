@@ -314,7 +314,9 @@ defmodule MishkaAutomation.RunListTest do
 
     assert %{running: 1, failed: 2, failed_workflows: 2, well: 1, sandbox: 2, total: 6} = tiles
     assert %{waiting: 0, workflows: 2} = tiles
-    assert_in_delta tiles.well_share, 1 / 6, 0.001
+    # One of the three real runs that ended; the one that runs and the two tries are left out.
+    assert_in_delta tiles.well_share, 1 / 3, 0.001
+    assert_in_delta RunList.run_counts(ctx.admin, "today").well_share, 1 / 3, 0.001
 
     assert_received {[:mishka_cms, :automation_runs, :tiles], ^ref, %{total: 6},
                      %{range: "today"}}

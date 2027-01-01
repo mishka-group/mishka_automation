@@ -398,6 +398,13 @@ defmodule MishkaAutomation.PipeColourTest do
                &(&1 =~ "Start already has an Otherwise line. Give this one a condition.")
              )
 
+      split = [%{"id" => "both", "group" => "start", "type" => "fan_out", "name" => "Both"}]
+
+      assert Enum.any?(
+               problems(%{two | "steps" => split}),
+               &(&1 =~ "put them in one group and set it to Together.")
+             )
+
       looped = %{
         @two
         | "pipes" => [
