@@ -754,7 +754,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {BlockRule, [:master_get], @one_row},
           {TriggerChange, :all, "a trigger's history, " <> @line <> ", Trigger :new_secret"},
           {ToolChange, [:read], "read through the core's activity log"},
-          {ToolChange, [:cards_ended], @engine},
+          {ToolChange, [:cards_ended, :plugin_settings], @engine},
           {ScriptSitesChange, [:read], "read through the core's activity log"},
           {MemoryAction, [:read], "read through the core's activity log"},
           {MemoryAction, [:record], @engine},

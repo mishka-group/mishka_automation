@@ -36,6 +36,12 @@
   levels 3 and 4 say "Opens after 30 runs at level 2, the last 20 all good. Then a person says yes.", in the numbers of the
   site's own rule. Each card has an example, and a help under them tells what a good run is. Level 3 says that today it
   asks as level 2 does. Before, the closed cards said "Needs evidence first".
+- "Change the rule" on Autonomy levels opens the site's rule in a drawer on that page, with the workflows that have their
+  own rule under it. A change of it, and of any plugin's settings, is a line of the activity log with what changed.
+- A workflow may have its own rule to go up and to drop, on its Trust tab: the runs before it may ask, the last ones in a
+  row, and the failed or held runs that lower it. It wins over the site's. A publisher sets one as strict as the site's or
+  stricter; an easier number takes a master or the site's owner, a reason, and a workflow that is not failing. The level
+  history keeps each change. Hosts run `mix ash.codegen` and `mix ash.migrate` for a new column.
 - Lowering or raising a level, a level that drops by itself, and the memory switch keep what the editor saved at the same
   moment. Before, the draft went back to what it was when the page had read it.
 - "Raise anyway" on a workflow's Trust tab: a master or the site's owner raises it one level before its rule is met,
