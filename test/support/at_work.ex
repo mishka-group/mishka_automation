@@ -26,6 +26,9 @@ defmodule MishkaAutomation.Test.AtWork do
       waits: true,
       outcomes: ["ok"]
 
+    @impl MishkaAutomation.StepType
+    def reads(_settings), do: []
+
     @impl Jido.Action
     def run(_params, context), do: MishkaAutomation.Test.AtWork.work(context)
   end

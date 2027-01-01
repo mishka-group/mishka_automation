@@ -17,6 +17,8 @@
   ([#397](https://github.com/mishka-group/mishka_automation/issues/397)); limits for writers
   ([#392](https://github.com/mishka-group/mishka_automation/issues/392)).
 - **For who adds a guest's run**: `Guard.Visitor` is the one place that says what such a run may read.
+- **Checks**: the whole suite, lint and Dialyzer on GitHub for the branch; the tests it found red passed after their fix.
+  Not opened in a browser.
 - **Queries**: none more on a run (`guard/words_in_runs_test.exs` "the marks cost a run no query").
 - **Migration**: one, `words_from_outside` (`touched` on step runs and gathered events), by `mix ash.codegen` in the host.
 - **Guessed**: nothing.
