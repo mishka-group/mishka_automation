@@ -24,6 +24,9 @@
 - **What it cost and how far it came**: `Evals.CheckSpend.month/1` adds up the 30 days in three queries, read with the
   page's numbers. `Checks.Path` draws the six marks of a lesson and of a prompt version. `Learning.Prompts.suite/2` says what
   a change is tried on.
+- **Agents**: `Checks.Agent` with its body `Resources.Actions.ChecksAgent`, the tools in `Hooks.HubTools`, the group in
+  `Hooks.HubGroups`. `Knowledge.Lesson.suggest/3` keeps a proposal. A tool for the lessons of a place (`lessons.active`) needs
+  the one read of #422.
 - **Files for agents**: `CHANGELOG.md`, `GLOSSARY.md`, `docs/mcp-hub.md`, `docs/knowledge.md`, `docs/testing-plugins.md`, `docs/INDEX.md`, guide 11's text and ADR 0102 and 0103
   updated. `TODO.md`, `usage-rules/` and `FRICTION.md` not needed.
 - **Next**: the rest of #420, and new pictures for guide 11.

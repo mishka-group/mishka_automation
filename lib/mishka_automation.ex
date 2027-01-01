@@ -221,6 +221,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Knowledge.Agent
     resource MishkaAutomation.Run.Agent
     resource MishkaAutomation.Receipts.Agent
+    resource MishkaAutomation.Checks.Agent
 
     resource MishkaAutomation.CodingMachine do
       define :list_coding_machines, action: :list

@@ -46,6 +46,9 @@
     to be read, and what evals cost this month. A judge's rule that only warns leads to where more answers are marked.
   - An example of a workflow that fails leads to what could fix it: the lessons of the step, its prompt versions and what
     its checks found.
+  - An agent reads the checks over the MCP hub: `checks.packs`, `checks.findings`, `checks.finding`, `checks.week` and
+    `lessons.read`, in the new group `checks`. With `lessons.propose` it proposes a lesson, which waits for a person. Approving
+    a lesson, marking a finding as known and weakening a check stay a person's.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
     workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other

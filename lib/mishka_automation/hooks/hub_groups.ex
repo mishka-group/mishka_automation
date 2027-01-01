@@ -14,6 +14,8 @@ defmodule MishkaAutomation.Hooks.HubGroups do
     * `dev`: Automation's own tools (workflows, runs, decisions), for staff, listed in full;
     * `knowledge`: Knowledge (#240): `knowledge.search`, `knowledge.ask` and `knowledge.save`,
       and the actions of its memories, notes, searches and spaces, for staff, listed in full;
+    * `checks`: Checks and learning (#420): the packs, the findings, the week's numbers and the lessons, with
+      the run and the workflow they name, for staff, listed in full;
     * `account`: the tools an extension opens to every signed-in user of a site (their own
       orders, their own downloads), for site users when the site allows them (#176); only the
       ones that read (`reads_only`), so a buyer's key never changes anything; in search mode.
@@ -36,6 +38,8 @@ defmodule MishkaAutomation.Hooks.HubGroups do
   @knowledge ~w(automation:knowledge_memory automation:knowledge_note automation:knowledge_item
                 automation:knowledge_search automation:knowledge_read automation:knowledge_note_day
                 automation:knowledge_space)
+
+  @checks ~w(runs.read workflows.read)
 
   @impl true
   def call(%{groups: groups} = data) when is_list(groups),
@@ -81,6 +85,13 @@ defmodule MishkaAutomation.Hooks.HubGroups do
         label: gettext_noop("Knowledge"),
         summary: gettext_noop("Search, ask and keep notes."),
         also: @knowledge
+      },
+      %{
+        key: "checks",
+        mode: :full,
+        label: gettext_noop("Checks and learning"),
+        summary: gettext_noop("What the checks found, and the lessons."),
+        also: @checks
       },
       %{
         key: "account",

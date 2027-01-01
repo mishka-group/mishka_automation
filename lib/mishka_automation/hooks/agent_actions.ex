@@ -94,6 +94,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * **A receipt by its id and the latest ones** (`Receipt :get_by_receipt_id`, `:recent`, #83):
       the hand-written `receipts.read` and `receipts.recent` (`MishkaAutomation.Receipts.Agent`) are
       the one way, and find a receipt that is not saved yet.
+    * **Checks and learning for an agent** (`MishkaAutomation.Checks.Agent`, #420): the hand-written
+      `checks.*` and `lessons.*` are its actions' own.
     * **A theme's copy** (`MishkaAutomation.Theme.Agent`, `MishkaAutomation.ThemeImport`, #215):
       the hand-written `themes.*` tools are its actions' own.
     * **Knowledge's writes with a tool of their own**: a note's add (`KnowledgeNote :add`,
@@ -500,6 +502,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {MishkaAutomation.Run.Agent, :all, "a run's answer, hand-written: runs.answer"},
           {MishkaAutomation.Receipts.Agent, :all,
            "the receipts' own tools, hand-written: receipts.read and receipts.recent"},
+          {MishkaAutomation.Checks.Agent, :all,
+           "Checks and learning's own tools, hand-written: checks.packs, .findings, .finding and .week, lessons.read and .propose"},
           {MishkaAutomation.Theme.Agent, :all,
            "a theme's copy, hand-written: themes.export, .compare, .import, .publish and .undo"},
           {MishkaAutomation.ThemeImport, :all,
