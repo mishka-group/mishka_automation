@@ -620,7 +620,9 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       for {conn, title} <- [{ctx.conn, "Sort the list"}, {ctx.master_conn, "Sort it again"}] do
         view = open(conn)
         form = plain!(view)
-        assert has_element?(view, @skills)
+        # The editor's colours are on this page too, or the picker would be drawn in none.
+        in_colours = "#coding-task-window [data-role=pb-theme] [data-testid=ai-picks-skills]"
+        assert has_element?(view, in_colours)
         view |> element(@skills <> " [data-testid=ai-pick-add]") |> render_click()
         _read = render_async(view)
         row = @skills <> " [data-testid=ai-pick-row][data-name='house-style']"

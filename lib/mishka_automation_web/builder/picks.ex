@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.Builder.Picks do
 
   alias MishkaAutomation.Builder.Shelf
   alias MishkaAutomationWeb.FormState
+  alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Localized
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Messages
@@ -61,36 +62,51 @@ defmodule MishkaAutomationWeb.Builder.Picks do
         viewer: defaults[:actor] || Map.get(state, :current_user),
         level: defaults[:level],
         about: about(state, defaults),
+        editor?: editor?(defaults),
         open?: defaults[:adding?] == true,
         form_id: assigns.static.id
       )
 
     ~H"""
     <div data-role="automation-own-label">
-      <.live_component
-        module={__MODULE__}
-        id={"#{@form_id}-#{@kind}"}
-        kind={@kind}
-        form_id={@form_id}
-        value={@value}
-        site_id={@site_id}
-        viewer={@viewer}
-        level={@level}
-        about={@about}
-        reader={@reader}
-        start_open?={@open?}
-        disabled={@disabled}
-      />
+      <.colours editor?={@editor?}>
+        <.live_component
+          module={__MODULE__}
+          id={"#{@form_id}-#{@kind}"}
+          kind={@kind}
+          form_id={@form_id}
+          value={@value}
+          site_id={@site_id}
+          viewer={@viewer}
+          level={@level}
+          about={@about}
+          reader={@reader}
+          start_open?={@open?}
+          disabled={@disabled}
+        />
+      </.colours>
     </div>
     """
   end
+
+  # The editor's page holds the `--pb-*` colours; a form of another page brings them along.
+  defp colours(%{editor?: true} = assigns), do: ~H"{render_slot(@inner_block)}"
+
+  defp colours(assigns),
+    do: ~H"<Shell.theme dark={:filter}>{render_slot(@inner_block)}</Shell.theme>"
+
+  # The editor's own forms say who opened them.
+  defp editor?(defaults), do: is_map_key(defaults, :actor)
 
   defp reader(%{ui: %{extra: %{reader: :agent}}}), do: :agent
   defp reader(_field), do: :model
 
   # What `Shelf.read/4` asks: the workflow of a step, or the project of a task that has none.
-  defp about(_state, %{workflow_id: id, actor: _builder}), do: [workflow_id: id]
-  defp about(state, _page), do: [project_id: project(FormState.value(state, :project_id, nil))]
+  defp about(state, defaults) do
+    if editor?(defaults),
+      do: [workflow_id: defaults[:workflow_id]],
+      else: [project_id: project(FormState.value(state, :project_id, nil))]
+  end
 
   defp project(none) when none in [nil, ""], do: nil
   defp project(id), do: id
@@ -275,7 +291,7 @@ defmodule MishkaAutomationWeb.Builder.Picks do
           phx-target={@myself}
           aria-expanded={to_string(@open?)}
           aria-controls={@id <> "-panel"}
-          class="h-[30px] flex-none whitespace-nowrap rounded-[9px] border-0 bg-(--pb-focus) px-[11px] text-[11.5px] font-bold text-white"
+          class="h-[30px] flex-none whitespace-nowrap rounded-[9px] border-0 bg-(--pb-focus) px-[11px] text-[11.5px] font-bold text-(--pb-on-signal)"
           data-testid="ai-pick-add"
         >
           {add_words(@kind, @open?)}
@@ -360,7 +376,7 @@ defmodule MishkaAutomationWeb.Builder.Picks do
               aria-hidden="true"
               class={[
                 "mt-0.5 grid size-4 flex-none place-items-center rounded-[5px] border text-[10px] font-bold",
-                (entry.name in @picked && "border-(--pb-focus) bg-(--pb-focus) text-white") ||
+                (entry.name in @picked && "border-(--pb-focus) bg-(--pb-focus) text-(--pb-on-signal)") ||
                   "border-(--pb-border-hover) bg-(--pb-float)"
               ]}
             >
