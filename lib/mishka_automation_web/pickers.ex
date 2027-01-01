@@ -223,12 +223,38 @@ defmodule MishkaAutomationWeb.Pickers do
   `MishkaAutomationWeb.PersonFilterSearch` read every people picker through it.
   """
   @spec telling_apart(map()) :: map()
-  def telling_apart(field) do
+  def telling_apart(%{resource: User} = field) do
     scope = Map.get(field, :load)
 
     Map.put(field, :load, fn query, state ->
       query |> scoped(scope, state) |> count_namesakes(master?(state))
     end)
+  end
+
+  def telling_apart(field), do: field
+
+  @doc """
+  A page of a people picker whose search box holds `text`: the people `search_people/2` finds, each
+  told apart as `telling_apart/1` reads them. `loader` is the gervaz relation loader of the form or
+  of the table that asks, and answers as it does.
+  """
+  @spec search_told(module(), map(), map(), String.t(), keyword()) :: term()
+  def search_told(loader, field, state, text, opts) do
+    told = telling_apart(field)
+
+    searched =
+      Map.put(field, :load, fn query, state ->
+        query |> search_people(text) |> told.load.(state)
+      end)
+
+    loader.load_paginated_options(
+      searched,
+      state,
+      User,
+      loader.resolve_display_field(field, User),
+      Keyword.get(opts, :page, 1),
+      nil
+    )
   end
 
   defp scoped(query, scope, state) when is_function(scope, 2), do: scope.(query, state)
