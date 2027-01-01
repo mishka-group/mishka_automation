@@ -845,7 +845,8 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
-  # Whether the action takes the call's arguments, as it will run once approved.
+  # Whether the action takes the call's arguments, as it will run once approved. An edit of the site's
+  # assistant is tried on the page of the person who asked it.
   defp taken(caller, tool, args, site_id) do
     {tenant, args} = Tool.on_site(tool, site_id, Map.delete(args, "site"))
 
@@ -855,6 +856,14 @@ defmodule MishkaAutomation.Hub.Call do
       context: %{shared: shared(caller, %{approved: true})}
     ]
 
+    case AskedDocument.checked(tool, args, Map.new(opts)) do
+      :none -> by_its_action(tool, args, opts)
+      :ok -> {:ok, nil}
+      {:error, sentence} -> {:refused, {:check, sentence}}
+    end
+  end
+
+  defp by_its_action(tool, args, opts) do
     case DryRun.check(tool, args, opts) do
       {:ok, built} ->
         {:ok, built}

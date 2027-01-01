@@ -64,7 +64,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   A call that asks waits for a person on the step's card (`MishkaAutomation.AI.StepType.Agent.Review`);
   approved, it runs through the hub's door with `asked: true`, as the person who started the
-  run, on the run's site. In a sandbox try only reads run. A call whose result a turn kept is
+  run, on the run's site. In a sandbox try only reads run, and nobody is asked, but by the assistant of
+  the page editor (`MishkaAutomation.AI.Assistant.Card`). A call whose result a turn kept is
   never run again: the loop reads it from the turn's messages.
 
   ## Each call runs once
@@ -86,6 +87,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.AI.Assistant.Card
   alias MishkaAutomation.AI.Skills
   alias MishkaAutomation.AI.StepType.Extract
   alias MishkaAutomation.AssistantMessage
@@ -246,13 +248,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   # Always a call of a run: a run without its origin has no caller, so none goes to the door as an
   # agent from outside would.
-  defp caller(%{actor: %{id: _id} = user, site_id: site_id, origin: %{} = origin}) do
+  defp caller(%{actor: %{id: _id} = user, site_id: site_id, origin: %{} = origin} = context) do
     case Caller.builder(%{
            user: user,
            site_id: site_id,
            group: "all",
            read_only: false,
-           origin: origin
+           origin: in_page_editor(origin, context)
          }) do
       {:ok, caller} -> {:ok, caller}
       {:error, _errors} -> :error
@@ -260,6 +262,12 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   end
 
   defp caller(_context), do: :error
+
+  # Asked once for the step, and only of a sandbox run, which an answer's is.
+  defp in_page_editor(origin, %{sandbox: true, run_id: run_id, site_id: site_id}),
+    do: Map.put(origin, :page_editor, Card.asks?(run_id, site_id))
+
+  defp in_page_editor(origin, _context), do: origin
 
   # The step's tools the person may use now, and the names of the ones they may not, each by the
   # name a provider takes, given in the step's own order, and why each of those is left out.
@@ -605,21 +613,33 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
         Call.not_let(plan.caller, entry.name, args, "check")
         keep(%{id: call.id, refused: sentence})
 
-      :ask when plan.sandbox ->
+      :ask ->
+        put_to_person(call, plan)
+
+      :go ->
+        keep(%{id: call.id, asked: false})
+    end
+  end
+
+  # A sandbox try asks nobody, but for the assistant of the page editor: its person is there.
+  defp put_to_person(call, %{sandbox: true, about: %{run_id: run_id, site_id: site_id}} = plan) do
+    case Card.asks?(run_id, site_id) do
+      true ->
+        put_to_person(call, %{plan | sandbox: false})
+
+      false ->
         state(call.id, "refused")
 
         keep(%{
           id: call.id,
           refused: gettext("In a sandbox try nobody is asked, so this tool does not run.")
         })
-
-      :ask ->
-        state(call.id, "asked")
-        :ask
-
-      :go ->
-        keep(%{id: call.id, asked: false})
     end
+  end
+
+  defp put_to_person(call, _plan) do
+    state(call.id, "asked")
+    :ask
   end
 
   # A plugin may make a call stricter, never looser, and one that fails refuses it.
@@ -680,7 +700,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   when a person approved it). A read that a try of the same eval case made before is answered as it was then. A write in a sandbox try is not run, but for the calls the
   site's assistant is there for (`MishkaAutomation.AI.Assistant`), in the run of an answer that is still
   working, which the builder holds to what it was asked about: on a workflow `workflows.apply` and
-  `workflows.try`, itself a sandbox run, and in the page editor `builder:document:apply`.
+  `workflows.try`, itself a sandbox run, and in the page editor `builder:document:apply` and what a person
+  said yes to (`MishkaAutomation.AI.Assistant.Card`).
   """
   @spec run(plan(), map(), map()) :: {:ok, String.t()} | {:error, String.t()}
   def run(plan, entry, args) do
@@ -691,7 +712,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     end
   end
 
-  defp ran(%{sandbox: true} = plan, %{effect: effect} = entry, args, call)
+  # In a sandbox only the page editor's assistant asks, so a yes is a person's to one of its calls.
+  defp ran(%{sandbox: true} = plan, %{effect: effect} = entry, args, %{asked: false} = call)
        when effect != :none do
     case answers?(plan, entry) do
       true ->

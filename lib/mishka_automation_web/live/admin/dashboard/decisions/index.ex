@@ -1952,8 +1952,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         "This is exactly what the run will use. Nothing changes between this view and the action."
       )
 
-  defp drawer_workflow({:card, %{decision: %{"workflow_id" => id}}}) when is_binary(id), do: id
+  defp drawer_workflow({:card, %{decision: %{} = decision}}), do: shown_workflow(decision)
   defp drawer_workflow(_drawer), do: nil
+
+  # The draft behind a card of the page editor's assistant is hidden: it has no page to open.
+  defp shown_workflow(%{"assistant_for" => id}) when is_binary(id), do: nil
+  defp shown_workflow(decision), do: decision["workflow_id"]
 
   attr(:drawer, :any, required: true)
   attr(:me, :string, required: true)
@@ -2508,7 +2512,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         options: options,
         fields: if(options, do: [], else: Parts.fields(card)),
         ok_text: ok_text(card.card_class, d["kind"]),
-        workflow_id: d["workflow_id"]
+        workflow_id: shown_workflow(d)
       )
 
     ~H"""

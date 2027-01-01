@@ -211,6 +211,10 @@ defmodule MishkaAutomation.Topics do
   @spec cards(String.t()) :: [String.t()]
   def cards(site_id), do: ["automation:wait:#{site_id}:changed"]
 
+  @doc "The same of one run, for a page that shows the card its run waits on."
+  @spec cards_of_run(String.t()) :: [String.t()]
+  def cards_of_run(run_id), do: ["automation:wait:run:#{run_id}"]
+
   @doc "The blocklist of a site (`MishkaAutomation.BlockRule`): a rule added or lifted."
   @spec block_rules(String.t()) :: [String.t()]
   def block_rules(site_id), do: ["automation:block_rule:#{site_id}:changed"]

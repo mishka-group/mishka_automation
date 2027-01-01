@@ -23,8 +23,11 @@ defmodule MishkaAutomation.Builder.Pictures do
 
   ## Who may
 
-  Whoever `media.find` is offered to: the media area's permission, and the hub's rules on that tool
-  (`allowed/1`). Anyone else is told so, and nothing is placed.
+  Whoever `media.find` is offered to (`allowed/1`): a holder of the media area's permission, as the hub
+  asks of everybody. In the page editor's assistant the person who asks may do what they may do there by
+  hand, so who picks a picture from the editor's Assets sheet finds and places one here too, without that
+  permission (`by_hand?/2`, the one place of this rule). The hub's rules on the tool are judged after it, so
+  "Never allowed" holds in both. Anyone else is told so, and nothing is placed.
 
   ## An address nobody gave
 
@@ -41,7 +44,9 @@ defmodule MishkaAutomation.Builder.Pictures do
   require Ash.Query
 
   alias MishkaAutomation.Builder.{Fitting, PageComponents}
+  alias MishkaAutomation.Guard.Clean
   alias MishkaAutomation.Hub.{Caller, Catalog}
+  alias MishkaAutomation.Scope
   alias MishkaCmsCore.Runtime.Authoring.Tree
   alias MishkaCmsCore.Runtime.Authoring.Tree.{Node, Serializer}
   alias MishkaCmsCore.Runtime.Media
@@ -165,12 +170,16 @@ defmodule MishkaAutomation.Builder.Pictures do
   defp of_site(%{actor: actor, site_id: site_id}),
     do: Ash.Query.for_read(Media, :read, %{}, actor: actor, tenant: site_id)
 
+  # Words that came with a file are data: a model reads what a person would see of them.
   defp told(media) do
-    Map.merge(
-      %{picture: mark(media.id), name: media.name, alt: alt(media), folder: folder(media)},
-      size(media.dimensions)
-    )
-    |> Map.reject(fn {_key, value} -> is_nil(value) end)
+    words =
+      for {key, "" <> text} <- [name: media.name, alt: alt(media), folder: folder(media)],
+          into: %{},
+          do: {key, Clean.text(text)}
+
+    %{picture: mark(media.id)}
+    |> Map.merge(words)
+    |> Map.merge(size(media.dimensions))
   end
 
   defp folder(%{media_category: %{name: name}}), do: name
@@ -261,6 +270,18 @@ defmodule MishkaAutomation.Builder.Pictures do
   end
 
   ## Who may
+
+  @doc """
+  Whether `caller` may use the tool named `name` though it holds none of its permissions: `media.find`
+  alone, for the assistant that answers in the page editor, when the person may read the library there by
+  hand. That it is this assistant is on its `origin` (`:page_editor`), which the Agent step writes and no
+  caller can. No query.
+  """
+  @spec by_hand?(String.t(), Caller.t()) :: boolean()
+  def by_hand?(@tool, %Caller{user: %{} = person, origin: %{page_editor: true}, site_id: site_id}),
+      do: Scope.may?(Media, :read, person, site_id)
+
+  def by_hand?(_another_tool, _caller), do: false
 
   @doc "Whether `media.find` is offered to the person the call is for, or the sentence that says why not."
   @spec allowed(ctx()) :: :ok | {:error, String.t()}

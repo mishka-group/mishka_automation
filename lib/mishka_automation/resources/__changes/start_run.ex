@@ -122,7 +122,8 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
           current_step_id: entry.id,
           steps_total: definition |> Draft.own_steps(key) |> length(),
           deadline_at: deadline(workflow.max_run_seconds, defaults),
-          waiting_counts: defaults.runs.count_waiting,
+          # A hidden draft (a question, a try) has somebody waiting for it: its limit is for its work alone.
+          waiting_counts: defaults.runs.count_waiting and not workflow.template_try,
           input: input,
           stand_ins: stand_ins
         })

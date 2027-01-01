@@ -163,6 +163,10 @@ Two reads for an agent that edits a page with `builder:document:apply`, in the g
 `media:<id>` as the `src` of an edit is written out before the edit is made: the address, the sizes and the
 alt text of the library. A picture the person may not use, or of another site, refuses the call.
 
+The assistant of the page editor is not an agent from outside: it finds pictures for whoever can pick one from the
+editor's Assets sheet by hand, also without the media library's permission (`Builder.Pictures.by_hand?/2`, the
+one place of the rule). A rule "Never allowed" on `media.find` holds in both.
+
 ```json
 {"kind": "insert", "index": 0, "template": "<img src=\"media:0199c1e2-0000-7000-8000-000000000001\" class=\"w-full\" />"}
 ```

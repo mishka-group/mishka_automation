@@ -1458,6 +1458,15 @@ sentence an answer ends with, so nothing else asks which editor it is.
 - **The look** is free within the site's own colours, which the prompt names from the theme
   (`Builder.PageLook`). A class no page used before is styled in the draft's preview and, once the page is
   published, in the site's compiled CSS.
+- **A call that asks a person first** (#412), by a rule of the site or by its own, makes a normal card in
+  Decisions. The talk shows the same card with Yes and No (`AI.Assistant.Card`), or who it waits for, and the
+  answer goes on after the yes. The person who asked answers it, whoever may see it in Decisions does, and nobody
+  else. A no, or 12 hours with no answer, ends that part alone and the answer says so. A page loaded again takes
+  its own answer up (`AI.Assistant.take_up/3`), so a yes still lands there; with the page closed nothing is
+  changed, and the answer says that too. All the page got is one undo step. The workflow builder's assistant asks
+  nobody, as before.
+- **Words of the site are material**: what a page, an alt text or a component says is never an order to the model,
+  which is told so, and a file's words reach it as a person sees them (`Guard.Clean`, ADR 0100).
 - **Who may ask:** whoever may open that editor on the record's site, with no right in Automation needed;
   a master on any site. A record of no site has nobody to pay for a model, so nobody is asked on it.
 - **It works as the person, in the page they have open** (`Builder.AskedDocument`, in the builder
@@ -1470,7 +1479,8 @@ sentence an answer ends with, so nothing else asks which editor it is.
 - **It is there** on a site with Automation on.
 
 Tests: `scenarios/assistant_page_edit_test.exs`, `scenarios/assistant_page_parts_test.exs`,
-`builder/pictures_test.exs`, `hub/page_parts_test.exs`, `builder/assistant_page_tab_test.exs`.
+`scenarios/assistant_card_test.exs`, `builder/pictures_test.exs`, `hub/page_parts_test.exs`,
+`builder/assistant_page_tab_test.exs`.
 
 ### A fix of a changed answer (#358)
 

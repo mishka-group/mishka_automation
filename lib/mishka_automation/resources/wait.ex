@@ -643,6 +643,8 @@ defmodule MishkaAutomation.Wait do
 
     publish_all :create, [:site_id, "changed"]
     publish_all :update, [:site_id, "changed"]
+    publish_all :create, ["run", :run_id]
+    publish_all :update, ["run", :run_id]
   end
 
   # A card says to each reader what they may open; what only the engine reads, and the reads of
