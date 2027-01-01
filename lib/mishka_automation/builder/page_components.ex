@@ -12,12 +12,12 @@ defmodule MishkaAutomation.Builder.PageComponents do
   is the palette's too (`MishkaCmsBuilder.PaletteEntry.template/3`), with what the component needs to be
   drawn.
 
-  An answer holds the #{3} that fit best, in at most #{12_000} letters, and the names of the others:
+  An answer holds the three that fit best, in at most 12,000 letters, and the names of the others:
 
     * `name`, `what` it is and whether it is the site's `own`;
     * `call`, HEEx an `insert` of `builder:document:apply` takes;
     * `attributes`: each `name`, its `type` when it is no text, whether it is `needed`, its `default`,
-      its `choices` and its `help`. Past #{30} the rest are named in `more`;
+      its `choices` and its `help`. Past thirty the rest are named in `more`;
     * `slots`: what goes between its tags as `<:name>`, and `inner_block` for what goes there plainly.
 
   Two queries: the names, then the ones it tells.

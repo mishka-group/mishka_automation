@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Builder.PageLook do
 
   They are read from the `@theme` blocks the editor's preview is drawn with
   (`MishkaCmsCore.Runtime.RuntimePreview.theme_source/1`), the site's own and the shared ones, a query each.
-  A kit names hundreds, a shade for each state of a button: the #{40} with the shortest names are the
+  A kit names hundreds, a shade for each state of a button: the forty with the shortest names are the
   ones a page is made of, and the rest are left out.
   """
 
