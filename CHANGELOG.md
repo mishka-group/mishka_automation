@@ -76,6 +76,8 @@
   sheet by hand gets it from the assistant too, also without the permission for the library.
   An address of a picture nobody gave is refused. An agent connected to the site finds both with `media.find` and
   `components.find`. Before, the assistant could place no picture and copied a component's markup.
+- The page assistant's answers are easier to read: one line for the new look of a part, no ids, and the media library is
+  offered only when no picture was found. A picture it places loads the file that fits its place, not always the widest.
 - Knowledge reads a note's Markdown as GitHub does: a title with a line under it, a quote, indented code, a dividing line,
   a small table (`| - |`) and "# Learn C#" are read right, and a text a page or a table brings in is never taken for a
   heading or a list. A CSV file may separate by semicolons beside commas in quotes and may end its lines as old Macs do.

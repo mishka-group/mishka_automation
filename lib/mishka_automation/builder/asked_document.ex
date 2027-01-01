@@ -167,7 +167,8 @@ defmodule MishkaAutomation.Builder.AskedDocument do
          {:ok, %{sent: sent, said: said}} <-
            Pictures.fill(args[:ops], person(context, fn -> {:ok, before} end)),
          :ok <- given_pictures(args[:ops], before, answer),
-         {:ok, landed} <- door(:apply_ops, Map.put(args, :ops, sent), answer, context),
+         {:ok, landed} <-
+           door(:apply_ops, %{args | ops: Pictures.resized(sent, before.heex)}, answer, context),
          {:ok, placed} <- landed(args, said, {before, landed}, answer, context) do
       {:ok, placed}
     else

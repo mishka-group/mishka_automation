@@ -143,7 +143,7 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   # No id of a picture is left in the words, and a question shows the pictures it names.
   defp with_pictures(ended, run, message) do
     case Pictures.tool() in Subject.of(message.document_kind).finding() do
-      true -> ended |> shown(message) |> looked(run)
+      true -> ended |> shown(message) |> looked(run, message)
       false -> ended
     end
   end
@@ -151,15 +151,28 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   defp shown(%{text: "" <> text} = ended, message) do
     pictures = text |> Pictures.ids() |> Pictures.shown(message.site_id)
     words = Map.new(pictures, fn {id, media} -> {id, Pictures.alt(media)} end)
-    ended = Map.put(ended, :text, text |> Pictures.reworded(words) |> String.trim())
+    said = &(&1 |> Pictures.reworded(words) |> String.trim())
 
     case ended.state do
-      :asks -> Map.put(ended, :pictures, text |> Pictures.ids() |> kept_of(pictures))
-      _told -> ended
+      :asks ->
+        Map.merge(ended, %{
+          text: said.(question(text)),
+          pictures: text |> Pictures.ids() |> kept_of(pictures)
+        })
+
+      _told ->
+        Map.put(ended, :text, said.(text))
     end
   end
 
   defp shown(ended, _message), do: ended
+
+  defp question(text) do
+    case Pictures.unlisted(text) do
+      "" -> text
+      question -> question
+    end
+  end
 
   defp kept_of(ids, pictures) do
     for id <- Enum.take(ids, @shown), media = pictures[id] do
@@ -167,13 +180,24 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
     end
   end
 
-  defp looked(%{pictures: [_one | _more]} = ended, _run), do: ended
+  defp looked(%{pictures: [_one | _more]} = ended, _run, _message), do: ended
 
-  defp looked(ended, run) do
+  # A change that left a picture out which was there to take did not want one.
+  defp looked(ended, run, %{changed: changed}) do
     calls = calls(run)
-    looked? = Enum.any?(calls, &(&1["tool"] == Pictures.tool() and &1["state"] == "ran"))
-    Map.put(ended, :no_picture, looked? and not Enum.any?(calls, &placed?/1))
+    looks = Enum.filter(calls, &(&1["tool"] == Pictures.tool() and &1["state"] == "ran"))
+
+    none? =
+      looks != [] and not Enum.any?(calls, &placed?/1) and
+        (changed == [] or Enum.all?(looks, &found_none?/1))
+
+    Map.put(ended, :no_picture, none?)
   end
+
+  defp found_none?(%{"result" => "" <> result}),
+    do: match?({:ok, %{"pictures" => []}}, JSON.decode(result))
+
+  defp found_none?(_unkept), do: false
 
   defp placed?(%{"tool" => "builder:document:apply", "state" => state, "arguments" => arguments})
        when state in ["ran", "approved"],
@@ -288,7 +312,7 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
     subject = Subject.of(message.document_kind)
 
     cond do
-      ends_asking?(text) -> %{state: :asks}
+      ends_asking?(Pictures.unlisted(text)) -> %{state: :asks}
       message.tried != [] -> %{state: :stopped, next: said(@again)}
       not asks?(asked) -> %{state: :asks}
       not built?(run, subject) -> %{state: :done}

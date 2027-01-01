@@ -122,6 +122,66 @@ defmodule MishkaAutomation.Builder.PicturesTest do
     refute is_map_key(written, "width")
   end
 
+  test "its sizes are as wide as its classes and the grid around it draw it", ctx do
+    image = ~s(<img class="w-64" src="media:#{ctx.media.id}" />)
+
+    wide =
+      ~s(<div class="grid md:grid-cols-2"><img class="w-full" src="media:#{ctx.media.id}" /></div>)
+
+    assert {:ok, %{sent: [small, wide]}} = Pictures.fill([insert(image), insert(wide)], ctx.for)
+
+    assert small |> first("img") |> Node.literal("sizes") == "16rem"
+    assert wide |> first("img") |> Node.literal("sizes") == "(min-width: 768px) 50vw, 100vw"
+  end
+
+  describe "a change of classes" do
+    setup do
+      class = &%{"kind" => "set_attr", "node_id" => &1, "name" => "class", "value" => &2}
+
+      heex =
+        &~s(<div data-node-id="n1" class="grid"><img data-node-id="n2" class="w-64" sizes="#{&1}" /></div>)
+
+      %{class: class, heex: heex}
+    end
+
+    test "takes the sizes of the picture along, also in the call that replaces it", ctx do
+      wider = ctx.class.("n2", "w-full")
+
+      assert [^wider, %{"name" => "sizes", "value" => "100vw"}] =
+               Pictures.resized([wider], ctx.heex.("16rem"))
+
+      grid = ctx.class.("n1", "grid grid-cols-2")
+
+      assert [_, _, %{"node_id" => "n2", "value" => "50vw"}] =
+               Pictures.resized([wider, grid], ctx.heex.("16rem"))
+
+      replaced = %{"kind" => "set_attr", "node_id" => "n2", "name" => "sizes", "value" => "16rem"}
+
+      assert [_, _, %{"value" => "100vw"}] =
+               Pictures.resized([wider, replaced], ctx.heex.("100vw"))
+    end
+
+    test "leaves sizes a person wrote, and a look that draws it as wide as before", ctx do
+      wider = ctx.class.("n2", "w-full")
+      assert Pictures.resized([wider], ctx.heex.("33vw")) == [wider]
+
+      round = ctx.class.("n2", "w-64 rounded-full")
+      assert Pictures.resized([round], ctx.heex.("16rem")) == [round]
+    end
+  end
+
+  test "an id reaches no answer, by itself or as a list of pictures, and an address stays whole" do
+    id = Ash.UUIDv7.generate()
+    assert Pictures.reworded("The mug (#{id}) is in.", %{}) == "The mug is in."
+
+    assert Pictures.reworded("See /uploads/#{id}/mug.webp.", %{}) ==
+             "See /uploads/#{id}/mug.webp."
+
+    listed = "Three fit. Here are the picture ids: a media:#{id}, b media:#{id}. Which one?"
+    assert Pictures.unlisted(listed) == "Three fit. Which one?"
+    assert Pictures.unlisted("Shall I take media:#{id}?") == "Shall I take media:#{id}?"
+  end
+
   test "words about social media are no picture, and no right is asked for them", ctx do
     ops = [insert("<p>On social media: ask us (media: open)</p>")]
     nobody = create_user_with_permissions!(["admin:dashboard:runtime:page"], site_id: ctx.site.id)

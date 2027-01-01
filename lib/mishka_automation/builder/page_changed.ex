@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Builder.PageChanged do
   one that is gone has none. An element that was added or moved is said with the one it stands after,
   or before when it is the first, and `placed/3` answers the same to the model that made the edits, so
   it can see an element that landed in the wrong place. Several edits of one element's look are one
-  sentence, and past #{20} the rest is counted.
+  sentence, as are those of an element and what is in it, which is told by the outermost; past #{20} the rest is counted.
 
   The sentences are kept in rows and read by a model, so they are plain text.
   """
@@ -36,13 +36,32 @@ defmodule MishkaAutomation.Builder.PageChanged do
     before = names(before)
     now = names(after_it)
 
+    looked = for op <- ops, look?(op), into: MapSet.new(), do: op["node_id"]
+
     {lines, _placed} =
-      Enum.map_reduce(ops, Map.keys(now) -- Map.keys(before), &line(&1, &2, before, now))
+      ops
+      |> Enum.reject(&(look?(&1) and within?(before[&1["node_id"]], looked)))
+      |> Enum.map_reduce(Map.keys(now) -- Map.keys(before), &line(&1, &2, before, now))
 
     lines |> Enum.uniq() |> counted()
   end
 
   def lines(_no_list, _before, _after_it), do: []
+
+  defp look?(%{"kind" => kind}) when kind in ["set_style", "reset_styles"], do: true
+
+  defp look?(%{"kind" => kind, "name" => "class"}) when kind in ["set_attr", "delete_attr"],
+    do: true
+
+  defp look?(_op), do: false
+
+  # Whether an element around this one is among `ids`.
+  defp within?(%{at: {tree, %{parent_id: "" <> parent_id}}}, ids) do
+    parent = Tree.get(tree, parent_id)
+    Node.literal(parent, @id) in ids or within?(%{at: {tree, parent}}, ids)
+  end
+
+  defp within?(_top_or_unknown, _ids), do: false
 
   @doc """
   Where each element that `ops` added, copied or moved stands in the document `after_it`: its `node_id`,
@@ -123,9 +142,10 @@ defmodule MishkaAutomation.Builder.PageChanged do
     end
   end
 
-  defp line(%{"kind" => "insert"} = op, added, _before, now) do
+  defp line(%{"kind" => "insert"} = op, added, before, now) do
     name = op["template"] |> made()
-    id = Enum.find(added, &(now[&1].name == name))
+    # A box in it with all its words has the same name.
+    id = Enum.find(added, &(now[&1].name == name and top?(now[&1], before)))
 
     sentences = %{
       after: gettext_noop("Added {$element} after {$other}."),
@@ -154,13 +174,13 @@ defmodule MishkaAutomation.Builder.PageChanged do
     {sentence, part(on, now)}
   end
 
-  defp told(%{"kind" => kind, "node_id" => id} = op, before, now)
+  defp told(%{"kind" => kind, "node_id" => id}, before, now)
        when kind in ["set_style", "reset_styles"],
-       do: looks(op, id, before, now)
+       do: looks(id, before, now)
 
-  defp told(%{"kind" => kind, "name" => "class", "node_id" => id} = op, before, now)
+  defp told(%{"kind" => kind, "name" => "class", "node_id" => id}, before, now)
        when kind in ["set_attr", "delete_attr"],
-       do: looks(op, id, before, now)
+       do: looks(id, before, now)
 
   # A picture of the library in place of the one that was there (`MishkaAutomation.Builder.Pictures`).
   defp told(%{"kind" => "set_attr", "picture" => name, "node_id" => id}, before, now) do
@@ -226,7 +246,7 @@ defmodule MishkaAutomation.Builder.PageChanged do
 
   defp told(_op, _before, _now), do: {said(gettext_noop("Changed the document."), []), %{}}
 
-  defp looks(_op, id, before, now),
+  defp looks(id, before, now),
     do:
       {said(gettext_noop("Changed the look of {$element}."), element: known(before, id)),
        part(id, now)}
