@@ -62,6 +62,15 @@
   - An agent reads the checks over the MCP hub: `checks.packs`, `checks.findings`, `checks.finding`, `checks.week`,
     `lessons.active` (what a step, a workflow, a repository or a project reads now) and `lessons.read`, in the new group `checks`. With `lessons.propose` it proposes a lesson, which waits for a person. Approving
     a lesson, marking a finding as known and weakening a check stay a person's.
+- Markdown is read by MDEx on every server. Its fast native parser is a dependency of its own now, which
+  `mix mishka_automation.install` adds (or the line `{:mdex_native, "~> 0.5"}`); without it the pure Elixir one reads the same,
+  slower.
+- A page's nesting, size and attributes are limited by the parser's own limits. Of a link, a file or a crawl's first page over a
+  limit Knowledge says which one ("This page is nested too deeply to be read."), a crawl counts any other as failed, and a
+  check that reads such a text has no result.
+- Settings, Limits has "Largest web page to read": 1000 KB as shipped (1 MB), 500 to 5000, for each site. A page over it says its
+  size, the limit and the setting, with the way there for who may change it.
+- "Every image has alt text" reads an image however its tag is written (`<IMG>` too).
 - A coding agent is told the approved lessons with its task (#422), as AI steps are: those of its step, its workflow, its
   repository, its project and the site. The step "Coding agent" has the switch "Read approved lessons", on as shipped. The
   page of the task lists them, and a retired one is not sent any more.
@@ -82,8 +91,6 @@
   - A plugin may leave out a repaired check or add its own before the writer reads it (`"automation:lessons:evidence"`).
 - A lesson that an agent or a workflow writes, rewrites or brings back always waits for a person.
 - Repositories of the same name on two code hosts no longer share their lessons.
-- A page's nesting is limited. Of a link, a file or a crawl's first page over the limit Knowledge says "This page is nested
-  too deeply to be read.", a crawl counts any other as failed, and a check that reads such a text has no result.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
     workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other

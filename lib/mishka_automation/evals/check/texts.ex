@@ -21,8 +21,9 @@ defmodule MishkaAutomation.Evals.Check.Texts do
   alias MishkaAutomation.Html
   alias MishkaAutomation.Knowledge.Parser.Markdown
 
-  @breaks ~r{</(?:p|h[1-6]|li|blockquote|pre|td|th|figcaption)>|<br\s*/?>}i
-  @tags ~r{</?(?:p|h[1-6]|ul|ol|li|a|div|br|strong|em|blockquote|img|table|section|article)[\s/>]}i
+  # An element that is a paragraph of its own, and the ones that make a text HTML and not Markdown.
+  @paragraphs ~w(p h1 h2 h3 h4 h5 h6 li blockquote pre td th figcaption br)
+  @elements "p,h1,h2,h3,h4,h5,h6,ul,ol,li,a,div,br,strong,em,blockquote,img,table,section,article"
   @address ~r/https?:\/\/(?:\[[0-9a-f:.]+\][^\s<>"'`\\|)\]}]*|[^\s<>"'`\\|)\]}]+)/iu
   @beside ~w(card made usage)
 
@@ -74,25 +75,36 @@ defmodule MishkaAutomation.Evals.Check.Texts do
   defp read(_other, _at), do: []
 
   defp written(text, at) do
-    case Regex.match?(@tags, text) do
-      true -> text |> String.split(@breaks) |> Enum.map(&html/1) |> placed(at)
+    with true <- String.contains?(text, "<"),
+         {:ok, page} <- Html.fragment(text),
+         true <- page |> LazyHTML.query(@elements) |> Enum.any?() do
+      page |> LazyHTML.to_tree() |> html() |> placed(at)
+    else
       false -> text |> markdown() |> placed(at)
+      {:error, sentence} -> placed([%{text: "", links: [], unread: sentence}], at)
     end
   end
 
-  defp html(piece) do
-    case Html.fragment(piece) do
-      {:ok, read} ->
-        %{
-          text: read |> LazyHTML.text() |> squeezed(),
-          links:
-            (read |> LazyHTML.query("a[href]") |> LazyHTML.attribute("href")) ++
-              (read |> LazyHTML.query("img[src]") |> LazyHTML.attribute("src"))
-        }
+  # A paragraph ends where its element does, so the words around a list or a table are one of their own.
+  defp html(tree) do
+    tree
+    |> Enum.flat_map(&walk/1)
+    |> Enum.chunk_by(&(&1 == :end))
+    |> Enum.reject(&match?([:end | _more], &1))
+    |> Enum.map(&part/1)
+  end
 
-      {:error, sentence} ->
-        %{text: "", links: [], unread: sentence}
-    end
+  defp walk(text) when is_binary(text), do: [{:text, text}]
+  defp walk({:comment, _hidden}), do: []
+
+  defp walk({tag, attributes, inside}) do
+    links =
+      for {key, link} <- attributes,
+          {tag, key} in [{"a", "href"}, {"img", "src"}],
+          do: {:link, link}
+
+    ends = if tag in @paragraphs, do: [:end], else: []
+    links ++ Enum.flat_map(inside, &walk/1) ++ ends
   end
 
   defp markdown(text) do
@@ -123,9 +135,9 @@ defmodule MishkaAutomation.Evals.Check.Texts do
   defp piece(%{"type" => type}) when type in ["codeBlock", "code_block"],
     do: %{text: "", links: []}
 
-  defp piece(node) do
-    found = leaves(node)
+  defp piece(node), do: node |> leaves() |> part()
 
+  defp part(found) do
     %{
       text: for({:text, text} <- found, into: "", do: text) |> squeezed(),
       links: for({:link, link} <- found, do: link)
