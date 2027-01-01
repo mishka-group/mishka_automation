@@ -1048,3 +1048,10 @@
 - Budgets has no "Teams" chip: a team cannot have a budget yet.
 - The New and Known counts of the findings, and the line that says how many runs they keep, follow the workflow or the
   check the list is kept to. Before, they stayed those of the whole site.
+- The foot of the Limits says that a workflow's own "Refused calls before its runs are skipped" may also be higher than
+  the site's, as it always was.
+- "Save the role" in a project's People stays inside the person's card. Before, it floated over the next person.
+- The Library says that the tools only a person runs count under "A person's", not under "Never".
+- "Add a server" names the hosts that the app's config lets the hub call without https. Before, it always said "Only https".
+- A tool whose action asks for a permission names it on its Library page, in "Try it" and in "What I get". Before, the page
+  said "Needs: Signed in" and the other two said only that the tool is not offered.

@@ -248,7 +248,7 @@ defmodule MishkaAutomationWeb.Settings.Limits do
         <div class="mt-[18px] flex flex-wrap items-center gap-2.5">
           <span class="min-w-0 flex-[1_1_320px] text-[11.5px] font-medium text-[#6f6d68]">
             {gettext(
-              "A lower limit takes effect at once, also for runs that are going. A workflow may set a stricter value for itself, never a looser one."
+              "A lower limit takes effect at once, also for runs that are going. A workflow may set a stricter value for itself, never a looser one. Only its \"Refused calls before its runs are skipped\" may also be higher."
             )}
           </span>
           <span class="flex flex-none gap-2">

@@ -394,6 +394,11 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     open? = &has_element?(view, "[data-member='#{&1.id}'] [data-testid=project-member-role-form]")
 
     change.(one)
+
+    # Its Save stays in the card: a drawer's sticky bar would float over the next person.
+    assert view |> element("[data-testid=project-member-role-form]") |> render() =~
+             "[&amp;_[data-role=gervaz-form-submit]]:!static"
+
     change.(one)
     refute asks?(view)
     refute open?.(one)

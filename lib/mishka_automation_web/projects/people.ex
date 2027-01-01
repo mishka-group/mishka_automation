@@ -265,7 +265,11 @@ defmodule MishkaAutomationWeb.Projects.People do
               <span class="sr-only">{gettext("Take them out")}</span>
             </button>
           </div>
-          <div :if={@editing == member.id} data-testid="project-member-role-form">
+          <div
+            :if={@editing == member.id}
+            class="[&_[data-role=gervaz-form-submit]]:!static [&_[data-role=gervaz-form-submit]]:!mx-0 [&_[data-role=gervaz-form-submit]]:!mt-3 [&_[data-role=gervaz-form-submit]]:!border-0 [&_[data-role=gervaz-form-submit]]:!bg-transparent [&_[data-role=gervaz-form-submit]]:!p-0 [&_[data-role=gervaz-form-submit]]:after:!hidden"
+            data-testid="project-member-role-form"
+          >
             <.live_component
               module={MishkaGervaz.Form.Web.Live}
               id={role_form_id(member, @round)}

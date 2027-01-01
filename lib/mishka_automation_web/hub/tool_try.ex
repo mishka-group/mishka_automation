@@ -193,7 +193,7 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
       {:off, _tool} = kept ->
         {:refused, {:check, Tryout.why_not(kept)}}
 
-      {why, _tool, _server} = kept when why in [:sign_in, :paused] ->
+      {why, _tool, _server} = kept when why in [:sign_in, :paused, :needs] ->
         {:refused, {:check, Tryout.why_not(kept)}}
 
       _no_word ->
