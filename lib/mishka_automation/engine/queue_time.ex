@@ -9,12 +9,12 @@ defmodule MishkaAutomation.Engine.QueueTime do
   (`attempted_at`), read from Oban's own `[:oban, :job, :start]` event as the core's activity
   source reads it (`MishkaCmsCore.Activity.Sources.Oban.attach/0`). No process: `attach/0` adds a
   telemetry handler that runs in the job's own process. A long wait on `automation` means the
-  engine's clock is late; on `automation_runs`, that steps wait for each other.
+  engine's clock is late; on `automation_runs`, that steps wait for each other; on
+  `automation_calls`, that more agents think than the server lets.
 
   ## Telemetry
 
-  `[:mishka_cms, :automation_queue, :waited]` as a job of `automation`, `automation_runs` or
-  `automation_branches` starts, with the measurement `:wait` (milliseconds) and the metadata
+  `[:mishka_cms, :automation_queue, :waited]` as a job of one of the extension's queues starts, with the measurement `:wait` (milliseconds) and the metadata
   `:queue` (an atom), `:worker` and `:attempt`.
   """
 

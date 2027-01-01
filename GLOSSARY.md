@@ -544,10 +544,15 @@ waits when the run reaches it. What may be missing is a **wait reason**, a plugi
 _Avoid_: dependency, requirement, blocker
 
 **Engine queues**:
-The three Oban queues Automation runs on: `automation` (the engine's clock: ticks, expiries,
-alerts, exports, signal delivery, every scheduler job), `automation_runs` (a run's steps) and
-`automation_branches` (a group's branches).
+The four Oban queues Automation runs on: `automation` (the engine's clock: ticks, expiries,
+alerts, exports, signal delivery, every scheduler job), `automation_runs` (a run's steps),
+`automation_branches` (a group's branches) and `automation_calls` (the **call lane**).
 _Avoid_: the queue (say which), worker pool
+
+**Lane** (of a step):
+Where a step runs: the **work lane** for one that does something here, the **call lane** for one that waits
+for an answer from the network, as an agent for its model. Its type says which. A run hops between them.
+_Avoid_: queue (a lane is what the step needs, the queue is where its job stands), pool
 
 **Steps at once**:
 How many steps of one site's runs and branches run at the same time (`automation.runs.steps_at_once`,

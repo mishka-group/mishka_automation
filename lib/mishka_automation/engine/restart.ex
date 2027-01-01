@@ -61,7 +61,7 @@ defmodule MishkaAutomation.Engine.Restart do
 
   @doc "Whether the queue that does the work of `state` (its `:queue`) was told to stop."
   @spec stopping?(map()) :: boolean()
-  def stopping?(%{queue: queue}),
+  def stopping?(%{queue: queue}) when not is_nil(queue),
     do: match?(%{shutdown_started_at: %DateTime{}}, Oban.check_queue(queue: queue))
 
   def stopping?(_no_job), do: false

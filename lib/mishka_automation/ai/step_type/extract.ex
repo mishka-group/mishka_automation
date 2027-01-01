@@ -49,6 +49,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     effect: :none,
     repeat: :keyed,
     waits: true,
+    lane: :call,
     family: "ai",
     outcomes: ["ok", "refused", "invalid"],
     failures: ["refused", "invalid"],

@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Resources.Changes.AdvanceBranch do
 
   use Ash.Resource.Change
 
-  alias MishkaAutomation.Engine.{Advance, Branches, Limits, Restart}
+  alias MishkaAutomation.Engine.{Advance, Branches, Lane, Limits, Restart}
 
   @impl true
   def change(changeset, _opts, context) do
@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Resources.Changes.AdvanceBranch do
     Restart.run(
       changeset.context,
       &Advance.server_stopped(branch.run_id, branch.id, &1, opts),
-      fn -> Branches.advance(branch, actor) end
+      fn -> Branches.advance(branch, actor, Lane.queue(changeset.context)) end
     )
   end
 end

@@ -29,6 +29,7 @@ defmodule MishkaAutomation.AI.StepType.Generate do
     effect: :none,
     repeat: :keyed,
     waits: true,
+    lane: :call,
     family: "ai",
     outcomes: ["ok", "refused"],
     failures: ["refused"],

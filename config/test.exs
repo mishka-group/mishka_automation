@@ -85,7 +85,7 @@ case System.get_env("AUTOMATION_SCALE") do
     config :mishka_automation, Oban,
       repo: MishkaAutomation.Repo,
       testing: :disabled,
-      queues: [automation: 10, automation_runs: 10, automation_branches: 10],
+      queues: [automation: 10, automation_runs: 10, automation_branches: 10, automation_calls: 50],
       plugins: false,
       stage_interval: 100
 end
