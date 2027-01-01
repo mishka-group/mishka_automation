@@ -865,7 +865,16 @@ the design; the parts:
   answer (`fell_back`), which the step's output, its log and One run's Facts say.
 - **A stopped run makes no further call** (ADR 0047): the call under way is closed, what it held of a
   budget is given back, and an answer that came all the same is followed by no tool and no turn. A call
-  that is cut leaves no usage row, so what the provider charges for it is not counted.
+  that is cut is counted as far as it is known ("What it cost" below).
+- **It waits in a queue of its own** (#417, ADR 0105): the run hops to `automation_calls` for the step and back
+  after it, so a site's agents count under "Model calls at once on this site" (20 unless set) and take no
+  place of the steps that do work. Every `ai.*` step does (`MishkaAutomation.Engine.Lane`).
+- **A call that was cut off is asked again, and says so** (`Agent.Asked`): the turn has its row, `calling`, from the
+  moment its model is asked, and the Turns tab counts the seconds ("Turn 3: waiting for the model, 12 s"). When a
+  deploy or a dead server ends the call, the next piece finds that row, keeps a usage row for the lost call (its cost is not
+  known) unless one is there, and asks again. The turn says "asked again", the log says it may have been paid, and
+  `[:mishka_cms, :automation_ai, :asked_again]` is told. A call that failed, was refused or waits for its provider lost
+  nothing, and its row goes.
 - **Rounds:** the smaller of the step's `rounds` and the site's "Rounds in one AI agent step"
   (Settings, Limits; 1 to 20, 12 when unset) stops it, asked before each turn from the settings kept
   in memory. `capped` is then `rounds` or `site_rounds`, and the log says which. The Prompt chip says

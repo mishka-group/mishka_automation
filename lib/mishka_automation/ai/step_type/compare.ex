@@ -57,6 +57,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
     effect: :none,
     repeat: :keyed,
     waits: true,
+    lane: :call,
     family: "ai",
     outcomes: ["ok", "unknown", "refused"],
     failures: ["unknown", "refused"],

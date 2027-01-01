@@ -164,6 +164,7 @@ defmodule MishkaAutomation.MixProject do
           automation: 10,
           automation_runs: 10,
           automation_branches: 10,
+          automation_calls: 50,
           knowledge_index: 5,
           knowledge_capture: 2,
           knowledge_embed: 3,

@@ -34,19 +34,22 @@ defmodule MishkaAutomation.Engine.Advance do
 
   require Ash.Query
 
-  alias MishkaAutomation.Engine.{Branches, Data, EndedOn, Limits, Lines, StepChecks, Walk}
+  alias MishkaAutomation.Engine.{Branches, Data, EndedOn, Lane, Limits, Lines, StepChecks, Walk}
   alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Workflow.Definition
 
   @side_by_side ["fan_out", "for_each"]
 
-  @doc "Runs `run` as far as it goes, and answers the attributes to write on it."
-  @spec run(MishkaAutomation.Run.t(), term()) :: map()
-  def run(run, actor) do
+  @doc """
+  Runs `run` as far as it goes, and answers the attributes to write on it. `queue` is the one its job came
+  from, which says what steps it may run (`MishkaAutomation.Engine.Lane`); without one it runs every step.
+  """
+  @spec run(MishkaAutomation.Run.t(), term(), String.t() | nil) :: map()
+  def run(run, actor, queue \\ nil) do
     metadata = %{site_id: run.site_id, run_id: run.id, workflow_id: run.workflow_id}
 
     :telemetry.span([:mishka_cms, :automation_advance], metadata, fn ->
-      attributes = advance(run, actor)
+      attributes = advance(run, actor, queue)
 
       {attributes,
        Map.merge(metadata, %{
@@ -56,13 +59,13 @@ defmodule MishkaAutomation.Engine.Advance do
     end)
   end
 
-  defp advance(run, actor) do
+  defp advance(run, actor, queue) do
     :ok = safe!()
     opts = [actor: actor, tenant: run.site_id, context: %{private: %{ash_oban?: true}}]
     :ok = first_job(run)
 
     case definition(run, opts) do
-      {:ok, definition} -> run |> state(definition, opts) |> Walk.walk()
+      {:ok, definition} -> run |> state(definition, opts) |> Map.put(:queue, queue) |> Walk.walk()
       {:error, message} -> %{state: :failed, error: message, finished_at: DateTime.utc_now()}
     end
   end
@@ -186,7 +189,6 @@ defmodule MishkaAutomation.Engine.Advance do
       data: run.data,
       trigger: Data.trigger(definition, run.start_key),
       current: run.current_step_id || Definition.start(definition, run.start_key).id,
-      queue: :automation_runs,
       started_ms: System.monotonic_time(:millisecond),
       steps_done: run.steps_done,
       asked: run.asked
@@ -288,7 +290,11 @@ defmodule MishkaAutomation.Engine.Advance do
   def timed_out(state), do: Walk.fail(state, gettext("The run reached its time limit."))
 
   @impl Walk
-  def yielded(state), do: state |> attributes(%{state: :running}) |> Map.put(:yield, true)
+  def yielded(state),
+    do:
+      state
+      |> attributes(%{state: :running})
+      |> Map.put(:yield, Lane.of_step(state.steps[state.current]))
 
   @impl Walk
   def waiting(state),

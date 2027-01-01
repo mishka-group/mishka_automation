@@ -109,6 +109,7 @@ defmodule MishkaAutomation.StepRun do
         :attempt,
         :key,
         :execution_id,
+        :lane,
         :input,
         :risk_kind,
         :risk_class,
@@ -545,6 +546,15 @@ defmodule MishkaAutomation.StepRun do
     attribute :attempt, :integer, allow_nil?: false, default: 1, public?: true
     attribute :key, :string, allow_nil?: false, public?: true
     attribute :execution_id, :string, allow_nil?: false, public?: true
+
+    attribute :lane, :atom do
+      allow_nil? false
+      public? true
+      default :work
+      constraints one_of: [:work, :call]
+
+      description "The lane it runs in (MishkaAutomation.Engine.Lane), which says what limit of its site counts it."
+    end
 
     attribute :state, :atom do
       allow_nil? false

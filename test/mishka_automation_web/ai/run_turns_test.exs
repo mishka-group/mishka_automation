@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.AI.RunTurnsTest do
 
   alias MishkaAutomation.AI.StepType.Agent.Review
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Test.{AI, AIStandIn}
   alias MishkaAutomation.Test.Hooks.HubOperations
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.AI.Run.Turns
@@ -110,6 +110,28 @@ defmodule MishkaAutomationWeb.AI.RunTurnsTest do
 
     assert render(view) =~ "Made the project Launch."
     assert view |> element("[data-testid=run-turns]") |> render() |> count_turns() == 2
+  end
+
+  test "a turn whose model is asked says it waits, as the page opens and as it goes on", ctx do
+    AI.expect_call(ctx.stand_in, {:hold, {:tool_call, "hub_test-project-read", %{}}})
+    AI.expect_call(ctx.stand_in, {:hold, {:text, "Read them."}})
+    waiting = "[data-testid=run-turn-calling]"
+
+    jobs = Task.async(fn -> run!(ctx) end)
+    assert_receive {:ai_stand_in_held, _port, first}
+    [%{run_id: id}] = Ash.read!(MishkaAutomation.AgentTurn, opts(ctx))
+    {:ok, view, _html} = live(ctx.conn, @root <> id <> "?tab=ai.turns&step=agent")
+    assert has_element?(view, waiting, words("Turn 1: waiting for the model"))
+
+    AIStandIn.release(first)
+    assert_receive {:ai_stand_in_held, _port, second}
+    assert view |> settled() |> has_element?(waiting, words("Turn 2: waiting for the model"))
+    assert has_element?(view, "[data-testid=run-turn-call]", "hub_test:project:read")
+
+    AIStandIn.release(second)
+    Task.await(jobs)
+    assert view |> settled() |> render() =~ "Read them."
+    refute has_element?(view, waiting)
   end
 
   test "a secret in a call's arguments and answer is hidden, on the turn and on its card", ctx do
