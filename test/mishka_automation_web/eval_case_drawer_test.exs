@@ -10,6 +10,7 @@ defmodule MishkaAutomationWeb.EvalCaseDrawerTest do
 
   alias MishkaAutomation.{EvalCase, EvalResult, EvalSuite}
   alias MishkaAutomationWeb.Evals.CaseDrawer
+  alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Test.Text
 
   defp verdict(try, status, reason, must \\ true),
@@ -33,10 +34,10 @@ defmodule MishkaAutomationWeb.EvalCaseDrawerTest do
       last_result: struct(EvalResult, result)
     }
 
-    suite = %EvalSuite{kind: :part, subject: "automation.steps"}
+    suite = said[:suite] || %EvalSuite{kind: :part, subject: "automation.steps"}
 
     (&CaseDrawer.case_drawer/1)
-    |> render_component(suite: suite, kase: kase, may?: false, edits?: false)
+    |> render_component(suite: suite, kase: kase, may?: false, edits?: false, user: said[:user])
     |> LazyHTML.from_fragment()
   end
 
@@ -114,6 +115,29 @@ defmodule MishkaAutomationWeb.EvalCaseDrawerTest do
     refute write =~ "text:"
     assert tag =~ ~r/Tag\s+tags: new, blue\s*title: Mugs/
     assert Enum.empty?(LazyHTML.query(html, "[data-testid=eval-case-got-whole][open]"))
+  end
+
+  test "a failed case of a workflow leads to what could fix it, of its step when it asks one" do
+    suite = %EvalSuite{kind: :workflow, subject: "workflow", workflow_id: "w1"}
+    reader = %{site_id: "s1", permissions: [%{name: "admin:dashboard:automation:checks"}]}
+    tries = &[%{"try" => 1, "status" => "fail", "outcome" => %{"steps" => &1}}]
+    links = &(&1 |> LazyHTML.query("[data-testid^=eval-case-fix-]") |> LazyHTML.attribute("href"))
+
+    failed = fn state, steps, user ->
+      links.(
+        drawer([state: state, verdicts: [], tries: tries.(steps)], %{suite: suite, user: user})
+      )
+    end
+
+    assert [lessons, prompts, findings] = failed.(:fail, %{"write" => %{}}, reader)
+    assert lessons =~ "step=w1%3Awrite"
+    assert prompts == Routes.prompt_versions_path("w1", "write")
+    assert findings == Routes.findings_path("w1")
+
+    assert [lessons, ^findings] = failed.(:fail, %{"write" => %{}, "tag" => %{}}, reader)
+    assert lessons =~ "workflow=w1"
+    assert failed.(:pass, %{"write" => %{}}, reader) == []
+    assert failed.(:fail, %{"write" => %{}}, %{site_id: "s1", permissions: []}) == []
   end
 
   test "a rule that may fail is told as optional, and one that decides is not" do

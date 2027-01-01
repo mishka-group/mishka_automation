@@ -53,6 +53,8 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
                    workflow:undo_raise workflow:set_trust_rule workflow:destroy budget:set budget:change budget:remove
                    settings_limits_form:save settings_stand_in_form:save triggers_defaults_form:save
                    script_sites_change:record memory_action:control_sites
+                   check_pack:switch_off check_pack:remove_check
+                   check_pack:set_check check_pack:ask_check
                    memory_action:control_node_cap step_type_switch:turn_on block_rule:destroy
                    connection:create connection:update connection:destroy trigger:new_secret
                    model_provider:create model_provider:update

@@ -35,9 +35,10 @@ defmodule MishkaAutomation.Learning.Trial do
   @why "lesson"
   @days 1
 
-  @typedoc "What a trial found: `line` is nil while it runs, `cost` when no price is known, `run_id` and `suite_id` open it on Evals."
+  @typedoc "What a trial found: `line` is nil while it runs, `compared?` whether it compared an example, `cost` when no price is known, `run_id` and `suite_id` open it on Evals."
   @type found :: %{
           line: String.t() | nil,
+          compared?: boolean(),
           cost: Decimal.t() | nil,
           run_id: String.t(),
           suite_id: String.t()
@@ -134,9 +135,20 @@ defmodule MishkaAutomation.Learning.Trial do
     |> Ash.read!(tenant: site_id, authorize?: false)
     |> Map.new(
       &{&1.asked_for["lesson"]["note_id"],
-       %{line: line(&1), cost: &1.cost, run_id: &1.id, suite_id: &1.suite_id}}
+       %{
+         line: line(&1),
+         compared?: compared?(&1),
+         cost: &1.cost,
+         run_id: &1.id,
+         suite_id: &1.suite_id
+       }}
     )
   end
+
+  defp compared?(%{left_out: left, report: %{"publish" => %{"compared" => of}}}),
+    do: of > 0 and left == 0
+
+  defp compared?(_none), do: false
 
   defp line(%{state: :running}), do: nil
 

@@ -37,7 +37,9 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
   alias MishkaAutomation.{EvalCase, EvalResult, Evals, Plugins}
   alias MishkaAutomation.Evals.Check.Read
   alias MishkaAutomation.Evals.{OfRun, OnModel, Runner, Verdict, Why}
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomation.Learning.LessonPick
+  alias MishkaAutomationWeb.Checks.Section
+  alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
@@ -121,6 +123,11 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
   attr(:may?, :boolean, required: true)
   attr(:edits?, :boolean, required: true)
 
+  attr(:user, :map,
+    default: nil,
+    doc: "who reads it: what could fix a failed one is theirs to open"
+  )
+
   @spec case_drawer(map()) :: Phoenix.LiveView.Rendered.t()
   def case_drawer(assigns) do
     kase = assigns.kase
@@ -139,6 +146,7 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
       |> assign(:history, kase.__metadata__[:history] || %{})
       |> assign(:kept, kept(kase))
       |> assign(:tried, kase.__metadata__[:tried] || [])
+      |> assign(:fixes, fixes(assigns.suite, kase, result, assigns[:user]))
       |> assign(:tries_case?, OnModel.tries_case?(assigns.suite))
       |> assign(:whole?, Evals.every_case?(assigns.suite.subject))
 
@@ -209,6 +217,22 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
             <li :for={title <- above(@verdict)}>{title}</li>
           </ol>
         </section>
+      </Components.drawer_section>
+
+      <Components.drawer_section
+        :if={@fixes != []}
+        title={gettext("What could fix it")}
+        testid="eval-case-fixes"
+      >
+        <div class="flex flex-wrap gap-2">
+          <Components.action_button
+            :for={{key, words, path} <- @fixes}
+            navigate={path}
+            data-testid={"eval-case-fix-" <> key}
+          >
+            {words}
+          </Components.action_button>
+        </div>
       </Components.drawer_section>
 
       <Components.drawer_section
@@ -585,6 +609,47 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
   defp shown(input), do: input
 
   defp pretty(value), do: Jason.encode!(value, pretty: true)
+
+  # Where a case of a workflow that does not pass may be put right, on Checks and learning: of the step it
+  # asks, or of the whole workflow when it asks several.
+  defp fixes(%{kind: :workflow, workflow_id: id}, kase, %{state: state} = result, user)
+       when state in [:fail, :unsteady] do
+    case Section.opens?(user) do
+      true -> [lessons(id, asked(result, kase)) | prompts(id, asked(result, kase))] ++ found(id)
+      false -> []
+    end
+  end
+
+  defp fixes(_suite, _kase, _passes, _user), do: []
+
+  defp lessons(id, [step]),
+    do:
+      {"lessons", gettext("Lessons of this step"),
+       Routes.checks_path(tab: "lessons", lessons: "active", step: LessonPick.step(id, step))}
+
+  defp lessons(id, _several),
+    do:
+      {"lessons", gettext("Lessons of this workflow"),
+       Routes.checks_path(tab: "lessons", lessons: "active", workflow: id)}
+
+  defp prompts(id, [step]),
+    do: [{"prompts", gettext("Its prompt versions"), Routes.prompt_versions_path(id, step)}]
+
+  defp prompts(_id, _several), do: []
+
+  defp found(id),
+    do: [{"findings", gettext("What its checks found"), Routes.findings_path(id)}]
+
+  # The steps the case ran, without those it was handed the answer of.
+  defp asked(%{tries: tries}, kase) do
+    handed = Map.merge(kase.kept || %{}, kase.input["given"] || %{})
+
+    for %{"outcome" => %{"steps" => %{} = steps}} <- tries || [],
+        id <- Map.keys(steps),
+        not is_map_key(handed, id),
+        uniq: true,
+        do: id
+  end
 
   defp checks(suite, kase) do
     always =
