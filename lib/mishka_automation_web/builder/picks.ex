@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomationWeb.AI.Inspector.Picks do
+defmodule MishkaAutomationWeb.Builder.Picks do
   @moduledoc """
   The tools or the skills of an AI step, a mishka_gervaz field type (`:tools` of
   `MishkaAutomation.AI.Builder.ToolsSetup`, `:skills` of `MishkaAutomation.AI.Builder.SkillsSetup`)
@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   skill", which opens a list to search, ten a page.
 
   Its field type draws a live component of the same module, which reads the shelf once
-  (`MishkaAutomation.AI.Builder.Shelf.read/4`, not waited for: the cards show their names at once);
+  (`MishkaAutomation.Builder.Shelf.read/4`, not waited for: the cards show their names at once);
   a search, a page and a press read nothing. A press puts the new value into the form
   (`MishkaGervaz.Form.Web.Live.put_values/2`), which saves it.
 
@@ -32,7 +32,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
 
   @behaviour MishkaGervaz.Form.Behaviours.FieldType
 
-  alias MishkaAutomation.AI.Builder.Shelf
+  alias MishkaAutomation.Builder.Shelf
   alias MishkaCmsCore.Localized
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Messages

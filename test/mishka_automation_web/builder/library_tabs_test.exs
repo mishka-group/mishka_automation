@@ -68,7 +68,7 @@ defmodule MishkaAutomationWeb.Builder.LibraryTabsTest do
   import MishkaCmsCore.Test.Admin
   import MishkaCmsCore.Test.Text
 
-  alias MishkaAutomation.AI.Builder.Shelf, as: Entries
+  alias MishkaAutomation.Builder.Shelf, as: Entries
   alias MishkaAutomationWeb.Builder.LibraryTabsTest.Shelf
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession

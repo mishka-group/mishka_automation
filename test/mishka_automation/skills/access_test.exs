@@ -15,8 +15,7 @@ defmodule MishkaAutomation.Skills.AccessTest do
   import MishkaCmsCore.Test.Admin
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
-  alias MishkaAutomation.AI.Builder.Shelf
-  alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.Builder.{Publishing, Shelf}
   alias MishkaAutomation.Run
   alias MishkaAutomation.Skills.Access
   alias MishkaAutomation.Test.AI

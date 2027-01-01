@@ -2,9 +2,9 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.AI.Builder.Shelf do
+defmodule MishkaAutomation.Builder.Shelf do
   @moduledoc """
-  What the pickers of an AI step (`MishkaAutomationWeb.AI.Inspector.Picks`) and the Tools and
+  What the pickers of an AI step (`MishkaAutomationWeb.Builder.Picks`) and the Tools and
   Skills tabs of the Builder's Library (`MishkaAutomationWeb.AI.Library`) list: the hub's tools a
   site offers and the skills an AI step of it may load. Each entry is
   `%{name:, title:, sub:, source:, group:, risk:, held:, owner?:}`.
@@ -20,14 +20,14 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   other workflows (`MishkaAutomation.Skills.Access`). `shut?/1` is whether it cannot be picked.
 
   `owner?` is false for a tool the workflow's owner may not use
-  (`MishkaAutomation.AI.Builder.OwnerReach`): a run nobody starts by hand goes on without it.
+  (`MishkaAutomation.Builder.OwnerReach`): a run nobody starts by hand goes on without it.
 
   `tokens` is what a skill adds to each call of the step (its `SKILL.md`), and `more` what its other
   files hold, sent only when the model asks for one; both nil for a tool.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.AI.Builder.OwnerReach
+  alias MishkaAutomation.Builder.OwnerReach
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.{Skills, Tools}
   alias MishkaAutomation.Skills.Access

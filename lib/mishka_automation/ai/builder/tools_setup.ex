@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.AI.Builder.ToolsSetup do
   @moduledoc """
   The Tools chip of an Agent step in the Builder (#266): the MCP hub's tools it may
-  use, each running alone or asking a person first (`MishkaAutomationWeb.AI.Inspector.Picks`), saved
+  use, each running alone or asking a person first (`MishkaAutomationWeb.Builder.Picks`), saved
   as it is changed. It writes the step's `tools` and `ask_before` and nothing else.
   """
   use Ash.Resource, domain: MishkaAutomation.AI.Builder, extensions: [MishkaGervaz.Resource]
@@ -14,7 +14,7 @@ defmodule MishkaAutomation.AI.Builder.ToolsSetup do
   @behaviour MishkaAutomation.Builder.SetupForm
 
   alias MishkaAutomation.Builder.{AskSetup, SetupForm, Typed}
-  alias MishkaAutomationWeb.AI.Inspector.Picks
+  alias MishkaAutomationWeb.Builder.Picks
 
   mishka_gervaz do
     form do

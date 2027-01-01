@@ -865,7 +865,7 @@ the design; the parts:
   run, with the first turn, and stands above the turns on Turns. With none of the step's tools left
   the step ends `no_tools` before the first call, so nothing is spent. A run nobody starts by hand
   acts as the workflow's owner, so the tool's card in the Builder and the Audit
-  (`ai_not_for_owner`) say which tools the owner may not use (`AI.Builder.OwnerReach`).
+  (`ai_not_for_owner`) say which tools the owner may not use (`Builder.OwnerReach`).
 - **A "Use a CMS tool" step after the models** (#318): a run whose person may not use the tool of a step
   it will surely reach is refused at its start, before a model is paid
   (`Engine.BeforeStart.rights/3`, `Tools.Rights`, `Workflow.Ways`). A step on a branch only warns, in the
@@ -912,7 +912,7 @@ another extension's step type may name one too):
   queries, not waited for) and what the step cost a run lately (`Spend.Page.usual/4`, two more: the
   workflow's last 20 runs and the step's calls in them), said under Model as "about $0.03 a run",
   and as nothing before it called a model; the Tools and Skills lists are read when their chip opens
-  (`AI.Builder.Shelf`: at most one query each), searched and paged in memory, ten a page.
+  (`Builder.Shelf`: at most one query each), searched and paged in memory, ten a page.
 - The Library's Tools and Skills tabs (`MishkaAutomationWeb.AI.Library`, #284) list the same shelf
   under the board's headings, searched and paged in memory, and give an entry to the step chosen on
   the canvas, one undo step. What the step has is marked; when nothing can be given (no AI step is
