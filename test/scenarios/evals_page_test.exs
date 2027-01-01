@@ -100,7 +100,7 @@ defmodule MishkaAutomation.Scenarios.EvalsPageTest do
     assert safety.says =~ "Cases 6"
     assert agents.says =~ "Cases 5"
     assert steps.says =~ "Cases 10"
-    assert first["MCP hub"].says =~ "Cases 12"
+    assert first["MCP hub"].says =~ "Cases 14"
     assert first["Builder assistant"].says =~ "Cases 8"
     assert search.says =~ "1 of 1"
     assert search.tone == "ok"

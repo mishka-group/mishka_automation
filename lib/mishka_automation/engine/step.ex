@@ -323,6 +323,7 @@ defmodule MishkaAutomation.Engine.Step do
               :started_by_kind,
               :level,
               :visitor,
+              :looked,
               :group_budgets,
               :piece_id
             ],
@@ -342,6 +343,7 @@ defmodule MishkaAutomation.Engine.Step do
   defp context_key("started_by_kind"), do: :started_by_kind
   defp context_key("level"), do: :level
   defp context_key("visitor"), do: :visitor
+  defp context_key("looked"), do: :looked
   defp context_key("group_budgets"), do: :group_budgets
   defp context_key("piece_id"), do: :piece_id
 

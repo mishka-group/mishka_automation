@@ -77,6 +77,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.ValuePick
     resource MishkaAutomation.Builder.AddPipe
     resource MishkaAutomation.Builder.Agent
+    resource MishkaAutomation.Builder.PageParts
     resource MishkaAutomation.Builder.StepSetup
     resource MishkaAutomation.Builder.ConditionSetup
     resource MishkaAutomation.Builder.ScheduleSetup

@@ -86,6 +86,7 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
 - Checks and learning has four tabs under its loop: Checks, Findings, Lessons and Prompts (#420). Each tab, filter and open
   drawer is in the address, so a link opens the same thing and the browser's Back goes one step back. Only the tab you
   see is read.
@@ -113,6 +114,10 @@
     started the run it reads only what a signed-out visitor of the site may.
   - A bot holds to the same: a message of a chat, and a signal or a workflow that brings such words, start its work with
     them. An answer in the chat that asked still goes out by itself inside that chat's rules.
+  - What counts is where such words go. A call that only reads asks a person first when they choose its address, and the
+    card shows that address. With the host written in the step and the words in its path or query it runs, and it stays
+    with that host: an address that moved to another site fails the step. A tool of an outside server that reads asks when
+    it is handed such words, and "Links resolve" opens only links of the site and of the hosts the workflow names.
   - The Audit says when a step gives words from outside to an agent with tools, and when a workflow that runs in memory would
     send them on.
   - Classify and Extract read words from outside by themselves with more care: an answer that does not fit is asked for once
@@ -146,6 +151,11 @@
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
+- The assistant in the page editor places pictures of your media library, with the alt text and sizes kept there, and the
+  components of your site, and makes new parts in your own colours. When two or three pictures fit it shows them small and
+  you pick one; when none fits it says so and opens the media library. Without a permission for the library it places none.
+  An address of a picture nobody gave is refused. An agent connected to the site finds both with `media.find` and
+  `components.find`. Before, the assistant could place no picture and copied a component's markup.
 - Knowledge reads a note's Markdown as GitHub does: a title with a line under it, a quote, indented code, a dividing line,
   a small table (`| - |`) and "# Learn C#" are read right, and a text a page or a table brings in is never taken for a
   heading or a list. A CSV file may separate by semicolons beside commas in quotes and may end its lines as old Macs do.

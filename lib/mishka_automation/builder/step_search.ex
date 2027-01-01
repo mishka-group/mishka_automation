@@ -42,6 +42,8 @@ defmodule MishkaAutomation.Builder.StepSearch do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaAutomation.Builder.Fitting, only: [best: 3, tokens: 1, words: 1]
+
   alias MishkaAutomation.Builder.Typed
   alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.{Plugins, StepFamily, StepType, Tools, TriggerType}
@@ -115,10 +117,6 @@ defmodule MishkaAutomation.Builder.StepSearch do
 
   defp size(told), do: told |> JSON.encode!() |> byte_size()
 
-  defp words(nil), do: []
-
-  defp words(text), do: text |> tokens() |> Enum.filter(&(String.length(&1) > 2))
-
   defp named?(_module, nil), do: false
 
   defp named?(module, text),
@@ -150,48 +148,6 @@ defmodule MishkaAutomation.Builder.StepSearch do
     info = module.info()
     asked_by = if function_exported?(module, :asked_by, 0), do: module.asked_by()
     {info.key, Enum.join([info.label, info.summary, Map.get(info, :family), asked_by, more], " ")}
-  end
-
-  # What the words fit, best first. A word counts for more the fewer items it fits, so "blog" weighs
-  # more than "new", and twice in an item's own key. It fits a text that holds it as a word or the
-  # start of one ("post", "posts").
-  defp best(items, [], _text), do: items
-
-  defp best(items, words, text) do
-    stems = Enum.map(words, &stem/1)
-
-    held =
-      for item <- items,
-          {key, words} = text.(item),
-          key = held(key, stems),
-          words = held(words, stems),
-          key != [] or words != [],
-          do: {item, key, Enum.uniq(key ++ words)}
-
-    seen = held |> Enum.flat_map(&elem(&1, 2)) |> Enum.frequencies()
-    weight = fn stem -> :math.log(1 + length(items) / Map.fetch!(seen, stem)) end
-
-    held
-    |> Enum.sort_by(
-      fn {_item, key, all} -> Enum.sum_by(key ++ all, weight) end,
-      :desc
-    )
-    |> Enum.map(&elem(&1, 0))
-  end
-
-  defp held(text, stems) do
-    held = tokens(text)
-    Enum.filter(stems, fn stem -> Enum.any?(held, &String.starts_with?(&1, stem)) end)
-  end
-
-  defp tokens(text),
-    do: ~r/[^\p{L}\p{N}]+/u |> Regex.split(String.downcase(text), trim: true) |> Enum.uniq()
-
-  defp stem(word) do
-    case String.replace(word, ~r/(ing|es|ed|s)$/u, "") do
-      stem when byte_size(stem) > 3 -> stem
-      _short -> word
-    end
   end
 
   defp step_type(module, named?, words, ctx) do

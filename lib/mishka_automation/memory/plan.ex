@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Memory.Plan do
 
   require Ash.Query
 
-  alias MishkaAutomation.Guard.{Ahead, Floor}
+  alias MishkaAutomation.Guard.Ahead
   alias MishkaAutomation.{Plugins, Schema, Script, StepType}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Trust.Gate
@@ -123,11 +123,10 @@ defmodule MishkaAutomation.Memory.Plan do
   end
 
   defp outside_words(steps, definition, site_id) do
-    read = Ahead.read(definition, site_id)
+    held = Ahead.held(definition, site_id)
 
     for %{"id" => id} = step <- steps,
-        is_map_key(read, id),
-        step |> Gate.of(site_id) |> Floor.holds?(),
+        is_map_key(held, id),
         do:
           found(
             "memory_outside_words",

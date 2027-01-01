@@ -179,6 +179,17 @@ defmodule MishkaAutomation.Guard.Words do
     end
   end
 
+  @doc "The marks of the values of `given` at `paths`."
+  @spec at_paths([String.t()], map()) :: [mark()]
+  def at_paths([], _given), do: []
+
+  def at_paths(paths, given) do
+    case everything(given) do
+      [] -> []
+      all -> read(paths, given, all)
+    end
+  end
+
   defp read(:all, _given, all), do: all
 
   defp read(paths, given, all) do

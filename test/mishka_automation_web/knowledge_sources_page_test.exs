@@ -54,7 +54,7 @@ defmodule MishkaAutomationWeb.KnowledgeSourcesPageTest do
         }
       })
 
-      html = unmarked(render(view))
+      html = view |> settled() |> render() |> unmarked()
       assert html =~ "&quot;docs.example.com/feed-#{n}.xml&quot; was added."
 
       assert has_element?(

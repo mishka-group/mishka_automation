@@ -1906,6 +1906,7 @@ defmodule MishkaAutomation.Hub.Call do
   # A call of the site's assistant goes through the page of the person who asked it.
   defp execute(ash_tool, args, context, seen) do
     with :none <- AskedDocument.run(ash_tool, args, context),
+         {:ok, args} <- AskedDocument.pictured(ash_tool, args, context),
          {:ok, data, raw} <- Seen.run(ash_tool, args, context, seen) do
       {:ok, AnswerData.json(data), raw}
     end
