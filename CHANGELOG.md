@@ -30,6 +30,11 @@
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
+- Knowledge reads a note's Markdown as GitHub does: a title with a line under it, a quote, indented code, a dividing line,
+  a small table (`| - |`) and "# Learn C#" are read right, and a text a page or a table brings in is never taken for a
+  heading or a list. A CSV file may separate by semicolons beside commas in quotes and may end its lines as old Macs do.
+  A page's nested lists and its lists of terms keep every item.
+- "Every image has alt text" and "Links resolve" leave out what is written as code.
 - "Raise anyway" on a workflow's Trust tab: a master or the site's owner raises it one level without its full evidence,
   with a reason and an end day (7 days unless you pick another, 3 months at most). The window says first what is missing
   and how many of its steps then run alone, those that only steer the run or write to the log too, and the message after

@@ -4,15 +4,26 @@
 
 defmodule MishkaAutomation.Knowledge.Parser.Markdown do
   @moduledoc """
-  The core parser `markdown`, the one a note's text is read with: its blocks, not its look. It
-  reads `#` headings (a first level-one heading is the title), fenced code (three backticks or
-  tildes, with its language), pipe tables (the row before the `---` line is the header), lists
-  (`-`, `*`, `+`, `1.`; a line indented under an item is part of it) and paragraphs. A line's
-  marks of emphasis, code and links are kept as they are typed; a link's words and address are
-  both searched.
+  The core parser `markdown`, the one a note's text is read with: its blocks, not its look. The
+  text is read by `MDExNative`, comrak's CommonMark with GitHub's tables, and its tree becomes
+  blocks (ADR 0101):
 
-  A pipe of a cell is written `\\|`, also inside code, and is read as `|`; any other pipe ends the
-  cell. A backslash before such a pipe is written twice.
+    * a heading, `# Title` or a line with `===` under it; a first level-one heading is the title;
+    * code, in a fence with its language, or indented;
+    * a table; a header row with no word in it is none;
+    * a list, the items of a list inside it among its own (`MishkaAutomation.Knowledge.Parser.grouped/1`);
+    * front matter between two `---` lines, as code of the language `yaml`;
+    * what a quote holds, as if it stood outside it;
+    * every other line, a paragraph; an HTML comment that stands by itself and a dividing line are
+      left out.
+
+  A line's marks of emphasis, code, links and HTML are kept as they are typed; a link's words and
+  address are both searched. Two backslashes are not: the one that keeps a line's first mark from
+  being read (`\\# 1 in the list`, `1986\\. A good year`), and the one of a cell's `\\|`, also
+  inside code, where a backslash before such a pipe is written twice.
+
+  A text larger than 5 MB, or one that takes the library more than 5 seconds or 100 MB, is read as
+  plain text (`MishkaAutomation.Knowledge.Parser.Text`), so its words are still found.
   """
   use MishkaAutomation.Knowledge.Parser,
     key: "markdown",
@@ -20,146 +31,179 @@ defmodule MishkaAutomation.Knowledge.Parser.Markdown do
     summary: "Reads Markdown's headings, paragraphs, lists, tables and code.",
     media_types: ["text/markdown", "text/x-markdown"]
 
-  # A pipe after an even number of backslashes ends a cell, after an odd number it is part of it.
-  @pipe ~r/(?<!\\)(?:\\\\)*\K\|/
-  @closing_pipe ~r/(?<!\\)(?:\\\\)*\K\|\z/
-  @escaped_pipe ~r/(?<!\\)(\\\\)*\\\|/
+  alias MishkaAutomation.Knowledge.Parser
+  alias MishkaAutomation.Knowledge.Parser.Text
+
+  @most 5_000_000
+  @options MDEx.Options.validate!(
+             extension: [table: true, front_matter_delimiter: "---"],
+             parse: [leave_link_reference_definitions: true],
+             budget: [parse_time: 5_000, parse_memory: 100_000_000]
+           )
 
   @impl true
   def parse(binary, _options) when is_binary(binary) do
-    case String.valid?(binary) do
-      true ->
-        blocks = binary |> String.split(~r/\R/u) |> lines([])
-        {:ok, %{title: title(blocks), language: nil, blocks: blocks}}
-
-      false ->
-        {:error, "The text is not UTF-8, so it cannot be read."}
+    case read(binary) do
+      {:ok, blocks} -> {:ok, %{title: title(blocks), language: nil, blocks: blocks}}
+      {:error, _not_utf8_or_over_a_limit} -> Text.parse(binary, %{})
     end
   end
+
+  @doc """
+  What `text` says and shows: its words without their marks and without code, the addresses its
+  links and pictures lead to, and the words of each picture.
+
+      iex> MishkaAutomation.Knowledge.Parser.Markdown.inside("A [mug](/mugs), `code`. ![Blue](/blue.webp)")
+      %{text: "A mug, . Blue", links: ["/mugs", "/blue.webp"], images: ["Blue"]}
+  """
+  @spec inside(String.t()) :: %{text: String.t(), links: [String.t()], images: [String.t()]}
+  def inside(text) do
+    case MDExNative.parse_document(text, @options) do
+      {:ok, %{nodes: nodes}} ->
+        {words, links, images} = Enum.reduce(nodes, {[], [], []}, &inside/2)
+        %{text: written(words), links: Enum.reverse(links), images: Enum.reverse(images)}
+
+      {:error, _not_utf8_or_over_a_limit} ->
+        %{text: text, links: [], images: []}
+    end
+  end
+
+  # The words, links and pictures so far, each in reverse.
+  defp inside(%MDEx.Text{literal: text}, {words, links, images}),
+    do: {[text | words], links, images}
+
+  defp inside(%MDEx.Image{url: link, nodes: nodes}, {words, links, images}) do
+    {own, links, images} = Enum.reduce(nodes, {[], [link | links], images}, &inside/2)
+    {own ++ words, links, [written(own) | images]}
+  end
+
+  defp inside(%MDEx.Link{url: link, nodes: nodes}, {words, links, images}),
+    do: Enum.reduce(nodes, {words, [link | links], images}, &inside/2)
+
+  defp inside(%MDEx.LinkReferenceDefinition{url: link}, {words, links, images}),
+    do: {words, [link | links], images}
+
+  defp inside(%kind{nodes: nodes}, found) when kind in [MDEx.Emph, MDEx.Strong],
+    do: Enum.reduce(nodes, found, &inside/2)
+
+  # Code, HTML, the end of a line and every block part the words around them.
+  defp inside(node, {words, links, images}) do
+    {words, links, images} =
+      node |> Map.get(:nodes, []) |> Enum.reduce({[" " | words], links, images}, &inside/2)
+
+    {[" " | words], links, images}
+  end
+
+  defp written(words),
+    do: words |> Enum.reverse() |> IO.iodata_to_binary() |> String.split() |> Enum.join(" ")
+
+  defp read(binary) when byte_size(binary) > @most, do: {:error, :size}
+
+  defp read(binary) do
+    with {:ok, %{nodes: nodes}} <- MDExNative.parse_document(binary, @options) do
+      lines = binary |> :binary.split(["\r\n", "\n", "\r"], [:global]) |> List.to_tuple()
+      {:ok, nodes |> blocks({lines, 0}, []) |> Enum.reverse() |> Parser.grouped()}
+    end
+  end
+
+  defp title([
+         %{type: :code, language: "yaml"},
+         %{type: :heading, level: 1, text: text} | _blocks
+       ]),
+       do: text
 
   defp title([%{type: :heading, level: 1, text: text} | _blocks]), do: text
   defp title(_blocks), do: nil
 
-  # One block at a time from the lines left, kept in reverse.
-  defp lines([], blocks), do: Enum.reverse(blocks)
+  # The blocks of `nodes`, kept in reverse. `source` is the text's lines and how many quotes stand
+  # around the nodes.
+  defp blocks(nodes, source, blocks), do: Enum.reduce(nodes, blocks, &block(&1, source, &2))
 
-  defp lines([line | rest] = all, blocks) do
-    trimmed = String.trim(line)
+  defp block(%MDEx.Heading{nodes: []}, _source, blocks), do: blocks
 
-    cond do
-      trimmed == "" -> lines(rest, blocks)
-      fence(trimmed) -> code(rest, fence(trimmed), language(trimmed), [], blocks)
-      heading(trimmed) -> lines(rest, [heading(trimmed) | blocks])
-      table?(all) -> table(all, blocks)
-      item(trimmed) -> list(all, [], blocks)
-      true -> paragraph(all, [], blocks)
-    end
+  defp block(%MDEx.Heading{level: level, nodes: [first | _rest] = nodes}, source, blocks) do
+    words = typed(first.sourcepos.start, List.last(nodes).sourcepos.end, source)
+    [%{type: :heading, level: level, text: words} | blocks]
   end
 
-  defp fence(line) do
-    case Regex.run(~r/\A(`{3,}|~{3,})/, line) do
-      [_all, fence] -> fence
-      nil -> nil
-    end
+  defp block(%MDEx.List{nodes: items}, source, blocks) do
+    Enum.reduce(items, blocks, fn item, blocks ->
+      [:item_end | blocks(item.nodes, source, [:item | blocks])]
+    end)
   end
 
-  defp language(line) do
-    case line |> String.trim_leading("`") |> String.trim_leading("~") |> String.trim() do
-      "" -> nil
-      language -> language |> String.split() |> hd()
-    end
+  defp block(%MDEx.BlockQuote{nodes: nodes}, {lines, quotes}, blocks),
+    do: blocks(nodes, {lines, quotes + 1}, blocks)
+
+  defp block(%MDEx.Table{nodes: [header | rows]}, source, blocks) do
+    header = cells(header, source)
+
+    [
+      %{
+        type: :table,
+        header: if(Enum.any?(header, &(&1 != "")), do: header),
+        rows: Enum.map(rows, &cells(&1, source))
+      }
+      | blocks
+    ]
   end
 
-  defp code([], _fence, language, kept, blocks),
-    do: lines([], [code_block(kept, language) | blocks])
-
-  defp code([line | rest], fence, language, kept, blocks) do
-    case String.starts_with?(String.trim(line), fence) do
-      true -> lines(rest, [code_block(kept, language) | blocks])
-      false -> code(rest, fence, language, [line | kept], blocks)
-    end
+  defp block(%MDEx.CodeBlock{literal: code, info: info}, _source, blocks) do
+    language = info |> String.split() |> List.first()
+    [%{type: :code, text: String.replace_suffix(code, "\n", ""), language: language} | blocks]
   end
 
-  defp code_block(kept, language),
-    do: %{type: :code, text: kept |> Enum.reverse() |> Enum.join("\n"), language: language}
-
-  defp heading(line) do
-    case Regex.run(~r/\A(\#{1,6})\s+(.+?)\s*#*\s*\z/u, line) do
-      [_all, marks, text] -> %{type: :heading, level: String.length(marks), text: text}
-      nil -> nil
-    end
+  defp block(%MDEx.FrontMatter{literal: text}, _source, blocks) do
+    text = text |> String.trim() |> String.trim("---") |> String.trim()
+    [%{type: :code, text: text, language: "yaml"} | blocks]
   end
 
-  defp table?([header, separator | _rest]),
-    do:
-      row?(header) and
-        Regex.match?(~r/\A\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\z/, String.trim(separator))
-
-  defp table?(_lines), do: false
-
-  defp row?(line), do: String.contains?(line, "|")
-
-  defp table([header, _separator | rest], blocks) do
-    {rows, rest} = Enum.split_while(rest, &(String.trim(&1) != "" and row?(&1)))
-    table = %{type: :table, header: cells(header), rows: Enum.map(rows, &cells/1)}
-    lines(rest, [table | blocks])
+  # What stands behind a comment on its last line is of the same block.
+  defp block(%MDEx.HtmlBlock{literal: "<!--" <> comment}, _source, blocks) do
+    words = comment |> String.split("-->", parts: 2) |> Enum.drop(1) |> Enum.join()
+    [%{type: :paragraph, text: words} | blocks]
   end
 
-  defp cells(line) do
-    line
-    |> String.trim()
-    |> String.replace_prefix("|", "")
-    |> String.replace(@closing_pipe, "")
-    |> String.split(@pipe)
-    |> Enum.map(&(&1 |> unescaped() |> String.trim()))
+  defp block(%MDEx.ThematicBreak{}, _source, blocks), do: blocks
+
+  defp block(%{sourcepos: %{start: from, end: to}}, source, blocks) do
+    words = Regex.replace(~r/\A(\d{0,9})\\(?=[[:punct:]])/, typed(from, to, source), "\\1")
+    [%{type: :paragraph, text: words} | blocks]
+  end
+
+  defp cells(%MDEx.TableRow{nodes: cells}, source) do
+    Enum.map(cells, fn %{sourcepos: %{start: from, end: to}} ->
+      from |> typed(to, source) |> unescaped()
+    end)
   end
 
   # The backslashes right before an escaped pipe are escaped too: two of them are one.
   defp unescaped(cell) do
-    Regex.replace(@escaped_pipe, cell, fn escaped, _pairs ->
+    Regex.replace(~r/(?<!\\)(\\\\)*\\\|/, cell, fn escaped, _pairs ->
       String.duplicate("\\", div(byte_size(escaped) - 2, 2)) <> "|"
     end)
   end
 
-  defp item(line) do
-    case Regex.run(~r/\A(?:[-*+]|\d{1,9}[.)])\s+(.*)\z/u, line) do
-      [_all, text] -> text
-      nil -> nil
-    end
+  # The words from one place of the text to another as they are typed, their lines made one.
+  defp typed({line, from}, {line, to}, {lines, _quotes}),
+    do: lines |> elem(line - 1) |> binary_part(from - 1, to - from + 1) |> String.trim()
+
+  defp typed({first, from}, {last, to}, {lines, quotes} = source) do
+    top = lines |> elem(first - 1) |> byte_size()
+    between = for line <- first..(last - 1)//1, line > first, do: elem(lines, line - 1)
+    bottom = lines |> elem(last - 1) |> binary_part(0, to)
+
+    [typed({first, from}, {first, top}, source) | between ++ [bottom]]
+    |> Enum.map_join(" ", &(&1 |> unquoted(quotes) |> String.trim()))
   end
 
-  defp list([], items, blocks), do: lines([], [list_block(items) | blocks])
+  # A line of a quote without the marks of the quotes around it.
+  defp unquoted(line, 0), do: line
 
-  defp list([line | rest] = all, items, blocks) do
-    trimmed = String.trim(line)
-
-    cond do
-      item(trimmed) ->
-        list(rest, [item(trimmed) | items], blocks)
-
-      trimmed != "" and items != [] and String.starts_with?(line, [" ", "\t"]) ->
-        [last | items] = items
-        list(rest, [last <> " " <> trimmed | items], blocks)
-
-      true ->
-        lines(all, [list_block(items) | blocks])
+  defp unquoted(line, quotes) do
+    case String.trim_leading(line) do
+      ">" <> rest -> unquoted(rest, quotes - 1)
+      line -> line
     end
   end
-
-  defp list_block(items), do: %{type: :list, items: Enum.reverse(items)}
-
-  defp paragraph([], kept, blocks), do: lines([], [paragraph_block(kept) | blocks])
-
-  defp paragraph([line | rest] = all, kept, blocks) do
-    trimmed = String.trim(line)
-
-    case trimmed == "" or fence(trimmed) != nil or heading(trimmed) != nil or table?(all) or
-           (item(trimmed) != nil and kept != []) do
-      true -> lines(all, [paragraph_block(kept) | blocks])
-      false -> paragraph(rest, [trimmed | kept], blocks)
-    end
-  end
-
-  defp paragraph_block(kept),
-    do: %{type: :paragraph, text: kept |> Enum.reverse() |> Enum.join(" ")}
 end
