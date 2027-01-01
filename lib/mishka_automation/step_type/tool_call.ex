@@ -453,6 +453,15 @@ defmodule MishkaAutomation.StepType.ToolCall do
     end
   end
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
+  @impl MishkaAutomation.StepType
+  @doc "A tool of a server outside the site answers in that server's words."
+  def words_of(settings, _answer),
+    do: if(Servers.only_prefix([settings["tool"] || ""]), do: :outside, else: :passes)
+
   @impl Jido.Action
   def run(%{settings: %{tool: tool}}, %{resume: %{"gone" => server}}),
     do:

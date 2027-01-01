@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.OpenWork do
     effect: :none,
     repeat: :harmless,
     outcomes: ["found", "none"],
+    words: :outside,
     settings: MishkaAutomation.Coding.Hosts.GitHub.OpenWork.Settings
 
   import MishkaCmsCore.Localized, only: [plain: 3]
@@ -116,6 +117,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.OpenWork do
     }
 
   @impl StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
+  @impl StepType
   @doc "The fields a record of `found` has."
   def lists(_settings), do: %{"found" => ~w(kind number title url)}
 
@@ -130,6 +135,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.OpenWork do
   @impl StepType
   @doc "Why it cannot run now: the site switched its coding agents off."
   def cannot(_settings, context), do: Signed.cannot(context)
+
+  @impl StepType
+  @doc "How many it found, and whether it read them all."
+  def typed(_settings), do: %{"count" => %{"number" => true}, "all" => %{"yes_no" => true}}
 
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do

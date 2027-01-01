@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Engine.Subflow do
   def started_event, do: @started
 
   @doc """
-  Starts the child `asked` names (`%{workflow_id:, input:, depth:}`) for the cursor `state`, and
+  Starts the child `asked` names (`%{workflow_id:, input:, depth:, touched:}`) for the cursor `state`, and
   opens its wait with `open` (handed the wait's attributes), in one transaction. Answers the wait,
   `{:error, sentence}` when the child could not start, or `:over` when `open` says that the run that
   asks has ended; then nothing is written.
@@ -116,7 +116,8 @@ defmodule MishkaAutomation.Engine.Subflow do
           label: label(run),
           hold: Fire.hold(workflow),
           signal_depth: asked.depth,
-          parent_run_id: run.id
+          parent_run_id: run.id,
+          touched: asked[:touched]
         }
       }
     )

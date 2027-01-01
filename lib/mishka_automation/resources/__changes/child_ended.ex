@@ -11,10 +11,13 @@ defmodule MishkaAutomation.Resources.Changes.ChildEnded do
                      "steps" => %{"<step id>" => %{"outcome" => …, "output" => …}}}}
 
   `state` is `succeeded`, `failed` or `cancelled`, `error` the run's own sentence when it failed,
-  and `steps` the steps it ran as its own steps read them. One read of that run, by its id.
+  and `steps` the steps it ran as its own steps read them. Beside `child`, `touched` holds the marks of words
+  from outside that run read (`MishkaAutomation.Guard.Words`), when it read any. One read of that run, by its id.
   """
 
   use Ash.Resource.Change
+
+  alias MishkaAutomation.Guard.Words
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -27,7 +30,8 @@ defmodule MishkaAutomation.Resources.Changes.ChildEnded do
              authorize?: false
            ) do
         {:ok, child} ->
-          Ash.Changeset.force_change_attribute(changeset, :answer, %{"child" => answer(child)})
+          answer = Words.beside(%{"child" => answer(child)}, Words.everything(child.data || %{}))
+          Ash.Changeset.force_change_attribute(changeset, :answer, answer)
 
         {:error, _gone} ->
           Ash.Changeset.add_error(changeset, field: :child_run_id, message: "is gone")

@@ -110,6 +110,10 @@ defmodule MishkaAutomation.StepType.Question do
   def card_values(output),
     do: output |> Map.drop(["note", "reason_kind", "by", "timeout"]) |> Handed.ordered()
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: settings}, %{resume: %{"answer" => answer}}) when is_map(answer) do
     case Schema.cast(settings.form, answer) do

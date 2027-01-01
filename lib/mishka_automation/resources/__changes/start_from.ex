@@ -34,6 +34,7 @@ defmodule MishkaAutomation.Resources.Changes.StartFrom do
   alias MishkaAutomation.Engine.Advance
   alias MishkaAutomation.Engine.EndedOn
   alias MishkaAutomation.Engine.Journal
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.StepRun
 
   @restarted [:mishka_cms, :automation_run, :restarted]
@@ -94,6 +95,7 @@ defmodule MishkaAutomation.Resources.Changes.StartFrom do
         "steps" => Map.take(data["steps"] || %{}, ids),
         "visits" => Map.take(data["visits"] || %{}, ids)
       })
+      |> Words.begun(data["touched"]["input"] || [])
 
     changeset
     |> Changeset.force_change_attributes(%{
@@ -157,6 +159,7 @@ defmodule MishkaAutomation.Resources.Changes.StartFrom do
       outcome: old_row.outcome,
       output: old_row.output,
       input: old_row.input,
+      touched: old_row.touched,
       run_ms: old_row.run_ms,
       finished_at: old_row.finished_at
     }

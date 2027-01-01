@@ -68,6 +68,7 @@ defmodule MishkaAutomation.Triggers.Gather do
 
   alias MishkaAutomation.Engine.{Branches, Origin}
   alias MishkaAutomation.{GatheredEvent, Topics, Trigger}
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Triggers.{Defaults, TurnedAway, Waiting}
   alias MishkaCmsCore.Localized
@@ -174,6 +175,7 @@ defmodule MishkaAutomation.Triggers.Gather do
         bytes: bytes,
         weight: 1 + div(bytes, @weighed),
         depth: given[:depth] || 0,
+        touched: Words.carried(given),
         forgotten_before: DateTime.add(DateTime.utc_now(), -hours, :hour)
       },
       tenant: trigger.site_id,

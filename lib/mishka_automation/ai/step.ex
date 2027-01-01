@@ -62,7 +62,9 @@ defmodule MishkaAutomation.AI.Step do
   alias MishkaAutomation.AI.{Call, OwnAgent, Picture, Prompt, Skills}
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.Engine
+  alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Events
+  alias MishkaAutomation.Guard.Reader
   alias MishkaAutomation.Hooks.AddNotesAndLessons
   alias MishkaAutomation.Settings.Pipeline
   alias MishkaAutomation.Spend.Words
@@ -70,6 +72,15 @@ defmodule MishkaAutomation.AI.Step do
 
   @efforts %{"low" => :low, "medium" => :medium, "high" => :high, "max" => :max}
   @nothing %{answers: [], so_far: nil}
+  @free %{
+    tokens_in: 0,
+    tokens_out: 0,
+    cache_read: 0,
+    cache_write: 0,
+    reasoning: 0,
+    cost: 0.0,
+    cost_from: :provider
+  }
   @recorded [:mishka_cms, :automation_sandbox, :recorded]
   @usage %{
     "tokens_in" => 0,
@@ -143,9 +154,20 @@ defmodule MishkaAutomation.AI.Step do
       final_errors?: true
     })
     |> Map.merge(Map.new(extra))
+    |> reader(context)
     |> Skills.put(context[:skills] || settings.skills)
     |> own_agent(settings, context)
   end
+
+  # A step that asks for typed values out of words from outside is a reader.
+  defp reader(%{schema: _shape} = request, context) do
+    case Origin.touched(context[:origin]) do
+      [] -> request
+      _marks -> Map.put(request, :reader, true)
+    end
+  end
+
+  defp reader(request, _context), do: request
 
   # A trial of an eval suite is paid by the site, so no budget of the workflow holds it, a group's too.
   defp group_budgets(_context, true), do: []
@@ -403,6 +425,9 @@ defmodule MishkaAutomation.AI.Step do
   `{:snooze, seconds, kept}`, and a call a budget holds `{:held, hold, kept}`, which `finish/2` saves
   for the woken piece.
 
+  The first ask of a reader of words from outside (`reader: true`) goes to the plugins that read in the model's place
+  (`MishkaAutomation.Guard.Reader.answered/1`).
+
   A step whose work a person's own agent does asks it instead (`MishkaAutomation.AI.OwnAgent`):
   `{:outside, wait}` until it answered.
   """
@@ -420,6 +445,17 @@ defmodule MishkaAutomation.AI.Step do
 
   def ask(_request, _call, %{answers: [answer | _later]}, []), do: {:ok, answer}
 
+  def ask(%{reader: true} = request, call, kept, []) do
+    case Reader.answered(request) do
+      nil -> request |> Map.delete(:reader) |> ask(call, kept, [])
+      object -> {:ok, read(object)}
+    end
+  end
+
+  # The mark of a reader is this module's own: no call takes it.
+  def ask(%{reader: true} = request, call, kept, before),
+    do: request |> Map.delete(:reader) |> ask(call, kept, before)
+
   def ask(request, call, kept, before) do
     so_far = if length(kept.answers) == length(before), do: kept.so_far
 
@@ -433,6 +469,17 @@ defmodule MishkaAutomation.AI.Step do
       result ->
         result
     end
+  end
+
+  defp read(object) do
+    %Answer{
+      object: object,
+      stop: :stop,
+      usage: @free,
+      model: gettext("A reader of an extension"),
+      provider: "guard_reader",
+      at: DateTime.utc_now()
+    }
   end
 
   # The answer of the model says for which agent it answers, and why.

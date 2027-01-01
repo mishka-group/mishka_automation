@@ -48,6 +48,11 @@ defmodule MishkaAutomation.StepType.ForEach do
   def labels,
     do: %{items: gettext("The list it goes through"), times: gettext("How many times")}
 
+  @impl MishkaAutomation.StepType
+  @doc "The list it goes through."
+  def reads(%{"items" => path}) when is_binary(path), do: [path]
+  def reads(_a_count), do: []
+
   @impl Jido.Action
   def run(_params, _context), do: {:ok, %{outcome: "ok", output: %{}}}
 end

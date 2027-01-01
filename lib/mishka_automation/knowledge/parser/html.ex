@@ -8,7 +8,9 @@ defmodule MishkaAutomation.Knowledge.Parser.Html do
   headings, paragraphs, lists, tables and preformatted code, in order. What is not the page's
   words is dropped: scripts, styles, templates, forms, frames, pictures and the page's
   navigation, header, footer and side bars. A header inside `<article>` or `<main>` is the
-  text's own, often with its title, so its words stay. The title is the page's `<title>`, else its first
+  text's own, often with its title, so its words stay. A list inside an item gives its items to the
+  same list, and the terms and meanings of a `<dl>` are items too
+  (`MishkaAutomation.Knowledge.Parser.grouped/1`). The title is the page's `<title>`, else its first
   `<h1>`; the language is the `lang` of `<html>`.
   """
   use MishkaAutomation.Knowledge.Parser,
@@ -17,17 +19,21 @@ defmodule MishkaAutomation.Knowledge.Parser.Html do
     summary: "Reads a web page's words, without its menus, scripts and styles.",
     media_types: ["text/html", "application/xhtml+xml"]
 
+  alias MishkaAutomation.Knowledge.Parser
+
   @dropped ~w(script style noscript template svg canvas iframe object embed form button select
               textarea input nav header footer aside head img picture video audio map)
   @headings %{"h1" => 1, "h2" => 2, "h3" => 3, "h4" => 4, "h5" => 5, "h6" => 6}
-  @inline_blocks ~w(p blockquote figcaption dt dd address summary)
+  @paragraphs ~w(p figcaption address summary)
+  @items ~w(li dt dd)
+  @parts ~w(div section article main body html blockquote ul ol dl td th)
 
   @impl true
   def parse(binary, _options) when is_binary(binary) do
     case String.valid?(binary) do
       true ->
         tree = binary |> LazyHTML.from_document() |> LazyHTML.to_tree() |> own_headers(false)
-        blocks = tree |> walk([]) |> Enum.reverse()
+        blocks = {[], []} |> walk(tree) |> closed() |> Enum.reverse() |> Parser.grouped()
 
         {:ok,
          %{title: title(tree) || first_heading(blocks), language: lang(tree), blocks: blocks}}
@@ -48,65 +54,52 @@ defmodule MishkaAutomation.Knowledge.Parser.Html do
 
   defp own_header(node, _inside?), do: node
 
-  # The blocks of `nodes`, kept in reverse, with the loose words between blocks a paragraph.
-  defp walk(nodes, blocks) do
-    {loose, blocks} =
-      Enum.reduce(nodes, {[], blocks}, fn node, {loose, blocks} ->
-        case read(node) do
-          {:inline, text} -> {[text | loose], blocks}
-          {:blocks, found} -> {[], found ++ loose_block(loose, blocks)}
-        end
-      end)
+  # The blocks of `nodes` are kept in reverse beside the loose words since the last one, which the
+  # next block closes as a paragraph.
+  defp walk(read, nodes), do: Enum.reduce(nodes, read, &node/2)
 
-    loose_block(loose, blocks)
-  end
+  defp add(read, block), do: {[], [block | closed(read)]}
 
-  defp loose_block([], blocks), do: blocks
-
-  defp loose_block(loose, blocks) do
-    case loose |> Enum.reverse() |> Enum.join(" ") |> squish() do
+  defp closed({loose, blocks}) do
+    case squish(loose) do
       "" -> blocks
       text -> [%{type: :paragraph, text: text} | blocks]
     end
   end
 
-  defp read(text) when is_binary(text), do: {:inline, text}
-  defp read({:comment, _text}), do: {:inline, ""}
-  defp read({tag, _attrs, _children}) when tag in @dropped, do: {:blocks, []}
+  defp node(text, {loose, blocks}) when is_binary(text), do: {[text, " " | loose], blocks}
+  defp node({:comment, _text}, read), do: read
+  defp node({tag, _attrs, _children}, read) when tag in @dropped, do: {[], closed(read)}
 
-  defp read({tag, _attrs, children}) when is_map_key(@headings, tag),
-    do: {:blocks, [%{type: :heading, level: @headings[tag], text: text(children)}]}
+  defp node({tag, _attrs, children}, read) when is_map_key(@headings, tag),
+    do: add(read, %{type: :heading, level: @headings[tag], text: text(children)})
 
-  defp read({tag, _attrs, children}) when tag in @inline_blocks,
-    do: {:blocks, [%{type: :paragraph, text: text(children)}]}
+  defp node({tag, _attrs, children}, read) when tag in @items,
+    do: read |> add(:item) |> walk(children) |> add(:item_end)
 
-  defp read({tag, _attrs, children}) when tag in ["ul", "ol", "dl"],
-    do: {:blocks, [%{type: :list, items: for({"li", _a, item} <- children, do: text(item))}]}
+  defp node({tag, _attrs, children}, read) when tag in @paragraphs,
+    do: add(read, %{type: :paragraph, text: text(children)})
 
-  defp read({"pre", _attrs, children}),
-    do: {:blocks, [%{type: :code, text: verbatim(children), language: code_language(children)}]}
-
-  defp read({"table", _attrs, children}), do: {:blocks, [table(children)]}
-  defp read({"br", _attrs, _children}), do: {:inline, " "}
-
-  defp read({tag, _attrs, children}) do
-    case block_children?(children) do
-      true -> {:blocks, walk(children, [])}
-      false -> inline(tag, children)
-    end
+  defp node({"pre", _attrs, children}, read) do
+    code = children |> verbatim() |> IO.iodata_to_binary()
+    add(read, %{type: :code, text: code, language: code_language(children)})
   end
 
-  defp inline(tag, children) when tag in ~w(div section article main body html li td th),
-    do: {:blocks, [%{type: :paragraph, text: text(children)}]}
+  defp node({"table", _attrs, children}, read), do: add(read, table(children))
 
-  defp inline(_tag, children), do: {:inline, text(children)}
+  defp node({tag, _attrs, children}, {loose, blocks} = read) do
+    case tag in @parts or block_children?(children) do
+      true -> {[], {[], closed(read)} |> walk(children) |> closed()}
+      false -> {words(children, loose), blocks}
+    end
+  end
 
   defp block_children?(children),
     do:
       Enum.any?(children, fn
         {tag, _attrs, _children} ->
-          tag in @dropped or tag in @inline_blocks or is_map_key(@headings, tag) or
-            tag in ~w(ul ol dl pre table div section article main body li)
+          tag in @dropped or tag in @paragraphs or tag in @items or tag in @parts or
+            is_map_key(@headings, tag) or tag in ["pre", "table"]
 
         _text ->
           false
@@ -127,30 +120,35 @@ defmodule MishkaAutomation.Knowledge.Parser.Html do
   defp rows(children) do
     Enum.flat_map(children, fn
       {tag, _attrs, inner} when tag in ["thead", "tbody", "tfoot"] -> rows(inner)
-      {"tr", _attrs, cells} -> [row(cells)]
+      {"tr", _attrs, cells} -> List.wrap(row(cells))
       _other -> []
     end)
   end
 
   defp row(cells) do
-    kept = for {tag, _attrs, inner} <- cells, tag in ["td", "th"], do: {tag, text(inner)}
-    kind = if kept != [] and Enum.all?(kept, &(elem(&1, 0) == "th")), do: :th, else: :td
-    {kind, Enum.map(kept, &elem(&1, 1))}
+    case for {tag, _attrs, inner} <- cells, tag in ["td", "th"], do: {tag, text(inner)} do
+      [] -> nil
+      cells -> {row_kind(cells), Enum.map(cells, &elem(&1, 1))}
+    end
   end
 
-  defp text(children), do: children |> Enum.map_join(" ", &words/1) |> squish()
+  defp row_kind(cells), do: if(Enum.all?(cells, &(elem(&1, 0) == "th")), do: :th, else: :td)
 
-  defp words(text) when is_binary(text), do: text
-  defp words({tag, _attrs, _children}) when tag in @dropped, do: ""
-  defp words({"br", _attrs, _children}), do: " "
-  defp words({_tag, _attrs, children}), do: text(children)
-  defp words(_comment), do: ""
+  defp text(children), do: children |> words([]) |> squish()
+
+  # The words of `nodes` in reverse, a space before each, in one pass however deep the tags stand.
+  defp words(nodes, words), do: Enum.reduce(nodes, words, &word/2)
+
+  defp word(text, words) when is_binary(text), do: [text, " " | words]
+  defp word({:comment, _text}, words), do: words
+  defp word({tag, _attrs, _children}, words) when tag in @dropped, do: words
+  defp word({_tag, _attrs, children}, words), do: words(children, words)
 
   defp verbatim(children) do
-    Enum.map_join(children, fn
+    Enum.map(children, fn
       text when is_binary(text) -> text
+      {:comment, _text} -> ""
       {_tag, _attrs, inner} -> verbatim(inner)
-      _comment -> ""
     end)
   end
 
@@ -170,7 +168,8 @@ defmodule MishkaAutomation.Knowledge.Parser.Html do
   defp language_class("lang-" <> language), do: language
   defp language_class(_class), do: nil
 
-  defp squish(text), do: text |> String.split() |> Enum.join(" ")
+  defp squish(words),
+    do: words |> Enum.reverse() |> IO.iodata_to_binary() |> String.split() |> Enum.join(" ")
 
   defp title(tree) do
     case find(tree, "title") do
