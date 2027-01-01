@@ -15,13 +15,38 @@ defmodule MishkaAutomation.Engine.RestartTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.Engine.Restart
+  alias MishkaAutomation.Engine.{Door, Restart}
   alias MishkaAutomation.{RunEvent, StepRun, Topics}
   alias MishkaAutomation.Test.{Evals, ProbeEvals}
 
   @moduletag :capture_log
   # Every job still at work is cut as soon as it sees the stop.
   @short [shutdown_grace_period: 2_000]
+
+  defmodule Thinks do
+    @moduledoc false
+    use MishkaAutomation.StepType,
+      key: "test.thinks",
+      label: "Thinks",
+      summary: "Asks as a model is asked, in the call lane.",
+      kind: :tool,
+      effect: :none,
+      repeat: :harmless,
+      lane: :call,
+      outcomes: ["ok"]
+
+    @impl Jido.Action
+    def run(_params, _context) do
+      send(:persistent_term.get(__MODULE__), {:thinks, self()})
+      receive(do: (:answer -> {:ok, %{outcome: "ok", output: %{}}}))
+    end
+  end
+
+  defmodule Steps do
+    @moduledoc false
+    def call(%{modules: modules} = data),
+      do: {:reply, %{data | modules: modules ++ [MishkaAutomation.Engine.RestartTest.Thinks]}}
+  end
 
   setup :set_req_test_to_shared
 
@@ -205,6 +230,83 @@ defmodule MishkaAutomation.Engine.RestartTest do
     )
 
     assert %{state: :done, cases: 1, passing: 1} = Evals.last_run(suite)
+  end
+
+  test "a job that waits at the door as its server stops is put back: nothing is said, and no try is used",
+       ctx do
+    :persistent_term.put(Thinks, self())
+    :ok = plug_in(:step_types, Steps)
+    :ok = Door.open(System.monotonic_time(:millisecond) + :timer.hours(1))
+
+    on_exit(fn ->
+      :persistent_term.erase(Thinks)
+      Door.open()
+    end)
+
+    restart_server!(@short)
+
+    jobs =
+      :telemetry_test.attach_event_handlers(self(), [[:oban, :job, :start], [:oban, :job, :stop]])
+
+    on_exit(fn -> :telemetry.detach(jobs) end)
+
+    run =
+      start!(ctx, [
+        %{
+          "id" => "ask",
+          "type" => "test.thinks",
+          "name" => "ask",
+          "retry" => %{"max_attempts" => 1}
+        }
+      ])
+
+    assert_hears(
+      {[:oban, :job, :start], ref, _at, %{job: %{queue: "automation_calls", attempt: 1}}}
+      when ref == jobs
+    )
+
+    restart_server!(@short)
+
+    assert_hears(
+      {[:oban, :job, :stop], ref, _took, %{job: %{queue: "automation_calls"}, state: :snoozed}}
+      when ref == jobs
+    )
+
+    refute_received {:thinks, _step}
+    :ok = Door.open()
+    restart_server!()
+
+    assert {:thinks, step} = assert_hears({:thinks, _step})
+    send(step, :answer)
+    assert %{state: :succeeded} = ended!(ctx, run)
+    assert [] = said(ctx, run, "server_stopped")
+    assert [%{state: :succeeded, attempt: 1}] = of_run(StepRun, ctx, run)
+  end
+
+  test "of all the jobs of a queue one asks it in a second, and the others hear what it said" do
+    test = self()
+    queue = "calls_#{System.unique_integer([:positive])}"
+    began = DateTime.utc_now()
+
+    look = fn now ->
+      Restart.began(Oban, queue, now, fn Oban, queue: ^queue ->
+        send(test, {:asked, now})
+        %{shutdown_started_at: began}
+      end)
+    end
+
+    for now <- [0, 1_000] do
+      1..50 |> Enum.map(fn _job -> Task.async(fn -> look.(now) end) end) |> Task.await_many()
+      assert look.(now + 999) == began
+      assert_received {:asked, ^now}
+      refute_received {:asked, _now}
+    end
+  end
+
+  test "a call gets the whole grace, a step that works 8 seconds of it" do
+    assert 15_000 |> Restart.cut_ms(Restart.cut_after(:work)) == 8_000
+    assert 15_000 |> Restart.cut_ms(Restart.cut_after(:call)) == 13_000
+    assert 1_000 |> Restart.cut_ms(Restart.cut_after(:call)) == 0
   end
 
   test "the cut comes inside the grace, whatever is set" do

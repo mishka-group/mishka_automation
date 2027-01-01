@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.ObanQueuesTest do
   @moduledoc """
-  The engine's three queues (`MishkaAutomation.Engine`, "Queues"): a run's steps on
+  The engine's queues (`MishkaAutomation.Engine`, "Queues"): a run's steps on
   `automation_runs`, a group's branches on `automation_branches`, and everything that keeps time
   on `automation`, every scheduler job included, so a slow step never holds a slot a tick, an
   expiry or an alert needs. Knowledge captures, parses and cuts on its own, `knowledge_index`, and embeds
@@ -69,6 +69,8 @@ defmodule MishkaAutomation.ObanQueuesTest do
       Enum.map(triggers(), fn {_resource, trigger} -> trigger.queue end) ++
         Enum.map(scheduled_actions(), fn {_resource, schedule} -> schedule.queue end)
 
+    # a run and a branch hop to the call lane, which no trigger starts in
+    used = [MishkaAutomation.Engine.Lane.calls() | used]
     assert Enum.sort(Enum.uniq(used)) == Enum.sort(declared)
     assert MishkaAutomation.Test.Engine.queues() == declared
 
@@ -76,6 +78,7 @@ defmodule MishkaAutomation.ObanQueuesTest do
              :automation,
              :automation_runs,
              :automation_branches,
+             :automation_calls,
              :knowledge_index,
              :knowledge_capture,
              :knowledge_embed,

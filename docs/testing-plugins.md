@@ -173,6 +173,12 @@ defmodule MyExtension.PingRunTest do
 end
 ```
 
+### A step that waits for the network
+
+A type whose steps mostly wait for an answer from outside, as an agent does for its model, says `lane: :call` beside its
+`effect`. Its steps then run in the queue `automation_calls` and count under the site's "Model calls at once", no more
+under its "Steps at once" (`MishkaAutomation.Engine.Lane`). `drain()` runs every queue, so a test of it reads the same.
+
 ### In the sandbox
 
 A sandbox run writes down every step with an effect instead of running it

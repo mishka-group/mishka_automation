@@ -544,15 +544,26 @@ waits when the run reaches it. What may be missing is a **wait reason**, a plugi
 _Avoid_: dependency, requirement, blocker
 
 **Engine queues**:
-The three Oban queues Automation runs on: `automation` (the engine's clock: ticks, expiries,
-alerts, exports, signal delivery, every scheduler job), `automation_runs` (a run's steps) and
-`automation_branches` (a group's branches).
+The four Oban queues Automation runs on: `automation` (the engine's clock: ticks, expiries,
+alerts, exports, signal delivery, every scheduler job), `automation_runs` (a run's steps),
+`automation_branches` (a group's branches) and `automation_calls` (the **call lane**).
 _Avoid_: the queue (say which), worker pool
 
+**Lane** (of a step):
+Where a step runs: the **work lane** for one that does something here, the **call lane** for one that waits
+for an answer from the network, as an agent for its model. Its type says which. A run hops between them.
+_Avoid_: queue (a lane is what the step needs, the queue is where its job stands), pool
+
 **Steps at once**:
-How many steps of one site's runs and branches run at the same time (`automation.runs.steps_at_once`,
+How many steps of the work lane of one site's runs and branches run at the same time (`automation.runs.steps_at_once`,
 4); a job that finds its site at it snoozes a few seconds and spends no attempt.
 _Avoid_: concurrency, parallel steps, runs at once (that is how many runs, not steps)
+
+**Model calls at once**:
+The same for the call lane (`automation.ai.calls_at_once`, 20): how many agents and AI steps of one site wait for a
+model at the same time. Each still counts as a run. A master sets the same for a whole server, of every site
+together ("Model calls at once on each server", `automation.calls.node_at_once`, 50).
+_Avoid_: agents at once (a bot's own limit), parallel calls
 
 **Effect**:
 What a step changes outside its run, as its step type declares it (`effect:`): **none** (it only

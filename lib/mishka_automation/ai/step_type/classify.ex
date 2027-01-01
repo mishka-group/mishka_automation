@@ -29,6 +29,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
     effect: :none,
     repeat: :keyed,
     waits: true,
+    lane: :call,
     family: "ai",
     outcomes: ["unsure", "refused"],
     failures: ["refused"],
