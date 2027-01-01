@@ -1349,6 +1349,16 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     refute has_element?(view, past)
   end
 
+  test "a window the address opens on Start empty or Describe it puts the focus in that way's field",
+       ctx do
+    focused = "#new-workflow-window [data-panel-focus]"
+
+    for {new, field} <- [{"empty", "name"}, {"describe", "wish"}] do
+      view = open(ctx.conn, @path <> "?new=" <> new)
+      assert has_element?(view, focused <> " [name='form[#{field}]']")
+    end
+  end
+
   test "a list of one project starts a new workflow in it", ctx do
     support = create_project!(%{name: "Support"}, opts(ctx))
 

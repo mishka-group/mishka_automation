@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Components do
   alias MishkaAutomationWeb.Design.Icons
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
+  alias Phoenix.LiveView.JS
 
   @space "font-['Space_Grotesk',sans-serif]"
   @serif "font-['Newsreader',serif]"
@@ -1038,7 +1039,8 @@ defmodule MishkaAutomationWeb.Components do
   The segmented control: a few views of the same list, the current one white and raised, each
   with an optional count. It never runs past its row: on a narrow phone it scrolls sideways, with
   no bar shown. Each option is `%{value: "running", label: "Running", count: 37}`;
-  a count of `:loading` is drawn as one that is not read yet, and nil draws none.
+  a count of `:loading` is drawn as one that is not read yet, a text as it stands ("2 new"), and nil
+  draws none.
   A press sends `event` with `phx-value-<param>` set to the option's value; an option with a
   `patch` is a link to that address instead, for views the address keeps.
   """
@@ -1393,7 +1395,7 @@ defmodule MishkaAutomationWeb.Components do
       @on && "bg-[#eeedfb] text-[#4f4bcc]",
       !@on && "bg-[#eceae4] text-[#5c5a54]"
     ]}>
-      {Localized.number(@value)}
+      {if is_binary(@value), do: @value, else: Localized.number(@value)}
     </span>
     """
   end
@@ -1409,6 +1411,27 @@ defmodule MishkaAutomationWeb.Components do
     info: {"bg-[#f2f1fc] text-[#4f4bcc]", "bg-[#6d69e6]"},
     mute: {"bg-[#f2f1ec] text-[#5c5a54]", "bg-[#a8a5a0]"}
   }
+
+  @doc "A question that opens its answer under it, `%{title:, text:}`; it stays open while the page changes."
+  attr(:id, :string, required: true)
+  attr(:help, :map, required: true)
+  attr(:testid, :string, required: true)
+
+  def help(assigns) do
+    ~H"""
+    <details
+      id={@id}
+      phx-mounted={JS.ignore_attributes(["open"])}
+      class="mt-2"
+      data-testid={@testid}
+    >
+      <summary class="inline-flex min-h-6 cursor-pointer items-center text-[11.5px] font-bold text-[#4f4bcc] max-[640px]:min-h-11">
+        {@help.title}
+      </summary>
+      <p class="m-0 mt-1 text-[11.5px] leading-[1.55] font-medium text-[#3a382f]">{@help.text}</p>
+    </details>
+    """
+  end
 
   @doc """
   One part of a drawer's body under its small upper-case title, as the design lays a drawer out:

@@ -78,6 +78,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     KnowledgeNoteVersion,
     KnowledgeSource,
     KnowledgeSourceEntry,
+    LessonEvidence,
+    LessonReview,
     LevelChange,
     LogExport,
     ProjectMember,
@@ -996,6 +998,16 @@ defmodule MishkaAutomation.CrossSiteTest do
       authorize?: false
     )
 
+    # What a lesson rests on and a question to its writer (`MishkaAutomation.Learning.Writer`).
+    Ash.Seed.seed!(LessonEvidence, %{
+      site_id: site.id,
+      note_id: note.id,
+      kind: :coding,
+      outside: false
+    })
+
+    Ash.Seed.seed!(LessonReview, %{site_id: site.id, project_id: project.id, kind: :coding})
+
     %{
       site: site,
       shadow: shadow,
@@ -1546,6 +1558,28 @@ defmodule MishkaAutomation.CrossSiteTest do
          [%{"id" => id}] = pack.checks
          Scope.update(pack, :remove_check, %{check_id: id}, actor)
        end, only: :site},
+      {CheckPack, [:set_check, :master_set_check], "sets a check of another site's pack",
+       fn actor, _home, there ->
+         pack = hd(there.rows[CheckPack])
+         [%{"id" => id}] = pack.checks
+         told = %{check_id: id, from: :strict, reason: "Only for long texts."}
+         Scope.update(pack, :set_check, told, actor)
+       end, only: :site},
+      # No check of the pack is of security, so its own site's question is refused too.
+      {CheckPack, [:ask_check, :master_ask_check],
+       "asks a second person about a check of another site's pack",
+       fn actor, _home, there ->
+         pack = hd(there.rows[CheckPack])
+         [%{"id" => id}] = pack.checks
+         Scope.update(pack, :ask_check, %{check_id: id, from: :strict, reason: "Slow."}, actor)
+       end, only: :site, control: false},
+      {CheckPack, [:ask_remove_check, :master_ask_remove_check],
+       "asks whether a check may leave another site's pack",
+       fn actor, _home, there ->
+         pack = hd(there.rows[CheckPack])
+         [%{"id" => id}] = pack.checks
+         Scope.update(pack, :ask_remove_check, %{check_id: id, reason: "Slow."}, actor)
+       end, only: :site, control: false},
       {MishkaAutomation.Skill, [:create, :master_create],
        "keeps a skill for a project of another site",
        fn actor, home, there ->
@@ -2543,6 +2577,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {Finding, :note},
     {Finding, :over},
     {Finding, :agreed},
+    {CheckPack, :check_agreed},
     # The rows of a bulk action are kept by its own start.
     {MishkaAutomation.BulkRow, :add},
     {Connection, :sign},
@@ -2627,6 +2662,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {ToolChange, :client_live},
     # The line that a plugin's settings changed is written with the settings (`StandIns`).
     {ToolChange, :plugin_settings},
+    {LevelChange, :site_rule},
     # A person's sign-in at an outside server is kept by the hub's OAuth store alone.
     {HubSignIn, :keep_token},
     {HubSignIn, :keep_pending},
@@ -2668,6 +2704,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     {EvalResult, :keep},
     # A shadow keeps what each run came to itself (`MishkaAutomation.Learning.Shadow`).
     {PromptShadowAnswer, :keep},
+    # What a lesson rests on and what came of a question to its writer (`MishkaAutomation.Learning.Writer`).
+    {LessonEvidence, :keep},
+    {LessonReview, :open},
+    {LessonReview, :finish},
     # A source's run keeps what it found of each page and captures it as the person who added
     # the source (`MishkaAutomation.Knowledge.Sources`).
     {KnowledgeSourceEntry, :keep},

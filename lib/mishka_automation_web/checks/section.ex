@@ -13,10 +13,11 @@ defmodule MishkaAutomationWeb.Checks.Section do
 
   `id` (`id/1` of its part), `part` and `context`, on every change of the page's address:
 
-      %{actor:, site_id:, all_sites:, params:}
+      %{actor:, site_id:, all_sites:, params:, numbers:}
 
   `actor` holds their permissions; `site_id` is nil for a master on All sites, where `all_sites` is
-  true; `params` is the address's query as it stands, strings by name. A section names its
+  true; `params` is the address's query as it stands, strings by name; `numbers` is what the page read
+  once for all of them (`t:MishkaAutomationWeb.Checks.Numbers.t/0`), nil until then. A section names its
   parameters in its moduledoc, reads each with a default for a word it does not know, and changes
   one with a link or `go/2`, so an address opens the page as it was seen.
 
@@ -66,7 +67,8 @@ defmodule MishkaAutomationWeb.Checks.Section do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomation.Settings.Features
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
   alias Phoenix.LiveView.Socket
@@ -181,6 +183,44 @@ defmodule MishkaAutomationWeb.Checks.Section do
       </div>
       {render_slot(@inner_block)}
     </div>
+    """
+  end
+
+  @doc "Whether `actor` may open Checks and learning, for a page that leads to it."
+  @spec opens?(map() | nil) :: boolean()
+  def opens?(actor),
+    do: Features.on?(:checks) and SidebarMenu.opens?(actor, "automation.checks")
+
+  @doc "Numbers beside each other, each with what it counts, and where its press leads when it has a `to`."
+  attr(:facts, :list, required: true, doc: "`%{key:, value:, says:}` and `to:`")
+  attr(:testid, :string, required: true, doc: "each is this with its key")
+
+  def facts(assigns) do
+    ~H"""
+    <dl class="m-0 mt-3.5 grid grid-cols-[repeat(auto-fit,minmax(138px,1fr))] gap-2">
+      <div
+        :for={fact <- @facts}
+        class="flex flex-col rounded-xl bg-[#faf9f6] px-3 py-2.5"
+        data-testid={"#{@testid}-#{fact.key}"}
+      >
+        <dt class="order-last text-[11.5px] font-medium text-[#6f6d68]">
+          <.link
+            :if={fact[:to]}
+            {fact.to}
+            class="font-bold text-[#4f4bcc] no-underline hover:underline"
+          >
+            {fact.says}
+          </.link>
+          <span :if={!fact[:to]}>{fact.says}</span>
+        </dt>
+        <dd class={[
+          "m-0 text-[17px] font-semibold tracking-[-0.02em] text-[#17161a]",
+          Components.space_font()
+        ]}>
+          {fact.value}
+        </dd>
+      </div>
+    </dl>
     """
   end
 

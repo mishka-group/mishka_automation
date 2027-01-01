@@ -34,6 +34,7 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
 
   alias MishkaAutomation.Knowledge.{SourceForm, Sources}
   alias MishkaAutomation.KnowledgeSource
+  alias MishkaAutomationWeb.Knowledge.CaptureSection
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
 
@@ -192,6 +193,7 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
   ## The drawer
 
   attr(:drawer, :map, required: true)
+  attr(:settings?, :boolean, default: false)
 
   @doc "The drawer's body: what the source keeps, where it goes, its last run and last week."
   def drawer(assigns) do
@@ -250,7 +252,10 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
             <span class={["mt-[5px] size-2 flex-none rounded-full", dot(tone)]}></span>
             <span>
               <span class="block text-[12.5px] font-bold text-[#17161a]">{text}</span>
-              <span :if={note} class="block text-[11.5px] font-medium text-[#6f6d68]">{note}</span>
+              <span :if={note} class="block text-[11.5px] font-medium text-[#6f6d68]">
+                {note}
+                <CaptureSection.page_size sentence={note} may?={@settings?} />
+              </span>
             </span>
           </li>
         </ul>

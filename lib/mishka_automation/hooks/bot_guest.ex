@@ -13,9 +13,9 @@ defmodule MishkaAutomation.Hooks.BotGuest do
     * **A person of the site** gets a tool only while they may use it themselves
       (`MishkaAutomation.Bots.Tools.may_use?/2`), read again at each call. The bot's own account holds the
       call too, so both must be allowed.
-    * **What a chat asked for asks first** before it changes anything, whatever the bot's policy says: a chat's
-      message is easy to send in another's name. So does what a workflow gave a team when a stranger's words started
-      it (`MishkaAutomation.Bots.Errand`).
+
+  What came from a chat or from a stranger's words is held by the guard, as in any run (`MishkaAutomation.Guard.Floor`):
+  the wake begins with their marks, so a tool that changes something asks a person, whatever the bot's policy says.
 
   A call of another run is left as it is, after one read by the run's id.
   """
@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Hooks.BotGuest do
     with %BotItem{} = item <- BotItem.of_run(run_id, site_id),
          tool = Tools.named(name, site_id),
          :go <- may(item, tool) do
-      {:reply, asked(data, item, tool)}
+      {:reply, data}
     else
       nil -> {:reply, data}
       {:refuse, sentence} -> {:reply, :halt, %{data | decision: {:refuse, sentence}}}
@@ -68,14 +68,4 @@ defmodule MishkaAutomation.Hooks.BotGuest do
   end
 
   defp may(_the_site, _tool), do: :go
-
-  defp asked(data, item, tool) do
-    case chat?(item) and not match?(%{risk: :read}, tool) do
-      true -> %{data | decision: :ask}
-      false -> data
-    end
-  end
-
-  defp chat?(%{outside: true}), do: true
-  defp chat?(%{room: room, guest: guest}), do: is_binary(room) or is_binary(guest)
 end

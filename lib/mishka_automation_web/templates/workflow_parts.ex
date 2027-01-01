@@ -752,18 +752,32 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   def new_level_note(state) do
     rule = state |> Pickers.site_id() |> Trust.rule()
 
-    gettext(
-      ".input {$row :number}\n.match $row\none {{A new workflow starts at level 1 or 2. It can ask for the next level after {$runs} runs at its level over at least {$spread}, the last one good, and none failed in the last {$days}.}}\n* {{A new workflow starts at level 1 or 2. It can ask for the next level after {$runs} runs at its level over at least {$spread}, the last {$row} in a row good, and none failed in the last {$days}.}}",
-      runs: rule.runs,
-      row: rule.in_a_row,
-      spread: days(rule.spread_days),
-      days: days(rule.days)
-    )
+    asks =
+      gettext(
+        ".input {$row :number}\n.match $row\none {{A new workflow starts at level 1 or 2. It can ask for the next level after {$runs} runs at its level, the last one good.}}\n* {{A new workflow starts at level 1 or 2. It can ask for the next level after {$runs} runs at its level, the last {$row} in a row good.}}",
+        runs: rule.runs,
+        row: rule.in_a_row
+      )
+
+    asks <> " " <> days_words(rule)
   end
+
+  @doc """
+  What `rule` (`MishkaAutomation.Workflow.Trust.rule_of/1`) asks beside the number of runs before a workflow may
+  ask for the next level: the days they spread over, and the days without a failed one.
+  """
+  @spec days_words(map()) :: String.t()
+  def days_words(rule),
+    do:
+      gettext(
+        "The runs must spread over at least {$spread}, and none may have failed in the last {$days}.",
+        spread: days(rule.spread_days),
+        days: days(rule.days)
+      )
 
   defp days(n), do: MishkaAutomationWeb.Workflow.Tabs.Settings.duration(n * 86_400)
 
-  @doc "The help beside the level cards: what a good run is, and who says yes."
+  @doc "The help beside the level cards and on a workflow's Trust tab: what a good run is, and who says yes."
   @spec level_help() :: %{title: String.t(), text: String.t()}
   def level_help,
     do: %{

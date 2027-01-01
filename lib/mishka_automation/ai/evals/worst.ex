@@ -61,8 +61,11 @@ defmodule MishkaAutomation.AI.Evals.Worst do
   defp asks(%{settings: %{candidates: candidates}}),
     do: Enum.map(candidates, &{&1.model_id, &1.job, nil}) ++ [{nil, Judge.job(), nil}]
 
-  defp asks(%{settings: settings}),
-    do: [{settings.model_id, settings.job, Map.get(settings, :fallback_id)}]
+  defp asks(%{settings: %{model_id: id, job: job} = settings}),
+    do: [{id, job, Map.get(settings, :fallback_id)}]
+
+  # A coding agent answers on the machine it works on, with a model that is not the site's.
+  defp asks(_no_model), do: []
 
   defp answer(site_id, {id, _job, fallback}) when is_binary(id),
     do: Models.for_model(site_id, id, fallback: fallback)
@@ -109,7 +112,8 @@ defmodule MishkaAutomation.AI.Evals.Worst do
     |> Enum.reduce({Decimal.new(0), unread}, fn step, {sum, more} ->
       {step.answers
        |> Enum.map(&once(step, &1, data, more, opts[:site_id]))
-       |> Enum.reduce(sum, &Decimal.add/2), more + (step.settings.max_tokens || 0) * @byte}
+       |> Enum.reduce(sum, &Decimal.add/2),
+       more + (Map.get(step.settings, :max_tokens) || 0) * @byte}
     end)
     |> elem(0)
   end

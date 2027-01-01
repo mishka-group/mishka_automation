@@ -1975,24 +1975,35 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         "This is exactly what the run will use. Nothing changes between this view and the action."
       )
 
-  defp drawer_workflow({:card, %{decision: %{"workflow_id" => id}}}) when is_binary(id), do: id
+  defp drawer_workflow({:card, %{decision: %{} = decision}}), do: shown_workflow(decision)
   defp drawer_workflow(_drawer), do: nil
+
+  # The draft behind a card of the page editor's assistant is hidden: it has no page to open.
+  defp shown_workflow(%{"assistant_for" => id}) when is_binary(id), do: nil
+  defp shown_workflow(decision), do: decision["workflow_id"]
 
   attr(:drawer, :any, required: true)
   attr(:me, :string, required: true)
 
   defp drawer_body(%{drawer: {:look, card}} = assigns) do
-    assigns = assign(assigns, card: card, look: (card.decision || %{})["look"] || %{})
+    decision = card.decision || %{}
+
+    assigns =
+      assign(assigns,
+        card: card,
+        look: decision["look"] || %{},
+        links?: (decision["touched"] || []) == []
+      )
 
     ~H"""
     <div class="flex flex-col gap-[18px]" data-testid="drawer-look">
-      <Draft.draft :if={@look["text"]} text={@look["text"]} />
+      <Draft.draft :if={@look["text"]} text={@look["text"]} links?={@links?} />
       <Components.drawer_section
         :for={row <- @look["rows"] || []}
         title={row["name"]}
         testid="drawer-look-row"
       >
-        <Draft.draft :if={@look["on_card"]} text={row["value"]} />
+        <Draft.draft :if={@look["on_card"]} text={row["value"]} links?={@links?} />
         <p
           :if={!@look["on_card"]}
           class="m-0 whitespace-pre-wrap text-[12.5px] font-medium leading-5 text-[#3a382f] [overflow-wrap:anywhere]"
@@ -2531,7 +2542,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         options: options,
         fields: if(options, do: [], else: Parts.fields(card)),
         ok_text: ok_text(card.card_class, d["kind"]),
-        workflow_id: d["workflow_id"]
+        workflow_id: shown_workflow(d)
       )
 
     ~H"""

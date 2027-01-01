@@ -42,6 +42,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
   alias MishkaAutomation.Coding.Checks.Found
   alias MishkaAutomation.Coding.Machines.{Named, Open}
   alias MishkaAutomation.Engine.{Lines, Origin}
+  alias MishkaAutomation.Guard.Floor
   alias MishkaAutomation.Spend.GroupCap
   alias MishkaAutomationWeb.Coding.MachineWords
   alias MishkaAutomationWeb.Routes
@@ -65,13 +66,17 @@ defmodule MishkaAutomation.Coding.Step.Job do
   @doc """
   The task of the step that runs with `context`: the one it made before, ready again when this is a
   later round, else a new one with `work` (`title`, `body`, `input`, `output_shape`, `agent`,
-  `rounds`, the names of its `skills`, and with a `repository` its `connection` by name and its `checks`).
+  `rounds`, the names of its `skills`, whether it reads `lessons`, and with a `repository` its `connection` by name and its `checks`).
 
   `{:gone, sentence}` when `work` names a machine that takes no work of this step any more
   (`MishkaAutomation.Coding.Machines.Named`); no task is made then.
 
+  A task that was made or asked anew says in its metadata (`lessons`) which lessons were read for it and which the
+  limit left out (`MishkaAutomation.Coding.Tasks.Lessons.for_step/2`).
+
     * `trusted`: whether any machine may have the task of a run somebody outside started;
-    * `outside`: whether its words come from outside whoever started the run;
+    * `outside`: whether its words come from outside whoever started the run. They do too when the step
+      read such words nobody vouched for (`MishkaAutomation.Guard.Floor.of_origin/1`);
     * `part`: which of its tasks it is, for a step that makes a second one in the same round.
   """
   @spec open(map(), map(), keyword()) ::
@@ -97,11 +102,15 @@ defmodule MishkaAutomation.Coding.Step.Job do
 
   defp make(key, work, context, opts) do
     with %{project_id: project_id, name: name} when is_binary(project_id) <- workflow(context),
-         outside = opts[:trusted] != true and (opts[:outside] == true or from_outside?(context)),
+         outside =
+           opts[:trusted] != true and
+             (opts[:outside] == true or read_outside?(context) or from_outside?(context)),
          work = Map.merge(work, %{project_id: project_id, outside: outside}),
          :ok <- Named.takes(work, context.site_id),
          {:ok, work} <- skilled(work, context),
          {:ok, work} <- placed(work, context) do
+      {work, lessons} = learned(work, work, context)
+
       work
       |> Map.merge(%{
         source: name,
@@ -115,7 +124,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
       })
       |> then(&Changeset.for_create(CodingTask, :for_step, &1, opts(context)))
       |> Ash.create()
-      |> said()
+      |> said(lessons)
     else
       {stopped, _why} = refused when stopped in [:error, :gone] ->
         refused
@@ -134,17 +143,30 @@ defmodule MishkaAutomation.Coding.Step.Job do
     end
   end
 
+  # Last of all, so nothing is kept as read for a task that is not made.
+  defp learned(%{lessons: true} = work, task, context) do
+    found = Tasks.Lessons.for_step(Map.merge(%{repository_key: nil}, task), context)
+    {Map.put(work, :lessons, Tasks.Lessons.rows((found && found.read) || [])), found}
+  end
+
+  defp learned(work, _task, _context), do: {Map.put(work, :lessons, []), nil}
+
   defp placed(%{repository: key, connection: name} = work, %{site_id: site_id, run_id: run_id})
        when key not in [nil, ""] do
     with {:ok, %{connection: connection}} <-
            MishkaAutomation.sign_connection(run_id, name, nil, authorize?: false),
          {:ok, host} <- Repositories.host_of(connection),
          {:runner, %CodingMachine{}} <- {:runner, Checks.place(site_id)},
-         {:ok, base} <- base(work[:from], host, connection, key) do
+         whole = whole(connection),
+         {:ok, base} <- base(work[:from], host, whole, key) do
       {:ok,
        work
        |> Map.drop([:connection, :from])
-       |> Map.merge(%{connection_id: connection.id, base: base})}
+       |> Map.merge(%{
+         connection_id: connection.id,
+         repository_key: Repositories.key(host, whole, key),
+         base: base
+       })}
     else
       {:runner, nil} -> {:error, final(Checks.no_place())}
       {:error, %Ash.Error.Invalid{errors: [%{message: why} | _]}} -> {:error, final(why)}
@@ -155,17 +177,19 @@ defmodule MishkaAutomation.Coding.Step.Job do
   defp placed(work, _context),
     do: {:ok, Map.drop(work, [:repository, :connection, :checks, :check_options, :from])}
 
+  defp whole(%{id: id, site_id: site_id}),
+    do: Ash.get!(Connection, id, tenant: site_id, authorize?: false)
+
   # The last commit of the branch it starts from. Without one it is found when its agent asks for it.
   defp base(none, _host, _connection, _repository) when none in [nil, ""], do: {:ok, nil}
 
   defp base(branch, host, connection, repository) do
-    whole = Ash.get!(Connection, connection.id, tenant: connection.site_id, authorize?: false)
-    with {:ok, %{sha: sha}} <- host.commit(whole, repository, branch), do: {:ok, sha}
+    with {:ok, %{sha: sha}} <- host.commit(connection, repository, branch), do: {:ok, sha}
   end
 
-  @doc "Whether the words of the run with `context` come from outside whoever works on the site: a stranger, a webhook or a chat started it."
-  @spec from_outside?(map()) :: boolean()
-  def from_outside?(context),
+  defp read_outside?(context), do: Floor.of_origin(context[:origin]) != []
+
+  defp from_outside?(context),
     do: not inside?(context[:started_by_kind], context.run_id, context.site_id)
 
   # A run another workflow started is as its parent was.
@@ -192,10 +216,13 @@ defmodule MishkaAutomation.Coding.Step.Job do
   end
 
   defp next_round(task, work, context) do
+    {work, lessons} = learned(work, task, context)
+
     given =
       work
       |> Map.drop([
         :repository,
+        :repository_key,
         :connection,
         :from,
         :checks,
@@ -210,7 +237,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
     task
     |> Changeset.for_update(:next_round, given, opts(context))
     |> Ash.update()
-    |> said()
+    |> said(lessons)
   end
 
   @doc "The title of a task whose text is `body`: its first line with words, at most 80 letters of it."
@@ -350,8 +377,14 @@ defmodule MishkaAutomation.Coding.Step.Job do
 
   defp values(said), do: to_string(said)
 
-  defp said({:ok, task}), do: {:ok, Ash.load!(task, :machine, authorize?: false)}
-  defp said({:error, error}), do: {:error, final(Exception.message(error))}
+  defp said({:ok, task}, lessons) do
+    {:ok,
+     task
+     |> Ash.load!(:machine, authorize?: false)
+     |> Ash.Resource.put_metadata(:lessons, lessons)}
+  end
+
+  defp said({:error, error}, _lessons), do: {:error, final(Exception.message(error))}
 
   defp final(sentence), do: %{message: sentence, retryable: false}
 

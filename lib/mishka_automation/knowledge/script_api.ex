@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
       step's own notes come first and the search widens only to `widest` (`"site"` unless named;
       `"project"`, `"workflow"`, `"run"` or `"step"`). `options` also takes `limit` (8 unless
       named, at most 50) and `memory_ids`. Answers `{ mode, hits = { { title, passage, score,
-      scope, cite } }, said }` (`said` why it searched by words alone, or kept its first order,
+      scope, from_outside, cite } }, said }` (`said` why it searched by words alone, or kept its first order,
       while a budget has no room or a provider is down), or `nil` and a sentence. The search's own work (the question's vector,
       the space's centre, the rows it ranks) counts against neither the script's memory nor its
       time (`MishkaAutomation.Script.uncounted/2`): a search on a 3,072-dimension space runs in a
@@ -121,23 +121,26 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
   defp searched(_question, _options, _lua),
     do: {:error, gettext("knowledge.search needs a question.")}
 
-  defp hits({:ok, found}),
-    do:
-      {:ok,
-       %{
-         mode: found.mode,
-         said: found.said,
-         hits:
-           Enum.map(found.hits, fn hit ->
-             %{
-               title: hit.title,
-               passage: hit.cite.passage,
-               score: hit.score,
-               scope: hit.scope,
-               cite: Map.delete(hit.cite, :piece_id)
-             }
-           end)
-       }}
+  defp hits({:ok, found}) do
+    if Enum.any?(found.hits, & &1.from_outside), do: Script.heard_outside()
+
+    {:ok,
+     %{
+       mode: found.mode,
+       said: found.said,
+       hits:
+         Enum.map(found.hits, fn hit ->
+           %{
+             title: hit.title,
+             passage: hit.cite.passage,
+             score: hit.score,
+             scope: hit.scope,
+             from_outside: hit.from_outside,
+             cite: Map.delete(hit.cite, :piece_id)
+           }
+         end)
+     }}
+  end
 
   defp hits(refused), do: refused
 
@@ -230,7 +233,10 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
   defp memory(_input, _reader), do: {:error, gettext("Name the memory_id to keep the note in.")}
 
   defp kept(input, reader, origin) do
-    context = %{shared: (origin && %{automation_origin: origin}) || %{}}
+    context = %{
+      shared: (origin && %{automation_origin: origin}) || %{},
+      from_outside: Script.from_outside?()
+    }
 
     input
     |> changeset(reader, AdminSite.master?(reader.actor), context)

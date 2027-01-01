@@ -26,7 +26,8 @@ step read for a guest what the owner may read.
    - it was made from nothing that whoever asked may not read;
    - the run answered fewer than three times by itself.
 2. **Everything else a chat starts still asks** (`MishkaAutomation.Trust.Gate.at/3` is as it was): another room, another
-   person, every tool, a risk class, and a step whose author wants a person to look before.
+   person, every tool, a risk class, and a step whose author wants a person to look before. Once a person pressed "I read
+   it, go on" on such a card (ADR 0100), the rest of that run goes by its level.
 3. **The run reads for whoever asked** (`MishkaAutomation.Channels.Asker`). A guest, and anybody in a room others read,
    gets what a signed-out visitor gets, in agent steps and in Knowledge. A linked person in a private chat gets what they
    may read themselves, with the tools the workflow's owner may use too, so no author reads through who asks. What the

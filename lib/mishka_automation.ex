@@ -261,6 +261,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Knowledge.Agent
     resource MishkaAutomation.Run.Agent
     resource MishkaAutomation.Receipts.Agent
+    resource MishkaAutomation.Checks.Agent
 
     resource MishkaAutomation.CodingMachine do
       define :list_coding_machines, action: :list
@@ -529,6 +530,8 @@ defmodule MishkaAutomation do
     end
 
     resource MishkaAutomation.PromptShadowAnswer
+    resource MishkaAutomation.LessonEvidence
+    resource MishkaAutomation.LessonReview
 
     resource MishkaAutomation.VersionShare do
       define :start_share, action: :start, args: [:workflow_id]
@@ -728,6 +731,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Evals.Page.TrialForm
     resource MishkaAutomation.Evals.Page.CaseModelForm
     resource MishkaAutomation.Evals.Page.Search
+    resource MishkaAutomation.Evals.Page.ChecksSearch
+    resource MishkaAutomation.Evals.Page.ChecksPick
     resource MishkaAutomation.Bots.Search
     resource MishkaAutomation.Bots.Page.AddForm
     resource MishkaAutomation.Bots.Page.ItemAnswerForm

@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Plugins do
   | `:theme_parts` | `"automation:theme_parts"` | `MishkaAutomation.Theme.Part` | `stylesheets`, `js_hooks`, `components`, `layouts`, `error_pages`, `head_code`, `redirects`, `translations`, `pages` |
   | `:memory_systems` | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
   | `:model_providers` | `"automation:models"` | `MishkaAutomation.AI.Provider` | `anthropic`, `openai`, `google`, `local`, `openai_compatible` |
-  | `:model_jobs` | `"automation:model_jobs"` | `MishkaAutomation.AI.Job` | `default`, `fast_cheap`, `writing`, `hardest`, `judge`, `assistant`, `what_changed` |
+  | `:model_jobs` | `"automation:model_jobs"` | `MishkaAutomation.AI.Job` | `default`, `fast_cheap`, `writing`, `hardest`, `judge`, `assistant`, `what_changed`, `lesson_writer` |
   | `:platforms` | `"automation:channel:platforms"` | `MishkaAutomation.Channels.Platform` | none: a chat platform is always an extension's or a folder's own |
   | `:coding_agents` | `"automation:coding:agents"` | `MishkaAutomation.Coding.Agent` | `claude_code`, `codex`, `opencode` |
   | `:coding_boxes` | `"automation:coding:boxes"` | `MishkaAutomation.Coding.Box` | `container`, `gvisor`, `microvm` |
@@ -469,7 +469,8 @@ defmodule MishkaAutomation.Plugins do
         Job.Hardest,
         Job.Judge,
         Job.Assistant,
-        Job.WhatChanged
+        Job.WhatChanged,
+        Job.LessonWriter
       ]
     },
     ai_conformance: %{

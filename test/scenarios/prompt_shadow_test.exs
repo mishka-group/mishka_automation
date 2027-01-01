@@ -199,6 +199,8 @@ defmodule MishkaAutomation.Scenarios.PromptShadowTest do
     assert unmarked(Shadow.says(shadow)) =~
              "In 3 runs, v2 passed the checks in 0 and the live version in 3."
 
+    assert Shadow.ready(ctx.admin) == []
+
     assert [found | _more] = Ash.read!(PromptShadowAnswer, opts(ctx)) |> Enum.map(& &1.found)
     assert [said] = found
     assert said =~ "20"
@@ -284,7 +286,20 @@ defmodule MishkaAutomation.Scenarios.PromptShadowTest do
     assert %{state: :done, compared: 1, worse: 0} = shadowed!(shadow)
     assert %{number: 2, state: :draft} = newest(ctx)
 
+    # It waits for a person until it is live, or is written anew.
+    %{id: ended} = shadow
+    assert [%{id: ^ended}] = Shadow.ready(ctx.admin)
+
+    reads =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
+
+    assert Shadow.ready(reads) == []
+    seat = %{project_id: ctx.project.id, user_id: reads.id, role: :viewer}
+    MishkaAutomation.add_member!(seat, opts(ctx))
+    assert [%{id: ^ended}] = Shadow.ready(reads)
+
     MishkaAutomation.publish_workflow!(workflow, %{}, opts(ctx))
+    assert Shadow.ready(ctx.admin) == []
     assert %{number: 2, state: :live, shadow: %{compared: 1}} = newest(ctx)
   end
 

@@ -971,6 +971,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
           id={"#{@id}-examples"}
           workflow_id={@session.resource_id}
           current_user={@current_user}
+          editor?
           on_choice={fn choice -> send_update(__MODULE__, id: @id, choice: choice) end}
         />
         <section :if={@stage.changed?} class="mb-3" data-testid="publish-changes">

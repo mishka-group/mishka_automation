@@ -26,7 +26,9 @@ defmodule MishkaAutomation.StepType.HealthCheck do
     label: "Check a web address",
     summary: "Asks a web address once, and goes on as healthy or unhealthy.",
     kind: :check,
-    effect: :none,
+    effect: :outside,
+    reads_when: %{},
+    sandbox_runs: true,
     repeat: :harmless,
     memory: true,
     outcomes: ["healthy", "unhealthy"],
@@ -38,6 +40,7 @@ defmodule MishkaAutomation.StepType.HealthCheck do
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Guard.Floor
   alias MishkaAutomation.Html
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.StepType.Net
   alias MishkaAutomation.Tools.Handed
 
@@ -161,7 +164,7 @@ defmodule MishkaAutomation.StepType.HealthCheck do
     stay = if stays?(settings, input, context), do: :answer
     result = asked(address, settings, Map.put(context, :stay, stay))
     latency = System.monotonic_time(:millisecond) - started
-    {outcome, output} = judge(result, latency, settings)
+    {outcome, output} = judge(result, latency, settings, context)
 
     output =
       Map.merge(output, %{
@@ -190,6 +193,32 @@ defmodule MishkaAutomation.StepType.HealthCheck do
   def reaches(_settings), do: :anyone
 
   defp from(path), do: "{{" <> path <> "}}"
+
+  @impl MishkaAutomation.StepType
+  @doc "The address a sandbox run writes down in place of asking it, a secret hidden."
+  @spec preview(struct(), map()) :: map()
+  def preview(settings, context),
+    do: %{"url" => context[:data] |> Lines.received() |> asks(settings)}
+
+  @impl MishkaAutomation.StepType
+  @doc "The answer a sandbox run goes on with: the address is well."
+  @spec sample(struct(), map()) :: map()
+  def sample(settings, context) do
+    %{
+      "healthy" => true,
+      "url" => asks(context[:data], settings),
+      "status" => List.first(settings.expect_status) || 200,
+      "reason" => nil,
+      "latency_ms" => 0
+    }
+  end
+
+  defp asks(data, settings) do
+    case address(settings, data || %{}) do
+      {:ok, url} -> url
+      {:error, _no_address} -> nil
+    end
+  end
 
   @impl MishkaAutomation.StepType
   @doc "The address it would ask, as the card a person lets the step run on says it, a secret hidden."
@@ -236,20 +265,20 @@ defmodule MishkaAutomation.StepType.HealthCheck do
 
   defp asked({:error, reason}, _settings, _context), do: {:error, reason}
 
-  defp judge({why, reason}, _latency, _settings) when why in [:refused, :error],
+  defp judge({why, reason}, _latency, _settings, _context) when why in [:refused, :error],
     do: {"unhealthy", %{"reason" => reason}}
 
-  defp judge({:ok, response}, latency, settings) do
-    reason = problem(response, latency, settings)
+  defp judge({:ok, response}, latency, settings, context) do
+    reason = problem(response, latency, settings, context)
     output = %{"status" => response.status, "reason" => reason}
     {health(reason), output}
   end
 
-  defp problem(response, latency, settings) do
+  defp problem(response, latency, settings, context) do
     with :ok <- status(response.status, settings.expect_status),
          :ok <- speed(latency, settings.max_latency_ms),
          :ok <- body(response.body, settings.contains),
-         :ok <- described(response, settings.described) do
+         :ok <- described(response, settings.described, context) do
       nil
     end
   end
@@ -275,14 +304,17 @@ defmodule MishkaAutomation.StepType.HealthCheck do
   defp holds(true), do: :ok
   defp holds(false), do: gettext("The answer does not hold the expected text.")
 
-  defp described(%{body: body} = response, true) when is_binary(body) do
+  defp described(%{body: body} = response, true, context) when is_binary(body) do
     case response |> Req.Response.get_header("content-type") |> Enum.join() do
-      "text/html" <> _charset -> named(Html.document(body))
-      _no_page -> :ok
+      "text/html" <> _charset ->
+        body |> Html.document(most_bytes: SiteLimits.page_bytes(context[:site_id])) |> named()
+
+      _no_page ->
+        :ok
     end
   end
 
-  defp described(_response, _not_asked), do: :ok
+  defp described(_response, _not_asked, _context), do: :ok
 
   defp named({:error, sentence}), do: sentence
 

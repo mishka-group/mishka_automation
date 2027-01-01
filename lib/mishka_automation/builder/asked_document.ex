@@ -58,6 +58,26 @@ defmodule MishkaAutomation.Builder.AskedDocument do
   def run(_tool, _args, _context), do: :none
 
   @doc """
+  Whether the edit `args` of the assistant's answer would be taken, before a person is asked about it:
+  tried on the page (`dry_run`), which changes nothing. One that would be refused is kept on the answer as
+  any other. `:none` for a call that is not an edit of the assistant's.
+  """
+  @spec checked(map(), map(), map()) :: :none | :ok | {:error, String.t()}
+  def checked(%{resource: @document, action: :apply_ops}, args, context) do
+    with %{} = answer <- answer(context),
+         given = given(args),
+         {:error, error} <- through(:apply_ops, Map.put(given, :dry_run, true), answer, context) do
+      tried(answer, given[:label], sentence(error))
+      told({:error, error})
+    else
+      nil -> :none
+      {:ok, _it_would_do} -> :ok
+    end
+  end
+
+  def checked(_tool, _args, _context), do: :none
+
+  @doc """
   `args` of `tool` with the pictures its edits name written out, for a call that is not the assistant's;
   those of any other tool as they are.
   """
@@ -147,7 +167,8 @@ defmodule MishkaAutomation.Builder.AskedDocument do
          {:ok, %{sent: sent, said: said}} <-
            Pictures.fill(args[:ops], person(context, fn -> {:ok, before} end)),
          :ok <- given_pictures(args[:ops], before, answer),
-         {:ok, landed} <- door(:apply_ops, Map.put(args, :ops, sent), answer, context),
+         {:ok, landed} <-
+           door(:apply_ops, %{args | ops: Pictures.resized(sent, before.heex)}, answer, context),
          {:ok, placed} <- landed(args, said, {before, landed}, answer, context) do
       {:ok, placed}
     else

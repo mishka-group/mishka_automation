@@ -51,6 +51,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
+  alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Settings.StandIns
@@ -1501,6 +1502,23 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
     changed = put_in(opened, ["steps", Access.at(0), "name"], "Another name")
     assert [%{level: :warning}] = changed |> document() |> Audit.findings(ctx) |> ruled("sandbox")
+  end
+
+  test "a step that no longer runs the security checks of a pack is seen before publishing",
+       ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    packed = &put_in(@draft, ["steps", Access.at(0), "checks"], &1)
+    strict = Packs.ref("content", "strict")
+
+    given = %{project_id: ctx.workflow.project_id, draft: packed.([strict])}
+    live = published_workflow!(given, opts)
+    ctx = Map.put(ctx(ctx), :id, live.id)
+    found = &(&1 |> packed.() |> document() |> Audit.findings(ctx) |> ruled("security_checks"))
+
+    assert found.([strict]) == []
+    assert found.([Packs.ref("content", "light")]) == []
+    assert [%{level: :warning, node: "fetch", message: message}] = found.([])
+    assert unmarked(message) == "This step no longer runs the security checks of Content"
   end
 
   describe "Automation's piece of the Audit" do

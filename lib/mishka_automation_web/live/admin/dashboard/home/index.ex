@@ -611,11 +611,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   defp today_note(runs, size \\ :wide)
   defp today_note(%{total: 0}, _size), do: gettext("None yet today")
 
+  # The share is of the runs that ended, as the pulse and the Runs page count it.
+  defp today_note(%{well_share: nil}, _size), do: gettext("None ended yet")
+
   defp today_note(runs, :phone),
-    do: gettext("{$share} well", share: Parts.share(runs.well / runs.total))
+    do: gettext("{$share} well", share: Parts.share(runs.well_share))
 
   defp today_note(runs, _wide),
-    do: gettext("{$share} finished well", share: Parts.share(runs.well / runs.total))
+    do: gettext("{$share} of the ended finished well", share: Parts.share(runs.well_share))
 
   defp failing(%{lanes: [%{shown_state: :failing} = first | _rest]} = lanes, counts) do
     %{

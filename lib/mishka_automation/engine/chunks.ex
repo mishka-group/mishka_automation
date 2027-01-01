@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Engine.Chunks do
   ## Which bodies
 
   `chunked?/2`: every step between the for-each and its join has a step type that never waits
-  (`waits: false`), one attempt (`retry.max_attempts` 1: a pause between tries is a wait), nothing
+  (`waits: false`) and runs in the work lane (`MishkaAutomation.Engine.Lane`), one attempt (`retry.max_attempts` 1: a pause between tries is a wait), nothing
   that must not repeat (`MishkaAutomation.StepType.repeat/2`: a stop of the server runs a chunk's step
   again for every item), no group inside, no step the level gate would hold for a person or the site's blocklist refuses (`Walk.level_gate/2`), and no step whose Guard asks a person to look at it (`Walk.review/1`); the level gate's
   join and failure rules are the core's. Anything else runs one branch per item.
@@ -124,9 +124,12 @@ defmodule MishkaAutomation.Engine.Chunks do
     Enum.all?(body, &plain?(now, &1)) and not may_hold?(state, body)
   end
 
+  defp may_ask?(step, site_id),
+    do: Floor.hold(step, Gate.of(step, site_id), site_id) != :never
+
   # A step that may ask a person once it read words from outside, where such words are or a step brings them.
   defp may_hold?(state, body) do
-    Enum.any?(body, &(Floor.hold(&1, Gate.of(&1, state.run.site_id)) != :never)) and
+    Enum.any?(body, &may_ask?(&1, state.run.site_id)) and
       (Words.everything(state.run.data || %{}) != [] or Words.everything(state.data) != [] or
          Enum.any?(body, &Words.door?/1))
   end
@@ -138,6 +141,7 @@ defmodule MishkaAutomation.Engine.Chunks do
     case Plugins.fetch(:step_types, step["type"]) do
       {:ok, module} ->
         not Map.get(Plugins.values(module), :waits, false) and
+          Plugins.values(module).lane == :work and
           step["type"] not in ["fan_out", "for_each"] and
           get_in(step, ["retry", "max_attempts"]) == 1 and
           StepType.repeat(step, state.run.site_id) != :unsafe and
@@ -409,12 +413,12 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   defp moved(
          cursor,
-         %{status: :ok, value: %{outcome: outcome, output: output}},
+         %{status: :ok, value: %{outcome: outcome, output: output} = value},
          state,
          {id, read}
        ) do
     output = MishkaAutomation.Shapes.to_data(output)
-    marks = Words.of_answer(state.steps[id], read, output)
+    marks = Words.of_answer(state.steps[id], read, output, nil, Words.told(value))
     answer = Words.kept_on(%{"outcome" => outcome, "output" => output}, marks)
 
     cursor = %{

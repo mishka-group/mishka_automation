@@ -32,6 +32,8 @@ defmodule MishkaAutomationWeb.Control.Page do
     * the cards (`cards/2`): the reader's deck as the Overview counts it
       (`MishkaAutomation.Run.List.cards/3`), and one aggregate read of the site's cards: those
       waiting, asked, answered and expired today, and those asked in each span of ten seconds.
+    * the model calls that are out (`calls_out/2`, for who may read usage): one count of the steps
+      that wait for a model, and one of the first job in line of their queue.
     * the workflows (`work/1`): their counts in one aggregate read, and the five projects the map
       draws, with their counts, the five most urgent workflows of each and their numbers, three
       queries; never one row per workflow, so a site of a thousand reads as fast as one of six.
@@ -62,13 +64,14 @@ defmodule MishkaAutomationWeb.Control.Page do
   alias MishkaAutomation.{Alert, ConnectionCall, HubCall, HubServer, People, ProjectMember, Run}
   alias MishkaAutomation.Alert.{OnReceipts, Watch}
   alias MishkaAutomation.Decisions.Audience
+  alias MishkaAutomation.Engine.{Lane, Limits, QueueTime}
   alias MishkaAutomation.Evals.{Findings, Overview}
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{Receipt, RunEvent, Scope, StepCheck, StepRun, Wait, Workflow}
   alias MishkaAutomation.Resources.Checks.ReceiptReader
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
-  alias MishkaAutomation.Settings.{Features, Providers}
+  alias MishkaAutomation.Settings.{Defaults, Features, Providers}
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.Bots.Duty
   alias MishkaAutomationWeb.Control.Machines
@@ -94,9 +97,9 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   @doc """
   The vital signs and the map for `user` at `now`: `%{runs:, pulse:, tool_calls:, model_calls:,
-  spend:, hub_servers:, cards:, work:, connections:, asks:, step_types:, people:, knowledge:,
+  calls_out:, spend:, hub_servers:, cards:, work:, connections:, asks:, step_types:, people:, knowledge:,
   models:, skills:, machines:, evals:, findings:}`,
-  `model_calls` and `spend` nil for a reader who may not read usage. See the moduledoc for its
+  `model_calls`, `calls_out` and `spend` nil for a reader who may not read usage. See the moduledoc for its
   queries.
   """
   @spec read(map(), DateTime.t()) :: map()
@@ -106,6 +109,7 @@ defmodule MishkaAutomationWeb.Control.Page do
       pulse: pulse(user, now),
       tool_calls: tool_calls(user, now),
       model_calls: spend(user, &SpendPage.live/3, now),
+      calls_out: spend(user, &calls_out/3, now),
       spend: spend(user, &SpendPage.month/3, now),
       hub_servers: hub_servers(user),
       cards: cards(user, now),
@@ -291,9 +295,24 @@ defmodule MishkaAutomationWeb.Control.Page do
   end
 
   defp at_once(site_id) when is_binary(site_id),
-    do: MishkaAutomation.Settings.Defaults.at_once(site_id)
+    do: Defaults.at_once(site_id)
 
   defp at_once(_every_site), do: nil
+
+  ## The model calls that are out
+
+  # `:out` the steps that wait for a model now, of `:limit`, the site's "Model calls at once" (nil on All
+  # sites), and `:behind` how long the first one in line waits for a place on a server.
+  defp calls_out(site_id, user, now) do
+    opts = [actor: user, tenant: site_id, authorize?: false]
+    {read, _hub} = call_reads(site_id)
+
+    %{
+      out: :call |> Limits.out(now) |> Ash.Query.for_read(read, %{}, opts) |> Ash.count!(opts),
+      limit: site_id && Defaults.calls_at_once(site_id),
+      behind: QueueTime.behind(Lane.calls(), now)
+    }
+  end
 
   ## The tool calls of the last two minutes
 

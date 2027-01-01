@@ -41,6 +41,21 @@ no rule, level or key lifts it. A person does, for one run, on the card: "I read
 The mark holds for a step's whole output, and for each typed field on its own: `steps.read.output.kind` may be
 clean while `steps.read.output.summary` is not.
 
+## Amended: where the words go
+
+What a step asks for depends on where the words go, and not only on what its type says it changes:
+
+- **An address.** Words that choose the host of a call ask, also of a call that only reads, since the address
+  itself carries them out. With a host the site's people wrote, a call that reads runs and never leaves that host.
+- **Another server's tool.** One that reads asks when it is handed such words.
+- **People of this site.** A mail to them alone goes by the level. It shows which part came from outside, as text
+  with no live link. A site may ask there too.
+- **A coding agent.** It works in the strict sandbox once such words reach its task.
+- **A trusted source.** A person who manages the site may say that a connection or a signed webhook speaks for the
+  site. Its words then go by the level, except in a step that cannot be taken back or has a risk class, and a
+  coding agent stays in its strict sandbox. No run, no agent and no key can say so.
+- **Knowledge.** A note keeps whether its text came from outside, and brings the mark to each run that finds it.
+
 ## What else was weighed
 
 - **A detector as the wall.** It is right most of the time, which is what a filter for noise needs and not what a
@@ -60,9 +75,10 @@ clean while `steps.read.output.summary` is not.
   person in a private chat as themselves. Its answer in that chat is the one exception to the floor: inside the limits
   of ADR 0090 it goes out by itself, whatever door its words came through.
 - **A bot's wake is a run like any other.** What a chat, a signal from outside or a workflow with such words gave it
-  starts it with the mark, so its tools ask, and it reads what a visitor may unless a chat asked. What it read from
+  starts it with the mark, so its tools ask, and it reads what a visitor may unless a chat asked. Words of a
+  trusted source that reach it through a signal or a team stay that source's. What it read from
   outside on its own way stays with its work and goes on with its answer to the workflow that waits for it.
 - A workflow with no door in it behaves exactly as before, and no step costs a query more.
 - The words an admin meets are in `GLOSSARY.md`; which test holds which part is in
   `docs/ai-security-review.md`, "Words from outside".
-- What a marked run stores keeps its mark only within runs; stored words that carry it on are a later step (#397).
+- A note of Knowledge keeps the mark. Other stored words that carry it on are a later step (#397).

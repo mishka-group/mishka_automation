@@ -173,6 +173,12 @@ defmodule MyExtension.PingRunTest do
 end
 ```
 
+### A step that waits for the network
+
+A type whose steps mostly wait for an answer from outside, as an agent does for its model, says `lane: :call` beside its
+`effect`. Its steps then run in the queue `automation_calls` and count under the site's "Model calls at once", no more
+under its "Steps at once" (`MishkaAutomation.Engine.Lane`). `drain()` runs every queue, so a test of it reads the same.
+
 ### In the sandbox
 
 A sandbox run writes down every step with an effect instead of running it
@@ -292,7 +298,10 @@ ended `unsure` on, or on one of its `failures`, when no pipe takes that.
 
 `MishkaAutomation.Test.Obedient` is a model that does whatever it read, for `MishkaAutomation.Test.AI.expect_call/2`.
 
-An event of an extension says it in its description (`words: :outside` on `"automation:trigger_events"`), a signal and a
+An event of an extension says it in its description (`words: :outside` or `words: :ours` on
+`"automation:trigger_events"`). One that hands over no record, names no actor and says nothing counts as from outside, so
+describe yours; `test/mishka_automation/guard/words_in_runs_test.exs` lists the CMS's own and fails for one that nobody
+described. A signal and a
 start of a workflow with `words:` (`MishkaAutomation.API.signal/4`, `start_run/5`), a bridge with `words: :outside`.
 `test/mishka_automation/guard/words_in_runs_test.exs` shows how to prove it: start a run with
 `words: {:outside, "Nina"}` and read `touched` of its step runs.
@@ -676,6 +685,8 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:models:test"` | `%{provider:, actor_id:, tested?: false}` | `tested?: true` once it ran the conformance test of the provider row (the AI folder's own runs it, `MishkaAutomation.AI.Hooks.ProviderTest`); nothing answering, "Test it" ends with "No plugin tests model providers now." It runs in the job of the `:conform` trigger | `ai/conformance_test.exs` |
 | `"automation:models:key_check"` | `%{kind:, wire:, base_url:, headers:, key:, checked: nil}` | `checked: :ok` (with `listed?: false` when the address gives no list of its models), `{:refused, sentence}` or `{:error, sentence}` before a typed key or address is saved, `key` nil for an address that has none (the AI folder's own makes one listing call, `MishkaAutomation.AI.Hooks.KeyCheck`); a refusal or an error keeps the Provider page's key window from saving anything, and nothing answering seals the key unchecked. It runs in the page's process; never keep or log `key` | `ai/key_check_test.exs` |
 | `"automation:ai:tool:before_call"` | `%{tool:, arguments:, site_id:, run_id:, step_id:, turn:, actor:, decision: :go}` | the data with `decision: {:refuse, sentence}` to refuse an agent step's tool call (the model is told the sentence) or `decision: :ask` to open a Tool review card first (`MishkaAutomation.AI.StepType.Agent.Tools`); it runs in the step's process | `scenarios/ai_agent_workflow_test.exs` |
+| `"automation:lessons:pick"` | `%{site_id:, place:, lessons:, limit:}`: the approved lessons of one `place` (`project_id`, `workflow_id`, `step_id`, `repository`), each `%{note_id:, version:, reach:, title:, text:, from:}`, in order, before the limit | the data with `lessons` dropped or reordered; one it adds or rewrites is ignored, and a plugin that raises changes nothing (`MishkaAutomation.Learning.LessonReach`); it runs in the caller's process | `learning/lesson_reach_test.exs` |
+| `"automation:lessons:evidence"` | `%{site_id:, repairs:}`: the repaired checks of one piece of work, each a `MishkaAutomation.Learning.Repair` | the data with some of `repairs` dropped or the plugin's own added, of the same site and project; anything else it adds is left out, ten are read at most, and a plugin that raises changes nothing (`MishkaAutomation.Learning.Repairs`); it runs in a job of its own. `MishkaAutomation.Test.Lessons` makes one for a test | `learning/writer_test.exs` |
 | `"automation:guard:reader"` | `%{schema:, system:, messages:, site_id:, run_id:, step_id:, answer: nil}` | the data with `answer: map`, in the shape of `schema`, to answer in the model's place for a Classify or Extract step that reads words from outside (`MishkaAutomation.Guard.Reader`); it is checked as the model's is, and the model is asked when nothing answers or one raises; it runs in the step's process | `ai/outside_reader_test.exs` |
 | `"automation:ai:agent:before_end"` | `%{text:, turns:, times:, site_id:, run_id:, step_id:, actor:, more: nil}` | the data with `more: sentence` to have an agent step's model read the sentence and go on before the step ends (`MishkaAutomation.AI.StepType.Agent.Turn`), inside the step's caps; `times` counts how often that was so, so end it yourself; one that raises holds nothing; it runs in the step's process | `scenarios/ai_agent_workflow_test.exs` |
 

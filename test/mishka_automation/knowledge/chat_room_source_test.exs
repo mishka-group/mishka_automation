@@ -113,6 +113,12 @@ defmodule MishkaAutomation.Knowledge.ChatRoomSourceTest do
     run_source!(source)
     assert texts(ctx) == ["the shop is closed on Friday"]
 
+    # A run that finds it treats it as words from outside.
+    assert [%{from_outside: true}] =
+             KnowledgeNote
+             |> Ash.Query.filter(memory_id == ^ctx.memory.id)
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
     # The next run keeps none of it twice.
     assert %{last_run: %{"kept" => 0, "unchanged" => 1}} = run_source!(source)
   end

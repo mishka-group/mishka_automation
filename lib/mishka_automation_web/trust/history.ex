@@ -75,6 +75,9 @@ defmodule MishkaAutomationWeb.Trust.History do
   def title(%{kind: :refused, level: level}),
     do: gettext("Asked for level {$n}, refused", n: level)
 
+  def title(%{kind: :rule, evidence: %{"site_rule" => _values}}),
+    do: gettext("It was changed. A workflow with its own rule keeps that one.")
+
   def title(%{kind: :rule, evidence: %{"rule" => %{"to" => nil}}}),
     do: gettext("It goes by the site's rule again")
 
@@ -161,26 +164,47 @@ defmodule MishkaAutomationWeb.Trust.History do
     now = gettext("Now: {$rule}.", rule: rule_words(to || site))
     before = gettext("Before: {$rule}.", rule: rule_words(from || site))
 
-    Enum.join([now, before | easier(rule["looser"], site)], " ")
+    Enum.join([now, before | easier(rule["looser"], to, site)], " ")
   end
 
   defp rule_text(_evidence), do: nil
 
-  defp easier([_one | _more] = names, site) do
-    [
-      gettext("Easier than the site's: {$numbers}.",
-        numbers: Enum.map_join(names, ", ", &"#{number_name(&1)} (#{site[&1]})")
+  # Each easier number with the site's beside it, in brackets as the rule's card has it.
+  defp easier([_one | _more] = names, own, site) do
+    numbers =
+      for name <- Enum.map(TrustRule.numbers(), &Atom.to_string/1),
+          name in names,
+          do: easier_words(name, own[name], site[name])
+
+    [gettext("Easier than the site's rule: {$numbers}.", numbers: Enum.join(numbers, "; "))]
+  end
+
+  defp easier(_none, _own, _site), do: []
+
+  defp easier_words("runs", own, site),
+    do: gettext("it may ask after {$own} runs (site: {$site})", own: own, site: site)
+
+  defp easier_words("in_a_row", own, site),
+    do:
+      gettext(
+        ".input {$own :number}\n.match $own\none {{only the last run must be good (site: {$site})}}\n* {{only the last {$own} in a row must be good (site: {$site})}}",
+        own: own,
+        site: site
       )
-    ]
-  end
 
-  defp easier(_none, _site), do: []
+  defp easier_words("drop_after", own, site),
+    do:
+      gettext("it drops only after {$own} failed runs in a row (site: {$site})",
+        own: own,
+        site: site
+      )
 
-  defp number_name(name) do
-    TrustRule.numbers()
-    |> Enum.find(&(Atom.to_string(&1) == name))
-    |> TrustRule.label()
-  end
+  defp easier_words("drop_checks", own, site),
+    do:
+      gettext("it drops only after {$own} runs in a row held by a check (site: {$site})",
+        own: own,
+        site: site
+      )
 
   defp rule_words(rule) do
     numbers = Map.new(TrustRule.numbers(), &{&1, rule[Atom.to_string(&1)]})
@@ -200,7 +224,7 @@ defmodule MishkaAutomationWeb.Trust.History do
   defp inferred(%{from: from, level: level}) when is_integer(from) and level < from, do: :dropped
   defp inferred(_entry), do: :created
 
-  defp their_note(%{from: nil} = entry), do: gettext("By {$who}", who: who(entry))
+  defp their_note(%{kind: :created} = entry), do: gettext("By {$who}", who: who(entry))
   defp their_note(%{kind: :undone} = entry), do: gettext("Taken back by {$who}", who: who(entry))
 
   defp their_note(%{kind: :refused} = entry) do
@@ -228,7 +252,7 @@ defmodule MishkaAutomationWeb.Trust.History do
     end
   end
 
-  defp your_note(%{from: nil}), do: gettext("By you")
+  defp your_note(%{kind: :created}), do: gettext("By you")
   defp your_note(%{kind: :undone}), do: gettext("Taken back by you")
 
   defp your_note(%{kind: :raised} = entry) do
@@ -273,12 +297,13 @@ defmodule MishkaAutomationWeb.Trust.History do
 
   @doc """
   The name of the workflow an entry is about: its workflow's name when the workflow is read, else
-  the name kept on the entry (`workflow_name`, kept when the workflow is deleted), else
-  "A workflow".
+  the name kept on the entry (`workflow_name`, kept when the workflow is deleted), "The site's rule" for a
+  change of it, else "A workflow".
   """
   @spec workflow_name(map()) :: String.t()
   def workflow_name(%{workflow: %{name: name}}) when is_binary(name), do: name
   def workflow_name(%{workflow_name: name}) when is_binary(name), do: name
+  def workflow_name(%{evidence: %{"site_rule" => _values}}), do: gettext("The site's rule")
   def workflow_name(_entry), do: gettext("A workflow")
 
   @doc ~s(What the evidence kept with a raise said, in a sentence; "No numbers were kept with it.")

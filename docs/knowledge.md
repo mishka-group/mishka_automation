@@ -266,8 +266,8 @@ memory of a project or of the site, never in a personal one. It is off until a p
 
 A parser answers `%{title, language, blocks}`: an ordered list of blocks (`heading` with its
 level, `paragraph`, `list`, `table`, `code`), so the chunker can cut on structure. Built in: plain
-text, Markdown (through `mdex_native`, comrak's CommonMark with GitHub's tables, ADR 0101), HTML
-(through `lazy_html`, with navigation, scripts and styles dropped; a page's nesting is limited, `MishkaAutomation.Html`), CSV (through `nimble_csv`, a
+text, Markdown (through MDEx, CommonMark with GitHub's tables, by its native or its pure Elixir parser,
+`MishkaAutomation.Markdown`, ADR 0101), HTML (through `lazy_html`, with navigation, scripts and styles dropped; a page's size, nesting and attributes are limited, `MishkaAutomation.Html`), CSV (through `nimble_csv`, a
 table block per sheet, the header kept with every group of rows) and PDF (through Poppler's
 `pdftotext` when the server has it; without it the file is kept, the capture says "PDF reading is
 not set up on this server." with what to install, and Settings, Knowledge, "Reading files" shows
@@ -986,7 +986,8 @@ answer, from the next step on. They name no model and no AI module, so they work
 whose settings hold the two fields.
 
 - **Read**: the run's own reader. The lessons (kind `lesson`, `fresh`, of the step, its workflow, its
-  project or the site, newest twenty) in one read, then a search in the memories the step and the workflow name,
+  project or the site, the nearest first, twenty at most and no more letters than the site's limit,
+  `MishkaAutomation.Learning.LessonReach`) in one read, then a search in the memories the step and the workflow name,
   told to leave those lessons out (`without:` of a search), so a lesson takes no note's place. A
   waiting note, a personal one, another workflow's and another site's are in neither.
 - **Queries**: the lessons in one read and one insert of those read, none with lessons and both switches
@@ -1090,6 +1091,11 @@ records) is held back at the index instead: its row under "What waits" has "Inde
 note. A private text a person writes by hand into their own notebook is found by them alone, with
 no question.
 
+**A lesson's note and its page (built, #420).** The note of a lesson says above its text that it is one and where it
+stands, with "Open the lesson" for whoever may open Checks and learning. There, a lesson has "Open the note" and the
+list "Open in Knowledge". An agent reads those of a place with `lessons.active`, one with `lessons.read`, and proposes one with `lessons.propose`
+(`MishkaAutomation.Checks.Agent`).
+
 **A lesson in the prompt (built, #339).** "Make it part of the prompt" on an active lesson
 (`MishkaAutomation.Learning.Rewrite`) puts it as the last line of the instructions of the step it came from, in
 the draft of its workflow: a person may say it in their own words first. The instructions are sent as written,
@@ -1138,8 +1144,20 @@ the note, never an instruction.
 - **The night proposes** (`Learning.Proposals`, 03:00 of the site's own time, looked at hourly by
   `KnowledgeNote :propose_lessons`): what people said was wrong with the answers of one step
   (`Learning.Judged`) in 30 days, two at least, three after a dismissal, becomes one lesson that waits.
-  Its words are one sentence of the `fast_cheap` model, or the newest reason with no model, no answer
+  Its words are one sentence of the lesson writer, or the newest reason with no model, no answer, a used month
   or a reason that looks private. A held-back example of a suite teaches nothing.
+- **What was repaired is read too** (`Learning.Writer`, [ADR 0107](adr/0107-a-repair-becomes-a-lesson-that-waits.md), #423): a
+  check that failed in one round and passed in a later one is read once by the model of the job `lesson_writer`, which answers
+  nothing, a new lesson, the same as one there is, or one that takes the place of another. So far this is asked for coding tasks
+  ([coding.md](coding.md), "What a repair teaches").
+  - **Every lesson waits for a person**, whoever wrote it: the writer, the night, an agent or a run, whatever the memory says.
+  - **What it rests on is kept** (`LessonEvidence`): the answers and the repairs, added to and never changed. `outside` marks
+    work that had read words from outside the site, and a lesson with one such row stays marked (`Learning.Evidence.outside/2`).
+  - **Every question is kept** (`LessonReview`) with what came of it, why, the model and its cost, also when nobody was asked.
+  - **Limits:** 300 letters a lesson, twenty questions a day for one workflow (`config :mishka_automation,
+    MishkaAutomation.Learning.Writer, a_day: 20`) and the site's month, "Writing lessons may spend at most a month"
+    (`automation.learning.month_cap`, $2, 0 switches it off).
+  - `Learning.Writer.line/1` answers the model, what it spent this month and the limit, for a page.
 - **It is tried first** (`Learning.Trial`, the same hourly action): the suite of its workflow runs once with
   the lesson in every step that reads lessons (`"lesson"`, `AI.Evals.Tried`), beside the answers of now,
   and the row says what it found. **This asks the model with no person asking.** A trial costs a run of the
@@ -1148,9 +1166,17 @@ the note, never an instruction.
   not run by hand only, and never takes the turn of a run a person asked for. `runs_on: :hand` turns it off
   for a workflow. A lesson kept from a card by hand has no trial.
 - **A person decides** (`Learning.Lessons`, the section `Checks.Lessons`): Approve with the place it
-  reaches (the step, the workflow, the project, the site), Dismiss, Retire with a reason, Bring back, each
+  reaches (the step, the workflow, the repository it came from, the project, the site), Dismiss, Retire with a reason, Bring back, each
   with Undo. They are the lesson's share request and the note's own steps, so Knowledge and Decisions
   tell the same.
+- **Who reads what** (`Learning.LessonReach`, #422): one read answers the lessons of a place for an AI step, a coding task
+  ([coding.md](coding.md), "Its lessons") and the fingerprint of a result: the narrowest reach first (step, workflow,
+  repository, project, site), then the one approved last; after the plugins of `"automation:lessons:pick"`; twenty at most and
+  no more letters than "Letters of lessons a step reads" (`automation.learning.letters`, 500 to 20,000, 3,000 as shipped).
+  A lesson is read whole or left out, and the step's log names the ones left out.
+- **Which places it may be given** (`Learning.LessonPlaces`): each with its name, its page and what it holds, such as
+  "3 AI steps and 1 coding agent", and none to a person who may not pick it. A repository is a place of a lesson that
+  came from work on one: only coding tasks of its project on it are given it (ADR 0106).
 - **What it changed** (`Learning.Effect`): the answers on its step's card approved the first time, 30
   days before it was active and since, as two counts. Under ten on a side it is too early to say; with
   fewer since, a person is asked whether to retire it. Never a percent, never a proof.

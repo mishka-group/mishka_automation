@@ -7,15 +7,21 @@ its stages 1 to 3.
   assistant has beside the document's own two. A picture is named `media:<id>` and our code writes its address, sizes
   and alt text (`Builder.Pictures.fill/2`), for the assistant (`Builder.AskedDocument`) and for every other caller
   (`Hub.Call`). The prompt names the theme's colours (`Builder.PageLook`) and what this person may not do.
-- **Decided**: `media.find` asks for the media library's own permission, so a person who may only edit pages gets no
-  picture from the assistant. By hand that person can still pick one in the editor's library, which the core lets every
-  admin read. To open it, widen `needs` of `media.find` in `Hooks.HubTools`.
+- **Decided**: in the page editor `media.find` follows what the person may do by hand: who can pick from the Assets
+  sheet gets the pictures. Over the hub it keeps the media library's own permission. "Never allowed" wins in both
+  (`Builder.Pictures.by_hand?/2`).
+- **Decided**: a call that asks a person makes a normal card, and the talk shows the same one with Yes and No
+  (`AI.Assistant.Card`). The workflow builder's assistant asks nobody, as before.
+- **Decided**: a picture's `sizes` follow its classes when the assistant changes them. A class a person changes by hand
+  in the editor does not change `sizes`.
 - **Decided**: the assistant may not bring an address of its own. One that is in the page or in the person's last
   messages is taken. An outside agent may still write any address, as before.
 - **Files for agents**: `docs/ai.md`, `docs/mcp-hub.md`, `CHANGELOG.md` updated. `GLOSSARY.md`, `TODO.md`,
   `FRICTION.md` and `usage-rules.md` not needed: no new word, and what is open is in the issue.
 - **Migration**: `AssistantMessage` has two new columns, `pictures` and `no_picture`.
-- **Checks**: `scenarios/assistant_page_parts_test.exs`, `builder/pictures_test.exs`, `builder/fitting_test.exs`,
-  `hub/page_parts_test.exs`, `builder/assistant_page_tab_test.exs`.
-- **Next**: a new component from the talk, and work beside the open page (#412, stages 4 and 5).
+- **Checks**: `scenarios/assistant_page_parts_test.exs`, `scenarios/assistant_card_test.exs`,
+  `builder/pictures_test.exs`, `builder/picture_sizes_test.exs`, `builder/page_changed_test.exs`,
+  `builder/fitting_test.exs`, `hub/page_parts_test.exs`, `builder/assistant_page_tab_test.exs`.
+- **Next**: the title, description and share picture of the page (waits for a release of mishka_cms_builder, see
+  `TODO.md`), its layout and another page, then a new component from the talk (#412, stages 5 and 4).
 - **Questions for the owner**: none.

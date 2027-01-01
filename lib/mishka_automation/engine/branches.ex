@@ -75,7 +75,7 @@ defmodule MishkaAutomation.Engine.Branches do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Branch
-  alias MishkaAutomation.Engine.{Advance, Chunks, Data, EndedOn, Limits, Lines, Piece, Walk}
+  alias MishkaAutomation.Engine.{Advance, Chunks, Data, EndedOn, Lane, Limits, Lines, Piece, Walk}
   alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Changes.EnqueueBranch
@@ -678,9 +678,13 @@ defmodule MishkaAutomation.Engine.Branches do
 
   defp failed_sentence(nil, _gate), do: gettext("Too few branches succeeded.")
 
-  @doc "Runs one branch's job: answers `:finished`, `:waiting`, `:yielded` or `:skipped`."
-  @spec advance(Branch.t(), term()) :: :finished | :waiting | :yielded | :skipped
-  def advance(branch, actor) do
+  @doc """
+  Runs one branch's job: answers `:finished`, `:waiting`, `:yielded` or `:skipped`. `queue` as
+  `MishkaAutomation.Engine.Advance.run/3`.
+  """
+  @spec advance(Branch.t(), term(), String.t() | nil) ::
+          :finished | :waiting | :yielded | :skipped
+  def advance(branch, actor, queue \\ nil) do
     opts = [actor: actor, tenant: branch.site_id, context: %{private: %{ash_oban?: true}}]
 
     metadata = %{
@@ -691,19 +695,19 @@ defmodule MishkaAutomation.Engine.Branches do
     }
 
     :telemetry.span([:mishka_cms, :automation_branch], metadata, fn ->
-      answer = walk(branch, opts)
+      answer = walk(branch, queue, opts)
       if answer == :skipped, do: Advance.forget_again(branch.run_id, opts)
       {answer, Map.put(metadata, :answer, answer)}
     end)
   end
 
-  defp walk(branch, opts) do
+  defp walk(branch, queue, opts) do
     :ok = Advance.safe!()
 
     with {:ok, branch} <- start(branch, opts),
          {:ok, run} <- MishkaAutomation.get_run(branch.run_id, opts),
          {:ok, definition} <- Advance.definition(run, opts) do
-      branch |> state(run, definition, opts) |> lane_walk()
+      branch |> state(run, definition, opts) |> Map.put(:queue, queue) |> lane_walk()
     else
       :stale ->
         :skipped
@@ -765,7 +769,6 @@ defmodule MishkaAutomation.Engine.Branches do
       data: branch.data,
       trigger: Data.trigger(definition, run.start_key),
       current: branch.current_step_id,
-      queue: :automation_branches,
       steps_done: branch.steps_done,
       started_ms: System.monotonic_time(:millisecond),
       last: nil
@@ -873,7 +876,8 @@ defmodule MishkaAutomation.Engine.Branches do
   @impl Walk
   def yielded(state) do
     state = progress!(state)
-    EnqueueBranch.enqueue([state.branch], state.opts[:actor], successor: true)
+    lane = Lane.of_step(state.steps[state.current])
+    EnqueueBranch.enqueue([state.branch], state.opts[:actor], successor: true, lane: lane)
     :yielded
   end
 

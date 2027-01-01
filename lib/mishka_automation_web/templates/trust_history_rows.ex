@@ -214,6 +214,7 @@ defmodule MishkaAutomationWeb.Templates.TrustHistoryRows do
         aria-hidden="true"
       >
         {@record.level}
+        <Components.glyph :if={is_nil(@record.level)} name="sliders" size={15} />
       </span>
       <span class="flex min-w-0 flex-col gap-1">
         {Cells.history_what(@record)}

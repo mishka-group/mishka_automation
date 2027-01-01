@@ -152,6 +152,23 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     end
   end
 
+  test "a list inside a list keeps the spaces its lines start with, and long lines wrap", ctx do
+    summary = "Who tells whom."
+    rest = "  - Oscar\n    - the shops\n- Mona"
+    note = note!(ctx, title: "Telling", text: summary <> "\n\n" <> rest, summary: summary)
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn, :note, note)
+
+    shown =
+      view
+      |> element("[data-testid=knowledge-note-rest]")
+      |> render()
+      |> LazyHTML.from_fragment()
+
+    assert unmarked(LazyHTML.text(shown)) == rest
+    assert [classes] = LazyHTML.attribute(shown, "class")
+    assert classes =~ "whitespace-pre-wrap [overflow-wrap:anywhere]"
+  end
+
   defp piece_states(view),
     do:
       view

@@ -17,21 +17,27 @@ defmodule MishkaAutomation.Guard.Visitor do
       (`MishkaAutomation.Guard.Floor`).
   """
 
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Hub.{Caller, Group, Open, Tool}
 
   @search "knowledge.search"
 
   @doc """
-  Whether `run` was asked for by somebody outside the site: its input has a mark. What a chat message asked for,
-  of a workflow or of a bot, reads for whoever wrote it instead, a guest or a linked person
+  Whether `run` was asked for by somebody outside the site: its input has a mark of no source the site trusts. What a
+  chat message asked for, of a workflow or of a bot, reads for whoever wrote it instead, a guest or a linked person
   (`MishkaAutomation.Channels.Asker`, `MishkaAutomation.Bots.Guests`), and words a bot's own wake brought before (a mark
   with a `step`) asked for nothing.
   """
   @spec asked?(%{optional(atom()) => term()}) :: boolean()
   def asked?(%{data: %{"touched" => %{"input" => marks}}} = run) do
+    strangers = Words.strangers(marks)
+
     case Map.get(run, :started_by_kind) do
-      kind when kind in [:chat, :bot] -> Enum.any?(marks, &(&1["door"] != "chat" and !&1["step"]))
-      _another_start -> marks != []
+      kind when kind in [:chat, :bot] ->
+        Enum.any?(strangers, &(&1["door"] != "chat" and !&1["step"]))
+
+      _another_start ->
+        strangers != []
     end
   end
 

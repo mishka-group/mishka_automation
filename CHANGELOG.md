@@ -87,18 +87,96 @@
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
+- A role picked under "Add people" of a project is gone after its drawer was closed with Discard.
+- The Overview says what it counts: today's share is of the runs that ended, as the pulse's is, a spend under a dollar
+  reads as Fuel writes it and not "$0", each day's name stands under its bars, and the card of the bots no longer says
+  that there are none.
+- A note shows a list inside a list with its spaces.
+- Another port of the site's host is another server: the Audit no longer says such a step calls the site itself.
+- Library: "Asks first" no longer lists a tool only a person runs, and the line above says how many of the listed
+  sources offer a tool.
+- A template that starts at level 1 says why, and what would let it start at level 2.
+- New workflow opened on "Start empty" or "Describe it" puts the focus in that way's field.
+- The builder's links to other pages load them at once, with no error in the log, and a model the catalog does not
+  know is looked up without a warning.
 - Checks and learning has four tabs under its loop: Checks, Findings, Lessons and Prompts (#420). Each tab, filter and open
   drawer is in the address, so a link opens the same thing and the browser's Back goes one step back. Only the tab you
   see is read.
   - A check's drawer shows the newest findings of that check, and a pack's drawer shows its checks and its workflows by
     name. "See all its findings" opens the tab Findings with the check, the pack or the workflow named as a chip; its ×
     takes that filter alone away.
-  - Findings have the view Fixed. A finding that was repaired, let through or stopped with its run says so, and no longer
-    stands under New. A finding's drawer leads to its check, its pack, its workflow, its step and its run.
-  - An empty list says which view and which filter is empty, with a button to the next place to look.
+  - Findings have the views Fixed and Ended: what was repaired, and what a person let through or whose run ended. New,
+    Known, Fixed and Ended make up All. A finding's drawer leads to its check, its pack, its workflow, its step and its run.
+  - A check that two packs ask keeps its own name, and what it finds counts for it in both. Its address stays the same
+    when it gets another name.
+  - A card of a pack says how many findings of a check are new, or that they are all known. "Lessons proposed" counts as
+    waiting only what the tab Lessons lists under "Waiting for a yes".
+  - An open prompt version is in the address too, so Back closes it and a link opens it.
+  - An empty list says which view and which filter is empty, with a button to the next place to look. An address that
+    names a check, a pack, a workflow or a run that is not there says so.
+  - "Needs you now" stands under the loop: new findings that keep runs waiting, lessons that wait for a yes, prompts that
+    came through shadow, and checks that need a look, each a press from where you settle it. The tabs say how much waits
+    in them.
+  - "Checks that need a look" names the checks that people overrule often, that give no answer, that say yes and no of the
+    same work, that are slow or costly, and that never fail. Each says why, and what you can do.
+  - You can set one check of a pack for your site, a plugin's too: use it from Strict only, or let it only write down what
+    it finds. It asks why, keeps it beside the check, and can be taken back. A security check needs a second person.
+  - A pack follows the rule of its checks: a second person agrees, on a card in Decisions, before a pack that holds a
+    security check is switched off or such a check leaves it. The Audit says before publishing when a step no longer runs
+    the security checks of a pack, and what a version changed names the pack.
+  - A pack and a check show their last 30 days: how often they were asked, failed first, were repaired in the same run, were
+    let pass by a person or gave no answer, and the time and money of it.
+  - A finding says in which round its step repaired it, with what the check said in each round. "Make it an example" puts
+    its run among those that wait to be read on its workflow's eval set.
+  - Findings are searched by what was said, and "+ Check", "+ Workflow" and "+ Pack" keep the list to one of them. A
+    finding leads to all that was found in its run. With many packs there is a box to find a pack or a check, and nine
+    are drawn at a time.
   - A plugin's section joins one of the tabs or has a tab of its own, and `"checks:sections"` is handed the tabs too.
-- A page's nesting is limited. Of a link, a file or a crawl's first page over the limit Knowledge says "This page is nested
-  too deeply to be read.", a crawl counts any other as failed, and a check that reads such a text has no result.
+  - The learning loop shows last week under each of its numbers. Below it stands whether the work got better: how many
+    checked steps passed at the first try, this week and last, with what was repaired and which lessons were retired.
+  - Lessons are searched by their words, and "+ Workflow", "+ Step" and "Got worse" keep the list to some of them. The
+    place a lesson reaches is picked from a list that says what each place is.
+  - A lesson leads to its note in Knowledge and to the runs that read it, and the note's page leads back to the lesson.
+  - "What the checks cost and caught" adds up the last 30 days: how often checks were asked, failed first, were repaired in
+    the same run or let through by a person, and what it cost, with judges and trials on examples beside it.
+  - A lesson and a prompt version show how far they came: seen, proposed, tried on the examples, compared with today, a
+    person's yes, watched. A lesson that was not tried says why, with a button to make the first examples.
+  - Under the prompt versions stands what a change is tried on: the examples and where they came from, the runs that wait
+    to be read, and what evals cost this month. A judge's rule that only warns leads to where more answers are marked.
+  - An example of a workflow that fails leads to what could fix it: the lessons of the step, its prompt versions and what
+    its checks found.
+  - An agent reads the checks over the MCP hub: `checks.packs`, `checks.findings`, `checks.finding`, `checks.week`,
+    `lessons.active` (what a step, a workflow, a repository or a project reads now) and `lessons.read`, in the new group `checks`. With `lessons.propose` it proposes a lesson, which waits for a person. Approving
+    a lesson, marking a finding as known and weakening a check stay a person's.
+- Markdown is read by MDEx on every server. Its fast native parser is a dependency of its own now, which
+  `mix mishka_automation.install` adds (or the line `{:mdex_native, "~> 0.5"}`); without it the pure Elixir one reads the same,
+  slower.
+- A page's nesting, size and attributes are limited by the parser's own limits. Of a link, a file or a crawl's first page over a
+  limit Knowledge says which one ("This page is nested too deeply to be read."), a crawl counts any other as failed, and a
+  check that reads such a text has no result.
+- Settings, Limits has "Largest web page to read": 1000 KB as shipped (1 MB), 500 to 5000, for each site. A page over it says its
+  size, the limit and the setting, with the way there for who may change it.
+- "Every image has alt text" reads an image however its tag is written (`<IMG>` too).
+- A coding agent is told the approved lessons with its task (#422), as AI steps are: those of its step, its workflow, its
+  repository, its project and the site. The step "Coding agent" has the switch "Read approved lessons", on as shipped. The
+  page of the task lists them, and a retired one is not sent any more.
+  - A lesson that came from work on a repository can be approved for "This repository": only coding agents that work on it
+    in that project are told it.
+  - Settings, Limits has "Letters of lessons a step reads" (3,000 as shipped). The nearest lessons are read first, and the
+    step's log names what was left out. Before, the newest twenty were read however long they were.
+  - A plugin may drop or reorder the lessons before they are read (`"automation:lessons:pick"`).
+- What was repaired becomes a lesson (#423). When a check of a coding agent's work failed and passed after a fix round, a model
+  reads what was wrong and what mended it, and may write one short lesson. It waits for a person, as every lesson does.
+  - Settings, Models has the job **Lesson writer**. With no model of its own, the one of "Fast and cheap" writes. The night's
+    proposals ask the same job. A site with no model at all is proposed the check's own words the second time.
+  - Settings, Limits has "Writing lessons may spend at most a month": $2 as shipped, and 0 switches it off.
+  - The same mistake again is added to the lesson there is, and nobody is asked twice. After a person dismissed a lesson it
+    takes three more repairs.
+  - A lesson may take the place of another: once it is approved, the old one is retired. Undo brings it back.
+  - The card says when the work had read words from outside the site.
+  - A plugin may leave out a repaired check or add its own before the writer reads it (`"automation:lessons:evidence"`).
+- A lesson that an agent or a workflow writes, rewrites or brings back always waits for a person.
+- Repositories of the same name on two code hosts no longer share their lessons.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
     workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other
@@ -106,6 +184,9 @@
     took skills.
   - The Audit says when a step names a skill that is not on the site or has no live version, and holds the publish.
     Before, the run failed at that step.
+  - A skill that is turned off is no more picked for a step. A step that names one runs without its rules, and now its
+    list and the Audit say so, for AI steps and the Coding agent alike.
+  - The card of a step on the canvas names its skills.
   - A run knows which of its values somebody outside the site wrote: a webhook, a sent form, a visitor's comment, an
     issue, a page it read. Its page and the card in Decisions say so, with who wrote it when that is known ("This step
     read words from outside the site: Nina, through "Read an issue""), and the next workflow it starts knows it too. A
@@ -115,11 +196,29 @@
     such words asks before each tool that changes something or reaches outside, whatever the tool's rule, and when they
     started the run it reads only what a signed-out visitor of the site may.
   - A bot holds to the same: a message of a chat, and a signal or a workflow that brings such words, start its work with
-    them. An answer in the chat that asked still goes out by itself inside that chat's rules.
+    them. An answer in the chat that asked still goes out by itself inside that chat's rules. "I read it, go on" holds for a
+    chat too, and what a trusted webhook sent stays the site's own when a signal or "Give to a team" hands it to a bot.
   - What counts is where such words go. A call that only reads asks a person first when they choose its address, and the
     card shows that address. With the host written in the step and the words in its path or query it runs, and it stays
     with that host: an address that moved to another site fails the step. A tool of an outside server that reads asks when
     it is handed such words, and "Links resolve" opens only links of the site and of the hosts the workflow names.
+  - An email with such words that goes only to people of this site goes by the level, and says which part was written
+    outside. Settings, Limits, has a switch to ask there too. Such words are shown as text, with no live link, on a card, in
+    the bell and in the mail.
+  - A coding task that was handed such words runs in the strict sandbox. An event no extension described counts as from
+    outside.
+  - A connection or a webhook that checks a signature can be trusted by a person who manages it: its words then count as
+    the site's own, and only a step that cannot be taken back still asks. The button is in the connection's "Danger zone"
+    and beside the webhook in Triggers; changing where it leads, or how it is checked, takes the trust away. The Audit
+    names a workflow that starts by one.
+  - A note of Knowledge remembers that its text came from outside: a link, a page of a source, or a run that read such
+    words. A run or an agent that finds it asks as if it had read them itself.
+  - The Guard tab of a step says what words from outside change for it: that it asks at every level, what would let it run
+    alone, or why its level still decides.
+  - "Check a web address" is only written down in the sandbox, as every web request is, unless its step is set to run for
+    real there. The run's log says when a person read the words from outside and let the run go on, and the Audit names the
+    steps that will ask because of such words.
+  - A code block in a text from outside reaches the model as it was written, with its markup.
   - The Audit says when a step gives words from outside to an agent with tools, and when a workflow that runs in memory would
     send them on.
   - Classify and Extract read words from outside by themselves with more care: an answer that does not fit is asked for once
@@ -153,11 +252,31 @@
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
+- The assistant in the page editor asks first where your site says so. A rule "Ask first" on what it uses made it refuse;
+  now its talk shows the question with Yes and No, the same card stands in Decisions, and it goes on after the yes.
+  Another person who edits the page reads who it waits for. After a no, or 12 hours without an answer, it leaves that
+  part alone and says so.
+- Agents that wait for their model no longer hold up a site's other work. They count under a limit of their own, "Model calls
+  at once on this site" (20 unless set, Settings, Limits), and "Steps at once" counts only the steps that do work. Before,
+  four agents that were thinking stopped every other run of their site.
+- A master sets "Model calls at once on each server" (50 unless set) in Limits on All sites, with the number advised for
+  that server's database beside it.
+- A call to a model of an OpenAI compatible provider, or to a model `llm_db` does not know, no longer reads the whole
+  model catalog twice to match the provider's address. On a busy server that slowed every other run (#417).
+- After a deploy the agents begin again one after another, so pages and other runs stay fast, and a model's answer gets more
+  time to end before the server stops.
+- The Turns tab says "Turn 3: waiting for the model, 12 s" while an agent's model is asked. When a deploy or a lost server cut
+  the call, the turn says "asked again", the run's log says it may have been paid, and the Cost tab has a line for it.
+- The Control room says how many model calls are out now of the site's limit, and how long the next one waits when the
+  servers are full.
 - The assistant in the page editor places pictures of your media library, with the alt text and sizes kept there, and the
   components of your site, and makes new parts in your own colours. When two or three pictures fit it shows them small and
-  you pick one; when none fits it says so and opens the media library. Without a permission for the library it places none.
+  you pick one; when none fits it says so and opens the media library. Who may pick a picture from the editor's Assets
+  sheet by hand gets it from the assistant too, also without the permission for the library.
   An address of a picture nobody gave is refused. An agent connected to the site finds both with `media.find` and
   `components.find`. Before, the assistant could place no picture and copied a component's markup.
+- The page assistant's answers are easier to read: one line for the new look of a part, no ids, and the media library is
+  offered only when no picture was found. A picture it places loads the file that fits its place, not always the widest.
 - Knowledge reads a note's Markdown as GitHub does: a title with a line under it, a quote, indented code, a dividing line,
   a small table (`| - |`) and "# Learn C#" are read right, and a text a page or a table brings in is never taken for a
   heading or a list. A CSV file may separate by semicolons beside commas in quotes and may end its lines as old Macs do.
@@ -169,6 +288,13 @@
   asks as level 2 does. Before, the closed cards said "Needs evidence first".
 - "Change the rule" on Autonomy levels opens the site's rule in a drawer on that page, with the workflows that have their
   own rule under it. A change of it, and of any plugin's settings, is a line of the activity log with what changed.
+  - It refuses more runs in a row than runs, in the same words as a workflow's own rule. Before, it saved them and went by
+    the smaller number without a word.
+  - Each change of a site's rule is in the level history too, under Rule, with who made it and the numbers before and
+    after. Hosts run `mix ash.codegen` and `mix ash.migrate`: a line of the history may have no level now.
+- A workflow's Trust tab says over how many days its runs must spread and since when none may have failed, and has the help
+  "What is a good run, and who says yes?", in the words of New workflow.
+- The level history says an easier rule as a sentence: "Easier than the site's rule: it may ask after 5 runs (site: 10)".
 - A workflow may have its own rule to go up and to drop, on its Trust tab: the runs before it may ask, the last ones in a
   row, and the failed or held runs that lower it. It wins over the site's. A publisher sets one as strict as the site's or
   stricter; an easier number takes a master or the site's owner, a reason, and a workflow that is not failing. The level

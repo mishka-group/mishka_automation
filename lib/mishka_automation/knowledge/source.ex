@@ -99,6 +99,11 @@ defmodule MishkaAutomation.Knowledge.Source do
   (`url`, `text`, `media_id`, `from`, `title`, `number`) and the ones the source names in
   `inputs: [:slug]`, so a capture never makes an atom from what a caller sent.
 
+  What a capturing source fetches counts as written by somebody outside the site, and its note says so
+  (`from_outside`), unless the source says `words: :ours`, as a pasted text and a file of the media library do. The
+  records of a linked source are the site's own, which its people published. A run that reads such a note treats it as
+  any other words from outside (`MishkaAutomation.Guard.Words`).
+
   `fetch/2` is handed the input and `%{actor:, site_id:}`, and answers `%{title:, text:}` with
   `format` (`:markdown`, `:html`, `:text`, or a `media_type` for bytes a parser reads, such as
   `"application/pdf"`), and may add `source` (the line the note says it came from) and `tags`.
@@ -206,6 +211,12 @@ defmodule MishkaAutomation.Knowledge.Source do
       default: :article,
       derives: "validate(enum=Atom[article::chat::file::web_page])",
       doc: "The kind of the note a capturing source makes (`MishkaAutomation.KnowledgeNote`)."
+
+    field :words, atom(),
+      default: :outside,
+      derives: "validate(enum=Atom[outside::ours])",
+      doc:
+        "Whose words a capturing source brings: `:ours` when the site's own people wrote or chose them."
 
     callback :url, [record :: struct(), site_id :: String.t()], String.t() | nil,
       doc: "Where a person opens `record`, instead of the `url` option.",

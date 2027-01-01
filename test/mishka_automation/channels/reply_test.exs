@@ -135,6 +135,22 @@ defmodule MishkaAutomation.Channels.ReplyTest do
       assert line["text"] =~ "by itself"
     end
 
+    test "leaves the rest to the level once a person read what was written and lets the run go on",
+         ctx do
+      there = Rooms.key(ctx.room)
+      waits!(ctx, [answer("{{input.rest}}", "tell", there), answer("New", "again", there)], 4)
+
+      for {yes, left} <- [{%{}, ["again"]}, {%{"vouch" => true}, []}] do
+        asked(ctx, "/order 12")
+        assert [card] = for(%{step_id: "tell"} = card <- waiting(ctx), do: card)
+        MishkaAutomation.answer_wait!(card, Map.put(yes, "answer", "approved"), opts(ctx))
+        drain()
+
+        run = ctx |> runs() |> List.last()
+        assert left == for(%{run_id: id, step_id: step} <- waiting(ctx), id == run.id, do: step)
+      end
+    end
+
     test "waits at level 1, and says so", ctx do
       waits!(ctx, [answer()], 1)
       asked(ctx, "/order 12")

@@ -167,7 +167,7 @@ defmodule MishkaAutomation.Knowledge.Search do
   @title 0.1
   @weak 0.5
   @ladder [:step, :run, :workflow, :project, :site]
-  @depth %{step: 4, run: 3, workflow: 2, personal: 2, project: 1, site: 0}
+  @depth %{step: 4, run: 3, workflow: 2, personal: 2, repository: 1, project: 1, site: 0}
   @passage 300
   @whole_piece 4_000
   @rounds 3
@@ -895,6 +895,7 @@ defmodule MishkaAutomation.Knowledge.Search do
         score: score,
         share: share,
         weak: weak?(best, share, score),
+        from_outside: item.from_outside,
         found: found(best, share),
         heading_path: best.heading_path,
         passages:
@@ -935,7 +936,16 @@ defmodule MishkaAutomation.Knowledge.Search do
   defp items(reader, ids) do
     KnowledgeItem
     |> Ash.Query.filter(id in ^ids)
-    |> Ash.Query.select([:id, :note_id, :record_id, :title, :source, :version_number, :address])
+    |> Ash.Query.select([
+      :id,
+      :note_id,
+      :record_id,
+      :title,
+      :source,
+      :version_number,
+      :address,
+      :from_outside
+    ])
     |> Ash.read!(tenant: reader.site_id, authorize?: false)
     |> Map.new(&{&1.id, &1})
   end
@@ -992,7 +1002,7 @@ defmodule MishkaAutomation.Knowledge.Search do
     |> MapSet.new(& &1.id)
   end
 
-  defp looked(nil), do: Map.new([:personal | @ladder], &{&1, 0})
+  defp looked(nil), do: Map.new([:personal, :repository | @ladder], &{&1, 0})
   defp looked(counts), do: Map.merge(looked(nil), counts)
 
   defp logged(reader, question, found) do

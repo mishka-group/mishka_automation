@@ -129,6 +129,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @ai_agent_before_end Events.ai_agent_before_end()
   @ai_tool_before_call Events.ai_tool_before_call()
   @guard_reader Events.guard_reader()
+  @lessons_pick Events.lessons_pick()
+  @lessons_evidence Events.lessons_evidence()
   @budget_held Events.budget_held()
   @budget_near Events.budget_near()
   @model_test Events.model_test()
@@ -1456,6 +1458,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp other_event_text(@guard_reader),
     do: gettext("reads words from outside the site in the model's place")
+
+  defp other_event_text(@lessons_pick),
+    do: gettext("leaves out or reorders the approved lessons a step or a coding agent is given")
+
+  defp other_event_text(@lessons_evidence),
+    do: gettext("leaves out or adds a repaired check before the lesson writer reads it")
 
   defp other_event_text(@ai_tool_before_call),
     do: gettext("refuses an agent's tool call or asks a person first")

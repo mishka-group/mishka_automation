@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       runs of today and of the last minute, the model calls and the tool calls a minute, the cards
       waiting for the reader and the spend of the month, each with its line of the last two
       minutes (`MishkaAutomation.Spend.Page` for the model calls and the spend, shown to a reader
-      of usage).
+      of usage). Under the model calls stands how many are out now of the site's "Model calls at once", and how
+      long the next one waits while every server is full.
     * The live map (`MishkaAutomationWeb.Control.Map`): what starts work, the work, who does it,
       what it uses and what guards it, joined by lines that carry each workflow's state. A focus
       (a state, a box, a project or a team) lights what it touches.
@@ -1261,7 +1262,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         label: gettext("Model calls a minute"),
         short: gettext("Model calls a min"),
         value: (calls && Localized.number(calls.count)) || "—",
-        note: calls_note(calls),
+        note: calls_note(data.calls_out, calls),
+        phone_note: calls && tokens_note(calls),
         ink: "#6d69e6",
         fill: "rgba(109,105,230,0.12)",
         spark: (calls && calls.spans) || List.duplicate(0, 12),
@@ -1314,9 +1316,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     ]
   end
 
-  defp calls_note(nil), do: gettext("Not shown for your role")
+  defp calls_note(nil, _calls), do: gettext("Not shown for your role")
 
-  defp calls_note(%{tokens: tokens}),
+  # A job waits under a second for its place as a matter of course.
+  defp calls_note(%{behind: behind} = out, _calls) when behind >= 1000,
+    do:
+      gettext("{$out}, the next in line waits {$time}",
+        out: out_note(out),
+        time: RunPage.ms(behind)
+      )
+
+  defp calls_note(out, calls),
+    do: gettext("{$out}, {$tokens}", out: out_note(out), tokens: tokens_note(calls))
+
+  defp out_note(%{out: out, limit: nil}), do: gettext("{$count} out now", count: out)
+
+  defp out_note(%{out: out, limit: limit}),
+    do: gettext("{$count} of {$limit} out now", count: out, limit: limit)
+
+  defp tokens_note(%{tokens: tokens}),
     do: gettext("{$tokens} tokens", tokens: OverviewParts.number(tokens))
 
   # The spend of each span of the last two minutes, in cents, as the vital's line draws it.

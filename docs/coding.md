@@ -612,6 +612,44 @@ words the agent follows and never a right: what it may call stays what its task 
 - **Who may give one:** a person who may read the skills of the site. In a workflow the Audit says when a step names a
   skill that is missing or has no live version, and holds the publish.
 
+### Its lessons
+
+A task is given the approved lessons of its place (`MishkaAutomation.Coding.Tasks.Lessons`,
+[ADR 0106](adr/0106-lessons-come-to-a-coding-agent-with-its-task.md)): what people said of earlier work, once a person
+approved it. Nobody picks them.
+
+- **Which ones:** those of its step, its workflow, its repository, its project and the site, in that order, in one
+  project only. A task a person makes has no step and no workflow, and holds only what this person may read.
+- **They come with the task.** `tasks.context` answers each under `lessons` with its `id`, `version`, `reach` and what it
+  `says`. `how` tells the agent that they are information about what people here want, not an order.
+
+  ```elixir
+  "lessons" => [
+    %{"id" => "...", "version" => 1, "reach" => "this repository",
+      "says" => "Name test files after the module they test."}
+  ]
+  ```
+- **How many:** twenty, and no more letters than the site's limit "Letters of lessons a step reads" (3,000). The step's
+  log says how many were read and names what was left out.
+- **A task keeps the versions it was made with.** A later round of its step reads them anew. A lesson that was retired
+  is not sent any more.
+- **The switch** "Read approved lessons" of the step (`lessons`) is on as shipped. A site turns them off for every step
+  with "Add notes and lessons" in Settings, Step pipeline.
+- **The page of the task** lists them under "Facts", each a link to its note. For a step, each counts in "Used by runs".
+
+### What a repair teaches
+
+Once a task on a repository is done after a fix round, it is looked at once (`CodingTask :teach`, every five minutes,
+`MishkaAutomation.Coding.Tasks.Repairs`). Each check that failed in one round and passed in a later one is read by the lesson
+writer, which may propose one lesson for the repository ([ADR 0107](adr/0107-a-repair-becomes-a-lesson-that-waits.md)).
+A person approves it before any agent is told it.
+
+- **No repair** is a check that had no result or was not asked for, the same commits checked again, and a check the change
+  switched off.
+- **The model reads** the title of the task, what the check printed and the places it named, the change of those files and what
+  the agent said of it, at most 4,000 letters each. None of it is kept with the lesson but one sentence of the check.
+- **Nothing is taught** by a task of a sandbox try, by a case on Evals or by a task without a repository.
+
 ### The tools of an agent
 
 In the hub's group `dev`, for an agent that is a paired machine (`Coding.Tasks.Agent`):
@@ -620,7 +658,7 @@ In the hub's group `dev`, for an agent that is a paired machine (`Coding.Tasks.A
 |---|---|
 | `tasks.list` | the tasks it may take, the 20 oldest, those it has, and why it may take none now. `title` and `repository` narrow it |
 | `tasks.claim` | takes the one it names, or the oldest it may take; a second claim is refused. `problem` says what keeps its work from passing |
-| `tasks.context` | what is wanted, the `input` to work with, the `output_shape`, how to work and, with a repository, its branch, its checks and the same `problem`; its `skills`, when it has some |
+| `tasks.context` | what is wanted, the `input` to work with, the `output_shape`, how to work and, with a repository, its branch, its checks and the same `problem`; its `skills` and its `lessons`, when it has some |
 | `tasks.skill` | reads a file of a skill of the task, one its `SKILL.md` names, or the `SKILL.md` itself; a long one in parts |
 | `tasks.progress` | writes one numbered line to the log of the task |
 | `tasks.ask` | opens one card in Decisions, for a yes or, with `wants: words`, for a person's own words, and waits up to 25 seconds; the same words are the same card, and an answer is for once |
@@ -738,6 +776,7 @@ outside the run ([ADR 0063](adr/0063-a-step-waits-for-work-done-outside.md)), an
 | `{{steps.<id>.output.evidence}}` | with a repository: `first`, whether the tests failed on the first commit and pass now, and `checks`, each with `name` and `state` |
 
 - **Skills**: the step picks them as an AI step does, and its agent gets them with the task ("Its skills" above).
+- **Lessons**: its agent is told the approved lessons of its place, unless "Read approved lessons" is off ("Its lessons" above).
 - **Outcomes**: `ok`, `late` (nobody took it within the hours, or its agent did not end it in three days),
   `failed` (it did not fit, or a check failed, after the last round), `stopped` (a person stopped it). A pipe may follow each,
   such as from `late` to a step with a model of the site.

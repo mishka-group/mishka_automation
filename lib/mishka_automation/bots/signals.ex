@@ -15,9 +15,9 @@ defmodule MishkaAutomation.Bots.Signals do
       the same as another that waits when both brought the same.
     * **Not more than 20 of one signal wait.** What comes over them is one item with the newest words and how often it
       came.
-    * **From outside:** what a stranger may have started, so everything but a step of a run that a person or a schedule of
-      the site started, says so (`outside`), and what holds a mark of words from outside
-      (`MishkaAutomation.Guard.Words`) too. A tool that changes something then asks a person first.
+    * **From outside:** it keeps the marks the signal came with (`touched`, `MishkaAutomation.Guard.Words`), and one of its
+      own when nobody said whose words they are (`:outside`). Its wake is then held as any run that read such words
+      (`MishkaAutomation.Guard.Floor`).
     * **Its place in the chain** is the signal's, so a bot and a workflow that wake each other stop where the site says.
 
   Each signal that woke one is kept in the site's log of signals as `:woke`.
@@ -33,6 +33,7 @@ defmodule MishkaAutomation.Bots.Signals do
   alias MishkaAutomation.{Bot, BotItem, Signal, Trigger, Workflow}
   alias MishkaAutomation.Bots.Mail
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Resources.Changes.StoreSignal
   alias MishkaAutomation.Triggers.Bridges
@@ -46,7 +47,7 @@ defmodule MishkaAutomation.Bots.Signals do
   @waiting 20
   @brought 2_500
 
-  @typedoc "One signal as it came: `:name`, `:payload`, and what is known of `:event_id`, `:depth`, `:outside` and its marks (`:touched`)."
+  @typedoc "One signal as it came: `:name`, `:payload`, and what is known of `:event_id`, `:depth`, its marks (`:touched`) and its `:origin`, and whether nobody said whose words it holds (`:outside`)."
   @type came :: %{
           required(:name) => String.t(),
           required(:payload) => map(),
@@ -108,11 +109,16 @@ defmodule MishkaAutomation.Bots.Signals do
           kind: :work,
           wake_key: if(waiting(bot, came.name) < @waiting, do: key, else: @prefix <> came.name),
           chain: depth,
-          outside: came[:outside] != false or came[:touched] not in [nil, []]
+          touched: touched(came)
         }
 
         reached?(Mail.hear(bot.site_id, said), bot, came)
     end
+  end
+
+  defp touched(came) do
+    unsaid = if came[:outside], do: [Words.mark("signal")], else: []
+    came |> Words.carried() |> Words.through("signal") |> Words.union(unsaid)
   end
 
   defp reached?({:ok, _item}, _bot, _came), do: true

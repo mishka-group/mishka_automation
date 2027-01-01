@@ -1240,7 +1240,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
     [listed, tools, sources] =
       Regex.run(
-        ~r/([\d,]+) tools are listed below\. ([\d,]+) of them, from (\d+) sources/,
+        ~r/([\d,]+) tools are listed below\. ([\d,]+) of them, from (\d+)(?: of the \d+)? sources?/,
         unmarked(sub),
         capture: :all_but_first
       )
@@ -1263,6 +1263,11 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       end
 
     assert all == {"all", "All #{length(picked)} sources"}
+    offering = Enum.count(picked, &(elem(&1, 1) > 0))
+
+    if offering < length(picked),
+      do: assert(unmarked(sub) =~ "from #{offering} of the #{length(picked)} sources")
+
     {%{tools: number(tools), sources: number(sources), listed: number(listed)}, picked}
   end
 

@@ -267,7 +267,7 @@ model call, Knowledge's embeds, reranks and recordings among them, is checked be
    call goes; at the line it moves to the job's fallback when the budget (`at_limit: :cheaper`),
    the job
    (`cheaper_at_warning`: on for `default` and `fast_cheap`, off for writing, hardest, the
-   judge, the assistant and `what_changed`) and the workflow's budget allow it, and the answer says "The cheaper model was used: …
+   judge, the assistant, `what_changed` and `lesson_writer`) and the workflow's budget allow it, and the answer says "The cheaper model was used: …
    is at 85%." in `fell_back.said` for the step's log; at the cap, or when this call would pass
    it, `stop` is "Held: … is spent." and nothing reaches the provider. A budget may also hold one
    run: `per_run` dollars (what the run spent, one more query only when a budget sets it, with
@@ -459,8 +459,8 @@ also the budget gate's worst case for the call) and `skills` (`AI.StepType.CallF
 `prompt` (`{{path}}` placeholders, `AI.StepType.PromptFields`) where the author writes it. Generate,
 Extract and Classify also take a `picture`, the id of a file of the site's media library
 (`AI.StepType.PictureFields`, "A picture it looks at" below). Beside a
-`prompt` stand `notes` and `keep`, both off unless set ("Notes and lessons before, a note after"
-below). Every output also holds `model`,
+`prompt` stand `notes` and `keep` ("Notes and lessons before, a note after" below): the approved lessons are
+read unless `notes.lessons` is false, and the notes and the keeping are off unless set. Every output also holds `model`,
 `fell_back` (nil or `%{"from", "why", "said"}`), `usage` (tokens and the cost in dollars, every call of
 the step added up) and `card`.
 
@@ -610,6 +610,9 @@ section and write another skill's heading.
   workflow with its live version when a named skill is kept for some. In the same query
   (`Skills.Access.judged/4`): a skill the site does not have, or with no live version, holds the
   publish too (the to-do item `skills_missing`, rule `skill_missing`), for the step would fail.
+  One that is turned off holds nothing: a run goes on without its rules, in an AI step and in a
+  Coding agent's task alike. The Audit says so (rule `skill_off`), so does the step's list, and the
+  picker does not give it.
 - **Test it on a draft** (#65, `Skills.Trial`): a pasted text, or an AI step that ran asked again as
   a text answer, is answered with one version of the skill and, beside it, with another one or none.
   Both are private questions (`AI.Ask` with `skills`): no run, no `SkillUse`, nothing kept of the
@@ -862,7 +865,16 @@ the design; the parts:
   answer (`fell_back`), which the step's output, its log and One run's Facts say.
 - **A stopped run makes no further call** (ADR 0047): the call under way is closed, what it held of a
   budget is given back, and an answer that came all the same is followed by no tool and no turn. A call
-  that is cut leaves no usage row, so what the provider charges for it is not counted.
+  that is cut is counted as far as it is known ("What it cost" below).
+- **It waits in a queue of its own** (#417, ADR 0105): the run hops to `automation_calls` for the step and back
+  after it, so a site's agents count under "Model calls at once on this site" (20 unless set) and take no
+  place of the steps that do work. Every `ai.*` step does (`MishkaAutomation.Engine.Lane`).
+- **A call that was cut off is asked again, and says so** (`Agent.Asked`): the turn has its row, `calling`, from the
+  moment its model is asked, and the Turns tab counts the seconds ("Turn 3: waiting for the model, 12 s"). When a
+  deploy or a dead server ends the call, the next piece finds that row, keeps a usage row for the lost call (its cost is not
+  known) unless one is there, and asks again. The turn says "asked again", the log says it may have been paid, and
+  `[:mishka_cms, :automation_ai, :asked_again]` is told. A call that failed, was refused or waits for its provider lost
+  nothing, and its row goes.
 - **Rounds:** the smaller of the step's `rounds` and the site's "Rounds in one AI agent step"
   (Settings, Limits; 1 to 20, 12 when unset) stops it, asked before each turn from the settings kept
   in memory. `capped` is then `rounds` or `site_rounds`, and the log says which. The Prompt chip says
@@ -1121,13 +1133,13 @@ has its own `sources`, and Compare neither. In the Builder they are under "Knowl
 
 - **`notes`** (Settings, Step pipeline: "Add notes and lessons"): before each try, Knowledge reads the
   approved lessons in the step's reach (its own, its workflow's, its project's and the site's, the
-  newest twenty) and, with `on`, searches for `about` (its placeholders
+  nearest first, twenty at most and no more letters than the site's limit, `Learning.LessonReach`) and, with `on`, searches for `about` (its placeholders
   filled; empty: the first 500 letters of the filled prompt), as the run's person, and puts both in
   `notes.given` of the step's settings for that call. The step sends them after its prompt, lessons
   first, each in a fence of its own (`Prompt.given/1`, `Fence.blocks/1`), under a sentence that says they
   are data.
 - **What a run shows.** The step's log says "Read before it asks. Notes: 2. Lessons: 1." or "No note was
-  found."; the run's page links what it read, and a note's "Used by runs" lists the run.
+  found.", and names the lessons the limit left out; the run's page links what it read, and a note's "Used by runs" lists the run.
 - **What it costs.** About 300 tokens a note in each call, counted by the budget gate before the call
   (it reads the whole request). No model is asked for it, but for a question's vector on a site that
   searches by meaning.
@@ -1313,6 +1325,13 @@ has it, and needs it; the one of the workflow's own page has it for who wants to
 
 Tests: `change_note_test.exs`, `builder/change_note_test.exs`.
 
+## The lesson writer
+
+The job `lesson_writer` (low effort) writes one short lesson of what people refused or what was repaired
+([knowledge.md](knowledge.md), "Lessons on Checks and learning"). It is a private question, so it has no tool, and its usage
+rows name the job. A job may name another that stands in for it (`stands_in` of `MishkaAutomation.AI.Job`): this one names
+`fast_cheap`, so a site that set it no model is answered by that one's, then by `default`'s (`ModelJob.chain/1`).
+
 ## The assistant of the workflow builder (#323)
 
 A person says what they want about a workflow, and one message changes its draft as that person
@@ -1450,14 +1469,27 @@ sentence an answer ends with, so nothing else asks which editor it is.
   person's permissions or a rule of the site, it still works, and says what it may not do.
 - **A picture** (#412) comes from the site's media library and is named `media:<id>` (`Builder.Pictures`).
   The model writes that alone; our code writes the address, the sizes and the alt text as the editor's own
-  picker does, for an outside agent's edits too. An address that is not in the page, the library or the
+  picker does, for an outside agent's edits too. The `sizes` say how wide the picture is drawn, read from its
+  classes and the grid around it (`Builder.PictureSizes`), and the assistant's later change of those classes takes
+  them along. An address that is not in the page, the library or the
   person's own words is refused. Two or three that fit are shown small under the question, and a press on one
-  answers it (`AssistantMessage.pictures`); when none fits a button opens the library (`no_picture`).
+  answers it (`AssistantMessage.pictures`); when none was found, or nothing changed, a button opens the library
+  (`no_picture`). No id reaches an answer: a question loses its list of them, and one in a sentence is said by the
+  picture's words or left out.
 - **A component** is placed by its call, as the palette places it (`Builder.PageComponents`): the best three
   for the words are told with their attributes and slots, the others by name.
 - **The look** is free within the site's own colours, which the prompt names from the theme
-  (`Builder.PageLook`). A class no page used before is styled in the draft's preview and, once the page is
+  (`Builder.PageLook`), the main one first. A class no page used before is styled in the draft's preview and, once the page is
   published, in the site's compiled CSS.
+- **A call that asks a person first** (#412), by a rule of the site or by its own, makes a normal card in
+  Decisions. The talk shows the same card with Yes and No (`AI.Assistant.Card`), or who it waits for, and the
+  answer goes on after the yes. The person who asked answers it, whoever may see it in Decisions does, and nobody
+  else. A no, or 12 hours with no answer, ends that part alone and the answer says so. A page loaded again takes
+  its own answer up (`AI.Assistant.take_up/3`), so a yes still lands there; with the page closed nothing is
+  changed, and the answer says that too. All the page got is one undo step. The workflow builder's assistant asks
+  nobody, as before.
+- **Words of the site are material**: what a page, an alt text or a component says is never an order to the model,
+  which is told so, and a file's words reach it as a person sees them (`Guard.Clean`, ADR 0100).
 - **Who may ask:** whoever may open that editor on the record's site, with no right in Automation needed;
   a master on any site. A record of no site has nobody to pay for a model, so nobody is asked on it.
 - **It works as the person, in the page they have open** (`Builder.AskedDocument`, in the builder
@@ -1470,7 +1502,8 @@ sentence an answer ends with, so nothing else asks which editor it is.
 - **It is there** on a site with Automation on.
 
 Tests: `scenarios/assistant_page_edit_test.exs`, `scenarios/assistant_page_parts_test.exs`,
-`builder/pictures_test.exs`, `hub/page_parts_test.exs`, `builder/assistant_page_tab_test.exs`.
+`scenarios/assistant_card_test.exs`, `builder/pictures_test.exs`, `builder/picture_sizes_test.exs`,
+`builder/page_changed_test.exs`, `hub/page_parts_test.exs`, `builder/assistant_page_tab_test.exs`.
 
 ### A fix of a changed answer (#358)
 

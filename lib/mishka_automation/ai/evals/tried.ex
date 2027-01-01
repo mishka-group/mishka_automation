@@ -12,8 +12,8 @@ defmodule MishkaAutomation.AI.Evals.Tried do
       compares models keeps its own.
     * `"skills"`, `%{"blog-post" => 3}`: each step that names the skill reads that version of it
       (`MishkaAutomation.Skills.pinned/2`).
-    * `"lesson"`, one as a step is given it (`MishkaAutomation.Knowledge.StepNotes`): each step that
-      reads lessons reads this one too, before the approved ones in its reach.
+    * `"lesson"`, one as a step is given it (`MishkaAutomation.Knowledge.StepNotes`): each step
+      that reads lessons before it asks a model reads this one too, before the approved ones in its reach.
     * `"fallbacks"`, `true`: each step that names a job answers on the model that job falls back to, as it
       would once the job's own model refuses. A job with no fallback stays as it is.
 
@@ -69,7 +69,7 @@ defmodule MishkaAutomation.AI.Evals.Tried do
   end
 
   def put(draft, %{"lesson" => %{} = lesson}, _site_id) do
-    changed(draft, &StepNotes.reads_lessons?/1, fn settings ->
+    changed(draft, &StepNotes.given_lessons?/1, fn settings ->
       notes = settings["notes"] || %{}
       given = Map.put(notes["given"] || %{}, "lessons", [lesson])
       Map.put(settings, "notes", Map.put(notes, "given", given))

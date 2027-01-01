@@ -124,7 +124,7 @@ defmodule MishkaAutomation.Evals.PacksTest do
     end
   end
 
-  test "the same check of two packs is asked once, names both and does the strictest of the two",
+  test "the same check of two packs is asked once, counts for both and does the strictest of the two",
        ctx do
     refs =
       for {name, when_fails, most} <- [{"House rules", "note", 60}, {"Titles", "hold", 60}] do
@@ -140,8 +140,10 @@ defmodule MishkaAutomation.Evals.PacksTest do
     own = %{"check" => "text.links"}
     assert {[links, title, ^own], []} = Packs.expand(refs ++ [own], ctx.site.id)
     assert %{"check" => "text.links", "when_fails" => "hold"} = links
-    assert unmarked(links["name"]) =~ "(in House rules, Titles)"
-    assert unmarked(title["name"]) == "Title (in House rules, Titles)"
+    assert title["name"] == "Title"
+    assert [_pack, one, _other, two] = links["asked_in"]
+    assert [{first, _id}, {second, _other_id}] = Enum.map([one, two], &Packs.of_entry/1)
+    assert [first, second] == for(%{"check" => "pack:" <> key} <- refs, do: key)
 
     # With another option it is another check.
     third = make!(ctx, :make, %{name: "Short"})
@@ -166,13 +168,13 @@ defmodule MishkaAutomation.Evals.PacksTest do
   end
 
   test "a pack that is off opens to nothing and says its name", ctx do
-    pack = make!(ctx, :own, %{key: "content"})
+    pack = make!(ctx, :own, %{key: "cms"})
     assert %{off_reason: "It moves."} = act!(ctx, pack, :switch_off, %{reason: "It moves."})
 
-    assert {[], [name]} = Packs.expand([Packs.ref("content", "light")], ctx.site.id)
-    assert unmarked(name) == "Content"
+    assert {[], [name]} = Packs.expand([Packs.ref("cms", "light")], ctx.site.id)
+    assert unmarked(name) == "CMS records"
     act!(ctx, pack, :switch_on)
-    assert {[_one | _more], []} = Packs.expand([Packs.ref("content", "light")], ctx.site.id)
+    assert {[_one | _more], []} = Packs.expand([Packs.ref("cms", "light")], ctx.site.id)
   end
 
   test "a pack that is gone leaves its line, so the step waits", ctx do

@@ -102,6 +102,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
        answers: %{},
        first: %{},
        level: 1,
+       why: nil,
        meta: %{},
        projects: [],
        round: 0,
@@ -341,8 +342,10 @@ defmodule MishkaAutomationWeb.Template.Setup do
     end
   end
 
-  defp put_level(%{assigns: %{entry: entry, answers: answers}} = socket),
-    do: assign(socket, :level, Template.start_level(entry, answers, site_id(socket)))
+  defp put_level(%{assigns: %{entry: entry, answers: answers}} = socket) do
+    {level, why} = Template.start(entry, answers, site_id(socket))
+    assign(socket, level: level, why: why)
+  end
 
   # A try made from other answers, name or project is dropped, so the workflow kept at the end is
   # always made from what the form shows; one already created stays.
@@ -577,7 +580,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
             <Parts.step_row :for={{step, n} <- Enum.with_index(@entry.steps, 1)} step={step} n={n} />
           </div>
           <Parts.lacking sentences={@lacking} class="mt-3.5" />
-          <Parts.begins level={@level} cost={Parts.cost_of(@entry, @usual)} class="mt-3.5" />
+          <Parts.begins level={@level} why={@why} cost={Parts.cost_of(@entry, @usual)} class="mt-3.5" />
           <div
             :if={@projects == [] and @context.site_id != nil}
             class="mt-3.5 rounded-[10px] border border-[#f3e3b8] bg-[#fdf8ea] px-[11px] py-2 text-[11.5px] font-semibold leading-normal text-[#6b4a00]"

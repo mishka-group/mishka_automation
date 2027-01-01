@@ -170,7 +170,17 @@ defmodule MishkaAutomation.Engine.Signals do
       argument :kind, :atom,
         allow_nil?: false,
         constraints: [
-          one_of: [:added, :secret_replaced, :changed, :tested, :paused, :resumed, :removed]
+          one_of: [
+            :added,
+            :secret_replaced,
+            :changed,
+            :tested,
+            :paused,
+            :resumed,
+            :trusted,
+            :untrusted,
+            :removed
+          ]
         ]
 
       argument :reason, :string, description: "Why, in the words of the person who did it."

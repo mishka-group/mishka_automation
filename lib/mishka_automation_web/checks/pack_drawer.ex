@@ -6,18 +6,26 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   @moduledoc """
   The drawer of a pack or of one of its checks on Checks and learning (#337). A pack says where it
   comes from, lists its checks and the workflows that use it, each a link, and how its last results
-  went. A check says what it asks, the newest things it found with a link to them all, and its week.
-  Under them stands what may be done to it (`MishkaAutomationWeb.Checks.Packs` answers the presses);
-  `off/1`, `remove/1` and `take_out/1` are the questions asked first.
+  went. A check says what it asks, the newest things it found with a link to them all, what the site set
+  for it, and why it needs a look when it does (`MishkaAutomationWeb.Checks.Care`). Both have their last
+  30 days, which the page read (`context.numbers`). Under them stands what may be done to it
+  (`MishkaAutomationWeb.Checks.Packs` answers the presses); `off/1`, `remove/1`, `take_out/1` and `set/3`
+  are the questions asked first.
+
+  What a site may set for one check (`changes/1`), by its word: `"strict"`, it is on from Strict only;
+  `"own"`, from its pack's profile again; `"note"`, it only writes down what it finds; `"block"`, it
+  keeps the step again. Of a security check the two that make it weaker ask a second person, as taking it out and
+  switching its pack off do (`MishkaAutomation.Evals.PackRule`), and `"back"` takes that question back.
 
   ## Test ids
 
-  `checks-pack-gone`, `checks-pack-loading`; a pack's `checks-pack-drawer`, `checks-pack-off-why`, each
+  `checks-pack-gone`, `checks-pack-loading`; a pack's `checks-pack-drawer`, `checks-pack-off-why`, `checks-pack-asked`, `checks-pack-back`, each
   `checks-pack-drawer-check`, `checks-pack-users` with each `checks-pack-user` and `checks-pack-users-more`,
-  `checks-pack-findings`, `checks-pack-off`, `checks-pack-on`, `checks-pack-remove`, `checks-pack-add`; a
+  `checks-pack-month`, `checks-pack-findings`, `checks-pack-off`, `checks-pack-on`, `checks-pack-remove`, `checks-pack-add`; a
   check's `checks-check-drawer`, `checks-check-asks`, `checks-check-found` with each
-  `checks-check-finding`, `checks-check-findings`, `checks-check-pack`, `checks-check-week` and
-  `checks-check-remove`.
+  `checks-check-finding`, `checks-check-findings`, `checks-check-pack`, `checks-check-care`,
+  `checks-check-month`, `checks-check-set-why`, `checks-check-asked`, each
+  `checks-check-set-<strict|own|note|block|back>` and `checks-check-remove`.
   """
 
   use Phoenix.Component
@@ -25,16 +33,19 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
 
   import MishkaCmsCore.Localized, only: [unmark: 1]
 
-  alias MishkaAutomation.Evals.{Grader, Packs, Profile}
+  alias MishkaAutomation.Evals.{CheckHealth, Grader, PackGates, PackRule, Packs, Profile}
   alias MishkaAutomation.{PlainWords, Plugins}
-  alias MishkaAutomationWeb.Checks.{Section, Words}
+  alias MishkaAutomationWeb.Checks.{Care, Section, Words}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Templates.WorkflowParts
-  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias Phoenix.LiveView.JS
 
-  @doc "The name of a check, which its findings are found by."
+  @doc "What the findings of `check` of `pack` are found by in the address (`MishkaAutomation.Evals.Packs.entry/2`)."
+  @spec entry(Packs.t(), Packs.check()) :: String.t()
+  def entry(%{key: key}, %{id: id}), do: Packs.entry(key, id)
+
+  @doc "The name of a check."
   @spec name(Packs.check()) :: String.t()
   def name(check), do: check.name || check.check
 
@@ -52,9 +63,9 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
       body:
         gettext(
           "Steps that use it run without these checks from the next run on, and their log says so."
-        ),
+        ) <> if(PackRule.two_people?(pack), do: " " <> second(pack), else: ""),
       tone: :danger,
-      confirm_label: gettext("Switch it off"),
+      confirm_label: agreed(pack, gettext("Switch it off")),
       reason: [
         label: gettext("Why"),
         placeholder: gettext("The policy page moves this week"),
@@ -72,15 +83,119 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
       confirm_label: gettext("Remove it")
     ]
 
-  @doc "Asks before a check leaves its pack."
-  @spec take_out(Packs.t()) :: keyword()
-  def take_out(pack),
-    do: [
+  @doc "Asks before `check` leaves its pack, with why when a second person is asked."
+  @spec take_out(Packs.t(), Packs.check()) :: keyword()
+  def take_out(pack, check) do
+    does = gettext("No step that uses the pack asks it any more.")
+
+    confirm = [
       title: gettext("Take this check out of \"{$pack}\"?", pack: pack.name),
-      body: gettext("No step that uses the pack asks it any more. This cannot be taken back."),
       tone: :danger,
-      confirm_label: gettext("Take it out")
+      confirm_label: agreed(check, gettext("Take it out"))
     ]
+
+    case PackRule.two_people?(check) do
+      true ->
+        confirm ++
+          [
+            body: does <> " " <> second(check),
+            reason: [
+              label: gettext("Why"),
+              placeholder: gettext("Another check looks for the same"),
+              required: true
+            ]
+          ]
+
+      false ->
+        confirm ++ [body: does <> " " <> gettext("This cannot be taken back.")]
+    end
+  end
+
+  @doc "What a person may set for `check` on their site, each by its word (see the moduledoc). None while a second person is asked but taking that back."
+  @spec changes(Packs.check()) :: [String.t()]
+  def changes(%{there?: false}), do: []
+  def changes(%{set: %{"asked" => %{}}}), do: ["back"]
+
+  def changes(%{set: set, own: own, runs: runs} = check) do
+    set = set || %{}
+
+    [
+      if(set["from"], do: "own", else: own.from != :strict && "strict"),
+      cond do
+        set["when_fails"] -> "block"
+        runs == :place or check.when_fails == "note" -> nil
+        true -> "note"
+      end
+    ]
+    |> Enum.filter(& &1)
+  end
+
+  @doc "A change of `changes/1` as its button says it."
+  @spec change(String.t(), Packs.check()) :: String.t()
+  def change("strict", _check), do: gettext("Use it from Strict only")
+
+  def change("own", check),
+    do: gettext("Use it from {$profile} again", profile: Profile.label(check.own.from))
+
+  def change("note", _check), do: gettext("Only write it down")
+  def change("block", _check), do: gettext("Let it block again")
+  def change("back", _check), do: gettext("Take the question back")
+
+  @doc "Whether `change` makes its check do less, so that it asks for a reason, and for a second person on a security check."
+  @spec weaker?(String.t()) :: boolean()
+  def weaker?(change), do: change in ["strict", "note"]
+
+  @doc "Asks for the reason before `check` is made to do less, and says who decides."
+  @spec set(Packs.t(), Packs.check(), String.t()) :: keyword()
+  def set(pack, check, change) do
+    does =
+      case change do
+        "strict" ->
+          gettext(
+            "Only steps that use the pack \"{$pack}\" in Strict have it, from their next run.",
+            pack: pack.name
+          )
+
+        "note" ->
+          gettext(
+            "What it finds is still listed, but it stops no step that uses the pack \"{$pack}\".",
+            pack: pack.name
+          )
+      end
+
+    [
+      title: change(change, check) <> ": " <> name(check),
+      body:
+        does <>
+          " " <>
+          if(PackRule.two_people?(check),
+            do: second(check),
+            else: gettext("You can take it back here.")
+          ),
+      tone: :warning,
+      confirm_label: agreed(check, change(change, check)),
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("It stops work that is fine for us"),
+        required: true
+      ]
+    ]
+  end
+
+  defp agreed(what, label),
+    do: if(PackRule.two_people?(what), do: gettext("Ask a second person"), else: label)
+
+  defp second(%{checks: _checks}),
+    do:
+      gettext(
+        "It holds a security check, so one person can't do this alone: a second one is asked in Decisions, and nothing changes before their yes."
+      )
+
+  defp second(_check),
+    do:
+      gettext(
+        "It is a security check, so one person can't do this alone: a second one is asked in Decisions, and nothing changes before their yes."
+      )
 
   attr(:place?, :boolean, required: true)
   attr(:class, :any, default: nil)
@@ -105,7 +220,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   attr(:packs, :any, required: true, doc: "the packs, nil while they are read")
   attr(:used, :map, required: true)
   attr(:gates, :map, required: true)
-  attr(:found, :any, required: true, doc: "`MishkaAutomation.Evals.Findings.standing/4`, or nil")
+  attr(:found, :any, required: true, doc: "`MishkaAutomation.Evals.Findings.standing/3`, or nil")
   attr(:finds?, :boolean, required: true, doc: "whether the person may read what checks found")
 
   attr(:details, :any,
@@ -152,7 +267,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
         pack={@pack}
         used={@used[@pack.key] || 0}
         gates={@gates[@pack.key]}
-        found={(@found && @found.checks) || %{}}
+        found={@found || %{}}
         details={@details}
         context={@context}
         profile={@profile}
@@ -236,6 +351,8 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   attr(:myself, :any, required: true)
 
   defp pack(assigns) do
+    assigns = assign(assigns, :asked, PackRule.asked(assigns.pack.row))
+
     ~H"""
     <div class="flex flex-col gap-4" data-testid="checks-pack-drawer">
       <.top of={@pack.key} />
@@ -243,6 +360,12 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
         {gettext("It is switched off: {$reason} Steps that use it run without these checks.",
           reason: ended(@pack.off.reason)
         )}
+      </Components.drawer_note>
+      <Components.drawer_note :if={@asked} tone={:info} testid="checks-pack-asked">
+        {asked(@asked, gettext("switch the pack off"))}
+        <.link navigate={Routes.decisions_path()} class="font-bold text-[#4f4bcc]">
+          {gettext("Decisions")}
+        </.link>
       </Components.drawer_note>
       <Components.drawer_section title={gettext("The pack")}>
         <p :if={@pack.about} class="m-0 mb-2 text-[13px] font-medium text-[#3a382f]">
@@ -263,7 +386,8 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
 
             %{
               title: name(check),
-              note: line([Words.kind(check.kind), from(check), standing(@found[name(check)])]),
+              note:
+                line([Words.kind(check.kind), from(check), standing(@found[entry(@pack, check)])]),
               tone: if(on?, do: :ok, else: :mute),
               patch: Section.path(@context, %{"pack" => @pack.key, "check" => check.id}),
               testid: "checks-pack-drawer-check"
@@ -275,11 +399,15 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
         </p>
       </Components.drawer_section>
       <.users used={@used} details={@details} myself={@myself} />
-      <Components.drawer_section title={gettext("Last results")}>
-        <p class="m-0 text-[13px] font-medium text-[#3a382f]">
-          {Words.gates((@gates && @gates.gates) || [])}
-        </p>
-      </Components.drawer_section>
+      <.month
+        numbers={@context.numbers}
+        of={for check <- @pack.checks, do: {@pack.key, check.id}}
+        testid="checks-pack-month"
+        last={
+          {gettext("Last {$count} results", count: PackGates.most()),
+           Words.gates((@gates && @gates.gates) || [])}
+        }
+      />
       <div :if={is_map(@details) and is_integer(@details[:all])} class="flex flex-wrap gap-2">
         <Components.action_button
           :if={@details.all > 0}
@@ -311,7 +439,16 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
           {gettext("Switch it on")}
         </Components.action_button>
         <Components.action_button
-          :if={is_nil(@pack.off)}
+          :if={@asked}
+          phx-click="on"
+          phx-value-key={@pack.key}
+          phx-target={@myself}
+          data-testid="checks-pack-back"
+        >
+          {gettext("Take the question back")}
+        </Components.action_button>
+        <Components.action_button
+          :if={is_nil(@pack.off) and is_nil(@asked)}
           variant={:danger_outline}
           phx-click="off"
           phx-value-key={@pack.key}
@@ -470,9 +607,10 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   defp check(assigns) do
     assigns =
       assign(assigns,
-        name: name(assigns.check),
-        week: of(assigns.details, :week),
-        newest: of(assigns.details, :newest)
+        entry: entry(assigns.pack, assigns.check),
+        newest: of(assigns.details, :newest),
+        care: cared(assigns.context.numbers, assigns.pack, assigns.check),
+        set: assigns.check.set || %{}
       )
 
     ~H"""
@@ -480,6 +618,18 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
       <.top of={@pack.key <> ":" <> @check.id} />
       <Components.drawer_note :if={!@check.there?} tone={:warn}>
         {gettext("This check is not installed now, so a step that uses the pack waits for a person.")}
+      </Components.drawer_note>
+      <Components.drawer_note :if={@care} tone={:warn} testid="checks-check-care">
+        {gettext("It needs a look: {$flag}.", flag: Care.label(@care.flag))} {Care.why(@care)}
+      </Components.drawer_note>
+      <Components.drawer_note :if={@set["asked"]} tone={:info} testid="checks-check-asked">
+        {asked(@set["asked"], does(@set["asked"]))}
+        <.link navigate={Routes.decisions_path()} class="font-bold text-[#4f4bcc]">
+          {gettext("Decisions")}
+        </.link>
+      </Components.drawer_note>
+      <Components.drawer_note :if={@set["from"] || @set["when_fails"]} testid="checks-check-set-why">
+        {was_set(@set)}
       </Components.drawer_note>
       <Components.drawer_section title={gettext("What it asks")}>
         <p class="m-0 text-[13px] font-semibold text-[#17161a]" data-testid="checks-check-asks">
@@ -489,7 +639,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
           {Words.kind_text(@check.kind)}
         </p>
       </Components.drawer_section>
-      <.found name={@name} finds?={@finds?} newest={@newest} />
+      <.found entry={@entry} finds?={@finds?} newest={@newest} />
       <Components.drawer_section title={gettext("Facts")}>
         <Components.drawer_rows rows={[
           {gettext("Costs"), Words.cost(@check.cost)},
@@ -498,25 +648,29 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
           {gettext("When it gives no answer"), Words.no_answer(@check.kind)}
         ]} />
       </Components.drawer_section>
-      <Components.drawer_section title={gettext("Last 7 days")} testid="checks-check-week">
-        <p :if={@week == :failed} class="m-0 text-[12.5px] font-medium text-[#5c5a54]">
-          {gettext("Its numbers could not be read.")}
-        </p>
-        <span :if={is_nil(@week)} class="mk-skel block h-12 rounded-lg"></span>
-        <Components.drawer_rows
-          :if={is_map(@week)}
-          rows={[
-            {gettext("Asked"), times(@week.asked)},
-            {gettext("Failed"), Localized.number(@week.failed)},
-            {gettext("Gave no answer"), Localized.number(@week.unknown)}
-          ]}
-        />
-      </Components.drawer_section>
+      <.month
+        numbers={@context.numbers}
+        of={[{@pack.key, @check.id}]}
+        testid="checks-check-month"
+      />
+      <div :if={@may? and is_nil(@pack.off)} class="flex flex-wrap gap-2">
+        <Components.action_button
+          :for={change <- changes(@check)}
+          phx-click="set"
+          phx-value-key={@pack.key}
+          phx-value-id={@check.id}
+          phx-value-change={change}
+          phx-target={@myself}
+          data-testid={"checks-check-set-" <> change}
+        >
+          {change(change, @check)}
+        </Components.action_button>
+      </div>
       <div class="flex flex-wrap gap-2">
         <Components.action_button
           :if={@finds?}
           variant={:primary}
-          patch={Section.tab_path("findings", %{"findings" => "all", "check" => @name})}
+          patch={Section.tab_path("findings", %{"findings" => "all", "check" => @entry})}
           data-testid="checks-check-findings"
         >
           {gettext("See all its findings")}
@@ -528,7 +682,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
           {gettext("Open its pack")}
         </Components.action_button>
         <Components.action_button
-          :if={@may? and @check.made != nil}
+          :if={@may? and @check.made != nil and is_nil(@set["asked"])}
           variant={:danger_outline}
           phx-click="check_remove"
           phx-value-key={@pack.key}
@@ -543,11 +697,107 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
     """
   end
 
+  defp cared(%{care: [_one | _more] = care}, pack, check),
+    do: Enum.find(care, &(&1.pack.key == pack.key and &1.check.id == check.id))
+
+  defp cared(_none, _pack, _check), do: nil
+
+  defp asked(%{"by" => by, "reason" => reason}, what),
+    do:
+      gettext(
+        "{$who} asked a second person: {$what}. \"{$reason}\" Until their yes it stays as it is.",
+        who: by || gettext("Somebody"),
+        what: what,
+        reason: reason
+      )
+
+  defp was_set(%{"by" => by, "reason" => reason} = set) do
+    said =
+      gettext("Set on this site by {$who}: {$what}. \"{$reason}\"",
+        who: by || gettext("somebody"),
+        what: does(set),
+        reason: reason
+      )
+
+    case set["agreed_by"] do
+      nil -> said
+      second -> said <> " " <> gettext("{$who} agreed.", who: second)
+    end
+  end
+
+  defp does(%{"remove" => true}), do: gettext("take it out of the pack")
+
+  defp does(set) do
+    [
+      set["from"] &&
+        gettext("on from {$profile} only", profile: Profile.label(Profile.named(set["from"]))),
+      set["when_fails"] && gettext("it only writes down what it finds")
+    ]
+    |> Enum.filter(& &1)
+    |> Enum.join(", ")
+  end
+
+  attr(:numbers, :any, required: true, doc: "the page's, nil until they are read")
+  attr(:of, :list, required: true, doc: "the checks that are counted")
+  attr(:testid, :string, required: true)
+  attr(:last, :any, default: nil, doc: "a row that stands first")
+
+  defp month(assigns) do
+    assigns = assign(assigns, :sum, sum(assigns.numbers, assigns.of))
+
+    ~H"""
+    <Components.drawer_section
+      title={gettext("Last {$days} days", days: CheckHealth.days())}
+      testid={@testid}
+    >
+      <span :if={is_nil(@sum)} class="mk-skel block h-24 rounded-lg"></span>
+      <Components.drawer_rows :if={@sum} rows={List.wrap(@last) ++ counted(@sum)} />
+    </Components.drawer_section>
+    """
+  end
+
+  @doc """
+  The last 30 days of the checks `keys` (`t:MishkaAutomation.Evals.CheckHealth.key/0`) together, from the page's
+  numbers; nil until they are read.
+  """
+  @spec sum(map() | nil, [CheckHealth.key()]) :: CheckHealth.numbers() | nil
+  def sum(%{month: %{} = month}, keys) do
+    keys
+    |> Enum.map(&month[&1])
+    |> Enum.filter(& &1)
+    |> Enum.reduce(CheckHealth.none(), fn numbers, sum ->
+      Map.merge(sum, numbers, fn _name, a, b -> plus(a, b) end)
+    end)
+  end
+
+  def sum(_not_read, _keys), do: nil
+
+  defp plus(nil, b), do: b
+  defp plus(a, nil), do: a
+  defp plus(%Decimal{} = a, b), do: Decimal.add(a, b)
+  defp plus(a, b), do: a + b
+
+  defp counted(%{asked: 0}), do: [{gettext("Asked"), gettext("not once")}]
+
+  defp counted(sum),
+    do:
+      [
+        {gettext("Asked"), Words.times(sum.asked)},
+        {gettext("Failed first"), Words.times(sum.failed)},
+        {gettext("Repaired in the same run"), Words.times(sum.repaired)},
+        {gettext("Let pass by a person"),
+         gettext("{$some} of {$count} findings", some: sum.overruled, count: sum.found)},
+        {gettext("Gave no answer"), Words.times(sum.unknown)},
+        {gettext("Took each time"), Words.each(sum)},
+        {gettext("Spent in all"), Words.spent(sum)}
+      ]
+      |> Enum.filter(&elem(&1, 1))
+
   defp of(:failed, _name), do: :failed
   defp of(%{} = details, name), do: details[name]
   defp of(nil, _name), do: nil
 
-  attr(:name, :string, required: true)
+  attr(:entry, :string, required: true)
   attr(:finds?, :boolean, required: true)
   attr(:newest, :any, required: true)
 
@@ -585,7 +835,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
               patch:
                 Section.tab_path("findings", %{
                   "findings" => "all",
-                  "check" => @name,
+                  "check" => @entry,
                   "finding" => finding.id
                 }),
               testid: "checks-check-finding"
@@ -610,12 +860,6 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
       _gone_or_too_little -> about || key
     end
   end
-
-  defp times(count),
-    do:
-      gettext(".input {$count :number}\n.match $count\none {{1 time}}\n* {{{$count} times}}",
-        count: count
-      )
 
   defp ended(text), do: if(String.ends_with?(text, [".", "!", "?"]), do: text, else: text <> ".")
 end

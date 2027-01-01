@@ -14,9 +14,14 @@ defmodule MishkaAutomation.Resources.Changes.EnqueueAdvance do
   With `successor: true` a job that still runs does not count, only one not yet started. A wake
   asks for it: its run waits, so the job that parked it walks no more, but Oban may not have
   written down yet that it is done, and an answer that comes in that moment would queue nothing.
+
+  With `lane: :call` the job goes to the call lane's queue (`MishkaAutomation.Engine.Lane`). The uniqueness
+  holds over both queues, so a run never has a job in each.
   """
 
   use Ash.Resource.Change
+
+  alias MishkaAutomation.Engine.Lane
 
   @impl true
   def change(changeset, opts, context) do
@@ -32,32 +37,31 @@ defmodule MishkaAutomation.Resources.Changes.EnqueueAdvance do
   """
   @spec enqueue(MishkaAutomation.Run.t(), term(), keyword()) :: :ok
   def enqueue(run, actor, opts \\ []) do
-    AshOban.run_trigger(run, :advance, [actor: actor, tenant: run.site_id] ++ unique(opts))
+    AshOban.run_trigger(run, :advance, [actor: actor, tenant: run.site_id] ++ job(opts))
     :ok
   end
 
   @doc """
   The uniqueness of a run's and a branch's `:advance` jobs: one incomplete job per record, whoever
-  queued it (the job's arguments also keep the actor, which AshOban's default compares).
+  queued it (the job's arguments also keep the actor, which AshOban's default compares) and in
+  whichever queue (Oban's default compares that too).
   """
   @spec one_job() :: keyword()
-  def one_job, do: [period: :infinity, states: :incomplete, keys: [:primary_key]]
+  def one_job,
+    do: [
+      period: :infinity,
+      states: :incomplete,
+      fields: [:worker, :args],
+      keys: [:primary_key]
+    ]
 
-  @doc false
-  @spec unique(keyword()) :: keyword()
-  def unique(opts) do
-    case Keyword.get(opts, :successor, false) do
-      true ->
-        [
-          unique: [
-            period: :infinity,
-            states: [:available, :scheduled, :retryable],
-            keys: [:primary_key]
-          ]
-        ]
+  @doc "What `opts` (`:successor`, `:lane`) say of the job, for `AshOban.run_trigger/3`."
+  @spec job(keyword()) :: keyword()
+  def job(opts) do
+    lane = opts |> Keyword.get(:lane, :work) |> Lane.job()
 
-      false ->
-        []
-    end
+    if Keyword.get(opts, :successor, false),
+      do: [unique: Keyword.put(one_job(), :states, [:available, :scheduled, :retryable])] ++ lane,
+      else: lane
   end
 end

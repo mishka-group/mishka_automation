@@ -49,6 +49,7 @@ defmodule MishkaAutomation.AI.StepType.Agent do
     effect: :none,
     repeat: :keyed,
     waits: true,
+    lane: :call,
     family: "ai",
     outcomes: ["ok", "refused", "capped", "stopped", "no_tools"],
     failures: ["refused", "capped", "stopped", "no_tools"],

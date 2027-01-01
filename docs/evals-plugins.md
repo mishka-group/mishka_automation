@@ -107,7 +107,8 @@ the live run, for a check that asks a model to name on its usage row; it is abse
 
 - `pack: "content"` puts it into a pack of checks, and `profiles: [:standard, :strict]` says from which
   profile on it is on there (ADR 0069). Its options must build with nothing given then.
-- `security: true` says that what it finds is marked as known by two people, never by one.
+- `security: true` says that it takes two people to mark what it finds as known, to make it weaker or to switch off
+  a pack that holds it, never one.
 - It has the seconds the step gives it (30 when it gives none). No answer holds the step as "unknown".
 - `evidence: %{"problems" => [%{"said" => "...", "where" => "paragraph 2"}]}` is shown a line each, on
   the card, in One run and to the model that is asked to fix it.
@@ -145,6 +146,15 @@ A pack can also ask a check that is there with options of its own: `checks/0`, a
 Register it on `"automation:checks:packs"`, and give each check of it `pack: "outside_shop.offers"`. A
 check may name a pack of somebody else, such as the core's `content` and `cms`. With `starts: true` a
 step that starts from Light, Standard or Strict gets the pack too.
+
+A person can set one check of your pack for their site: on from Strict only, or only written down
+(`MishkaAutomation.CheckPack`, `:set_check`). It stands beside your pack, never in it: a new version of your
+package keeps it, and what you changed in the check comes through. With `security: true` it takes two people, and so
+does switching off a pack that holds it (`MishkaAutomation.Evals.PackRule`).
+
+A check is told when it needs a look (`MishkaAutomation.Evals.CheckHealth`, ADR 0103): overruled often, without an
+answer, unsteady, slow, costly, or never failing, over its last 30 days. Say `Verdict.no_result/2` only when your check
+truly could not tell, and keep what it reads within its time, so it does not stand there for nothing.
 
 What a check finds is new or known (`MishkaAutomation.Finding`): known findings stop nothing until they
 get worse. A step type whose output holds records of the CMS says which (`records_of/2`), so the same

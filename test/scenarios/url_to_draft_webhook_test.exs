@@ -5,15 +5,16 @@
 defmodule MishkaAutomation.Scenarios.UrlToDraftWebhookTest do
   @moduledoc """
   A webhook start added to a workflow made from "A URL to a draft blog post, with approval"
-  (#269): a call with the page's address under `url` starts the run a person's start would, and
-  the approved draft becomes a post made as the workflow's owner. A call with no `url` starts
-  nothing.
+  (#269): a call with the page's address under `url` starts the run a person's start would. The address came from
+  outside, so a person says yes to it before the page is opened; the approved draft then becomes a post made as the
+  workflow's owner. A call with no `url` starts nothing.
   """
   # The blog, the stand-in's provider, the net's stub and the site localhost serves are the node's.
   use MishkaAutomation.ConnCase, async: false
 
   import MishkaAutomation.Test.UrlToDraft
   import MishkaCmsCore.Test.Admin
+  import Phoenix.LiveViewTest, except: [open_browser: 1]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.Test.BlogDesk
@@ -52,7 +53,8 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftWebhookTest do
     |> post(ctx.path, JSON.encode!(body))
   end
 
-  test "a call with the page's address makes a draft post after one approval", ctx do
+  test "a call with the page's address asks before it opens the page, then makes a draft post after the approval",
+       ctx do
     page!()
     facts!(ctx)
     writes!(ctx)
@@ -64,12 +66,47 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftWebhookTest do
     run = reload(ctx, run)
     assert {run.state, run.started_by_kind} == {:waiting, :webhook}
 
+    refute_received {:ai_stand_in, _port, _seen}
+    card = card!(ctx, run)
+
+    {:ok, view, _html} =
+      build_conn_for_host()
+      |> log_in(ctx.admin)
+      |> live("/admin/dashboard/automation/decisions?tab=waiting&card=" <> card.id)
+
+    render_async(view)
+    assert has_element?(view, "#chosen-#{card.id}", url())
+    assert has_element?(view, "[data-testid=chosen-why]", "decide where this call goes")
+    assert has_element?(view, "[data-testid=chosen-words]", words("A webhook"))
+
+    run = opens!(ctx, run)
+    assert {run.state, card!(ctx, run).purpose} == {:waiting, :step}
+
     run = answer!(ctx, run, %{"answer" => "approved"})
     assert run.state == :succeeded
 
     assert [post] = BlogDesk.posts(ctx.site.id)
     assert post.slug == "blue-mugs-are-back-#{run.number}"
     assert post.made_by_id == ctx.workflow.owner_id
+  end
+
+  test "a signed webhook the site trusts opens the page without asking, and still waits for the approval",
+       ctx do
+    page!()
+    facts!(ctx)
+    writes!(ctx)
+    %{trigger: trigger, secret: secret} = trusted_webhook!(ctx, ctx.workflow)
+    body = JSON.encode!(%{"url" => url()})
+    path = "/webhooks/automation/#{trigger.id}/#{trigger.secret_hint}"
+
+    called = build_conn_for_host() |> signed(secret, body) |> post(path, body)
+    assert %{"result" => "started"} = json_response(called, 202)
+    drain()
+
+    assert [run] = MishkaAutomation.list_runs!(opts(ctx))
+    assert card!(ctx, run).purpose == :step
+    assert answer!(ctx, run, %{"answer" => "approved"}).state == :succeeded
+    assert [_post] = BlogDesk.posts(ctx.site.id)
   end
 
   test "a call with no address starts nothing and says what is missing", ctx do

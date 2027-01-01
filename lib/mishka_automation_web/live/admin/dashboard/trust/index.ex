@@ -1478,7 +1478,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
               </h2>
               <p class="m-0 mt-[3px] text-xs font-medium text-[#6f6d68]">
                 {gettext(
-                  "Every raise, drop, refusal and answer taken back, newest first. Times in each site's zone."
+                  "Every raise, drop, refusal, answer taken back and change of a rule, newest first. Times in each site's zone."
                 )}
               </p>
             </div>

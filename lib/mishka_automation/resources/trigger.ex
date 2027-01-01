@@ -62,6 +62,9 @@ defmodule MishkaAutomation.Trigger do
   replaces it: the old address and signature stop at once, the new secret is handed back once
   the same way, and the change is a line of the activity log (`MishkaAutomation.TriggerChange`).
 
+  A person who may change Automation's settings may trust a signed webhook (`:trust`, `:untrust`, their master twins): what
+  it sends counts as the site's own (`MishkaAutomation.Guard.Trusted`). Each turn is a line of the same log.
+
   Every change is broadcast on `automation:trigger:<workflow_id>` (`MishkaAutomation.Topics.triggers/1`).
   """
 
@@ -79,8 +82,8 @@ defmodule MishkaAutomation.Trigger do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.{Actions, Changes}
-  alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
+  alias MishkaAutomation.Resources.{Actions, Changes, Validations}
+  alias MishkaAutomation.Resources.Checks.{InRun, Master, ProjectRole}
   alias MishkaAutomation.Resources.Validations.WorkflowNotArchived
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -88,6 +91,7 @@ defmodule MishkaAutomation.Trigger do
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+  @settings ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
 
   postgres do
     table "mishka_automation_triggers"
@@ -97,12 +101,14 @@ defmodule MishkaAutomation.Trigger do
       reference :site, on_delete: :delete
       reference :workflow, on_delete: :delete
       reference :created_by, on_delete: :nilify
+      reference :trusted_by, on_delete: :nilify
     end
 
     identity_wheres_to_sql one_per_start: "from_draft = true"
 
     custom_indexes do
       index [:created_by_id], where: "created_by_id IS NOT NULL", all_tenants?: true
+      index [:trusted_by_id], where: "trusted_by_id IS NOT NULL", all_tenants?: true
       index [:workflow_id], all_tenants?: true
       index [:site_id, :type]
 
@@ -301,6 +307,7 @@ defmodule MishkaAutomation.Trigger do
       validate attribute_equals(:from_draft, false)
       change Changes.BuildTrigger
       change Changes.MayAnswer
+      change {Changes.Trust, turn: :kept}
     end
 
     update :master_edit do
@@ -314,6 +321,7 @@ defmodule MishkaAutomation.Trigger do
       validate attribute_equals(:from_draft, false)
       change Changes.BuildTrigger
       change Changes.MayAnswer
+      change {Changes.Trust, turn: :kept}
     end
 
     update :switch do
@@ -368,6 +376,7 @@ defmodule MishkaAutomation.Trigger do
       change set_attribute(:removed_at, nil)
       change Changes.BuildTrigger
       change Changes.MayAnswer
+      change {Changes.Trust, turn: :kept}
     end
 
     update :master_bring_back do
@@ -380,6 +389,7 @@ defmodule MishkaAutomation.Trigger do
       change set_attribute(:removed_at, nil)
       change Changes.BuildTrigger
       change Changes.MayAnswer
+      change {Changes.Trust, turn: :kept}
     end
 
     update :new_secret do
@@ -416,6 +426,48 @@ defmodule MishkaAutomation.Trigger do
       change Changes.BuildTrigger
     end
 
+    update :trust do
+      description "Counts the words a signed webhook brings as the site's own: a person who may change Automation's settings."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      validate WorkflowNotArchived, before_action?: true
+      validate Validations.MayTrust
+      change {Changes.Trust, turn: :on}
+    end
+
+    update :master_trust do
+      description "Counts the words a signed webhook brings as the site's own, on any site: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      validate WorkflowNotArchived, before_action?: true
+      change TenantFromSite
+      validate Validations.MayTrust
+      change {Changes.Trust, turn: :on}
+    end
+
+    update :untrust do
+      description "Takes the site's trust in a signed webhook back: a person who may change Automation's settings."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      validate WorkflowNotArchived, before_action?: true
+      change {Changes.Trust, turn: :off}
+    end
+
+    update :master_untrust do
+      description "Takes the site's trust in a signed webhook back, on any site: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      validate WorkflowNotArchived, before_action?: true
+      change TenantFromSite
+      change {Changes.Trust, turn: :off}
+    end
+
     create :sync do
       description "The engine copies one of the draft's triggers onto its own row as the workflow goes live."
       accept [:workflow_id, :type, :settings, :from_draft, :start_key]
@@ -426,7 +478,15 @@ defmodule MishkaAutomation.Trigger do
       description "The engine makes the builder's row follow its card again."
       require_atomic? false
       accept [:type, :settings, :removed_at]
+
+      argument :untrust, :boolean do
+        default false
+
+        description "Its workflow went back to an earlier version: nobody trusts it until a person does again."
+      end
+
       change Changes.BuildTrigger
+      change {Changes.Trust, turn: :kept}
     end
 
     update :tick do
@@ -591,7 +651,7 @@ defmodule MishkaAutomation.Trigger do
       argument :outside, :boolean do
         default true
 
-        description "Whether a stranger may have started it, so a bot it wakes asks a person before a tool that changes something."
+        description "Whether nobody said that its words are the site's own, so a bot it wakes takes them as from outside."
       end
 
       argument :touched, {:array, :map} do
@@ -650,6 +710,11 @@ defmodule MishkaAutomation.Trigger do
       authorize_if {AccessPermissions, permissions: @areas}
     end
 
+    policy action([:trust, :master_trust, :untrust, :master_untrust]) do
+      forbid_if InRun
+      authorize_if {AccessPermissions, permissions: @settings}
+    end
+
     policy action_type([:read, :update]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
@@ -679,7 +744,11 @@ defmodule MishkaAutomation.Trigger do
              :bring_back,
              :master_bring_back,
              :new_secret,
-             :master_new_secret
+             :master_new_secret,
+             :trust,
+             :master_trust,
+             :untrust,
+             :master_untrust
            ]) do
       authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
@@ -764,6 +833,12 @@ defmodule MishkaAutomation.Trigger do
       description "The secret's first eight characters, the token of the webhook's address: the whole credential of a webhook that is not signed, so it is sensitive and never in an agent's answer."
     end
 
+    attribute :trusted_at, :utc_datetime_usec do
+      public? true
+
+      description "Since when the site trusts it: words through it count as the site's own (`MishkaAutomation.Guard.Trusted`); nil: it does not."
+    end
+
     attribute :last_fired_at, :utc_datetime_usec, public?: true
     attribute :next_at, :utc_datetime_usec, public?: true
     attribute :removed_at, :utc_datetime_usec, public?: true
@@ -806,6 +881,14 @@ defmodule MishkaAutomation.Trigger do
       public? true
       read_action :related
       sortable? false
+    end
+
+    belongs_to :trusted_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      read_action :related
+      sortable? false
+      description "Who trusts it (`trusted_at`)."
     end
 
     has_many :gathered_events, MishkaAutomation.GatheredEvent

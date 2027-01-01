@@ -218,6 +218,7 @@ defmodule MishkaAutomation.Knowledge.PlansTest do
              workflow: 0,
              project: 0,
              site: matches,
+             repository: 0,
              personal: 0
            }
 

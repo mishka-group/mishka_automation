@@ -231,6 +231,7 @@ defmodule MishkaAutomation.Test.FilledSteps do
       "rounds" => 3,
       "hours" => 5,
       "trusted" => true,
+      "lessons" => false,
       "title" => "{{input.title}}",
       "from" => "{{input.branch}}",
       "outside" => "{{input.outside}}",

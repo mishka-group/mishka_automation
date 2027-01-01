@@ -83,7 +83,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.PromptField do
         </Parts.small>
         <.link
           :if={is_binary(@versions)}
-          navigate={@versions}
+          href={@versions}
           class="ms-auto text-[11px] font-extrabold text-(--pb-focus) no-underline"
           data-testid="ai-prompt-versions"
         >

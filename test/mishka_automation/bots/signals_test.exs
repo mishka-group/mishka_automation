@@ -61,7 +61,9 @@ defmodule MishkaAutomation.Bots.SignalsTest do
     assert paid(ctx, %{"id" => 7, "api_key" => "very-secret"}) == 1
     drain()
 
-    assert [%{state: :answered, outside: true, chain: 0} = item] = items(ctx.site.id)
+    assert [%{state: :answered, touched: [%{"door" => "signal"}], chain: 0} = item] =
+             items(ctx.site.id)
+
     assert item.bot_id == bot.id
     assert item.text =~ "Thanks who paid."
     assert item.text =~ ~s(The signal "order.paid" came.)
@@ -89,15 +91,18 @@ defmodule MishkaAutomation.Bots.SignalsTest do
 
     assert paid(ctx, %{"id" => 7}, words: :ours) == 1
     drain()
-    assert [%{outside: false} = ours] = items(ctx.site.id)
+    assert [%{touched: []} = ours] = items(ctx.site.id)
     assert woke_with(ctx, ours) == []
 
     bots = Signals.listening(ctx.site.id, "order.paid")
-    came = %{name: "order.paid", payload: %{"id" => 8}, outside: false}
-    marks = [Words.mark("webhook")]
+    came = %{name: "order.paid", payload: %{"id" => 8}}
+    marks = [Words.mark("webhook", "mona", "read"), Words.mark("webhook", nil, nil, "Shop")]
     assert Signals.wake(ctx.site.id, bots, Map.put(came, :touched, marks)) == 1
     drain()
-    assert [_ours, %{outside: true}] = items(ctx.site.id)
+
+    assert [_ours, %{touched: [stranger, trusted]}] = items(ctx.site.id)
+    assert stranger == Words.mark("signal")
+    assert trusted == Words.mark("signal", nil, nil, "Shop")
   end
 
   test "what an outside server may have told the bot meanwhile stays with the item", ctx do
@@ -118,7 +123,7 @@ defmodule MishkaAutomation.Bots.SignalsTest do
     answers(ctx, "Thanked.")
     assert paid(ctx, %{"id" => 7}, words: :ours) == 1
     drain()
-    assert [%{state: :answered, outside: false, read_outside: true}] = items(ctx.site.id)
+    assert [%{state: :answered, touched: [], read_outside: true}] = items(ctx.site.id)
   end
 
   test "the same event is one wake, also after it was read, and another one is another", ctx do
@@ -193,7 +198,7 @@ defmodule MishkaAutomation.Bots.SignalsTest do
       |> Ash.read!(opts(ctx))
 
     assert %{"bots" => 1, "count" => 0} = step.output
-    assert [%{state: :answered, chain: 1, outside: false, text: text}] = items(ctx.site.id)
+    assert [%{state: :answered, chain: 1, touched: [], text: text}] = items(ctx.site.id)
     assert text =~ ~s("id":7)
 
     [effect] = Ash.read!(MishkaAutomation.Effect, tenant: ctx.site.id, authorize?: false)

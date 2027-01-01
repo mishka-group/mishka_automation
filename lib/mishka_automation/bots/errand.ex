@@ -10,8 +10,8 @@ defmodule MishkaAutomation.Bots.Errand do
     * **Who it is for:** the person the run acts as. The team's tools are held to what that person may use themselves
       (`MishkaAutomation.Hooks.BotGuest`), so a workflow reaches nothing through a bot that its person does not. A run
       that acts for nobody gives no team anything.
-    * **From outside:** a run a stranger's words started (a webhook, a chat, a mail) says so (`outside`), and a tool
-      that changes something then asks a person first, whatever the bot's policy says.
+    * **From outside:** the marks of what the step read go with it (`touched`, `MishkaAutomation.Guard.Words`), so the
+      team's wakes are held as any run that read such words (`MishkaAutomation.Guard.Floor`).
     * **Its place in the chain:** the team's wakes are one deeper than the run (`MishkaAutomation.Engine.Origin`), so
       a workflow and a team that start each other stop where the site says.
 
@@ -28,8 +28,8 @@ defmodule MishkaAutomation.Bots.Errand do
   alias Ash.Changeset
   alias MishkaAutomation.{Bot, BotItem, BotTeam}
   alias MishkaAutomation.Bots.{Allowance, Handoffs, Teams}
-  alias MishkaAutomation.Coding.Step.Job
   alias MishkaAutomation.Engine.{Lines, Origin}
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.StepType.Helpers
   alias MishkaAutomationWeb.Routes
 
@@ -68,7 +68,7 @@ defmodule MishkaAutomation.Bots.Errand do
           team_id: team_id,
           text: String.slice(text, 0, 4_000),
           from_id: actor.id,
-          outside: Job.from_outside?(context) or Origin.touched(origin) != [],
+          touched: origin |> Origin.touched() |> Words.through("team.give"),
           chain: depth,
           for_run_id: context.run_id,
           step_key: key,

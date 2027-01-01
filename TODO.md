@@ -32,6 +32,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Editor
 
+- [ ] **The assistant of the page editor does not set a page's title, description or share picture yet:** it is ready, and waits for a release of mishka_cms_builder with [its #125](https://github.com/mishka-group/mishka_cms_builder/pull/125). Before it, a publish from the open page left out what somebody else wrote in the draft. ([#412](https://github.com/mishka-group/mishka_automation/issues/412))
 - [ ] **The assistant takes no picture and no file, and its model is the site's:** the "+" of the design's box and a choice of the model for a message are not built; the box has no "+", and "Advanced settings" lead to Settings. `assistant/ask_field.ex`, `assistant/head.ex` ([#398](https://github.com/mishka-group/mishka_automation/issues/398))
 - [ ] **A hand-made event of an extension has no field list or label of its own:** the picker reads every event from the compiled code (`MishkaInstaller.Event.Discovery`) and the core notifier's resource events (`Hooks.ResourceEvents`), so an event fired with a plain map (`blog:post:published`, the File seller's `order:paid`) shows words read from its key and no fields under "Only when" or Publish's `input.*` check, unless its extension describes it on `automation:trigger_events`. Real once the installer's catalog (mishka-group/mishka_installer#130) and the core's declared events (mishka-group/mishka_cms_core#182) ship; then `Hooks.ResourceEvents` goes too, and `Triggers.Taps` moves to the installer's own taps (mishka-group/mishka_installer#131). `triggers/events.ex`, `hooks/resource_events.ex`, `triggers/taps.ex` (#144; the File seller's part mishka-group/mishka_file_seller#83)
 - [ ] **A page opened on a draft already ahead of the live version misses the undo back to it:** such a page, while it only watches, has not heard which draft is live, so the pill keeps "v2 draft" after the other page undoes to exactly the live version, until a publish or a reload. Every page open at the publish follows it. Closing it takes a read of the live version for each such page. `builder/document.ex` `drafted/3` ([#378](https://github.com/mishka-group/mishka_automation/issues/378))
@@ -42,6 +43,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **A master's own new post is not asked about** by a workflow that answers "before create": the Blog fires no before event
   for a master ([blog#106](https://github.com/mishka-group/mishka_blog/issues/106)). The trigger's form says so while it is so, read
   from the action (`Events.master_unasked?/1`). After the Blog's release delete that sentence and this line.
+- [ ] **The pictures of a style are found with a pattern, not with a parser.** `igniter_css` answers the values of a declaration but not the addresses in its `url(...)`; once it has `extract_urls/2`, `MishkaAutomation.Builder.Pictures` reads them with it.
 
 ## Runs list and one run
 
@@ -145,6 +147,12 @@ The vital signs of runs now (with the site's places for them), runs today and of
 ## The model call
 
 - [ ] **Anthropic's server-side fallback on a stream:** text and typed output send `fallbacks: "default"` (`ai/call/wire.ex`); a stream and an agent's turn fall back on the job's fallback only, until ReqLLM can send the field and keeps `usage.iterations` and the `fallback` block of a stream. No recorded Opus answer yet, on purpose (no real call). Issue: [#384](https://github.com/mishka-group/mishka_automation/issues/384).
+
+- [ ] **A model server inside the site's own network answers 8 calls of a server at a time,** whatever "Model calls at once" says: ReqLLM's pool for such a host is fixed at 8. Issue: [#429](https://github.com/mishka-group/mishka_automation/issues/429). `ai/call/net.ex`
+- [ ] **The cost of one connection a call is not measured.** A public provider's call opens its own, with its TLS handshake; the measurement of 500 calls at once (#417) ran without TLS. `ai/call/net.ex`
+
+- [ ] **A deploy with many calls out is measured in one VM only** (#417): after the cut of 200 agents most began again 9 seconds late, and the cause is not known. Measure one cut where the new server is a new VM. `engine/door.ex`, `engine/restart.ex`
+- [ ] **A job over its site's "Steps at once" looks again after 5 seconds, always** (#417), also when a place is free after one. With slow steps a site's runs wait longer than they need. Look again after 1, 2 and then 5 seconds, and measure it with slow steps. Issue: [#415](https://github.com/mishka-group/mishka_automation/issues/415). `engine/limits.ex`
 
 ## The AI steps
 

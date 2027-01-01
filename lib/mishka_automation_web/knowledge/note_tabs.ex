@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
   ## Test ids
 
+  `knowledge-note-lesson` with `knowledge-note-lesson-open`,
   `knowledge-note-banner`, `knowledge-note-number-<key>`, `knowledge-note-kept`,
   `knowledge-note-facts`, `knowledge-note-piece`, `knowledge-note-pieces-empty`,
   `knowledge-note-pieces-model`, `knowledge-note-pieces-settings`,
@@ -36,7 +37,9 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.{Embedder, NoteForm, Share, Spaces}
+  alias MishkaAutomation.Learning.Lessons
   alias MishkaAutomation.Spend.Words, as: CostWords
+  alias MishkaAutomationWeb.Checks.Section
   alias MishkaAutomationWeb.{Components, PersonLink, Routes}
   alias MishkaAutomationWeb.Knowledge.{Sections, Words}
   alias MishkaAutomationWeb.Run.Words, as: RunWords
@@ -54,6 +57,56 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     no: "bg-[#fbeef1] text-[#a23a52]",
     mute: "bg-[#f2f1ec] text-[#5c5a54]"
   }
+
+  ## A lesson
+
+  @doc """
+  The line over a note that is a lesson: its trial, and what changed since, are on Checks and learning,
+  which opens it there. Nothing for another note, for a lesson that stands on none of the tabs `user` has
+  there, and for who may not open that page. `share` is the note's open request.
+  """
+  attr(:note, :map, required: true)
+  attr(:share, :map, default: nil)
+  attr(:user, :map, required: true)
+
+  def lesson(assigns) do
+    assigns = assign(assigns, :tab, lesson_tab(assigns.note, assigns.share, assigns.user))
+
+    ~H"""
+    <section
+      :if={@tab}
+      class="flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-2xl border border-[#dcdbf5] bg-[#f7f7fe] px-[18px] py-3"
+      data-testid="knowledge-note-lesson"
+    >
+      <p class="m-0 min-w-0 flex-[1_1_380px] text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
+        {gettext(
+          "This note is a lesson. Why it was proposed, its trial and what changed since are on Checks and learning."
+        )}
+      </p>
+      <.link
+        navigate={Routes.checks_path(tab: "lessons", lessons: @tab, lesson: @note.id)}
+        class={[b2(), "no-underline max-[640px]:h-11"]}
+        data-testid="knowledge-note-lesson-open"
+      >
+        {gettext("Open the lesson")}
+      </.link>
+    </section>
+    """
+  end
+
+  defp lesson_tab(%{kind: :lesson} = note, share, user) do
+    tab =
+      case {share, note.state} do
+        {%{}, _waits} -> :proposed
+        {nil, :fresh} -> :active
+        {nil, :old} -> :retired
+        _dismissed -> nil
+      end
+
+    if tab in Lessons.tabs(user) and Section.opens?(user), do: Atom.to_string(tab)
+  end
+
+  defp lesson_tab(_note, _share, _user), do: nil
 
   ## Banner and numbers
 
@@ -366,10 +419,12 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   # when there is no more, and when the text already stands in the summary's place.
   defp rest_text(%{summary: summary, current_version: %{text: text}})
        when is_binary(summary) and summary != "" and is_binary(text) do
+    # A first line keeps the spaces it starts with: they say a list stands inside another.
     case text
          |> String.trim()
          |> String.replace_prefix(String.trim(summary), "")
-         |> String.trim() do
+         |> String.replace(~r/\A(?:\s*\n|[ \t]+)/, "")
+         |> String.trim_trailing() do
       "" -> nil
       rest -> first_part(rest)
     end
@@ -406,13 +461,13 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
           sub={gettext("The summary is what a search shows and what a step reads first.")}
         />
         <div
-          class="whitespace-pre-line px-5 pb-4 text-[13px] font-medium leading-[1.65] text-[#3a382f]"
+          class="whitespace-pre-wrap [overflow-wrap:anywhere] px-5 pb-4 text-[13px] font-medium leading-[1.65] text-[#3a382f]"
           data-testid="knowledge-note-kept"
           phx-no-format
         >{kept_text(@note)}</div>
         <div
           :if={@rest}
-          class="whitespace-pre-line border-t border-[#f0efea] px-5 py-4 text-[13px] font-medium leading-[1.65] text-[#3a382f]"
+          class="whitespace-pre-wrap [overflow-wrap:anywhere] border-t border-[#f0efea] px-5 py-4 text-[13px] font-medium leading-[1.65] text-[#3a382f]"
           data-testid="knowledge-note-rest"
           phx-no-format
         >{@rest}</div>
@@ -735,9 +790,11 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     <div class="flex flex-col gap-4" data-testid="knowledge-note-version-drawer">
       <section>
         <h3 class={h2()}>{gettext("What it says")}</h3>
-        <p class="mt-2 whitespace-pre-line text-[13px] leading-[1.6] text-[#3a382f]">
-          {@version.summary || @version.text}
-        </p>
+        <p
+          class="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere] text-[13px] leading-[1.6] text-[#3a382f]"
+          data-testid="knowledge-note-version-text"
+          phx-no-format
+        >{@version.summary || @version.text}</p>
       </section>
       <section>
         <h3 class={h2()}>{gettext("Change")}</h3>

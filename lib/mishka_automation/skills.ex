@@ -76,7 +76,7 @@ defmodule MishkaAutomation.Skills do
   require Ash.Query
   require Logger
 
-  alias MishkaAutomation.{Bot, Events, Skill, SkillFile, SkillUse}
+  alias MishkaAutomation.{Bot, Events, Markdown, Skill, SkillFile, SkillUse}
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Resources.Preparations.SkillLibrary
   alias MishkaAutomation.Skills.Folder
@@ -137,17 +137,14 @@ defmodule MishkaAutomation.Skills do
   end
 
   defp split(text) do
-    case String.split(text, ~r/\r?\n/) do
-      ["---" | lines] ->
-        case Enum.split_while(lines, &(&1 != "---")) do
-          {_front, []} ->
-            {:error, gettext("The front matter of SKILL.md has no closing line \"---\".")}
+    case {Markdown.front(text), text} do
+      {{:ok, front, body}, _text} ->
+        {:ok, front, String.trim(body)}
 
-          {front, ["---" | body]} ->
-            {:ok, Enum.join(front, "\n"), body |> Enum.join("\n") |> String.trim()}
-        end
+      {:none, "---" <> <<line_end, _rest::binary>>} when line_end in ~c"\r\n" ->
+        {:error, gettext("The front matter of SKILL.md has no closing line \"---\".")}
 
-      _no_front ->
+      {:none, _no_front} ->
         {:error,
          gettext(
            "SKILL.md starts with its front matter: a line ---, its name and description, a line ---."

@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Bots.ToolsTest do
   alias MishkaAutomation.Bots.{Body, Mail, Page, Tools}
   alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.Knowledge.Source
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.{AI, HubBoard, KnowledgeShelf}
   alias MishkaAutomation.Test.Hooks.HubBoardTools
   alias MishkaAutomation.Tools.Use
@@ -64,6 +65,13 @@ defmodule MishkaAutomation.Bots.ToolsTest do
     |> Map.fetch!(:permissions)
     |> Enum.map(& &1.name)
     |> Enum.sort()
+  end
+
+  # A tool nobody is asked about: the bot's policy, and the site's own rule.
+  defp alone!(bot, name, ctx) do
+    give!(bot, name, ctx.admin, %{policy: :alone})
+    tool = MishkaAutomation.Tools.of(name, ctx.site.id)
+    {:ok, _rule} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, tool, :alone)
   end
 
   defp step(bot), do: Body.of(bot).draft["steps"] |> hd() |> Map.fetch!("settings")
@@ -231,7 +239,7 @@ defmodule MishkaAutomation.Bots.ToolsTest do
 
     test "that a chat asked for asks first, though the tool may run alone", ctx do
       bot = ctx |> bot!() |> raised!(ctx.admin)
-      give!(bot, @redirect, ctx.admin, %{policy: :alone})
+      alone!(bot, @redirect, ctx)
       asks_for_redirect(ctx, "/old-refunds")
       item = hear!(bot, %{guest: nil, guest_name: nil, from_id: ctx.admin.id, kind: :work})
       drain()
@@ -239,6 +247,24 @@ defmodule MishkaAutomation.Bots.ToolsTest do
       assert %{state: :taken} = now(item)
       assert card(item)
       assert [] = redirects(ctx.site)
+    end
+
+    test "after a person read the words of the chat and lets the run go on goes by the tool's policy",
+         ctx do
+      bot = ctx |> bot!() |> raised!(ctx.admin)
+      alone!(bot, @redirect, ctx)
+      asks_for_redirect(ctx, "/old-refunds")
+      item = hear!(bot, %{guest: nil, guest_name: nil, from_id: ctx.admin.id, kind: :work})
+      drain()
+
+      asks_for_redirect(ctx, "/older-refunds")
+      answers(ctx, "Done.")
+      yes = %{"answer" => "approved", "vouch" => true}
+      MishkaAutomation.answer_wait!(card(item), yes, opts(ctx))
+      drain()
+
+      assert %{state: :answered} = now(item)
+      assert length(redirects(ctx.site)) == 2
     end
 
     test "that keeps a note in a notebook asks by the bot's own policy, though an agent from outside keeps it alone",

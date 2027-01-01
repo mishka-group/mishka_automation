@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Bots.ErrandTest do
   alias MishkaAutomation.{Bot, BotItem, Run, Scope, Wait}
   alias MishkaAutomation.Bots.{Errand, Handoffs, Wakes}
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Test.AI
 
   setup :site
@@ -68,7 +69,7 @@ defmodule MishkaAutomation.Bots.ErrandTest do
     run = ctx |> start!() |> asks()
     assert %{state: :waiting} = reload(ctx, run)
 
-    assert [%{kind: :work, text: "Answer Mona about refunds.", outside: false, chain: 1} = item] =
+    assert [%{kind: :work, text: "Answer Mona about refunds.", touched: [], chain: 1} = item] =
              items(ctx)
 
     assert {item.bot_id, item.team_id, item.from_id} == {ctx.lead.id, ctx.team.id, ctx.admin.id}
@@ -177,15 +178,21 @@ defmodule MishkaAutomation.Bots.ErrandTest do
         step_id: "ask",
         visit: 1,
         actor: ctx.admin,
-        started_by_kind: :webhook,
         run_id: nil,
-        origin: nil
+        origin: %{
+          workflow_id: Ash.UUIDv7.generate(),
+          run_id: Ash.UUIDv7.generate(),
+          depth: 0,
+          touched: [Words.mark("http", "mona", "read"), Words.mark("webhook", nil, nil, "Shop")]
+        }
       })
 
-    assert %{outside: true} = item
+    assert %{touched: [stranger, trusted] = marks, chain: chain} = item
+    assert stranger == Words.mark("team.give")
+    assert trusted == Words.mark("team.give", nil, nil, "Shop")
     {:ok, item} = Wakes.begin(item)
     {:ok, _waits} = Handoffs.hand_on(item, ["Checker: Check it."], nil)
-    assert [_item, %{kind: :handoff, outside: true, chain: 0, step_key: nil}] = items(ctx)
+    assert [_item, %{kind: :handoff, touched: ^marks, chain: ^chain, step_key: nil}] = items(ctx)
   end
 
   test "what the team read from outside goes on with its answer, and its run's own words alone do not",

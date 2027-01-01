@@ -44,7 +44,14 @@ defmodule MishkaAutomation.CodingTask do
   repository, its `files` (`MishkaAutomation.CodingFile`).
 
   `skills` are the rules of the site's Library its agent follows, by the version each was made with
-  (`MishkaAutomation.Coding.Tasks.Skills`).
+  (`MishkaAutomation.Coding.Tasks.Skills`). `lessons` are what people said of earlier work and somebody approved,
+  by the version each was made with too (`MishkaAutomation.Coding.Tasks.Lessons`).
+
+  ## What it teaches
+
+  A task that is done after a fix round on a repository is looked at once (`:teach`, `taught_at`): a check that failed
+  in one round and passed in a later one may become a lesson of its repository, which waits for a person
+  (`MishkaAutomation.Coding.Tasks.Repairs`).
 
   ## Who
 
@@ -78,7 +85,9 @@ defmodule MishkaAutomation.CodingTask do
     ForMachine,
     LetGo,
     Log,
+    PickLessons,
     PickSkills,
+    Repairs,
     Shape,
     Trim,
     Vouch
@@ -133,7 +142,8 @@ defmodule MishkaAutomation.CodingTask do
     :tell_step,
     :look_again,
     :done_of_run,
-    :run_stopped
+    :run_stopped,
+    :teach
   ]
   @openings_own [:open, :opened, :not_opened, :refuse]
   @system @agents_own ++
@@ -171,6 +181,13 @@ defmodule MishkaAutomation.CodingTask do
       index [:ended_at],
         name: "mishka_automation_coding_tasks_untold_index",
         where: "kind = 'step' AND ended_at IS NOT NULL AND given_at IS NULL",
+        all_tenants?: true
+
+      # the tasks that were repaired and may teach something
+      index [:ended_at],
+        name: "mishka_automation_coding_tasks_untaught_index",
+        where:
+          "state = 'done' AND fix_round > 0 AND repository_key IS NOT NULL AND taught_at IS NULL",
         all_tenants?: true
     end
   end
@@ -214,6 +231,29 @@ defmodule MishkaAutomation.CodingTask do
         worker_module_name(MishkaAutomation.CodingTask.Workers.TellStep)
         scheduler_module_name(MishkaAutomation.CodingTask.Schedulers.TellStep)
       end
+
+      # Apart from the engine's work, as it asks a model. Asked once: a lesson is worth no second question.
+      trigger :teach do
+        action :teach
+        read_action :engine_read
+        use_tenant_from_record?(true)
+
+        where expr(
+                state == :done and fix_round > 0 and not is_nil(repository_key) and
+                  is_nil(taught_at) and ended_at > ago(1, :day) and kind != :eval and
+                  (is_nil(run_id) or not run.sandbox)
+              )
+
+        queue(:knowledge_eval)
+        scheduler_queue(:automation)
+        worker_priority(5)
+        scheduler_cron("*/5 * * * *")
+        lock_for_update?(false)
+        max_attempts(1)
+        timeout &MishkaAutomation.Engine.Limits.job_timeout/1
+        worker_module_name(MishkaAutomation.CodingTask.Workers.Teach)
+        scheduler_module_name(MishkaAutomation.CodingTask.Schedulers.Teach)
+      end
     end
 
     scheduled_actions do
@@ -243,6 +283,15 @@ defmodule MishkaAutomation.CodingTask do
       field :title, String.t(), enforce: true, derives: "validate(string, not_empty)"
       field :version, integer(), enforce: true, derives: "validate(integer, min_len=1)"
       field :version_id, String.t(), derives: "validate(optional=[uuid])"
+    end
+
+    sub_field :lessons, list(struct()), structs: true do
+      field :note_id, String.t(), enforce: true, derives: "validate(uuid)"
+      field :version, integer(), enforce: true, derives: "validate(integer, min_len=1)"
+
+      field :reach, atom(),
+        enforce: true,
+        derives: "validate(enum=Atom[step::workflow::repository::project::site])"
     end
   end
 
@@ -294,6 +343,7 @@ defmodule MishkaAutomation.CodingTask do
 
       change relate_actor(:made_by, allow_nil?: true)
       change PickSkills
+      change PickLessons
       change Branch
     end
 
@@ -319,6 +369,7 @@ defmodule MishkaAutomation.CodingTask do
 
       change relate_actor(:made_by, allow_nil?: true)
       change PickSkills
+      change PickLessons
       change Branch
     end
 
@@ -570,7 +621,9 @@ defmodule MishkaAutomation.CodingTask do
 
       accept @given ++
                [
+                 :repository_key,
                  :skills,
+                 :lessons,
                  :only_machine_id,
                  :run_id,
                  :step_id,
@@ -599,7 +652,7 @@ defmodule MishkaAutomation.CodingTask do
     update :next_round do
       description "Its step is run once more, in a later round of a loop: the same task is ready again on the same branch, with what is wanted now."
       require_atomic? false
-      accept [:title, :body, :input, :output_shape, :agent, :runs_on, :rounds, :visit]
+      accept [:title, :body, :input, :output_shape, :agent, :runs_on, :rounds, :visit, :lessons]
       argument :hint, :string, constraints: [max_length: 2000]
       change set_attribute(:fix_round, 0)
       change set_attribute(:asked_at, &DateTime.utc_now/0)
@@ -665,6 +718,19 @@ defmodule MishkaAutomation.CodingTask do
       accept []
       change filter(expr(is_nil(given_at)))
       change MishkaAutomation.Coding.Step.Tell
+    end
+
+    update :teach do
+      description "Looks once at which checks of a task that is done were repaired, and has the lesson writer read them: the engine's own."
+      require_atomic? false
+      accept []
+      change filter(expr(is_nil(taught_at)))
+      change set_attribute(:taught_at, &DateTime.utc_now/0)
+
+      change after_transaction(fn _changeset, result, _context ->
+               with {:ok, task} <- result, do: Repairs.teach(task)
+               result
+             end)
     end
 
     update :look_again do
@@ -814,7 +880,7 @@ defmodule MishkaAutomation.CodingTask do
     end
 
     bypass [
-      action([:quiet, :tell_step, :look_again, :trim, :trimmed, :engine_read]),
+      action([:quiet, :tell_step, :look_again, :teach, :trim, :trimmed, :engine_read]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -866,13 +932,13 @@ defmodule MishkaAutomation.CodingTask do
     # A line is announced by itself, so a call that only wrote one is not two messages.
     publish_all :update, [[nil, :site_id], "agents"],
       event: "task",
-      except: [:hear, :given, :tell_step, :sent, :look_again],
+      except: [:hear, :given, :tell_step, :sent, :look_again, :teach],
       filter: &MishkaAutomation.CodingTask.moved?/1
 
     # The page of the run that waits for it says who has it.
     publish_all :update, ["run", :run_id],
       event: "task",
-      except: [:hear, :given, :tell_step, :sent, :look_again],
+      except: [:hear, :given, :tell_step, :sent, :look_again, :teach],
       filter: &MishkaAutomation.CodingTask.moved?/1
   end
 
@@ -899,6 +965,13 @@ defmodule MishkaAutomation.CodingTask do
       constraints max_length: 200, match: ~r/\A[\w.-]+(\/[\w.-]+)*\z/
 
       description "The repository, by the key its host names it with, such as `owner/name`; none for a task that changes no code."
+    end
+
+    attribute :repository_key, :string do
+      public? true
+      constraints max_length: 500
+
+      description "Its repository among those of every code host, such as `github.com/owner/name` (`MishkaAutomation.Coding.Repositories.key/3`); none when nobody could say the host."
     end
 
     attribute :source, :string do
@@ -1058,6 +1131,14 @@ defmodule MishkaAutomation.CodingTask do
       description "The skills its agent follows, each the version it was made with (`MishkaAutomation.Coding.Tasks.Skills`)."
     end
 
+    attribute :lessons, {:array, :map} do
+      allow_nil? false
+      public? true
+      default []
+
+      description "The approved lessons its agent is told, each the version it was made with and how far it reached (`MishkaAutomation.Coding.Tasks.Lessons`)."
+    end
+
     attribute :answer, :string do
       public? true
       constraints max_length: 100_000, trim?: false
@@ -1090,6 +1171,9 @@ defmodule MishkaAutomation.CodingTask do
     end
 
     attribute :given_at, :utc_datetime_usec, description: "When its step read how it ended."
+
+    attribute :taught_at, :utc_datetime_usec,
+      description: "When its repaired checks were looked at, for a lesson."
 
     attribute :session, :string do
       public? true

@@ -93,7 +93,8 @@ defmodule MishkaAutomation.Connection do
 
   require Ash.Query
 
-  alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Resources.{Changes, Validations}
+  alias MishkaAutomation.Resources.Checks.InRun
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -116,10 +117,12 @@ defmodule MishkaAutomation.Connection do
       reference :site, on_delete: :delete
       reference :remind_to, on_delete: :nilify
       reference :owner, on_delete: :nilify
+      reference :trusted_by, on_delete: :nilify
     end
 
     custom_indexes do
       index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
+      index [:trusted_by_id], where: "trusted_by_id IS NOT NULL", all_tenants?: true
       index [:remind_to_id], where: "remind_to_id IS NOT NULL", all_tenants?: true
       index [:remind_at], where: "remind_at IS NOT NULL", all_tenants?: true
     end
@@ -242,7 +245,7 @@ defmodule MishkaAutomation.Connection do
       end
 
       validate {TenantContext, require_master: false}
-      validate MishkaAutomation.Resources.Validations.ConnectionUsers
+      validate Validations.ConnectionUsers
       change relate_actor(:owner, allow_nil?: true)
       change Changes.ConnectionSetup
       change {MishkaSlug.Change, from: :name, into: :slug, unique_suffix: true}
@@ -276,7 +279,7 @@ defmodule MishkaAutomation.Connection do
       validate present(:site_id)
       validate {TenantContext, require_master: true}
       change TenantFromSite
-      validate MishkaAutomation.Resources.Validations.ConnectionUsers
+      validate Validations.ConnectionUsers
       change relate_actor(:owner, allow_nil?: true)
       change Changes.ConnectionSetup
       change {MishkaSlug.Change, from: :name, into: :slug, unique_suffix: true}
@@ -317,7 +320,7 @@ defmodule MishkaAutomation.Connection do
       end
 
       validate {TenantContext, require_master: false}
-      validate MishkaAutomation.Resources.Validations.ConnectionUsers
+      validate Validations.ConnectionUsers
       change Changes.ConnectionSetup
       change Changes.ConnectionWarn
       change {Changes.TestConnection, on_replace: true}
@@ -360,7 +363,7 @@ defmodule MishkaAutomation.Connection do
 
       validate {TenantContext, require_master: true}
       change TenantFromSite
-      validate MishkaAutomation.Resources.Validations.ConnectionUsers
+      validate Validations.ConnectionUsers
       change Changes.ConnectionSetup
       change Changes.ConnectionWarn
       change {Changes.TestConnection, on_replace: true}
@@ -417,6 +420,52 @@ defmodule MishkaAutomation.Connection do
       multitenancy :bypass
       pagination offset?: true, required?: false
       prepare build(sort: [name: :asc, id: :asc], select: [:name])
+    end
+
+    update :trust do
+      description "Counts the words a connection brings as the site's own: a person who may change Automation's settings."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      validate Validations.MayTrust
+      change {Changes.Trust, turn: :on}
+      emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
+      change Changes.ConnectionHistory
+    end
+
+    update :master_trust do
+      description "Counts the words a connection brings as the site's own, on any site: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate Validations.MayTrust
+      change {Changes.Trust, turn: :on}
+      emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
+      change Changes.ConnectionHistory
+    end
+
+    update :untrust do
+      description "Takes the site's trust in a connection back: a person who may change Automation's settings."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change {Changes.Trust, turn: :off}
+      emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
+      change Changes.ConnectionHistory
+    end
+
+    update :master_untrust do
+      description "Takes the site's trust in a connection back, on any site: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change {Changes.Trust, turn: :off}
+      emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
+      change Changes.ConnectionHistory
     end
 
     update :test do
@@ -574,6 +623,11 @@ defmodule MishkaAutomation.Connection do
       authorize_if {AccessPermissions, permissions: @readers}
     end
 
+    policy action([:trust, :master_trust, :untrust, :master_untrust]) do
+      forbid_if InRun
+      authorize_if always()
+    end
+
     policy action_type([:create, :update, :destroy]) do
       authorize_if {AccessPermissions, permissions: @writers}
     end
@@ -694,6 +748,12 @@ defmodule MishkaAutomation.Connection do
       description "When the person who asked (`remind_to`) is reminded that its secret ends; nil: no reminder."
     end
 
+    attribute :trusted_at, :utc_datetime_usec do
+      public? true
+
+      description "Since when the site trusts it: words through it count as the site's own (`MishkaAutomation.Guard.Trusted`); nil: it does not."
+    end
+
     attribute :who, :atom do
       allow_nil? false
       public? true
@@ -753,6 +813,14 @@ defmodule MishkaAutomation.Connection do
       read_action :related
       sortable? false
       description "Who added it: the person \"Only me\" names, and who is warned before it ends."
+    end
+
+    belongs_to :trusted_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      read_action :related
+      sortable? false
+      description "Who trusts it (`trusted_at`)."
     end
 
     belongs_to :remind_to, MishkaCmsCore.Accounts.User do

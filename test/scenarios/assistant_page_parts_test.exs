@@ -169,24 +169,51 @@ defmodule MishkaAutomation.Scenarios.AssistantPagePartsTest do
     assert unmarked(sentence) =~ ~s(Put the picture "A Christmas tree with lights" in)
   end
 
-  test "a person with no right to media has no such tool, is told why, and gets no picture",
+  test "who edits the page finds and places a picture here, as in its Assets sheet by hand",
        ctx do
-    writer = create_user_with_permissions!([@page], site_id: ctx.site.id)
+    writer =
+      create_user_with_permissions!([@page, "admin:dashboard:automation:decision"],
+        site_id: ctx.site.id
+      )
+
     document = AssistantPage.open_page!(ctx.page, writer)
-    before = heex(document)
+    calls(ctx, "media-find", %{"words" => "christmas"})
     applies(ctx, "A picture", [insert(~s(<img src="media:#{ctx.tree.id}" />))])
-    says(ctx, "You have no permission for the media library, so I placed no picture.")
+    says(ctx, "The picture of the tree is at the top.")
     answer = answered(ctx, document, "Add a picture of our tree.", writer)
 
     body = asked(ctx)
-    assert "builder-document-apply" in offered(body)
-    refute "media-find" in offered(body)
-    assert JSON.encode!(body["messages"]) =~ "has no permission for it"
+    assert "media-find" in offered(body)
+    refute JSON.encode!(body["messages"]) =~ "Find or place a picture"
+    assert %{state: :done, tried: []} = answer
+    assert [picture, _old] = tags(document, "img")
+    assert_library(picture, ctx.tree)
+  end
 
-    assert answer.changed == []
-    assert ["A picture", why] = answer.tried
-    assert why =~ "not open to this person"
-    assert heex(document) == before
+  for {who, permissions} <- [
+        {"who only edits pages", [@page]},
+        {"who keeps the library too", [@page, @media]}
+      ] do
+    @tag permissions: permissions
+    test "a media.find that is never allowed is not there for somebody #{who}", ctx do
+      {:ok, _rule} = MishkaAutomation.block_step("media.find", "No pictures.", opts(ctx))
+      person = create_user_with_permissions!(ctx.permissions, site_id: ctx.site.id)
+      document = AssistantPage.open_page!(ctx.page, person)
+      before = heex(document)
+      applies(ctx, "A picture", [insert(~s(<img src="media:#{ctx.tree.id}" />))])
+      says(ctx, "The media library is not open to me here, so I placed no picture.")
+      answer = answered(ctx, document, "Add a picture of our tree.", person)
+
+      body = asked(ctx)
+      refute "media-find" in offered(body)
+
+      assert JSON.encode!(body["messages"]) =~
+               "a rule of this site does not let an assistant do it"
+
+      assert ["A picture", why] = answer.tried
+      assert why =~ "not open to this person"
+      assert heex(document) == before
+    end
   end
 
   test "a rule of the site on the media library holds for the assistant, and the page still changes",
@@ -268,6 +295,18 @@ defmodule MishkaAutomation.Scenarios.AssistantPagePartsTest do
     assert answer.pictures == []
     asked(ctx)
     assert JSON.encode!(asked(ctx)["messages"]) =~ "No picture has these words"
+  end
+
+  test "a picture that was found and not wanted is no reason to offer the library", ctx do
+    document = AssistantPage.open_page!(ctx.page, ctx.editor)
+    calls(ctx, "media-find", %{"words" => "tree"})
+
+    applies(ctx, "A line", [insert("<p>Winter sale</p>")])
+
+    says(ctx, "The line is in.")
+    answer = answered(ctx, document, "Add a line about the winter sale.", ctx.editor)
+    assert answer.changed != []
+    refute answer.no_picture
   end
 
   test "our card component for three things is placed three times by its call, never copied",

@@ -24,10 +24,14 @@ defmodule MishkaAutomation.AgentTurn do
   while the answer wakes a piece with a new id. `text` is what the model wrote, and the tokens and the cost
   are the turn's model call, as its usage row (`MishkaAutomation.Usage`, key
   `run:step:visit:attempt:turn:0`) keeps them. `ran_ms` is the time the turn took, which the step's
-  time cap counts (a wait for a person is not counted).
+  time cap counts (a wait for a person is not counted). `cut` is how many of its calls were cut off before one was
+  answered, and `answered_at` when that was.
 
   ## States
 
+    * `:calling`: the model is being asked, and nothing of the turn is known yet
+      (`MishkaAutomation.AI.StepType.Agent.Asked`);
+    * `:cut`: that call was cut off, and the model has not been asked again yet;
     * `:tools`: the model asked for tools; the turn is saved before the first of them runs, and
       again once each ran or was refused;
     * `:asking`: a tool waits for a person (`pending`); the step waits on its card;
@@ -61,7 +65,7 @@ defmodule MishkaAutomation.AgentTurn do
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
-  @states [:tools, :asking, :answered]
+  @states [:calling, :cut, :tools, :asking, :answered]
   @readers MishkaAutomation.Usage.readers()
 
   @doc "The states of a turn."
@@ -130,7 +134,9 @@ defmodule MishkaAutomation.AgentTurn do
         :cost_from,
         :provider,
         :model_ms,
-        :ran_ms
+        :ran_ms,
+        :cut,
+        :answered_at
       ]
 
       upsert? true
@@ -155,6 +161,8 @@ defmodule MishkaAutomation.AgentTurn do
         :provider,
         :model_ms,
         :ran_ms,
+        :cut,
+        :answered_at,
         :updated_at
       ]
     end
@@ -167,6 +175,11 @@ defmodule MishkaAutomation.AgentTurn do
       change set_attribute(:calls, [])
       change set_attribute(:pending, [])
     end
+
+    destroy :take_back do
+      description "The agent step's own: the mark of a call that ended with no turn goes."
+      filter expr(state == :calling)
+    end
   end
 
   policies do
@@ -174,11 +187,11 @@ defmodule MishkaAutomation.AgentTurn do
       authorize_if always()
     end
 
-    bypass [action([:save, :forget]), AshOban.Checks.AshObanInteraction] do
+    bypass [action([:save, :take_back, :forget]), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
 
-    policy action([:save, :forget]) do
+    policy action([:save, :take_back, :forget]) do
       forbid_if always()
     end
 
@@ -202,6 +215,7 @@ defmodule MishkaAutomation.AgentTurn do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:agent"
     publish :save, [:run_id]
+    publish :take_back, [:run_id]
   end
 
   multitenancy do
@@ -236,7 +250,8 @@ defmodule MishkaAutomation.AgentTurn do
       allow_nil? false
       public? true
       constraints one_of: @states
-      description "`tools`, `asking` (a tool waits for a person) or `answered` (the loop's end)."
+
+      description "`calling` (its model is asked), `cut` (that call was cut off), `tools`, `asking` (a tool waits for a person) or `answered` (the loop's end)."
     end
 
     attribute :parts, {:array, :map} do
@@ -332,6 +347,19 @@ defmodule MishkaAutomation.AgentTurn do
       default: 0,
       public?: true,
       constraints: [min: 0]
+
+    attribute :cut, :integer do
+      allow_nil? false
+      default 0
+      public? true
+      constraints min: 0
+      description "How many of the turn's model calls were cut off before one was answered."
+    end
+
+    attribute :answered_at, :utc_datetime_usec do
+      public? true
+      description "When its model answered; nil on a turn that is asked, or kept before this was."
+    end
 
     create_timestamp :inserted_at, public?: true
     update_timestamp :updated_at, public?: true

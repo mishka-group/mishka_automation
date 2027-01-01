@@ -37,6 +37,12 @@ defmodule MishkaAutomation.Guard.Words do
   and the names of such fields (`typed`); a step that reads one of them by its name reads no mark. What a
   person answered on a step's own card is that person's, so those fields are typed too.
 
+  ## A source the site trusts
+
+  A person may trust a connection or a signed webhook of their site (`MishkaAutomation.Connection`,
+  `MishkaAutomation.Trigger`, `:trust`). Words through it keep their mark, which then holds the source's name
+  (`trusted`), and count as the site's own wherever something can be taken back (`strangers/1`).
+
   A run that holds no mark keeps none of this, and nothing here asks a query. What the marks take away is
   `MishkaAutomation.Guard.Floor`.
   """
@@ -51,7 +57,7 @@ defmodule MishkaAutomation.Guard.Words do
   @doors [:webhook, :chat, :source]
   @ours ~w(trigger run round index)
 
-  @typedoc "One mark: its door, its writer and the step that brought the words."
+  @typedoc "One mark: its door, its writer, the step that brought the words and the trusted source they came through."
   @type mark :: %{String.t() => String.t() | nil}
 
   @typedoc "What a step's answer holds of marks (`of_answer/4`)."
@@ -61,14 +67,32 @@ defmodule MishkaAutomation.Guard.Words do
   @type from :: :ours | :outside | :passes | {:outside, String.t() | nil}
 
   @doc """
-  A mark of the door `door`, its `writer` and the `step` that brought it, each cut to #{@longest} letters.
+  A mark of the door `door`, its `writer` and the `step` that brought it, each cut to #{@longest} letters; `trusted`
+  is the name of the source a person of the site trusts, when it came through one.
 
       iex> MishkaAutomation.Guard.Words.mark("webhook")
       %{"door" => "webhook", "step" => nil, "writer" => nil}
   """
-  @spec mark(String.t(), term(), String.t() | nil) :: mark()
-  def mark(door, writer \\ nil, step \\ nil),
-    do: %{"door" => cut(door), "writer" => cut(writer), "step" => cut(step)}
+  @spec mark(String.t(), term(), String.t() | nil, String.t() | nil) :: mark()
+  def mark(door, writer \\ nil, step \\ nil, trusted \\ nil) do
+    mark = %{"door" => cut(door), "writer" => cut(writer), "step" => cut(step)}
+
+    case cut(trusted) do
+      nil -> mark
+      source -> Map.put(mark, "trusted", source)
+    end
+  end
+
+  @doc """
+  The marks of `marks` that came through no source the site trusts. So many marks that some may be left out
+  (`full?/1`) are all a stranger's.
+
+      iex> MishkaAutomation.Guard.Words.strangers([%{"door" => "webhook", "trusted" => "Shop"}, %{"door" => "http"}])
+      [%{"door" => "http"}]
+  """
+  @spec strangers([mark()]) :: [mark()]
+  def strangers(marks),
+    do: if(full?(marks), do: marks, else: Enum.reject(marks, &is_map_key(&1, "trusted")))
 
   defp cut(text) when is_binary(text) and text != "", do: String.slice(text, 0, @longest)
   defp cut(_none), do: nil
@@ -81,6 +105,19 @@ defmodule MishkaAutomation.Guard.Words do
   def union(marks, []), do: marks
   def union(marks, more), do: (marks ++ more) |> Enum.uniq() |> Enum.take(@most)
 
+  @doc """
+  `marks` as `door` hands them to another run: with no writer and no step of the run they come from. A mark of a
+  trusted source stays one.
+
+      iex> MishkaAutomation.Guard.Words.through([MishkaAutomation.Guard.Words.mark("http", "mona", "read")], "signal")
+      [%{"door" => "signal", "step" => nil, "writer" => nil}]
+  """
+  @spec through([mark()], String.t()) :: [mark()]
+  def through(marks, door) do
+    handed = marks |> Enum.map(&mark(door, nil, nil, &1["trusted"])) |> Enum.uniq()
+    if full?(marks), do: union([mark(door)], handed), else: handed
+  end
+
   @doc "Whether `marks` are as many as are kept, so that one more may have been left out."
   @spec full?([mark()]) :: boolean()
   def full?(marks), do: length(marks) >= @most
@@ -91,7 +128,7 @@ defmodule MishkaAutomation.Guard.Words do
     for(
       %{} = mark <- marks,
       door = cut(mark["door"]),
-      do: mark(door, mark["writer"], mark["step"])
+      do: mark(door, mark["writer"], mark["step"], mark["trusted"])
     )
     |> Enum.uniq()
     |> Enum.take(@most)
@@ -101,11 +138,13 @@ defmodule MishkaAutomation.Guard.Words do
 
   @doc """
   The marks of the input of a run a start of `type` begins, from its `settings` and what it was handed
-  (`payload`), with the marks that came with it (`carried`).
+  (`payload`), with the marks that came with it (`carried`). `trusted` is the start's name when a person of the site
+  trusts it.
   """
-  @spec of_start(module() | nil, String.t(), map() | nil, term(), [mark()]) :: [mark()]
-  def of_start(module, type, settings, payload, carried) do
-    module |> start_words(settings || %{}, payload) |> with_own(type, nil, carried)
+  @spec of_start(module() | nil, String.t(), map() | nil, term(), [mark()], String.t() | nil) ::
+          [mark()]
+  def of_start(module, type, settings, payload, carried, trusted \\ nil) do
+    module |> start_words(settings || %{}, payload) |> with_own(type, nil, carried, trusted)
   end
 
   @doc "The marks that came with a start: those `given` hands over and those of the run that caused it."
@@ -246,17 +285,31 @@ defmodule MishkaAutomation.Guard.Words do
 
   defp sent_back(_asks_nobody, _step, _given), do: []
 
+  @typedoc "What a step says of its answer: the trusted connection it came `through`, and that words from outside are in it."
+  @type told :: %{optional(:through) => String.t() | nil, optional(:from_outside) => boolean()}
+
+  @doc "What a step's `run/2` put beside its `outcome` and `output` about whose words they are (`t:told/0`)."
+  @spec told(map()) :: told()
+  def told(done), do: Map.take(done, [:through, :from_outside])
+
   @doc """
   What the answer of `step` holds of marks: those it `read`, its own when it is a door, and the names of
   its `output`'s typed answers (see "Where it ends"). `answer` is what a person's answer woke it with.
-  `brought` are the ones it did not read: its own, and those of the run it waited for. `nil` when it holds none.
+  `brought` are the ones it did not read: its own, and those of the run it waited for. `told` is what the step said of
+  its answer (`told/1`). `nil` when it holds none.
   """
-  @spec of_answer(map(), [mark()], term(), map() | nil) :: words() | nil
-  def of_answer(%{"type" => type} = step, read, output, answer \\ nil) do
+  @spec of_answer(map(), [mark()], term(), map() | nil, told() | nil) :: words() | nil
+  def of_answer(%{"type" => type} = step, read, output, answer \\ nil, told \\ nil) do
     settings = step["settings"] || %{}
     module = module(type)
     handed = from(answer["touched"])
-    own = module |> step_words(settings, output) |> with_own(type, step["id"], [])
+
+    own =
+      case told do
+        %{from_outside: true} -> :outside
+        _as_its_type_says -> step_words(module, settings, output)
+      end
+      |> with_own(type, step["id"], [], told[:through])
 
     case own |> union(read) |> union(handed) do
       [] ->
@@ -270,6 +323,26 @@ defmodule MishkaAutomation.Guard.Words do
         }
     end
   end
+
+  @doc """
+  Whether an answer of Knowledge, a tool or a script says that words from outside are in it: `from_outside: true` in
+  it or in an entry of its lists.
+
+      iex> MishkaAutomation.Guard.Words.from_outside?(%{"hits" => [%{"from_outside" => true}]})
+      true
+      iex> MishkaAutomation.Guard.Words.from_outside?(%{hits: [%{from_outside: false}], said: nil})
+      false
+  """
+  @spec from_outside?(term()) :: boolean()
+  def from_outside?(%_struct{}), do: false
+  def from_outside?(%{from_outside: true}), do: true
+  def from_outside?(%{"from_outside" => true}), do: true
+
+  def from_outside?(%{} = answer),
+    do: Enum.any?(answer, fn {_name, value} -> from_outside?(value) end)
+
+  def from_outside?(answers) when is_list(answers), do: Enum.any?(answers, &from_outside?/1)
+  def from_outside?(_value), do: false
 
   @doc "Whether `step` brings words from outside itself, or may: its type is asked before any run, with no answer."
   @spec door?(map()) :: boolean()
@@ -288,6 +361,7 @@ defmodule MishkaAutomation.Guard.Words do
   end
 
   defp step_words(nil, _settings, _output), do: :passes
+  defp step_words(_module, _settings, none) when none == %{}, do: :passes
   defp step_words(module, settings, output), do: said(module, settings, output)
 
   defp said(module, settings, given) do
@@ -297,12 +371,15 @@ defmodule MishkaAutomation.Guard.Words do
     end
   end
 
-  defp with_own(:outside, door, step, carried), do: union([mark(door, nil, step)], carried)
+  defp with_own(from, door, step, carried, trusted \\ nil)
 
-  defp with_own({:outside, writer}, door, step, carried),
-    do: union([mark(door, writer, step)], carried)
+  defp with_own(:outside, door, step, carried, trusted),
+    do: union([mark(door, nil, step, trusted)], carried)
 
-  defp with_own(_ours_or_passes, _door, _step, carried), do: carried
+  defp with_own({:outside, writer}, door, step, carried, trusted),
+    do: union([mark(door, writer, step, trusted)], carried)
+
+  defp with_own(_ours_or_passes, _door, _step, carried, _trusted), do: carried
 
   defp typed(nil, _settings, _output, _answer), do: []
 

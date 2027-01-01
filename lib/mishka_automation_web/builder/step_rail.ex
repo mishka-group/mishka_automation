@@ -115,6 +115,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       |> keep_defaults()
       |> known_chip()
       |> offering()
+      |> from_outside()
       |> Parts.close_when_watching(form: nil, removing?: false)
 
     {:ok, new_socket}
@@ -147,9 +148,9 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   defp chosen(%{assigns: %{step: step, kept: %{typed?: true, round: round}}} = socket, chip)
        when is_map(step),
-       do: socket |> assign(:chip, chip) |> keep_defaults(round) |> offering()
+       do: socket |> assign(:chip, chip) |> keep_defaults(round) |> offering() |> from_outside()
 
-  defp chosen(socket, chip), do: socket |> assign(:chip, chip) |> offering()
+  defp chosen(socket, chip), do: socket |> assign(:chip, chip) |> offering() |> from_outside()
 
   # What of its packs runs on the profile each is on, known once the Checks were opened.
   defp running(%{chip: "checks", step: step, kept: %{checks: %{offered: offered}}}),
@@ -172,6 +173,19 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   defp offering(socket), do: socket
+
+  # What the words from outside the step will read change, for the Guard chip alone, which says it.
+  defp from_outside(%{assigns: %{chip: "guard", step: %{id: id}, kept: %{} = kept}} = socket)
+       when not is_map_key(kept, :outside) do
+    outside =
+      socket.assigns.session.document
+      |> Document.to_draft()
+      |> Guard.outside(kept.setup.site_id, kept.setup.workflow_id)
+
+    assign(socket, :kept, Map.put(kept, :outside, outside[id]))
+  end
+
+  defp from_outside(socket), do: socket
 
   # Why the packs that check code are not offered to `step`, or nil when they are.
   defp kept_out(step, site_id) do
@@ -216,7 +230,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   # alone, since a tool of an outside server costs a query.
   defp typed(kept, %{chip: "guard", step: step}) do
     facts = Guard.facts(info(step.type), step.data, kept.setup.site_id)
-    %{kept | mark: Typed.mark(step.data), typed?: true, facts: facts}
+
+    Map.delete(%{kept | mark: Typed.mark(step.data), typed?: true, facts: facts}, :outside)
   end
 
   defp typed(kept, %{step: step}), do: %{kept | mark: Typed.mark(step.data), typed?: true}
@@ -1200,7 +1215,13 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       </div>
 
       <div :if={@chip == "guard"} class="px-4 py-3" data-testid="step-guard">
-        <Guard.level_box level={@level} info={@info} facts={@kept.facts} step={@step.data} />
+        <Guard.level_box
+          level={@level}
+          info={@info}
+          facts={@kept.facts}
+          step={@step.data}
+          outside={@kept[:outside]}
+        />
         <Parts.base
           form={form_id("step-guard", @step.id, @kept.guard.looked, @kept.round)}
           defaults={@kept.guard}

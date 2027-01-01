@@ -165,6 +165,6 @@ defmodule MishkaAutomationWeb.Builder.NodesTest do
     assert (&Nodes.step/1) |> render_component(node: sure) |> unmarked() =~ "3 answers go on"
 
     wait = %{sort | type: "delay", data: %{"settings" => %{"seconds" => 1}}}
-    refute render_component(&Nodes.step/1, node: wait) =~ "title="
+    refute (&Nodes.step/1) |> render_component(node: wait) |> unmarked() =~ "runs after each"
   end
 end

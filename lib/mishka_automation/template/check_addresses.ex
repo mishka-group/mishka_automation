@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Template.CheckAddresses do
     key: "check_addresses",
     label: "Check a list of addresses",
     summary:
-      "Give it a list of web addresses. It checks each one and keeps which answered well and which did not.",
+      "Give it a list of web addresses. It checks each one and keeps which answered well and which did not. An address that comes by a webhook waits for a person's yes before it is asked, unless you trust the webhook on the Triggers tab.",
     settings: Asks,
     group: "Monitoring",
     source: "Core",
@@ -116,7 +116,8 @@ defmodule MishkaAutomation.Template.CheckAddresses do
           "group" => "each",
           "type" => "health_check",
           "name" => gettext("Check the address"),
-          "settings" => Questions.check(answers, %{"url_from" => "item.address"})
+          "settings" => Questions.check(answers, %{"url_from" => "item.address"}),
+          "sandbox" => %{"mode" => "run"}
         }
       ]
     }

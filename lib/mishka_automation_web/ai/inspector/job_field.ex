@@ -80,7 +80,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.JobField do
         >
           {gettext("Its second model is left out.")} {left_out(@job)}
           <.link
-            navigate={Routes.eval_suite_path("safety", "models")}
+            href={Routes.eval_suite_path("safety", "models")}
             class="font-extrabold text-(--pb-focus) no-underline"
             data-testid="ai-job-safety"
           >
@@ -124,7 +124,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.JobField do
             )) || gettext("No price is known for this model, so the budgets cannot count it.")}
       </p>
       <.link
-        navigate={Routes.settings_path("models")}
+        href={Routes.settings_path("models")}
         class="mt-1.5 inline-flex text-[11px] font-extrabold text-(--pb-focus) no-underline"
         data-testid="ai-job-settings"
       >

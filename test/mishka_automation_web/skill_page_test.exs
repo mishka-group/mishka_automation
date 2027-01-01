@@ -310,6 +310,14 @@ defmodule MishkaAutomationWeb.SkillPageTest do
       assert {:ok, [%{off?: false}]} = Skills.live(ctx.site.id, ["house-style"])
     end
 
+    test "one that nothing names says that an AI step or a Coding agent can name it", ctx do
+      skill!(ctx)
+      view = page(ctx.conn, "used")
+
+      assert words(view, "skill-stat-used") =~ "name it in an AI step or a Coding agent"
+      assert words(view, "skill-used-empty") =~ "Add it to an AI step or a Coding agent"
+    end
+
     test "one a step names is not removed and lists where; one nothing names is", ctx do
       live!(ctx, skill!(ctx))
       workflow = workflow!(ctx, "Blog desk")

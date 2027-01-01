@@ -341,6 +341,27 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert Index.month_name(~D[2027-03-01]) == "March"
     end
 
+    test "each day's name stands over as many columns as the day has bars", _ctx do
+      {:ok, first, 0} = DateTime.from_iso8601("2027-02-22T18:00:00Z")
+
+      bars =
+        for n <- 0..27 do
+          at = DateTime.add(first, n * 6, :hour)
+          %{at: at, ok: 1, asked: 0, warned: 0, failed: 0, total: 1, now?: n == 27}
+        end
+
+      days =
+        render_component(&Parts.pulse/1, pulse: "7d", bars: bars)
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=overview-pulse-days] > span")
+
+      named = Enum.map(days, &(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
+      assert named == ["", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "today"]
+
+      assert LazyHTML.attribute(days, "style") ==
+               Enum.map([1, 4, 4, 4, 4, 4, 4, 3], &"grid-column: span #{&1}")
+    end
+
     test "the three numbers under the bars count the runs the bars draw, in either span", ctx do
       start = RunList.since("24h", DateTime.utc_now(), RunList.zone(ctx.site.id))
       run!(ctx, ctx.failing, %{state: :failed, inserted_at: start})
@@ -358,8 +379,20 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
         assert_in_delta runs.well_share, 3 / 5, 0.001
       end
 
+      # One that ended well today, beside today's sandbox, running and cancelled ones.
+      run!(ctx, ctx.healthy, %{state: :succeeded})
+      today = RunList.run_counts(ctx.admin, "today")
+      assert today.well_share > today.well / today.total
+
       view = open(ctx.admin)
       assert value(view, "overview-pulse-asked") == "2"
+      # The tile of today counts its share as the pulse does: of the runs that ended.
+      assert has_element?(
+               view,
+               "[data-testid=overview-band-today]",
+               words("#{Parts.share(today.well_share)} of the ended finished well")
+             )
+
       assert has_element?(view, "[data-testid=overview-pulse-failed] [data-role=window]", "24 h")
 
       assert href(view, "overview-pulse-failed") ==

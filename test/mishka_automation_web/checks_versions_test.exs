@@ -417,7 +417,9 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
 
     view = ctx.admin |> as() |> open()
     set = view |> element("[data-testid=checks-versions-set]") |> render() |> unmarked()
-    assert set =~ "12 examples"
+    assert set =~ ~r/examples with a known answer.*12/s
+    assert set =~ ~r/spent on evals this month/
+    assert set =~ "no run waits to be read"
     assert set =~ "11 + 1"
 
     link = Routes.eval_suite_path(ctx.suite.id)
@@ -461,6 +463,33 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
     view = ctx.admin |> as() |> open(%{"prompt" => "#{other.id}:write"})
     view |> element(version(1)) |> render_click()
     assert has_element?(view, "#checks-version-drawer a[href*='#{other.id}']")
+  end
+
+  test "an open version is in the address: a reload opens it, Back closes it, a gone one says so",
+       ctx do
+    saved!(ctx, %{"prompt" => @second})
+    prompt = "#{ctx.workflow.id}:write"
+
+    for conn <- [as(ctx.admin), ctx.master_conn] do
+      view = open(conn)
+      view |> element(version(1)) |> render_click()
+      address = Routes.checks_path(tab: "prompts", prompt: prompt, version: "1")
+      assert_patch(view, address)
+      settled(view)
+      assert has_element?(view, "[data-testid=checks-version-drawer]")
+
+      # The browser's Back stays on the tab.
+      render_patch(view, Routes.checks_path(tab: "prompts"))
+      refute view |> settled() |> has_element?("[data-testid=checks-version-drawer]")
+
+      {:ok, again, _html} = live(conn, address)
+      assert again |> settled() |> has_element?("[data-testid=checks-version-drawer]")
+      render_click(again, "close_window", %{"id" => "checks-version-drawer"})
+      assert_patch(again, Routes.checks_path(tab: "prompts", prompt: prompt))
+
+      gone = open(conn, %{"prompt" => prompt, "version" => "77"})
+      assert has_element?(gone, "[data-testid=checks-version-gone]")
+    end
   end
 
   test "a role with no Workflows and a master on All sites are told why they see none", ctx do

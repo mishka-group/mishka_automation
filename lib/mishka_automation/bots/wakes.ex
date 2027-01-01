@@ -274,17 +274,17 @@ defmodule MishkaAutomation.Bots.Wakes do
   # The marks of what it wakes for, so the floor of the guard holds its run as any other
   # (`MishkaAutomation.Guard.Floor`).
   defp touched(item) do
-    for {true, mark} <- [
-          {chat_asked?(item), Words.mark("chat")},
-          {item.outside, Words.mark(door(item))},
-          {item.read_outside, Words.mark("ai.agent", nil, Body.step_id())}
-        ],
-        do: mark
+    own =
+      for {true, mark} <- [
+            {chat_asked?(item), Words.mark("chat")},
+            {item.read_outside, Words.mark("ai.agent", nil, Body.step_id())}
+          ],
+          do: mark
+
+    Words.union(own, Words.from(item.touched))
   end
 
   defp chat_asked?(item), do: is_binary(item.room) or is_binary(item.guest)
-
-  defp door(item), do: if(Signals.named(item), do: "signal", else: "team.give")
 
   defp writer(%{for_run_id: id, parent_id: nil} = item) when is_binary(id), do: workflow(item)
   defp writer(%{kind: :handoff} = item), do: item |> hander() |> Map.fetch!(:name)

@@ -106,6 +106,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.{Lines, Needs, Origin}
+  alias MishkaAutomation.Guard.Words
 
   alias MishkaAutomation.Hub.{
     Asked,
@@ -470,9 +471,13 @@ defmodule MishkaAutomation.StepType.ToolCall do
   def reads(_settings), do: []
 
   @impl MishkaAutomation.StepType
-  @doc "A tool of a server outside the site answers in that server's words."
-  def words_of(settings, _answer),
-    do: if(Servers.only_prefix([settings["tool"] || ""]), do: :outside, else: :passes)
+  @doc "A tool of a server outside the site answers in that server's words, and Knowledge's may find a note that holds such words."
+  def words_of(settings, answer) do
+    case Servers.only_prefix([settings["tool"] || ""]) != nil or Words.from_outside?(answer) do
+      true -> :outside
+      false -> :passes
+    end
+  end
 
   @impl Jido.Action
   def run(%{settings: %{tool: tool}}, %{resume: %{"gone" => server}}),

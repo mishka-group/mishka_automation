@@ -53,6 +53,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   require Ash.Query
 
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Guard.Floor
 
   alias MishkaAutomation.Knowledge.{
     BeforeSave,
@@ -376,6 +377,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
         "note" => note,
         "note_id" => note_id,
         "origin" => made.origin,
+        "from_outside" => Floor.strangers(context[:origin]) != [],
         "step_id" => context[:step_id]
       }
 
@@ -513,7 +515,10 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   @spec deliver(map(), map()) :: :ok | {:error, term()}
   def deliver(%{"note" => note} = payload, %{site_id: site_id, run_id: run_id, actor: actor})
       when is_map(actor) do
-    opts = Origin.opts(%{origin: payload["origin"]}, actor: actor)
+    opts =
+      %{origin: payload["origin"]}
+      |> Origin.opts(actor: actor)
+      |> Keyword.update(:context, outside(payload), &Map.merge(&1, outside(payload)))
 
     note
     |> changeset(site_id, AdminSite.master?(actor), opts)
@@ -523,6 +528,8 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   end
 
   def deliver(_payload, _given), do: {:error, gettext("The run has no person to act as.")}
+
+  defp outside(payload), do: %{from_outside: payload["from_outside"] == true}
 
   # The id the step handed on, so its run finds the note; an effect written before it had one.
   defp under(changeset, nil), do: changeset

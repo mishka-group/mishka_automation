@@ -254,6 +254,11 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
       {setup, _html} = open(ctx, "?template=#{template}")
       assert has_element?(setup, "[data-testid=template-level]", starts)
+
+      for view <- [window, setup] do
+        assert has_element?(view, "[data-testid=template-level-why]", "would start at level 2") ==
+                 String.starts_with?(starts, "Level 1")
+      end
     end
   end
 

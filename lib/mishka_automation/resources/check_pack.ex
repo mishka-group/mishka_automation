@@ -13,6 +13,11 @@ defmodule MishkaAutomation.CheckPack do
   (`MishkaAutomation.Resources.Changes.AddPackCheck`). Changes to `checks` lock the row, so two
   people who add at the same time both keep theirs.
 
+  A check of the pack, a plugin's too, can be on from a later profile here, or only write down what it
+  found (`set_check`, kept in `overrides` with why and who). A pack follows the rule of its checks: to make one of
+  security weaker, take it out, or switch its pack off takes a second person (`ask_…`,
+  `MishkaAutomation.Evals.PackRule`).
+
   Who may open workflows, or Checks and learning, reads the packs; a site admin of Automation changes the site's own, a
   master any site's (`master_…`).
   """
@@ -25,7 +30,8 @@ defmodule MishkaAutomation.CheckPack do
     notifiers: [Ash.Notifier.PubSub],
     extensions: [GuardedStruct.AshResource]
 
-  alias MishkaAutomation.Resources.Changes.{AddPackCheck, OffPack}
+  alias MishkaAutomation.Evals.PackRule
+  alias MishkaAutomation.Resources.Changes.{AddPackCheck, OffPack, PackAgreed, SetPackCheck}
   alias MishkaAutomation.Resources.Checks.Master
   alias MishkaAutomation.Resources.Validations.{ConnectionUsers, MadePack, UnusedPack}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -158,7 +164,7 @@ defmodule MishkaAutomation.CheckPack do
     end
 
     update :remove_check do
-      description "Takes a check a person added out of the pack, by its `check_id`. A check a plugin brings stays."
+      description "Takes a check a person added out of the pack, by its `check_id`. A check a plugin brings stays, and one of security is refused: `ask_remove_check` asks a second person."
       require_atomic? false
       accept []
       argument :check_id, :string, allow_nil?: false
@@ -176,13 +182,93 @@ defmodule MishkaAutomation.CheckPack do
       change {AddPackCheck, remove: true}
     end
 
+    update :ask_remove_check do
+      description "Asks a second person, on a card in Decisions, whether a security check a person added may leave the pack, with why. Whoever asks can't answer it."
+      require_atomic? false
+      accept []
+      argument :check_id, :string, allow_nil?: false
+      argument :reason, :string, allow_nil?: false, constraints: [max_length: 200]
+      validate {TenantContext, require_master: false}
+      change {AddPackCheck, remove: true, ask: true}
+    end
+
+    update :master_ask_remove_check do
+      description "Asks a second person whether a security check may leave a pack of any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      accept []
+      argument :check_id, :string, allow_nil?: false
+      argument :reason, :string, allow_nil?: false, constraints: [max_length: 200]
+      validate {TenantContext, require_master: true}
+      change {AddPackCheck, remove: true, ask: true}
+    end
+
+    update :set_check do
+      description "Sets one check of the pack by its `check_id`: `from` which profile it is on (a later one than its pack's, or `own`) and `when_fails` `note` (it only writes down what it finds) or `own`, with the `reason`. A security check is refused when this makes it weaker: `ask_check` asks a second person. With neither it takes back a question that waits."
+      require_atomic? false
+      accept []
+      argument :check_id, :string, allow_nil?: false
+      argument :from, :atom, constraints: [one_of: [:own, :light, :standard, :strict]]
+      argument :when_fails, :atom, constraints: [one_of: [:own, :note]]
+      argument :reason, :string, constraints: [max_length: 200]
+      validate {TenantContext, require_master: false}
+      change SetPackCheck
+    end
+
+    update :master_set_check do
+      description "Sets one check of a pack of any site, with why: a master."
+      require_atomic? false
+      multitenancy :bypass
+      accept []
+      argument :check_id, :string, allow_nil?: false
+      argument :from, :atom, constraints: [one_of: [:own, :light, :standard, :strict]]
+      argument :when_fails, :atom, constraints: [one_of: [:own, :note]]
+      argument :reason, :string, constraints: [max_length: 200]
+      validate {TenantContext, require_master: true}
+      change SetPackCheck
+    end
+
+    update :ask_check do
+      description "Asks a second person, on a card in Decisions, whether a security check of the pack may be on from a later profile or only write down what it finds, with why. Whoever asks can't answer it."
+      require_atomic? false
+      accept []
+      argument :check_id, :string, allow_nil?: false
+      argument :from, :atom, constraints: [one_of: [:own, :light, :standard, :strict]]
+      argument :when_fails, :atom, constraints: [one_of: [:own, :note]]
+      argument :reason, :string, constraints: [max_length: 200]
+      validate {TenantContext, require_master: false}
+      change {SetPackCheck, ask: true}
+    end
+
+    update :master_ask_check do
+      description "Asks a second person about a security check of a pack of any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      accept []
+      argument :check_id, :string, allow_nil?: false
+      argument :from, :atom, constraints: [one_of: [:own, :light, :standard, :strict]]
+      argument :when_fails, :atom, constraints: [one_of: [:own, :note]]
+      argument :reason, :string, constraints: [max_length: 200]
+      validate {TenantContext, require_master: true}
+      change {SetPackCheck, ask: true}
+    end
+
+    update :check_agreed do
+      description "The card of an `ask_…` action was answered: a yes does what was asked, a no leaves it as it is."
+      require_atomic? false
+      accept []
+      argument :check_id, :string, allow_nil?: false
+      argument :yes, :boolean, allow_nil?: false
+      change PackAgreed
+    end
+
     update :switch_off do
-      description "Switches the pack off, with why: a step that uses it goes on without its checks, and its log says so."
+      description "Switches the pack off, with why: a step that uses it goes on without its checks, and its log says so. One that holds a security check is refused: `ask_switch_off` asks a second person."
       require_atomic? false
       accept []
       argument :reason, :string, allow_nil?: false, constraints: [max_length: 200]
       validate {TenantContext, require_master: false}
-      change {OffPack, off: true}
+      change {OffPack, does: :off}
     end
 
     update :master_switch_off do
@@ -192,15 +278,34 @@ defmodule MishkaAutomation.CheckPack do
       accept []
       argument :reason, :string, allow_nil?: false, constraints: [max_length: 200]
       validate {TenantContext, require_master: true}
-      change {OffPack, off: true}
+      change {OffPack, does: :off}
+    end
+
+    update :ask_switch_off do
+      description "Asks a second person, on a card in Decisions, whether a pack that holds a security check may be switched off, with why. Whoever asks can't answer it."
+      require_atomic? false
+      accept []
+      argument :reason, :string, allow_nil?: false, constraints: [max_length: 200]
+      validate {TenantContext, require_master: false}
+      change {OffPack, does: :ask}
+    end
+
+    update :master_ask_switch_off do
+      description "Asks a second person whether a pack of any site may be switched off: a master."
+      require_atomic? false
+      multitenancy :bypass
+      accept []
+      argument :reason, :string, allow_nil?: false, constraints: [max_length: 200]
+      validate {TenantContext, require_master: true}
+      change {OffPack, does: :ask}
     end
 
     update :switch_on do
-      description "Switches the pack on again."
+      description "Switches the pack on again, or takes back the question whether it may be switched off."
       require_atomic? false
       accept []
       validate {TenantContext, require_master: false}
-      change {OffPack, off: false}
+      change {OffPack, does: :on}
     end
 
     update :master_switch_on do
@@ -209,7 +314,7 @@ defmodule MishkaAutomation.CheckPack do
       multitenancy :bypass
       accept []
       validate {TenantContext, require_master: true}
-      change {OffPack, off: false}
+      change {OffPack, does: :on}
     end
 
     destroy :destroy do
@@ -219,6 +324,7 @@ defmodule MishkaAutomation.CheckPack do
       validate {TenantContext, require_master: false}
       validate {MadePack, made: true}
       validate UnusedPack
+      change after_action(fn _changeset, pack, _context -> {PackRule.all_ended(pack), pack} end)
     end
 
     destroy :master_destroy do
@@ -228,6 +334,7 @@ defmodule MishkaAutomation.CheckPack do
       validate {TenantContext, require_master: true}
       validate {MadePack, made: true}
       validate UnusedPack
+      change after_action(fn _changeset, pack, _context -> {PackRule.all_ended(pack), pack} end)
     end
   end
 
@@ -235,6 +342,10 @@ defmodule MishkaAutomation.CheckPack do
     policy action_type(:read) do
       authorize_if Master
       authorize_if {AccessPermissions, permissions: @read}
+    end
+
+    policy action(:check_agreed) do
+      forbid_if always()
     end
 
     policy action_type([:create, :update, :destroy]) do
@@ -303,6 +414,14 @@ defmodule MishkaAutomation.CheckPack do
       default []
 
       description "The checks people added, each with its id, its check's key, its options, from which profile it is on, what happens when it fails and since when it is there."
+    end
+
+    attribute :overrides, :map do
+      allow_nil? false
+      public? true
+      default %{}
+
+      description "What the site set on single checks, by their id: `from` and `when_fails` where they are not the pack's own, `reason`, `by` and `at`, and under `asked` what waits for a second person; a question about the whole pack stands under `*`."
     end
 
     attribute :off_at, :utc_datetime_usec, public?: true

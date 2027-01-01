@@ -393,14 +393,14 @@ defmodule MishkaAutomation.BotItem do
 
       accept @said ++
                [:talk, :room, :guest, :guest_name, :wake_key, :from_id, :asks_first] ++
-               [:chain, :outside] ++ @event
+               [:chain, :touched] ++ @event
 
       validate {TenantContext, require_master: false}
       validate MayAskBot
       validate attribute_in(:kind, [:work, :question])
       upsert? true
       upsert_identity :one_wake
-      upsert_fields [:text, :guest_name, :updated_at]
+      upsert_fields [:text, :guest_name, :touched, :updated_at]
       change atomic_update(:times, expr(times + 1))
       change BotItemArrives
       change BotItemWakes
@@ -420,7 +420,7 @@ defmodule MishkaAutomation.BotItem do
         :guest,
         :guest_name,
         :room,
-        :outside,
+        :touched,
         :read_outside,
         :chain,
         :for_run_id,
@@ -441,7 +441,7 @@ defmodule MishkaAutomation.BotItem do
         :team_id,
         :text,
         :from_id,
-        :outside,
+        :touched,
         :chain,
         :for_run_id,
         :step_key,
@@ -1032,12 +1032,12 @@ defmodule MishkaAutomation.BotItem do
       description "How many times its bot woke for it since a person last moved it."
     end
 
-    attribute :outside, :boolean do
+    attribute :touched, {:array, :map} do
       allow_nil? false
       public? true
-      default false
+      default []
 
-      description "Whether a stranger's words started what gave it: a tool that changes something then asks first."
+      description "The marks of words from outside it was given with (`MishkaAutomation.Guard.Words.through/2`); its wake begins with them. What a chat brought needs none here."
     end
 
     attribute :read_outside, :boolean do

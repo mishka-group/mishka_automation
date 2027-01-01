@@ -40,7 +40,9 @@ defmodule MishkaAutomation.Evals.Findings do
   @type kept :: %{
           optional(:check) => String.t() | nil,
           optional(:pack) => String.t() | nil,
-          optional(:workflow_id) => String.t() | nil
+          optional(:workflow_id) => String.t() | nil,
+          optional(:run_id) => String.t() | nil,
+          optional(:q) => String.t() | nil
         }
 
   @typedoc "One finding before it is a row."
@@ -107,6 +109,7 @@ defmodule MishkaAutomation.Evals.Findings do
       check_name: name(check),
       kind: kind(check),
       pack: check["pack"],
+      asked_in: asked_in(check),
       security: security?(check),
       when_fails: check["when_fails"] || "hold",
       verdict: verdict.status,
@@ -205,6 +208,13 @@ defmodule MishkaAutomation.Evals.Findings do
     end
   end
 
+  @doc "Where `check` was asked (`MishkaAutomation.Evals.Packs.asked_in/2`): what an address finds its findings by."
+  @spec asked_in(map()) :: [String.t()]
+  def asked_in(check) do
+    words = if Plugins.fetch(:checks, check["check"]) != :error, do: RuleRows.name(check)
+    Packs.asked_in(check, words)
+  end
+
   # A check of a step, or one of code (`MishkaAutomation.Coding.Check`).
   defp plugin(key) do
     with :error <- Plugins.fetch(:checks, key), do: Plugins.fetch(:coding_checks, key)
@@ -258,7 +268,7 @@ defmodule MishkaAutomation.Evals.Findings do
   # Every field the engine reads anew; who marked it as known and who asked stay.
   defp written,
     do:
-      ~w(check_name kind pack security when_fails verdict said place about times measure seen known_times known_measure known_why last_run_id workflow_id step_id step_name state over_why over_at last_at)a
+      ~w(check_name kind pack asked_in security when_fails verdict said place about times measure seen known_times known_measure known_why last_run_id workflow_id step_id step_name state over_why over_at last_at)a
 
   # An old record whose finding is met for the first time.
   defp aged(rows, there, state) do
@@ -310,7 +320,7 @@ defmodule MishkaAutomation.Evals.Findings do
   defp said(row, there, state, step) do
     row
     |> Map.take(
-      ~w(mark subject lasting check check_name kind pack security when_fails verdict said
+      ~w(mark subject lasting check check_name kind pack asked_in security when_fails verdict said
       place about times measure)a
     )
     |> Map.merge(seen(there, row))
@@ -502,12 +512,13 @@ defmodule MishkaAutomation.Evals.Findings do
 
   @doc """
   The numbers of the views of Findings for what it is `kept` to, as `actor` reads them: `counts/3`, and
-  the `fixed` ones and `all` that are kept beside them. One query.
+  the `fixed` ones, those that `ended` another way, and `all` of them together. One query.
   """
   @spec views(map(), String.t() | nil, kept()) :: %{
           new: non_neg_integer(),
           known: non_neg_integer(),
           fixed: non_neg_integer(),
+          ended: non_neg_integer(),
           all: non_neg_integer(),
           keep: non_neg_integer(),
           runs: non_neg_integer()
@@ -524,6 +535,7 @@ defmodule MishkaAutomation.Evals.Findings do
         {:new, :count, query: Ash.Query.filter(Finding, stands and seen == :new)},
         {:known, :count, query: Ash.Query.filter(Finding, stands and seen == :known)},
         {:fixed, :count, query: fixed},
+        {:ended, :count, query: Ash.Query.filter(Finding, ended)},
         {:all, :count},
         {:keep, :count, query: keeps},
         {:runs, :count, query: keeps, field: :last_run_id, uniq?: true}
@@ -557,57 +569,72 @@ defmodule MishkaAutomation.Evals.Findings do
     do: actor |> every(kept, Scope.opts(actor, site_id)) |> Ash.count!()
 
   @doc """
-  How many findings that stand each check of `names` and each pack of `packs` has, and how many of them
-  are new, as `actor` reads them: one query whatever their number, none for none.
+  What a list of findings can be kept to, `{words, value}` by the words: the `:check`s (their entries,
+  `MishkaAutomation.Evals.Packs.entry/2`), `:pack`s (their keys) or `:workflow`s something was found of,
+  over or not, as `actor` reads them. One query, two for workflows.
   """
-  @spec standing(map(), String.t() | nil, [String.t()], [String.t()]) :: %{
-          checks: %{String.t() => %{found: non_neg_integer(), new: non_neg_integer()}},
-          packs: %{String.t() => %{found: non_neg_integer(), new: non_neg_integer()}}
-        }
-  def standing(_actor, _site_id, [], []), do: %{checks: %{}, packs: %{}}
+  @spec choices(:check | :pack | :workflow, map(), String.t() | nil) :: [{String.t(), String.t()}]
+  def choices(:workflow, actor, site_id) do
+    for %{workflow: %{id: id, name: name}} <- distinct(:workflow_id, actor, site_id, [:workflow]),
+        do: {name, id}
+  end
 
-  def standing(actor, site_id, names, packs) do
+  def choices(:check, actor, site_id) do
+    for %{asked_in: asked_in, check_name: name} <- distinct(:asked_in, actor, site_id, []),
+        entry = Packs.first_entry(asked_in),
+        uniq: true,
+        do: {name, entry}
+  end
+
+  def choices(:pack, actor, site_id),
+    do: for(%{pack: "" <> key} <- distinct(:pack, actor, site_id, []), do: {key, key})
+
+  defp distinct(field, actor, site_id, loads) do
     opts = Scope.opts(actor, site_id)
-    checks = names |> Enum.uniq() |> Enum.with_index()
-    packs = Enum.with_index(packs)
 
-    of_checks =
-      Enum.flat_map(checks, fn {name, n} ->
-        pair(:check, n, Ash.Query.filter(Finding, check_name == ^name))
-      end)
+    actor
+    |> every(%{}, opts)
+    |> Ash.Query.distinct(field)
+    |> Ash.Query.distinct_sort(last_at: :desc)
+    |> Ash.Query.select([:id, :site_id, :check_name, field])
+    |> Ash.Query.load(loads)
+    |> Ash.read!(Keyword.put(opts, :page, false))
+  end
 
-    of_packs =
-      Enum.flat_map(packs, fn {key, n} ->
-        pair(:pack, n, Ash.Query.filter(Finding, pack == ^key))
-      end)
+  @doc """
+  How many findings that stand each of `keys` has, a pack's key or an entry of a check
+  (`MishkaAutomation.Evals.Packs.entry/2`), and how many of them are new, as `actor` reads them: one
+  query whatever their number, none for none.
+  """
+  @spec standing(map(), String.t() | nil, [String.t()]) :: %{
+          String.t() => %{found: non_neg_integer(), new: non_neg_integer()}
+        }
+  def standing(_actor, _site_id, []), do: %{}
+
+  def standing(actor, site_id, keys) do
+    opts = Scope.opts(actor, site_id)
+    keys = keys |> Enum.uniq() |> Enum.with_index()
 
     counts =
       Finding
       |> Ash.Query.for_read(Scope.action(actor, :rows), %{}, opts)
       |> Ash.Query.unset([:sort, :load])
-      |> Ash.aggregate!(of_checks ++ of_packs, opts)
+      |> Ash.aggregate!(Enum.flat_map(keys, &standing/1), opts)
 
-    %{checks: paired(:check, checks, counts), packs: paired(:pack, packs, counts)}
-  end
-
-  defp pair(of, n, query),
-    do: [
-      {Reads.key(of, n), :count, query: query},
-      {Reads.key(key(of), n), :count, query: Ash.Query.filter(query, seen == :new)}
-    ]
-
-  defp paired(of, listed, counts) do
-    for {name, n} <- listed, into: %{} do
-      {name,
-       %{
-         found: Map.fetch!(counts, Reads.key(of, n)),
-         new: Map.fetch!(counts, Reads.key(key(of), n))
-       }}
+    for {key, n} <- keys, into: %{} do
+      found = Map.fetch!(counts, Reads.key(:found, n))
+      {key, %{found: found, new: Map.fetch!(counts, Reads.key(:new, n))}}
     end
   end
 
-  defp key(:check), do: :new_of_check
-  defp key(:pack), do: :new_of_pack
+  defp standing({key, n}) do
+    of = Ash.Query.filter(Finding, ^Packs.asked_for(key))
+
+    [
+      {Reads.key(:found, n), :count, query: of},
+      {Reads.key(:new, n), :count, query: Ash.Query.filter(of, seen == :new)}
+    ]
+  end
 
   # Every finding of `kept` that is kept, with nothing read beside it.
   defp every(actor, kept, opts) do

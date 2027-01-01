@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Bots.Mail do
   | `from_id` | the person of the site who wrote it, when their account is linked |
   | `wake_key` | the reason, so the same one twice is one wake |
   | `chain` | its place in a chain of workflows and bots that start each other |
-  | `outside` | whether a stranger may have started it, so a tool that changes something asks first |
+  | `touched` | the marks of words from outside it came with, but a chat's own (`MishkaAutomation.Guard.Words`) |
   | `asks_first` | whether the answer waits until a person sends it |
   | `event_key`, `thread`, `message_id` | which message of a chat it was, and where its answer goes (`MishkaAutomation.Bots.Chat`) |
 

@@ -345,7 +345,9 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       for_each_person(ctx, fn conn ->
         assert conn
                |> open(workflow)
-               |> has_element?("[data-testid=ai-prompt-versions][href='#{path}']")
+               |> has_element?(
+                 "[data-testid=ai-prompt-versions][href='#{path}']:not([data-phx-link])"
+               )
       end)
 
       {:ok, page, _html} = live(ctx.conns.admin, path)

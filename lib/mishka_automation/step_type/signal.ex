@@ -53,7 +53,6 @@ defmodule MishkaAutomation.StepType.Signal do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Bots.Signals
-  alias MishkaAutomation.Coding.Step.Job
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Resources.Actions.SignalTriggers
@@ -211,7 +210,6 @@ defmodule MishkaAutomation.StepType.Signal do
           "trigger_ids" => Enum.map(heard, & &1.id),
           "bot_ids" => Enum.map(bots, & &1.id),
           "name" => name,
-          "outside" => bots != [] and Job.from_outside?(context),
           "data" => payload,
           "depth" => depth,
           "touched" => context[:origin] |> Origin.from() |> Origin.touched()
@@ -248,7 +246,6 @@ defmodule MishkaAutomation.StepType.Signal do
         payload: payload["data"] || %{},
         event_id: key,
         depth: payload["depth"],
-        outside: payload["outside"],
         touched: payload["touched"]
       })
 

@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Guard.VouchCardTest do
     stub_net(&Req.Test.json(&1, %{"status" => "ok"}))
   end
 
-  defp waits!(ctx, words, level) do
+  defp waits!(ctx, words, level, text \\ "Hi") do
     step = fn id ->
       %{
         "id" => id,
@@ -57,7 +57,7 @@ defmodule MishkaAutomationWeb.Guard.VouchCardTest do
       |> at_level!(level)
 
     {:ok, run} =
-      API.start_run(ctx.site.id, ctx.admin, workflow.id, %{"text" => "Hi"}, words: words)
+      API.start_run(ctx.site.id, ctx.admin, workflow.id, %{"text" => text}, words: words)
 
     drain()
 
@@ -92,6 +92,27 @@ defmodule MishkaAutomationWeb.Guard.VouchCardTest do
     view |> element("[data-testid=chosen-vouch]") |> render_click()
     drain()
     assert MishkaAutomation.get_run!(run.id, opts(ctx)).state == :succeeded
+  end
+
+  test "draws markup of those words as text: no link, no picture, on the card and behind it",
+       ctx do
+    text =
+      ~s|<a href="https://evil.test/a">press</a> <img src="https://evil.test/b.png"> ![c](https://evil.test/c.png)|
+
+    {_run, card} = waits!(ctx, {:outside, "Nina"}, 4, text)
+    view = shown!(ctx, card)
+    drawn = view |> element("#chosen-#{card.id}") |> render()
+
+    assert drawn |> LazyHTML.from_fragment() |> LazyHTML.text() =~ "press (https://evil.test/a)"
+
+    for live <- [~s(href="https://evil.test), ~s(src="https://evil.test)],
+        do: refute(render(view) =~ live)
+
+    view |> element("[data-testid=chosen-look]") |> render_click()
+    assert has_element?(view, "[data-testid=drawer-look]")
+
+    for live <- [~s(href="https://evil.test), ~s(src="https://evil.test)],
+        do: refute(render(view) =~ live)
   end
 
   test "a card of an ordinary step offers Approve alone", ctx do

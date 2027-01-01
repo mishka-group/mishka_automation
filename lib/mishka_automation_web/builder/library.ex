@@ -308,7 +308,8 @@ defmodule MishkaAutomationWeb.Builder.Library do
   type (`installed?/1`), `new · not set up yet` while its settings are not all it needs
   (`set_up?/2`, `people` those the workflow names to answer its cards), then its type's name, and how often it is tried again when it fails only when the
   step sets that itself (`Wait · 2 retries`); otherwise the workflow's "When a step fails" decides. A
-  type whose outcomes come from its settings says how many go on (`Classify · 3 answers go on`). A step
+  type whose outcomes come from its settings says how many go on (`Classify · 3 answers go on`), and a step
+  with skills, a coding agent's too, names them (`Coding agent · skills: house-style, tone`). A step
   still named as its type says what the type does instead.
   """
   @spec line(map(), [String.t()]) :: String.t()
@@ -336,21 +337,31 @@ defmodule MishkaAutomationWeb.Builder.Library do
     end
   end
 
-  defp named_line(step) do
-    case answers(step) do
-      [] ->
-        [kind_words(step)]
+  defp named_line(step),
+    do: [kind_words(step)] ++ answer_words(answers(step)) ++ skill_words(step)
 
-      answers ->
-        [
-          kind_words(step),
-          gettext(
-            ".input {$count :number}\n.match $count\none {{1 answer goes on}}\n* {{{$count} answers go on}}",
-            count: length(answers)
-          )
-        ]
-    end
+  defp answer_words([]), do: []
+
+  defp answer_words(answers) do
+    [
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 answer goes on}}\n* {{{$count} answers go on}}",
+        count: length(answers)
+      )
+    ]
   end
+
+  defp skill_words(%{"settings" => %{"skills" => [_one | _more] = skills}}) do
+    [
+      gettext(
+        ".input {$count :number}\n.match $count\none {{skill: {$names}}}\n* {{skills: {$names}}}",
+        count: length(skills),
+        names: Enum.join(skills, ", ")
+      )
+    ]
+  end
+
+  defp skill_words(_none), do: []
 
   defp kind_words(%{"type" => type} = step) do
     case Plugins.fetch(:step_types, type) do

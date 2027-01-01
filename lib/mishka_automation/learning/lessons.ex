@@ -28,9 +28,9 @@ defmodule MishkaAutomation.Learning.Lessons do
 
   alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.Knowledge.{Share, ShareForms}
-  alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, KnowledgeNoteVersion}
+  alias MishkaAutomation.{KnowledgeNote, KnowledgeNoteVersion}
   alias MishkaAutomation.{KnowledgeShareRequest, People}
-  alias MishkaAutomation.Learning.{Effect, Trial}
+  alias MishkaAutomation.Learning.{Effect, LessonPick, LessonPlaces, LessonReach, Trial}
   alias MishkaAutomation.{Project, Scope, Wait, Workflow}
   alias MishkaAutomation.Resources.Changes.KnowledgeShareUndo
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -58,28 +58,37 @@ defmodule MishkaAutomation.Learning.Lessons do
   @spec readers() :: [String.t()]
   def readers, do: @readers
 
-  @doc "Whether `actor` may read lessons."
-  @spec may_read?(map() | nil) :: boolean()
-  def may_read?(actor),
-    do: is_map(actor) and AccessPermissions.match?(actor, %{}, permissions: @readers)
+  @doc "Whether `actor` may read lessons, `context` that of the call, which says where it comes from."
+  @spec may_read?(map() | nil, map()) :: boolean()
+  def may_read?(actor, context \\ %{}),
+    do: is_map(actor) and AccessPermissions.match?(actor, context, permissions: @readers)
 
   @doc "Whether `actor` may approve or dismiss a lesson."
   @spec may_decide?(map() | nil) :: boolean()
   defdelegate may_decide?(actor), to: Share, as: :may_share?
 
-  @doc "How many lessons each of their tabs holds for `actor` on their site. One read."
-  @spec counts(map()) :: %{tab() => non_neg_integer()}
-  def counts(%{site_id: site_id} = actor) do
+  @doc "The lessons whoever works at `place` reads, and the ones the limit left out: `MishkaAutomation.Learning.LessonReach.in_reach/2`."
+  @spec in_reach(LessonReach.place(), keyword()) :: LessonReach.found()
+  defdelegate in_reach(place, opts \\ []), to: LessonReach
+
+  @doc "The places a lesson may be given, the narrowest first, each with what it holds: `MishkaAutomation.Learning.LessonPlaces.places/2`."
+  @spec places(String.t() | map(), map()) :: [LessonPlaces.place()]
+  defdelegate places(lesson, actor), to: LessonPlaces
+
+  @doc "How many lessons each of their tabs holds for `actor` on their site, of those `kept` leaves. One read."
+  @spec counts(map(), LessonPick.kept()) :: %{tab() => non_neg_integer()}
+  def counts(%{site_id: site_id} = actor, kept \\ %{}) do
     counts = for tab <- tabs(actor), do: {tab, :count, query: on(KnowledgeNote, tab)}
 
     KnowledgeNote
     |> Ash.Query.filter(kind == :lesson)
+    |> LessonPick.keep(kept, actor)
     |> Ash.aggregate!(counts, actor: actor, tenant: site_id)
   end
 
   @doc """
-  The lessons of `tab` for `actor` on their site, the newest first, `limit` from `offset`, or those of
-  `ids` alone. Each as the page draws it: its text, where it came from, and by its tab the request
+  The lessons of `tab` for `actor` on their site, the newest first, `limit` from `offset`, those that
+  `kept` leaves (`t:MishkaAutomation.Learning.LessonPick.kept/0`), or those of `ids` alone. Each as the page draws it: its text, where it came from, and by its tab the request
   with the places a person may pick and what its trial found (`MishkaAutomation.Learning.Trial`),
   where it reaches with what it changed, or why it was retired.
   """
@@ -90,6 +99,7 @@ defmodule MishkaAutomation.Learning.Lessons do
     |> Ash.Query.filter(kind == :lesson)
     |> on(tab)
     |> named(opts[:ids])
+    |> LessonPick.keep(opts[:kept] || %{}, actor)
     |> Ash.Query.sort(sorted(tab))
     |> Ash.Query.offset(opts[:offset] || 0)
     |> Ash.Query.limit(opts[:limit] || @most)
@@ -99,12 +109,14 @@ defmodule MishkaAutomation.Learning.Lessons do
     |> shaped(tab, actor)
   end
 
-  defp on(query, :proposed),
+  @doc "Those of `query`, the lessons, that are on `tab`."
+  @spec on(Ash.Query.t() | module(), tab()) :: Ash.Query.t()
+  def on(query, :proposed),
     do:
       Ash.Query.filter(query, state == :needs_approval and exists(share_requests, state == :open))
 
-  defp on(query, :active), do: Ash.Query.filter(query, state == :fresh)
-  defp on(query, :retired), do: Ash.Query.filter(query, state == :old)
+  def on(query, :active), do: Ash.Query.filter(query, state == :fresh)
+  def on(query, :retired), do: Ash.Query.filter(query, state == :old)
 
   defp named(query, nil), do: query
   defp named(query, ids), do: Ash.Query.filter(query, id in ^ids)
@@ -226,41 +238,19 @@ defmodule MishkaAutomation.Learning.Lessons do
   # The site's own memory, one read for a page of them, and only when a lesson waits in another.
   defp site_memory(notes, site_id) do
     case Enum.any?(notes, &(&1.memory.kind != :shared)) do
-      true -> shared(site_id)
+      true -> LessonPlaces.site_memory_id(site_id)
       false -> nil
     end
-  end
-
-  defp shared(site_id) do
-    KnowledgeMemory
-    |> Ash.Query.filter(kind == :shared)
-    |> Ash.Query.select([:id])
-    |> Ash.Query.sort(inserted_at: :asc)
-    |> Ash.Query.limit(1)
-    |> Ash.read!(tenant: site_id, authorize?: false)
-    |> Enum.find_value(& &1.id)
   end
 
   defp place(target, note),
     do: %{
       value: Share.value(target),
-      name: named_place(target.scope, note),
+      name: LessonPlaces.name(target.scope, note),
       line: Share.ask_line(target.scope)
     }
 
-  defp reaches(note), do: named_place(note.scope, note)
-
-  defp named_place(:step, note), do: step(note) || Share.ask_name(:step)
-
-  defp named_place(:workflow, %{about_workflow: %{name: name}}) when is_binary(name), do: name
-  defp named_place(:project, %{project: %{name: name}}) when is_binary(name), do: name
-  defp named_place(scope, _note), do: Share.ask_name(scope)
-
-  defp step(%{about_workflow: %{draft: %{"steps" => steps}}, about_step_id: id})
-       when is_list(steps),
-       do: Enum.find_value(steps, &(&1["id"] == id && &1["name"]))
-
-  defp step(_note), do: nil
+  defp reaches(note), do: LessonPlaces.name(note.scope, note)
 
   defp approver(%{share_requests: [%{decided_by_id: id} | _older]}), do: id
   defp approver(_note), do: nil
