@@ -47,6 +47,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **A master's own new post is not asked about** by a workflow that answers "before create": the Blog fires no before event
   for a master ([blog#106](https://github.com/mishka-group/mishka_blog/issues/106)). The trigger's form says so while it is so, read
   from the action (`Events.master_unasked?/1`). After the Blog's release delete that sentence and this line.
+- [ ] **The pictures of a style are found with a pattern, not with a parser.** `igniter_css` answers the values of a declaration but not the addresses in its `url(...)`; once it has `extract_urls/2`, `MishkaAutomation.Builder.Pictures` reads them with it.
 
 ## Runs list and one run
 
@@ -156,6 +157,12 @@ The vital signs of runs now (with the site's places for them), runs today and of
 ## The model call
 
 - [ ] **Anthropic's server-side fallback on a stream:** text and typed output send `fallbacks: "default"` (`ai/call/wire.ex`); a stream and an agent's turn fall back on the job's fallback only, until ReqLLM can send the field and keeps `usage.iterations` and the `fallback` block of a stream. No recorded Opus answer yet, on purpose (no real call). Issue: [#384](https://github.com/mishka-group/mishka_automation/issues/384).
+
+- [ ] **A model server inside the site's own network answers 8 calls of a server at a time,** whatever "Model calls at once" says: ReqLLM's pool for such a host is fixed at 8. Issue: [#429](https://github.com/mishka-group/mishka_automation/issues/429). `ai/call/net.ex`
+- [ ] **The cost of one connection a call is not measured.** A public provider's call opens its own, with its TLS handshake; the measurement of 500 calls at once (#417) ran without TLS. `ai/call/net.ex`
+
+- [ ] **A deploy with many calls out is measured in one VM only** (#417): after the cut of 200 agents most began again 9 seconds late, and the cause is not known. Measure one cut where the new server is a new VM. `engine/door.ex`, `engine/restart.ex`
+- [ ] **A job over its site's "Steps at once" looks again after 5 seconds, always** (#417), also when a place is free after one. With slow steps a site's runs wait longer than they need. Look again after 1, 2 and then 5 seconds, and measure it with slow steps. Issue: [#415](https://github.com/mishka-group/mishka_automation/issues/415). `engine/limits.ex`
 
 ## The AI steps
 

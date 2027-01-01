@@ -40,6 +40,9 @@ config :mishka_automation,
     MishkaCmsBuilder
   ]
 
+# The door of the call lane lets a test's calls in one after the other, with no wait to speak of.
+config :mishka_automation, engine: [call_starts_per_second: 1_000]
+
 config :mishka_automation, MishkaAutomation.TestEndpoint,
   http: [ip: {127, 0, 0, 1}, port: 4113],
   secret_key_base: String.duplicate("mishka-automation-standalone-test-secret", 2),
@@ -85,7 +88,7 @@ case System.get_env("AUTOMATION_SCALE") do
     config :mishka_automation, Oban,
       repo: MishkaAutomation.Repo,
       testing: :disabled,
-      queues: [automation: 10, automation_runs: 10, automation_branches: 10],
+      queues: [automation: 10, automation_runs: 10, automation_branches: 10, automation_calls: 50],
       plugins: false,
       stage_interval: 100
 end

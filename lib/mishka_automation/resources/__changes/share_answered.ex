@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Resources.Changes.ShareAnswered do
       (`MishkaAutomation.KnowledgeNote :reach`), so search follows at once; the request keeps the
       place, the note for the log (`"note"`) and when to look at it again (`"again"`: `"never"`,
       `"90"` (the default) or `"365"`; never for a held note of a notebook, kept its owner's);
+      A lesson that takes the place of one marks that one old, when it reaches as far (`replaced/3`);
     * rejected, "Keep narrow": the note stays where the request found it (back there when its
       look-again date brought an approved one back), and the request keeps the reason. Of a note
       that is not there any more it closes the card, and its request when one is still open.
@@ -126,7 +127,8 @@ defmodule MishkaAutomation.Resources.Changes.ShareAnswered do
       target ->
         to_memory = target_memory(target, memory, note.site_id)
 
-        with {:ok, _note} <- reach(note, Share.reach(note, target, to_memory), actor) do
+        with {:ok, reached} <- reach(note, Share.reach(note, target, to_memory), actor),
+             {:ok, _old} <- replaced(reached, actor) do
           decided(request, actor, %{
             answer: :approved,
             decided_scope: target.scope,
@@ -163,6 +165,59 @@ defmodule MishkaAutomation.Resources.Changes.ShareAnswered do
 
   defp target_memory(%{memory_id: id}, _memory, site_id),
     do: Ash.get!(KnowledgeMemory, id, tenant: site_id, authorize?: false)
+
+  # The lesson it takes the place of is read no more. One that reaches further than this one stays: it is
+  # still right elsewhere, and the narrower is told first.
+  defp replaced(%{kind: :lesson, replaces_id: id} = note, actor) when is_binary(id) do
+    with {:ok, %{kind: :lesson, state: :fresh} = old} <- of(id, note),
+         true <- covers?(note.scope, old.scope) do
+      old
+      |> Ash.Changeset.new()
+      |> Ash.Changeset.set_context(%{replaced_by: note.id})
+      |> Ash.Changeset.for_update(
+        :make_old,
+        %{why: plain("default", gettext_noop("Another lesson took its place."), [])},
+        actor: actor,
+        tenant: note.site_id,
+        authorize?: false
+      )
+      |> Ash.update()
+    else
+      _stays -> {:ok, nil}
+    end
+  end
+
+  defp replaced(_note, _actor), do: {:ok, nil}
+
+  defp covers?(scope, scope), do: true
+  defp covers?(:site, _narrower), do: true
+  defp covers?(:project, old), do: old != :site
+  defp covers?(:workflow, old), do: old == :step
+  defp covers?(_narrow, _old), do: false
+
+  defp of(id, note), do: Ash.get(KnowledgeNote, id, tenant: note.site_id, authorize?: false)
+
+  @doc """
+  Brings back, as `actor`, the lesson that the approval of `note` marked old; nil when it did not, and when a person did
+  something with that lesson since.
+  """
+  @spec unreplaced(map(), map() | nil) :: {:ok, map() | nil} | {:error, term()}
+  def unreplaced(%{kind: :lesson, id: by, replaces_id: id} = note, actor) when is_binary(id) do
+    with {:ok, %{state: :old, history: history} = old} <- of(id, note),
+         %{"replaced_by" => ^by} <- List.last(history) do
+      old
+      |> Ash.Changeset.for_update(:make_fresh, %{},
+        actor: actor,
+        tenant: note.site_id,
+        authorize?: false
+      )
+      |> Ash.update()
+    else
+      _stays -> {:ok, nil}
+    end
+  end
+
+  def unreplaced(_note, _actor), do: {:ok, nil}
 
   @doc """
   Puts `note` back at `from` (a request's `from`, restored) when it moved since, as `actor`; a

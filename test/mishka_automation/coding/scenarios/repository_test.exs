@@ -367,7 +367,8 @@ defmodule MishkaAutomation.Coding.Scenarios.RepositoryTest do
 
     test "a pack that is off asks for nothing, so the usual checks run", ctx do
       {:ok, pack} = Scope.create(CheckPack, :own, %{key: "elixir"}, ctx.admin, ctx.site.id)
-      {:ok, _off} = Scope.update(pack, :switch_off, %{reason: "It moves."}, ctx.admin)
+      {:ok, pack} = Scope.update(pack, :ask_switch_off, %{reason: "It moves."}, ctx.admin)
+      Ash.update!(pack, %{check_id: "*", yes: true}, action: :check_agreed, authorize?: false)
       runner!(ctx)
       start!(ctx, [packed("strict")])
       assert [%{checks: []}] = tasks(ctx)

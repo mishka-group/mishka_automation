@@ -27,7 +27,7 @@ defmodule MishkaAutomation.AI.Ask do
     * `schema`: nil for text; a list of fields (`name`, `kind`, `needed`, `help`, `most`) or the
       guarded_struct module of an extension, as `MishkaAutomation.AI.StepType.Extract` takes them.
     * `job`: what it is for, one of the site's jobs (`MishkaAutomation.ModelJob`). A job the site
-      set no model for uses `default`.
+      set no model for uses the one that stands in for it, then `default` (`MishkaAutomation.ModelJob.chain/1`).
     * `actor`: the person who asks, of the site or a master; the usage counts for them. Nil when
       no person asked. Only their site is checked, see "Who may ask".
     * `private`: true for a text that is one person's own, such as a note of their notebook: the
@@ -257,17 +257,21 @@ defmodule MishkaAutomation.AI.Ask do
     end
   end
 
-  @doc "`job` when `site_id` set a model for it, else `default`. One query."
+  @doc "The first job of `MishkaAutomation.ModelJob.chain/1` of `job` that `site_id` set a model for: it, one that stands in for it, or `default`. One query."
   @spec job_of(String.t(), String.t()) :: {:ok, String.t()} | {:error, :not_available}
   def job_of(site_id, job) do
-    ModelJob
-    |> Ash.Query.filter(job in ^[job, "default"] and not is_nil(model_id))
-    |> Ash.Query.select([:job])
-    |> Ash.read!(tenant: site_id, authorize?: false)
-    |> Enum.map(& &1.job)
-    |> case do
-      [] -> {:error, :not_available}
-      set -> {:ok, Enum.find(set, "default", &(&1 == job))}
+    chain = ModelJob.chain(job)
+
+    set =
+      ModelJob
+      |> Ash.Query.filter(job in ^chain and not is_nil(model_id))
+      |> Ash.Query.select([:job])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+      |> Enum.map(& &1.job)
+
+    case Enum.find(chain, &(&1 in set)) do
+      nil -> {:error, :not_available}
+      answers -> {:ok, answers}
     end
   end
 

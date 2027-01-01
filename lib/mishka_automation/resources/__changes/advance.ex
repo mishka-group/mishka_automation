@@ -4,14 +4,14 @@
 
 defmodule MishkaAutomation.Resources.Changes.Advance do
   @moduledoc """
-  The body of a run's `:advance` job: `MishkaAutomation.Engine.Advance.run/2` moves the run as far
+  The body of a run's `:advance` job: `MishkaAutomation.Engine.Advance.run/3` moves the run as far
   as it can go, before any transaction, then this action writes where it stopped. That write and
   all that follows from it are one transaction, so a server killed at any moment leaves either the
   whole end or a job that writes it again. Nothing in it leaves the database: no step, no plugin
   and no message; the notifiers tell after the commit. It locks the run, then a child run it waits for
   (ADR 0084). When the run opened a group, its ready branches' jobs are
   queued with it, so a branch that ends at once finds its run waiting; a job that yielded
-  (`MishkaAutomation.Engine.Limits`) queues its successor the same way, and one whose
+  (`MishkaAutomation.Engine.Limits`) or hopped to the other lane (`MishkaAutomation.Engine.Lane`) queues its successor the same way, and one whose
   server stops is put back (`MishkaAutomation.Engine.Restart`). A run
   that ended here, or now waits, emits `:run_ended` (`MishkaAutomation.Engine.Signals`): a waiting
   run holds no place in its site's "Runs at once", so a held run of the site may start.
@@ -21,19 +21,19 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   run's end, so it never says an end that lost, no run ends without it, and both are told after the
   commit.
 
-  A job whose site already runs its "steps at once" walks nothing and snoozes
-  (`MishkaAutomation.Engine.Limits.steps_room/1`); a sandbox run is never held back.
+  A job whose site already runs its "steps at once" (or its "model calls at once") walks nothing and snoozes
+  (`MishkaAutomation.Engine.Door`); a sandbox run is never held back.
   """
 
   use Ash.Resource.Change
 
-  alias MishkaAutomation.Engine.{Advance, Limits, Lines, Restart}
+  alias MishkaAutomation.Engine.{Advance, Door, Lane, Lines, Restart}
 
   @impl true
   def change(changeset, _opts, context) do
     changeset
     |> Ash.Changeset.before_transaction(fn changeset ->
-      case room(changeset.data) do
+      case room(changeset) do
         :ok -> advance(changeset, context)
         {:error, snooze} -> Ash.Changeset.add_error(changeset, snooze)
       end
@@ -44,10 +44,11 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
         context.actor
       )
 
-      if changeset.context[:yield],
+      if lane = changeset.context[:yield],
         do:
           MishkaAutomation.Resources.Changes.EnqueueAdvance.enqueue(run, context.actor,
-            successor: true
+            successor: true,
+            lane: lane
           )
 
       :ok = told(run)
@@ -55,15 +56,19 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
     end)
   end
 
-  defp room(%{sandbox: true}), do: :ok
-  defp room(run), do: Limits.steps_room(%{site_id: run.site_id, run_id: run.id, branch_id: nil})
+  defp room(%{data: run, context: context}) do
+    Door.enter(
+      %{site_id: run.site_id, run_id: run.id, branch_id: nil, sandbox: run.sandbox},
+      Lane.queue(context)
+    )
+  end
 
   defp advance(%{data: run} = changeset, context) do
     opts = [actor: context.actor, tenant: run.site_id, context: %{private: %{ash_oban?: true}}]
 
     changeset.context
     |> Restart.run(&Advance.server_stopped(run.id, nil, &1, opts), fn ->
-      Advance.run(run, context.actor)
+      Advance.run(run, context.actor, Lane.queue(changeset.context))
     end)
     |> stopped_at(changeset)
   end
@@ -72,7 +77,7 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
 
   defp stopped_at({:ok, attributes}, changeset) do
     {branches, attributes} = Map.pop(attributes, :branches, [])
-    {yield, attributes} = Map.pop(attributes, :yield, false)
+    {yield, attributes} = Map.pop(attributes, :yield)
 
     changeset
     |> Ash.Changeset.put_context(:branches, branches)

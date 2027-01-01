@@ -342,6 +342,28 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     refute has_element?(view, "[data-testid=knowledge-capture-error]")
   end
 
+  test "a page over the size leads who may change it to the setting, and others to them", ctx do
+    serve_page(
+      "<!DOCTYPE html><title>Long</title><p>" <> String.duplicate("They take 14 days. ", 80_000)
+    )
+
+    for {conn, there, not_there} <- [
+          {ctx.master_conn, "knowledge-page-size", "knowledge-page-size-ask"},
+          {ctx.site_admin_conn, "knowledge-page-size-ask", "knowledge-page-size"}
+        ] do
+      {:ok, view, _html} = open_knowledge(conn)
+      render_async(view)
+      save(view, %{"source" => "link", "url" => @url})
+      run_captures!()
+      render_async(view)
+
+      error = "[data-testid=knowledge-capture-error]"
+      assert view |> element(error) |> render() |> unmarked() =~ "at most 1 MB is read"
+      assert has_element?(view, "#{error} [data-testid=#{there}]")
+      refute has_element?(view, "#{error} [data-testid=#{not_there}]")
+    end
+  end
+
   test "a failed capture leaves the list with Remove, only for the person whose it is", ctx do
     serve_page("nothing", "application/zip")
 

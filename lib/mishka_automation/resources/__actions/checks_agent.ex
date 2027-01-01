@@ -113,7 +113,7 @@ defmodule MishkaAutomation.Resources.Actions.ChecksAgent do
   defp answer(:propose, args, actor, site_id) do
     Run
     |> Ash.Query.filter(id == ^args.run_id)
-    |> Ash.Query.select([:id, :number, :workflow_id, :sandbox])
+    |> Ash.Query.select([:id, :number, :workflow_id, :sandbox, :data])
     |> Ash.Query.load(version: [:definition], workflow: [:project_id, :site_id])
     |> Ash.read_one(Scope.opts(actor, site_id))
     |> case do

@@ -103,7 +103,7 @@ defmodule MishkaAutomation.Test.RealQueues do
       notifier: Oban.Notifiers.Isolated,
       peer: Oban.Peers.Isolated,
       plugins: [],
-      queues: [automation: 4, automation_runs: 4, automation_branches: 4],
+      queues: [automation: 4, automation_runs: 4, automation_branches: 4, automation_calls: 4],
       stage_interval: 20
     ]
     |> Keyword.merge(more)
