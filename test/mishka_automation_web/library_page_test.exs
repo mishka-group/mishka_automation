@@ -1014,8 +1014,8 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
     test "lists the site's skills and the global ones, never another site's, and marks a draft",
          ctx do
-      skill!(ctx, "house-style", :writing, true)
-      skill!(ctx, "refund-rules", :support, false)
+      skill!(ctx, "house-style", "writing", true)
+      skill!(ctx, "refund-rules", "support", false)
       master = create_user_with_permissions!(["admin:dashboard:*"])
 
       MishkaAutomation.Skill
@@ -1079,8 +1079,8 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       master = create_user_with_permissions!(["*"])
       other = create_site!()
       admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
-      skill!(ctx, "house-style", :writing, true)
-      theirs = skill!(ctx, "house-style", :support, true, actor: admin, tenant: other.id)
+      skill!(ctx, "house-style", "writing", true)
+      theirs = skill!(ctx, "house-style", "support", true, actor: admin, tenant: other.id)
 
       Map.merge(ctx, %{
         other: other,
@@ -1130,7 +1130,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       for n <- 11..38,
           do:
-            skill!(ctx, "style-#{n}", :writing, false, (rem(n, 2) == 0 && ctx.their_opts) || nil)
+            skill!(ctx, "style-#{n}", "writing", false, (rem(n, 2) == 0 && ctx.their_opts) || nil)
 
       {read, many} = MishkaAutomation.Test.Case.queries(fn -> library.(nil, per: 20) end)
       assert length(many) <= length(few)
@@ -1167,7 +1167,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
         (&Parts.skills/1) |> render_component(assigns) |> unmarked()
       end
 
-      empty = %{cards: [], found: 0, hits: 0, all: 0, categories: %{}}
+      empty = %{cards: [], found: 0, hits: 0, all: 0, categories: []}
       none = shelf.(skills: empty)
       assert none =~ "No skills yet" and none =~ "library-new-skill-card"
       refute none =~ "Show all skills"
@@ -1176,8 +1176,155 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert shelf.(skills: %{empty | all: 3}, q: "tea") =~ ~s(Nothing fits &quot;tea&quot;)
     end
 
+    test "the chips are the site's categories, those past six behind a press, and follow a change",
+         ctx do
+      names = for n <- 1..6, do: "Shelf #{n}"
+      categories = for name <- names, do: MishkaAutomation.add_skill_category!(name, ctx.opts)
+      last = List.last(categories)
+      skill!(ctx, "house-style", "Shelf 6", false)
+
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      assert has_element?(view, "[data-testid=library-cat-writing]", "Writing")
+      refute has_element?(view, "[data-testid=library-cat-#{last.id}]")
+
+      assert view |> element("[data-testid=library-cat-more]") |> render_click() |> unmarked() =~
+               "Fewer categories"
+
+      view |> element("[data-testid=library-cat-#{last.id}]", "1") |> render_click()
+      assert_patch(view, @path <> "?cat=#{last.id}")
+      assert view |> settled() |> ids() == ["house-style"]
+
+      ref = watch_telemetry([LivePage.settled_event()])
+      MishkaAutomation.rename_skill_category!(last, "Archive", ctx.opts)
+      assert_receive {_settled, ^ref, _, _}
+      assert view |> settled() |> has_element?("[data-testid=library-cat-#{last.id}]", "Archive")
+
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=archive")
+      assert ids(view) == ["house-style"]
+    end
+
+    defp row(value), do: ~s([data-testid=library-category][data-category="#{value}"])
+
+    defp act(view, value, what),
+      do:
+        view |> element("#{row(value)} [data-testid=library-category-#{what}]") |> render_click()
+
+    defp order(view) do
+      view
+      |> settled()
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=library-category]")
+      |> LazyHTML.attribute("data-category")
+    end
+
+    test "Manage categories adds, arranges, hides, renames and deletes", ctx do
+      moved = skill!(ctx, "house-style", "support", false)
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      view |> element("[data-testid=library-categories]") |> render_click()
+      assert order(view) == ["writing", "engineering", "support"]
+      refute has_element?(view, "#{row("writing")} [data-testid=library-category-delete]")
+
+      add = &(view |> form("form[id^=skill-category-new-]") |> render_submit(%{"form" => &1}))
+      add.(%{"name" => "Marketing"})
+      assert [_writing, _engineering, _support, id] = order(view)
+      assert has_element?(view, row(id), "Marketing")
+      assert add.(%{"name" => "marKETing"}) |> unmarked() =~ "is there already"
+
+      act(view, id, "up")
+      assert order(view) == ["writing", "engineering", id, "support"]
+
+      assert view |> element("[data-testid=library-category-said]") |> render() |> unmarked() =~
+               "is number 3 of 4"
+
+      act(view, "writing", "up")
+      assert ["writing" | _rest] = order(view)
+
+      act(view, id, "hide")
+      assert has_element?(settled(view), row(id), "hidden")
+      refute has_element?(view, "[data-testid=library-cat-#{id}]")
+      act(view, id, "hide")
+      assert has_element?(settled(view), "[data-testid=library-cat-#{id}]")
+      act(view, "support", "hide")
+      assert has_element?(settled(view), "[data-testid=library-cat-support]")
+
+      act(view, id, "rename")
+
+      view
+      |> settled()
+      |> form("#{row(id)} [data-testid=library-category-rename-form] form")
+      |> render_submit(%{"form" => %{"name" => "Campaigns"}})
+
+      assert has_element?(settled(view), row(id), "Campaigns")
+
+      Ash.Changeset.for_update(moved, :sort, %{category: id}) |> Ash.update!(authorize?: false)
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      act(view, id, "delete")
+
+      assert has_element?(
+               view,
+               "[data-testid=library-category-move-form]",
+               "Where do its skills go?"
+             )
+
+      view
+      |> element("[data-testid=library-category-move-form] [phx-hook$=SearchSelect]")
+      |> render_hook("relation_select", %{
+        "field" => "move_to",
+        "id" => "writing",
+        "label" => "Writing"
+      })
+
+      view
+      |> form("[data-testid=library-category-move-form] form")
+      |> render_submit()
+
+      assert order(view) == ["writing", "engineering", "support"]
+
+      assert %{category: "writing"} =
+               Ash.get!(MishkaAutomation.Skill, moved.id, authorize?: false)
+    end
+
+    test "an empty category is deleted after a question", ctx do
+      %{id: id} = MishkaAutomation.add_skill_category!("Marketing", ctx.opts)
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      assert view |> act(id, "delete") |> unmarked() =~ "This cannot be taken back."
+      render_submit(view, "question_confirm", %{})
+      refute id in order(view)
+    end
+
+    test "a master on All sites manages the list for every site; a reader manages none", ctx do
+      ctx = all_sites(ctx)
+      MishkaAutomation.add_skill_category!("Theirs", ctx.their_opts)
+      {:ok, view, _html} = open(ctx.master_conn, @path)
+      assert length(order(view)) == 3
+
+      view
+      |> form("form[id^=skill-category-new-]")
+      |> render_submit(%{"form" => %{"name" => "Legal"}})
+
+      assert [_writing, _engineering, _support, id] = order(view)
+      {:ok, site_view, _html} = open(ctx.site_conn, @path)
+      assert has_element?(site_view, row(id), "for every site, kept by a master")
+      refute has_element?(site_view, "#{row(id)} [data-testid=library-category-rename]")
+
+      reader =
+        create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+          site_id: ctx.site.id
+        )
+
+      html =
+        render_component(&Parts.skills/1,
+          skills: %{cards: [], found: 0, hits: 0, all: 0, categories: []},
+          writer?: false
+        )
+
+      refute html =~ "library-categories"
+      refute MishkaAutomation.Skills.Page.writer?(reader)
+    end
+
     test "shows seven at first and every one on Show all", ctx do
-      for n <- 1..8, do: skill!(ctx, "style-#{n}", :writing, false)
+      for n <- 1..8, do: skill!(ctx, "style-#{n}", "writing", false)
 
       {:ok, view, _html} = open(ctx.site_conn, @path)
       assert length(skills(view)) == 7

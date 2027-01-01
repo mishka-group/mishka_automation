@@ -1051,13 +1051,19 @@ defmodule MishkaAutomationWeb.Components do
   attr(:target, :any, default: nil)
   attr(:label, :string, required: true, doc: "what the control chooses, for the screen reader")
   attr(:testid, :string, default: "segmented")
+  attr(:wrap, :boolean, default: false, doc: "its options take as many rows as they need")
 
   def segmented(assigns) do
     ~H"""
     <div
       role="group"
       aria-label={@label}
-      class="flex w-fit max-w-full gap-[3px] overflow-x-auto rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px] [scrollbar-width:none] max-[640px]:pe-6 max-[640px]:[mask-image:linear-gradient(to_right,#000_calc(100%-22px),transparent)] [&::-webkit-scrollbar]:hidden"
+      class={[
+        "flex w-fit max-w-full gap-[3px] rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px]",
+        @wrap && "flex-wrap",
+        !@wrap &&
+          "overflow-x-auto [scrollbar-width:none] max-[640px]:pe-6 max-[640px]:[mask-image:linear-gradient(to_right,#000_calc(100%-22px),transparent)] [&::-webkit-scrollbar]:hidden"
+      ]}
       data-testid={@testid}
     >
       <.dynamic_tag

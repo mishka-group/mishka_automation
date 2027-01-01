@@ -32,17 +32,13 @@ defmodule MishkaAutomationWeb.PersonSearch do
 
   @doc "A picker's options, a people picker's told apart by name."
   @spec load_options(map(), map(), keyword()) :: term()
-  def load_options(%{resource: User} = field, state, opts),
+  def load_options(field, state, opts),
     do: super(Pickers.telling_apart(field), state, opts)
-
-  def load_options(field, state, opts), do: super(field, state, opts)
 
   @doc "What is picked, a person told apart by name as among the options."
   @spec resolve_selected(map(), map(), list()) :: term()
-  def resolve_selected(%{resource: User} = field, state, ids),
+  def resolve_selected(field, state, ids),
     do: super(Pickers.telling_apart(field), state, ids)
-
-  def resolve_selected(field, state, ids), do: super(field, state, ids)
 
   @doc "The options of a people or MCP picker whose search box holds `text`, page `opts[:page]`."
   @spec search_options(map(), map(), String.t(), keyword()) ::
@@ -50,23 +46,8 @@ defmodule MishkaAutomationWeb.PersonSearch do
   def search_options(field, state, text, opts \\ [])
 
   def search_options(%{resource: User} = field, state, text, opts)
-      when is_binary(text) and text != "" do
-    told = Pickers.telling_apart(field)
-
-    searched =
-      Map.put(field, :load, fn query, state ->
-        query |> Pickers.search_people(text) |> told.load.(state)
-      end)
-
-    RelationLoader.load_paginated_options(
-      searched,
-      state,
-      User,
-      RelationLoader.resolve_display_field(field, User),
-      Keyword.get(opts, :page, 1),
-      nil
-    )
-  end
+      when is_binary(text) and text != "",
+      do: Pickers.search_told(RelationLoader, field, state, text, opts)
 
   def search_options(%{resource: HubMcp} = field, state, text, opts)
       when is_binary(text) and text != "" do

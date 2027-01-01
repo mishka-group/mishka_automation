@@ -30,7 +30,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
   master on All sites says in the form whose model answers.
 
   A change of the skill, of the workflows that name it and a new use of it are read again in place
-  (`MishkaAutomation.Topics.skills/1`, `skill_uses/1`, `workflows/1`), once for a burst.
+  (`MishkaAutomation.Topics.skills/1`, `skill_categories/1`, `skill_uses/1`, `workflows/1`), once for a burst.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -44,7 +44,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
   on_mount({MishkaAutomationWeb.RecordSite, :skill})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{EvalRun, Scope, Skill, SkillUse, Topics, Workflow}
+  alias MishkaAutomation.{EvalRun, Scope, Skill, SkillCategory, SkillUse, Topics, Workflow}
   alias MishkaAutomation.Evals.OnSkill
   alias MishkaAutomation.Library.{SkillFiles, SkillTrialForm, SkillVersionForm}
   alias MishkaAutomation.Skills.{Page, Trial}
@@ -109,6 +109,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
   defp skill_topics(site_id),
     do:
       Enum.uniq(Topics.skills(site_id) ++ Topics.skills(nil)) ++
+        Enum.uniq(Topics.skill_categories(site_id) ++ Topics.skill_categories(nil)) ++
         Topics.skill_uses(site_id) ++ Topics.workflows(site_id) ++ Topics.eval_runs(site_id)
 
   @impl true
@@ -579,6 +580,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
     end
   end
 
+  # Its category got another name, or its skills went to another one.
+  def handle_info(%Broadcast{payload: %{resource: SkillCategory}}, socket),
+    do: {:noreply, LivePage.soon(socket, &reread/1)}
+
   def handle_info(%Broadcast{payload: %{data: %SkillUse{skill_slug: slug}}}, socket) do
     case socket.assigns.slug do
       ^slug -> {:noreply, LivePage.soon(socket, &(&1 |> recount() |> retab()))}
@@ -699,7 +704,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
           <Components.chip :if={@skill.live} testid="skill-live-version">
             {gettext("version {$n :number}", n: @skill.live)}
           </Components.chip>
-          <Components.chip>{SkillParts.category(@skill.category)}</Components.chip>
+          <Components.chip>{@skill.category_name}</Components.chip>
         </:pill>
         <:sub>
           <span class="[overflow-wrap:anywhere]" data-testid="skill-head-when">{@skill.summary}</span>
