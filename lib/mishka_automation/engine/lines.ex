@@ -63,9 +63,11 @@ defmodule MishkaAutomation.Engine.Lines do
   import MishkaAutomation.Engine.Helpers, only: [step_name: 1]
 
   @max 1_900
-  @secret ~r/pass(word)?|secret|token|authori[sz]ation|cookie|api[-_]?key|private[-_]?key|signature|credential/i
+  # "passage" and "passed" are plain words.
+  @secret ~r/pass(?!(?:ages?|ed)(?![a-z]))|secret|token|authori[sz]ation|cookie|api[-_]?key|private[-_]?key|signature|credential/i
 
-  # A count of tokens a model read or wrote is no token: a whole number under one of these names.
+  # A count of tokens a model read or wrote is no token: a whole number under one of these names, or
+  # one left empty.
   @counts ~w(max_tokens judge_max_tokens most_tokens budget_tokens tokens tokens_in tokens_out
              input_tokens output_tokens reasoning_tokens cached_tokens cache_read_tokens
              cache_write_tokens cache_creation_tokens)
@@ -887,8 +889,10 @@ defmodule MishkaAutomation.Engine.Lines do
 
   defp secret?({name, value}) do
     name = to_string(name)
-    Regex.match?(@secret, name) and not (is_integer(value) and name in @counts)
+    Regex.match?(@secret, name) and not (count?(value) and name in @counts)
   end
+
+  defp count?(value), do: is_integer(value) or value in [nil, ""]
 
   @doc """
   `text`, such as a line a step logged or a tool's answer cut short, by the rule of `received/1`:
