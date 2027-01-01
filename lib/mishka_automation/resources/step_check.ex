@@ -26,11 +26,19 @@ defmodule MishkaAutomation.StepCheck do
     authorizers: [Ash.Policy.Authorizer],
     fragments: [MishkaAutomation.Resources.Fragments.RunRecordPolicies]
 
+  import Ash.Expr, only: [expr: 1]
+
   require Ash.Query
 
   alias MishkaAutomation.Evals.{Findings, Verdict}
 
   @statuses [:pass, :fail, :no_result, :skipped]
+  # The same check of the same step in the same series.
+  @same expr(
+          run_id == parent(run_id) and step_id == parent(step_id) and series == parent(series) and
+            check == parent(check) and place == parent(place) and
+            (name == parent(name) or (is_nil(name) and is_nil(parent(name))))
+        )
   @whens [:hold, :ask, :note]
 
   postgres do
@@ -221,13 +229,7 @@ defmodule MishkaAutomation.StepCheck do
       public? true
       no_attributes? true
 
-      filter expr(
-               run_id == parent(run_id) and step_id == parent(step_id) and
-                 series == parent(series) and
-                 check == parent(check) and place == parent(place) and
-                 (name == parent(name) or (is_nil(name) and is_nil(parent(name)))) and
-                 round > parent(round)
-             )
+      filter expr(^@same and round > parent(round))
 
       description "What the same check said in the later rounds of its series."
     end
@@ -236,13 +238,7 @@ defmodule MishkaAutomation.StepCheck do
       public? true
       no_attributes? true
 
-      filter expr(
-               run_id == parent(run_id) and step_id == parent(step_id) and
-                 series == parent(series) and
-                 check == parent(check) and place == parent(place) and
-                 (name == parent(name) or (is_nil(name) and is_nil(parent(name)))) and
-                 round < parent(round)
-             )
+      filter expr(^@same and round < parent(round))
 
       description "What the same check said in the earlier rounds of its series."
     end

@@ -141,11 +141,16 @@ defmodule MishkaAutomationWeb.Templates.CheckFindings do
 
   # What the list is kept to, in the words of an empty one.
   defp only(state) do
-    case for(name <- [:check, :pack, :workflow], Helpers.filter_value(state, name), do: name) do
+    words = Helpers.filter_value(state, :q)
+    names = [:check, :pack, :workflow, :run]
+
+    case for(name <- names, Helpers.filter_value(state, name), do: name) do
+      _kept when is_binary(words) -> {:words, words}
       [] -> nil
       [:check] -> gettext("the check \"{$check}\"", check: Helpers.filter_value(state, :check))
       [:pack] -> gettext("this pack")
       [:workflow] -> gettext("this workflow")
+      [:run] -> gettext("this run")
       _more -> gettext("what is picked above")
     end
   end

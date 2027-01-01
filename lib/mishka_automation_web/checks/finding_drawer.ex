@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
   ## Test ids
 
   `checks-finding-drawer` (`data-seen`), `checks-finding-gone`, `checks-finding-seen`,
-  `checks-finding-to-<check|pack|workflow|step|run>`, `checks-finding-why`, `checks-finding-note`,
+  `checks-finding-to-<check|pack|workflow|step|run|of-run>`, `checks-finding-why`, `checks-finding-note`,
   `checks-finding-rounds` with each `checks-finding-round`, `checks-finding-example`,
   `checks-finding-make-example`, `checks-finding-run`, `checks-finding-know`, `checks-finding-ask`, `checks-finding-block`.
   """
@@ -327,17 +327,28 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
       finding.place && {gettext("Where"), finding.place},
       finding.times > 1 && {gettext("Times"), Localized.number(finding.times)},
       {gettext("First seen"), WorkflowParts.ago(finding.inserted_at)},
-      {gettext("Last seen"), WorkflowParts.ago(finding.last_at)},
-      finding.last_run &&
-        {gettext("Run"),
-         to(
-           "##{finding.last_run.number}",
-           "run",
-           :navigate,
-           Routes.run_path(finding.last_run_id, step: finding.step_id)
-         )}
+      {gettext("Last seen"), WorkflowParts.ago(finding.last_at)}
     ]
     |> Enum.filter(& &1)
+    |> Enum.concat(run(finding, context))
+  end
+
+  defp run(%{last_run: nil}, _context), do: []
+
+  defp run(%{last_run: %{number: number}} = finding, context) do
+    path = Routes.run_path(finding.last_run_id, step: finding.step_id)
+    all = gettext("See all that was found")
+
+    [
+      {gettext("Run"), to("##{number}", "run", :navigate, path)},
+      {gettext("In this run"), to(all, "of-run", :patch, of_run(finding, context))}
+    ]
+  end
+
+  # The list kept to its run alone.
+  defp of_run(finding, context) do
+    none = Map.from_keys(~w(check pack workflow q finding), nil)
+    Section.path(context, Map.merge(none, %{"findings" => "all", "run" => finding.last_run_id}))
   end
 
   defp tone(%{state: :over, over_why: :fixed}), do: :ok

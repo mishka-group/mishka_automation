@@ -4,8 +4,9 @@
 
 defmodule MishkaAutomation.Resources.Preparations.FindingRows do
   @moduledoc """
-  The findings the table of Checks and learning shows, those of `check`, `pack` and `workflow_id` when
-  given, each with its run's number, its workflow, its site and who marked it. `seen` says which:
+  The findings the table of Checks and learning shows, those of `check`, `pack`, `workflow_id` and
+  `run_id` (the run it was met in first or last) when given, and those that hold the words `q` in what the
+  check said, its name, its place or what it is about; each with its run's number, its workflow, its site and who marked it. `seen` says which:
 
     * none: those that stand (`stands`), new ones first, then the one met last;
     * `:new`, `:known`: of those;
@@ -24,6 +25,8 @@ defmodule MishkaAutomation.Resources.Preparations.FindingRows do
     |> kept(:check)
     |> kept(:pack)
     |> kept(:workflow_id)
+    |> kept(:run_id)
+    |> kept(:q)
     |> Ash.Query.load([
       :keeps,
       :stands,
@@ -53,7 +56,21 @@ defmodule MishkaAutomation.Resources.Preparations.FindingRows do
       nil -> query
       value when name == :pack -> Ash.Query.filter(query, pack == ^value)
       value when name == :workflow_id -> Ash.Query.filter(query, workflow_id == ^value)
+      value when name == :run_id -> of_run(query, value)
+      value when name == :q -> said(query, value)
       value -> Ash.Query.filter(query, check_name == ^value)
     end
+  end
+
+  defp of_run(query, id), do: Ash.Query.filter(query, last_run_id == ^id or run_id == ^id)
+
+  defp said(query, q) do
+    like = "%" <> String.replace(q, ["\\", "%", "_"], &("\\" <> &1)) <> "%"
+
+    Ash.Query.filter(
+      query,
+      ilike(said, ^like) or ilike(check_name, ^like) or ilike(place, ^like) or
+        ilike(about, ^like) or ilike(step_name, ^like)
+    )
   end
 end

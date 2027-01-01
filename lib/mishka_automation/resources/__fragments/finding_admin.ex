@@ -71,6 +71,22 @@ defmodule MishkaAutomation.Resources.Fragments.FindingAdmin do
             Ash.Query.set_argument(query, :workflow_id, value)
           end
         end
+
+        filter :run, :text do
+          visible false
+
+          apply fn query, value, _assigns ->
+            Ash.Query.set_argument(query, :run_id, value)
+          end
+        end
+
+        filter :q, :text do
+          visible false
+
+          apply fn query, value, _assigns ->
+            Ash.Query.set_argument(query, :q, value)
+          end
+        end
       end
 
       row do

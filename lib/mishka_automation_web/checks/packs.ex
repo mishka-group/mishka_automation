@@ -16,7 +16,11 @@ defmodule MishkaAutomationWeb.Checks.Packs do
     * `profile` (`light`, `standard`, `strict`; `standard` for any other word), which only changes what
       is shown: a step picks its own in the builder;
     * `pack`, the key of the pack whose drawer is open, and with `check` (its id) that check's;
-    * `new`, `check` or `pack`, the window that is open; a check joins the `pack` the address names.
+    * `new`, `check` or `pack`, the window that is open; a check joins the `pack` the address names;
+    * `q`, the words a pack or one of its checks has (`MishkaAutomationWeb.Checks.Find`), with more packs
+      than are shown at once.
+
+  Nine packs are drawn, and nine more at a press.
 
   It reads off the paint: the packs, how many workflows use each, their newest results and how many
   findings stand (`MishkaAutomation.Evals.Packs`, `MishkaAutomation.Evals.PackGates`,
@@ -33,8 +37,8 @@ defmodule MishkaAutomationWeb.Checks.Packs do
 
   `checks-packs`, `checks-packs-profile-<name>`, each `checks-pack` (`data-key`, `data-off`) with
   `checks-pack-open`, `checks-pack-check` (`checks-pack-found` in it), `checks-pack-place`,
-  `checks-pack-gates`, `checks-pack-rate` and `checks-pack-used`; `checks-packs-loading`,
-  `checks-packs-error`; the drawers' in `MishkaAutomationWeb.Checks.PackDrawer`; the windows'
+  `checks-pack-gates`, `checks-pack-rate`, `checks-pack-used` and `checks-pack-failed`; `checks-packs-more`,
+  `checks-packs-none`, `checks-packs-loading`, `checks-packs-error`; the drawers' in `MishkaAutomationWeb.Checks.PackDrawer`; the windows'
   `checks-new-check-save` and `checks-new-pack-save`.
   """
 
@@ -43,18 +47,22 @@ defmodule MishkaAutomationWeb.Checks.Packs do
 
   alias MishkaAutomation.{CheckPack, Scope, Topics}
   alias MishkaAutomation.Coding.Checks
+  alias MishkaAutomation.Evals.{CheckHealth, PackGates, Packs, Profile}
   alias MishkaAutomation.Evals.Findings, as: FindingRows
-  alias MishkaAutomation.Evals.{PackGates, Packs, Profile}
   alias MishkaAutomation.Evals.Page.{PackCheckForm, PackForm}
-  alias MishkaAutomationWeb.Checks.{Findings, FormWindow, PackDrawer, Section, Words}
+  alias MishkaAutomationWeb.Checks.{Find, Findings, FormWindow, PackDrawer, Section, Words}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Live.Refresh
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Leave
   alias MishkaGervaz.Toast
 
   # How many findings of a check, and workflows of a pack, its drawer lists at once.
   @newest 5
   @users 10
+
+  # How many packs are drawn at once; with more, they are searched.
+  @cards 9
 
   @drawer "checks-packs-drawer"
   @window "checks-packs-window"
@@ -104,6 +112,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
        drawer: nil,
        details: nil,
        most: @users,
+       cards: @cards,
        made: nil,
        window: nil,
        round: 0
@@ -118,10 +127,20 @@ defmodule MishkaAutomationWeb.Checks.Packs do
       socket
       |> assign(id: assigns.id, context: context, profile: profile(context.params["profile"]))
       |> assign(may?: may_make?(context), finds?: Findings.reads?(context.actor))
+      |> searched(context.params["q"])
       |> Section.first(&read/1)
       |> opened()
 
     {:ok, new_socket}
+  end
+
+  # Other words begin with the first packs again.
+  defp searched(%{assigns: before} = socket, given) do
+    new_socket = Find.follow(socket, given)
+
+    if new_socket.assigns.q == before[:q],
+      do: new_socket,
+      else: assign(new_socket, :cards, @cards)
   end
 
   defp profile(name), do: Enum.find(Profile.names(), :standard, &(to_string(&1) == name))
@@ -298,6 +317,8 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   defp heard(socket, {:answer, "check_remove", %{"key" => key, "id" => id}}),
     do:
       changed(socket, key, &Scope.update(&1, :remove_check, %{check_id: id}, &2), :check_removed)
+
+  defp heard(socket, {:checks_find, text}), do: Find.typed(socket, text)
 
   defp heard(socket, {:check_set, key, id, change}), do: set(socket, key, id, change)
 
@@ -481,6 +502,9 @@ defmodule MishkaAutomationWeb.Checks.Packs do
     {:noreply, new_socket}
   end
 
+  def handle_event("cards", _params, socket),
+    do: {:noreply, update(socket, :cards, &(&1 + @cards))}
+
   def handle_event("users", _params, socket),
     do: {:noreply, socket |> update(:most, &(&1 + @users)) |> details()}
 
@@ -551,6 +575,8 @@ defmodule MishkaAutomationWeb.Checks.Packs do
 
   @impl true
   def render(assigns) do
+    assigns = assign(assigns, :listed, listed(assigns.packs, assigns.q))
+
     ~H"""
     <div>
       <section id="packs" class="flex scroll-mt-20 flex-col gap-3.5" data-testid="checks-packs">
@@ -561,6 +587,13 @@ defmodule MishkaAutomationWeb.Checks.Packs do
             )}
           </:sub>
           <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <Find.box
+              :if={@q || length(@packs || []) > most()}
+              of={:packs}
+              q={@q}
+              round={@find_round}
+              user={@context.actor}
+            />
             <.link
               navigate={Routes.settings_path("plugins")}
               class="text-[12px] font-bold text-[#4f4bcc] no-underline hover:underline"
@@ -608,7 +641,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
             <span :for={_ <- 1..4} class="mk-skel h-6 rounded-lg"></span>
           </Section.card>
           <.pack
-            :for={pack <- @packs || []}
+            :for={pack <- Enum.take(@listed, @cards)}
             pack={pack}
             profile={@profile}
             gates={@gates[pack.key]}
@@ -617,6 +650,28 @@ defmodule MishkaAutomationWeb.Checks.Packs do
             place?={@place?}
             context={@context}
           />
+        </div>
+        <Components.list_state
+          :if={@packs && @q && @listed == []}
+          status={:empty}
+          title={gettext("No pack or check has \"{$words}\"", words: @q)}
+          text={gettext("It looks in the names of the packs and of their checks.")}
+          testid="checks-packs-none"
+        >
+          <:action>
+            <Components.action_button patch={Section.path(@context, %{"q" => nil})}>
+              {gettext("Show every pack")}
+            </Components.action_button>
+          </:action>
+        </Components.list_state>
+        <div :if={length(@listed) > @cards} class="flex justify-center">
+          <Components.action_button
+            phx-click="cards"
+            phx-target={@myself}
+            data-testid="checks-packs-more"
+          >
+            {gettext("Show more packs")}
+          </Components.action_button>
         </div>
       </section>
 
@@ -689,6 +744,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
       assign(assigns,
         off?: off?,
         on: if(off?, do: 0, else: Enum.count(pack.checks, &Packs.on?(&1, profile))),
+        failed: failed(pack, assigns.context.numbers),
         gates: (read && read.gates) || [],
         unsteady: (read && read.unsteady) || MapSet.new()
       )
@@ -773,6 +829,12 @@ defmodule MishkaAutomationWeb.Checks.Packs do
           >
             {gettext("Used by {$workflows}", workflows: Words.used(@used))}
           </.link>
+          <span :if={@failed > 0} data-testid="checks-pack-failed">
+            · {gettext("{$count} failed first in {$days} days",
+              count: Localized.number(@failed),
+              days: CheckHealth.days()
+            )}
+          </span>
           <span :if={@used == 0}>
             {gettext("No workflow uses it yet.")}
             <.link navigate={Routes.workflows_path()} class="font-bold text-[#4f4bcc]">
@@ -784,6 +846,23 @@ defmodule MishkaAutomationWeb.Checks.Packs do
     </Section.card>
     """
   end
+
+  defp failed(%{key: key, checks: checks}, numbers) do
+    case PackDrawer.sum(numbers, Enum.map(checks, &{key, &1.id})) do
+      %{failed: failed} -> failed
+      nil -> 0
+    end
+  end
+
+  defp most, do: @cards
+
+  defp listed(packs, q),
+    do:
+      for(
+        pack <- packs || [],
+        Find.match?(q, [pack.name | Enum.map(pack.checks, &PackDrawer.name/1)]),
+        do: pack
+      )
 
   defp padded(gates), do: List.duplicate(nil, PackGates.most() - length(gates)) ++ gates
 

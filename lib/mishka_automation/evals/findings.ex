@@ -40,7 +40,9 @@ defmodule MishkaAutomation.Evals.Findings do
   @type kept :: %{
           optional(:check) => String.t() | nil,
           optional(:pack) => String.t() | nil,
-          optional(:workflow_id) => String.t() | nil
+          optional(:workflow_id) => String.t() | nil,
+          optional(:run_id) => String.t() | nil,
+          optional(:q) => String.t() | nil
         }
 
   @typedoc "One finding before it is a row."
@@ -555,6 +557,34 @@ defmodule MishkaAutomation.Evals.Findings do
   @spec how_many(map(), String.t() | nil, kept()) :: non_neg_integer()
   def how_many(actor, site_id, kept),
     do: actor |> every(kept, Scope.opts(actor, site_id)) |> Ash.count!()
+
+  @doc """
+  What a list of findings can be kept to, `{words, value}` by the words: the `:check`s, `:pack`s (their
+  keys) or `:workflow`s something was found of, over or not, as `actor` reads them. One query, two for
+  workflows.
+  """
+  @spec choices(:check | :pack | :workflow, map(), String.t() | nil) :: [{String.t(), String.t()}]
+  def choices(:workflow, actor, site_id) do
+    for %{workflow: %{id: id, name: name}} <- distinct(:workflow_id, actor, site_id, [:workflow]),
+        do: {name, id}
+  end
+
+  def choices(:check, actor, site_id),
+    do: for(%{check_name: name} <- distinct(:check_name, actor, site_id, []), do: {name, name})
+
+  def choices(:pack, actor, site_id),
+    do: for(%{pack: "" <> key} <- distinct(:pack, actor, site_id, []), do: {key, key})
+
+  defp distinct(field, actor, site_id, loads) do
+    opts = Scope.opts(actor, site_id)
+
+    actor
+    |> every(%{}, opts)
+    |> Ash.Query.distinct(field)
+    |> Ash.Query.select([:id, :site_id, field])
+    |> Ash.Query.load(loads)
+    |> Ash.read!(Keyword.put(opts, :page, false))
+  end
 
   @doc """
   How many findings that stand each check of `names` and each pack of `packs` has, and how many of them

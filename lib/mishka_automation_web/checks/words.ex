@@ -187,6 +187,12 @@ defmodule MishkaAutomationWeb.Checks.Words do
   `only` (its check, pack or workflow, in words) or to nothing.
   """
   @spec none(String.t(), String.t() | nil) :: %{title: String.t(), text: String.t()}
+  def none(_view, {:words, words}),
+    do: %{
+      title: gettext("Nothing found for \"{$words}\"", words: words),
+      text: gettext("It looks in what a check said, its name, the step and the place.")
+    }
+
   def none("new", nil),
     do: %{
       title: gettext("Nothing new"),

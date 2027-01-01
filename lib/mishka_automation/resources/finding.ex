@@ -131,6 +131,8 @@ defmodule MishkaAutomation.Finding do
       argument :check, :string, constraints: [max_length: 160]
       argument :pack, :string, constraints: [max_length: 120]
       argument :workflow_id, :uuid
+      argument :run_id, :uuid
+      argument :q, :string, constraints: [max_length: 120]
       pagination offset?: true, countable: true, default_limit: 20, required?: false
       prepare MishkaAutomation.Resources.Preparations.FindingRows
     end
@@ -142,6 +144,8 @@ defmodule MishkaAutomation.Finding do
       argument :check, :string, constraints: [max_length: 160]
       argument :pack, :string, constraints: [max_length: 120]
       argument :workflow_id, :uuid
+      argument :run_id, :uuid
+      argument :q, :string, constraints: [max_length: 120]
       validate {TenantContext, require_master: true}
       pagination offset?: true, countable: true, default_limit: 20, required?: false
       prepare MishkaAutomation.Resources.Preparations.FindingRows

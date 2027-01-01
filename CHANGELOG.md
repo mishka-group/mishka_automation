@@ -23,6 +23,9 @@
     let pass by a person or gave no answer, and the time and money of it.
   - A finding says in which round its step repaired it, with what the check said in each round. "Make it an example" puts
     its run among those that wait to be read on its workflow's eval set.
+  - Findings are searched by what was said, and "+ Check", "+ Workflow" and "+ Pack" keep the list to one of them. A
+    finding leads to all that was found in its run. With many packs there is a box to find a pack or a check, and nine
+    are drawn at a time.
   - A plugin's section joins one of the tabs or has a tab of its own, and `"checks:sections"` is handed the tabs too.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - A run knows which of its values somebody outside the site wrote: a webhook, a sent form, a visitor's comment, an

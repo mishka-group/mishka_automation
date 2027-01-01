@@ -68,7 +68,7 @@ defmodule MishkaAutomationWeb.Checks.Numbers do
     unsteady = Map.new(last, fn {key, %{unsteady: names}} -> {key, names} end)
 
     %{
-      checks: packs |> Enum.map(&length(&1.checks)) |> Enum.sum(),
+      checks: Enum.reduce(packs, 0, &(&2 + length(&1.checks))),
       month: month,
       care: CheckHealth.care(packs, month, unsteady)
     }

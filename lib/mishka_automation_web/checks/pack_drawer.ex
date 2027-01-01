@@ -702,7 +702,12 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
     """
   end
 
-  defp sum(%{month: %{} = month}, keys) do
+  @doc """
+  The last 30 days of the checks `keys` (`t:MishkaAutomation.Evals.CheckHealth.key/0`) together, from the page's
+  numbers; nil until they are read.
+  """
+  @spec sum(map() | nil, [CheckHealth.key()]) :: CheckHealth.numbers() | nil
+  def sum(%{month: %{} = month}, keys) do
     keys
     |> Enum.map(&month[&1])
     |> Enum.filter(& &1)
@@ -711,7 +716,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
     end)
   end
 
-  defp sum(_not_read, _keys), do: nil
+  def sum(_not_read, _keys), do: nil
 
   defp plus(nil, b), do: b
   defp plus(a, nil), do: a
