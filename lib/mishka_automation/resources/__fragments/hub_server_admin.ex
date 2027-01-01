@@ -55,7 +55,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
 
     read :master_hub_list do
       description "Every site's outside servers that are not removed: a master on All sites."
-      multitenancy :bypass
+      multitenancy :bypass_all
       validate {TenantContext, require_master: true}
       filter expr(is_nil(removed_at))
       prepare build(sort: [inserted_at: :desc], load: [:calls_numbers])

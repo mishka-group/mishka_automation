@@ -101,7 +101,10 @@ defmodule MishkaAutomation.HubMcp do
     notifiers: [Ash.Notifier.PubSub],
     extensions: [AshArchival.Resource, GuardedStruct.AshResource],
     # The MCP hub pages' reads of the MCPs (#188).
-    fragments: [MishkaAutomation.Resources.Fragments.HubMcpAdmin]
+    fragments: [
+      MishkaAutomation.Resources.Fragments.HubMcpAdmin,
+      MishkaAutomation.Resources.Fragments.SiteFilter
+    ]
 
   alias MishkaAutomation.Resources.Changes.{
     HubMcpOpened,

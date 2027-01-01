@@ -33,7 +33,8 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   wants the person's own sign-in. One the person could not use anyway is only "not a tool you may
   use here", whether it exists or not.
 
-  A master on All sites picks a site first: a call is always one site's. Under it, the ways in,
+  A call is always one site's: on All sites a master picks it here ("Site"), and finds and calls what it
+  offers as on that site's own page. Under it, the ways in,
   each counted from the page's facts: Access keys (the Clients page), OAuth clients (#175),
   per-user sign-ins of outside servers (#183) and how long answers are kept short, the last three
   a drawer of the page (`hub_more`) with what the site has.
@@ -51,7 +52,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error}
   alias MishkaAutomation.Hub.Page.{ToolArgs, ToolInputs}
   alias MishkaAutomation.Hub.{Rules, ToolVectors}
-  alias MishkaAutomation.Tools
+  alias MishkaAutomation.{Scope, Tools}
   alias MishkaAutomationWeb.{Components, Helpers, Routes}
   alias MishkaAutomationWeb.Hub.{Cells, Tried}
   alias MishkaCmsCore.Localized
@@ -90,7 +91,9 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
        why: nil,
        way: nil,
        keys: [],
-       typed: %{}
+       typed: %{},
+       pick: nil,
+       pick?: false
      )}
   end
 
@@ -110,14 +113,41 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
 
   def update(%{card_changed: _another}, socket), do: {:ok, socket}
 
-  def update(assigns, socket) do
+  # Another site is another search: what the box showed goes, and a card it waited for ends.
+  def update(%{site_picked: site_id}, %{assigns: %{pick?: true} = assigns} = socket) do
     new_socket =
       socket
-      |> assign(Map.take(assigns, [:id, :part, :record, :context]))
+      |> put(nil)
+      |> assign(pick: site_id, context: on(assigns.context, assigns.master, site_id))
+      |> assign(q: "", found: [], picked: nil, searched?: false, by: :words, asked?: false)
+      |> assign(tried: nil, why: nil, way: nil, keys: [], typed: %{})
       |> try_named()
 
     {:ok, new_socket}
   end
+
+  def update(%{site_picked: _site_id}, socket), do: {:ok, socket}
+
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(Map.take(assigns, [:id, :part, :record]))
+      |> assign(at(assigns.context, socket.assigns.pick))
+      |> try_named()
+
+    {:ok, new_socket}
+  end
+
+  # Where it is tried and as whom: the page's site, or on All sites the one the master picked here.
+  defp at(%{site_id: nil, actor: %{site_id: nil} = master} = context, pick),
+    do: %{pick?: true, master: master, context: on(context, master, pick)}
+
+  defp at(context, _pick), do: %{pick?: false, master: nil, context: context}
+
+  defp on(context, _master, nil), do: context
+
+  defp on(context, master, site_id),
+    do: Map.merge(context, %{site_id: site_id, actor: Scope.on_site(master, site_id)})
 
   defp answered(socket) do
     case caller(socket) do
@@ -129,7 +159,9 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   defp put(socket, result), do: Tried.put(socket, result, socket.assigns.context[:site_id])
 
   # The page's `try` (a tool's own page sends its name): described once, as a press on it would.
-  defp try_named(%{assigns: %{context: %{try: name}, tried: tried}} = socket)
+  defp try_named(
+         %{assigns: %{context: %{try: name, site_id: "" <> _site}, tried: tried}} = socket
+       )
        when is_binary(name) and name != tried do
     socket = assign(socket, tried: name, q: name, searched?: true)
 
@@ -387,6 +419,11 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
     end
   end
 
+  # The page counted the tools of its own site, so none on All sites.
+  defp findable(%{pick?: true}), do: nil
+  defp findable(%{record: %{ok?: true, result: facts}}), do: facts[:findable]
+  defp findable(_not_read), do: nil
+
   @doc "The words of what the site lets a tool do alone."
   @spec policy_text(atom()) :: String.t()
   def policy_text(:alone), do: gettext("Runs alone")
@@ -407,7 +444,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
       assigns
       |> assign(:site?, is_binary(assigns.context[:site_id]))
       |> assign(:meaning?, ToolVectors.found_by(assigns.context[:site_id]) == :meaning)
-      |> assign(:tools, (assigns.record.ok? && assigns.record.result[:findable]) || nil)
+      |> assign(:tools, findable(assigns))
       |> assign(
         :policy,
         assigns.picked &&
@@ -441,13 +478,14 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
         )}</span>
       </p>
 
-      <div
-        :if={!@site?}
-        class="mt-3 rounded-xl border border-dashed border-[#e1dfd8] px-4 py-5 text-center text-xs font-medium text-[#6f6d68]"
-        data-testid="hub-tryout-site"
-      >
-        {gettext("Pick a site first: a call always runs on one site, as you.")}
-      </div>
+      <Tried.site
+        :if={@pick?}
+        id="hub-tryout-site"
+        user={@master}
+        chosen={@context[:site_id]}
+        told={component()}
+        class="mt-3"
+      />
 
       <form
         :if={@site?}

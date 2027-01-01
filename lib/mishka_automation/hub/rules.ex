@@ -995,16 +995,22 @@ defmodule MishkaAutomation.Hub.Rules do
   ## Live
 
   @doc """
-  Tells the open pages of `site_id` (every site's for nil) that its rules changed:
-  `{:hub_rules, site_id, source}` on `MishkaAutomation.Topics.hub_rules/1`.
+  Tells the open pages of `site_id` (every site's for nil) and a master's on All sites that its rules
+  changed: `{:hub_rules, site_id, source}` on `MishkaAutomation.Topics.hub_rules/1`.
   """
   @spec told(String.t() | nil, atom()) :: :ok
   def told(site_id, source) do
-    site_id
-    |> Topics.hub_rules()
-    |> hd()
-    |> then(&Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, &1, {:hub_rules, site_id, source}))
+    for topic <- told_on(site_id) do
+      Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, topic, {:hub_rules, site_id, source})
+    end
+
+    :ok
   end
+
+  defp told_on(nil), do: Enum.take(Topics.hub_rules(nil), 1)
+
+  defp told_on(site_id),
+    do: Enum.take(Topics.hub_rules(site_id), 1) ++ Enum.drop(Topics.hub_rules(nil), 1)
 
   @doc """
   Subscribes the calling process to what changes the rules of `site_id`: its own topic and All

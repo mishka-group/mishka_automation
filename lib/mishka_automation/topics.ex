@@ -105,10 +105,10 @@ defmodule MishkaAutomation.Topics do
   @doc """
   The hub's rules of a site (#193, `MishkaAutomation.Hub.Rules`): one rule added or taken away
   for the site, its MCPs or its keys, as `{:hub_rules, site_id, source}`; then All sites', whose
-  rules every site reads. `nil` is only All sites'.
+  rules every site reads. `nil` is All sites' and every site's own.
   """
   @spec hub_rules(String.t() | nil) :: [String.t()]
-  def hub_rules(nil), do: ["automation:hub_rules:all"]
+  def hub_rules(nil), do: ["automation:hub_rules:all", "automation:hub_rules:every_site"]
   def hub_rules(site_id), do: ["automation:hub_rules:" <> site_id, "automation:hub_rules:all"]
 
   @doc "The runs of a site: created and updated. `nil` is every site's."

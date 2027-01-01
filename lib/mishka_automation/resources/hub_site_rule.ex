@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomation.HubSiteRule do
   @moduledoc """
-  The hub page's one rules table (#193): every rule that holds on the reader's site (All sites
-  for a master on All sites), the site's own first and the locked ones folded under one row that
+  The hub page's one rules table (#193): every rule that holds on the reader's site (on All sites,
+  a master's own and every site's, each with its site; the Site filter shows what holds on one), the site's own first and the locked ones folded under one row that
   opens them, with tabs that count each place a rule comes from (This site, All sites,
   Extensions, and Archived for the rules taken away, in the words of the CMS's archived lists), a
   search by tool or line, 20 rows at a time.
@@ -25,7 +25,10 @@ defmodule MishkaAutomation.HubSiteRule do
   use Ash.Resource,
     domain: MishkaAutomation,
     extensions: [MishkaGervaz.Resource],
-    fragments: [MishkaAutomation.Resources.Fragments.HubRuleRow],
+    fragments: [
+      MishkaAutomation.Resources.Fragments.HubRuleRow,
+      MishkaAutomation.Resources.Fragments.SiteFilter
+    ],
     primary_read_warning?: false
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -56,9 +59,9 @@ defmodule MishkaAutomation.HubSiteRule do
 
       filters do
         filter :from, :tabs do
-          options fn ->
+          options fn state ->
             [
-              {dgettext("mishka_gervaz", "This site"), "site"},
+              {__MODULE__.sites_tab(state.current_user), "site"},
               {dgettext("mishka_gervaz", "All sites"), "all_sites"},
               {dgettext("mishka_gervaz", "Extensions"), "extension"},
               {dgettext("mishka_gervaz", "Archived"), "taken_away"}
@@ -178,6 +181,7 @@ defmodule MishkaAutomation.HubSiteRule do
       argument :from, :string
       argument :q, :string
       argument :open, :string
+      argument :site, :string
 
       pagination offset?: true,
                  required?: false,
@@ -187,7 +191,7 @@ defmodule MishkaAutomation.HubSiteRule do
 
       prepare fn query, context ->
         rows =
-          {:site, context.actor && context.actor.site_id}
+          {:site, __MODULE__.place(context.actor, Ash.Query.get_argument(query, :site))}
           |> RuleRows.rows(context.actor,
             from: query |> Ash.Query.get_argument(:from) |> __MODULE__.from(),
             q: Ash.Query.get_argument(query, :q),
@@ -212,6 +216,17 @@ defmodule MishkaAutomation.HubSiteRule do
   def counts(_query, context) do
     user = context[:current_user]
     values = context[:filter_values] || %{}
-    RuleRows.counts({:site, user && user.site_id}, user, values[:q])
+    RuleRows.counts({:site, place(user, values[:site])}, user, values[:q])
   end
+
+  @doc "Whose rules the table shows: the reader's own site, or the one a master on All sites keeps it to."
+  @spec place(map() | nil, String.t() | nil) :: String.t() | nil
+  def place(%{site_id: nil}, "" <> site_id) when site_id != "", do: site_id
+  def place(%{site_id: site_id}, _picked), do: site_id
+  def place(nil, _picked), do: nil
+
+  @doc "The name of the tab of the sites' own rules: one site's for its reader, each site's on All sites."
+  @spec sites_tab(map() | nil) :: String.t()
+  def sites_tab(%{site_id: nil}), do: dgettext("mishka_gervaz", "Each site")
+  def sites_tab(_reader), do: dgettext("mishka_gervaz", "This site")
 end

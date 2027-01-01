@@ -42,12 +42,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Clients do
 
   alias MishkaAutomation.{HubClient, Topics}
   alias MishkaAutomationWeb.{Components, PageFilters, Routes}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, UrlNames}
 
   @table "hub-clients-table"
-  @params ~w(state q)
+  @params ~w(state site q)
   @states ~w(connected active revoked)
-  @names [prefix: "hc", filters: [:q, :state]]
+  @names [prefix: "hc", filters: [:q, :site, :state]]
   @card "rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
 
   @impl true
@@ -62,7 +63,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Clients do
 
   @impl true
   def handle_params(params, uri, socket) do
-    own = params |> Map.take(@params) |> Map.filter(fn {_name, value} -> is_binary(value) end)
+    own = Helpers.address(params, @params, ["site"])
     url_state = UrlNames.decode(own, uri, HubClient, @names)
 
     {:noreply, assign(socket, params: own, url_state: url_state)}
@@ -99,6 +100,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Clients do
 
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &Function.identity/1)}
+
+  def handle_info({:page_filter, "site", value}, socket),
+    do: {:noreply, patch(socket, %{"site" => value})}
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
@@ -174,6 +178,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Clients do
                 testid="hub-clients-state"
               />
               <PageFilters.form id="hub-clients-filters-form">
+                <PageFilters.site table={table} testid="hub-clients-filter-site" />
                 <PageFilters.filter table={table} name={:q} testid="hub-clients-filter-q" />
               </PageFilters.form>
             </div>

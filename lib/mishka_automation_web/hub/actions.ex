@@ -392,7 +392,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
 
   defp group_off_text(nil, key) do
     gettext(
-      "On every site that does not set its own, /mcp/{$path} stops answering at once and its keys and sign-ins wait. Nothing is deleted: turn it on again and they work. Pick a site to see its keys.",
+      "On every site that does not set its own, /mcp/{$path} stops answering at once and its keys and sign-ins wait. Nothing is deleted: turn it on again and they work.",
       path: Facts.group_path(key)
     )
   end

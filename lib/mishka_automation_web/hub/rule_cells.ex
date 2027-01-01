@@ -91,11 +91,12 @@ defmodule MishkaAutomationWeb.Hub.RuleCells do
 
   def line(record), do: fold_parts(record)
 
-  @doc "Where a rule comes from, as a small chip, the lock drawn once on a locked rule."
+  @doc "Where a rule comes from, as a small chip (a site by its name on All sites), the lock drawn once on a locked rule."
   def source(%{kind: :rule} = record) do
     assigns = %{
       from: record.from,
       source: record.source,
+      site: record.site_name,
       locked: record.locked,
       mine: record.mine
     }
@@ -113,7 +114,7 @@ defmodule MishkaAutomationWeb.Hub.RuleCells do
       <span :if={@locked} class="inline-flex" data-testid="hub-rule-locked">
         <Components.glyph name="lock" size={11} />
       </span>
-      {from_text(@from, @source)}
+      {@site || from_text(@from, @source)}
     </span>
     """
   end

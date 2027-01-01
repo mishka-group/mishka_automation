@@ -68,7 +68,10 @@ defmodule MishkaAutomation.HubServer do
     notifiers: [Ash.Notifier.PubSub],
     extensions: [AshOban, GuardedStruct.AshResource],
     # The MCP hub page's server form and table, and the reads One server opens one with (#66).
-    fragments: [MishkaAutomation.Resources.Fragments.HubServerAdmin]
+    fragments: [
+      MishkaAutomation.Resources.Fragments.HubServerAdmin,
+      MishkaAutomation.Resources.Fragments.SiteFilter
+    ]
 
   alias MishkaAutomation.Hub.Servers.OpenApi.Description
 

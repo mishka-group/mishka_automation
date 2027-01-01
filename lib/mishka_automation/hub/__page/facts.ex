@@ -60,7 +60,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   alias MishkaAutomation.{HubClient, HubOAuthClient, HubServer}
   alias MishkaAutomation.Resources.Preparations.{HubCallRows, HubClientRows}
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomationWeb.FormState
+  alias MishkaAutomationWeb.{FormState, Helpers}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
@@ -395,38 +395,72 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   `registered` (how many agents registered there, `MishkaAutomation.HubOAuthClient`), and the
   outside servers `actor` may see, each with whether each person signs in there (`per_person`),
   how many people did (`signed_in`) and how long an answer may be before it is shortened
-  (`shorten_after`). Two queries; none on All sites (nil), where a drawer asks to pick a site.
-  """
-  @spec ways_in(map(), String.t() | nil) :: {:ok, map()} | {:error, term()}
-  def ways_in(_actor, nil), do: {:ok, %{registration: false, registered: nil, servers: []}}
+  (`shorten_after`), at most `:most` of them (20), `more?` when others follow; `per_person: true` keeps
+  those where each person signs in. Two queries.
 
-  def ways_in(actor, site_id) do
-    with {:ok, registered} <-
-           Ash.count(HubOAuthClient, tenant: site_id, authorize?: false),
-         {:ok, servers} <-
-           HubServer
-           |> Ash.Query.for_read(:hub_list, %{}, actor: actor, tenant: site_id)
-           |> Ash.Query.unset([:load, :sort])
-           |> Ash.Query.select([:id, :name, :auth, :shorten_after])
-           |> Ash.Query.aggregate(:signed_in, :count, :sign_ins, authorize?: false)
-           |> Ash.Query.sort(name: :asc)
-           |> Ash.read() do
-      {:ok,
-       %{
-         registration: HubSettings.registration?(site_id),
-         registered: registered,
-         servers:
-           for server <- servers do
-             %{
-               id: server.id,
-               name: server.name,
-               per_person: Servers.per_person?(server.auth),
-               signed_in: server.aggregates[:signed_in] || 0,
-               shorten_after: server.shorten_after
-             }
-           end
-       }}
+  On All sites (nil) the servers are every site's, each with its site's name (`site`), by site and name;
+  what each site lets agents do is its own, so `registration` and `registered` are nil there. One query.
+  """
+  @spec ways_in(map(), String.t() | nil, most: pos_integer(), per_person: boolean()) ::
+          {:ok, map()} | {:error, term()}
+  def ways_in(actor, site_id, opts \\ [])
+
+  def ways_in(actor, nil, opts) do
+    servers =
+      HubServer
+      |> Ash.Query.for_read(:master_hub_list, %{}, actor: actor)
+      |> Ash.Query.unset([:load, :sort])
+      |> Ash.Query.load(site: [:name])
+      |> Ash.Query.sort([{"site.name", :asc}, {:name, :asc}, {:id, :asc}])
+
+    with {:ok, found} <- ways_servers(servers, opts),
+         do: {:ok, Map.merge(found, %{registration: nil, registered: nil})}
+  end
+
+  def ways_in(actor, site_id, opts) do
+    servers =
+      HubServer
+      |> Ash.Query.for_read(:hub_list, %{}, actor: actor, tenant: site_id)
+      |> Ash.Query.unset([:load, :sort])
+      |> Ash.Query.sort(name: :asc, id: :asc)
+
+    with {:ok, registered} <- Ash.count(HubOAuthClient, tenant: site_id, authorize?: false),
+         {:ok, found} <- ways_servers(servers, opts) do
+      registration? = HubSettings.registration?(site_id)
+      {:ok, Map.merge(found, %{registration: registration?, registered: registered})}
     end
+  end
+
+  defp ways_servers(query, opts) do
+    with {:ok, %{results: servers, more?: more?}} <-
+           query
+           |> signed_in_at(opts[:per_person] == true)
+           |> Ash.Query.select([:id, :name, :auth, :shorten_after, :site_id])
+           |> Ash.Query.aggregate(:signed_in, :count, :sign_ins,
+             authorize?: false,
+             multitenancy: :bypass
+           )
+           |> Ash.read(page: [limit: Keyword.get(opts, :most, 20), offset: 0]) do
+      {:ok, %{servers: Enum.map(servers, &ways_server/1), more?: more?}}
+    end
+  end
+
+  defp signed_in_at(query, false), do: query
+
+  defp signed_in_at(query, true) do
+    keys = for %{key: key} <- Servers.auths(), Servers.per_person?(key), do: key
+    Ash.Query.filter(query, auth in ^keys)
+  end
+
+  defp ways_server(server) do
+    %{
+      id: server.id,
+      name: server.name,
+      site: Helpers.site_name(server),
+      per_person: Servers.per_person?(server.auth),
+      signed_in: server.aggregates[:signed_in] || 0,
+      shorten_after: server.shorten_after
+    }
   end
 
   @doc """

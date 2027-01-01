@@ -75,7 +75,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
     assigns =
       assigns
       |> assign(:loading?, state.loading == :loading and state.loading_type != :more)
-      |> assign(:filtered?, Enum.any?([:q, :state], &Helpers.filter_value(state, &1)))
+      |> assign(:filtered?, Enum.any?([:q, :site, :state], &Helpers.filter_value(state, &1)))
       |> assign(:card?, Map.has_key?(state.fixed_filters || %{}, :first))
       |> assign(:connected_card?, (state.fixed_filters || %{})[:state] == "connected")
       |> assign(:filter_actions, assigns[:filter_actions] || [])

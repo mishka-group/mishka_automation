@@ -25,7 +25,8 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
 
   A tool that only reads keeps the hub's own Try it (`MishkaAutomationWeb.Hub.Tryout`), which
   calls as the person, read only. The call goes through a hub group that holds the tool
-  and may change things (`MishkaAutomation.Hub.Catalog.groups/0`); a master picks a site first.
+  and may change things (`MishkaAutomation.Hub.Catalog.groups/0`). A call runs on one site: on All sites a
+  master picks it in the window ("Site"), and the call is made as on that site's own page.
 
   The page hands the checked form back (`called/1`); the door is the one place that decides. A
   tool it does not find for the person says why, as the hub's Try it does.
@@ -34,7 +35,7 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
 
   `tool-try-window` (the window's id), `tool-try-args-form` (the form's id),
   `tool-try-result` with `data-tone` `ok`, `asked`, `refused` or `dry` (a dry run that would
-  run), `tool-try-card`, `tool-try-no-site`, `tool-try-call`, `tool-try-dry-run`.
+  run), `tool-try-card`, `tool-try-site`, `tool-try-call`, `tool-try-dry-run`.
   """
 
   use Phoenix.LiveComponent
@@ -42,6 +43,7 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
 
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Group}
   alias MishkaAutomation.Hub.Page.{ToolArgs, ToolInputs}
+  alias MishkaAutomation.Scope
   alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaAutomationWeb.Hub.{Tried, Tryout}
   alias MishkaCmsCore.Localized
@@ -77,7 +79,9 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
        result: nil,
        tool: nil,
        held: nil,
-       keys: []
+       keys: [],
+       pick: nil,
+       pick?: false
      )}
   end
 
@@ -103,14 +107,38 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
 
   def update(%{card_changed: _another}, socket), do: {:ok, socket}
 
-  def update(%{tool: tool, site_id: site_id} = assigns, socket) do
-    asked = {socket.assigns.tool && socket.assigns.tool.name, socket.assigns[:site_id]}
-
+  # Another site is another call: what the window showed goes, and a card it waited for ends.
+  def update(%{site_picked: site_id}, %{assigns: %{pick?: true} = assigns} = socket) do
     new_socket =
-      socket |> assign(assigns) |> held(asked == {tool.name, site_id}) |> closed()
+      socket
+      |> put(nil)
+      |> assign(pick: site_id, site_id: site_id, actor: Scope.on_site(assigns.master, site_id))
+      |> held(false)
 
     {:ok, new_socket}
   end
+
+  def update(%{site_picked: _site_id}, socket), do: {:ok, socket}
+
+  def update(%{tool: tool} = assigns, socket) do
+    asked = {socket.assigns.tool && socket.assigns.tool.name, socket.assigns[:site_id]}
+    %{site_id: site_id} = at = at(assigns, socket.assigns.pick)
+
+    new_socket =
+      socket
+      |> assign(Map.merge(assigns, at))
+      |> held(asked == {tool.name, site_id})
+      |> closed()
+
+    {:ok, new_socket}
+  end
+
+  # Where the call is made and as whom: the page's site, or on All sites the one the master picked here.
+  defp at(%{site_id: nil, actor: %{site_id: nil} = master}, pick),
+    do: %{pick?: true, master: master, site_id: pick, actor: Scope.on_site(master, pick)}
+
+  defp at(%{site_id: site_id, actor: actor}, _pick),
+    do: %{pick?: false, master: nil, site_id: site_id, actor: actor}
 
   # The window was closed: what it showed goes, and a card it waited for ends.
   defp closed(%{assigns: %{open?: false}} = socket), do: put(socket, nil)
@@ -255,13 +283,13 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
         request_close={Windows.ask_close("tool-try-window")}
         class="sm:w-[min(640px,calc(100vw-48px))]"
       >
-        <p
-          :if={is_nil(@site_id)}
-          class="m-0 text-[13px] text-[#6f6d68]"
-          data-testid="tool-try-no-site"
-        >
-          {gettext("Pick a site first: a call runs on one site.")}
-        </p>
+        <Tried.site
+          :if={@pick?}
+          id="tool-try-site"
+          user={@master}
+          chosen={@site_id}
+          told={component()}
+        />
         <Tryout.args_form
           :if={@site_id}
           id="tool-try-args"

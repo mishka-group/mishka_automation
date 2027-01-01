@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Templates.HubServerRows do
     features [:paginate]
   end
 
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, PageFilters, Routes}
   alias MishkaAutomationWeb.Hub.ServerCells
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCore.Runtime.Idna
@@ -52,6 +52,11 @@ defmodule MishkaAutomationWeb.Templates.HubServerRows do
 
     ~H"""
     <div id={@static.id} data-testid="hub-server-table">
+      <PageFilters.site
+        table={%{state: @state, static: @static, myself: @myself}}
+        class={["mx-5 mt-3", PageFilters.beside()]}
+        testid="hub-server-site-filter"
+      />
       <div
         :if={@loading?}
         class="mk-late flex flex-col gap-2 px-5 py-3"
@@ -83,7 +88,8 @@ defmodule MishkaAutomationWeb.Templates.HubServerRows do
         data-testid="hub-server-empty"
       >
         <div class={["text-[14px] font-semibold text-[#17161a]", Components.space_font()]}>
-          {gettext("No outside server yet")}
+          {(Helpers.filter_value(@state, :site) && gettext("No outside server on this site")) ||
+            gettext("No outside server yet")}
         </div>
         <div class="mt-1 text-xs font-medium text-[#6f6d68]">
           {gettext("Add a server to give agents and workflows its tools, behind this hub's rules.")}

@@ -308,9 +308,78 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   @type got :: %{name: String.t(), gets: :yes | :asks | :no, why: atom() | {:needs, [String.t()]}}
 
   @doc """
+  The people of every site who have a live key or sign-in on the MCP of `view`, for a `master` on All sites:
+  each once a site, as `users/1` counts them, with the site's `id` and `name` (`site`), by site and email.
+  `limit` of them, `more?` when others follow, and only the site `of_site` when it is given. Three reads and
+  the sites' names, whatever the number of sites.
+  """
+  @spec users_everywhere(t(), map(), pos_integer(), String.t() | nil) :: %{
+          users: [map()],
+          more?: boolean()
+        }
+  def users_everywhere(%{key: key}, %{site_id: nil} = master, limit, of_site \\ nil) do
+    live = key |> live_clients(master) |> of_site(of_site)
+
+    found =
+      live
+      |> Ash.Query.distinct([:site_id, :user_id])
+      |> Ash.Query.select([:id, :site_id, :user_id])
+      |> Ash.Query.load(site: [:name])
+      |> Ash.Query.sort([{"site.name", :asc}, {"user.email", :asc}, {:id, :asc}])
+      |> Ash.Query.limit(limit + 1)
+      |> Ash.read!(actor: master, authorize?: false)
+
+    shown = Enum.take(found, limit)
+    people = shown |> Enum.map(& &1.user_id) |> people_of()
+    held = held_by(live, shown, master)
+
+    users =
+      for %{user_id: user_id, site_id: site_id} = one <- shown, user = people[user_id] do
+        clients = Map.get(held, {site_id, user_id}, [])
+
+        %{
+          user: user,
+          site: %{id: site_id, name: one.site.name},
+          keys: length(clients),
+          last_used_at: last_used(clients)
+        }
+      end
+
+    %{users: users, more?: length(found) > limit}
+  end
+
+  defp live_clients(key, master) do
+    HubClient
+    |> Ash.Query.for_read(:master_of_calls, %{}, actor: master, authorize?: false)
+    |> Ash.Query.filter(group == ^key and is_nil(revoked_at) and ends_at > now())
+  end
+
+  defp of_site(query, nil), do: query
+  defp of_site(query, site_id), do: Ash.Query.filter(query, site_id == ^site_id)
+
+  defp held_by(_live, [], _master), do: %{}
+
+  defp held_by(live, shown, master) do
+    sites = shown |> Enum.map(& &1.site_id) |> Enum.uniq()
+
+    live
+    |> Ash.Query.filter(site_id in ^sites and user_id in ^Enum.map(shown, & &1.user_id))
+    |> Ash.Query.select([:site_id, :user_id, :last_used_at])
+    |> Ash.read!(actor: master, authorize?: false)
+    |> Enum.group_by(&{&1.site_id, &1.user_id})
+  end
+
+  defp last_used(clients) do
+    case clients |> Enum.map(& &1.last_used_at) |> Enum.reject(&is_nil/1) do
+      [] -> nil
+      used -> Enum.max(used, DateTime)
+    end
+  end
+
+  @doc """
   The people "What I get" offers on `view`: those on its list for an MCP of listed people, else
   the people on its live keys and sign-ins, at most `limit`, by email. The list, then its people
-  with no tenant, so a master on it is among them; none on All sites.
+  with no tenant, so a master on it is among them; none on All sites, where a master picks a site first.
   """
   @spec people(t(), pos_integer()) :: [User.t()]
   def people(view, limit \\ 8)
@@ -335,7 +404,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   hold and when they last used it, with a key that is over by now too, by email: one read of the
   clients and one of their people
   with no tenant (a master's key counts as the badge counts it, `MishkaAutomation.Hub.Numbers`),
-  none on All sites.
+  none on All sites, where `users_everywhere/4` reads them.
   """
   @spec users(t()) :: [
           %{user: User.t(), keys: pos_integer(), last_used_at: DateTime.t() | nil}
@@ -358,12 +427,10 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
     by_person
     |> Enum.filter(fn {user_id, _clients} -> Map.has_key?(people, user_id) end)
     |> Enum.map(fn {user_id, clients} ->
-      used = clients |> Enum.map(& &1.last_used_at) |> Enum.reject(&is_nil/1)
-
       %{
         user: Map.fetch!(people, user_id),
         keys: Enum.count(clients, &live?(&1, now)),
-        last_used_at: (used != [] && Enum.max(used, DateTime)) || nil
+        last_used_at: last_used(clients)
       }
     end)
     |> Enum.sort_by(&to_string(&1.user.email))

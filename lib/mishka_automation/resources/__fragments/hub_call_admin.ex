@@ -72,8 +72,8 @@ defmodule MishkaAutomation.Resources.Fragments.HubCallAdmin do
     end
 
     read :master_numbers do
-      description "Every site's calls at once, for the hub's numbers of a master on All sites (`MishkaAutomation.Hub.Numbers`)."
-      multitenancy :allow_global
+      description "Every site's calls at once, for the hub's numbers of a master on All sites (`MishkaAutomation.Hub.Numbers`), and a tool's calls."
+      multitenancy :bypass_all
       validate {TenantContext, require_master: true}
     end
 

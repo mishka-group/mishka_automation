@@ -15,7 +15,8 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
 
   The site's tool choices are read once (no query, the settings cache), and again when the site
   turns a tool off or sets its policy (the page sends `reread: true`, with the picked person's list
-  read again); the people after the tab opens, one read; a person's list once a pick, one read of
+  read again); the people after the tab opens, one read, on All sites those of the site a master picks
+  there ("Site"), whose own view of the MCP then answers; a person's list once a pick, one read of
   their permissions.
 
   ## Test ids
@@ -34,8 +35,10 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   alias MishkaAutomation.Hub.Page.{Facts, McpPage}
   alias MishkaAutomation.Hub.ToolVectors
   alias MishkaAutomation.People
+  alias MishkaAutomation.Scope
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Control.SitePick
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Library.Page
   alias MishkaCmsCore.Localized
@@ -51,7 +54,8 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
         picked: nil,
         people: AsyncResult.loading(),
         calls: AsyncResult.loading(),
-        gets: nil
+        gets: nil,
+        gets_on: nil
       )
 
     {:ok, new_socket}
@@ -66,6 +70,20 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
 
     {:ok, new_socket}
   end
+
+  def update(%{site_picked: site_id}, %{assigns: %{record: %{site_id: nil}}} = socket) do
+    %{record: view, context: %{actor: master}} = socket.assigns
+    {:ok, on_site} = master |> Scope.on_site(site_id) |> McpPage.read(view.key)
+
+    new_socket =
+      socket
+      |> assign(gets_on: on_site, picked: nil, gets: nil, people: AsyncResult.loading())
+      |> start_people(on_site)
+
+    {:ok, new_socket}
+  end
+
+  def update(%{site_picked: _site_id}, socket), do: {:ok, socket}
 
   def update(assigns, socket) do
     view = assigns.record
@@ -98,12 +116,13 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
 
   defp pages(tools), do: max(1, ceil(length(tools) / @per))
 
-  defp choices(%{site_id: nil} = view), do: {{%{}, MapSet.new(), nil}, view.group}
   defp choices(view), do: {Facts.tool_choices(view.site_id), view.group}
 
   # What the picked person gets, read again after a pick or a change of the site's tool choices;
   # nothing while no one of the people read is picked.
-  defp read_gets(%{assigns: %{picked: id, people: people, record: view}} = socket) do
+  defp read_gets(%{assigns: %{picked: id, people: people} = assigns} = socket) do
+    view = assigns.gets_on || assigns.record
+
     case Enum.find((people.ok? && people.result) || [], &(&1.id == id)) do
       nil ->
         assign(socket, :picked, nil)
@@ -120,7 +139,11 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp read_people(socket, view) do
     socket
     |> assign(:people_of, view.key)
-    |> MishkaGervaz.Messages.assign_async(:people, fn ->
+    |> start_people(view)
+  end
+
+  defp start_people(socket, view) do
+    MishkaGervaz.Messages.assign_async(socket, :people, fn ->
       {:ok, %{people: McpPage.people(view)}}
     end)
   end
@@ -155,6 +178,8 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
         at: assigns.page |> max(1) |> min(pages),
         calls_of: (assigns.calls.ok? && assigns.calls.result) || %{},
         people_list: people,
+        picks?:
+          is_nil(assigns.record.site_id) and match?(%{site_id: nil}, assigns.context[:actor]),
         person: Enum.find(people, &(&1.id == assigns.picked))
       )
 
@@ -175,7 +200,9 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
           <span>{gettext("Tool")}</span>
           <span>{gettext("Source")}</span>
           <span>{gettext("Risk")}</span>
-          <span>{gettext("On this site")}</span>
+          <span>
+            {(@record.site_id && gettext("On this site")) || gettext("On every site")}
+          </span>
           <span>{gettext("Calls today")}</span>
         </div>
         <.link
@@ -282,6 +309,16 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
               )}
             </p>
           </div>
+          <.live_component
+            :if={@picks?}
+            module={SitePick}
+            id="hub-mcp-gets-site"
+            current_user={@context.actor}
+            chosen={@gets_on && @gets_on.site_id}
+            told={{__MODULE__, @id}}
+            every_site={false}
+            testid="hub-mcp-gets-site"
+          />
           <div
             :if={@people_list != []}
             class="flex flex-wrap gap-[3px] rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px]"
@@ -317,7 +354,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
           class="mx-5 mb-4 rounded-xl border border-dashed border-[#e1dfd8] px-4 py-5 text-center text-xs font-medium text-[#6f6d68]"
           data-testid="hub-mcp-gets-none"
         >
-          {none_text(@record)}
+          {none_text(@gets_on || @record)}
         </div>
         <div
           :if={@people_list != [] and is_nil(@person)}
@@ -412,7 +449,9 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp none_text(%{access: :people}),
     do: gettext("Nobody is on its list yet. Add people on the People tab.")
 
-  defp none_text(%{site_id: nil}), do: gettext("Pick a site to see its people.")
+  defp none_text(%{site_id: nil}),
+    do: gettext("A person gets the tools of their own site. Pick it above.")
+
   defp none_text(_view), do: gettext("Nobody has a key or a sign-in on it yet.")
 
   defp policy(%{open?: false}, _policies), do: :no_longer_open

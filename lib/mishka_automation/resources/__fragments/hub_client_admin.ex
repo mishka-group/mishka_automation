@@ -118,8 +118,9 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
     end
 
     read :master_of_calls do
-      description "The clients of calls on any site, by the calls' rows: a master's call log on All sites."
-      multitenancy :bypass
+      description "The clients of calls on any site, by the calls' rows: a master's call log on All sites, and the agents that called a tool."
+      multitenancy :bypass_all
+      pagination offset?: true, countable: true, required?: false
       validate {TenantContext, require_master: true}
     end
   end
@@ -493,6 +494,10 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
             prompt dgettext_noop("mishka_gervaz", "Every client")
           end
         end
+      end
+
+      events do
+        relation_filter MishkaAutomationWeb.PageFilters
       end
 
       hooks do

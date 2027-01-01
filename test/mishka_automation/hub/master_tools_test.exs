@@ -39,6 +39,10 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
     automation:coding_message:list
     automation:coding_task:list
     automation:coding_task:on_machine
+    automation:hub_call:numbers
+    automation:hub_server:hub_list
+    automation:workflow:holding_tool
+    automation:workflow:list
   )
 
   setup do

@@ -1044,6 +1044,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     step_types: ["approval"],
     trigger_types: ["manual"],
     every: true,
+    gone: false,
     only_mine: false,
     only_urgent: false,
     q: "Every",

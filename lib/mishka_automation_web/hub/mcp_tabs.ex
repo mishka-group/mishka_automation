@@ -360,7 +360,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
     known? = origin != ""
     address = Facts.address(origin, view.path)
     name = MishkaAutomation.Hub.Connect.client_name(view.site_id, view.path)
-    shown = if known?, do: address, else: gettext("Pick a site to see its address")
+    shown = if known?, do: address, else: gettext("Not known yet")
 
     assigns =
       assigns

@@ -19,10 +19,10 @@ defmodule MishkaAutomationWeb.Templates.HubCallRows do
   use MishkaCmsCoreWeb.TableTemplate
 
   table_template do
-    features [:paginate]
+    features [:filter, :paginate]
   end
 
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, PageFilters}
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
@@ -52,6 +52,13 @@ defmodule MishkaAutomationWeb.Templates.HubCallRows do
 
     ~H"""
     <div id={@static.id} data-testid="hub-call-table">
+      <PageFilters.site
+        :if={(@state.fixed_filters || %{}) == %{}}
+        table={%{state: @state, static: @static, myself: @myself}}
+        class={["mb-2.5", PageFilters.beside()]}
+        testid="hub-calls-site-filter"
+      />
+
       <div :if={@loading?} class="mk-late flex flex-col gap-1" data-testid="hub-call-skeleton">
         <span :for={_ <- 1..5} class="h-[22px] rounded-[7px] bg-white/10"></span>
       </div>

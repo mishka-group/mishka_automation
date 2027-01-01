@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   ## Test ids
 
   `hub-address` (with `hub-address-url` (`data-known`: false while the site's address is not
-  known, when it says "Pick a site to see its address"), `hub-address-copy`, `hub-address-health` (`data-answer`,
+  known, when it says so), `hub-address-copy`, `hub-address-health` (`data-answer`,
   `data-servers`; "Not reachable" with `data-answer` 0 on a site without the hub, the context's
   `closed`), the agent picker and its lines (`MishkaAutomationWeb.Hub.Connect`),
   `hub-number-<tools|calls|clients|asked>`), `hub-clients` (with `hub-clients-all`, the link to the Clients page),
@@ -102,7 +102,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           data-testid="hub-address-url"
           data-known={to_string(@known?)}
         >
-          {(@known? && breakable(@url)) || gettext("Pick a site to see its address")}
+          {(@known? && breakable(@url)) || gettext("Its address is not known yet")}
         </span>
         <MishkaAutomationWeb.Hub.Cells.master_site :if={!@one_site?} dark />
         <span
@@ -1295,7 +1295,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="min-w-0">
           <div class="text-[13px] font-bold text-[#17161a]">
-            {(@site_id && gettext("Rules of this site")) || gettext("Rules of All sites")}
+            {(@site_id && gettext("Rules of this site")) || gettext("Rules of every site")}
           </div>
           <div class="text-[11.5px] font-medium text-[#6f6d68]">
             {(@site_id &&
@@ -1303,7 +1303,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
                   "The strictest rule wins. Locked rules come from an extension or All sites; add your own for this site."
                 )) ||
               gettext(
-                "The strictest rule wins. A rule here holds on every site, and no site can take it away; extensions' rules are locked."
+                "The strictest rule wins. A rule of All sites holds on every site, and no site can take it away; the others are each site's own, with its name."
               )}
           </div>
         </div>
@@ -1345,7 +1345,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
     assigns =
       assigns
-      |> assign(:asked, facts && is_binary(assigns.context[:site_id]) && facts.numbers.asked)
+      |> assign(:asked, facts && facts.numbers.asked)
       |> assign(:held?, held?)
       |> assign(:resource, HubCall)
 

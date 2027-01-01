@@ -61,7 +61,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   alias MishkaAutomation.Hub.{Open, RuleForm}
   alias MishkaAutomation.Hub.Page.{Facts, McpPage, TakeOffForm}
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, Topics}
-  alias MishkaAutomationWeb.{Components, RecordSite, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
 
   alias MishkaAutomationWeb.Hub.{
     Actions,
@@ -386,10 +386,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
       <RecordPage.not_here
         title={gettext("This MCP is not here")}
         text={
-          RecordSite.why(
-            @current_user,
-            gettext("It may belong to another site, it may be removed, or the address may be wrong.")
-          )
+          gettext("It may belong to another site, it may be removed, or the address may be wrong.")
         }
         back={gettext("Back to the MCP hub")}
         navigate={Routes.hub_path()}
@@ -408,7 +405,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
         :address,
         Facts.address(assigns.origin || "", view.path)
       )
-      |> assign(:site, view.record && MishkaAutomationWeb.Helpers.site_name(view.record))
       |> assign(:state, (view.off? && "off") || McpWindow.state(view.closed?, view.paused?))
       |> assign(:manage?, McpWindow.manage?(assigns.reader))
       |> assign(
@@ -462,12 +458,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
           <Components.chip testid="hub-mcp-reads-chip">
             {(@view.reads_only && gettext("read only")) || gettext("may change things")}
           </Components.chip>
-          <Components.site_label :if={@site} name={@site} testid="hub-mcp-site" />
+          <Components.site_label :if={@whose} name={@whose} testid="hub-mcp-site" />
           <MishkaAutomationWeb.Hub.Cells.master_site :if={is_nil(@view.site_id)} />
         </:pill>
         <:sub>
           <span class={Components.mono_font()} data-testid="hub-mcp-address">
-            {(@origin in [nil, ""] && gettext("Pick a site to see its address")) || @address}
+            {(@origin in [nil, ""] && gettext("Its address is not known yet")) || @address}
           </span>
           <span :if={@view.summary}> · {@view.summary}</span>
           <span :if={@view.built_in?} data-testid="hub-mcp-built-in-note">

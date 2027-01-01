@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubRuleRow do
 
         column :from do
           static true
-          requires [:from, :source, :locked, :mine, :kind]
+          requires [:from, :source, :site_name, :locked, :mine, :kind]
           label fn -> dgettext("mishka_gervaz", "Where from") end
           render &RuleCells.source/1
 
@@ -91,6 +91,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubRuleRow do
     attribute :cap, :atom, public?: true
     attribute :line, :string, public?: true
     attribute :from, :atom, public?: true
+    attribute :site_name, :string, public?: true
     attribute :source, :atom, public?: true
     attribute :mine, :boolean, public?: true
     attribute :locked, :boolean, public?: true

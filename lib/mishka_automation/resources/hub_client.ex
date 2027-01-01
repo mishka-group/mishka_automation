@@ -102,7 +102,10 @@ defmodule MishkaAutomation.HubClient do
     notifiers: [Ash.Notifier.PubSub],
     extensions: [AshOban, AshAuthentication, GuardedStruct.AshResource],
     # The MCP hub page: its Clients table, key form and reads (#181).
-    fragments: [MishkaAutomation.Resources.Fragments.HubClientAdmin]
+    fragments: [
+      MishkaAutomation.Resources.Fragments.HubClientAdmin,
+      MishkaAutomation.Resources.Fragments.SiteFilter
+    ]
 
   use Gettext, backend: MishkaCmsCore.Gettext
 

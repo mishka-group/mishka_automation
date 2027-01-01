@@ -703,7 +703,7 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
   end
 
   describe "Connect and Calls" do
-    test "with no known address it reads Pick a site, with nothing to copy; on a site the address",
+    test "with no known address it says so, with nothing to copy; on a site the address",
          ctx do
       {:ok, record} = McpPage.read(ctx.master, "read")
 
@@ -719,7 +719,7 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
         |> LazyHTML.query(~s([data-testid=hub-mcp-connect-row][data-row=address]))
 
       assert LazyHTML.attribute(row, "data-known") == ["false"]
-      assert LazyHTML.text(row) =~ "Pick a site to see its address"
+      assert LazyHTML.text(row) =~ "Not known yet"
       refute html =~ "hub-mcp-connect-copy"
       refute html =~ "/mcp/read"
 

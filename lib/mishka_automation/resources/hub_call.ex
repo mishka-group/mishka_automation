@@ -76,7 +76,10 @@ defmodule MishkaAutomation.HubCall do
     notifiers: [Ash.Notifier.PubSub],
     extensions: [AshOban],
     # The MCP hub pages: the call log table and its reads (#181, #67).
-    fragments: [MishkaAutomation.Resources.Fragments.HubCallAdmin]
+    fragments: [
+      MishkaAutomation.Resources.Fragments.HubCallAdmin,
+      MishkaAutomation.Resources.Fragments.SiteFilter
+    ]
 
   alias MishkaAutomation.Knowledge.Enricher.PrivateShapes
   alias MishkaAutomation.Resources.Checks.OwnRow

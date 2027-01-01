@@ -33,7 +33,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       it is never shown again, anywhere.
     * Under Try it, Access keys opens the Clients page; OAuth clients, Per-user sign-ins and Long
       results open a drawer that reads what the site has when it opens
-      (`MishkaAutomation.Hub.Page.Facts.ways_in/2`, two queries): the agents signed in (the
+      (`MishkaAutomation.Hub.Page.Facts.ways_in/3`, two queries; for a master on All sites every
+      site's, each with its site, and a Site filter): the agents signed in (the
       Clients table kept to agents), whether agents may register themselves and how many did; the
       outside servers where each person signs in, each with how many did and a link to it; the
       most records a read hands an agent (`MishkaAutomation.Hub.Call.limit/0`) and each outside
@@ -102,13 +103,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Hub.{AnswerSize, Auth, Call, Catalog, Numbers, RuleForm, Rules}
+  alias MishkaAutomation.Hub.{AnswerSize, Auth, Call, Catalog, Numbers, RuleForm, RuleRows, Rules}
   alias MishkaAutomation.Hub.Page.{Facts, LongResultsForm, ToolArgs}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubClient, HubMcp, HubServer, Topics, Wait}
+  alias MishkaAutomation.Scope
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.Control.SitePick
   alias MishkaAutomationWeb.Evals.Pill
 
   alias MishkaAutomationWeb.Hub.{
@@ -123,6 +126,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   }
 
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, Windows}
@@ -136,6 +140,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   @long_window "hub-long-window"
   @key_drawer "hub-key-drawer"
   @drawer "hub-drawer"
+  @ways_most 20
   @limits SidebarMenu.permissions("automation.settings")
   @defaults %{"servers" => "all", "clients" => "connected"}
 
@@ -156,6 +161,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         adding_server?: false,
         shortening?: false,
         ways_in: AsyncResult.loading(),
+        ways_site: nil,
+        ways_most: @ways_most,
         mcp_form: nil
       )
       |> assign(registration?: HubSettings.registration?(user.site_id))
@@ -166,7 +173,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> Windows.attach(start_over: :form_round)
       |> Leave.attach(params: ["add"])
       |> Toast.attach()
-      |> assign(rule_form?: false, rule_edit: nil, agent_source: "all", agent_shown: %{})
+      |> assign(rule_form?: false, rule_edit: nil, rule_site: nil)
+      |> assign(agent_source: "all", agent_shown: %{})
       |> MishkaAutomationWeb.Live.tables(&hub_topics/1, &read_soon/1, halt: false)
 
     # A plugin of "hub:rules" started or stopped changes the card too (the installer's own
@@ -330,11 +338,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     do: {:noreply, Actions.group_on(socket, params)}
 
   def handle_event("hub_rule_new", _params, socket) do
+    user = socket.assigns.current_user
+
     new_socket =
-      case McpWindow.manage?(socket.assigns.current_user) do
+      case McpWindow.manage?(user) do
         true ->
           socket
-          |> assign(rule_form?: true, rule_edit: nil)
+          |> assign(rule_form?: true, rule_edit: nil, rule_site: user.site_id)
           |> update(:form_round, &(&1 + 1))
           |> Windows.open(RuleWindow.id())
 
@@ -368,7 +378,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     user = socket.assigns.current_user
 
     new_socket =
-      case Rules.remove(user, user.site_id, id, params["reason"]) do
+      case on_rule(user, id, &Rules.remove(user, &1, id, params["reason"])) do
         :ok ->
           socket
           |> Toast.push(
@@ -394,7 +404,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     user = socket.assigns.current_user
 
     new_socket =
-      case McpWindow.manage?(user) && Rules.permanent_destroy(user, user.site_id, id) do
+      case McpWindow.manage?(user) && on_rule(user, id, &Rules.permanent_destroy(user, &1, id)) do
         :ok ->
           socket
           |> Toast.push(:ok, gettext("The archived rule is deleted permanently."))
@@ -457,6 +467,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   def handle_event("hub_more", %{"what" => what}, socket) when what in ~w(oauth sign_ins),
     do: {:noreply, more_drawer(socket, what)}
 
+  def handle_event("hub_ways_more", _params, %{assigns: %{drawer: {:more, what}}} = socket) do
+    new_socket = socket |> update(:ways_most, &(&1 + @ways_most)) |> read_ways(what)
+    {:noreply, new_socket}
+  end
+
   def handle_event("hub_server_retry", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, Actions.check_listed(socket, id)}
 
@@ -484,6 +499,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   ## What the page hears
 
   @impl true
+  # The drawer's Site: a master reads every site's, or one's.
+  def handle_info({:site_picked, site_id}, %{assigns: %{drawer: {:more, what}}} = socket) do
+    new_socket =
+      socket
+      |> assign(ways_site: site_id, ways_most: @ways_most)
+      |> read_ways(what)
+
+    {:noreply, new_socket}
+  end
+
   def handle_info({:form_saved, :create, %HubClient{} = client}, socket) do
     new_socket =
       socket
@@ -583,13 +608,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   def handle_info({:row_action, "hub_rule_edit", %{"id" => id}}, socket) when is_binary(id) do
     user = socket.assigns.current_user
-    source = if is_nil(user.site_id), do: :master, else: :site
 
     new_socket =
-      case {McpWindow.manage?(user), Kept.find(user.site_id, id, source)} do
-        {true, {:ok, rule}} ->
+      case {McpWindow.manage?(user), on_rule(user, id, &kept_rule(&1, id))} do
+        {true, {:ok, rule, site_id}} ->
           socket
-          |> assign(rule_form?: true, rule_edit: rule)
+          |> assign(rule_form?: true, rule_edit: rule, rule_site: site_id)
           |> update(:form_round, &(&1 + 1))
           |> Windows.open(RuleWindow.id())
 
@@ -623,7 +647,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     user = socket.assigns.current_user
 
     new_socket =
-      case Rules.restore(user, user.site_id, id) do
+      case on_rule(user, id, &Rules.restore(user, &1, id)) do
         :ok ->
           socket
           |> Toast.push(:ok, gettext("The rule is back. Agents read it on their next call."))
@@ -808,7 +832,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         :if={@rule_form?}
         round={@form_round}
         user={@current_user}
-        site_id={@current_user.site_id}
+        site_id={@rule_site}
         target={@rule_edit && "rule:" <> @rule_edit.id}
         rule={@rule_edit}
       />
@@ -850,6 +874,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
           hub={@hub}
           origin={@origin}
           ways_in={@ways_in}
+          ways_site={@ways_site}
           actor={@current_user}
         />
         <:actions>
@@ -912,16 +937,36 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   end
 
   defp more_drawer(socket, what) do
-    user = socket.assigns.current_user
-
     socket
-    |> assign(:drawer, {:more, what})
-    |> Panel.read(:ways_in, fn -> Facts.ways_in(user, user.site_id) end)
+    |> assign(drawer: {:more, what}, ways_site: nil, ways_most: @ways_most)
+    |> read_ways(what)
     |> Windows.open(@drawer, :drawer)
+  end
+
+  defp read_ways(%{assigns: %{current_user: user, ways_site: picked}} = socket, what) do
+    opts = [most: socket.assigns.ways_most, per_person: what == "sign_ins"]
+    actor = Scope.on_site(user, picked)
+    Panel.read(socket, :ways_in, fn -> Facts.ways_in(actor, actor.site_id, opts) end)
   end
 
   # The banner of a server that does not answer is drawn only while the facts say one does not.
   # The rules changed: the card's facts and the rules table are read again.
+  # A rule is changed on its own site, which its row says: a master on All sites reaches every site's.
+  defp on_rule(%{site_id: nil} = master, id, change) do
+    case RuleRows.site_of_rule(master, id) do
+      {:ok, site_id} -> change.(site_id)
+      {:error, :not_found} -> {:error, :not_found}
+    end
+  end
+
+  defp on_rule(%{site_id: site_id}, _id, change), do: change.(site_id)
+
+  defp kept_rule(site_id, id) do
+    source = if is_nil(site_id), do: :master, else: :site
+
+    with {:ok, rule} <- Kept.find(site_id, id, source), do: {:ok, rule, site_id}
+  end
+
   defp rules_changed(socket) do
     send_update(MishkaGervaz.Table.Web.Live, id: "hub-rules-table", gervaz_refresh: true)
     read_facts(socket)
@@ -1078,22 +1123,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   attr(:hub, AsyncResult, required: true)
   attr(:origin, :string, default: nil)
   attr(:ways_in, AsyncResult, default: nil)
+  attr(:ways_site, :string, default: nil)
   attr(:actor, :map, default: nil)
 
   defp drawer_body(%{drawer: {:more, what}} = assigns) do
-    assigns = assign(assigns, what: what, site?: is_binary(assigns.actor.site_id))
+    site_id = assigns.actor.site_id || assigns.ways_site
+
+    assigns =
+      assign(assigns, what: what, site_id: site_id, master?: is_nil(assigns.actor.site_id))
 
     ~H"""
     <div class="flex flex-col gap-4" data-testid={"hub-drawer-" <> @what}>
       <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">{more_text(@what)}</p>
       <Components.drawer_note :if={@what == "long"} tone={:info} testid="hub-drawer-long-now">
-        {long_now(@actor.site_id)}
+        {long_now(@site_id)}
       </Components.drawer_note>
-      <Components.drawer_note :if={!@site?} tone={:mute}>
-        {gettext("Pick a site first: what an agent may use is each site's own.")}
-      </Components.drawer_note>
-      <Panel.panel :let={ways} :if={@site?} async={@ways_in} key={:ways_in} rows={2}>
-        <.ways what={@what} ways={ways} actor={@actor} />
+      <div :if={@master?} class="flex items-center gap-3" data-testid="hub-drawer-site">
+        <span class="text-[12.5px] font-bold text-[#3a382f]">{gettext("Site")}</span>
+        <.live_component
+          module={SitePick}
+          id="hub-drawer-site-pick"
+          current_user={@actor}
+          chosen={@ways_site || AdminSite.all()}
+          told={true}
+          testid="hub-drawer-site-pick"
+        />
+      </div>
+      <Panel.panel :let={ways} async={@ways_in} key={:ways_in} rows={2}>
+        <.ways what={@what} ways={ways} actor={@actor} site_id={@site_id} />
       </Panel.panel>
     </div>
     """
@@ -1133,52 +1190,62 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       (AnswerSize.of(site_id)[:ends] && gettext("A long text keeps its start and its end.")) ||
         gettext("A long text keeps its start.")
 
-    Enum.join(
-      [tokens, ends, gettext("Who may change the Automation settings changes it here.")],
-      " "
-    )
+    whose = (is_nil(site_id) && [gettext("A site with its own value keeps it.")]) || []
+    who = gettext("Who may change the Automation settings changes it here.")
+
+    Enum.join([tokens, ends] ++ whose ++ [who], " ")
   end
 
   attr(:what, :string, required: true)
   attr(:ways, :map, required: true)
   attr(:actor, :map, required: true)
+  attr(:site_id, :string, default: nil)
 
   # What the site has for one way in: its agents, the servers each person signs in at, or the
   # outside servers' own limits.
   defp ways(%{what: "oauth"} = assigns) do
-    assigns = assign(assigns, :resource, HubClient)
+    kept = Map.reject(%{kind: "agent", site: assigns.site_id}, &is_nil(elem(&1, 1)))
+    assigns = assign(assigns, resource: HubClient, kept: kept)
 
     ~H"""
-    <Components.drawer_rows rows={[
-      {gettext("Agents may register themselves"),
-       (@ways.registration && gettext("On")) || gettext("Off")},
-      {gettext("Agents registered on this site"), Localized.number(@ways.registered)}
-    ]} />
+    <Components.drawer_rows
+      :if={@site_id}
+      rows={[
+        {gettext("Agents may register themselves"),
+         (@ways.registration && gettext("On")) || gettext("Off")},
+        {gettext("Agents registered on this site"), Localized.number(@ways.registered)}
+      ]}
+    />
     <Components.drawer_section title={gettext("Signed in")}>
       <.live_component
         module={MishkaGervaz.Table.Web.Live}
-        id="hub-oauth-agents"
+        id={"hub-oauth-agents-" <> (@site_id || "all")}
         resource={@resource}
         current_user={@actor}
-        fixed_filters={%{kind: "agent"}}
+        fixed_filters={@kept}
       />
     </Components.drawer_section>
     """
   end
 
   defp ways(%{what: "sign_ins"} = assigns) do
-    assigns = assign(assigns, :servers, Enum.filter(assigns.ways.servers, & &1.per_person))
-
     ~H"""
     <Components.drawer_section title={gettext("Servers where each person signs in")}>
       <div class="flex flex-col gap-1.5">
         <.link
-          :for={server <- @servers}
+          :for={server <- @ways.servers}
           navigate={Routes.hub_server_path(server.id)}
           class="mk-row flex items-center justify-between rounded-lg px-1.5 py-[5px] no-underline"
           data-testid="hub-drawer-sign-in-server"
         >
-          <span class="text-[12.5px] font-bold text-[#17161a]">{server.name}</span>
+          <span class="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span class="text-[12.5px] font-bold text-[#17161a]">{server.name}</span>
+            <Components.site_label
+              :if={server.site}
+              name={server.site}
+              testid="hub-drawer-server-site"
+            />
+          </span>
           <span class="text-[11.5px] font-semibold text-[#6f6d68]">
             {gettext(
               ".input {$count :number}\n.match $count\none {{1 person signed in}}\n* {{{$count} people signed in}}",
@@ -1186,9 +1253,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
             )}
           </span>
         </.link>
-        <span :if={@servers == []} class="text-[12px] font-medium text-[#6f6d68]">
-          {gettext("No outside server of this site asks each person to sign in.")}
+        <span :if={@ways.servers == []} class="text-[12px] font-medium text-[#6f6d68]">
+          {(@site_id && gettext("No outside server of this site asks each person to sign in.")) ||
+            gettext("No outside server of any site asks each person to sign in.")}
         </span>
+        <.ways_more :if={@ways.more?} />
       </div>
     </Components.drawer_section>
     """
@@ -1201,13 +1270,35 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         :if={@ways.servers != []}
         rows={
           for server <- @ways.servers,
-              do: {server.name, gettext("{$count} tokens", count: server.shorten_after)}
+              do:
+                {server_name(server), gettext("{$count} tokens", count: server.shorten_after),
+                 "hub-drawer-long-server"}
         }
       />
       <span :if={@ways.servers == []} class="text-[12px] font-medium text-[#6f6d68]">
-        {gettext("No outside server on this site yet.")}
+        {(@site_id && gettext("No outside server on this site yet.")) ||
+          gettext("No outside server on any site yet.")}
       </span>
+      <.ways_more :if={@ways.more?} />
     </Components.drawer_section>
+    """
+  end
+
+  defp server_name(%{name: name, site: nil}), do: name
+  defp server_name(%{name: name, site: site}), do: "#{name} · #{site}"
+
+  defp ways_more(assigns) do
+    ~H"""
+    <div class="flex justify-center pt-2">
+      <button
+        type="button"
+        phx-click="hub_ways_more"
+        class="mk-b2 inline-flex h-8 cursor-pointer items-center rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f]"
+        data-testid="hub-drawer-more"
+      >
+        {gettext("Show more servers")}
+      </button>
+    </div>
     """
   end
 

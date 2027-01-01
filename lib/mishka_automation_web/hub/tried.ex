@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Hub.Tried do
 
   alias MishkaAutomation.Hub.{Archived, Call, Caller, Error, Tool, TriedCard}
   alias MishkaAutomation.Wait
+  alias MishkaAutomationWeb.Control.SitePick
   alias MishkaAutomationWeb.Routes
   alias Phoenix.LiveView.Socket
   alias Phoenix.Socket.Broadcast
@@ -89,6 +90,40 @@ defmodule MishkaAutomationWeb.Hub.Tried do
   defp not_there?({outcome, said}) when outcome in [:failed, :invalid], do: not_there?(said)
   defp not_there?(said) when is_binary(said), do: String.contains?(said, Error.not_there())
   defp not_there?(_another), do: false
+
+  attr(:id, :string, required: true)
+  attr(:user, :map, required: true, doc: "the master on All sites")
+  attr(:chosen, :string, default: nil)
+  attr(:told, :any, required: true, doc: "the component that is sent the pick, `{module, id}`")
+  attr(:class, :string, default: nil)
+
+  @doc """
+  "Site" over a Try it of a page of every site: a call is made on one site, and a master picks which. The
+  component `told` gets it as its `site_picked` (`MishkaAutomationWeb.Control.SitePick`).
+  """
+  def site(assigns) do
+    ~H"""
+    <div
+      class={["mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5", @class]}
+      data-testid={@id}
+      data-picked={to_string(@chosen != nil)}
+    >
+      <span class="text-[12.5px] font-bold text-[#3a382f]">{gettext("Site")}</span>
+      <.live_component
+        module={SitePick}
+        id={@id <> "-pick"}
+        current_user={@user}
+        chosen={@chosen}
+        told={@told}
+        every_site={false}
+        testid={@id <> "-pick"}
+      />
+      <span class="text-[11.5px] font-medium text-[#6f6d68]">
+        {gettext("A call runs on one site, as you.")}
+      </span>
+    </div>
+    """
+  end
 
   attr(:result, :map, required: true)
   attr(:class, :string, required: true)

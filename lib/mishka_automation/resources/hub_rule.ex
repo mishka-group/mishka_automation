@@ -28,6 +28,7 @@ defmodule MishkaAutomation.HubRule do
 
     * `:archived`: the rules of the request's site and All sites' that were taken away, the
       last first; with `mcp_id` or `client_id`, that row's only.
+    * `:master_of_sites`: every site's own rules with their sites, for a master on All sites.
     * `:kept` and `:every_kept`: one scope's live rules (`site_id`, or `mcp_id` or `client_id`
       for one row's), or every scope's, by the system, for the memory.
   """
@@ -72,7 +73,7 @@ defmodule MishkaAutomation.HubRule do
   end
 
   archive do
-    exclude_read_actions([:archived])
+    exclude_read_actions([:archived, :master_of_sites, :master_get])
     exclude_destroy_actions([:forget])
   end
 
@@ -96,6 +97,29 @@ defmodule MishkaAutomation.HubRule do
       description "Every scope's live rules at once, by the system: the first read of `MishkaAutomation.Hub.Rules.Kept` on a node."
       multitenancy :bypass
       prepare build(sort: [inserted_at: :asc, id: :asc])
+    end
+
+    read :master_of_sites do
+      description "Every site's own rules (none of an MCP or a key), the newest first, with their sites: a master on All sites. `gone` reads those taken away."
+      multitenancy :bypass
+      argument :gone, :boolean, allow_nil?: false, default: false
+      validate {TenantContext, require_master: true}
+
+      filter expr(
+               not is_nil(site_id) and is_nil(mcp_id) and is_nil(client_id) and
+                 is_nil(archived_at) == not (^arg(:gone))
+             )
+
+      prepare build(sort: [inserted_at: :desc, id: :desc], load: [:site])
+
+      pagination offset?: true, countable: true, required?: false, default_limit: 20
+    end
+
+    read :master_get do
+      description "One rule of any site by id, a live one or one taken away: a master on All sites."
+      get? true
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
     end
 
     read :archived do

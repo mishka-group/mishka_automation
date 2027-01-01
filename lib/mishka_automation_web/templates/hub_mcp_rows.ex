@@ -41,7 +41,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
   end
 
   alias MishkaAutomation.Hub.Page.McpPage
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, PageFilters, Routes}
   alias MishkaAutomationWeb.Hub.McpWindow
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCore.Localized
@@ -156,6 +156,11 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
             </button>
           </fieldset>
         </form>
+        <PageFilters.site
+          table={%{state: @state, static: @static, myself: @myself}}
+          class={PageFilters.beside()}
+          testid="hub-mcp-site-filter"
+        />
       </div>
       <div class={[
         "grid gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2 text-[10.5px] font-bold whitespace-nowrap uppercase tracking-[0.08em] text-[#8a877f] max-[980px]:hidden",

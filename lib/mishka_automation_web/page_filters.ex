@@ -145,4 +145,26 @@ defmodule MishkaAutomationWeb.PageFilters do
     </div>
     """
   end
+
+  @doc "The classes of a `site/1` that stands beside a template's own search box: its height, and no label over it."
+  @spec beside() :: String.t()
+  def beside,
+    do:
+      "w-[210px] max-[640px]:w-full [&_label]:sr-only [&_input]:h-9 [&_input]:rounded-[11px] [&_input]:border-[#ecebe6] [&_input]:text-[12.5px]"
+
+  @doc """
+  The Site filter of a table (`MishkaAutomation.Resources.Fragments.SiteFilter`), for a master on All sites;
+  nothing for a reader of one site, whose rows are all of it.
+  """
+  attr(:table, :map, required: true)
+  attr(:testid, :string, default: "site-filter")
+  attr(:class, :any, default: nil)
+
+  def site(assigns) do
+    ~H"""
+    <div :if={is_nil(@table.state.current_user.site_id)} class={@class || "contents"}>
+      <.filter table={@table} name={:site} testid={@testid} />
+    </div>
+    """
+  end
 end

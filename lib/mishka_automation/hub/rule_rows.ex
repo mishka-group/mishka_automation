@@ -12,7 +12,9 @@ defmodule MishkaAutomation.Hub.RuleRows do
   A place is a `scope`:
 
     * `{:site, site_id}`: a site's page (nil: All sites, a master's). Its own rules are the
-      site's (All sites' on All sites); All sites' and the extensions' are locked.
+      site's; All sites' and the extensions' are locked. On All sites they are All sites' and then
+      every site's with its name (`site_name`), the newest 500 of them, in one query that the words of
+      `q` narrow.
     * `{:mcp, site_id, key}`: one MCP's Rules tab. Its own rules are the MCP's; the site's, All
       sites' and the extensions' are locked.
     * `{:key, client_id}`: one key's or sign-in's Rules tab, the same with the key's own.
@@ -54,6 +56,7 @@ defmodule MishkaAutomation.Hub.RuleRows do
     "admin:api:automation:hub:manage"
   ]
 
+  @of_sites 500
   @order %{own: 0, site: 1, all_sites: 2, extension: 3, taken_away: 4}
 
   @typedoc "Where a table's rules are read: see the moduledoc."
@@ -80,7 +83,7 @@ defmodule MishkaAutomation.Hub.RuleRows do
     from = Keyword.get(opts, :from)
 
     scope
-    |> every(actor, from == :taken_away)
+    |> every(actor, from == :taken_away, Keyword.get(opts, :q))
     |> searched(Keyword.get(opts, :q))
     |> picked(from, Keyword.get(opts, :open, false))
     |> Enum.with_index(fn row, position -> Map.put(row, :position, position) end)
@@ -92,7 +95,7 @@ defmodule MishkaAutomation.Hub.RuleRows do
   """
   @spec counts(scope(), map() | nil, String.t() | nil) :: %{String.t() => non_neg_integer()}
   def counts(scope, actor, q) do
-    rows = scope |> every(actor, true) |> searched(q)
+    rows = scope |> every(actor, true, q) |> searched(q)
     {gone, live} = Enum.split_with(rows, &(&1.from == :taken_away))
 
     @order
@@ -100,6 +103,15 @@ defmodule MishkaAutomation.Hub.RuleRows do
     |> Map.merge(Enum.frequencies_by(live, &Atom.to_string(&1.from)))
     |> Map.put("", length(live))
     |> Map.put("taken_away", length(gone))
+  end
+
+  @doc "The site the kept rule `id` is of (nil: All sites'), live or taken away, for a master."
+  @spec site_of_rule(map(), String.t()) :: {:ok, String.t() | nil} | {:error, :not_found}
+  def site_of_rule(master, id) do
+    case Ash.get(HubRule, id, action: :master_get, actor: master) do
+      {:ok, %HubRule{site_id: site_id}} -> {:ok, site_id}
+      {:error, _gone} -> {:error, :not_found}
+    end
   end
 
   @doc "Whether `actor` may read the rules of `scope`: the hub's area, and only their own site."
@@ -121,11 +133,60 @@ defmodule MishkaAutomation.Hub.RuleRows do
   # A key is read as the actor, whose policies keep it to their own site.
   defp site_of({:key, _client_id}), do: :read_as_actor
 
-  defp every(scope, actor, gone?) do
+  defp every({:site, nil}, actor, gone?, q) do
+    case readable?({:site, nil}, actor) do
+      true ->
+        {own, others} = {:site, nil} |> live(actor) |> Enum.split_with(& &1.mine)
+
+        taken =
+          if gone?, do: gone({:site, nil}, actor, true) ++ of_sites(actor, true, q), else: []
+
+        own ++ of_sites(actor, false, q) ++ others ++ taken
+
+      false ->
+        []
+    end
+  end
+
+  defp every(scope, actor, gone?, _q) do
     case readable?(scope, actor) do
       true -> scope |> held(actor) |> then(&(listed(&1, actor) ++ gone(&1, actor, gone?)))
       false -> []
     end
+  end
+
+  # Every site's own rules for a master on All sites, each theirs to change on its own site.
+  defp of_sites(master, gone?, q) do
+    from = if gone?, do: :taken_away, else: :site
+    may? = McpWindow.manage?(master)
+
+    HubRule
+    |> Ash.Query.for_read(:master_of_sites, %{gone: gone?}, actor: master, authorize?: false)
+    |> with_words(q)
+    |> Ash.Query.limit(@of_sites)
+    |> Ash.read!()
+    |> Enum.flat_map(fn kept ->
+      case Rules.built(Map.put(kept.rule, "id", kept.id), :site) do
+        {:ok, rule} ->
+          name = kept.site && kept.site.name
+          [%{drawn(rule, from, kept.site_id, fn -> may? end) | site_name: name}]
+
+        {:error, _invalid} ->
+          []
+      end
+    end)
+  end
+
+  defp with_words(query, q) do
+    (q || "")
+    |> String.downcase()
+    |> String.split()
+    |> Enum.reduce(query, fn word, query ->
+      Ash.Query.filter(
+        query,
+        contains(string_downcase(tool), ^word) or contains(string_downcase(line), ^word)
+      )
+    end)
   end
 
   # The rules in force without those of a removed server: one query, only when a rule names a
@@ -193,7 +254,10 @@ defmodule MishkaAutomation.Hub.RuleRows do
   defp placed(:master, _site_id), do: :all_sites
   defp placed(_plugin, _site_id), do: :extension
 
-  defp row(rule, from, actor, owner) do
+  defp row(rule, from, actor, owner),
+    do: drawn(rule, from, owner, fn -> editable?(owner, actor) end)
+
+  defp drawn(rule, from, owner, may?) do
     mine = mine?(from, owner)
     locked = not mine or is_nil(rule.id)
 
@@ -205,9 +269,10 @@ defmodule MishkaAutomation.Hub.RuleRows do
       line: line(rule),
       from: from,
       source: rule.source,
+      site_name: nil,
       mine: mine,
       locked: locked,
-      editable: not locked and editable?(owner, actor),
+      editable: not locked and may?.(),
       kind: :rule,
       alone: false,
       count: nil,
@@ -321,6 +386,7 @@ defmodule MishkaAutomation.Hub.RuleRows do
       line: nil,
       from: nil,
       source: nil,
+      site_name: nil,
       mine: false,
       locked: true,
       editable: false,
