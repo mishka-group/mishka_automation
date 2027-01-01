@@ -13,7 +13,7 @@ defmodule MishkaAutomation.AI.Assistant.Card do
   same card with Yes and No (`read/2`, `answer/3`), so there is one card and two places to answer it.
 
   The answer wakes the run. After a yes the call runs once, as the person who asked. After a no, or when
-  nobody answers in 12 hours, the model is told so and ends its answer, which says it too (`refused/2`).
+  nobody answers in 12 hours, the model is told so and ends its answer, which says it too (`MishkaAutomation.Decisions.Refused`).
   What a yes lets through still goes through the page's own ask: a page that was loaded again while the
   answer worked takes the answer up again (`MishkaAutomation.AI.Assistant.take_up/3`).
 
@@ -30,13 +30,12 @@ defmodule MishkaAutomation.AI.Assistant.Card do
 
   alias MishkaAutomation.AI.Ask
   alias MishkaAutomation.{AssistantMessage, People, Scope, Wait}
-  alias MishkaAutomation.Decisions.Audience
+  alias MishkaAutomation.Decisions.{Audience, Refused}
   alias MishkaAutomation.Decisions.People, as: Answering
   alias MishkaAutomation.Hub.Asked
 
   @answered [:mishka_cms, :automation_card, :answered]
   @hours 12
-  @no gettext_noop("The person said no to this.")
 
   @typedoc "A card as one person reads it: whether they may answer it, and who may."
   @type shown :: %{card: Wait.t(), may?: boolean(), who: String.t()}
@@ -135,65 +134,8 @@ defmodule MishkaAutomation.AI.Assistant.Card do
   defp given(:yes), do: %{"answer" => "approved"}
 
   # A refusal needs words, and the model reads them.
-  defp given(:no), do: %{"answer" => "rejected", "note" => said(@no), "reason_kind" => "other"}
-
-  @doc """
-  Why a part of the answer of the run `run_id` was not done: its newest card nobody said yes to, in a
-  sentence, or nil. At most two reads.
-  """
-  @spec refused(String.t(), String.t()) :: String.t() | nil
-  def refused(run_id, site_id) do
-    Wait
-    |> Ash.Query.for_read(:engine_read, %{}, tenant: site_id, authorize?: false)
-    |> Ash.Query.filter(run_id == ^run_id and kind == :decision)
-    |> Ash.Query.filter(state == :expired or answer_kind == :rejected)
-    |> Ash.Query.sort(inserted_at: :desc)
-    |> Ash.Query.limit(1)
-    |> Ash.read_one!()
-    |> why()
-  end
-
-  defp why(nil), do: nil
-
-  defp why(%{state: :expired} = card),
-    do:
-      plain("default", gettext_noop("Nobody answered in time, so this was not done: {$what}."),
-        what: what(card)
-      )
-
-  defp why(%{answered_by_id: id, answer: answer} = card) do
-    said = said(@no)
-
-    case {[id] |> People.by_id(nil) |> Map.get(id), answer["note"]} do
-      {nil, _note} ->
-        plain("default", gettext_noop("A person said no, so this was not done: {$what}."),
-          what: what(card)
-        )
-
-      {%{name: name}, ^said} ->
-        plain("default", gettext_noop("{$name} said no, so this was not done: {$what}."),
-          name: name,
-          what: what(card)
-        )
-
-      {%{name: name}, note} ->
-        plain(
-          "default",
-          gettext_noop("{$name} said no, so this was not done: {$what}. The reason: {$why}"),
-          name: name,
-          what: what(card),
-          why: note |> to_string() |> String.slice(0, 500)
-        )
-    end
-  end
-
-  # What a yes would have run, as the card said it.
-  defp what(%{decision: decision, title: title}) do
-    case for %{"text" => text} <- List.wrap(decision["next"]), do: text do
-      [] -> title
-      texts -> Enum.join(texts, ", ")
-    end
-  end
+  defp given(:no),
+    do: %{"answer" => "rejected", "note" => Refused.sentence(), "reason_kind" => "other"}
 
   defp said(sentence), do: plain("default", sentence, [])
 end

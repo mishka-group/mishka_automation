@@ -9,6 +9,8 @@ defmodule MishkaAutomation.Coding.Job do
     * always the last #{12} lines of its log, one read, and while it waits for a person what its
       agent asks, with whether the reader may answer it (`MishkaAutomation.Coding.Tasks.Ask.cards/2`),
       two more; while it is ready, whether the machines that may take it are outside their hours, one more;
+    * the Overview: the approved lessons its agent is told, for a reader who may read lessons, one read more for a
+      task that has any;
     * the tab `talk`: the log and what people wrote to the agent as one conversation, one read more;
     * the tab `approvals`: every request of its agent, the newest first, one read more.
 
@@ -20,7 +22,7 @@ defmodule MishkaAutomation.Coding.Job do
   alias MishkaAutomation.Coding.Dispatch.Pushes
   alias MishkaAutomation.Coding.Machines.Open
   alias MishkaAutomation.Coding.Opening
-  alias MishkaAutomation.Coding.Tasks.Ask
+  alias MishkaAutomation.Coding.Tasks.{Ask, Lessons}
   alias MishkaAutomation.{CodingLine, CodingMachine, CodingMessage, CodingTask}
 
   @lines 12
@@ -41,6 +43,7 @@ defmodule MishkaAutomation.Coding.Job do
           ask: %{request: CodingMessage.t(), mine?: boolean(), card_id: String.t() | nil} | nil,
           talk: [said()],
           requests: [CodingMessage.t()],
+          lessons: [map()],
           cards: %{String.t() => String.t()},
           push: {:ok | :error, String.t()} | nil,
           pusher: :agent | :runner | :not_named | :person | nil,
@@ -76,7 +79,15 @@ defmodule MishkaAutomation.Coding.Job do
   @doc "What `user` sees of `task` on `tab`, at most `most` entries of it."
   @spec read(CodingTask.t(), String.t() | nil, map(), pos_integer()) :: t()
   def read(task, tab, user, most) do
-    %{lines: [], ask: ask(task, user), talk: [], requests: [], cards: %{}, more?: false}
+    %{
+      lines: [],
+      ask: ask(task, user),
+      talk: [],
+      requests: [],
+      lessons: [],
+      cards: %{},
+      more?: false
+    }
     |> Map.merge(pushing(task))
     |> Map.put(:held, held(task, user))
     |> Map.merge(tab(tab, task, user, most))
@@ -120,6 +131,9 @@ defmodule MishkaAutomation.Coding.Job do
       more?: length(requests) > most
     }
   end
+
+  defp tab(none, task, user, most) when none in [nil, "overview"],
+    do: "log" |> tab(task, user, most) |> Map.put(:lessons, Lessons.shown(task, user))
 
   defp tab(_another, task, user, _most), do: %{lines: lines(task, user, @lines) |> last()}
 

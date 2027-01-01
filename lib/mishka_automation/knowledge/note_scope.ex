@@ -12,16 +12,20 @@ defmodule MishkaAutomation.Knowledge.NoteScope do
   |---|---|---|
   | `:site` | nothing | everyone who reads the memory |
   | `:project` | `project_id` | the project's people |
+  | `:repository` | `project_id`, and the repository the lesson is about (`about_repository`) | the project's people |
   | `:workflow` | `workflow_id` | the people of the workflow's project |
   | `:run` | `run_id` | the people of the run's project |
   | `:step` | `run_id`, `step_id` | the people of the run's project |
   | `:personal` | its owner, the writer | its owner alone |
 
+  A note of `:repository` is a lesson that came from work on that repository: a coding task of its
+  project on it is given it (`MishkaAutomation.Learning.LessonReach`), and nothing else reads it.
+
   The memory narrows it: a personal memory holds only personal notes, and a project's memory
   only notes of its own project (a note of the site there is read by the project's people).
   """
 
-  @scopes [:site, :project, :workflow, :run, :step, :personal]
+  @scopes [:site, :project, :repository, :workflow, :run, :step, :personal]
   @ids [:project_id, :workflow_id, :run_id, :step_id]
 
   @doc "Every scope, widest first."
@@ -38,6 +42,7 @@ defmodule MishkaAutomation.Knowledge.NoteScope do
   """
   @spec needs(atom()) :: [atom()]
   def needs(:project), do: [:project_id]
+  def needs(:repository), do: [:project_id, :about_repository]
   def needs(:workflow), do: [:workflow_id]
   def needs(:run), do: [:run_id]
   def needs(:step), do: [:run_id, :step_id]
@@ -53,7 +58,7 @@ defmodule MishkaAutomation.Knowledge.NoteScope do
       []
   """
   @spec keeps(atom()) :: [atom()]
-  def keeps(:project), do: [:project_id]
+  def keeps(scope) when scope in [:project, :repository], do: [:project_id]
   def keeps(:workflow), do: [:project_id, :workflow_id]
   def keeps(:run), do: [:project_id, :workflow_id, :run_id]
   def keeps(:step), do: @ids

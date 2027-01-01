@@ -608,7 +608,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
         total: total,
         first: (page - 1) * Page.per() + 1,
         last: min(total, page * Page.per()),
-        asks: Enum.count(assigns.tools, &(&1.policy == :ask)),
+        asks: Enum.count(assigns.tools, &(&1.policy == :ask and not Page.person?(&1))),
         nevers: Enum.count(assigns.tools, &(&1.policy == :never and not Page.person?(&1))),
         persons: Enum.count(assigns.tools, &Page.person?/1),
         counted: Catalog.count(offered),
@@ -628,8 +628,8 @@ defmodule MishkaAutomationWeb.Library.Parts do
           <h2 class={[title_class(), Components.space_font()]}>{gettext("Tools")}</h2>
           <div class={["mt-[3px]", muted()]} data-testid="library-tools-sub">
             {gettext(
-              ".input {$count :number}\n.match $count\none {{What an AI step or a bot may call. {$listed :number} tools are listed below. 1 of them, from {$sources} sources, may be used on {$site} now. Press a name to open it.}}\n* {{What an AI step or a bot may call. {$listed :number} tools are listed below. {$count} of them, from {$sources} sources, may be used on {$site} now. Press a name to open it.}}",
-              sources: @counted.sources,
+              ".input {$count :number}\n.match $count\none {{What an AI step or a bot may call. {$listed :number} tools are listed below. 1 of them, from {$sources}, may be used on {$site} now. Press a name to open it.}}\n* {{What an AI step or a bot may call. {$listed :number} tools are listed below. {$count} of them, from {$sources}, may be used on {$site} now. Press a name to open it.}}",
+              sources: sources_of(@counted.sources, length(@sources)),
               site: @site,
               count: @counted.tools,
               listed: @listed
@@ -755,6 +755,17 @@ defmodule MishkaAutomationWeb.Library.Parts do
   # The page of the server a tool comes from, outside or inside.
   defp server_path(%{server_id: id}) when is_binary(id), do: Routes.hub_server_path(id)
   defp server_path(tool), do: Routes.hub_site_server_path(tool.source || :other)
+
+  # The sources that offer a tool here, out of the ones the source select lists.
+  defp sources_of(all, all),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 source}}\n* {{{$count} sources}}",
+        count: all
+      )
+
+  defp sources_of(offering, all),
+    do: gettext("{$offering} of the {$all} sources", offering: offering, all: all)
 
   # Each source of the tools listed, with how many of its tools are offered and how many listed.
   defp sources(tools, offered) do

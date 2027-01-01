@@ -65,7 +65,10 @@ defmodule MishkaAutomation.Builder.PageDetails do
     do: gettext("Only a page has a title, a description and a share picture of its own.")
 
   defp read(answer, person) do
-    with {:ok, record} <- draft(:read, answer, person), do: {:ok, stands(record)}
+    case draft(:read, answer, person) do
+      {:ok, record} -> {:ok, stands(record)}
+      {:error, sentence} -> {:error, Error.because(sentence)}
+    end
   end
 
   defp draft(why, %{ask: ask, document_kind: kind, document_id: id}, person),

@@ -128,7 +128,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Head do
           </p>
           <.link
             :if={@may_set?}
-            navigate={Routes.settings_path("models")}
+            href={Routes.settings_path("models")}
             data-testid="assistant-model-set"
             class={[Talk.link_class(), "mt-1.5"]}
           >

@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Coding.Step.SessionSetup do
   @moduledoc """
   The Setup of a Coding agent step (`MishkaAutomation.Coding.Step.Session`): the machine or the agent, the task, the
-  values it works with, the skills its agent follows, the fields of its answer, the fix rounds and the hours it waits; and for work on
+  values it works with, the skills its agent follows, whether it is told the approved lessons, the fields of its answer, the fix rounds and the hours it waits; and for work on
   code the connection, the repositories it reaches (`MishkaAutomation.Coding.RepositoryPicker`) and the
   checks. Saved as it is typed (`MishkaAutomation.Builder.Typed`).
   """
@@ -226,6 +226,21 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
           end
         end
 
+        field :lessons, :toggle do
+          readonly &AskSetup.looking?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Read approved lessons") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Its agent is told what people said of earlier work, once somebody approved it as a lesson of this step, this workflow, its repository, its project or the site."
+              )
+            end
+          end
+        end
+
         field :fields, :nested do
           live_errors true
           readonly &AskSetup.looking?/1
@@ -397,6 +412,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
     attribute :input, {:array, :map}, public?: true, default: []
     attribute :fields, {:array, :map}, public?: true, default: []
     attribute :skills, :map, public?: true
+    attribute :lessons, :boolean, public?: true, default: true
     attribute :rounds, :integer, public?: true, constraints: [min: 0, max: 5]
     attribute :hours, :integer, public?: true, constraints: [min: 1, max: 72]
     attribute :trusted, :boolean, public?: true, default: false
@@ -472,6 +488,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
       input: List.wrap(settings["input"]),
       fields: settings["fields"] |> List.wrap() |> Enum.map(&WorkRows.kinded/1),
       skills: %{"skills" => List.wrap(settings["skills"])},
+      lessons: settings["lessons"] != false,
       rounds: settings["rounds"],
       hours: settings["hours"],
       trusted: settings["trusted"] == true
@@ -511,7 +528,9 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   defp setting("skills", %{"skills" => names}) when is_list(names),
     do: {:ok, names |> Enum.filter(&is_binary/1) |> Enum.uniq()}
 
-  defp setting("trusted", value), do: {:ok, value in [true, "true", "on"]}
+  defp setting(switch, value) when switch in ["trusted", "lessons"],
+    do: {:ok, value in [true, "true", "on"]}
+
   defp setting("input", rows), do: {:ok, Rows.kept(rows, &WorkRows.value/1)}
   defp setting("fields", rows), do: {:ok, Rows.kept(rows, &Rows.field/1)}
 
