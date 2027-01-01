@@ -3,6 +3,20 @@
 ## 0.0.1
 
 - Initial version
+- A master on All sites sees every site's data on the Overview's lists, workflows, runs, projects, people, trust, bots, the
+  Library and the MCP hub, each row with its site, and a **Site** filter keeps a list to one site (#448). No page of them
+  asks to pick a site first.
+  - The page of one record (a workflow, a run, a client, a server, a provider and the like) opens for a master whatever the
+    top bar's pick is, and says whose it is.
+  - Library: "Used by" and "Calls" of a tool and of a step type are those of every site. A step type and a tool are tried on
+    the site picked in the window.
+  - MCP hub: the people of an MCP, the servers where each person signs in and the ones that shorten a long answer are those
+    of every site. "Find, describe, call" and "What I get" have a Site field.
+    The table of rules has every site's own rules with the site's name, each changed from its row, and the call log has a
+    Site filter.
+  - Trust: the budgets, the rules of "Never allowed" and the requests have a Site filter too.
+  - Control room: the map draws the model providers and the outside servers of every site, and the running runs stand
+    against the places of every site.
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
 - A role picked under "Add people" of a project is gone after its drawer was closed with Discard.
 - The Overview says what it counts: today's share is of the runs that ended, as the pulse's is, a spend under a dollar

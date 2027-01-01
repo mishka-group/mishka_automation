@@ -19,6 +19,13 @@ grep -rn "# TODO" lib
 
 Every block of every dashboard page updates with no reload. Audit of 2026-12-12; each line is a block that still needs a reload.
 
+## A master on All sites
+
+- [ ] **What stands once per site has no list of sites yet** ([#448](https://github.com/mishka-group/mishka_automation/issues/448)):
+  the switch of a step type, the hub's registration and long results, what each site offers of a tool group, the memory of the Control
+  room, the ways to work of the coding agents and a site's own budget are changed on one site only. They take core's list of sites
+  (`SiteRows`) when it is released.
+
 ## One workflow
 
 ### Overview

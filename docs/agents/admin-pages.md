@@ -79,9 +79,23 @@ may not read or that is gone. Their addresses come from `MishkaAutomationWeb.Rou
 (`workflow_path/2`, `run_path/1`, `step_type_path/1`); no page adds a route or a menu entry of its
 own (`routes.ex` and `sidebar_menu.ex` hold every one).
 
-A page of one site's record mounts `{MishkaAutomationWeb.RecordSite, kind}` before the core's `AdminSite`: a
-master who picks another site in the top bar goes to the record's list, with a line that says whose it was. Its
-`not_here/1` gives its text through `RecordSite.why/2`, which tells a master where to look and nobody else.
+A page of one site's record mounts `{MishkaAutomationWeb.RecordSite, kind}` before the core's `AdminSite`: a master
+opens it whatever the top bar's pick is, All sites too, and it works as that record's site. It says whose it is with
+`Components.site_label` and `@whose`. Nothing of another site opens for a site admin: it is not there.
+
+## A list on All sites
+
+A master on All sites sees every site's rows, never "pick a site":
+
+- each row names its site (`Components.site_label`, or the Site column of a table with columns);
+- the resource takes the fragment `MishkaAutomation.Resources.Fragments.SiteFilter` and the table's template draws it, so
+  the list can be kept to one site; the page keeps `site` in its address (`MishkaAutomationWeb.PageFilters`);
+- a page that is more than one table, a drawer or a window takes its site from
+  `MishkaAutomationWeb.Control.SitePick` (`told:`), and acts as `MishkaAutomation.Scope.on_site/2` says;
+- an action on a row takes the site from the row's record, never from the browser.
+
+`test/mishka_automation_web/all_sites_pages_test.exs` opens every admin page as a master on All sites and fails when one
+asks to pick a site. A new route names the address it is tried at there.
 
 ## One step type and the link to it
 

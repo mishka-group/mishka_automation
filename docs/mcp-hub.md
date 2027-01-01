@@ -226,7 +226,7 @@ extension adds its own part with `MishkaAutomation.Theme.Part`.
 
 ## Make an MCP and a key
 
-1. Open **Automation > MCP hub** (`/admin/dashboard/automation/hub`). A master picks a site first.
+1. Open **Automation > MCP hub** (`/admin/dashboard/automation/hub`). A master on All sites sees every site's clients, MCPs and servers, each with its site.
 2. Use a built-in MCP (such as `all`), or press **New MCP** and tick the tools or whole extensions
    it holds, and who may use it: staff, named people, or open to agents with no key (ADR 0022,
    0024, 0035).
@@ -280,7 +280,7 @@ paths:
               properties: { sku: { type: string }, quantity: { type: integer } }
 ```
 
-1. Open **Automation > MCP hub** and press **Add a server**. A master picks the site first.
+1. Open **Automation > MCP hub** and press **Add a server**. On All sites a master picks the site in the form.
 2. Name it "Shop" and pick **An API as tools**.
 3. Give its **address**, `https://api.example.com/v2`, and the **address of the OpenAPI file**,
    `https://api.example.com/openapi.yaml`.

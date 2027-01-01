@@ -36,8 +36,7 @@ by its key. What a site needs is to stop it answering, and to start it again.
    first.
 5. **Ask first, with the count.** Turning off asks, and on one site names how many live keys and
    sign-ins wait (`Hub.Numbers.by_group/3`). On All sites it counts nothing and says that every
-   site that does not set its own stops answering, and to pick a site to see its keys: the page
-   never draws numbers it did not read.
+   site that does not set its own stops answering: the page never draws numbers it did not read.
 6. **Live.** `Settings.Store` broadcasts `{:automation_settings, site_id, key}` on the site's and
    All sites' topics; the MCPs page and an MCP's page read again on it, so another tab follows.
 

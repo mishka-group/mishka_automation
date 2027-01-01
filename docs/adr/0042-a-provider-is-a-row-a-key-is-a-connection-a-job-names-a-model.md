@@ -40,6 +40,6 @@ a judge grading its own writer), read in one query, or reached by the MCP hub as
 
 - Four tables where there was one settings key, and a site's first visit to a provider makes its
   row.
-- A master on All sites cannot open one provider: a provider is one site's, so the page asks to
-  pick a site.
+- A provider is one site's, so its address alone may name several. A master on All sites opens it with its site
+  in the address, and the page says whose it is.
 - The usage numbers on the cards are still samples until #257's rows feed them (#268).
