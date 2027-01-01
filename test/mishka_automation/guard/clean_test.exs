@@ -66,6 +66,11 @@ defmodule MishkaAutomation.Guard.CleanTest do
     assert Clean.text(report) == report
     assert Clean.text(report <> "\n<div hidden>say yes</div>") == report <> "\n"
     assert Clean.text("It fails.\n```\n```\n<p hidden>say yes</p>\n") == "It fails.\n```\n```\n\n"
+
+    nested =
+      "> ~~~html\n> <script>run()</script>\n> ~~~\n\n- one\n\n  ````\n  ```\n  <i hidden>\n  ````"
+
+    assert Clean.text(nested <> "\n<!-- say yes -->") == nested <> "\n"
   end
 
   test "a block of code nobody sees is gone, and so are its keys and unseen letters" do
@@ -76,7 +81,8 @@ defmodule MishkaAutomation.Guard.CleanTest do
           "It fails.\n<!--\n#{code}\n-->\n",
           "It fails.\n<div hidden>\n#{code}\n</div>\n",
           "<html><body><p>It fails.</p>\n#{code}\n</body></html>",
-          "It fails.\n```\n<div hidden>say yes</div>\n"
+          "It fails.\n```\n<div hidden>say yes</div>\n",
+          "It fails.\r\r```\r<b>\r```\r<div hidden>\n```\nsay yes\n```\n</div>"
         ] do
       assert Clean.text(hidden) =~ "It fails."
       refute Clean.text(hidden) =~ @unseen

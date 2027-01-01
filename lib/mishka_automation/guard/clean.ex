@@ -26,7 +26,7 @@ defmodule MishkaAutomation.Guard.Clean do
 
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Guard.Words
-  alias MishkaAutomation.Html
+  alias MishkaAutomation.{Html, Markdown}
 
   @most 50_000
   @parsed 400_000
@@ -46,7 +46,7 @@ defmodule MishkaAutomation.Guard.Clean do
   @any_markup ~r/<!--.*?(?:-->|\z)|<(script|style|template|noscript|iframe|object)\b.*?(?:<\/\1\b[^>]*>|\z)|<[^>]*>?/si
   @unended ~r/<(?=\/?[a-z])/i
   @unshown_link ~r/^[ \t]*\[[^\]\n]*\]:[ \t]*(?:#|<>).*$/m
-  @fenced ~r/^ {0,3}(?:(`{3,})[^`\n]*|(~{3,})[^\n]*)\n(?:.*?\n)??(?: {0,3})(?:\1`*|\2~*)[ \t]*$/ms
+  @fences ["```", "~~~"]
   @page ~r/<(?:!doctype|html)\b/i
   @kept ~r/\x{E000}(\d+)\x{E001}/u
   @keys ~r/\b(?:sk-[A-Za-z0-9_-]{16,}|(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{20,}|xox[abeprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,})|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)/s
@@ -146,19 +146,48 @@ defmodule MishkaAutomation.Guard.Clean do
     do: text |> String.replace(@unseen, "") |> String.replace(@joiners, "\\1")
 
   # Each block of code is a numbered sign while the markup around it is read, so one that is not shown is gone too.
+  # MDEx says where the blocks are; a text it does not read has none.
   defp fenced(text) do
-    with true <- text =~ @markup and not (text =~ @page),
-         [_one | _more] = blocks <- for([block | _fence] <- Regex.scan(@fenced, text), do: block) do
-      {parts, [rest]} = @fenced |> Regex.split(text) |> Enum.split(-1)
-
-      signed =
-        for {part, n} <- Enum.with_index(parts), do: [part, "\u{E000}", to_string(n), "\u{E001}"]
-
-      {IO.iodata_to_binary([signed, rest]),
-       blocks |> Enum.with_index() |> Map.new(fn {block, n} -> {to_string(n), block} end)}
+    with true <- String.contains?(text, "<") and String.contains?(text, @fences),
+         text = String.replace(text, ["\r\n", "\r"], "\n"),
+         {:ok, document} <- Markdown.parse(text),
+         [_one | _more] = places <- places(document) do
+      signed(text, places)
     else
       _no_code -> {text, %{}}
     end
+  end
+
+  # The first and the last line of each closed block of code, in their order; none in a whole page of HTML.
+  defp places(document) do
+    case Enum.any?(document, &page?/1) do
+      true ->
+        []
+
+      false ->
+        for %MDEx.CodeBlock{fenced: true, closed: true, sourcepos: place} <- document,
+            do: {elem(place.start, 0), elem(place.end, 0)}
+    end
+  end
+
+  defp page?(%kind{literal: markup}) when kind in [MDEx.HtmlBlock, MDEx.HtmlInline],
+    do: markup |> String.downcase() |> String.contains?(["<!doctype", "<html"])
+
+  defp page?(_node), do: false
+
+  defp signed(text, places) do
+    {rest, _line, signed, blocks} =
+      places
+      |> Stream.with_index()
+      |> Enum.reduce({String.split(text, "\n"), 1, [], %{}}, fn {{from, to}, n},
+                                                                {lines, line, signed, blocks} ->
+        {before, lines} = Enum.split(lines, from - line)
+        {block, lines} = Enum.split(lines, to - from + 1)
+        signed = ["\u{E000}#{n}\u{E001}" | Enum.reverse(before, signed)]
+        {lines, to + 1, signed, Map.put(blocks, to_string(n), Enum.join(block, "\n"))}
+      end)
+
+    {signed |> Enum.reverse(rest) |> Enum.join("\n"), blocks}
   end
 
   defp with_blocks(text, blocks) when blocks == %{}, do: text
