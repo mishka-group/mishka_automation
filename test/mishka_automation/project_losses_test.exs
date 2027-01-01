@@ -106,10 +106,12 @@ defmodule MishkaAutomation.ProjectLossesTest do
         MishkaAutomation.SavedTemplate
       ]
 
-      # Its people, whom the window names, and the search index of its notes.
+      # Its people, whom the window names, the search index of its notes, and what the lesson writer made of each
+      # repair: the lessons that came of it are counted as notes.
       named_else = [
         MishkaAutomation.KnowledgeItem,
         MishkaAutomation.KnowledgePiece,
+        MishkaAutomation.LessonReview,
         MishkaAutomation.ProjectMember
       ]
 

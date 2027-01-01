@@ -63,6 +63,7 @@ defmodule MishkaAutomation.StepType.Transform do
 
   alias MishkaAutomation.Knowledge.Capture
   alias MishkaAutomation.Knowledge.Parser.Html
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.StepType.{Condition, Helpers}
   alias MishkaAutomation.Tools.Handed
 
@@ -190,24 +191,36 @@ defmodule MishkaAutomation.StepType.Transform do
   def typed(_settings), do: %{}
 
   @impl Jido.Action
-  def run(%{settings: settings, input: data}, _context),
-    do: {:ok, %{outcome: "ok", output: made(settings, data)}}
+  def run(%{settings: settings, input: data}, context) do
+    most = SiteLimits.page_bytes(context[:site_id])
+    {:ok, %{outcome: "ok", output: made(settings, data, most)}}
+  end
 
   @doc """
   The values `settings` make from the run's `data`, by name; a name whose value the run does not
-  have is left out.
+  have is left out. A page of more than `most` bytes has no words and no links.
   """
-  @spec made(struct() | map() | nil, map()) :: map()
-  def made(%{set: set}, data) when is_map(set) do
+  @spec made(struct() | map() | nil, map(), pos_integer() | nil) :: map()
+  def made(settings, data, most \\ nil)
+
+  def made(%{set: set}, data, most) when is_map(set) do
     Enum.reduce(set, %{}, fn {name, rule}, made ->
-      case value(rule, data) do
+      case of_page(rule, data, most) || value(rule, data) do
         nil -> made
         value -> Map.put(made, to_string(name), value)
       end
     end)
   end
 
-  def made(_settings, _data), do: %{}
+  def made(_settings, _data, _most), do: %{}
+
+  defp of_page(%{"words" => path} = rule, data, most),
+    do: data |> read(path) |> words(most) |> cut(rule["most"]) |> present()
+
+  defp of_page(%{"links" => path, "of" => of} = rule, data, most) when is_binary(of),
+    do: data |> read(path) |> links(of, rule["most"], most)
+
+  defp of_page(_rule, _data, _most), do: nil
 
   defp value(text, data) when is_binary(text),
     do: %{"v" => text} |> Helpers.filled(data) |> Map.get("v") |> present()
@@ -234,11 +247,8 @@ defmodule MishkaAutomation.StepType.Transform do
   defp value(%{"filter" => path, "where" => where}, data) when is_map(where),
     do: data |> read(path) |> kept(where)
 
-  defp value(%{"words" => path} = rule, data),
-    do: data |> read(path) |> words() |> cut(rule["most"]) |> present()
-
-  defp value(%{"links" => path, "of" => of} = rule, data) when is_binary(of),
-    do: data |> read(path) |> links(of, rule["most"])
+  defp value(%{"words" => _path}, _data), do: nil
+  defp value(%{"links" => _path, "of" => of}, _data) when is_binary(of), do: nil
 
   defp value(%{"cut" => path} = rule, data),
     do: data |> read(path) |> shortened(rule["most"]) |> present()
@@ -294,15 +304,15 @@ defmodule MishkaAutomation.StepType.Transform do
 
   defp more(text, _shown, _total, _with), do: text
 
-  defp words(page) when is_binary(page) do
-    case Html.parse(page, %{}) do
+  defp words(page, most) when is_binary(page) do
+    case Html.parse(page, %{most_bytes: most}) do
       {:ok, %{blocks: blocks}} -> Capture.markdown(blocks)
       {:error, _not_text} -> nil
     end
   end
 
-  defp words(value) when is_map(value) or is_list(value), do: JSON.encode!(value)
-  defp words(_none), do: nil
+  defp words(value, _most) when is_map(value) or is_list(value), do: JSON.encode!(value)
+  defp words(_none, _most), do: nil
 
   defp cut(nil, _most), do: nil
 
@@ -350,14 +360,14 @@ defmodule MishkaAutomation.StepType.Transform do
 
   defp first_lines(value, _whole), do: value
 
-  defp links(page, of, most) when is_binary(page) do
-    case MishkaAutomation.Html.document(page) do
-      {:ok, page} -> pages(page, of, most)
+  defp links(page, of, count, most) when is_binary(page) do
+    case MishkaAutomation.Html.document(page, most_bytes: most) do
+      {:ok, page} -> pages(page, of, count)
       {:error, _not_read} -> nil
     end
   end
 
-  defp links(_no_page, _of, _most), do: nil
+  defp links(_no_page, _of, _count, _most), do: nil
 
   defp pages(page, of, most) do
     base = URI.parse(of)

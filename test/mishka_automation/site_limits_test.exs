@@ -31,6 +31,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
   # The settings cache and the app config are every test's; a plugin row rebuilds a global event.
   use MishkaAutomation.Test.Case, async: false
 
+  alias MishkaAutomation.Engine.CallCap
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.Settings.Defaults
 
@@ -326,6 +327,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
                "test_extension.card_hours",
                "at_once",
                "steps_at_once",
+               "calls_at_once",
                "event_depth",
                "refused_before_skip",
                "card_hours",
@@ -353,7 +355,9 @@ defmodule MishkaAutomation.SiteLimitsTest do
                "knowledge_search_days",
                "knowledge_meaning_floor",
                "knowledge_words_weight",
-               "lesson_letters"
+               "lesson_letters",
+               "learning_month",
+               "page_bytes"
              ]
 
       rows = SiteLimits.rows(ctx.site.id)
@@ -363,6 +367,39 @@ defmodule MishkaAutomation.SiteLimitsTest do
 
       assert MishkaCmsCore.Settings.get("automation.test_extension.card_hours", nil, ctx.site.id) ==
                10_800
+    end
+  end
+
+  describe "a server's limit" do
+    setup do
+      on_exit(fn -> Settings.put(CallCap.key(), nil) end)
+      %{master: create_user_with_permissions!(["admin:dashboard:*"])}
+    end
+
+    test "is a row on All sites only, and its words follow the server's database pool", ctx do
+      refute ctx.site.id |> SiteLimits.rows() |> row("calls_on_server")
+
+      assert %{default: 50, max: 1_000, note: note} =
+               row(SiteLimits.rows(nil), "calls_on_server")
+
+      advised = 10 * Defaults.connections()
+      assert unmarked(note) =~ "Advised here: #{advised}"
+      assert unmarked(note) =~ "above #{2 * advised}"
+    end
+
+    test "is kept by a master for every server, never above its ceiling", ctx do
+      rows = SiteLimits.rows(nil)
+
+      assert {:error, %{"calls_on_server" => refused}} =
+               SiteLimits.save(ctx.master, nil, rows, %{"calls_on_server" => 1_001})
+
+      assert unmarked(refused) =~ "Between 1 and"
+      assert {:ok, _values} = SiteLimits.save(ctx.master, nil, rows, %{"calls_on_server" => 120})
+      assert CallCap.get() == 120
+      assert SiteLimits.values(rows, nil)["calls_on_server"] == 120
+
+      assert :ok = SiteLimits.reset(ctx.master, nil, rows)
+      assert CallCap.get() == CallCap.shipped()
     end
   end
 

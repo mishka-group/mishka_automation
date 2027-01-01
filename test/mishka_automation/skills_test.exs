@@ -100,6 +100,27 @@ defmodule MishkaAutomation.SkillsTest do
       assert unmarked(said) =~ "description:"
     end
 
+    test "reads the front matter of a skill however its file was written" do
+      front = "name: house-style\ndescription: How we write."
+      body = "Write short.\n\n---\n\nname: not a setting\n\n---\n\nNever shout."
+      read = {:ok, %{name: "house-style", description: "How we write.", instructions: body}}
+
+      assert Skills.parse("---\n#{front}\n---\n\n#{body}\n") == read
+      assert Skills.parse("---\n#{front}\n---\n#{body}") == read
+
+      windows = String.replace("---\n#{front}\n---\n\n#{body}\n", "\n", "\r\n")
+      assert Skills.parse(windows) == read
+
+      for none <- [body, "\n---\n#{front}\n---\nWrite.", "Write.\r\n---\r\n#{front}\r\n---\r\n"] do
+        assert {:error, "SKILL.md starts with its front matter" <> _how} = Skills.parse(none)
+      end
+
+      for open <- ["---\n#{front}\nWrite.", "---\r\n#{front}"] do
+        assert {:error, "The front matter of SKILL.md has no closing line" <> _it} =
+                 Skills.parse(open)
+      end
+    end
+
     @tag :tmp_dir
     test "a folder takes its skill's name", ctx do
       dir = Path.join(ctx.tmp_dir, "another-name")

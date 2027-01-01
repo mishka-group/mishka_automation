@@ -20,7 +20,9 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Fix rounds after a failed check | `automation.checks.fix_rounds` | rounds | `MishkaAutomation.Engine.StepChecks` |
   | Longest run | `automation.runs.max_seconds` | hours, 0 is no limit | a run as it starts; caps a workflow's own |
   | Runs at once on this site ("on each site" on All sites) | `automation.runs.at_once` | runs | a run as it starts: over it, the run waits its turn (`held`) |
-  | Steps at once on this site ("on each site" on All sites) | `automation.runs.steps_at_once` | steps | a run's or a branch's job as it starts: over it, the job snoozes a few seconds (`MishkaAutomation.Engine.Limits.steps_room/1`) |
+  | Steps at once on this site ("on each site" on All sites) | `automation.runs.steps_at_once` | steps | a run's or a branch's job as it starts: over it, the job snoozes a few seconds (`MishkaAutomation.Engine.Limits.room/1`). A step that waits for a model is none of them |
+  | Model calls at once on this site ("on each site" on All sites) | `automation.ai.calls_at_once` | model calls, 1 to 500 | the same, for the agents and AI steps that wait for a model (`MishkaAutomation.Engine.Lane`) |
+  | Model calls at once on each server (on All sites only) | `automation.calls.node_at_once` | model calls, 1 to 1,000 | the limit of the call lane's queue on each server (`MishkaAutomation.Engine.CallCap`), every site together |
   | Workflows that start each other | `automation.runs.event_depth` | workflows in a row, 0 to 10 | a CMS event a run caused (`MishkaAutomation.Engine.Origin`): deeper, it starts nothing |
   | Refused calls before runs are skipped | `automation.runs.refused_before_skip` | refusals in a row, 1 to 100 | a connection refused to a workflow's runs (`MishkaAutomation.Connection.Skips`): that many in a row, its triggers' starts are skipped; a workflow's own wins |
   | A decision card ends after | `automation.cards.ends_after` | hours | a card as it is given (`MishkaAutomation.Decisions.Settings`) |
@@ -44,6 +46,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Candidates the meaning index looks at | `automation.knowledge.ef_search` | candidates, 40 to 1,000 | the meaning arm's HNSW scan (`hnsw.ef_search`, `MishkaAutomation.Knowledge.Retriever.Meaning`) |
   | Keep the Knowledge search log for | `automation.knowledge.search_days` | days, 30 to 730 | the nightly purge of `MishkaAutomation.KnowledgeSearch` |
   | Closest a meaning hit must be | `automation.knowledge.meaning_floor` | percent, 0 to 90 | the meaning arm: a piece less close is not a hit (`MishkaAutomation.Knowledge.Retriever.Meaning`) |
+  | Largest web page to read | `automation.knowledge.page_bytes` | KB, 500 to 5,000 | each page a person, a source or a step reads as HTML (`MishkaAutomation.Html`), once a run |
   | How much exact words count | `automation.knowledge.words_weight` | percent, 0 to 200 | search's fusion (`MishkaAutomation.Knowledge.Search`); three times as much for a question that names something exactly |
   | Letters of lessons a step reads | `automation.learning.letters` | letters, 500 to 20,000 | an AI step before it asks and a coding task as it is made (`MishkaAutomation.Learning.LessonReach`) |
 
@@ -82,6 +85,8 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Engine.CallCap
+  alias MishkaAutomation.Html
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Settings.Defaults
   alias MishkaCmsCore.Runtime.Setting
@@ -135,6 +140,11 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @lesson_letters "automation.learning.letters"
   @lesson_letters_shipped 3_000
   @lesson_letters_range 500..20_000
+  @learning_month "automation.learning.month_cap"
+  @learning_month_shipped 2
+  @page_bytes "automation.knowledge.page_bytes"
+  # What a page is fetched with at most (`MishkaAutomation.Knowledge.Source.Link`).
+  @page_bytes_top 5_000_000
 
   defmodule Row do
     @moduledoc """
@@ -411,6 +421,30 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     end
   end
 
+  @doc """
+  What writing lessons may spend in a month on `site_id`, in US dollars
+  (`MishkaAutomation.Learning.Writer`): 2 unless set, and 0 switches it off.
+  """
+  @spec learning_month(String.t() | nil) :: Decimal.t()
+  def learning_month(site_id) do
+    case Settings.get(@learning_month, nil, site_id) do
+      dollars when is_integer(dollars) and dollars >= 0 -> Decimal.new(dollars)
+      _unset -> Decimal.new(@learning_month_shipped)
+    end
+  end
+
+  @doc """
+  How many bytes a web page or an uploaded one may have to be read for `site_id` (`MishkaAutomation.Html`): 1 MB unless
+  set, never more than 5 MB. Asked once for a run or a crawl, not for each page.
+  """
+  @spec page_bytes(String.t() | nil) :: pos_integer()
+  def page_bytes(site_id) do
+    case Settings.get(@page_bytes, nil, site_id) do
+      bytes when is_integer(bytes) and bytes > 0 -> min(bytes, @page_bytes_top)
+      _unset -> Html.most_bytes()
+    end
+  end
+
   @doc "Every row of `site_id`'s limits: Automation's first, then each extension's, by `order`."
   @spec rows(String.t() | nil) :: [Row.t()]
   def rows(site_id \\ nil) do
@@ -420,7 +454,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         _nothing -> []
       end
 
-    (own(site_id) ++ Enum.flat_map(added, &built/1))
+    (own(site_id) ++ each_server(site_id) ++ Enum.flat_map(added, &built/1))
     |> Enum.uniq_by(& &1.name)
     |> Enum.sort_by(&{&1.order, &1.name})
   end
@@ -551,6 +585,21 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: 200,
         default: shipped.runs.steps_at_once,
         order: 55
+      },
+      %Row{
+        name: "calls_at_once",
+        key: keys.calls_at_once,
+        type: :integer,
+        label: calls_at_once_label(site_id),
+        note:
+          gettext_noop(
+            "agents and AI steps that wait for a model; each still counts as a run of its workflow and of the site"
+          ),
+        unit: gettext_noop("model calls"),
+        min: 1,
+        max: 500,
+        default: shipped.runs.calls_at_once,
+        order: 56
       },
       %Row{
         name: "event_depth",
@@ -934,9 +983,65 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: @lesson_letters_range.last,
         default: @lesson_letters_shipped,
         order: 230
+      },
+      %Row{
+        name: "learning_month",
+        key: @learning_month,
+        type: :integer,
+        label: gettext_noop("Writing lessons may spend at most a month"),
+        note:
+          gettext_noop(
+            "what the lesson writer costs, which reads what was refused or repaired; 0 switches it off"
+          ),
+        unit: gettext_noop("USD"),
+        min: 0,
+        max: 1000,
+        default: @learning_month_shipped,
+        order: 235
+      },
+      %Row{
+        name: "page_bytes",
+        key: @page_bytes,
+        type: :integer,
+        label: gettext_noop("Largest web page to read"),
+        note:
+          gettext_noop(
+            "1000 KB is 1 MB; a longer page takes more of the server's work, so raise it only for sites you know"
+          ),
+        unit: gettext_noop("KB"),
+        scale: 1000,
+        min: 500,
+        max: div(@page_bytes_top, 1000),
+        default: div(Html.most_bytes(), 1000),
+        order: 240
       }
     ]
   end
+
+  # A server's limit is no site's: only a master sets it, on All sites.
+  defp each_server(nil) do
+    [
+      %Row{
+        name: "calls_on_server",
+        key: CallCap.key(),
+        type: :integer,
+        label: gettext_noop("Model calls at once on each server"),
+        note:
+          gettext(
+            "of every site together, about 5 MB of memory each. Advised here: {$advised}, ten for each database connection; above {$most} they wait for the database",
+            advised: CallCap.advised(),
+            most: CallCap.most()
+          ),
+        unit: gettext_noop("model calls"),
+        min: 1,
+        max: CallCap.ceiling(),
+        default: CallCap.shipped(),
+        order: 56
+      }
+    ]
+  end
+
+  defp each_server(_site_id), do: []
 
   # A site raises its own up to what every site has; past that is a master's, for every site.
   defp answer_ceiling(nil, shipped), do: Map.get(shipped.ceilings, :answer_ms, 5_000)
@@ -952,6 +1057,9 @@ defmodule MishkaAutomation.Settings.SiteLimits do
 
   defp steps_at_once_label(nil), do: gettext_noop("Steps at once on each site")
   defp steps_at_once_label(_site_id), do: gettext_noop("Steps at once on this site")
+
+  defp calls_at_once_label(nil), do: gettext_noop("Model calls at once on each site")
+  defp calls_at_once_label(_site_id), do: gettext_noop("Model calls at once on this site")
 
   @doc "What each row holds for `site_id`, by name, in its unit: the set value, else its default."
   @spec values([Row.t()], String.t() | nil) :: %{String.t() => term()}

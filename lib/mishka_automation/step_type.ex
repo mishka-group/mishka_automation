@@ -84,6 +84,9 @@ defmodule MishkaAutomation.StepType do
       picks "Run it for real" in the step's Sandbox chip: a type that can reach a test place of
       its own (a test chat, a test key). `false` when not given: a step with an effect is only
       written down in the sandbox.
+    * `:lane`: `:call` for a type that mostly waits for an answer from the network, as an agent for its
+      model: its steps then run in a queue of their own (`MishkaAutomation.Engine.Lane`), where a
+      step that waits never holds the place of one that works. `:work` when not given.
     * `:family`: the key of the step family (`MishkaAutomation.StepFamily`) whose shelf it sits
       on, such as `"my_extension.seo"`. It wins over the families' `member?/1`; a key no plugin
       registers is a warning and a failing `MishkaAutomation.Test.StepTypeCase` test, and the
@@ -306,6 +309,11 @@ defmodule MishkaAutomation.StepType do
       default: false,
       derives: "validate(boolean)",
       doc: "Whether a step of it may really run in a sandbox run when its author asks."
+
+    field :lane, atom(),
+      default: :work,
+      derives: "validate(enum=Atom[work::call])",
+      doc: "The lane its steps run in (`MishkaAutomation.Engine.Lane`)."
 
     callback :writes_for, [settings :: struct() | nil], [String.t()],
       optional: true,

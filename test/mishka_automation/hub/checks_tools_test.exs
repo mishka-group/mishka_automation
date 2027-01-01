@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Hub.ChecksToolsTest do
   use MishkaAutomation.Test.HubToolCase
 
   import MishkaAutomation.Test.Knowledge, only: [share_request: 1]
+  import MishkaAutomation.Test.Lessons, only: [evidence: 1]
 
   alias MishkaAutomation.CodingTask
   alias MishkaAutomation.Hub.Catalog
@@ -24,7 +25,7 @@ defmodule MishkaAutomation.Hub.ChecksToolsTest do
   alias MishkaCmsCore.Install.Extensions
 
   @reads ~w(checks.finding checks.findings checks.packs checks.week lessons.active lessons.read)
-  @shop "octo/shop"
+  @shop "github.com/octo/shop"
   @short %{"check" => "rule.length", "options" => %{"path" => "output.text", "most" => 10}}
   @lesson "Write two words at most, as the box of the page holds no more."
   @why "The long text failed the check of the length, the short one passed."
@@ -147,6 +148,11 @@ defmodule MishkaAutomation.Hub.ChecksToolsTest do
 
     note = Ash.get!(KnowledgeNote, id, opts(ctx))
     assert note.state == :needs_approval
+
+    assert [%{kind: :agent, step_id: "write", outside: false, run_id: run_id}] =
+             evidence(%{note_id: id, site_id: ctx.site.id})
+
+    assert run_id == ctx.run.id
   end
 
   test "the lessons of a place are read in the words its steps get, once a person approved them",
@@ -202,7 +208,8 @@ defmodule MishkaAutomation.Hub.ChecksToolsTest do
       %{
         title: "Write it",
         project_id: ctx.project.id,
-        repository: repository,
+        repository: "octo/shop",
+        repository_key: repository,
         run_id: ctx.run.id,
         step_id: "write",
         step_key: "write",

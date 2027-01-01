@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Engine.Restart do
 
     * no job and no step begins on a server that stops (`run/3`, `stopping?/1`): it is left to the next server;
     * a job still at work 8 seconds after the stop began ends its work and puts itself back (`run/3`), for the
-      next server to take at once. That uses up none of its tries.
+      next server to take at once. That uses up none of its tries;
+    * a job of the call lane (`MishkaAutomation.Engine.Lane`) gets the whole grace, less two seconds: what its
+      model answers is paid for.
 
   A step that was cut is as after a crash (`docs/when-a-step-runs-twice.md`): a keyed one is called
   again with its key, one that must not repeat is not called again.
@@ -23,15 +25,26 @@ defmodule MishkaAutomation.Engine.Restart do
   is for a host that gives its server longer. The cut never comes later than two seconds before the grace
   ends, so the grace has to be longer too, and the time the host waits before it kills the server.
 
-  A job looks once a second whether its queue stops (`Oban.check_queue/2`): a message to the queue's own process,
-  no query.
+  A job looks once a second whether its queue stops. That is a message to the queue's own process
+  (`Oban.check_queue/2`), which a call lane of hundreds would flood, so of all the jobs of a queue one asks in a
+  second and keeps what it heard in an ETS row (`open/0`, as the application starts), and the others read that. Before
+  a step begins its job asks for itself.
   """
 
   alias AshOban.Errors.SnoozeJob
+  alias MishkaAutomation.Engine.Lane
 
   @cut_after 8_000
   @margin 2_000
   @look 1_000
+  @looks __MODULE__
+
+  @doc "Makes the table of what each queue last said. `MishkaAutomation.Application` calls it once, and owns it."
+  @spec open() :: :ok
+  def open do
+    @looks = :ets.new(@looks, [:named_table, :public, :set, read_concurrency: true])
+    :ok
+  end
 
   @doc """
   Does `work` for the job whose action has `context`: `{:ok, answer}`, or `{:error, snooze}` when its server
@@ -61,16 +74,54 @@ defmodule MishkaAutomation.Engine.Restart do
 
   @doc "Whether the queue that does the work of `state` (its `:queue`) was told to stop."
   @spec stopping?(map()) :: boolean()
-  def stopping?(%{queue: queue}),
+  def stopping?(%{queue: queue}) when not is_nil(queue),
     do: match?(%{shutdown_started_at: %DateTime{}}, Oban.check_queue(queue: queue))
 
   def stopping?(_no_job), do: false
 
+  @doc "As `stopping?/1`, by what the queue said in the last second."
+  @spec stops?(String.t()) :: boolean()
+  def stops?(queue), do: Oban |> began(queue) |> is_struct(DateTime)
+
+  @doc """
+  When the queue `queue` of the Oban `name` was told to stop, by what it said in the second before `now`, or nil.
+  `ask` is called by one of all who look at the same moment.
+  """
+  @spec began(atom(), String.t(), integer(), (atom(), keyword() -> map() | nil)) ::
+          DateTime.t() | nil
+  def began(
+        name,
+        queue,
+        now \\ System.monotonic_time(:millisecond),
+        ask \\ &Oban.check_queue/2
+      ) do
+    key = {name, queue}
+
+    case :ets.lookup(@looks, key) do
+      [{^key, at, began}] when now - at < @look -> began
+      [{^key, at, began}] -> if mine?(key, at, now, began), do: asked(key, now, ask), else: began
+      [] -> if :ets.insert_new(@looks, {key, now, nil}), do: asked(key, now, ask)
+    end
+  end
+
+  # Of all who find the same old row exactly one puts the new time into it.
+  defp mine?(key, at, now, began),
+    do: :ets.select_replace(@looks, [{{key, at, :_}, [], [{:const, {key, now, began}}]}]) == 1
+
+  defp asked({name, queue} = key, now, ask) do
+    began = name |> ask.(queue: queue) |> told_to_stop()
+    :ets.insert(@looks, {key, now, began})
+    began
+  end
+
+  defp told_to_stop(%{shutdown_started_at: began}), do: began
+  defp told_to_stop(nil), do: nil
+
   @doc """
   How long after the stop began a job is cut, in milliseconds: `cut_after`, and never later than two seconds
-  before the `grace` ends.
+  before the `grace` ends, which is when a job of the call lane is cut (`:infinity`).
   """
-  @spec cut_ms(non_neg_integer(), non_neg_integer()) :: non_neg_integer()
+  @spec cut_ms(non_neg_integer(), timeout()) :: non_neg_integer()
   def cut_ms(grace, cut_after), do: cut_after |> min(grace - @margin) |> max(0)
 
   @doc """
@@ -79,7 +130,7 @@ defmodule MishkaAutomation.Engine.Restart do
   """
   @spec left_ms(Oban.Config.t(), String.t(), non_neg_integer()) :: non_neg_integer()
   def left_ms(conf, queue, ms) do
-    case conf |> queue(queue) |> left(conf, ms) do
+    case conf |> queue(queue) |> told_to_stop() |> left(conf, ms) do
       :goes_on -> 0
       left -> left
     end
@@ -101,8 +152,15 @@ defmodule MishkaAutomation.Engine.Restart do
 
   defp watch(work, job, said) do
     case Task.yield(work, @look) do
-      nil -> work |> looked(left(queue(job), job.conf, cut_after())) |> ended(work, job, said)
-      ended -> ended(ended, work, job, said)
+      nil ->
+        work
+        |> looked(
+          left(began(job.conf.name, job.queue), job.conf, cut_after(Lane.of_queue(job.queue)))
+        )
+        |> ended(work, job, said)
+
+      ended ->
+        ended(ended, work, job, said)
     end
   end
 
@@ -119,14 +177,18 @@ defmodule MishkaAutomation.Engine.Restart do
     put_back()
   end
 
-  defp left(%{shutdown_started_at: %DateTime{} = began}, conf, ms) do
+  defp left(%DateTime{} = began, conf, ms) do
     cut = cut_ms(conf.shutdown_grace_period, ms)
     max(cut - DateTime.diff(DateTime.utc_now(), began, :millisecond), 0)
   end
 
   defp left(_runs, _conf, _ms), do: :goes_on
 
-  defp cut_after,
+  @doc "How long a job of `lane` may go on once the stop began, before `cut_ms/2` holds it to the grace."
+  @spec cut_after(Lane.t()) :: timeout()
+  def cut_after(:call), do: :infinity
+
+  def cut_after(:work),
     do:
       :mishka_automation
       |> Application.get_env(__MODULE__, [])

@@ -9,14 +9,18 @@ defmodule MishkaAutomation.Engine.QueueTime do
   (`attempted_at`), read from Oban's own `[:oban, :job, :start]` event as the core's activity
   source reads it (`MishkaCmsCore.Activity.Sources.Oban.attach/0`). No process: `attach/0` adds a
   telemetry handler that runs in the job's own process. A long wait on `automation` means the
-  engine's clock is late; on `automation_runs`, that steps wait for each other.
+  engine's clock is late; on `automation_runs`, that steps wait for each other; on
+  `automation_calls`, that more agents think than the server lets.
+
+  `behind/2` asks the other way round: how long the first job in line of a queue waits now.
 
   ## Telemetry
 
-  `[:mishka_cms, :automation_queue, :waited]` as a job of `automation`, `automation_runs` or
-  `automation_branches` starts, with the measurement `:wait` (milliseconds) and the metadata
+  `[:mishka_cms, :automation_queue, :waited]` as a job of one of the extension's queues starts, with the measurement `:wait` (milliseconds) and the metadata
   `:queue` (an atom), `:worker` and `:attempt`.
   """
+
+  import Ecto.Query, only: [from: 2]
 
   @handler "mishka-automation-queue-time"
 
@@ -31,6 +35,23 @@ defmodule MishkaAutomation.Engine.QueueTime do
       |> Map.new(fn {queue, _limit} -> {Atom.to_string(queue), queue} end)
 
     :ok = :telemetry.attach(@handler, [:oban, :job, :start], &__MODULE__.handle/4, queues)
+  end
+
+  @doc """
+  How many milliseconds the job of `queue` that is due the longest has waited at `now` for a free place on any
+  server; 0 with none in line. One query, by Oban's own index.
+  """
+  @spec behind(atom(), DateTime.t()) :: non_neg_integer()
+  def behind(queue, now \\ DateTime.utc_now()) do
+    from(j in Oban.Job,
+      where: j.queue == ^Atom.to_string(queue) and j.state == "available",
+      select: min(j.scheduled_at)
+    )
+    |> MishkaAutomation.Repo.one()
+    |> case do
+      nil -> 0
+      due -> max(DateTime.diff(now, due, :millisecond), 0)
+    end
   end
 
   @doc false

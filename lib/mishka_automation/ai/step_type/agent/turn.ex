@@ -34,6 +34,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   waits for room, or one its provider slows down for its time, with nothing of its turn kept: the
   woken piece makes the same turn, after the ones it finds.
 
+  A turn has its row from the moment its model is asked, so a call that was cut off is seen and asked
+  again, and the step's log says so (`MishkaAutomation.AI.StepType.Agent.Asked`).
+
   ## Tools left out
 
   A tool the step names that its model is not given (`MishkaAutomation.AI.StepType.Agent.LeftOut`)
@@ -65,7 +68,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.AI.{Fence, Prompt, Step}
-  alias MishkaAutomation.AI.StepType.Agent.{LeftOut, Review, Tools, Wire}
+  alias MishkaAutomation.AI.StepType.Agent.{Asked, LeftOut, Review, Tools, Wire}
   alias MishkaAutomation.AI.StepType.Extract
   alias MishkaAutomation.Engine.{Hooks, Lines, Piece}
   alias MishkaAutomation.Events
@@ -96,7 +99,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
 
   def run(settings, data, %{run_id: _run_id} = context) do
     Tools.forget()
-    turns = read(context)
+    {turns, cut} = context |> read() |> Asked.found(context, &asked(settings, data, context, &1))
+    context = Map.put(context, :cut, cut)
     fields = fields(settings)
 
     case Tools.plan(settings, context, turns, fields) do
@@ -106,6 +110,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   end
 
   def run(_settings, _data, _context), do: outside()
+
+  # What the call of the turn `number` was asked with, but for its words.
+  defp asked(settings, data, context, number),
+    do: settings |> Step.request(data, context, "", turn: number) |> skilled()
 
   defp outside,
     do: {:error, %{message: gettext("An agent step runs only in a run."), retryable: false}}
@@ -291,7 +299,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         req_llm_opts: [
           mishka_request: %{request | messages: []},
           mishka_hidden: Tools.hidden(plan),
-          mishka_on_chunk: live(context, number)
+          mishka_on_chunk: live(context, number),
+          mishka_on_asked: Asked.mark(context, number)
         ]
       )
       |> Enum.reduce_while(
@@ -323,10 +332,12 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
       :saved ->
         kept = Map.put(kept, :more, more(walked, {settings, turns, number}, context))
         turn = save(current, number, kept, context)
+        :ok = Asked.kept()
         heard = Map.merge(kept, %{answer: answer, new: if(is_nil(current), do: [turn], else: [])})
         went_on(settings, turns, turn, heard, context, plan)
 
       other ->
+        :ok = Asked.lift(context)
         other
     end
   end
@@ -494,7 +505,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         calls: calls(current, kept, states),
         pending: Enum.map(pending, &Map.take(&1, ["id", "tool", "wire", "arguments"])),
         asked_with: if(walked.pending != [], do: %{"piece" => context[:piece_id]}),
-        ran_ms: ran_of(current) + kept.ran
+        ran_ms: ran_of(current) + kept.ran,
+        cut: if(current, do: current.cut, else: context[:cut] || 0)
       }
       |> Map.merge(spent(current, kept))
 
@@ -534,7 +546,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
           cache_read: answer.usage.cache_read,
           cache_write: answer.usage.cache_write,
           cost: dollars(answer.usage.cost || 0),
-          cost_from: answer.usage.cost_from
+          cost_from: answer.usage.cost_from,
+          answered_at: answer.at
         }
 
       _none ->
@@ -554,7 +567,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
       :cache_read,
       :cache_write,
       :cost,
-      :cost_from
+      :cost_from,
+      :answered_at
     ])
   end
 
@@ -691,8 +705,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
 
   # The log's line of each turn, at the time its piece ends. The step's end hands them all once
   # more, and the ones already written are kept as they are, by their key.
-  defp turn_lines(turns),
-    do: Enum.map(turns, &(&1 |> answer_of() |> Step.call_line() |> Map.put(:key, &1.key)))
+  defp turn_lines(turns) do
+    answered = Enum.map(turns, &(&1 |> answer_of() |> Step.call_line() |> Map.put(:key, &1.key)))
+    Asked.lines(turns) ++ answered
+  end
 
   defp ended(%{fields: [_one | _more]}, _turns, _context, _plan, %{capped: nil, answer: nil}),
     do:
@@ -750,7 +766,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         cost_from: turn.cost_from
       },
       fell_back: fell_back(turn.fell_back),
-      at: turn.inserted_at
+      at: turn.answered_at || turn.inserted_at
     }
   end
 
