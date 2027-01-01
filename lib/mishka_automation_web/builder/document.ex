@@ -1680,6 +1680,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   has no steps yet), the start being the one whose line the pipe leaves; a pipe into a group in
   no start's line marks nothing. Each mark names that start's group as its target, so pressing
   the chip takes the reader there (`%{text:, target:}`, `MishkaCmsBuilderWeb.Live.GraphCanvas`).
+  A start that stands alone (`MishkaAutomation.Workflow.Draft.alone/1`) is marked too, "Starts here" on
+  the step a run begins at all the same.
   The builder asks again only when the document changes, so a mark follows an add, a delete and
   an undo.
   """
@@ -1695,10 +1697,20 @@ defmodule MishkaAutomationWeb.Builder.Document do
         key = line_key(lines, Helpers.field(edge, :from)),
         is_binary(key),
         is_binary(line_key(lines, Helpers.field(edge, :to))),
-        reduce: %{} do
+        reduce: begins(draft) do
       marks ->
         mark = %{text: gettext("{$start} joins here", start: names[key]), target: groups[key]}
         Map.update(marks, landing(draft, Helpers.field(edge, :to)), [mark], &(&1 ++ [mark]))
+    end
+  end
+
+  defp begins(draft) do
+    case Draft.alone(draft) do
+      nil ->
+        %{}
+
+      %{start: start, begins: group} ->
+        %{landing(draft, group) => [%{text: gettext("Starts here"), target: start}]}
     end
   end
 

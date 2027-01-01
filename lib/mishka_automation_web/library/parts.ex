@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
   alias MishkaAutomation.Hub.{AloneWhen, Catalog, Rules}
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.PlainWords
+  alias MishkaAutomation.Skills.Categories
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, Routes}
@@ -27,6 +28,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
   alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.JS
 
+  @first_chips 6
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
   @title "m-0 text-base font-semibold tracking-[-0.01em] text-[#17161a]"
   @muted "text-xs font-medium text-[#6f6d68]"
@@ -1079,10 +1081,15 @@ defmodule MishkaAutomationWeb.Library.Parts do
   its steps those that used it and its share the runs of theirs that loaded it. A skill with only a
   draft, or one that is off, says so. On All sites every site's are there, each with its site's
   name. A card opens the skill's page; New skill is only for who may write one (`writer?`).
+
+  The chips are the site's categories in their order (`MishkaAutomation.Skills.Categories.chips/2`):
+  the first six and the picked one, the rest behind "N more categories" (`more_cats?`). Who may write
+  a skill has Manage categories beside them (`MishkaAutomationWeb.Library.CategoryWindow`).
   """
   attr(:skills, :map, required: true)
   attr(:writer?, :boolean, default: true)
   attr(:cat, :string, default: "all")
+  attr(:more_cats?, :boolean, default: false)
   attr(:all?, :boolean, default: false)
   attr(:page, :integer, default: 1)
   attr(:q, :string, default: nil)
@@ -1093,20 +1100,25 @@ defmodule MishkaAutomationWeb.Library.Parts do
   )
 
   def skills(assigns) do
-    %{skills: skills, cat: cat, q: q} = assigns
+    %{skills: skills, q: q} = assigns
+
+    cat =
+      if Enum.any?(skills.categories, &(&1.value == assigns.cat)), do: assigns.cat, else: "all"
+
+    chips = Categories.chips(skills.categories, cat)
+    shown = if assigns.more_cats?, do: chips, else: first_chips(chips, cat)
     paged? = assigns.all? or cat != "all" or not is_nil(q)
 
     assigns =
       assign(assigns,
+        cat: cat,
+        more_chips: length(chips) - length(shown),
         none: no_skills(skills.all, q),
         pages: if(paged?, do: ceil(skills.found / MishkaAutomation.Skills.Page.per()), else: 1),
         more?: skills.all > 7 and cat == "all" and is_nil(q),
         options: [
           %{value: "all", label: gettext("All"), count: skills.all}
-          | for(
-              cat <- MishkaAutomation.Skills.categories(),
-              do: %{value: cat, label: cat_label(cat), count: skills.categories[cat] || 0}
-            )
+          | for(chip <- shown, do: %{value: chip.value, label: chip.name, count: chip.count})
         ]
       )
 
@@ -1125,14 +1137,42 @@ defmodule MishkaAutomationWeb.Library.Parts do
             )}
           </div>
         </div>
-        <Components.segmented
-          options={@options}
-          value={@cat}
-          event="cat"
-          param="cat"
-          label={gettext("Category")}
-          testid="library-cat"
-        />
+        <div class="flex max-w-full flex-wrap items-center gap-2">
+          <Components.segmented
+            options={@options}
+            value={@cat}
+            event="cat"
+            param="cat"
+            label={gettext("Category")}
+            testid="library-cat"
+            wrap={@more_cats?}
+          />
+          <button
+            :if={@more_chips > 0 or @more_cats?}
+            type="button"
+            phx-click="more_cats"
+            aria-expanded={to_string(@more_cats?)}
+            class={b2()}
+            data-testid="library-cat-more"
+          >
+            {if @more_cats?,
+              do: gettext("Fewer categories"),
+              else:
+                gettext(
+                  ".input {$count :number}\n.match $count\none {{1 more category}}\n* {{{$count} more categories}}",
+                  count: @more_chips
+                )}
+          </button>
+          <button
+            :if={@writer?}
+            type="button"
+            phx-click="category_manage"
+            class={b2()}
+            data-testid="library-categories"
+          >
+            {gettext("Manage categories")}
+          </button>
+        </div>
       </div>
       <div class="mt-3.5 grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
         <.link
@@ -1297,8 +1337,11 @@ defmodule MishkaAutomationWeb.Library.Parts do
       back?: true
     }
 
-  defp cat_label("writing"), do: gettext("Writing")
-  defp cat_label("engineering"), do: gettext("Engineering")
-  defp cat_label("support"), do: gettext("Support")
-  defp cat_label(cat), do: cat
+  # The first six, and the picked one wherever it stands.
+  defp first_chips(chips, cat) do
+    chips
+    |> Enum.with_index()
+    |> Enum.filter(fn {chip, at} -> at < @first_chips or chip.value == cat end)
+    |> Enum.map(&elem(&1, 0))
+  end
 end
