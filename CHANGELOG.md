@@ -1032,3 +1032,14 @@
   type meanwhile stays. The gear beside it picks another model for this window. Settings, Models and providers has the job
   "What changed" for the model that writes it, and "Always this model" so nobody picks another. With no model, or the
   budget spent, the spark is pale and says why.
+- A project that only archived workflows hold says why it has no Delete. Its budget is counted in the question before a
+  delete and goes with it; before, it stayed on Autonomy levels.
+- A project's People say of each person whether its decision cards reach them and how far they may raise a level, and the
+  four roles are described there in the words of the page People. "Close" over a role that was picked and not saved asks
+  first.
+- Taking the only publisher of a project away says what that means: only a full admin of Automation or a master can then
+  publish there.
+- "Give access", "Add a role", a role's "Edit" and "Take this role away" are offered to a publisher in their own projects,
+  when they hold the CMS permission for projects; "Remove from Automation" and "Give the roles back" to a full admin of
+  Automation and a master. Before, others were offered them and refused.
+- People opened from an address with a project names it in the Project box. Before, the box said "All projects".
