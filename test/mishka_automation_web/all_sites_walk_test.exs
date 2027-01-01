@@ -163,7 +163,7 @@ defmodule MishkaAutomationWeb.AllSitesWalkTest do
     refute @tool in StandIns.tools_off(nil)
   end
 
-  test "on its site the page is as before, on another site it is not installed", ctx do
+  test "on its site the page names no site, from another pick it says whose it is", ctx do
     other = other_site!()
 
     :ok = AdminSite.keep(ctx.master, ctx.site.id)
@@ -171,6 +171,17 @@ defmodule MishkaAutomationWeb.AllSitesWalkTest do
     refute has_element?(view, "[data-testid=tool-state]", "Not installed")
     refute has_element?(view, "[data-testid=tool-site]")
 
+    :ok = AdminSite.keep(ctx.master, other.id)
+
+    for tab <- [nil | @tabs], site <- [nil, ctx.site.id] do
+      view = opened(ctx.master_conn, address(tab: tab, site: site))
+      assert head_site(view) =~ ctx.site.name
+      refute has_element?(view, "[data-testid=tool-state]", "Not installed")
+    end
+  end
+
+  test "another site's tool is unknown to a site admin, whatever site the address names", ctx do
+    other = other_site!()
     server!(ctx.outside, other, "far")
 
     for tab <- [nil | @tabs] do
@@ -178,11 +189,6 @@ defmodule MishkaAutomationWeb.AllSitesWalkTest do
       assert_unknown(view)
       refute render(view) =~ other.name
     end
-
-    :ok = AdminSite.keep(ctx.master, other.id)
-
-    for tab <- [nil | @tabs],
-        do: ctx.master_conn |> opened(address(tab: tab, site: ctx.site.id)) |> assert_unknown()
   end
 
   defp assert_unknown(view) do
