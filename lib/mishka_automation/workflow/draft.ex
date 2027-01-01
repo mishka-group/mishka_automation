@@ -677,11 +677,12 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp check_pipes(pipes, by_key, steps, start_groups) do
     filled = by_key |> Map.values() |> filled(steps)
+    split = for %{type: "fan_out", group: group} <- steps, into: MapSet.new(), do: group
 
     pipes
     |> Enum.with_index(1)
     |> Enum.flat_map(fn {pipe, n} ->
-      pipe_errors(pipe, n, by_key, {filled, start_groups, pipes})
+      pipe_errors(pipe, n, by_key, split, {filled, start_groups, pipes})
     end)
   end
 
@@ -959,11 +960,11 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp top_key(%{"key" => key, "parent" => nil}), do: key
   defp top_key(_group), do: nil
 
-  defp pipe_errors(pipe, n, by_key, {_filled, _starts, pipes} = filled) do
+  defp pipe_errors(pipe, n, by_key, split, {_filled, _starts, pipes} = filled) do
     [
       kind_error(pipe, n) || any_failure_error(pipe, n),
       tone_error(pipe, n),
-      otherwise_error(pipe, n, pipes, by_key),
+      otherwise_error(pipe, n, pipes, by_key, pipe.from in split),
       paths_error(pipe, n, pipes, Defaults.max_paths()),
       loop_error(pipe, n, Defaults.loop_ceiling()),
       child_error(pipe, n, by_key) || joins_error(pipe, n, by_key, filled)
@@ -1062,23 +1063,30 @@ defmodule MishkaAutomation.Workflow.Draft do
   end
 
   # A group has one Otherwise line (kind `always`, no condition) on each outcome: a run takes it
-  # when no condition line beside it holds, so a second could never be told apart.
-  defp otherwise_error(pipe, n, pipes, by_key) do
+  # when no condition line beside it holds, so a second could never be told apart. Who put a Fan out in the
+  # group (`split?`) wants both at once, which one group set to Together does.
+  defp otherwise_error(pipe, n, pipes, by_key, split?) do
     earlier = Enum.take(pipes, n - 1)
 
     case otherwise?(pipe) and Enum.any?(earlier, &(path?(&1, pipe) and otherwise?(&1))) do
       true ->
-        message =
-          gettext("{$group} already has an Otherwise line. Give this one a condition.",
-            group: group_name(by_key[pipe.from], pipe.from)
-          )
-
-        error(:pipes, message, pipe: n, rule: "paths")
+        name = group_name(by_key[pipe.from], pipe.from)
+        error(:pipes, second_otherwise(name, split?), pipe: n, rule: "paths")
 
       false ->
         nil
     end
   end
+
+  defp second_otherwise(name, false),
+    do: gettext("{$group} already has an Otherwise line. Give this one a condition.", group: name)
+
+  defp second_otherwise(name, true),
+    do:
+      gettext(
+        "{$group} already has an Otherwise line. To run steps side by side, put them in one group and set it to Together.",
+        group: name
+      )
 
   # At most `groups.max_paths` condition lines out of a group on one outcome, when a developer set
   # a limit (`MishkaAutomation.Settings.Defaults.max_paths/0`); none by default.

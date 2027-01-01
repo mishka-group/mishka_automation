@@ -397,6 +397,29 @@ defmodule MishkaAutomation.Triggers.FireTest do
       assert Enum.find(runs(ctx), &(&1.id == fired.run_id)).state == :waiting
     end
 
+    test "while Automation is off a held run does not begin when a place is free, and begins once it is on",
+         ctx do
+      Settings.put(Defaults.setting_keys().at_once, 1, site_id: ctx.site.id)
+      ref = watch_telemetry([ReleaseHeld.released_event()])
+      first = MishkaAutomation.start_run!(%{workflow_id: ctx.workflow.id}, opts(ctx))
+      second = MishkaAutomation.start_run!(%{workflow_id: ctx.workflow.id}, opts(ctx))
+      assert {first.state, second.state} == {:queued, :held}
+      second_id = second.id
+
+      {:ok, _why} = Switch.off(ctx.admin, ctx.site.id, "We move tonight")
+      MishkaAutomation.cancel_run!(first, opts(ctx))
+      Engine.drain()
+      assert :ok = ReleaseHeld.release(ctx.site.id, net?: true)
+
+      assert MishkaAutomation.get_run!(second.id, opts(ctx)).state == :held
+      refute_received {[:mishka_cms, :automation_run, :released], ^ref, _, _}
+
+      :ok = Switch.on(ctx.admin, ctx.site.id)
+      assert :ok = ReleaseHeld.release(ctx.site.id, net?: true)
+
+      assert_received {[:mishka_cms, :automation_run, :released], ^ref, _, %{run_id: ^second_id}}
+    end
+
     test "a run started while another runs is held for the site at once, and starts when that one ends",
          ctx do
       Settings.put(Defaults.setting_keys().at_once, 1, site_id: ctx.site.id)

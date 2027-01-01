@@ -334,7 +334,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   def handle_info({:site_picked, Workflow, site_id}, socket) do
     defaults =
       socket.assigns.new_defaults
-      |> Map.merge(site_defaults(socket.assigns.current_user, site_id))
+      |> Map.merge(site_defaults(socket.assigns.current_user, site_id, filtered(socket)))
       |> Map.put(:drafter, Drafter.ready(site_id))
 
     if defaults.project_id,
@@ -905,7 +905,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   # What the New workflow form offers on the site it works in: whether the site has a project the
   # person may make a workflow in (else it names a new one), and whether they may make one. A site
   # admin's form knows its site at once; a master's once a site is picked in it.
-  defp new_defaults(user, site_id) do
+  defp new_defaults(user, site_id, filtered \\ nil) do
     base = %{
       new_project: Project.default_name(),
       owner_id: user.id,
@@ -914,14 +914,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
     case site_id do
       nil -> Map.put(base, :gallery, Pickers.gallery(user, nil))
-      site_id -> Map.merge(base, site_defaults(user, site_id))
+      site_id -> Map.merge(base, site_defaults(user, site_id, filtered))
     end
   end
 
   # Read each time the form opens and each time a master picks a site, so a project made since
   # (by the first workflow, or on the Projects page) is picked, never named again as a new one.
-  defp site_defaults(user, site_id) do
-    project = Pickers.default_project(user, site_id)
+  # A list that shows one project offers that one first.
+  defp site_defaults(user, site_id, filtered) do
+    project =
+      (filtered && Pickers.default_project(user, site_id, [filtered])) ||
+        Pickers.default_project(user, site_id)
+
     first? = project == nil and not Project.any?(site_id)
 
     %{
@@ -935,6 +939,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     }
   end
 
+  defp filtered(%{assigns: %{params: params}}), do: Params.uuid(params["project"])
+  defp filtered(_before_the_address), do: nil
+
   # The site has projects, and none is theirs: one more "General" could not be told from the first.
   defp new_project(_user, true), do: Project.default_name()
 
@@ -942,7 +949,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     do: "#{Project.default_name()} (#{user |> People.display() |> String.slice(0, 40)})"
 
   defp fresh_defaults(%{assigns: %{current_user: user, new_defaults: was}} = socket) do
-    defaults = new_defaults(user, was[:site_id] || user.site_id)
+    defaults = new_defaults(user, was[:site_id] || user.site_id, filtered(socket))
     assign(socket, :new_defaults, Map.put(defaults, :drafter, Drafter.ready(was[:site_id])))
   end
 

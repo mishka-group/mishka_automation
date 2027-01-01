@@ -518,6 +518,11 @@ defmodule MishkaAutomation.StepTypesTest do
                exec(HealthCheck, check)
     end
 
+    test "an address with a value in braces is sent to the field that takes one" do
+      assert {:error, refused} = HealthCheck.info().settings.builder(%{"url" => "{{input.page}}"})
+      assert inspect(refused) =~ "Address from an earlier step"
+    end
+
     test "a site that moved is as well as the page it moved to, unless the redirect is expected" do
       moved!()
       check = %{"url" => @public <> "/old", "contains" => "moved"}

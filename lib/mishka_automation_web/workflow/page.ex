@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
+  require Logger
 
   alias MishkaAutomation.{Budget, ConnectionCall, Plugins, Run, StepRun, Version, Wait, Workflow}
   alias MishkaAutomation.Builder.{Publishing, WhatChanged}
@@ -110,7 +111,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
         workflow
         |> Ash.Resource.put_metadata(:budget?, budget?)
-        |> Ash.Resource.put_metadata(:evals, Proof.suite(workflow, actor))
+        |> Ash.Resource.put_metadata(:evals, evals(workflow, actor))
 
       false ->
         workflow
@@ -118,6 +119,21 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   defp budgeted(workflow, _actor), do: workflow
+
+  # The list of a draft leaves its eval suite out when it cannot be read; the tab that shows it says so.
+  defp evals(workflow, actor) do
+    case Proof.fetch_suite(workflow, actor) do
+      {:ok, suite} ->
+        suite
+
+      {:error, _error} ->
+        Logger.warning(
+          "[mishka_automation] the eval suite of workflow #{workflow.id} could not be read, so its page leaves it out"
+        )
+
+        nil
+    end
+  end
 
   # The connection a workflow skips its runs for (ADR 0020), for the banner's link: one more
   # query, only while it skips, and only when the reader may read the connection.
@@ -825,7 +841,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp state_look(%{shown_state: :running, going_count: 0, latest_run: %{state: :held}}),
     do: Design.run_state(:held)
 
-  defp state_look(%{shown_state: state}), do: Design.workflow_state(state || :paused)
+  defp state_look(%{shown_state: :archived}), do: Design.workflow_state(:archived)
+  defp state_look(workflow), do: WorkflowParts.state(workflow)
 
   defp refused_words(:skip, workflow),
     do:
@@ -943,8 +960,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     missing? = is_binary(workflow.needs_text)
 
     %{
-      kind: healthy_kind(run, missing?),
-      title: healthy_title(run, missing?),
+      kind: healthy_kind(run, missing? or WorkflowParts.never_ran?(workflow)),
+      title: healthy_title(run, missing? or WorkflowParts.never_ran?(workflow)),
       text: Enum.join(stopped_why(run) ++ [counted(workflow)], " ")
     }
   end
@@ -1165,8 +1182,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   # A run a person stopped, by saying no to its card or by pressing Stop, is neither well nor failed.
   # While something is missing, the banner over this one says what waits, so this one only tells of
-  # the last run and never says "Healthy" under it.
-  defp healthy_kind(%{shown_state: state}, _missing?) when state in [:warned, :stopped], do: state
+  # the last run and never says "Healthy" under it; nor does it of a workflow that never ran.
+  defp healthy_kind(%{shown_state: state}, _plain?) when state in [:warned, :stopped], do: state
   defp healthy_kind(_run, true), do: :last_run
   defp healthy_kind(_run, false), do: :healthy
 

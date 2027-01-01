@@ -154,6 +154,30 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=lane-step-fetch]", words("Not tried yet"))
   end
 
+  test "a draft with an AI step opens when its eval suites cannot be read, and leaves them out",
+       ctx do
+    ask = %{
+      "id" => "write",
+      "group" => "main",
+      "type" => "ai.generate",
+      "name" => "Write",
+      "settings" => %{"prompt" => "Write it."}
+    }
+
+    draft = Map.update!(@draft, "steps", &[ask | &1])
+    workflow = create_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    rename!("mishka_automation_eval_suites", "mishka_automation_eval_suites_gone")
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        view = open(ctx.conn, workflow)
+        assert has_element?(view, "[data-testid=workflow-to-do-budget]")
+        refute has_element?(view, "[data-testid=workflow-to-do-evals]")
+      end)
+
+    assert log =~ "the eval suite of workflow #{workflow.id} could not be read"
+  end
+
   test "a draft with an AI step: its month budget, its evals and its checks are on its list",
        ctx do
     ask = %{
@@ -860,7 +884,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     refute has_element?(view, "[data-testid=workflow-run-now]")
 
     view |> element("[data-testid=workflow-banner-resume]") |> render_click()
-    assert has_element?(view, "[data-testid=workflow-state]", "Healthy")
+    assert has_element?(view, "[data-testid=workflow-state]", "Not run yet")
   end
 
   test "the banner stays when the tab changes", ctx do
@@ -2056,6 +2080,51 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       view = open(ctx.conn, workflow)
       assert has_element?(view, fact, words("v1 · published 3 hr. ago · draft has changes"))
+    end
+
+    test "a save says in the activity log who changed which settings, and none when nothing changed",
+         ctx do
+      workflow = draft!(ctx)
+
+      lines = fn more ->
+        %{site_id: ctx.site.id, limit: 20, resource: to_string(MishkaAutomation.Workflow)}
+        |> Map.merge(more)
+        |> MishkaCmsCore.Activity.Query.page()
+      end
+
+      view = build_conn_for_host() |> log_in(ctx.admin) |> settings(workflow)
+      save_settings(view, %{})
+      assert lines.(%{}) == []
+
+      save_settings(view, %{"description" => "Every Monday.", "keep_days" => "30"})
+      assert [line] = lines.(%{})
+      assert {line.action, line.severity} == {:workflow_settings_changed, :info}
+      assert line.user_id == ctx.admin.id
+
+      assert unmarked(line.message) ==
+               "Weekly digest: its settings were changed: What it does, Keep run records for."
+
+      assert line.link == MishkaAutomationWeb.Routes.workflow_path(workflow.id, "settings")
+      assert [_line] = lines.(%{severity: "info"})
+      assert lines.(%{severity: "warn"}) == []
+    end
+
+    test "a save keeps the draft the builder saved after the page was read", ctx do
+      read = draft!(ctx)
+      newer = put_in(read.draft, ["steps", Access.at(0), "name"], "Renamed step")
+      {:ok, _newer} = MishkaAutomation.Scope.update(read, :save_draft, %{draft: newer}, ctx.admin)
+
+      {:ok, saved} =
+        MishkaAutomation.Scope.update(
+          read,
+          :update_settings,
+          %{name: "Monday digest", description: "Sends it."},
+          ctx.admin
+        )
+
+      assert %{"steps" => [%{"name" => "Renamed step"}, _ask], "meta" => meta} = saved.draft
+      assert %{"name" => "Monday digest", "description" => "Sends it."} = meta
+      assert saved.name == "Monday digest"
     end
 
     test "who answers its cards can be emptied, and a draft says nothing of a publish", ctx do
@@ -3517,7 +3586,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     test "a run starting elsewhere moves the banner and the lane without a reload", ctx do
       workflow = live!(ctx)
       view = open(ctx.conn, workflow)
-      assert has_element?(view, "[data-testid=workflow-state]", "Healthy")
+      assert has_element?(view, "[data-testid=workflow-state]", "Not run yet")
 
       ref = watch_telemetry([LivePage.settled_event()])
       start_run!(%{workflow_id: workflow.id}, ctx.opts)

@@ -215,15 +215,34 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   @doc """
   The "last" line of a trigger card: the later of when it last fired (`last_fired_at`) and when a
-  run last began at its start outside the sandbox (`last_run_at`, when loaded), or "never".
+  run last began at its start outside the sandbox (`last_run_at`, when loaded), or "never". A run in
+  memory leaves neither, so a workflow that runs there says when it last ran (`in_memory_at`,
+  `MishkaAutomation.Memory.Stats.last_at/2`), when that is later.
   """
-  @spec last(MishkaAutomation.Trigger.t()) :: String.t()
-  def last(trigger) do
-    case [trigger.last_fired_at, last_run_at(trigger)] |> Enum.reject(&is_nil/1) do
-      [] -> gettext("last: never")
-      times -> gettext("last: {$when}", when: WorkflowParts.ago(Enum.max(times, DateTime)))
+  @spec last(MishkaAutomation.Trigger.t(), DateTime.t() | nil) :: String.t()
+  def last(trigger, in_memory_at \\ nil) do
+    durable = [trigger.last_fired_at, last_run_at(trigger)] |> Enum.reject(&is_nil/1)
+
+    case Enum.max(List.wrap(in_memory_at) ++ durable, DateTime, fn -> nil end) do
+      nil ->
+        gettext("last: never")
+
+      ^in_memory_at ->
+        gettext("last run in memory: {$when}", when: WorkflowParts.ago(in_memory_at))
+
+      at ->
+        gettext("last: {$when}", when: WorkflowParts.ago(at))
     end
   end
+
+  @doc """
+  Why no start of `workflow` starts anything now, which its cards say in place of when they fire next:
+  it is archived or paused; nil when they do.
+  """
+  @spec rests(map()) :: String.t() | nil
+  def rests(%{state: :archived}), do: gettext("archived: it starts nothing")
+  def rests(%{state: :paused}), do: gettext("paused: it starts nothing")
+  def rests(_workflow), do: nil
 
   defp last_run_at(%{last_run_at: %DateTime{} = at}), do: at
   defp last_run_at(_trigger), do: nil

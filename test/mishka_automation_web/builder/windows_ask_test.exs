@@ -139,6 +139,12 @@ defmodule MishkaAutomationWeb.Builder.WindowsAskTest do
 
     roll_back.(one)
 
+    # Escape presses the button with this mark and leaves the History sheet open.
+    assert has_element?(
+             view,
+             "[data-pb-modal] [data-testid=builder-roll-back-cancel][data-pb-cancel]"
+           )
+
     view
     |> form(asked <> " form", %{"form" => %{"reason" => "Three broke it"}})
     |> render_change()

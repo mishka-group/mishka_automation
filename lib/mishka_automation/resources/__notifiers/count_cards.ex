@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
   changes, its site's open cards (those that wait for their note's owner alone apart,
   `MishkaAutomation.Decisions.Audience.unasked/0`) are counted once, after the commit, and put in the core's
   `MishkaCmsCore.Sidebar.Counts` (`automation.decisions`, amber above zero). A new card also tells
-  the people who may answer it (`MishkaAutomation.Decisions.Notices.new_card/1`), and after any change but
+  the people who may answer it (`MishkaAutomation.Decisions.Notices.new_card/1`), one that no longer waits
+  has those notices taken back (`Notices.take_back/1`), and after any change but
   a reminder and an added line, which let the card wait as it did, the unread reminders of the site say
   what waits now (`Notices.settle_reminders/1`).
 
@@ -40,6 +41,7 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
   def notify(%Notification{action: %{type: type, name: name}, data: %{kind: :decision} = wait})
       when type in [:create, :update] do
     if type == :create, do: Notices.new_card(wait)
+    if type == :update and wait.state != :open, do: Notices.take_back(wait)
     count(wait.site_id)
     if name not in [:remind, :agent_add_line], do: Notices.settle_reminders(wait.site_id)
     :ok
