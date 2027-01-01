@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.Workflow.RuleWindowTest do
 
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Workflow.Trust
+  alias MishkaAutomationWeb.Templates.WorkflowParts
 
   @root "/admin/dashboard/automation/workflows"
   @areas ["admin:dashboard:automation:workflow", "admin:dashboard:automation:project"]
@@ -134,6 +135,26 @@ defmodule MishkaAutomationWeb.Workflow.RuleWindowTest do
     save(view, %{"runs" => "40", "in_a_row" => "25", "drop_after" => "2", "drop_checks" => "1"})
     assert has_element?(view, @card <> "[data-own=true]")
     assert %{"runs" => 40, "drop_checks" => 1} = rule(ctx)
+  end
+
+  test "the card says the days and what a good run is in the words of New workflow", ctx do
+    view = open(ctx, ctx.admin)
+    help = WorkflowParts.level_help()
+
+    assert has_element?(
+             view,
+             @card <> " [data-testid=trust-rule-days]",
+             words(
+               "The runs must spread over at least 1 day, and none may have failed in the last 7 days."
+             )
+           )
+
+    assert %{current_user: ctx.admin, defaults: %{}, field_values: %{}}
+           |> WorkflowParts.new_level_note()
+           |> String.ends_with?(WorkflowParts.days_words(Trust.rule(ctx.site.id)))
+
+    assert has_element?(view, "[data-testid=trust-rule-help] > summary", words(help.title))
+    assert has_element?(view, "[data-testid=trust-rule-help] > p", words(help.text))
   end
 
   test "while it is failing the window says no number can be easier", ctx do

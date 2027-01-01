@@ -85,6 +85,13 @@
 - A workflow may have its own rule to go up and to drop, on its Trust tab: the runs before it may ask, the last ones in a
   row, and the failed or held runs that lower it. It wins over the site's. A publisher sets one as strict as the site's or
   stricter; an easier number takes a master or the site's owner, a reason, and a workflow that is not failing. The level
+  - It refuses more runs in a row than runs, in the same words as a workflow's own rule. Before, it saved them and went by
+    the smaller number without a word.
+  - Each change of a site's rule is in the level history too, under Rule, with who made it and the numbers before and
+    after. Hosts run `mix ash.codegen` and `mix ash.migrate`: a line of the history may have no level now.
+- A workflow's Trust tab says over how many days its runs must spread and since when none may have failed, and has the help
+  "What is a good run, and who says yes?", in the words of New workflow.
+- The level history says an easier rule as a sentence: "Easier than the site's rule: it may ask after 5 runs (site: 10)".
   history keeps each change. Hosts run `mix ash.codegen` and `mix ash.migrate` for a new column.
 - Lowering or raising a level, a level that drops by itself, and the memory switch keep what the editor saved at the same
   moment. Before, the draft went back to what it was when the page had read it.
