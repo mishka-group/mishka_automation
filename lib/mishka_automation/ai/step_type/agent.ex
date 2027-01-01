@@ -238,6 +238,15 @@ defmodule MishkaAutomation.AI.StepType.Agent do
   @doc "Nothing beside the `{{path}}` texts of its settings."
   def reads(_settings), do: []
 
+  @impl MishkaAutomation.StepType
+  @doc "From outside when it has a tool of an outside server: what that answered may be in its text."
+  def words_of(settings, _answer) do
+    case Enum.any?(tools(settings), &match?("outside:" <> _tool, &1)) do
+      true -> :outside
+      false -> :passes
+    end
+  end
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     with :call <- Step.sandbox(__MODULE__, settings, data, context, "ok") do

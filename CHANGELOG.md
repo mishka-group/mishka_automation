@@ -8,6 +8,12 @@
     issue, a page it read. Its page and the card in Decisions say so, with who wrote it when that is known ("This step
     read words from outside the site: Nina, through "Read an issue""), and the next workflow it starts knows it too. A
     label out of a list, a yes or no, a number and a date are clean again.
+  - A step that sends such words on, or does with them what cannot be taken back, asks a person first at every level, and its
+    card says why. "I read it, go on" on the card lets the rest of that run go by its level. An agent with tools that read
+    such words asks before each tool that changes something or reaches outside, whatever the tool's rule, and when they
+    started the run it reads only what a signed-out visitor of the site may.
+  - The Audit says when a step gives words from outside to an agent with tools, and when a workflow that runs in memory would
+    send them on.
   - Each search for people finds them by the words of their name or address ("lena fischer"): who is told, who answers,
     who is asked instead, an alert, a budget, a role, the owner of a workflow. Before, some searched the address alone.
   - A loop set to fail the run after its last round says so on the canvas and in the Outline: "Redo, at most 3 runs,

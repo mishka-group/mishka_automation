@@ -70,7 +70,8 @@ defmodule MishkaAutomation.Engine.Chunks do
     Walk
   }
 
-  alias MishkaAutomation.Guard.Words
+  alias MishkaAutomation.Guard.{Floor, Words}
+  alias MishkaAutomation.Trust.Gate
 
   import MishkaAutomation.Engine.Helpers, only: [step_name: 2]
 
@@ -120,7 +121,14 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   defp all_plain?(state, body) do
     now = state |> Walk.with_blocks() |> Walk.with_level_now()
-    Enum.all?(body, &plain?(now, &1))
+    Enum.all?(body, &plain?(now, &1)) and not may_hold?(state, body)
+  end
+
+  # A step that asks a person once it read words from outside, where such words are or a step brings them.
+  defp may_hold?(state, body) do
+    Enum.any?(body, &(&1 |> Gate.of(state.run.site_id) |> Floor.holds?())) and
+      (Words.everything(state.run.data || %{}) != [] or Words.everything(state.data) != [] or
+         Enum.any?(body, &Words.door?/1))
   end
 
   defp join(state, group),
@@ -377,7 +385,7 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   # one step run per step of a chunk: its Durable execution, for the page and the cleanup
   defp record!(state, id, durable_id) do
-    facts = MishkaAutomation.Trust.Gate.of(state.steps[id], state.run.site_id)
+    facts = Gate.of(state.steps[id], state.run.site_id)
 
     MishkaAutomation.StepRun
     |> Ash.Changeset.for_create(
@@ -391,7 +399,7 @@ defmodule MishkaAutomation.Engine.Chunks do
         attempt: 1,
         key: durable_id,
         execution_id: durable_id,
-        risk_kind: MishkaAutomation.Trust.Gate.kind(facts),
+        risk_kind: Gate.kind(facts),
         risk_class: facts.risk_class
       },
       state.opts

@@ -101,7 +101,8 @@ defmodule MishkaAutomation.Engine.Origin do
           required(:workflow_id) => String.t(),
           required(:run_id) => String.t(),
           required(:depth) => non_neg_integer(),
-          optional(:touched) => [Words.mark()]
+          optional(:touched) => [Words.mark()],
+          optional(:vouched) => [Words.mark()]
         }
 
   @doc "Attach to it to hear a hop of a chain refused (see the moduledoc)."
@@ -117,6 +118,14 @@ defmodule MishkaAutomation.Engine.Origin do
   @spec marked(t(), [Words.mark()]) :: t()
   def marked(origin, []), do: origin
   def marked(origin, marks), do: Map.put(origin, :touched, marks)
+
+  @doc """
+  `origin` with the marks a person vouched for in this run (`MishkaAutomation.Guard.Floor`). They are of this run alone:
+  `from/1`, which every way to another run goes through, leaves them out.
+  """
+  @spec vouched(t(), [Words.mark()]) :: t()
+  def vouched(origin, []), do: origin
+  def vouched(origin, marks), do: Map.put(origin, :vouched, marks)
 
   @doc "The marks an origin carries."
   @spec touched(t() | nil) :: [Words.mark()]

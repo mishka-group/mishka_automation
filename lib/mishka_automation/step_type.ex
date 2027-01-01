@@ -375,7 +375,8 @@ defmodule MishkaAutomation.StepType do
              doc: """
              Whose words this answer holds, in place of `:words`, from the settings as data (string keys)
              and the output: "Read an issue" answers `:outside` only when somebody outside wrote in it. With
-             `{:outside, writer}` it names who did.
+             `{:outside, writer}` it names who did. Before any run it is asked with `nil` for the output
+             (the Audit), and answers what the step may bring.
              """
 
     callback :typed, [settings :: map()], %{String.t() => MishkaAutomation.Guard.Typed.kind()},

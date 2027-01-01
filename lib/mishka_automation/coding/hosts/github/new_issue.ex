@@ -168,6 +168,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.NewIssue do
 
   @impl StepType
   @doc "Who opened it wrote its words; an answer without them has none."
+  def words_of(_settings, nil), do: :outside
   def words_of(_settings, %{"title" => _words} = issue), do: {:outside, issue["by"]}
   def words_of(_settings, _no_words), do: :passes
 

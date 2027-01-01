@@ -724,6 +724,20 @@ defmodule MishkaAutomation.Triggers.Events do
     end
   end
 
+  @doc "Whether the event `key` may hand over words from outside, told before it is heard (`touched/3`). No query."
+  @spec may_bring?(String.t() | nil, String.t() | nil) :: boolean()
+  def may_bring?(key, site_id) when is_binary(key) do
+    case described()[key] do
+      %{words: words} when words in [:ours, :outside] ->
+        words == :outside
+
+      _unsaid ->
+        with({resource, _where} <- record(key), do: visitors?(resource, site_id)) || false
+    end
+  end
+
+  def may_bring?(_no_event, _site_id), do: false
+
   defp by_whom(key, record, meta) do
     site_id = site_id(record, meta)
     resource = resource_of(record)

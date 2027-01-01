@@ -157,7 +157,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   alias MishkaAutomation.Engine.Needs.Notice
   alias MishkaAutomation.Evals.Findings
-  alias MishkaAutomation.Guard.Words
+  alias MishkaAutomation.Guard.{Floor, Visitor, Words}
   import MishkaAutomation.Engine.Helpers, only: [moved: 1, step_name: 1, step_name: 2]
   alias MishkaAutomation.{BlockRule, People, PlainWords, Shapes, StepType}
   alias MishkaAutomation.Hub.Rules.Kept
@@ -308,6 +308,7 @@ defmodule MishkaAutomation.Engine.Walk do
   defp run_step(%{current: id, data: data} = state, visit, attempt) do
     {state, payload} = needed(state, id, resume(data["resume"], id, visit))
     {answer, resume} = gate_answer(payload)
+    state = Map.update!(state, :data, &Floor.vouched(&1, answer || resume))
 
     case get_in(data, ["reviewing", id]) do
       %{"visit" => ^visit} = review -> reviewed(state, review, answer)
@@ -324,6 +325,9 @@ defmodule MishkaAutomation.Engine.Walk do
     given = state |> owner.given() |> at_visit(state.data, step["id"], visit)
 
     read = Words.read_by(step, given)
+    vouched = Floor.vouched_at(state.data, if(place.branch_id, do: state.run.data))
+    unread = Floor.unread(read, vouched)
+    state = Map.put(state, :read, %{unread: unread, step: step, given: given})
 
     {way, state} = way_now(state, step, facts, answer, {visit, resume})
 
@@ -338,8 +342,10 @@ defmodule MishkaAutomation.Engine.Walk do
       site_id: state.run.site_id,
       actor_id: state.run.started_by_id,
       actor: state.run_actor,
-      origin: state.run |> Origin.of_run() |> Origin.marked(read),
+      origin: state.run |> Origin.of_run() |> Origin.marked(read) |> Origin.vouched(vouched),
       touched: read,
+      visitor: Visitor.asked?(state.run.data),
+      held: if(Floor.holds?(facts), do: unread, else: []),
       step: step,
       visit: visit,
       attempt: attempt,
@@ -500,6 +506,7 @@ defmodule MishkaAutomation.Engine.Walk do
   def level_gate(state, step),
     do:
       state
+      |> Map.delete(:read)
       |> with_blocks()
       |> way(step, Gate.of(step, state.run.site_id), nil, nil)
       |> gate_way()
@@ -568,7 +575,7 @@ defmodule MishkaAutomation.Engine.Walk do
   defp unblocked(state, %{"id" => id} = step, facts, nil, visit) do
     case get_in(state.data, ["cleared", id]) do
       ^visit when is_integer(visit) -> :asked
-      _not_yet -> before(review(step), state, step, facts)
+      _not_yet -> step |> review() |> before(state, step, facts) |> at_least(state, facts, visit)
     end
   end
 
@@ -609,6 +616,22 @@ defmodule MishkaAutomation.Engine.Walk do
     Gate.decide(level, facts, covered?(state, step), fn -> sure?(state, step, facts, level) end)
   end
 
+  # A step that read words from outside is held more strictly than its level says (`Floor`).
+  defp at_least(way, %{read: %{unread: unread} = read} = state, facts, visit),
+    do: Floor.way(way, facts, unread, fn -> shown?(state, read, visit) end)
+
+  defp at_least(way, _state, _facts, _visit), do: way
+
+  # Whether a yes on the way was given to a card that showed the words themselves.
+  defp shown?(state, %{step: %{"id" => id} = step, given: given}, visit) do
+    paths = Words.marked(step, given)
+
+    CoveredWrites.mark(state, step, visit) != nil or
+      id
+      |> Gate.approvals(state.steps, state.edges, done(state))
+      |> Enum.any?(fn {human, later} -> Floor.shown?(state.steps[human], later, paths) end)
+  end
+
   defp sure?(%{run: run}, step, facts, level),
     do:
       Gate.sure?(step, facts, %{
@@ -640,10 +663,11 @@ defmodule MishkaAutomation.Engine.Walk do
     own |> min(state[:level_now] || own) |> Gate.level_of(step)
   end
 
-  defp covered?(state, %{"id" => id}) do
-    done = Map.merge(get_in(state.run.data || %{}, ["steps"]) || %{}, state.data["steps"] || %{})
-    Gate.covered?(id, state.steps, state.edges, done)
-  end
+  defp covered?(state, %{"id" => id}),
+    do: Gate.covered?(id, state.steps, state.edges, done(state))
+
+  defp done(state),
+    do: Map.merge(get_in(state.run.data || %{}, ["steps"]) || %{}, state.data["steps"] || %{})
 
   defp gated(:ask), do: :asked
   defp gated({:refused, _reason}), do: :asked
@@ -714,6 +738,7 @@ defmodule MishkaAutomation.Engine.Walk do
       |> Map.merge(
         Map.take(card || %{}, [:title, :prompt, :body, :look, :handed, :outside, :calls])
       )
+      |> Map.merge(Floor.card(piece.held))
       |> Map.merge(look)
       |> once_more(state, piece.step)
       |> Map.merge(%{
@@ -1392,8 +1417,11 @@ defmodule MishkaAutomation.Engine.Walk do
   # its work again with what they found, or a person decides, who then saw its result too.
   defp after_checks(:go, state, piece, step_run, %{outcome: outcome, output: output}) do
     case looks(state, piece.step) do
-      "result" -> look_at(state, piece, step_run, %{"on" => "result", "outcome" => outcome})
-      _none -> go_on(state, outcome, output)
+      "result" ->
+        look_at(state, piece, step_run, %{"on" => "result", "outcome" => outcome})
+
+      _none ->
+        go_on(state, outcome, output)
     end
   end
 
@@ -1910,6 +1938,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
     state
     |> put_in_data(["steps", id], with_rounds(answer, state, id))
+    |> Map.update!(:data, &Floor.brought(&1, words[:brought]))
     |> Map.update!(:data, &Map.delete(&1, "resume"))
     |> Map.update!(:steps_done, &(&1 + 1))
     |> Map.put(:last, output)
@@ -2086,9 +2115,14 @@ defmodule MishkaAutomation.Engine.Walk do
     end
   end
 
-  # A person's card says whose words it asks about (`MishkaAutomation.Guard.Said`).
-  defp marked(%{decision: %{} = decision} = attributes, [_one | _more] = marks),
-    do: %{attributes | decision: Map.put(decision, :touched, marks)}
+  # A person's card says whose words it asks about (`MishkaAutomation.Guard.Said`): what the step read, and
+  # what it says itself that it read meanwhile.
+  defp marked(%{decision: %{} = decision} = attributes, marks) do
+    case Words.union(marks, Words.from(decision["touched"])) do
+      [] -> attributes
+      marks -> %{attributes | decision: Map.put(decision, "touched", marks)}
+    end
+  end
 
   defp marked(attributes, _none), do: attributes
 

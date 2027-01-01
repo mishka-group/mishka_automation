@@ -48,10 +48,11 @@ defmodule MishkaAutomation.Memory.Run do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.{Origin, Piece}
-  alias MishkaAutomation.Guard.Words
+  alias MishkaAutomation.Guard.{Floor, Words}
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.Plan
   alias MishkaAutomation.StepType
+  alias MishkaAutomation.Trust.Gate
 
   @step_stop [:mishka_cms, :automation_memory, :step, :stop]
 
@@ -106,10 +107,17 @@ defmodule MishkaAutomation.Memory.Run do
         state = %{state | visits: Map.put(state.visits, id, visit)}
         step = Map.fetch!(state.plan.steps, id)
         state = %{state | read: Words.read_by(step.step, state.data)}
-        answer = attempt(step, state, visit, 1, nil)
+        answer = held(step, state) || attempt(step, state, visit, 1, nil)
         events(state, step, answer)
         answered(answer, step, state, visit)
     end
+  end
+
+  # A step a person looks at first once it read words from outside: nobody can be asked here.
+  defp held(_step, %{read: []}), do: nil
+
+  defp held(step, %{ctx: %{site_id: site_id}}) do
+    if step.step |> Gate.of(site_id) |> Floor.holds?(), do: {:final, Floor.refused(step.name)}
   end
 
   defp attempt(step, state, visit, try, resume) do

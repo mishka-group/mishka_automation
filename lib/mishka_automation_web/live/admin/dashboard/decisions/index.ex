@@ -707,33 +707,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   ## Answers
 
-  def handle_event("approve", params, socket) do
-    with_read_card(socket, params, fn card ->
-      case CardClass.fetch(card.card_class).info().confirm do
-        nil ->
-          approve(socket, card)
-
-        confirm ->
-          d = card.decision || %{}
-
-          body =
-            gettext("{$risk} This cannot be taken back from here.",
-              risk: Parts.risk(d) || d["why"] || ""
-            )
-
-          Ask.ask(
-            socket,
-            [title: confirm.title, body: body, confirm_label: confirm.ok, tone: :info],
-            card,
-            "do_approve",
-            pressed(card, params)
-          )
-      end
-    end)
-  end
+  def handle_event("approve", params, socket),
+    do:
+      with_read_card(socket, params, fn card ->
+        sure(socket, card, params, "do_approve", fn -> approve(socket, card) end)
+      end)
 
   def handle_event("do_approve", params, socket),
     do: with_read_card(socket, params, &approve(socket, &1))
+
+  # The person read the words from outside the card names, so the rest of its run goes by its level
+  # (`MishkaAutomation.Guard.Floor`).
+  def handle_event("vouch", params, socket),
+    do:
+      with_read_card(socket, params, fn card ->
+        sure(socket, card, params, "do_vouch", fn -> vouch(socket, card) end)
+      end)
+
+  def handle_event("do_vouch", params, socket),
+    do: with_read_card(socket, params, &vouch(socket, &1))
 
   def handle_event("approve_anyway", params, socket) do
     with_read_card(socket, params, fn card ->
@@ -1477,6 +1469,42 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         card |> as_read(user) |> Press.read?(params["version"]) -> fun.(card)
         true -> changed(socket)
       end
+    end)
+  end
+
+  defp vouch_title,
+    do:
+      gettext(
+        ~s("I read it, go on" approves this, and nobody is asked again about these words in this run. "Approve" is for this one only.)
+      )
+
+  # A yes to a card of a class that is confirmed first asks in a window, which then sends `event`.
+  defp sure(socket, card, params, event, yes) do
+    case CardClass.fetch(card.card_class).info().confirm do
+      nil ->
+        yes.()
+
+      confirm ->
+        d = card.decision || %{}
+
+        body =
+          gettext("{$risk} This cannot be taken back from here.",
+            risk: Parts.risk(d) || d["why"] || ""
+          )
+
+        Ask.ask(
+          socket,
+          [title: confirm.title, body: body, confirm_label: confirm.ok, tone: :info],
+          card,
+          event,
+          pressed(card, params)
+        )
+    end
+  end
+
+  defp vouch(socket, card) do
+    answered(socket, card, %{"answer" => "approved", "vouch" => true}, fn ->
+      gettext("Approved. The rest of this run goes by its level.")
     end)
   end
 
@@ -2325,6 +2353,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       </div>
       <div class="flex flex-wrap gap-2">
         <Components.action_button
+          :if={@card.decision["may_vouch"]}
+          class="h-10 flex-[1_1_100%] px-2 leading-[normal]"
+          phx-click="vouch"
+          phx-value-card={@card.id}
+          phx-value-version={Press.version(@card)}
+          disabled={@guarded}
+          title={vouch_title()}
+          data-testid="phone-vouch"
+        >
+          {gettext("I read it, go on")}
+        </Components.action_button>
+        <Components.action_button
           :if={may_send_back?(@card)}
           class="h-10 flex-[1_1_calc(50%-4px)] px-2 leading-[normal]"
           phx-click="open_changes"
@@ -2771,6 +2811,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 {@ok_text}
               </button>
               <Components.action_button
+                :if={@d["may_vouch"]}
+                class="h-10 leading-[normal]"
+                phx-click="vouch"
+                phx-value-card={@card.id}
+                phx-value-version={Press.version(@card)}
+                disabled={@guarded}
+                title={vouch_title()}
+                data-testid="chosen-vouch"
+              >
+                {gettext("I read it, go on")}
+              </Components.action_button>
+              <Components.action_button
                 :if={may_send_back?(@card)}
                 class="h-10 leading-[normal]"
                 phx-click="open_changes"
@@ -2809,6 +2861,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                   else: gettext("Give it to someone else")}
               </Components.action_button>
             </div>
+            <p
+              :if={@d["may_vouch"]}
+              class="mt-2 mb-0 text-[12px] font-medium text-[#5c5a54]"
+              data-testid="chosen-vouch-why"
+            >
+              {vouch_title()}
+            </p>
             <p
               :if={@missing != [] && !(@question && @fields != [])}
               id={"approve-why-" <> @card.id}

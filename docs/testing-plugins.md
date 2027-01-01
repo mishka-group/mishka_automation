@@ -276,6 +276,13 @@ Nothing else is needed: the engine marks the value and keeps the mark ([ADR 0100
   (`%{"kind" => %{"label" => ["bug", "question"]}}`), and the next step that reads it reads no mark;
 - a type that says nothing at all hands on what it read.
 
+`words_of/2` is asked with `nil` for the output before any run, by the Audit: answer there what the step may bring.
+
+What the marks take away needs nothing of you either (`MishkaAutomation.Guard.Floor`): a step whose `effect` is `:outside` or
+`:permanent`, or that has a risk class, asks a person once it read a mark, so declare its effect as it is.
+
+`MishkaAutomation.Test.Obedient` is a model that does whatever it read, for `MishkaAutomation.Test.AI.expect_call/2`.
+
 An event of an extension says it in its description (`words: :outside` on `"automation:trigger_events"`), a signal and a
 start of a workflow with `words:` (`MishkaAutomation.API.signal/4`, `start_run/5`), a bridge with `words: :outside`.
 `test/mishka_automation/guard/words_in_runs_test.exs` shows how to prove it: start a run with

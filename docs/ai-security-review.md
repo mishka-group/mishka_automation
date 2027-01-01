@@ -82,19 +82,18 @@ each once, by the exact path SKILL.md names" and "count toward the step's cap on
 
 **A model that obeys anyway.** On the template, neither step has a tool: it can change the words of
 a draft, which a person sees before the post is made (`security_review_test.exs` "only changes a
-draft"). An agent meets the table above. What is left to it is what its author gave it: a tool that
-runs alone, on what the run's person may do. A tool that changes something with an undo runs alone
-from level 2 unless the Library asks first, and a run started from outside has its owner's
-permissions. So an agent that reads a text from outside should have every tool that writes in
-`ask_before`, and an owner with no more permissions than the work needs. **Fixed:** the Audit now
-says it, names the tools, and "Ask before them" adds them (7). It is a warning: the level stays the
-owner's choice.
+draft"). An agent meets the table above and the one below: once it read words from outside, each tool
+of it that changes something or reaches outside asks a person, at every level, and when such words
+started the run it reads what a signed-out visitor may. The Audit names such a step, and for a start
+nobody knows the writer of it names the tools and offers "Ask before them" (7).
 
 ## Words from outside
 
 Reading words from outside lowers what a run may do, whatever the words say
 ([ADR 0100](adr/0100-words-from-outside-lower-rights.md)): the engine marks them and the mark follows
-them, a typed answer alone ends it, and a person is asked before a step sends marked text out.
+them, a typed answer alone ends it, and a person is asked before a step sends marked text out. What they
+take away is tried on a stand-in model that does whatever it read (`MishkaAutomation.Test.Obedient`), never on a
+real one: what holds with it holds with every model.
 
 | Question | Answer | Held by |
 |---|---|---|
@@ -102,6 +101,15 @@ them, a typed answer alone ends it, and a person is asked before a step sends ma
 | Can a step lose the mark | No. The engine keeps it for every value a step read; a type that says nothing of it hands it on. | `guard/words_test.exs` "a mark goes through any chain of steps and ends at a typed answer alone"; `guard/words_in_runs_test.exs` "in a real run a mark is lost only after a typed answer", "a step whose type says nothing" |
 | Does it survive the run's ways | A retry, a loop's rounds, a for-each, a group at once, a run in memory and a run started again keep it; another workflow, a signal and a CMS event the run causes carry it on. | `guard/words_in_runs_test.exs`, a test for each |
 | What ends it | A field that can be only what the step said beforehand: a label of its list, a yes or no, a number, a date. The engine checks the value, so free text in such a field keeps the mark. What a person answered is theirs. | `guard/words_test.exs` "a typed field whose value is not of its kind", "what a person answered" |
+| A model step with no tool | It runs: it can only write a text, and that text is marked. | `guard/words_test.exs` "a mark goes through any chain of steps" |
+| A step that reaches outside, cannot be undone or has a risk class | It asks a person at every level, and its card says why. An approval on the way is enough only when its card showed the very values. | `guard/floor_in_runs_test.exs` "free text in a step that reaches outside", "an approval on the way"; `guard/floor_test.exs` |
+| A step that can be undone, or reads typed answers alone | Its level decides, as in any run. | `guard/floor_in_runs_test.exs` "a step that can be taken back", "a step filled with typed answers alone" |
+| An agent with tools | Each tool that changes something or reaches outside asks, though its rule says "Runs alone"; one that is Never stays so. A tool of an outside server that answered is such words too. | `ai/agent_outside_words_test.exs` "a tool that changes something asks", "a tool a person never lets run", "once a tool of an outside server answered" |
+| What an agent reads when such words started the run | What a signed-out visitor of the site may: tools opened to anyone, read as nobody. The step's log names those it was not given. | `ai/agent_outside_words_test.exs` "reads what a signed-out visitor may" |
+| A Lua script's call, or any other call of a run at the hub's door | The hub's rules get one more source, `outside`, which can only be stricter. | `guard/floor_test.exs` "a call of a run with such words asks" |
+| Who lifts it | A person, with "I read it, go on" on the card: for the words that card named, in that run alone. Words fetched later are new ones. An answer cannot name the words itself. | `guard/floor_in_runs_test.exs` "I read it, go on"; `mishka_automation_web/guard/vouch_card_test.exs` |
+| A run in memory | Nobody can be asked there, so a step that would ask ends the run, and a publish says it before. | `guard/floor_in_runs_test.exs` "a run in memory" |
+| Is the author told | The Audit names a step that gives such words to an agent with tools. | `mishka_automation_web/ai/step_audit_test.exs` "words from outside given to an agent with tools" |
 
 ## Money
 
@@ -159,7 +167,8 @@ visitor wrote (`docs/ai.md`, "Ask a model in one call").
    step such a start reaches, unless the workflow, its project or the site has a budget.
 7. **Fixed, medium ([#293](https://github.com/mishka-group/mishka_automation/issues/293)): nobody was
    told that an agent started from outside may change something, as the workflow's owner, with no
-   card.** The Audit names the tools and offers "Ask before them". A webhook, a signal and every CMS
+   card.** The Audit names the tools and offers "Ask before them"; an agent that reads those words asks by
+   itself now ("Words from outside"). A webhook, a signal and every CMS
    event count as outside, because an event does not say who caused it. A schedule does not: it
    carries no text, and the clock decides how often it runs. What a scheduled run then fetches is
    still a text from outside, and its fence, its tools and its cards hold it as above.
