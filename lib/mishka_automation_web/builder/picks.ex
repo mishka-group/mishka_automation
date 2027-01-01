@@ -2,15 +2,15 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomationWeb.AI.Inspector.Picks do
+defmodule MishkaAutomationWeb.Builder.Picks do
   @moduledoc """
-  The tools or the skills of an AI step, a mishka_gervaz field type (`:tools` of
+  The tools or the skills of a step, a mishka_gervaz field type (`:tools` of
   `MishkaAutomation.AI.Builder.ToolsSetup`, `:skills` of `MishkaAutomation.AI.Builder.SkillsSetup`)
   drawn as the board Editor draws them: a card for each one picked, and "+ Add a tool" or "+ Add a
   skill", which opens a list to search, ten a page.
 
   Its field type draws a live component of the same module, which reads the shelf once
-  (`MishkaAutomation.AI.Builder.Shelf.read/4`, not waited for: the cards show their names at once);
+  (`MishkaAutomation.Builder.Shelf.read/4`, not waited for: the cards show their names at once);
   a search, a page and a press read nothing. A press puts the new value into the form
   (`MishkaGervaz.Form.Web.Live.put_values/2`), which saves it.
 
@@ -19,6 +19,11 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   is lit and the others cannot be picked. **Never** takes the tool off the step: a tool that is not
   on it is never offered to the model. One the site no longer offers says so and can be removed, and
   one the workflow's owner may not use says that a run acting as them goes on without it.
+
+  A Coding agent step (`MishkaAutomation.Coding.Step.SessionSetup`) and "New task"
+  (`MishkaAutomation.Coding.Tasks.TaskForm`) pick skills with it too. They say `extra %{reader: :agent}` in the
+  field's `ui`, and the words then speak of an agent that gets the skills with its task. The form's own site and
+  project count (`MishkaAutomationWeb.FormState.site_id/1`): when one changes, the shelf is read again.
 
   ## Test ids
 
@@ -32,7 +37,9 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
 
   @behaviour MishkaGervaz.Form.Behaviours.FieldType
 
-  alias MishkaAutomation.AI.Builder.Shelf
+  alias MishkaAutomation.Builder.Shelf
+  alias MishkaAutomationWeb.FormState
+  alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Localized
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Messages
@@ -43,39 +50,66 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   ## The field type
 
   @impl MishkaGervaz.Form.Behaviours.FieldType
-  def render(assigns, %{name: kind}) do
-    defaults = assigns.state.defaults
+  def render(%{state: state} = assigns, %{name: kind} = field) do
+    defaults = state.defaults || %{}
 
     assigns =
       assign(assigns,
         kind: kind,
         value: value(assigns[:value], defaults[kind]),
-        site_id: defaults[:site_id],
-        viewer: defaults[:actor],
+        reader: reader(field),
+        site_id: FormState.site_id(state),
+        viewer: defaults[:actor] || Map.get(state, :current_user),
         level: defaults[:level],
-        workflow_id: defaults[:workflow_id],
+        about: about(state, defaults),
+        editor?: editor?(defaults),
         open?: defaults[:adding?] == true,
         form_id: assigns.static.id
       )
 
     ~H"""
     <div data-role="automation-own-label">
-      <.live_component
-        module={__MODULE__}
-        id={"#{@form_id}-#{@kind}"}
-        kind={@kind}
-        form_id={@form_id}
-        value={@value}
-        site_id={@site_id}
-        viewer={@viewer}
-        level={@level}
-        workflow_id={@workflow_id}
-        start_open?={@open?}
-        disabled={@disabled}
-      />
+      <.colours editor?={@editor?}>
+        <.live_component
+          module={__MODULE__}
+          id={"#{@form_id}-#{@kind}"}
+          kind={@kind}
+          form_id={@form_id}
+          value={@value}
+          site_id={@site_id}
+          viewer={@viewer}
+          level={@level}
+          about={@about}
+          reader={@reader}
+          start_open?={@open?}
+          disabled={@disabled}
+        />
+      </.colours>
     </div>
     """
   end
+
+  # The editor's page holds the `--pb-*` colours; a form of another page brings them along.
+  defp colours(%{editor?: true} = assigns), do: ~H"{render_slot(@inner_block)}"
+
+  defp colours(assigns),
+    do: ~H"<Shell.theme dark={:filter}>{render_slot(@inner_block)}</Shell.theme>"
+
+  # The editor's own forms say who opened them.
+  defp editor?(defaults), do: is_map_key(defaults, :actor)
+
+  defp reader(%{ui: %{extra: %{reader: :agent}}}), do: :agent
+  defp reader(_field), do: :model
+
+  # What `Shelf.read/4` asks: the workflow of a step, or the project of a task that has none.
+  defp about(state, defaults) do
+    if editor?(defaults),
+      do: [workflow_id: defaults[:workflow_id]],
+      else: [project_id: project(FormState.value(state, :project_id, nil))]
+  end
+
+  defp project(none) when none in [nil, ""], do: nil
+  defp project(id), do: id
 
   @doc "The most tools or skills a step takes."
   @spec most(:tools | :skills) :: pos_integer()
@@ -94,7 +128,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
 
   @impl Phoenix.LiveComponent
   def mount(socket),
-    do: {:ok, assign(socket, q: "", page: 1, shelf: :loading, open?: nil)}
+    do: {:ok, assign(socket, q: "", page: 1, shelf: :loading, open?: nil, read_for: nil)}
 
   @impl Phoenix.LiveComponent
   def update(assigns, socket) do
@@ -102,19 +136,23 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
       socket
       |> assign(Map.drop(assigns, [:start_open?]))
       |> update(:open?, &if(is_nil(&1), do: assigns.start_open?, else: &1))
+      |> moved({assigns.site_id, assigns.about})
       |> read()
 
     {:ok, new_socket}
   end
 
+  defp moved(%{assigns: %{read_for: same}} = socket, same), do: socket
+  defp moved(socket, to), do: assign(socket, read_for: to, shelf: :loading, page: 1)
+
   defp read(%{assigns: %{shelf: :loading, site_id: site_id} = assigns} = socket)
        when is_binary(site_id) do
-    %{kind: kind, viewer: viewer, workflow_id: workflow_id} = assigns
+    %{kind: kind, viewer: viewer, about: about} = assigns
 
     socket
     |> assign(:shelf, :reading)
     |> Messages.start_async(:shelf, fn ->
-      Shelf.read(kind, site_id, viewer, workflow_id: workflow_id)
+      Shelf.read(kind, site_id, viewer, about)
     end)
   end
 
@@ -245,7 +283,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
     ~H"""
     <div id={@id} class="flex flex-col gap-2" data-testid={"ai-picks-#{@kind}"}>
       <div class="flex items-start justify-between gap-2.5">
-        <p class="m-0 text-[12px] font-medium text-(--pb-text-hint)">{hint(@kind)}</p>
+        <p class="m-0 text-[12px] font-medium text-(--pb-text-hint)">{hint(@kind, @reader)}</p>
         <button
           :if={not @disabled}
           type="button"
@@ -253,7 +291,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
           phx-target={@myself}
           aria-expanded={to_string(@open?)}
           aria-controls={@id <> "-panel"}
-          class="h-[30px] flex-none whitespace-nowrap rounded-[9px] border-0 bg-(--pb-focus) px-[11px] text-[11.5px] font-bold text-white"
+          class="h-[30px] flex-none whitespace-nowrap rounded-[9px] border-0 bg-(--pb-focus) px-[11px] text-[11.5px] font-bold text-(--pb-on-signal)"
           data-testid="ai-pick-add"
         >
           {add_words(@kind, @open?)}
@@ -267,7 +305,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
         data-testid="ai-pick-panel"
       >
         <p class="m-0 px-[11px] py-[9px] text-[11.5px] font-semibold text-(--pb-focus)">
-          {pick_words(@kind)}
+          {pick_words(@kind, @reader)}
         </p>
         <div class="border-t border-(--pb-divider) bg-(--pb-float) p-2">
           <label class="sr-only" for={@id <> "-q"}>{search_words(@kind)}</label>
@@ -338,7 +376,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
               aria-hidden="true"
               class={[
                 "mt-0.5 grid size-4 flex-none place-items-center rounded-[5px] border text-[10px] font-bold",
-                (entry.name in @picked && "border-(--pb-focus) bg-(--pb-focus) text-white") ||
+                (entry.name in @picked && "border-(--pb-focus) bg-(--pb-focus) text-(--pb-on-signal)") ||
                   "border-(--pb-border-hover) bg-(--pb-float)"
               ]}
             >
@@ -354,7 +392,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
               >
                 {entry.sub}
               </span>
-              <.size :if={entry.tokens} entry={entry} />
+              <.size :if={entry.tokens} entry={entry} reader={@reader} />
               <span
                 :if={Shelf.shut?(entry)}
                 class="block text-[11px] font-semibold text-(--pb-warning-6)"
@@ -395,7 +433,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
           class="m-0 border-t border-(--pb-divider) bg-(--pb-float) px-[11px] py-2 text-[11px] font-semibold text-(--pb-warning-6)"
           data-testid="ai-pick-full"
         >
-          {gettext("A step takes at most {$most}. Remove one to add another.", most: @most)}
+          {gettext("At most {$most}. Remove one to add another.", most: @most)}
         </p>
       </div>
 
@@ -426,13 +464,13 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
             >
               {entry.sub}
             </div>
-            <.size :if={entry && entry.tokens} entry={entry} />
+            <.size :if={entry && entry.tokens} entry={entry} reader={@reader} />
             <div
               :if={@read? and is_nil(entry)}
               class="text-[11px] font-semibold text-(--pb-danger)"
               data-testid="ai-pick-gone"
             >
-              {gone_words(@kind)}
+              {gone_words(@kind, @reader)}
             </div>
           </div>
           <.risk :if={entry && entry.risk} entry={entry} />
@@ -499,8 +537,20 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   end
 
   attr(:entry, :map, required: true)
+  attr(:reader, :atom, required: true)
 
-  # What a skill adds to each call, and what it may add when the model asks for its files.
+  # What a skill adds to each call or to a task, and what it may add when its files are asked for.
+  defp size(%{reader: :agent} = assigns) do
+    ~H"""
+    <span class="block text-[11px] font-semibold text-(--pb-text-3)" data-testid="ai-pick-tokens">
+      {gettext("+ {$n} tokens with the task", n: Localized.number(@entry.tokens))}
+      <span :if={@entry.more > 0} class="font-medium text-(--pb-text-hint)">
+        {gettext("up to {$n} more when the agent reads its files", n: Localized.number(@entry.more))}
+      </span>
+    </span>
+    """
+  end
+
   defp size(assigns) do
     ~H"""
     <span class="block text-[11px] font-semibold text-(--pb-text-3)" data-testid="ai-pick-tokens">
@@ -614,13 +664,19 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
 
   ## Its words
 
-  defp hint(:tools),
+  defp hint(:skills, :agent),
+    do:
+      gettext(
+        "The rules of this site its agent follows, whichever agent takes the task. Each SKILL.md goes with the task. The agent reads the other files when the instructions point to them."
+      )
+
+  defp hint(:tools, _reader),
     do:
       gettext(
         "What this step may call, and whether it asks a person first. A call runs with the permissions of the person who started the run, or of the workflow's owner when nobody did."
       )
 
-  defp hint(:skills),
+  defp hint(:skills, _model),
     do:
       gettext(
         "Reusable instructions. A skill's SKILL.md goes with every call of this step and costs its tokens each time. Its other files are sent only when the model asks for one."
@@ -630,13 +686,16 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   defp add_words(:tools, false), do: gettext("+ Add a tool")
   defp add_words(:skills, false), do: gettext("+ Add a skill")
 
-  defp pick_words(:tools),
+  defp pick_words(:skills, :agent),
+    do: gettext("Pick a skill in the list. The agent then gets its instructions with the task.")
+
+  defp pick_words(:tools, _reader),
     do:
       gettext(
         "Pick a tool in the list. It is added below, and then you choose what it may do alone."
       )
 
-  defp pick_words(:skills),
+  defp pick_words(:skills, _model),
     do:
       gettext("Pick a skill in the list. Its instructions then go with every call of this step.")
 
@@ -651,12 +710,15 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   defp none_words(:skills), do: gettext("No skill yet.")
 
   defp drop_words(:tools), do: gettext("Remove this tool from the step")
-  defp drop_words(:skills), do: gettext("Remove this skill from the step")
+  defp drop_words(:skills), do: gettext("Remove this skill")
 
-  defp gone_words(:tools),
+  defp gone_words(:skills, :agent),
+    do: gettext("This site has no live skill of this name, so no agent gets the task.")
+
+  defp gone_words(:tools, _reader),
     do: gettext("This site does not offer it now, so the model never sees it.")
 
-  defp gone_words(:skills),
+  defp gone_words(:skills, _model),
     do: gettext("This site has no live skill of this name, so the step fails.")
 
   @doc "What a rule of the site decides for a tool whatever its step asks, in words."

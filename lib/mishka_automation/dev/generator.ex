@@ -862,6 +862,7 @@ defmodule MishkaAutomation.Dev.Generator do
         check_options: %{},
         input: %{},
         output_shape: nil,
+        skill_names: [],
         site_id: nil
       )
     )

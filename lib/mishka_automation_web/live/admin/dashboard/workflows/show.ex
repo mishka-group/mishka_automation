@@ -72,7 +72,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomation.{Project, Run, Scope, Signal, Topics}
   alias MishkaAutomation.Settings.{StandIns, Switch}
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
-  alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, PublishForm, RaiseForm, SettingsForm}
+
+  alias MishkaAutomation.Workflow.Page.{
+    AskForm,
+    LowerForm,
+    OwnRuleForm,
+    PublishForm,
+    RaiseForm,
+    SettingsForm
+  }
+
   alias MishkaAutomation.Workflow.{Readable, Trust}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Memory, as: ControlMemory
@@ -83,6 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Decide
   alias MishkaAutomationWeb.Workflow.{Actions, LevelNote, MemoryPanel, Page, Parts, RaiseWindow}
+  alias MishkaAutomationWeb.Workflow.RuleWindow
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -117,7 +127,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         version: nil,
         moving: nil,
         ask: nil,
-        raising: nil
+        raising: nil,
+        ruling: nil
       )
       |> Windows.attach(
         start_over: :form_round,
@@ -432,6 +443,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
      open_raise(socket, workflow, RaiseWindow.offer(workflow, socket.assigns.current_user))}
   end
 
+  def handle_event("own_rule", _params, %{assigns: %{workflow: workflow, may: may}} = socket)
+      when workflow != nil and may.publish do
+    new_socket =
+      socket
+      |> update(:form_round, &(&1 + 1))
+      |> assign(:ruling, RuleWindow.opened(workflow, socket.assigns.current_user))
+      |> Windows.open(RuleWindow.id())
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("own_rule_site", _params, %{assigns: %{workflow: workflow}} = socket)
+      when workflow != nil,
+      do: {:noreply, socket |> RuleWindow.use_site(workflow) |> reload()}
+
   def handle_event("archive", _params, socket),
     do: {:noreply, Actions.ask_archive(socket, socket.assigns.workflow)}
 
@@ -711,6 +737,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   def handle_info({:form_cancelled, RaiseForm}, socket),
     do: {:noreply, Windows.close(socket, RaiseWindow.id())}
 
+  def handle_info({:form_saved, :create, %OwnRuleForm{}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(RuleWindow.id())
+      |> assign(:ruling, nil)
+      |> Toast.push(
+        :ok,
+        gettext("\"{$name}\" goes by its own rule now.", name: socket.assigns.workflow.name)
+      )
+      |> reload()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, OwnRuleForm}, socket),
+    do: {:noreply, Windows.close(socket, RuleWindow.id())}
+
   def handle_info({:toast_undo, {:raise_undo, id}}, socket),
     do: {:noreply, socket |> RaiseWindow.take_back(id) |> reload()}
 
@@ -988,6 +1031,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         workflow={@workflow}
         raising={@raising}
         form_id={"workflow-raise-form-#{@form_round}"}
+        user={@current_user}
+      />
+      <RuleWindow.window
+        :if={@ruling}
+        workflow={@workflow}
+        ruling={@ruling}
+        form_id={"workflow-rule-form-#{@form_round}"}
         user={@current_user}
       />
       <Parts.step_drawer workflow={@workflow} step={@step} numbers={@step_numbers} />

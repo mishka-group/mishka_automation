@@ -157,7 +157,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * `:person`: people and trust. A person's roles and their removal from Automation
       (`ProjectMember`, `Removal`); answering, giving or taking back a decision card and its
       proof (`Wait :answer`, `:give`, `:take_back`, `:put_evidence`, `:undo_level_answer`);
-      raising a level or taking a raise back (`Workflow :raise_level`, `:undo_raise`);
+      raising a level, taking a raise back or setting a workflow's own rule to go up and to drop
+      (`Workflow :raise_level`, `:undo_raise`, `:set_trust_rule`);
       setting, changing or deleting a budget (`Budget :set`, `:change`, `:remove`), which may raise
       what a site spends;
       publishing (`Workflow :publish`, `:restore`, `:go_live`), and letting a version answer a share of the runs
@@ -408,6 +409,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Workflow.Page.PublishForm, "Workflow :go_live"},
     {MishkaAutomation.Workflow.Page.AskForm, "Workflow :ask_level"},
     {MishkaAutomation.Workflow.Page.RaiseForm, "Workflow :raise_level"},
+    {MishkaAutomation.Workflow.Page.OwnRuleForm, "Workflow :set_trust_rule"},
     {MishkaAutomation.Workflow.Page.MemoryCapForm, "Workflow :control_memory"},
     {MishkaAutomation.Workflow.Page.MemoryLimitsForm, "Workflow :control_memory"},
     {MishkaAutomation.Settings.SecretForm, "Connection :update"},
@@ -752,7 +754,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {BlockRule, [:master_get], @one_row},
           {TriggerChange, :all, "a trigger's history, " <> @line <> ", Trigger :new_secret"},
           {ToolChange, [:read], "read through the core's activity log"},
-          {ToolChange, [:cards_ended], @engine},
+          {ToolChange, [:cards_ended, :plugin_settings], @engine},
           {ScriptSitesChange, [:read], "read through the core's activity log"},
           {MemoryAction, [:read], "read through the core's activity log"},
           {MemoryAction, [:record], @engine},
@@ -805,6 +807,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :for_step,
              :for_eval,
              :next_round,
+             :holding_skill,
              :drop,
              :given,
              :tell_step,
@@ -997,6 +1000,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {SkillFile, [:read], @primary},
           {SkillFile, [:live], "the live files an AI step sends, read by the step itself"},
           {SkillFile, [:at_versions], "the files of a draft an eval run tries"},
+          {SkillFile, [:of_versions],
+           "the files of the versions a coding task keeps; its agent reads them with tasks.context and tasks.skill"},
           {SkillFile, [:write], "a version's file, written only by its version's write"},
           {SkillUse, :all, @engine}
         ] ++
@@ -1029,7 +1034,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {ProjectMember, [:add, :change_role, :remove]},
     {Removal, [:remove, :give_back]},
     {Wait, [:answer, :give, :take_back, :put_evidence, :undo_level_answer]},
-    {Workflow, [:publish, :restore, :go_live, :raise_level, :undo_raise, :destroy]},
+    {Workflow,
+     [:publish, :restore, :go_live, :raise_level, :undo_raise, :set_trust_rule, :destroy]},
     {VersionShare,
      [:start, :master_start, :pass_over, :master_pass_over, :take_back, :master_take_back]},
     {Skill,

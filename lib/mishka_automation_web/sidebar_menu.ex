@@ -8,7 +8,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   plugin (`MishkaCmsCore.Sidebar`).
 
   `automation` is a link in the core's **Plugins** section, and the pages a person goes to on
-  purpose are the entries under it, the one menu every board of the design has (#75). A test holds
+  purpose are the entries under it, the menu of the design's boards (#75) and Projects. A test holds
   the whole tree against it (`admin_home_test.exs`):
 
     * **Overview** (the entry's own page; declared before the entry, so the sidebar marks it on that
@@ -20,7 +20,9 @@ defmodule MishkaAutomationWeb.SidebarMenu do
     * **Library**, with the **MCP hub** and **Knowledge** under it;
     * **Autonomy levels** (the boards' "Trust and budgets"), with **Checks and learning** and
       **Evals** under it (`MishkaAutomation.Settings.Features` takes either out);
-    * **Coding agents**, **People** and **Settings**, last.
+    * **Coding agents**;
+    * **People**, with **Projects** under it, which the boards open from People's head alone;
+    * **Settings**, last.
 
   A number is the whole site's, so only who reads all it counts is shown it (`counts?/2`): a master and
   who holds all of Automation, for Bots whoever reads the bots. The page of anybody else lists what they
@@ -30,9 +32,8 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   not the one above it finds it in that one's place, where the core's sidebar moves it up.
 
   The page of one thing (a workflow, a run, a bot, an eval suite, a connection) is `nav: false` and
-  keeps the entry it opens from marked. So is **Projects**, which the design's menu does not have:
-  People's head leads to it. The core never names this extension, so removing it removes the entry
-  and nothing in `MishkaCmsCore.Sidebar` changes.
+  keeps the entry it opens from marked. The core never names this extension, so removing it removes
+  the entry and nothing in `MishkaCmsCore.Sidebar` changes.
 
   Every other admin page is declared here too, with `nav: false`, because this is where its gate is
   written down. The workflow builder (`automation.workflows.builder`) is mishka_cms_builder's page,
@@ -117,6 +118,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
     "automation.evals" => "beaker",
     "automation.agents" => "code",
     "automation.people" => "users",
+    "automation.projects" => "folder",
     "automation.settings" => "cog"
   }
 
@@ -547,8 +549,8 @@ defmodule MishkaAutomationWeb.SidebarMenu do
       icon: "hero-folder",
       path: "/admin/dashboard/automation/projects",
       module: MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index,
-      nav: false,
-      mark: "automation.people",
+      parent: "automation.people",
+      order: 10,
       permissions: @project_area
     },
     %{

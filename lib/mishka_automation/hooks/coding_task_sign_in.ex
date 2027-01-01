@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Hooks.CodingTaskSignIn do
   alias MishkaAutomation.Coding.Dispatch.Token
   alias MishkaAutomation.HubClient
 
-  @tools ~w(tasks.context tasks.progress tasks.ask tasks.release tasks.submit)
+  @tools ~w(tasks.context tasks.skill tasks.progress tasks.ask tasks.release tasks.submit)
 
   @doc "The tools such an agent has."
   @spec tools() :: [String.t()]

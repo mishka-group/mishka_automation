@@ -149,7 +149,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
     end
   end
 
-  @kinds ~w(raised dropped refused undone closed expired)a
+  @kinds ~w(raised dropped refused undone closed expired rule)a
   @day_kinds ~w(raised dropped refused)a
   @day_names Map.new(
                for(day <- 0..29, kind <- @day_kinds, do: {{day, kind}, :"day_#{day}_#{kind}"})
@@ -279,7 +279,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
     decision = card.decision || %{}
     workflow = card.workflow
     recorded = decision["evidence"] || %{}
-    rule = Trust.rule(card.site_id)
+    rule = Trust.rule_of(workflow)
     on = Trust.on_record(workflow.evidence, recorded, rule)
     to = decision["to"] || workflow.level + 1
     request = %{evidence: workflow.evidence, recorded: recorded, rule: rule, to: to}

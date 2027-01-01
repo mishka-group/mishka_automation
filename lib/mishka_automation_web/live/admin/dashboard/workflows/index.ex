@@ -91,7 +91,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomation.Workflow.Page.{Lanes, LowerManyForm, MoveForm}
   alias MishkaAutomation.Workflow.StarterPermission
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.{Design, Helpers, PageFilters, Pickers, Routes}
+  alias MishkaAutomationWeb.{Design, Helpers, PageFilters, Pickers, Routes, SidebarMenu}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.{Actions, BulkBand}

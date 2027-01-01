@@ -523,6 +523,10 @@ defmodule MishkaAutomation.Skill do
     end
   end
 
+  @doc "The permission names that read skills, on both surfaces: who writes them or builds workflows with them."
+  @spec readers() :: [String.t()]
+  def readers, do: @readers
+
   @doc "The categories of a skill."
   @spec categories() :: [atom()]
   def categories, do: @categories

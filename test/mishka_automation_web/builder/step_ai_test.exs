@@ -24,7 +24,8 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   import MishkaCmsCore.Test.Admin
   import MishkaCmsCore.Test.Text
 
-  alias MishkaAutomation.AI.Builder.{Offers, Shelf}
+  alias MishkaAutomation.AI.Builder.Offers
+  alias MishkaAutomation.Builder.Shelf
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.Repo
   alias MishkaAutomation.Settings.SiteLimits

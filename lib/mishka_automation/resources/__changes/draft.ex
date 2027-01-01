@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  require Ash.Query
   require Logger
 
   alias Ash.Changeset
@@ -21,6 +22,7 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
   alias MishkaAutomation.Workflow
 
   @where [:group, :step, :pipe, :trigger]
+  @read_again [:draft, :level, :state]
 
   @doc "Sets the draft and everything read from it."
   @spec put(Changeset.t(), map()) :: Changeset.t()
@@ -32,6 +34,63 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
     })
     |> put_name(draft)
     |> put_level(draft)
+  end
+
+  @typedoc """
+  What a change makes of a workflow's draft (`put_newest/3`): given the workflow as it is then, the
+  new draft, or the field it is refused on and why.
+  """
+  @type edit :: (map() -> map() | {:error, atom(), String.t()})
+
+  @doc """
+  Puts the draft that `edit` makes of the workflow's own, for a change of one part of a draft (its level,
+  its memory limits, its name). The workflow is read again and held as the action begins: when its draft,
+  level or state moved since it was read, `edit` runs again on the newest, so what the builder saved
+  meanwhile is kept and a level that moved meanwhile is the one the change meets. One read more.
+
+  `edit` takes the workflow with its `draft` (never nil, its `limits.level` the level the workflow
+  has), `level` and `state`. `put` writes the draft on the changeset (`put/2`).
+  """
+  @spec put_newest(Changeset.t(), edit(), (Changeset.t(), map() -> Changeset.t())) ::
+          Changeset.t()
+  def put_newest(changeset, edit, put \\ &put/2) do
+    changeset
+    |> edited(changeset.data, edit, put)
+    |> Changeset.before_action(&on_newest(&1, edit, put))
+  end
+
+  defp on_newest(%{data: read} = changeset, edit, put) do
+    case newest(changeset) do
+      nil -> changeset
+      newest -> if moved?(read, newest), do: edited(changeset, newest, edit, put), else: changeset
+    end
+  end
+
+  defp moved?(read, newest), do: Map.take(read, @read_again) != Map.take(newest, @read_again)
+
+  defp newest(%{data: %{id: id, site_id: site_id}, resource: resource}) do
+    resource
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.select(@read_again)
+    |> Ash.Query.lock(:for_update)
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+  end
+
+  defp edited(changeset, workflow, edit, put) do
+    case edit.(%{workflow | draft: at_its_level(workflow)}) do
+      {:error, field, message} -> Changeset.add_error(changeset, field: field, message: message)
+      draft -> put.(changeset, draft)
+    end
+  end
+
+  # A draft whose level is not the workflow's (a save that began before the level moved) is put right.
+  defp at_its_level(%{draft: nil}), do: %{}
+
+  defp at_its_level(%{draft: draft, level: level}) do
+    case get(draft, ["limits", "level"]) do
+      held when held in [nil, level] -> draft
+      _older -> in_block(draft, "limits", "level", level)
+    end
   end
 
   @doc """

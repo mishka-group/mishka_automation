@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Workflow.Uses do
   @moduledoc """
   What a workflow uses, read from its lane (`MishkaAutomationWeb.Workflow.Page.lane/1`): its tools,
   skills, models and the knowledge it reads, and what an AI step asks. A workflow with no AI step
-  (`:ai` or `:agent`) uses no skill and no model.
+  (`:ai` or `:agent`, as a coding agent's step is) uses no skill and no model.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -50,7 +50,7 @@ defmodule MishkaAutomationWeb.Workflow.Uses do
         when item: %{label: String.t(), href: String.t()}
   def uses(lane, knowledge, models) do
     no_ai = gettext("None. It has no AI step.")
-    no_skill = if ai?(lane), do: gettext("None. Its AI steps load no skill."), else: no_ai
+    no_skill = if ai?(lane), do: gettext("None. Its steps load no skill."), else: no_ai
 
     [
       group(:tools, gettext("Tools"), gettext("None. It has no tool step."), false, tools(lane)),
@@ -93,10 +93,10 @@ defmodule MishkaAutomationWeb.Workflow.Uses do
     end
   end
 
-  # The skills its AI steps may load, by name, each opening its page.
+  # The skills of its AI steps and of its coding agents, by name, each opening its page.
   defp skills(lane) do
-    for %{ai: %{"skills" => skills}} <- lane,
-        slug <- List.wrap(skills),
+    for %{skills: skills} <- lane,
+        slug <- skills,
         uniq: true,
         do: %{label: slug, href: Routes.skill_path(slug)}
   end

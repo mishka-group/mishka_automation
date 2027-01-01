@@ -77,6 +77,39 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
     task
   end
 
+  defp skill!(ctx, name, title) do
+    text = "---\nname: #{name}\ndescription: Any answer.\n---\nEnd with the line DONE."
+    by = [actor: ctx.admin, tenant: ctx.site.id]
+
+    %{title: title, files: [%{path: "SKILL.md", text: text}]}
+    |> MishkaAutomation.create_skill!(by)
+    |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, by)
+  end
+
+  test "says which skills its agent has, and the version, to an admin and to a master", ctx do
+    skill!(ctx, "house-style", "House style")
+    skill!(ctx, "short-words", "Short words")
+    with_skills = task!(ctx, skill_names: ["house-style", "short-words"])
+    plain = task!(ctx)
+
+    for conn <- [ctx.conn, ctx.master_conn] do
+      {:ok, view, _html} = live(conn, Routes.coding_job_path(with_skills.id))
+      _read = render_async(view)
+
+      for {slug, said} <- [
+            {"house-style", "House style, version 1"},
+            {"short-words", "Short words, version 1"}
+          ] do
+        chip = "[data-testid=job-facts] [data-testid=job-skill][href$='/skills/#{slug}']"
+        assert view |> element(chip) |> render() |> unmarked() =~ said
+      end
+
+      {:ok, view, _html} = live(conn, Routes.coding_job_path(plain.id))
+      _read = render_async(view)
+      refute has_element?(view, "[data-testid=job-skill]")
+    end
+  end
+
   # What the checks decide, without a round of them.
   defp failed!(ctx, opts \\ []) do
     ctx
