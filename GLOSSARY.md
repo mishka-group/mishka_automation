@@ -1536,7 +1536,8 @@ changes by itself.
 
 **Set** (of a check):
 What a site made of one check of a pack (`overrides` of `MishkaAutomation.CheckPack`): on from a later profile, or only
-written down, with why, who and when. Of a security check two people set it.
+written down, with why, who and when. Of a security check two people set it, as two
+switch off a pack that holds one.
 _Avoid_: override on screen, exception
 
 **Proofreader**:

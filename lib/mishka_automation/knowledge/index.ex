@@ -106,6 +106,7 @@ defmodule MishkaAutomation.Knowledge.Index do
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.{KnowledgeNote, KnowledgeNoteVersion}
   alias MishkaAutomation.Resources.Changes.KnowledgeNoteItem
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaInstaller.Event.Hook
 
   @span [:mishka_cms, :automation_knowledge, :index]
@@ -170,7 +171,10 @@ defmodule MishkaAutomation.Knowledge.Index do
   # What the item becomes and what was written; every piece write happens here.
   defp run(item) do
     with {:ok, text, item} <- read(item),
-         {:ok, parsed} <- Parser.parse(Parser.for_media_type(item.media_type), text),
+         {:ok, parsed} <-
+           Parser.parse(Parser.for_media_type(item.media_type), text, %{
+             most_bytes: SiteLimits.page_bytes(item.site_id)
+           }),
          {:ok, parsed} <- plugged(item, parsed) do
       kept(item, parsed, text)
     else

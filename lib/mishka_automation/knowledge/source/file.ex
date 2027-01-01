@@ -68,12 +68,12 @@ defmodule MishkaAutomation.Knowledge.Source.File do
 
   @doc """
   Whether the `bytes` of a new file named `name` can be read, or the sentence its capture would end
-  with (`MishkaAutomation.Knowledge.Capture.readable/2`). Asked after `takes/3`, before the file is
+  with (`MishkaAutomation.Knowledge.Capture.readable/3`). Asked after `takes/3`, before the file is
   stored.
   """
-  @spec readable(String.t(), binary()) :: :ok | {:error, String.t()}
-  def readable(name, bytes) do
-    with {:ok, type} <- named(name), do: Capture.readable(type, bytes)
+  @spec readable(String.t(), binary(), String.t()) :: :ok | {:error, String.t()}
+  def readable(name, bytes, site_id) do
+    with {:ok, type} <- named(name), do: Capture.readable(type, bytes, site_id)
   end
 
   defp named(name), do: type(%{format: name |> Path.extname() |> String.trim_leading(".")})

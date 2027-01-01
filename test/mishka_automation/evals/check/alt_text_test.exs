@@ -29,6 +29,12 @@ defmodule MishkaAutomation.Evals.Check.AltTextTest do
     assert where(verdict) == ["intro, image 2", "text, image 1"]
   end
 
+  test "an image is one however its tag is written" do
+    for tag <- ["<IMG src='/a.webp'>", "<Img src='/a.webp' alt=''>", "<image src='/a.webp'>"] do
+      assert match?(%{status: :fail, measure: 1}, said(tag)), tag
+    end
+  end
+
   test "a picture written in code is no picture, and one with a title or a reference is" do
     text = """
     `![](/shown-as-code.webp)`

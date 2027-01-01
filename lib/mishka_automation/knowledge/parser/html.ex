@@ -30,10 +30,10 @@ defmodule MishkaAutomation.Knowledge.Parser.Html do
   @parts ~w(div section article main body html blockquote ul ol dl td th)
 
   @impl true
-  def parse(binary, _options) when is_binary(binary) do
+  def parse(binary, options) when is_binary(binary) do
     case String.valid?(binary) do
       true ->
-        with {:ok, page} <- Html.document(binary),
+        with {:ok, page} <- Html.document(binary, most_bytes: options[:most_bytes]),
              do: {:ok, page |> LazyHTML.to_tree() |> parsed()}
 
       false ->

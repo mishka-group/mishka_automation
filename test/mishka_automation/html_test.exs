@@ -51,6 +51,81 @@ defmodule MishkaAutomation.HtmlTest do
     found?
   end
 
+  describe "the limits of a page" do
+    test "a long page whose end tags are left out is read" do
+      for piece <- [
+            "<p>A paragraph",
+            "<li>One<li>Two",
+            "<tr><td>1<td>2",
+            "<p><b>Bold</b> and <i>slanted</i>",
+            "<a href=/a>A<a href=/b>B",
+            "<div><span>A</span></div>",
+            "<svg><g><path d='M0'/></g></svg>",
+            "<option>A",
+            "<h2>Title<h2>Title",
+            "<template><table><tr><td>A</table></template>",
+            "<br><img src=a><hr>",
+            "<p>x"
+          ] do
+        assert match?({:ok, _page}, Html.document(String.duplicate(piece, 5_000))), piece
+      end
+    end
+
+    test "a page that goes deeper and deeper is refused, in whichever way it does" do
+      for piece <- [
+            "<div>",
+            "<ul><li>",
+            "<table><tr><td>",
+            "<svg>",
+            "<math>",
+            "<template>",
+            "<object>",
+            "<x-card>",
+            "<svg><foreignobject>",
+            "<form><div></form>"
+          ],
+          read <- [&Html.document/1, &Html.fragment/1] do
+        assert {piece, {:error, @sentence}} == {piece, read.(String.duplicate(piece, 20_000))}
+      end
+    end
+
+    test "a tag has as many attributes as the limit, and no more" do
+      page = fn count -> "<p " <> Enum.map_join(1..count, " ", &"data-a#{&1}=1") <> ">A</p>" end
+      too_many = "This page has too many tags or attributes to be read."
+
+      assert {:ok, _page} = Html.document(page.(500))
+      assert Html.document(page.(501)) == {:error, too_many}
+      assert Html.fragment(page.(501)) == {:error, too_many}
+    end
+
+    test "a page is read up to its size, and one over it is refused with both numbers" do
+      page = "<p>" <> String.duplicate("a", 999_997)
+
+      said =
+        &~s(This page is #{&1} MB, and at most #{&2} MB is read. The setting is "Largest web page to read" in Settings, under Limits.)
+
+      assert {:ok, _page} = Html.document(page)
+      assert Html.document(page <> "a") == {:error, said.("1.1", "1")}
+      assert Html.fragment(page <> "a") == {:error, said.("1.1", "1")}
+
+      assert {:ok, _page} = Html.document(page <> "a", most_bytes: 1_000_001)
+      assert Html.document(page, most_bytes: 500_000) == {:error, said.("1", "0.5")}
+      assert {:error, said.("1", "0.5")} |> elem(1) |> Html.over?()
+    end
+
+    test "a site that raised the size reads no page that is nested deeper" do
+      page = String.duplicate("<div>", 20_000) <> String.duplicate("a", 1_500_000)
+      assert Html.document(page, most_bytes: 5_000_000) == {:error, @sentence}
+    end
+  end
+
+  test "the words of a text are without its tags, whatever stands in an attribute or a comment" do
+    assert Html.words(~s(<a title="2 > 1" href="/a">Mugs</a><!-- > --> &amp; cups)) ==
+             "Mugs & cups"
+
+    assert Html.words("5 < 7") == "5 < 7"
+  end
+
   describe "a page that is nested too deeply" do
     test "is a sentence for who adds it to Knowledge" do
       assert Parser.parse(Parser.Html, @deep <> "Mugs") == {:error, @sentence}
