@@ -392,15 +392,8 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   def handle_event("retry", _params, socket),
     do: {:noreply, socket |> assign(:failed?, false) |> Refresh.refresh(&read/1, now: true)}
 
-  def handle_event("page", %{"page" => page}, %{assigns: %{read: %{every: %{}}}} = socket) do
-    case Integer.parse(to_string(page)) do
-      {number, ""} when number in 1..10_000 ->
-        {:noreply, socket |> assign(:page, number) |> Refresh.refresh(&read/1, now: true)}
-
-      _other_words ->
-        {:noreply, socket}
-    end
-  end
+  def handle_event("page", %{"page" => page}, %{assigns: %{read: %{every: %{}}}} = socket),
+    do: {:noreply, Section.turned(socket, page, &read/1)}
 
   def handle_event("open", %{"number" => number}, %{assigns: %{read: %{}}} = socket) do
     %{read: %{versions: versions, picked: picked}, asked: asked} = socket.assigns

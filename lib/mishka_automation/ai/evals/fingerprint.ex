@@ -15,13 +15,14 @@ defmodule MishkaAutomation.AI.Evals.Fingerprint do
   """
 
   alias MishkaAutomation.AI.Evals.Worst
+  alias MishkaAutomation.Coding.Repositories
   alias MishkaAutomation.Evals.Comparison
   alias MishkaAutomation.Learning.LessonReach
   alias MishkaAutomation.{Shapes, Skills}
 
   @doc """
   The fingerprints of `steps` (`MishkaAutomation.AI.Evals.Worst.steps/2`) of `workflow`, by the step's id.
-  One query when a step names a skill, one when a step reads lessons.
+  One query when a step names a skill, one when a step reads lessons, and one when such a step works on a repository.
   """
   @spec of(Worst.steps(), map()) :: %{optional(String.t()) => String.t()}
   def of(steps, workflow) do
@@ -75,6 +76,8 @@ defmodule MishkaAutomation.AI.Evals.Fingerprint do
 
   # Which ones and in which order, as each step is given them: with no text, and as the system reads them.
   defp lessons(steps, workflow) do
+    repositories = Repositories.keys(workflow.site_id, Enum.flat_map(steps, &named_repository/1))
+
     steps
     |> Enum.map(
       &%{
@@ -82,7 +85,7 @@ defmodule MishkaAutomation.AI.Evals.Fingerprint do
         project_id: workflow.project_id,
         workflow_id: workflow.id,
         step_id: &1.id,
-        repository: Map.get(&1.settings, :repository)
+        repository: repositories[&1 |> named_repository() |> List.first()]
       }
     )
     |> LessonReach.in_reach_of(authorize?: false)
@@ -91,4 +94,10 @@ defmodule MishkaAutomation.AI.Evals.Fingerprint do
     end)
     |> Map.new()
   end
+
+  defp named_repository(%{settings: %{repository: repository, connection: connection}})
+       when is_binary(repository) and repository != "" and is_binary(connection),
+       do: [{connection, repository}]
+
+  defp named_repository(_none), do: []
 end

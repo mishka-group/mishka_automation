@@ -324,7 +324,9 @@ defmodule MishkaAutomationWeb.People.Page do
 
   @doc """
   The choices of the project select: "All projects", then each project of the reader's site (of
-  every site for a master on All sites, each with its site), by name. One query.
+  every site for a master on All sites, each with its site) that `user` may read, by name: every
+  one for a master and who holds all of Automation, else the ones they hold a role in
+  (`MishkaAutomation.Project`'s read policy). One query.
   """
   @spec projects(map()) :: [{String.t(), String.t()}]
   def projects(user) do
@@ -340,7 +342,7 @@ defmodule MishkaAutomationWeb.People.Page do
       query
       |> Ash.Query.select([:id, :name, :slug, :site_id])
       |> Ash.Query.sort(name: :asc, id: :asc)
-      |> Ash.read!(action: :read_any, authorize?: false)
+      |> Ash.read!(action: :read_any, actor: user)
 
     [
       {gettext("All projects"), "all"}

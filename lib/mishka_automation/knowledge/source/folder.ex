@@ -20,7 +20,8 @@ defmodule MishkaAutomation.Knowledge.Source.Folder do
     label: "A folder of files",
     summary: "Files in a folder of the media library.",
     mode: :capture,
-    kind: :file
+    kind: :file,
+    words: :ours
 
   use Gettext, backend: MishkaCmsCore.Gettext
 

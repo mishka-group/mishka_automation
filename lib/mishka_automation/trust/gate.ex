@@ -370,7 +370,7 @@ defmodule MishkaAutomation.Trust.Gate do
 
   defp type_effect(info, step) do
     case Map.get(info, :reads_when) do
-      %{} = reads when map_size(reads) > 0 ->
+      %{} = reads ->
         (reads?(reads, field(step, :settings)) && :none) || Map.get(info, :effect, :none)
 
       _always ->

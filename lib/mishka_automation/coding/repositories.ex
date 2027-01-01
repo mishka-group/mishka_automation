@@ -179,6 +179,64 @@ defmodule MishkaAutomation.Coding.Repositories do
     end
   end
 
+  @doc """
+  The key of `repository` among those of every code host: the name of the host, then the repository, such as
+  `github.com/owner/name`. Two hosts may each have a repository of one name. Nil when the host gives it no address.
+  """
+  @spec key(module(), Connection.t(), String.t()) :: String.t() | nil
+  def key(host, connection, repository) do
+    with {:ok, url} <- host.address(connection, repository),
+         %URI{host: name, port: port} when is_binary(name) <- URI.parse(url) do
+      String.downcase(name) <>
+        if(port in [nil, 443], do: "", else: ":#{port}") <> "/" <> repository
+    else
+      _no_address -> nil
+    end
+  end
+
+  @doc """
+  `key/3` of the repository of `task`, which may be one that is not made yet; nil for a task with none, and for one
+  nobody can say the host of: the site has no connection to it, or several and the task names none. One query, none
+  for a task without a repository.
+  """
+  @spec key_of(map()) :: String.t() | nil
+  def key_of(%{repository: repository} = task) when is_binary(repository) and repository != "" do
+    case host(task) do
+      {:ok, host, connection} -> key(host, connection, repository)
+      {:error, _nobody_knows} -> nil
+    end
+  end
+
+  def key_of(_no_repository), do: nil
+
+  @doc """
+  `key/3` of each of `named`, a connection of `site_id` by its name and a repository, as steps name them. Those of no
+  such connection are left out. One query, none for none.
+  """
+  @spec keys(String.t(), [{String.t(), String.t()}]) :: %{
+          optional({String.t(), String.t()}) => String.t()
+        }
+  def keys(_site_id, []), do: %{}
+
+  def keys(site_id, named) do
+    hosts = hosts()
+    names = for {name, _repository} <- named, uniq: true, do: name
+
+    connections =
+      Connection
+      |> Ash.Query.filter(kind in ^Map.keys(hosts) and name in ^names)
+      |> Ash.read!(tenant: site_id, authorize?: false)
+      |> Map.new(&{folded(&1.name), &1})
+
+    for {name, repository} = one <- named,
+        connection = connections[folded(name)],
+        key = key(hosts[connection.kind], connection, repository),
+        into: %{},
+        do: {one, key}
+  end
+
+  defp folded(name), do: name |> to_string() |> String.downcase()
+
   defp named(query, nil), do: query
   defp named(query, id), do: Ash.Query.filter(query, id == ^id)
 

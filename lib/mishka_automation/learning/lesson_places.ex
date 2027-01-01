@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Learning.LessonPlaces do
   |---|---|---|
   | step | the step's | nothing more |
   | workflow | the workflow's | its AI steps and its coding agents that read lessons |
-  | repository | `owner/name` | the coding agents that work for its project |
+  | repository | its code host with `owner/name` | the coding agents that work for its project |
   | project | the project's | its workflows, and the coding agents that work for it |
   | site | "The whole site" | the same, of the site |
 
@@ -226,7 +226,10 @@ defmodule MishkaAutomation.Learning.LessonPlaces do
 
   defp path(:step, %{about_workflow: %{id: id}}), do: Routes.workflow_path(id)
   defp path(:workflow, %{about_workflow: %{id: id}}), do: Routes.workflow_path(id)
-  defp path(:repository, note), do: Routes.agents_path(repo: note.about_repository)
+  # The tasks are filtered by the repository as its host names it.
+  defp path(:repository, %{about_repository: key}),
+    do: Routes.agents_path(repo: key |> String.split("/", parts: 2) |> List.last())
+
   defp path(:project, %{project: %{}}), do: Routes.projects_path()
   defp path(_site, _note), do: nil
 end

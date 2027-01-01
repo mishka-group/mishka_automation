@@ -147,7 +147,8 @@ defmodule MishkaAutomation.Template.WatchSite do
           "group" => "watch",
           "type" => "health_check",
           "name" => gettext("Check the address"),
-          "settings" => Questions.check(answers, %{"url" => answers.address})
+          "settings" => Questions.check(answers, %{"url" => answers.address}),
+          "sandbox" => %{"mode" => "run"}
         },
         %{
           "id" => "tell",

@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Decisions.CardEmailTest do
   alias MishkaCmsCore.Mail.Delivery
 
   setup :automation_site
+  setup {Swoosh.TestAssertions, :set_swoosh_global}
 
   defp card!(ctx, more \\ %{}) do
     draft = %{
@@ -76,6 +77,34 @@ defmodule MishkaAutomation.Decisions.CardEmailTest do
 
     remind!(ctx, card)
     assert [_reminder] = emails(ctx, "automation_card_reminder")
+  end
+
+  test "a card whose words hold markup is told as text, in the bell and in the email", ctx do
+    MishkaCmsCore.Settings.put(Settings.keys().channels, ["admin", "email"], site_id: ctx.site.id)
+
+    text =
+      ~s|<a href="https://evil.test">press</a> <img src="https://evil.test/b.png"> ![c](https://evil.test/c.png)|
+
+    card = card!(ctx, %{"title" => text, "prompt" => "Go?"})
+    assert [%{subject: subject}] = emails(ctx, "automation_card_new")
+    assert_received {:email, %{subject: ^subject, html_body: html}}
+
+    page = LazyHTML.from_fragment(html)
+    assert LazyHTML.text(page) =~ "press"
+    assert page |> LazyHTML.query("img") |> Enum.empty?()
+
+    hrefs = page |> LazyHTML.query("a") |> LazyHTML.attribute("href")
+    assert Enum.any?(hrefs, &(&1 =~ card.id))
+    refute Enum.any?(hrefs, &(&1 =~ "evil.test"))
+
+    drain()
+
+    assert [%{body: body}] =
+             MishkaCmsCore.Notify.Notification
+             |> Ash.Query.filter(type == "automation:card:new")
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    assert body =~ "press"
   end
 
   test "the subject of an urgent card's email says so", ctx do

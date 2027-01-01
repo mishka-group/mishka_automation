@@ -15,7 +15,8 @@ defmodule MishkaAutomation.StepType.SendEmail.Recipients do
 
   A name is read from what the step says, never from a value of the run. A person is written to at the
   address they confirmed, so the draft holds no address and follows them when it changes. One with no
-  confirmed address, and one of another site, is left out and counted. What the site reads never says a
+  confirmed address, and one of another site, is left out and counted; so is one who is not staff of the site, when
+  the email holds words from outside nobody looked at (`staff_only`). What the site reads never says a
   master's address: they are "a master" there (`shown/1`).
   """
 
@@ -24,6 +25,7 @@ defmodule MishkaAutomation.StepType.SendEmail.Recipients do
   require Ash.Query
 
   alias MishkaAutomation.Decisions.Notices
+  alias MishkaAutomation.Hub.Auth
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.StepType.Helpers
   alias MishkaCmsCore.Accounts.User
@@ -34,8 +36,12 @@ defmodule MishkaAutomation.StepType.SendEmail.Recipients do
   @typedoc "One who gets it: the address, and whether it is a master's, named by who they are."
   @type recipient :: %{address: String.t(), master?: boolean()}
 
-  @typedoc "Who gets it, each address once, and how many of the people named are left out."
-  @type found :: %{recipients: [recipient()], left_out: non_neg_integer()}
+  @typedoc "Who gets it, each address once, how many of the people named are left out, and whether only staff may get it."
+  @type found :: %{
+          recipients: [recipient()],
+          left_out: non_neg_integer(),
+          staff_only: boolean()
+        }
 
   @doc "How a page of the site calls the recipient."
   @spec shown(recipient()) :: String.t()
@@ -130,13 +136,23 @@ defmodule MishkaAutomation.StepType.SendEmail.Recipients do
   @spec address?(String.t()) :: boolean()
   def address?(text), do: String.match?(text, ~r/\A[^@\s]+@[^@\s]+\z/)
 
+  @doc "Whether a step whose `to` is `to` writes only to people it names, and to no address."
+  @spec own_people?(term()) :: boolean()
+  def own_people?(to) when is_binary(to) do
+    parts = parts(to)
+    parts != [] and not Enum.any?(parts, &match?({:written, _text}, &1))
+  end
+
+  def own_people?(_none), do: false
+
   @doc """
   Who gets the email of a step whose `to` is `to`, in the run `context` (`:site_id`, `:run_id`,
   `:actor`), its addresses filled from `data`. One read of the people, and one of the project's members
-  when a role is named; none for addresses alone.
+  when a role is named; none for addresses alone. With `staff_only` a person it names who is not staff of the
+  site (`MishkaAutomation.Hub.Auth.staff/2`) gets none, in the same read.
   """
-  @spec find(String.t(), map(), map()) :: found()
-  def find(to, data, context) do
+  @spec find(String.t(), map(), map(), boolean()) :: found()
+  def find(to, data, context, staff_only \\ false) do
     parts = parts(to)
 
     written =
@@ -144,11 +160,12 @@ defmodule MishkaAutomation.StepType.SendEmail.Recipients do
           do: %{address: text |> Helpers.written(data) |> String.trim(), master?: false}
 
     ids = ids(parts, context)
-    people = people(ids, context[:site_id])
+    people = people(ids, context[:site_id], staff_only)
 
     %{
       recipients: Enum.uniq_by(written ++ people, &String.downcase(&1.address)),
-      left_out: length(ids) - length(people)
+      left_out: length(ids) - length(people),
+      staff_only: staff_only
     }
   end
 
@@ -200,9 +217,12 @@ defmodule MishkaAutomation.StepType.SendEmail.Recipients do
     people(named ++ Notices.role_members(roles, site_id, workflow_id), site_id)
   end
 
-  @doc "The people `ids` with a confirmed address who are of the site or masters. One read, none for nobody."
-  @spec people([String.t() | nil], String.t() | nil) :: [recipient()]
-  def people(ids, site_id) do
+  @doc """
+  The people `ids` with a confirmed address who are of the site or masters, only its staff with `staff_only`. One
+  read, none for nobody.
+  """
+  @spec people([String.t() | nil], String.t() | nil, boolean()) :: [recipient()]
+  def people(ids, site_id, staff_only \\ false) do
     case Enum.filter(ids, &match?({:ok, _id}, Ecto.UUID.cast(&1))) do
       [] ->
         []
@@ -212,10 +232,14 @@ defmodule MishkaAutomation.StepType.SendEmail.Recipients do
         |> Ash.Query.filter(
           id in ^known and (site_id == ^site_id or is_nil(site_id)) and not is_nil(confirmed_at)
         )
+        |> staff(staff_only, site_id)
         |> Ash.Query.select([:email, :site_id])
         |> Ash.Query.sort(email: :asc)
         |> Ash.read!(authorize?: false)
         |> Enum.map(&%{address: to_string(&1.email), master?: is_nil(&1.site_id)})
     end
   end
+
+  defp staff(query, true, site_id), do: Auth.staff(query, site_id)
+  defp staff(query, false, _site_id), do: query
 end

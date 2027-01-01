@@ -149,7 +149,14 @@ defmodule MishkaAutomation.Knowledge do
         found.hits
         |> Enum.with_index(1)
         |> Enum.map(fn {hit, n} ->
-          %{n: n, title: hit.title, scope: hit.scope, passage: hit.cite.passage, cite: hit.cite}
+          %{
+            n: n,
+            title: hit.title,
+            scope: hit.scope,
+            passage: hit.cite.passage,
+            from_outside: hit.from_outside,
+            cite: hit.cite
+          }
         end)
 
       {:ok,

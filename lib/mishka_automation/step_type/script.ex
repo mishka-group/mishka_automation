@@ -198,10 +198,10 @@ defmodule MishkaAutomation.StepType.Script do
   defp answered({:ok, done}),
     do:
       {:ok,
-       %{
+       Map.merge(Map.take(done, [:from_outside]), %{
          outcome: "ok",
          output: %{"result" => done.result, "log" => Enum.map(done.log, &Lines.received_text/1)}
-       }}
+       })}
 
   defp answered({:error, failure}),
     do: {:error, %{message: failure.message, retryable: Script.retry?(failure)}}

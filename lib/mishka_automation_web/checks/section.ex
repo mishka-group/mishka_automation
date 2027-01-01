@@ -168,6 +168,18 @@ defmodule MishkaAutomationWeb.Checks.Section do
     end
   end
 
+  @doc "`socket` on the page a pager sent, `page`, and read again; as it was for what is no page."
+  @spec turned(Socket.t(), term(), (Socket.t() -> (-> term()))) :: Socket.t()
+  def turned(socket, page, read) do
+    case Integer.parse(to_string(page)) do
+      {number, ""} when number in 1..10_000 ->
+        socket |> assign(page: number) |> Refresh.refresh(read, now: true)
+
+      _no_page ->
+        socket
+    end
+  end
+
   @doc "Opens (`:open`) or closes (`:close`) the window or drawer `id` of a section."
   @spec window(:open | :close, String.t()) :: :ok
   def window(step, id) when step in [:open, :close] and is_binary(id),

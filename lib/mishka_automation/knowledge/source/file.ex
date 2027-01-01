@@ -23,7 +23,8 @@ defmodule MishkaAutomation.Knowledge.Source.File do
     summary:
       "Keeps a file of the media library: a PDF, a text, Markdown, a spreadsheet or a recording.",
     mode: :capture,
-    kind: :file
+    kind: :file,
+    words: :ours
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
