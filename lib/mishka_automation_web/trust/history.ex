@@ -75,6 +75,9 @@ defmodule MishkaAutomationWeb.Trust.History do
   def title(%{kind: :refused, level: level}),
     do: gettext("Asked for level {$n}, refused", n: level)
 
+  def title(%{kind: :rule, evidence: %{"site_rule" => _values}}),
+    do: gettext("It was changed. A workflow with its own rule keeps that one.")
+
   def title(%{kind: :rule, evidence: %{"rule" => %{"to" => nil}}}),
     do: gettext("It goes by the site's rule again")
 
@@ -200,7 +203,7 @@ defmodule MishkaAutomationWeb.Trust.History do
   defp inferred(%{from: from, level: level}) when is_integer(from) and level < from, do: :dropped
   defp inferred(_entry), do: :created
 
-  defp their_note(%{from: nil} = entry), do: gettext("By {$who}", who: who(entry))
+  defp their_note(%{kind: :created} = entry), do: gettext("By {$who}", who: who(entry))
   defp their_note(%{kind: :undone} = entry), do: gettext("Taken back by {$who}", who: who(entry))
 
   defp their_note(%{kind: :refused} = entry) do
@@ -228,7 +231,7 @@ defmodule MishkaAutomationWeb.Trust.History do
     end
   end
 
-  defp your_note(%{from: nil}), do: gettext("By you")
+  defp your_note(%{kind: :created}), do: gettext("By you")
   defp your_note(%{kind: :undone}), do: gettext("Taken back by you")
 
   defp your_note(%{kind: :raised} = entry) do
@@ -273,8 +276,8 @@ defmodule MishkaAutomationWeb.Trust.History do
 
   @doc """
   The name of the workflow an entry is about: its workflow's name when the workflow is read, else
-  the name kept on the entry (`workflow_name`, kept when the workflow is deleted), else
-  "A workflow".
+  the name kept on the entry (`workflow_name`, kept when the workflow is deleted), "The site's rule" for a
+  change of it, else "A workflow".
   """
   @spec workflow_name(map()) :: String.t()
   def workflow_name(%{workflow: %{name: name}}) when is_binary(name), do: name
@@ -292,3 +295,4 @@ defmodule MishkaAutomationWeb.Trust.History do
 
   def evidence_text(_evidence), do: gettext("No numbers were kept with it.")
 end
+  def workflow_name(%{evidence: %{"site_rule" => _values}}), do: gettext("The site's rule")

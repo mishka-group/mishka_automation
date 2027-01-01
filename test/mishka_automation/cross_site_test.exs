@@ -2420,6 +2420,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {ToolChange, :client_live},
     # The line that a plugin's settings changed is written with the settings (`StandIns`).
     {ToolChange, :plugin_settings},
+    {LevelChange, :site_rule},
     # A person's sign-in at an outside server is kept by the hub's OAuth store alone.
     {HubSignIn, :keep_token},
     {HubSignIn, :keep_pending},

@@ -426,7 +426,8 @@ defmodule MishkaAutomation.Workflow.TrustRuleTest do
     test "the ledger reads them on their own kind", ctx do
       {:ok, _stricter} = set(ctx, @stricter, ctx.publisher)
 
-      assert [%{kind: :rule}] =
+      # The site's own, saved in the setup, stands beside it with no workflow.
+      assert [own, %{kind: :rule, workflow_id: nil, level: nil}] =
                LevelChange
                |> Ash.Query.for_read(:ledger, %{kind: :rule},
                  actor: ctx.owner,
@@ -434,7 +435,9 @@ defmodule MishkaAutomation.Workflow.TrustRuleTest do
                )
                |> Ash.read!()
 
-      assert {:ok, %{counts: %{rule: 1, raised: 0}}} =
+      assert {own.kind, own.workflow_id} == {:rule, ctx.workflow.id}
+
+      assert {:ok, %{counts: %{rule: 2, raised: 0}}} =
                MishkaAutomationWeb.Trust.Page.history_counts(ctx.owner)
     end
   end

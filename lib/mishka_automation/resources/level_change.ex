@@ -16,6 +16,9 @@ defmodule MishkaAutomation.LevelChange do
   for, `evidence["request_id"]` the request; `MishkaAutomation.Resources.Changes.LevelRequestEnded`), or its own rule set, changed or taken away
   (`rule`: `from` and `level` are the level it has, `evidence["rule"]` the numbers before and after, the
   site's of that moment and which were easier; `MishkaAutomation.Resources.Changes.SetTrustRule`).
+  The site's own rule changed is a `rule` of no workflow, with no level: `reason` says what changed and
+  `evidence["site_rule"]` keeps the values before and after (`:site_rule`, written by
+  `MishkaAutomation.Settings.StandIns.save_plugin_settings/4` in the save's transaction; nobody calls it).
   Only `created`, `raised` and `dropped` change a level (`MishkaAutomation.Workflow`'s
   `level_since`). Each keeps
   why, who, the evidence on record at that moment and, for a raise, the day it ends (`until`) and,
@@ -124,7 +127,15 @@ defmodule MishkaAutomation.LevelChange do
         :anyway
       ]
 
+      require_attributes [:level]
       change {MishkaAutomation.Resources.Changes.TellLog, line: :level}
+    end
+
+    create :site_rule do
+      description "Keeps that the site's own rule was changed, and what in it, as one entry of the ledger (`MishkaAutomation.Settings.StandIns`)."
+      accept [:reason, :evidence]
+      change set_attribute(:kind, :rule)
+      change relate_actor(:by, allow_nil?: true)
     end
   end
 
@@ -133,7 +144,7 @@ defmodule MishkaAutomation.LevelChange do
       authorize_if always()
     end
 
-    policy action(:record) do
+    policy action([:record, :site_rule]) do
       forbid_if always()
     end
   end
@@ -154,10 +165,9 @@ defmodule MishkaAutomation.LevelChange do
     end
 
     attribute :level, :integer do
-      allow_nil? false
       public? true
       constraints min: 1, max: 4
-      description "The level it has from then on."
+      description "The level it has from then on; nil when the site's own rule changed."
     end
 
     attribute :from, :integer do
