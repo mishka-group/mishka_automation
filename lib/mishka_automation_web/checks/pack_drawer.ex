@@ -14,12 +14,12 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
 
   What a site may set for one check (`changes/1`), by its word: `"strict"`, it is on from Strict only;
   `"own"`, from its pack's profile again; `"note"`, it only writes down what it finds; `"block"`, it
-  keeps the step again. Of a security check the two that make it weaker ask a second person, and
-  `"back"` takes that question back.
+  keeps the step again. Of a security check the two that make it weaker ask a second person, as taking it out and
+  switching its pack off do (`MishkaAutomation.Evals.PackRule`), and `"back"` takes that question back.
 
   ## Test ids
 
-  `checks-pack-gone`, `checks-pack-loading`; a pack's `checks-pack-drawer`, `checks-pack-off-why`, each
+  `checks-pack-gone`, `checks-pack-loading`; a pack's `checks-pack-drawer`, `checks-pack-off-why`, `checks-pack-asked`, `checks-pack-back`, each
   `checks-pack-drawer-check`, `checks-pack-users` with each `checks-pack-user` and `checks-pack-users-more`,
   `checks-pack-month`, `checks-pack-findings`, `checks-pack-off`, `checks-pack-on`, `checks-pack-remove`, `checks-pack-add`; a
   check's `checks-check-drawer`, `checks-check-asks`, `checks-check-found` with each
@@ -33,7 +33,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
 
   import MishkaCmsCore.Localized, only: [unmark: 1]
 
-  alias MishkaAutomation.Evals.{CheckHealth, Grader, PackGates, Packs, Profile}
+  alias MishkaAutomation.Evals.{CheckHealth, Grader, PackGates, PackRule, Packs, Profile}
   alias MishkaAutomation.{PlainWords, Plugins}
   alias MishkaAutomationWeb.Checks.{Care, Section, Words}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
@@ -63,9 +63,9 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
       body:
         gettext(
           "Steps that use it run without these checks from the next run on, and their log says so."
-        ),
+        ) <> if(PackRule.two_people?(pack), do: " " <> second(pack), else: ""),
       tone: :danger,
-      confirm_label: gettext("Switch it off"),
+      confirm_label: agreed(pack, gettext("Switch it off")),
       reason: [
         label: gettext("Why"),
         placeholder: gettext("The policy page moves this week"),
@@ -83,15 +83,33 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
       confirm_label: gettext("Remove it")
     ]
 
-  @doc "Asks before a check leaves its pack."
-  @spec take_out(Packs.t()) :: keyword()
-  def take_out(pack),
-    do: [
+  @doc "Asks before `check` leaves its pack, with why when a second person is asked."
+  @spec take_out(Packs.t(), Packs.check()) :: keyword()
+  def take_out(pack, check) do
+    does = gettext("No step that uses the pack asks it any more.")
+
+    confirm = [
       title: gettext("Take this check out of \"{$pack}\"?", pack: pack.name),
-      body: gettext("No step that uses the pack asks it any more. This cannot be taken back."),
       tone: :danger,
-      confirm_label: gettext("Take it out")
+      confirm_label: agreed(check, gettext("Take it out"))
     ]
+
+    case PackRule.two_people?(check) do
+      true ->
+        confirm ++
+          [
+            body: does <> " " <> second(check),
+            reason: [
+              label: gettext("Why"),
+              placeholder: gettext("Another check looks for the same"),
+              required: true
+            ]
+          ]
+
+      false ->
+        confirm ++ [body: does <> " " <> gettext("This cannot be taken back.")]
+    end
+  end
 
   @doc "What a person may set for `check` on their site, each by its word (see the moduledoc). None while a second person is asked but taking that back."
   @spec changes(Packs.check()) :: [String.t()]
@@ -149,10 +167,13 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
       title: change(change, check) <> ": " <> name(check),
       body:
         does <>
-          " " <> if(check.security, do: second(), else: gettext("You can take it back here.")),
+          " " <>
+          if(PackRule.two_people?(check),
+            do: second(check),
+            else: gettext("You can take it back here.")
+          ),
       tone: :warning,
-      confirm_label:
-        if(check.security, do: gettext("Ask a second person"), else: change(change, check)),
+      confirm_label: agreed(check, change(change, check)),
       reason: [
         label: gettext("Why"),
         placeholder: gettext("It stops work that is fine for us"),
@@ -161,7 +182,16 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
     ]
   end
 
-  defp second,
+  defp agreed(what, label),
+    do: if(PackRule.two_people?(what), do: gettext("Ask a second person"), else: label)
+
+  defp second(%{checks: _checks}),
+    do:
+      gettext(
+        "It holds a security check, so one person can't do this alone: a second one is asked in Decisions, and nothing changes before their yes."
+      )
+
+  defp second(_check),
     do:
       gettext(
         "It is a security check, so one person can't do this alone: a second one is asked in Decisions, and nothing changes before their yes."
@@ -321,6 +351,8 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   attr(:myself, :any, required: true)
 
   defp pack(assigns) do
+    assigns = assign(assigns, :asked, PackRule.asked(assigns.pack.row))
+
     ~H"""
     <div class="flex flex-col gap-4" data-testid="checks-pack-drawer">
       <.top of={@pack.key} />
@@ -328,6 +360,12 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
         {gettext("It is switched off: {$reason} Steps that use it run without these checks.",
           reason: ended(@pack.off.reason)
         )}
+      </Components.drawer_note>
+      <Components.drawer_note :if={@asked} tone={:info} testid="checks-pack-asked">
+        {asked(@asked, gettext("switch the pack off"))}
+        <.link navigate={Routes.decisions_path()} class="font-bold text-[#4f4bcc]">
+          {gettext("Decisions")}
+        </.link>
       </Components.drawer_note>
       <Components.drawer_section title={gettext("The pack")}>
         <p :if={@pack.about} class="m-0 mb-2 text-[13px] font-medium text-[#3a382f]">
@@ -401,7 +439,16 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
           {gettext("Switch it on")}
         </Components.action_button>
         <Components.action_button
-          :if={is_nil(@pack.off)}
+          :if={@asked}
+          phx-click="on"
+          phx-value-key={@pack.key}
+          phx-target={@myself}
+          data-testid="checks-pack-back"
+        >
+          {gettext("Take the question back")}
+        </Components.action_button>
+        <Components.action_button
+          :if={is_nil(@pack.off) and is_nil(@asked)}
           variant={:danger_outline}
           phx-click="off"
           phx-value-key={@pack.key}
@@ -576,7 +623,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
         {gettext("It needs a look: {$flag}.", flag: Care.label(@care.flag))} {Care.why(@care)}
       </Components.drawer_note>
       <Components.drawer_note :if={@set["asked"]} tone={:info} testid="checks-check-asked">
-        {asked(@set["asked"])}
+        {asked(@set["asked"], does(@set["asked"]))}
         <.link navigate={Routes.decisions_path()} class="font-bold text-[#4f4bcc]">
           {gettext("Decisions")}
         </.link>
@@ -635,7 +682,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
           {gettext("Open its pack")}
         </Components.action_button>
         <Components.action_button
-          :if={@may? and @check.made != nil}
+          :if={@may? and @check.made != nil and is_nil(@set["asked"])}
           variant={:danger_outline}
           phx-click="check_remove"
           phx-value-key={@pack.key}
@@ -655,12 +702,12 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
 
   defp cared(_none, _pack, _check), do: nil
 
-  defp asked(%{"by" => by, "reason" => reason} = asked),
+  defp asked(%{"by" => by, "reason" => reason}, what),
     do:
       gettext(
         "{$who} asked a second person: {$what}. \"{$reason}\" Until their yes it stays as it is.",
         who: by || gettext("Somebody"),
-        what: does(asked),
+        what: what,
         reason: reason
       )
 
@@ -677,6 +724,8 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
       second -> said <> " " <> gettext("{$who} agreed.", who: second)
     end
   end
+
+  defp does(%{"remove" => true}), do: gettext("take it out of the pack")
 
   defp does(set) do
     [

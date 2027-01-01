@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Builder.WhatChangedTest do
   use MishkaAutomation.Test.Case, async: true
 
   alias MishkaAutomation.Builder.{Publishing, WhatChanged}
-  alias MishkaAutomation.{Version, Workflow}
+  alias MishkaAutomation.{CheckPack, Version, Workflow}
+  alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Workflow.{Definition, Draft}
 
   doctest WhatChanged
@@ -101,6 +102,33 @@ defmodule MishkaAutomation.Builder.WhatChangedTest do
     assert [%{now: now}] = Enum.find(changes, &(&1.name == "Tell us")).fields
     assert unmarked(now) == "#{name}, Anyone in the project who is at least editor"
     refute inspect(changes) =~ admin.id or inspect(changes) =~ gone
+  end
+
+  test "a pack of checks that was taken off a step goes by its name, and so does a check", ctx do
+    actor = create_user_with_permissions!(["admin:dashboard:*"])
+
+    given = %{name: "House", site_id: ctx.workflow.site_id}
+
+    pack =
+      CheckPack
+      |> Ash.Changeset.for_create(:master_make, given, actor: actor)
+      |> Ash.create!()
+
+    lines = [
+      Packs.ref("content", "light"),
+      Packs.ref(pack.key, "light"),
+      %{"check" => "text.links"}
+    ]
+
+    before = %{"id" => "ask", "name" => "Ask", "type" => "http", "checks" => lines}
+    apart = [%{kind: :steps_changed, items: [{before, Map.delete(before, "checks")}]}]
+    reader = %{actor: actor, site_id: ctx.workflow.site_id}
+
+    assert [%{fields: fields}] = WhatChanged.told(apart, reader)
+    said = for %{before: "" <> was, now: nil} <- fields, do: unmarked(was)
+
+    for name <- [~s(the pack "Content"), ~s(the pack "House"), "Links resolve"],
+        do: assert(Enum.any?(said, &(&1 =~ name)), inspect(said))
   end
 
   test "how a draft was made is no change, and what else it keeps is said without its path", %{

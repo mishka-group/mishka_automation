@@ -100,6 +100,11 @@ defmodule MishkaAutomation.Usage do
       index [:run_id], where: "run_id IS NOT NULL"
       index [:site_id, :inserted_at]
       index [:site_id, :person_id, :day], where: "own_agent"
+
+      # what writing lessons spent this month (`MishkaAutomation.Learning.Writer.line/1`)
+      index [:site_id, :inserted_at],
+        name: "mishka_automation_usages_lesson_writer_index",
+        where: "job = 'lesson_writer'"
     end
   end
 

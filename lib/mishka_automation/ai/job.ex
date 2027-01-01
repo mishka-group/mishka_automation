@@ -8,7 +8,7 @@ defmodule MishkaAutomation.AI.Job do
   "Judge". A site says which of its models does each job, with what effort and what it falls back
   to, in a `MishkaAutomation.ModelJob` row; a step names only the job, so a change of model is one
   change for every step. The core's are `default`, `fast_cheap`, `writing`, `hardest`, `judge`,
-  `assistant` and `what_changed`.
+  `assistant`, `what_changed` and `lesson_writer`.
   An extension adds its own on `"automation:model_jobs"` (`MishkaAutomation.Plugins`, kind
   `:model_jobs`):
 
@@ -27,7 +27,8 @@ defmodule MishkaAutomation.AI.Job do
   (`MishkaAutomation.AI.Hooks.BudgetGate`): on for `default` and `fast_cheap`, off for the
   writer, the hardest work and the judge, whose model is chosen for its quality; `differs_from`
   names another job whose model this one may never use (the judge differs from the writer: a model that grades its own work passes
-  too much), held by `MishkaAutomation.ModelJob`'s validation both ways. `icon` and `tone` are
+  too much), held by `MishkaAutomation.ModelJob`'s validation both ways. `stands_in` names the job whose model answers when the site set this one no model, before `default`
+  does (`MishkaAutomation.ModelJob.chain/1`). `icon` and `tone` are
   how the Settings page draws it (one of the design's glyphs, and `:l`, `:g`, `:b`, `:a`, `:r` or
   `:n`).
 
@@ -49,6 +50,10 @@ defmodule MishkaAutomation.AI.Job do
     field :differs_from, String.t(),
       derives: "validate(optional=[string, not_empty, max_len=80])",
       doc: "The key of a job whose model this one may never use, or nil."
+
+    field :stands_in, String.t(),
+      derives: "validate(optional=[string, not_empty, max_len=80])",
+      doc: "The key of the job whose model answers while this one has none, or nil for `default`."
 
     field :cheaper_at_warning, boolean(),
       default: false,
@@ -217,6 +222,27 @@ defmodule MishkaAutomation.AI.Job.WhatChanged do
     effort: :low,
     icon: "history",
     tone: :g
+
+  import MishkaAutomation.AI.Job, only: [by_price: 2]
+
+  @impl true
+  def picks(models), do: by_price(models, :low)
+end
+
+defmodule MishkaAutomation.AI.Job.LessonWriter do
+  @moduledoc """
+  The core job `lesson_writer`: one short lesson from what people refused and from what was repaired
+  (`MishkaAutomation.Learning.Writer`). A site that set no model for it is answered by its `fast_cheap`, then its
+  `default`.
+  """
+  use MishkaAutomation.AI.Job,
+    key: "lesson_writer",
+    label: "Lesson writer",
+    summary: "reads what was repaired and writes one short lesson",
+    stands_in: "fast_cheap",
+    effort: :low,
+    icon: "book",
+    tone: :a
 
   import MishkaAutomation.AI.Job, only: [by_price: 2]
 

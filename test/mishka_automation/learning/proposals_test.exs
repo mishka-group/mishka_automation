@@ -13,6 +13,8 @@ defmodule MishkaAutomation.Learning.ProposalsTest do
   import MishkaAutomation.Test.Knowledge,
     only: [decide_share: 4, share_request: 1]
 
+  import MishkaAutomation.Test.Lessons, only: [evidence: 1]
+
   require Ash.Query
 
   alias MishkaAutomation.AI.Evals.Workflow, as: Subject
@@ -219,6 +221,17 @@ defmodule MishkaAutomation.Learning.ProposalsTest do
       assert {text(note), note.title} ==
                {"Quote only what the page says.", "Quote only what the page says."}
 
+      # What it rests on and the question itself are kept with it.
+      assert [%{kind: :answer, outside: false}, %{kind: :answer}] =
+               evidence(%{note_id: note.id, site_id: ctx.site.id})
+
+      assert note.writer_model == "stand-in-small"
+
+      assert [%{kind: :answer, state: :done, came: :new, model: "stand-in-small"} = review] =
+               Ash.read!(MishkaAutomation.LessonReview, tenant: ctx.site.id, authorize?: false)
+
+      assert {review.note_id, review.workflow_id} == {note.id, ctx.workflow.id}
+
       asked = JSON.encode!(AI.assert_asked(ctx.stand_in).body)
       assert asked =~ @wrong
       assert asked =~ "The page has no price"
@@ -238,6 +251,18 @@ defmodule MishkaAutomation.Learning.ProposalsTest do
       assert [note] = propose(ctx)
       assert text(note) == "It names no source at all."
       assert_receive {:ai_stand_in, ^port, _request}
+    end
+
+    test "are the newest reason, and no model is asked, once the month of the writer is used",
+         ctx do
+      {:ok, _} =
+        MishkaCmsCore.Settings.put("automation.learning.month_cap", 0, site_id: ctx.site.id)
+
+      assert [note] = propose(ctx)
+      assert text(note) == "The page has no price, yet the draft does."
+      assert note.writer_model == nil
+      port = ctx.stand_in.port
+      refute_received {:ai_stand_in, ^port, _request}
     end
 
     test "are the newest reason, and no model is asked, when a reason looks private", ctx do

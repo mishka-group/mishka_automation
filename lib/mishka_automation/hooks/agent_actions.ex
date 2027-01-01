@@ -174,7 +174,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       runs (`MemoryAction :control_sites`, `:control_node_cap`), a step type turned on again
       (`StepTypeSwitch :turn_on`), a block on a kind of step lifted (`BlockRule :destroy`),
       a pack of checks switched off or made smaller, and one of its checks made weaker
-      (`CheckPack`, `:set_check`, `:ask_check`, #420), and what a check found marked as
+      (`CheckPack`, `:set_check`, the `:ask_…` ones, #420), and what a check found marked as
       known (`Finding :know`, `:ask_known`, #337): an agent never lets its own work through.
     * `:person`: a connection's secret, which would pass through the agent to be typed
       (`Connection :create`, `:update`), and its removal; a webhook's new secret, handed back once
@@ -289,6 +289,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     KnowledgeSpace,
     KnowledgeVector,
     LedgerExport,
+    LessonEvidence,
+    LessonReview,
     LessonRow,
     LevelChange,
     LogExport,
@@ -996,6 +998,12 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {PromptShadow, [:engine_read, :look, :counted, :ended], @engine},
           {PromptShadowAnswer, [:read], @primary},
           {PromptShadowAnswer, [:keep], "a run's comparison, written only by its shadow"},
+          {LessonEvidence, [:read], @primary},
+          {LessonEvidence, [:keep],
+           "what a lesson rests on, written only with it or by its writer"},
+          {LessonReview, [:read], @primary},
+          {LessonReview, [:open, :finish],
+           "what the lesson writer was asked and what came of it, written only by itself"},
           {EvalRun, [:read], @primary},
           {EvalRun, [:everywhere], @every_site},
           {EvalRun, [:begin, :progress, :finish, :finish_apart, :fail, :halt],
@@ -1074,8 +1082,12 @@ defmodule MishkaAutomation.Hooks.AgentActions do
      [
        :switch_off,
        :master_switch_off,
+       :ask_switch_off,
+       :master_ask_switch_off,
        :remove_check,
        :master_remove_check,
+       :ask_remove_check,
+       :master_ask_remove_check,
        :set_check,
        :master_set_check,
        :ask_check,
