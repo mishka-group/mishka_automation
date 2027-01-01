@@ -26,19 +26,26 @@ defmodule MishkaAutomation.Engine.Limits do
 
   A site runs at most its "steps at once" (`MishkaAutomation.Settings.Defaults.steps_at_once/1`,
   4 by default) at a time over all its runs and branches, so one site never takes every slot of
-  the `automation_runs` queue. A run's or a branch's job asks `steps_room/1` before it walks: one
-  count of the site's step runs still `running`, younger than `attempt_max_seconds` (a row a dead
-  job left behind stops counting then), its own run's or branch's aside. Over it, the job snoozes
+  the `automation_runs` queue. Its "model calls at once" (`calls_at_once/1`, 20) does the same for the steps of
+  the call lane (`MishkaAutomation.Engine.Lane`), and neither counts a step of the other. A run's or a
+  branch's job asks `room/1` as it comes in (`MishkaAutomation.Engine.Door`): one
+  count of the site's step runs of its lane still `running`, younger than `attempt_max_seconds` (a row a dead
+  job left behind stops counting then). Over it, the job snoozes
   (`AshOban.Errors.SnoozeJob`) for a few seconds without spending an attempt. Two jobs may pass
   the check at the same instant, so the limit is soft. A sandbox run is never held back.
+
+  A job whose own step is among the running ones goes on, however many there are: a deploy cut it, or its
+  server was lost, and its step has its place still. Else the steps a deploy cut would hold each other back.
 
   ## Telemetry
 
     * `[:mishka_cms, :automation_engine, :unsafe_limits]` when `check/1` refuses, with `:reason`.
-    * `[:mishka_cms, :automation_engine, :snoozed]` when a job found its site at its steps at once,
-      with the measurements `:running` and `:limit` and the metadata `:site_id`, `:run_id` and
-      `:branch_id` (nil for a run's own job).
+    * `[:mishka_cms, :automation_engine, :snoozed]` when a job found its site at its steps (or model calls) at
+      once, with the measurements `:running` and `:limit` and the metadata `:site_id`, `:run_id`,
+      `:branch_id` (nil for a run's own job) and `:lane`.
   """
+
+  import Ash.Expr, only: [expr: 1]
 
   require Ash.Query
 
@@ -49,6 +56,15 @@ defmodule MishkaAutomation.Engine.Limits do
   @rescue_after_seconds 1800
 
   @own_line 1_000
+
+  @typedoc "A run's or a branch's job, as its site's limits count it."
+  @type job :: %{
+          required(:site_id) => String.t(),
+          required(:run_id) => String.t(),
+          required(:branch_id) => String.t() | nil,
+          required(:lane) => MishkaAutomation.Engine.Lane.t() | nil,
+          optional(:sandbox) => boolean()
+        }
 
   @doc """
   How many step runs the run of `state` may make by now. The workflow's own `max_steps` counts each
@@ -158,42 +174,60 @@ defmodule MishkaAutomation.Engine.Limits do
   end
 
   @doc """
-  Whether the job of `job` (`%{site_id:, run_id:, branch_id:}`, `branch_id` nil for a run's own
-  job) may walk now: `:ok`, or `{:error, snooze}` with an `AshOban.Errors.SnoozeJob` when its
-  site already runs its "steps at once" elsewhere.
+  Whether the job of `job` may walk now: `:ok`, or `{:error, snooze}` with an `AshOban.Errors.SnoozeJob`
+  when its site already runs as many steps of its lane as it may. `:branch_id` is nil for a run's own job,
+  `:lane` nil for work no queue runs, which counts as work. `MishkaAutomation.Engine.Door.enter/2` asks it.
   """
-  @spec steps_room(%{site_id: String.t(), run_id: String.t(), branch_id: String.t() | nil}) ::
-          :ok | {:error, Exception.t()}
-  def steps_room(%{site_id: site_id} = job) do
-    limit = Defaults.steps_at_once(site_id)
-    running = running_steps(job)
+  @spec room(job()) :: :ok | {:error, Exception.t()}
+  def room(%{sandbox: true}), do: :ok
 
-    case running < limit do
-      true -> :ok
-      false -> snoozed(job, running, limit)
+  def room(job) do
+    limit = at_once(job)
+
+    case running(job) do
+      %{own: 0, all: running} when running >= limit -> snoozed(job, running, limit)
+      _room -> :ok
     end
   end
 
-  defp running_steps(%{site_id: site_id, run_id: run_id, branch_id: branch_id}) do
-    since = DateTime.add(DateTime.utc_now(), -get().attempt_max, :second)
+  defp at_once(%{lane: :call, site_id: site_id}), do: Defaults.calls_at_once(site_id)
+  defp at_once(%{site_id: site_id}), do: Defaults.steps_at_once(site_id)
 
-    MishkaAutomation.StepRun
-    |> Ash.Query.filter(state == :running and inserted_at >= ^since)
-    |> elsewhere(run_id, branch_id)
-    |> Ash.count!(tenant: site_id, context: %{private: %{ash_oban?: true}})
+  @doc """
+  The step runs of `lane` that take a place of their site now: still `:running`, and no older than an attempt
+  may be.
+  """
+  @spec out(MishkaAutomation.Engine.Lane.t(), DateTime.t()) :: Ash.Query.t()
+  def out(lane, now \\ DateTime.utc_now()) do
+    since = DateTime.add(now, -get().attempt_max, :second)
+
+    Ash.Query.filter(
+      MishkaAutomation.StepRun,
+      state == :running and inserted_at >= ^since and lane == ^lane
+    )
   end
 
-  defp elsewhere(query, run_id, nil),
-    do: Ash.Query.filter(query, run_id != ^run_id or not is_nil(branch_id))
+  defp running(%{site_id: site_id, run_id: run_id, branch_id: branch_id, lane: lane}) do
+    (lane || :work)
+    |> out()
+    |> Ash.aggregate!(
+      [
+        {:all, :count},
+        {:own, :count, query: [filter: own(run_id, branch_id)]}
+      ],
+      tenant: site_id,
+      context: %{private: %{ash_oban?: true}}
+    )
+  end
 
-  defp elsewhere(query, _run_id, branch_id),
-    do: Ash.Query.filter(query, is_nil(branch_id) or branch_id != ^branch_id)
+  defp own(run_id, nil), do: expr(run_id == ^run_id and is_nil(branch_id))
+  defp own(_run_id, branch_id), do: expr(branch_id == ^branch_id)
 
   defp snoozed(job, running, limit) do
     :telemetry.execute(
       [:mishka_cms, :automation_engine, :snoozed],
       %{running: running, limit: limit},
-      Map.take(job, [:site_id, :run_id, :branch_id])
+      Map.take(job, [:site_id, :run_id, :branch_id, :lane])
     )
 
     {:error, AshOban.Errors.SnoozeJob.exception(snooze_for: @snooze_seconds)}
