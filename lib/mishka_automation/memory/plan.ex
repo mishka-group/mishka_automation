@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Memory.Plan do
   | `memory_waits` | a step that waits: Ask for approval, Ask a question, Recover, Caught, or a Wait longer than `memory.max_delay_ms` |
   | `memory_asks` | the level gate would ask a person before the step, at the workflow's level |
   | `memory_step_type` | a step whose type has not said `memory: true`, whose effects are delivered after the run (`repeat: :ours`), or whose settings it refuses (`MishkaAutomation.StepType.memory/1`) |
-  | `memory_group` | a together or for-each group (not in memory runs yet) |
+  | `memory_group` | a together or for-each group, or ways at the same time (not in memory runs yet) |
   | `memory_trigger` | a start other than a webhook, a CMS event or by hand: a schedule or a signal needs rows |
   | `memory_loop` | a loop whose cap is above `memory.max_loops` |
   | `memory_script` | a Lua script that calls an action, or any Lua on a site that turned Lua off |
@@ -61,7 +61,7 @@ defmodule MishkaAutomation.Memory.Plan do
   alias MishkaAutomation.{Plugins, Schema, Script, StepType}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Trust.Gate
-  alias MishkaAutomation.Workflow.Definition
+  alias MishkaAutomation.Workflow.{Definition, Parts}
 
   @kept MishkaAutomation.Memory.Plan.Kept
   @plan_event [:mishka_cms, :automation_memory, :plan]
@@ -163,15 +163,19 @@ defmodule MishkaAutomation.Memory.Plan do
         step["group"] || step["id"]
       end
 
-    for key <- Enum.uniq(together ++ made) do
-      %{
-        rule: "memory_group",
-        group: key,
-        message:
-          gettext(
-            "A together or for-each group does not run in memory yet: keep its steps in order."
-          )
-      }
+    for key <- Enum.uniq(together ++ made),
+        do: %{rule: "memory_group", group: Parts.group_of(key), message: group_message(key)}
+  end
+
+  defp group_message(key) do
+    case Parts.ways?(key) do
+      true ->
+        gettext("Ways at the same time do not run in memory yet: keep one way out of this group.")
+
+      false ->
+        gettext(
+          "A together or for-each group does not run in memory yet: keep its steps in order."
+        )
     end
   end
 

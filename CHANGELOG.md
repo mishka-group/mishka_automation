@@ -3,6 +3,13 @@
 ## 0.0.1
 
 - Initial version
+- A run goes several ways at the same time: two or more arrows of the new kind "At the same time" out of a group each
+  start a chain of groups of its own, of any length, with conditions, loops and cards in it. Where two ways lead to the
+  same group the run waits for all of them or for a number of them, and a failed way stops the run, takes the failure
+  arrow or is carried past, as the group says. A later step reads what every way answered. A drawing that cannot work
+  says so on the arrow, and publishing warns when a later step reads a way that may not have finished (#453). An arrow is
+  made one in its menu, under "Pipe kind"; the builder's other controls for it follow.
+- A group inside a branch reads what the steps of its branch answered before it, as the steps after it always did.
 - "Run now" of a paused workflow says before the press that it starts nothing, with "Turn it on" for who may, and the
   box of a refused save is small and stands apart from the fields, in every form.
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.

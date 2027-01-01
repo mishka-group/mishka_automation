@@ -41,6 +41,11 @@ defmodule MishkaAutomation.Workflow.Draft do
   the group, keeps one fewer (the times a run goes back, as the engine counts them), so a loop is
   capped where the Definition looks for it.
 
+  Pipes of a kind that splits (`split`, "At the same time") are taken together: after the group stands
+  a made `fan_out` step, one edge to each group they enter, and a made `join` step that the ways end
+  at, both with the group's `rules.ways`. Which groups a way holds, where ways meet and what is
+  refused is `MishkaAutomation.Workflow.Splits`.
+
   ## Starts and lines
 
   Each trigger of `triggers` is a start (`starts/1`), known by its key
@@ -126,6 +131,7 @@ defmodule MishkaAutomation.Workflow.Draft do
     Parts,
     Readable,
     RunsOn,
+    Splits,
     Step,
     Trigger
   }
@@ -251,6 +257,41 @@ defmodule MishkaAutomation.Workflow.Draft do
         field :failure_options, map(),
           derives: "validate(optional=[map])",
           doc: "The failure rule's own options."
+
+        sub_field :ways, struct(),
+          authorized_fields: true,
+          doc:
+            "The rules of the ways a run leaves this group by at the same time (`MishkaAutomation.Workflow.Splits`), each as the group's own rule of that name." do
+          field :join, String.t(),
+            derives: "sanitize(trim, downcase) validate(optional=[string, max_len=80])",
+            doc:
+              "The key of a join rule: when the run goes on where the ways meet; `all` when empty."
+
+          field :count, integer(),
+            derives: "validate(optional=[integer, min_len=1, max_len=500])",
+            doc: "How many ways must succeed, for the `count` join rule; 1 is the first one done."
+
+          field :on_failure, String.t(),
+            derives: "sanitize(trim, downcase) validate(optional=[string, max_len=80])",
+            doc: "The key of a failure rule: what one failed way does; `fail` when empty."
+
+          field :max_parallel, integer(),
+            derives: "validate(optional=[integer, min_len=1, max_len=1000])",
+            doc: "How many ways run at once."
+
+          field :time_limit_seconds, integer(),
+            derives: "validate(optional=[integer, min_len=0, max_len=2592000])",
+            doc:
+              "How long the ways may take together, waits included; `0` is no limit, empty the workflow's."
+
+          field :join_options, map(),
+            derives: "validate(optional=[map])",
+            doc: "The join rule's own options."
+
+          field :failure_options, map(),
+            derives: "validate(optional=[map])",
+            doc: "The failure rule's own options."
+        end
       end
     end
   end
@@ -363,7 +404,8 @@ defmodule MishkaAutomation.Workflow.Draft do
         check_nesting(groups, by_key, Map.get(attrs, :limits)),
         check_steps(steps, by_key),
         check_starts(starts, Map.get(attrs, :triggers), by_key, pipes),
-        check_pipes(pipes, by_key, steps, starts |> Enum.map(& &1.group) |> MapSet.new())
+        check_pipes(pipes, by_key, steps, starts |> Enum.map(& &1.group) |> MapSet.new()),
+        check_splits(pipes, groups, starts)
       ]
       |> Enum.concat()
       |> checked(Map.merge(attrs, built))
@@ -472,9 +514,15 @@ defmodule MishkaAutomation.Workflow.Draft do
       members = Enum.filter(steps, &(&1.group == group.key))
 
       found(group_error(Plugins.fetch(:group_modes, group.mode), group, members)) ++
-        rule_errors(group) ++ ceiling_errors(group, ceilings)
+        Enum.flat_map(
+          [group, %{group | rules: ways_rules(group)}],
+          &(rule_errors(&1) ++ ceiling_errors(&1, ceilings))
+        )
     end)
   end
+
+  defp ways_rules(%{rules: %{ways: ways}}), do: ways
+  defp ways_rules(_group), do: nil
 
   # A counted for-each group runs at most as many times as its items limit allows: its own
   # `max_items`, else the workflow's, else the app's, never above the app's ceiling.
@@ -686,6 +734,15 @@ defmodule MishkaAutomation.Workflow.Draft do
     end)
   end
 
+  # Where a run leaves a group several ways at the same time (`MishkaAutomation.Workflow.Splits`).
+  defp check_splits(pipes, groups, starts) do
+    names = for %{parent: nil} = group <- groups, into: %{}, do: {group.key, group.name}
+
+    pipes
+    |> Splits.errors(Enum.map(starts, & &1.group), names)
+    |> Enum.flat_map(&found(error(:pipes, &1.message, pipe: &1.pipe, rule: &1.rule)))
+  end
+
   # Every trigger has its key, and every start its own top-level group; only then are the lines
   # compared, each group in one line.
   defp check_starts(starts, triggers, by_key, pipes) do
@@ -870,6 +927,13 @@ defmodule MishkaAutomation.Workflow.Draft do
     end
   end
 
+  defp splits?(pipe) do
+    case Plugins.fetch(:pipe_kinds, field(pipe, :kind) || "always") do
+      {:ok, kind} -> PipeKind.splits?(kind)
+      :error -> false
+    end
+  end
+
   @doc """
   Each start of a draft (built, or as stored), the main one first: its `key`
   (`MishkaAutomation.Workflow.Trigger.key/2`), the `group` it starts in (its own, or for the main
@@ -962,7 +1026,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp pipe_errors(pipe, n, by_key, split, {_filled, _starts, pipes} = filled) do
     [
-      kind_error(pipe, n) || any_failure_error(pipe, n),
+      kind_error(pipe, n) || any_failure_error(pipe, n) || split_error(pipe, n),
       tone_error(pipe, n),
       otherwise_error(pipe, n, pipes, by_key, pipe.from in split),
       paths_error(pipe, n, pipes, Defaults.max_paths()),
@@ -1026,6 +1090,19 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp any_failure_error(_pipe, _n), do: nil
 
+  # A way is taken whenever its group is done, so its pipe asks nothing.
+  defp split_error(pipe, n) do
+    if splits?(pipe) and
+         (conditional?(pipe) or is_integer(pipe.max_visits) or pipe.on not in [nil, ""]),
+       do:
+         pipe_kind_error(
+           gettext(
+             "An arrow \"At the same time\" is always taken: it has no condition, no result to wait for and no rounds."
+           ),
+           n
+         )
+  end
+
   # A pipe's colour is its kind's, a colour of the palette (`MishkaAutomation.PipeColour`) or one
   # of its own (`#rrggbb`); a pipe forwards never takes the loop's amber, which the canvas routes
   # as a loop.
@@ -1064,7 +1141,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   # A group has one Otherwise line (kind `always`, no condition) on each outcome: a run takes it
   # when no condition line beside it holds, so a second could never be told apart. Who put a Fan out in the
-  # group (`split?`) wants both at once, which one group set to Together does.
+  # group (`split?`) wants both at once, which two lines of the kind `split` do.
   defp otherwise_error(pipe, n, pipes, by_key, split?) do
     earlier = Enum.take(pipes, n - 1)
 
@@ -1084,7 +1161,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp second_otherwise(name, true),
     do:
       gettext(
-        "{$group} already has an Otherwise line. To run steps side by side, put them in one group and set it to Together.",
+        "{$group} already has an Otherwise line. To go both ways at once, make both lines \"At the same time\".",
         group: name
       )
 
@@ -1213,8 +1290,8 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   @doc """
   Whether a run skips the group `key` when it holds no step: exactly one pipe enters it, from
-  another group, and at most one leaves it, to another group, neither an "If it fails" path nor a
-  loop. The compiled plan passes straight through it (`compile/2`): the pipe coming in goes on to
+  another group, and at most one leaves it, to another group, neither an "If it fails" path, a loop
+  nor a way of a split. The compiled plan passes straight through it (`compile/2`): the pipe coming in goes on to
   where the pipe going out leads, through that pipe's condition when it has one, and the run ends
   there when no pipe leaves. Its rules (retry, failure, fallback, time limit) do nothing, since it
   holds nothing. Any other empty group splits or joins the flow, and stays a problem. Takes built
@@ -1234,8 +1311,11 @@ defmodule MishkaAutomation.Workflow.Draft do
     field(pipe, :from) != field(pipe, :to) and is_nil(field(pipe, :max_visits)) and
       field(pipe, :on) not in ["error", @any_failure] and
       case Plugins.fetch(:pipe_kinds, field(pipe, :kind) || "always") do
-        {:ok, kind} -> not PipeKind.back?(kind) and kind.info().tone != "no"
-        :error -> false
+        {:ok, kind} ->
+          not (PipeKind.back?(kind) or PipeKind.splits?(kind)) and kind.info().tone != "no"
+
+        :error ->
+          false
       end
   end
 
@@ -1784,6 +1864,8 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     rules = Map.new(draft.groups, &{&1.key, GroupRules.resolve(&1, limits, defaults)})
 
+    wired = Splits.wired(draft.pipes, draft |> starts() |> Enum.map(& &1.group))
+    onwards = wired.onwards
     all_parts = compile_groups(draft, rules)
     parts = Enum.filter(all_parts, &is_nil(&1.parent))
     made = Map.new(all_parts, &{&1.key, &1})
@@ -1795,27 +1877,26 @@ defmodule MishkaAutomation.Workflow.Draft do
           do: group.key
 
     piped =
-      draft.pipes
-      |> Enum.with_index(1)
-      |> Enum.reject(fn {pipe, _n} ->
+      Enum.reject(wired.pipes, fn {pipe, _n} ->
         pipe.on == "error" and MapSet.member?(caught, pipe.from)
       end)
 
-    by_key = passed_through(made, draft, piped)
-    names = Map.new(draft.groups, &{&1.key, &1.name})
+    split = split_parts(wired.splits, draft, {limits, defaults}, made)
+    by_key = made |> Map.merge(split) |> passed_through(draft, piped)
+    names = names(draft.groups, wired.splits)
 
     catches =
       draft.groups
-      |> Enum.map(&catch_part(&1, by_key[&1.key], rules[&1.key], draft.pipes, by_key))
+      |> Enum.map(&catch_part(&1, by_key[&1.key], rules[&1.key], onwards, by_key))
       |> Enum.reject(&is_nil/1)
 
     carried =
       draft.groups
       |> Enum.reject(&MapSet.member?(caught, &1.key))
-      |> Enum.flat_map(&carry_on_edges(&1, by_key[&1.key], rules[&1.key], draft.pipes, by_key))
+      |> Enum.flat_map(&carry_on_edges(&1, by_key[&1.key], rules[&1.key], onwards, by_key))
 
     own =
-      Enum.flat_map(draft.groups, &own_fallbacks(&1, by_key[&1.key], draft.pipes, by_key, caught))
+      Enum.flat_map(draft.groups, &own_fallbacks(&1, by_key[&1.key], onwards, by_key, caught))
 
     owned = MapSet.new(own, & &1.step)
     catches = Enum.map(catches, &%{&1 | edges: unowned(&1.edges, owned)})
@@ -1830,8 +1911,10 @@ defmodule MishkaAutomation.Workflow.Draft do
       |> Enum.map(fn {ons, pipes, rest} -> pipe_chain(pipes, ons, rest, by_key, names) end)
       |> Enum.unzip()
 
+    pipe_edges = List.flatten(pipe_edges)
+
     steps =
-      (Enum.flat_map(parts, & &1.steps) ++
+      (Enum.flat_map(parts, &part_steps(&1, wired.splits, split)) ++
          List.flatten(pipe_steps) ++
          Enum.flat_map(catches, & &1.steps) ++ Enum.flat_map(own, & &1.steps))
       |> kept_rounds(draft)
@@ -1853,11 +1936,68 @@ defmodule MishkaAutomation.Workflow.Draft do
       "steps" => opened(steps, entries[1]),
       "edges" =>
         Enum.flat_map(parts, & &1.edges) ++
-          List.flatten(pipe_edges) ++
+          Enum.flat_map(wired.splits, &split_edges(&1, by_key, pipe_edges, onwards)) ++
+          pipe_edges ++
           Enum.flat_map(catches, & &1.edges) ++ carried ++ Enum.flat_map(own, & &1.edges)
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
     |> Shapes.to_data()
+  end
+
+  defp names(groups, splits) do
+    names = Map.new(groups, &{&1.key, &1.name})
+    Enum.into(splits, names, &{Parts.meeting_key(&1.group), names[&1.meets]})
+  end
+
+  # Each split's own part, by the two places a pipe enters it: its made start, after the group, and
+  # its join, where the ways end.
+  defp split_parts(splits, draft, {limits, defaults}, made) do
+    groups = Map.new(draft.groups, &{&1.key, &1})
+
+    for %{group: key, ways: ways} <- splits, reduce: %{} do
+      parts ->
+        entries = for %{first: first, pipe: n} <- ways, do: {made[first].entry, n}
+        part = Parts.ways(groups[key], entries, GroupRules.ways(groups[key], limits, defaults))
+
+        Map.merge(parts, %{
+          Parts.ways_key(key) => part,
+          Parts.meeting_key(key) => %{part | entry: part.exit}
+        })
+    end
+  end
+
+  # A group's steps in the order a run meets them: the join of the ways that meet at it first, and
+  # after it the start of the ways that leave it, whose join follows at once when they meet nowhere.
+  defp part_steps(part, splits, split) do
+    joins =
+      for %{group: key, meets: meets} <- splits, meets == part.key do
+        List.last(split[Parts.ways_key(key)].steps)
+      end
+
+    leaves =
+      for %{group: key, meets: meets} <- splits, key == part.key do
+        [start, join] = split[Parts.ways_key(key)].steps
+        if meets, do: [start], else: [start, join]
+      end
+
+    joins ++ part.steps ++ List.flatten(leaves)
+  end
+
+  # A split's edges into its ways, and the one its join takes when the ways failed: the failure path
+  # the last step of the split group takes, or the one that group's own fallback holds.
+  defp split_edges(%{group: key}, by_key, pipe_edges, onwards) do
+    %{exit: join, edges: edges} = by_key[Parts.ways_key(key)]
+    %{exit: last} = part = by_key[key]
+
+    failed =
+      case {Enum.find(pipe_edges, &(last != nil and &1.from == last and &1.on == "error")),
+            pipe_targets(%{key: key, name: nil}, part, onwards, by_key).error_pipe} do
+        {%{} = edge, _target} -> [%{edge | from: join}]
+        {nil, nil} -> []
+        {nil, target} -> [Parts.edge(join, target, "error", group: key)]
+      end
+
+    edges ++ failed
   end
 
   # The outcomes a pipe leads from, each with the pipe: the one it names or its group's own, and
@@ -2503,7 +2643,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp origin(%{"id" => id, "group" => group} = step, found, :step) when is_binary(group) do
     case made?(step) do
-      true -> found |> Map.delete(:step) |> Map.put(:group, group)
+      true -> found |> Map.delete(:step) |> Map.put(:group, Parts.group_of(group))
       false -> Map.merge(found, %{step: id, group: group})
     end
   end

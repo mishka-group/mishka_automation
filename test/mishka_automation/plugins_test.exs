@@ -123,13 +123,13 @@ defmodule MishkaAutomation.PluginsTest do
   end
 
   describe "pipe kinds" do
-    test "the core's seven come first, each answering its contract" do
+    test "the core's eight come first, each answering its contract" do
       assert Enum.map(Plugins.infos(:pipe_kinds), & &1.key) ==
-               ~w(always condition success failure loop script_loop meet)
+               ~w(always condition success failure loop script_loop meet split)
 
       for module <- Plugins.all(:pipe_kinds) do
         info = module.info()
-        assert info.tone in ~w(plain ok no loop blue)
+        assert info.tone in ~w(plain ok no loop blue teal)
         assert is_binary(info.icon) and is_binary(info.label)
       end
     end

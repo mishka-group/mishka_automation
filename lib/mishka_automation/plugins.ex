@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Plugins do
   | `:connection_kinds` | `"automation:connection_kinds"` | `MishkaAutomation.ConnectionKind` | `api_key`, `bearer`, `basic`, `webhook_secret` |
   | `:trigger_types` | `"automation:trigger_types"` | `MishkaAutomation.TriggerType` | `manual`, `schedule`, `webhook`, `event`, `signal` |
   | `:templates` | `"automation:templates"` | `MishkaAutomation.Template` | `MishkaAutomation.Template.Core.templates/0` |
-  | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop`, `script_loop`, `meet` |
+  | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop`, `script_loop`, `meet`, `split` |
   | `:pipe_colours` | `"automation:pipe_colours"` | `MishkaAutomation.PipeColour` | `plain`, `ok`, `no`, `blue`, `purple`, `teal`, `pink`, `loop` |
   | `:risk_classes` | `"automation:risk_classes"` | `MishkaAutomation.RiskClass` | `sign_in`, `payments`, `migrations`, `production`, `delete` |
   | `:wait_reasons` | `"automation:wait_reasons"` | `MishkaAutomation.WaitReason` | `tool`, `connection`, `answer`, `workflow` |
@@ -271,7 +271,8 @@ defmodule MishkaAutomation.Plugins do
         PipeKind.Failure,
         PipeKind.Loop,
         PipeKind.ScriptLoop,
-        PipeKind.Meet
+        PipeKind.Meet,
+        PipeKind.Split
       ]
     },
     pipe_colours: %{

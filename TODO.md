@@ -35,6 +35,10 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Editor
 
+- [ ] **The builder has no control of its own for "At the same time":** the engine and the draft know it (ADR 0109), and the
+  question at the second arrow, the choice where the ways meet and the limit of ways at once are not drawn yet. ([#453](https://github.com/mishka-group/mishka_automation/issues/453))
+- [ ] **A way does not split again:** a split inside a way is refused with a sentence (`ways_inside`), as the made steps of
+  two splits inside each other are not worked out. A group set to "Together" inside a way works. `workflow/splits.ex` ([#454](https://github.com/mishka-group/mishka_automation/issues/454))
 - [ ] **The assistant of the page editor does not set a page's title, description or share picture yet:** it is ready, and waits for a release of mishka_cms_builder with [its #125](https://github.com/mishka-group/mishka_cms_builder/pull/125). Before it, a publish from the open page left out what somebody else wrote in the draft. ([#412](https://github.com/mishka-group/mishka_automation/issues/412))
 - [ ] **The assistant takes no picture and no file, and its model is the site's:** the "+" of the design's box and a choice of the model for a message are not built; the box has no "+", and "Advanced settings" lead to Settings. `assistant/ask_field.ex`, `assistant/head.ex` ([#398](https://github.com/mishka-group/mishka_automation/issues/398))
 - [ ] **A chat message start reads "By hand"** (the Library tile's tooltip and the trigger card's subtitle): no chat trigger type is registered, so `Design.trigger_text` falls back to "By hand" and no workflow starts from a chat message. The Audit now warns "No installed trigger type runs this start: it will not fire." Real once the channels plugin registers its chat trigger type. `design.ex` `trigger_text/1`, `triggers/words.ex` (#46)
