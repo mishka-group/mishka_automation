@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
   require Ash.Query
 
   alias MishkaAutomation.{KnowledgeNote, Scope, Wait}
-  alias MishkaAutomation.Learning.Week
+  alias MishkaAutomation.Learning.{Lessons, Week}
   alias MishkaAutomation.Test.Hooks.{ChecksFindingsSection, ChecksSection, ChecksSectionsHidden}
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.Routes
@@ -216,6 +216,17 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
       view = open(ctx.master_conn)
       assert %{"proposed" => "1", "approved" => "1"} = numbers(view)
       assert has_element?(view, "[data-testid=checks-loop-proposed]", "none waits for you")
+    end
+
+    test "a lesson that was dismissed waits for nobody, as its tab says", ctx do
+      admin = refused!(ctx)
+      assert %{proposed: 1, waiting: 1} = Week.numbers(admin)
+
+      {:ok, _narrow} =
+        Lessons.dismiss(share_request(lesson(ctx)).id, "It is in the house style.", admin)
+
+      assert %{proposed: 1, waiting: 0} = Week.numbers(admin)
+      assert %{proposed: 0} = Lessons.counts(admin)
     end
 
     test "another site's numbers are not its site's, and are every site's for a master", ctx do

@@ -784,7 +784,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     end
   end
 
-  defp tab_name(:proposed), do: gettext("Proposed")
+  defp tab_name(:proposed), do: gettext("Waiting for a yes")
   defp tab_name(:active), do: gettext("Active")
   defp tab_name(:retired), do: gettext("Retired")
 

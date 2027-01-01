@@ -10,8 +10,8 @@ defmodule MishkaAutomation.Learning.Week do
     * `steps`: the step runs of real runs, those of a sandbox try or an eval aside, and `checked`,
       those of them a check looked at (`MishkaAutomation.StepCheck`, #337);
     * `rejected`: the cards of real runs a person refused or sent back;
-    * `proposed`: the lessons that came, and `waiting`, those that still wait for a person, whatever
-      their age;
+    * `proposed`: the lessons that came, and `waiting`, those the Lessons tab lists as
+      proposed (`MishkaAutomation.Learning.Lessons`), whatever their age;
     * `approved`: the lessons a person let runs read;
     * `promoted`: the versions a person published in which a step asks its model something else than in the
       version before; the first version of a workflow is none;
@@ -46,6 +46,7 @@ defmodule MishkaAutomation.Learning.Week do
   }
 
   alias MishkaAutomation.Evals.Provide
+  alias MishkaAutomation.Learning.Lessons
 
   @typedoc "What `numbers/1` answers."
   @type t :: %{
@@ -77,7 +78,7 @@ defmodule MishkaAutomation.Learning.Week do
       |> Ash.aggregate!(
         [
           {:proposed, :count, query: Ash.Query.filter(KnowledgeNote, inserted_at > ago(7, :day))},
-          {:waiting, :count, query: Ash.Query.filter(KnowledgeNote, state == :needs_approval)}
+          {:waiting, :count, query: Lessons.on(KnowledgeNote, :proposed)}
         ],
         opts
       )

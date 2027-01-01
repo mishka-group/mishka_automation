@@ -99,12 +99,14 @@ defmodule MishkaAutomation.Learning.Lessons do
     |> shaped(tab, actor)
   end
 
-  defp on(query, :proposed),
+  @doc "Those of `query`, the lessons, that are on `tab`."
+  @spec on(Ash.Query.t() | module(), tab()) :: Ash.Query.t()
+  def on(query, :proposed),
     do:
       Ash.Query.filter(query, state == :needs_approval and exists(share_requests, state == :open))
 
-  defp on(query, :active), do: Ash.Query.filter(query, state == :fresh)
-  defp on(query, :retired), do: Ash.Query.filter(query, state == :old)
+  def on(query, :active), do: Ash.Query.filter(query, state == :fresh)
+  def on(query, :retired), do: Ash.Query.filter(query, state == :old)
 
   defp named(query, nil), do: query
   defp named(query, ids), do: Ash.Query.filter(query, id in ^ids)
