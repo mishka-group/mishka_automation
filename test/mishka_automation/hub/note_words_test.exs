@@ -214,7 +214,7 @@ defmodule MishkaAutomation.Hub.NoteWordsTest do
   test "a new field of a note is given a place: with its words, or told of one that waits" do
     told = %{
       KnowledgeNote =>
-        ~w(title source language step_id held_reason old_reason about_step_id about_ask_id about_repository),
+        ~w(title source language step_id held_reason old_reason about_step_id about_ask_id about_repository writer_model),
       KnowledgeNoteVersion => []
     }
 

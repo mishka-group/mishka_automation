@@ -141,7 +141,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
 
   # Last of all, so nothing is kept as read for a task that is not made.
   defp learned(%{lessons: true} = work, task, context) do
-    found = Tasks.Lessons.for_step(Map.merge(%{repository: nil}, task), context)
+    found = Tasks.Lessons.for_step(Map.merge(%{repository_key: nil}, task), context)
     {Map.put(work, :lessons, Tasks.Lessons.rows((found && found.read) || [])), found}
   end
 
@@ -153,11 +153,16 @@ defmodule MishkaAutomation.Coding.Step.Job do
            MishkaAutomation.sign_connection(run_id, name, nil, authorize?: false),
          {:ok, host} <- Repositories.host_of(connection),
          {:runner, %CodingMachine{}} <- {:runner, Checks.place(site_id)},
-         {:ok, base} <- base(work[:from], host, connection, key) do
+         whole = whole(connection),
+         {:ok, base} <- base(work[:from], host, whole, key) do
       {:ok,
        work
        |> Map.drop([:connection, :from])
-       |> Map.merge(%{connection_id: connection.id, base: base})}
+       |> Map.merge(%{
+         connection_id: connection.id,
+         repository_key: Repositories.key(host, whole, key),
+         base: base
+       })}
     else
       {:runner, nil} -> {:error, final(Checks.no_place())}
       {:error, %Ash.Error.Invalid{errors: [%{message: why} | _]}} -> {:error, final(why)}
@@ -168,12 +173,14 @@ defmodule MishkaAutomation.Coding.Step.Job do
   defp placed(work, _context),
     do: {:ok, Map.drop(work, [:repository, :connection, :checks, :check_options, :from])}
 
+  defp whole(%{id: id, site_id: site_id}),
+    do: Ash.get!(Connection, id, tenant: site_id, authorize?: false)
+
   # The last commit of the branch it starts from. Without one it is found when its agent asks for it.
   defp base(none, _host, _connection, _repository) when none in [nil, ""], do: {:ok, nil}
 
   defp base(branch, host, connection, repository) do
-    whole = Ash.get!(Connection, connection.id, tenant: connection.site_id, authorize?: false)
-    with {:ok, %{sha: sha}} <- host.commit(whole, repository, branch), do: {:ok, sha}
+    with {:ok, %{sha: sha}} <- host.commit(connection, repository, branch), do: {:ok, sha}
   end
 
   defp from_outside?(context),
@@ -209,6 +216,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
       work
       |> Map.drop([
         :repository,
+        :repository_key,
         :connection,
         :from,
         :checks,

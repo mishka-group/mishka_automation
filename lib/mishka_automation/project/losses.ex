@@ -22,7 +22,8 @@ defmodule MishkaAutomation.Project.Losses do
   | `log_line_count` | the lines the site's log keeps about it |
 
   Everything is counted, what the person may not read too, as a number alone: it goes all the same.
-  The records a linked memory finds are not its own and stay.
+  The records a linked memory finds are not its own and stay. The lesson writer's reviews go too and are not
+  counted: the lessons that came of them are, as notes.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext

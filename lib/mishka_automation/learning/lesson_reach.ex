@@ -45,7 +45,7 @@ defmodule MishkaAutomation.Learning.LessonReach do
   @reaches [:step, :workflow, :repository, :project, :site]
   @named 3
 
-  @typedoc "Where somebody works: its site, and what of it there is. `memory_ids` keeps it to those memories."
+  @typedoc "Where somebody works: its site, and what of it there is. `repository` is its key among those of every code host (`MishkaAutomation.Coding.Repositories.key/3`); `memory_ids` keeps it to those memories."
   @type place :: %{
           required(:site_id) => String.t(),
           optional(:project_id) => String.t() | nil,

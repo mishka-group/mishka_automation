@@ -1125,8 +1125,20 @@ the note, never an instruction.
 - **The night proposes** (`Learning.Proposals`, 03:00 of the site's own time, looked at hourly by
   `KnowledgeNote :propose_lessons`): what people said was wrong with the answers of one step
   (`Learning.Judged`) in 30 days, two at least, three after a dismissal, becomes one lesson that waits.
-  Its words are one sentence of the `fast_cheap` model, or the newest reason with no model, no answer
+  Its words are one sentence of the lesson writer, or the newest reason with no model, no answer, a used month
   or a reason that looks private. A held-back example of a suite teaches nothing.
+- **What was repaired is read too** (`Learning.Writer`, [ADR 0107](adr/0107-a-repair-becomes-a-lesson-that-waits.md), #423): a
+  check that failed in one round and passed in a later one is read once by the model of the job `lesson_writer`, which answers
+  nothing, a new lesson, the same as one there is, or one that takes the place of another. So far this is asked for coding tasks
+  ([coding.md](coding.md), "What a repair teaches").
+  - **Every lesson waits for a person**, whoever wrote it: the writer, the night, an agent or a run, whatever the memory says.
+  - **What it rests on is kept** (`LessonEvidence`): the answers and the repairs, added to and never changed. `outside` marks
+    work that had read words from outside the site, and a lesson with one such row stays marked (`Learning.Evidence.outside/2`).
+  - **Every question is kept** (`LessonReview`) with what came of it, why, the model and its cost, also when nobody was asked.
+  - **Limits:** 300 letters a lesson, twenty questions a day for one workflow (`config :mishka_automation,
+    MishkaAutomation.Learning.Writer, a_day: 20`) and the site's month, "Writing lessons may spend at most a month"
+    (`automation.learning.month_cap`, $2, 0 switches it off).
+  - `Learning.Writer.line/1` answers the model, what it spent this month and the limit, for a page.
 - **It is tried first** (`Learning.Trial`, the same hourly action): the suite of its workflow runs once with
   the lesson in every step that reads lessons (`"lesson"`, `AI.Evals.Tried`), beside the answers of now,
   and the row says what it found. **This asks the model with no person asking.** A trial costs a run of the
