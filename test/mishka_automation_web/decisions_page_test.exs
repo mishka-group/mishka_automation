@@ -2535,7 +2535,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       answer_without_settling(view)
       send(view.pid, {:settle, first_id})
       assert_patch_kind(view, address("waiting", second_id), :replace)
-      render_async(view)
+      settled(view)
 
       assert has_element?(view, "[data-testid=chosen-title]", "Approve the second post")
       assert has_element?(view, "[data-testid=chosen-approve][disabled]")
