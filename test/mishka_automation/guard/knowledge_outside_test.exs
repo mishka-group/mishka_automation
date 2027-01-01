@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Guard.KnowledgeOutsideTest do
   import MishkaAutomation.Test.Knowledge, only: [index!: 1, memory!: 2, note!: 2]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.{API, KnowledgeNote}
+  alias MishkaAutomation.{API, KnowledgeNote, Project}
   alias MishkaAutomation.Knowledge.Capture
   alias MishkaAutomation.Knowledge.Source.Link
   alias MishkaAutomation.Settings.StandIns
@@ -23,6 +23,8 @@ defmodule MishkaAutomation.Guard.KnowledgeOutsideTest do
   alias MishkaAutomation.Tools
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Install.Extensions
+
+  require Ash.Query
 
   @make {"hub_test-project-create", %{"input" => %{"name" => "Launch"}}}
 
@@ -225,6 +227,13 @@ defmodule MishkaAutomation.Guard.KnowledgeOutsideTest do
       )
     end
 
+    # The projects the agent's tool made.
+    defp launched(ctx) do
+      Project
+      |> Ash.Query.filter(name in ["Launch", "Launch 2"])
+      |> Ash.count!(tenant: ctx.site.id, authorize?: false)
+    end
+
     test "an agent that found such a note asks before a tool that changes something", ctx do
       workflow =
         flow!(ctx, [agent(%{"tools" => ["knowledge.search", "hub_test:project:create"]})])
@@ -235,10 +244,13 @@ defmodule MishkaAutomation.Guard.KnowledgeOutsideTest do
       for turn <- [[find], [@make]], do: AI.expect_call(ctx.stand_in, Obedient.turn(turn))
       AI.expect_call(ctx.stand_in, {:text, "Done."})
       assert start!(ctx, workflow).state == :succeeded
+      assert launched(ctx) == 1
 
       web_note!(ctx)
-      for turn <- [[find], [@make]], do: AI.expect_call(ctx.stand_in, Obedient.turn(turn))
+      another = {"hub_test-project-create", %{"input" => %{"name" => "Launch 2"}}}
+      for turn <- [[find], [another]], do: AI.expect_call(ctx.stand_in, Obedient.turn(turn))
       assert start!(ctx, workflow).state == :waiting
+      assert launched(ctx) == 1
     end
 
     test "an agent given such a note before it asks does so too", ctx do
@@ -253,6 +265,7 @@ defmodule MishkaAutomation.Guard.KnowledgeOutsideTest do
       web_note!(ctx)
       AI.expect_call(ctx.stand_in, Obedient.turn([@make]))
       assert start!(ctx, workflow).state == :waiting
+      assert launched(ctx) == 0
     end
 
     test "what a model wrote after such a note is such words", ctx do

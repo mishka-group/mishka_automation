@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Guard.Ahead do
 
     definition["triggers"]
     |> List.wrap()
-    |> Enum.with_index(1)
+    |> Stream.with_index(1)
     |> Enum.reduce([], fn {trigger, place}, marks ->
       source = trusted.starts[Trigger.key(trigger, place)]
       Words.union(marks, started(trigger, site_id, source))

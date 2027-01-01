@@ -324,7 +324,10 @@ defmodule MishkaAutomation.Guard.Words do
   def from_outside?(%_struct{}), do: false
   def from_outside?(%{from_outside: true}), do: true
   def from_outside?(%{"from_outside" => true}), do: true
-  def from_outside?(%{} = answer), do: answer |> Map.values() |> Enum.any?(&from_outside?/1)
+
+  def from_outside?(%{} = answer),
+    do: Enum.any?(answer, fn {_name, value} -> from_outside?(value) end)
+
   def from_outside?(answers) when is_list(answers), do: Enum.any?(answers, &from_outside?/1)
   def from_outside?(_value), do: false
 
