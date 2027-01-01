@@ -36,7 +36,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       site's full admin, changed on the CMS's Users page; a master has no Edit.
     * **Remove from Automation** asks why, then keeps the person's roles and takes them away, and
       hands what they own to the first publisher of each project (`MishkaAutomation.Removal`);
-      its toast's **Undo** and **Give the roles back** give it all back. It is not offered for
+      its toast's **Undo** and **Give the roles back** give it all back. It is offered only to a
+      full admin of Automation and a master, whom Removal asks for, and not for
       a holder of all of Automation, a master or the reader themselves, whom Removal refuses.
       The person's CMS permissions are not touched.
     * The ⋯ menu is the core's `MishkaCmsCoreWeb.Live.Admin.RecordPage.more/1`, as on One
@@ -690,8 +691,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           confirm = [
             title: gettext("Remove {$name} from Automation?", name: person.name),
             body:
-              gettext(
-                "They lose every role here. What they made stays and goes to the first publisher of each project. Their account and their permissions in the CMS are not changed: a permission that opens Automation stays until it is taken on the CMS's Users page."
+              with_last_publisher(
+                gettext(
+                  "They lose every role here. What they made stays and goes to the first publisher of each project. Their account and their permissions in the CMS are not changed: a permission that opens Automation stays until it is taken on the CMS's Users page."
+                ),
+                Page.last_publisher_in(socket.assigns.found.members, person.id)
               ),
             tone: :danger,
             confirm_label: gettext("Remove them"),
@@ -741,12 +745,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
     confirm = [
       title: gettext("Take {$name} out of {$project}?", name: person.name, project: project),
-      body: gettext("They lose what this role gave them in it at once. What they made stays."),
+      body:
+        with_last_publisher(
+          gettext("They lose what this role gave them in it at once. What they made stays."),
+          socket.assigns.found.members
+          |> Enum.filter(&(&1.project_id == member.project_id))
+          |> Page.last_publisher_in(person.id)
+        ),
       tone: :danger,
       confirm_label: gettext("Take this role away")
     ]
 
     Ask.ask(socket, confirm, member, &take_role(&1, person.name, member))
+  end
+
+  defp with_last_publisher(body, projects) do
+    [body, Page.last_publisher_text(projects)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
   end
 
   defp take_role(socket, name, member) do
@@ -1095,7 +1111,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           site_id: assigns.found.site_id,
           record: person
         },
-        manage?: manage?(assigns.current_user, assigns.found),
+        managed: Page.managed(assigns.current_user, assigns.found.members),
+        removes?: Roster.owner?(assigns.current_user),
         full_edit: CmsAccess.may_change(assigns.current_user, person.user),
         cms_users?: CmsAccess.opens_users?(assigns.current_user),
         tiles: tiles(person, assigns.found, assigns.answer_time, assigns.current_user),
@@ -1152,7 +1169,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
             {gettext("Change the budget")}
           </Components.action_button>
           <Components.action_button
-            :if={@manage? and may_add?(@person)}
+            :if={@managed != [] and may_add?(@person)}
             variant={:primary}
             icon="plus"
             icon_stroke="2.2"
@@ -1176,7 +1193,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
                 {gettext("Cards to answer")}
               </button>
               <button
-                :if={@manage? and not @person.removed? and not @person.owner? and not @person.me?}
+                :if={@removes? and not @person.removed? and not @person.owner? and not @person.me?}
                 type="button"
                 role="menuitem"
                 phx-click={
@@ -1192,7 +1209,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         </:actions>
       </Components.page_head>
 
-      <Parts.gone :if={@person.removed?} name={@person.name} />
+      <Parts.gone :if={@person.removed?} name={@person.name} gives_back?={@removes?} />
 
       <Parts.person_stats tiles={@tiles} />
 
@@ -1225,7 +1242,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           <Parts.roles_card
             person={@person}
             extras={@extras}
-            may_manage?={@manage? and !@person.removed?}
+            managed={if(@person.removed?, do: [], else: @managed)}
             may_add?={may_add?(@person)}
             full_edit={@full_edit}
             cms_users?={@cms_users?}
@@ -1366,14 +1383,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
   # A master is no site's user and holds every role; a person never gives themselves one.
   defp may_add?(person), do: not person.master? and not person.me?
-
-  # Who may give roles and remove people here: a master (on All sites or in a picked site), a full
-  # admin of Automation, or a publisher of one of its projects (the member's own policies decide
-  # each save).
-  defp manage?(user, found) do
-    Roster.owner?(user) or
-      Enum.any?(found.members, &(&1.user_id == user.id and &1.role == :publisher))
-  end
 
   defp tiles(person, found, answer_time, user) do
     spend = Page.spend(person, user)

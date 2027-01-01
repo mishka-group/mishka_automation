@@ -1520,7 +1520,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     [
       {gettext("Risk class"), Tools.risk_name(tool.risk)},
       {gettext("Runs as"), gettext("The person or bot that calls it")},
-      {gettext("Needs"), needs(tool.needs)},
+      {gettext("Needs"), tool |> Tools.asked_for() |> needs()},
       {gettext("Takes"), takes(Tools.inputs(tool))},
       {gettext("Gives"), tool.gives || gettext("an answer")},
       {gettext("Can be undone"), undo(tool.undo)},
@@ -2196,7 +2196,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       >
         <div class="mt-3 flex flex-col">
           <.safe
-            title={gettext("The caller needs: {$needs}", needs: needs_text(@tool.needs))}
+            title={gettext("The caller needs: {$needs}", needs: needs_text(Tools.asked_for(@tool)))}
             note={gettext("A caller without it does not even see the tool in its list")}
             tone={:ok}
           />

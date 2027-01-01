@@ -30,19 +30,27 @@ defmodule MishkaAutomationWeb.ChangeNoteWriter do
   and answers `{:ok, text}` or `{:error, sentence}`. It checks there that the person may have the note, at
   each press. A field with no writer is the plain text area.
 
-  It only fills the field: nothing is saved. What the person had typed comes back with "Put mine back". The
-  page goes on while the model writes, and a text typed meanwhile stays: the model's is offered under it.
-  When the answer is there the browser is asked first for what is still on its way from the keyboard
-  (`put`), so no letter is lost; a field that has the focus gives it to the line that says so, since a
-  browser never draws over a field somebody is in. Once the window closes, the answer goes nowhere: the
-  read under way ends by itself (`MishkaGervaz.Messages.start_read/3`).
+  It only fills the field: nothing is saved. "Put mine back" gives back what the model's text took the place
+  of, as long as nobody typed since. The page goes on while the model writes, and a text typed meanwhile
+  stays: the model's is offered under it. When the answer is there the browser is asked first for what is
+  still on its way from the keyboard (`put`), so no letter is lost. Once the window closes, the answer goes
+  nowhere: the read under way ends by itself (`MishkaGervaz.Messages.start_read/3`).
+
+  ## The focus
+
+  The icon keeps the focus while the model writes and after: it is `aria-disabled`, never `disabled`, and
+  the line that says so stands in the bar all the time, empty at first, since the browser moves a button, and
+  takes the focus from it, when something new is drawn before it. LiveView never draws over a field somebody
+  is in, so a field with the cursor gives it to the line that says it is done and gets it back once the text
+  is drawn. A button that goes with its press hands the focus to the icon, and "Keep mine" to the field.
 
   Whether a model can write is read once, after the field is drawn (`MishkaAutomation.ChangeNote.standing/2`,
   three queries), and the site's models when the gear is pressed.
 
   ## Test ids
 
-  `change-note-write` (`aria-disabled` with its reason as `title`, `aria-busy` while it writes),
+  `change-note-write` (`aria-disabled` with its reason as `title`, and with `aria-busy` while it writes),
+  `change-note-busy` (the line that says it writes),
   `change-note-gear`, `change-note-set-up` (the link to Settings in the gear's place where no model is
   set), `change-note-models`, `change-note-said`, `change-note-undo`, `change-note-offer`,
   `change-note-take`, `change-note-leave`.
@@ -66,11 +74,13 @@ defmodule MishkaAutomationWeb.ChangeNoteWriter do
      assign(socket,
        standing: nil,
        may_set?: false,
+       value: "",
        busy?: false,
        asked_on: "",
        ready: nil,
        written: nil,
        mine: nil,
+       back?: false,
        offer: nil,
        said: nil,
        row?: false,
@@ -89,11 +99,21 @@ defmodule MishkaAutomationWeb.ChangeNoteWriter do
 
     new_socket =
       socket
-      |> assign(assigns)
-      |> assign(value: text(assigns.value), picks?: ChangeNote.picks?(assigns.writer.site_id))
+      |> assign(Map.delete(assigns, :value))
+      |> assign(:picks?, ChangeNote.picks?(assigns.writer.site_id))
+      |> valued(text(assigns.value))
 
     {:ok, if(first? and connected?(socket), do: read_standing(new_socket), else: new_socket)}
   end
+
+  # A text that is neither the one before nor the model's is the person's own, and ends the way back.
+  defp valued(%{assigns: %{value: same}} = socket, same), do: socket
+
+  defp valued(%{assigns: %{written: same, back?: true}} = socket, same),
+    do: socket |> assign(value: same, back?: false) |> cursor_back()
+
+  defp valued(%{assigns: %{written: same}} = socket, same), do: assign(socket, :value, same)
+  defp valued(socket, value), do: assign(socket, value: value, mine: nil, back?: false)
 
   defp text(nil), do: ""
   defp text(value), do: to_string(value)
@@ -134,7 +154,7 @@ defmodule MishkaAutomationWeb.ChangeNoteWriter do
   def handle_event("put", _params, %{assigns: %{ready: text}} = socket) when is_binary(text) do
     case socket.assigns do
       %{value: same, asked_on: same} -> {:noreply, put_written(socket, text)}
-      _typed_meanwhile -> {:noreply, assign(socket, ready: nil, busy?: false, offer: text)}
+      _typed_meanwhile -> {:noreply, socket |> offer(text) |> cursor_back()}
     end
   end
 
@@ -213,23 +233,40 @@ defmodule MishkaAutomationWeb.ChangeNoteWriter do
     socket |> assign(:ready, text) |> Helpers.exec_js(wrapper, js)
   end
 
-  defp answered(socket, {:ok, text}), do: assign(socket, busy?: false, offer: text)
+  defp answered(socket, {:ok, text}), do: offer(socket, text)
 
   defp answered(socket, {:error, sentence}),
     do: assign(socket, busy?: false, said: {:error, sentence})
 
+  defp offer(socket, text), do: assign(socket, ready: nil, busy?: false, offer: text)
+
+  # Once the text is drawn the cursor goes back to the field that gave it away, and only there.
+  defp cursor_back(%{assigns: %{id: id}} = socket) do
+    js = JS.focus(to: "##{id}:has([data-role=change-note-said]:focus) textarea")
+    Helpers.exec_js(socket, id, js)
+  end
+
   # A text the model wrote before is not the person's own, so a second press keeps what was.
   defp put_written(%{assigns: %{value: value, written: written, mine: mine}} = socket, text) do
-    fill(socket, text)
+    new_socket =
+      assign(socket,
+        busy?: false,
+        ready: nil,
+        offer: nil,
+        written: text,
+        mine: if(value == written, do: mine, else: own(value)),
+        back?: value != text,
+        said: {:ok, gettext("A model wrote it. Read it before you go on.")}
+      )
 
-    assign(socket,
-      busy?: false,
-      ready: nil,
-      offer: nil,
-      written: text,
-      mine: if(value == written, do: mine, else: own(value)),
-      said: {:ok, gettext("A model wrote it. Read it before you go on.")}
-    )
+    case value do
+      ^text ->
+        cursor_back(new_socket)
+
+      _other ->
+        fill(new_socket, text)
+        new_socket
+    end
   end
 
   defp own(value), do: if(String.trim(value) == "", do: nil, else: value)
@@ -241,7 +278,12 @@ defmodule MishkaAutomationWeb.ChangeNoteWriter do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, why: why(assigns.standing), picker: picker(assigns))
+    assigns =
+      assign(assigns,
+        why: why(assigns.standing),
+        picker: picker(assigns),
+        to_icon: JS.focus(to: "##{assigns.id}-write")
+      )
 
     ~H"""
     <div id={@id} class="min-w-0" data-testid="change-note">
@@ -249,11 +291,12 @@ defmodule MishkaAutomationWeb.ChangeNoteWriter do
         {render_slot(@inner_block, if(@busy?, do: 0))}
         <div class="flex h-9 items-center gap-1 px-1.5" data-testid="change-note-bar">
           <span
-            :if={@busy?}
+            id={@id <> "-busy"}
             role="status"
             class="ms-1.5 min-w-0 truncate text-[11.5px] font-medium text-[#6f6d68]"
+            data-testid="change-note-busy"
           >
-            {gettext("A model writes it…")}
+            <span :if={@busy?}>{gettext("A model writes it…")}</span>
           </span>
           <span class="flex-auto"></span>
           <button
@@ -262,7 +305,7 @@ defmodule MishkaAutomationWeb.ChangeNoteWriter do
             phx-click="write"
             phx-target={@myself}
             aria-label={gettext("Write it with a model")}
-            aria-disabled={to_string(@standing != :ok)}
+            aria-disabled={to_string(@standing != :ok or @busy?)}
             aria-busy={to_string(@busy?)}
             aria-describedby={@why && @id <> "-why"}
             title={@why || gettext("A model compares the two versions and writes it for you")}
@@ -300,7 +343,7 @@ defmodule MishkaAutomationWeb.ChangeNoteWriter do
           </button>
           <.link
             :if={@may_set?}
-            navigate={Routes.settings_path("models")}
+            href={Routes.settings_path("models")}
             aria-label={gettext("Set a model in Settings")}
             title={gettext("Set a model in Settings")}
             class={[icon_class(), "text-[#4f4bcc] hover:bg-[#f2f1fc]"]}
@@ -327,6 +370,7 @@ defmodule MishkaAutomationWeb.ChangeNoteWriter do
         {UIAdapter.search_select(@picker)}
       </div>
       <div
+        id={@id <> "-said"}
         data-role="change-note-said"
         tabindex="-1"
         class={[
@@ -337,49 +381,47 @@ defmodule MishkaAutomationWeb.ChangeNoteWriter do
         data-testid="change-note-said"
       >
         <span :if={@said} class={said_class(@said)}>{elem(@said, 1)}</span>
-        <.link :if={@said && @may_set?} navigate={Routes.settings_path("models")} class={link_class()}>
+        <.link :if={@said && @may_set?} href={Routes.settings_path("models")} class={link_class()}>
           {gettext("Set a model in Settings")}
         </.link>
         <button
           :if={@mine && is_nil(@offer)}
           type="button"
-          phx-click="undo"
-          phx-target={@myself}
+          phx-click={@to_icon |> JS.push("undo", target: @myself)}
           class={link_class()}
           data-testid="change-note-undo"
         >
           <Components.glyph name="undo" size={13} /> {gettext("Put mine back")}
         </button>
       </div>
-      <div
-        :if={@offer}
-        class="mt-1.5 rounded-[10px] border border-[#dcdaf7] bg-[#f7f6fe] px-3 py-2 text-[12px] font-medium text-[#3a382f]"
-        role="status"
-        data-testid="change-note-offer"
-      >
-        <p class="m-0 text-[11.5px] text-[#6f6d68]">
-          {gettext("You typed while the model wrote, so yours stays. It wrote:")}
-        </p>
-        <p class="m-0 mt-0.5 break-words" dir="auto">{@offer}</p>
-        <div class="mt-1.5 flex flex-wrap gap-3">
-          <button
-            type="button"
-            phx-click="take"
-            phx-target={@myself}
-            class={link_class()}
-            data-testid="change-note-take"
-          >
-            {gettext("Use this one")}
-          </button>
-          <button
-            type="button"
-            phx-click="leave"
-            phx-target={@myself}
-            class={link_class()}
-            data-testid="change-note-leave"
-          >
-            {gettext("Keep mine")}
-          </button>
+      <div id={@id <> "-offer"} role="status">
+        <div
+          :if={@offer}
+          class="mt-1.5 rounded-[10px] border border-[#dcdaf7] bg-[#f7f6fe] px-3 py-2 text-[12px] font-medium text-[#3a382f]"
+          data-testid="change-note-offer"
+        >
+          <p class="m-0 text-[11.5px] text-[#6f6d68]">
+            {gettext("You typed while the model wrote, so yours stays. It wrote:")}
+          </p>
+          <p class="m-0 mt-0.5 break-words" dir="auto">{@offer}</p>
+          <div class="mt-1.5 flex flex-wrap gap-3">
+            <button
+              type="button"
+              phx-click={@to_icon |> JS.push("take", target: @myself)}
+              class={link_class()}
+              data-testid="change-note-take"
+            >
+              {gettext("Use this one")}
+            </button>
+            <button
+              type="button"
+              phx-click={JS.focus(to: "##{@id} textarea") |> JS.push("leave", target: @myself)}
+              class={link_class()}
+              data-testid="change-note-leave"
+            >
+              {gettext("Keep mine")}
+            </button>
+          </div>
         </div>
       </div>
     </div>

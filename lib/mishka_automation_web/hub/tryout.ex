@@ -51,6 +51,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error}
   alias MishkaAutomation.Hub.Page.{ToolArgs, ToolInputs}
   alias MishkaAutomation.Hub.{Rules, ToolVectors}
+  alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.{Components, Helpers, Routes}
   alias MishkaAutomationWeb.Hub.{Cells, Tried}
   alias MishkaCmsCore.Localized
@@ -242,6 +243,10 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
 
   def why_not({:paused, _tool, server}),
     do: gettext("\"{$server}\" is paused, so its tools wait.", server: server)
+
+  def why_not({:needs, _tool, permissions}),
+    do:
+      gettext("It needs {$needs}, and you do not hold it.", needs: Tools.needs_words(permissions))
 
   def why_not({:person, _tool, _rule}),
     do: gettext("Only a person does this, in the admin. No agent may call it.")

@@ -211,6 +211,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
   def handle_info({:projects_ask, confirm, run}, socket),
     do: {:noreply, Ask.ask(socket, confirm, nil, run)}
 
+  def handle_info({:projects_leave_form, form_id, lost, run}, socket) do
+    new_socket =
+      case Windows.dirty?(socket.assigns, form_id) do
+        true -> Ask.discard(socket, lost, run)
+        false -> run.(socket)
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_info({:put_flash, kind, message}, socket),
     do: {:noreply, put_flash(socket, kind, message)}
 

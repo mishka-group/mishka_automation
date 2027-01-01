@@ -14,7 +14,8 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
   "Who may use it" offers the people of the workflow's project (the default) and everyone on its
   site (`who_choices/2`). The template is of the workflow's site: a master's form shows it in its
   Site field, as Blog's forms do, and saves through `:master_save_from_workflow`. Its setup asks
-  for the connection and who answers its cards unless the person takes them off.
+  for the connection, when a step signs in with one, and who answers its cards unless the person
+  takes them off.
 
   The form's `after_save` hook (`saved/2`) says so in a toast that names the template's group
   (`said/1`), whose link opens the template on the Templates page, and closes the window through
@@ -28,6 +29,7 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{SavedTemplate, Template}
+  alias MishkaAutomation.Template.Questions
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
@@ -93,6 +95,8 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
   """
   @spec defaults(map()) :: map()
   def defaults(workflow) do
+    signs_in? = Questions.signs_in?(workflow.draft)
+
     %{
       site_id: workflow.site_id,
       workflow_id: workflow.id,
@@ -100,7 +104,8 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
       description: description(workflow),
       who: "project",
       who_choices: who_choices(workflow),
-      asks: ["connection", "approver"],
+      asks: if(signs_in?, do: ["connection", "approver"], else: ["approver"]),
+      signs_in?: signs_in?,
       icon: "grid",
       tint: "peach",
       group: ""

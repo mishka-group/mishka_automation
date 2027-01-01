@@ -129,7 +129,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         use_answers: %{},
         use_first: %{},
         use_level: 1,
-        use_project: nil,
+        use_projects: {[], nil},
         use_instead: %{},
         use_typed: Kept.nothing(),
         renaming: nil,
@@ -205,7 +205,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
           use_answers: answers,
           use_first: answers,
           use_level: Template.start_level(entry, answers, context[:site_id]),
-          use_project: use_project(entry, context),
+          use_projects: use_projects(entry, context, typed.meta["project_id"]),
           use_instead: Need.picked(needs, typed.meta["instead"]),
           use_needs: needs,
           use_lacking: Template.lacking(entry, context[:site_id], context.actor)
@@ -225,10 +225,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     end
   end
 
-  # The name of the project its draft is made in, nil with no site picked or no project to make it in.
-  defp use_project(entry, context) do
-    {projects, picked} = FromTemplate.projects(context[:site_id], entry.group, context.actor)
-    Enum.find_value(projects, fn {name, id} -> id == picked && name end)
+  # The projects its draft may be made in and the one picked first: the one typed before, when it is
+  # among them. None with no site picked.
+  defp use_projects(entry, context, typed) do
+    {projects, first} = FromTemplate.projects(context[:site_id], entry, context.actor)
+    {projects, Enum.find_value(projects, first, fn {_name, id} -> id == typed && id end)}
   end
 
   # Its form of the last time would show what was typed then, not since then in the panel.
@@ -251,11 +252,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         answers = Kept.moved(socket.assigns.use_answers, socket.assigns.use_first, first)
         needs = Template.needs(entry, site_id, context.actor, answers)
         instead = Need.picked(needs, %{})
+        {_offered, project_id} = projects = use_projects(entry, context, nil)
 
         # A form that holds changes keeps what it has, so what is picked already is put in it.
         entry
         |> UseWindow.form_id(socket.assigns.form_round)
-        |> MishkaGervaz.Form.Web.Live.put_values(%{instead: instead})
+        |> MishkaGervaz.Form.Web.Live.put_values(%{instead: instead, project_id: project_id})
 
         new_socket
         |> assign(
@@ -263,7 +265,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
           use_first: answers,
           use_instead: instead,
           use_needs: needs,
-          use_project: use_project(entry, context),
+          use_projects: projects,
           use_lacking: Template.lacking(entry, site_id, context.actor)
         )
         |> feature_state()
@@ -805,7 +807,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         instead={@use_instead}
         lacking={@use_lacking}
         level={@use_level}
-        project={@use_project}
+        projects={elem(@use_projects, 0)}
+        project_id={elem(@use_projects, 1)}
         usual={@usual}
         context={@use_context}
         typed={@use_typed}

@@ -79,6 +79,7 @@ defmodule MishkaAutomation.People.Roster do
   alias MishkaCmsCore.Accounts.{Permission, User, UserPermission}
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+  @projects ["admin:dashboard:automation:project", "admin:api:automation:project"]
   # The CMS wildcards that hold all of the admin, searched in a person's names (never asked for
   # together): the whole CMS first, then each surface's.
   @covering ["*", "admin:*"] ++ ~w(admin:dashboard:* admin:api:*)
@@ -471,6 +472,13 @@ defmodule MishkaAutomation.People.Roster do
 
   def owner?(user),
     do: AdminSite.master?(user) or AccessPermissions.match?(user, %{}, permissions: @all)
+
+  @doc """
+  Whether `user` holds the CMS permission for projects, which giving, changing and taking a role ask
+  of a publisher too (`MishkaAutomation.ProjectMember`).
+  """
+  @spec project_area?(map()) :: boolean()
+  def project_area?(user), do: AccessPermissions.match?(user, %{}, permissions: @projects)
 
   @doc """
   What gives `user` all of Automation, from the permissions they hold (loaded): `:master` for a

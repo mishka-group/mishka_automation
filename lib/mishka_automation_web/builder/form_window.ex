@@ -710,7 +710,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
 
   require Ash.Query
 
-  alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.Builder.{Publishing, PublishNote}
   alias MishkaAutomationWeb.Builder.{Document, Parts, WorkflowKind}
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
   alias MishkaCmsBuilder.DocumentSession
@@ -759,17 +759,10 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   end
 
   # Who writes the note when its icon is pressed (`MishkaAutomationWeb.ChangeNoteWriter`).
-  defp writer(%MishkaAutomation.Workflow{id: id, site_id: site_id}, assigns) do
-    %{
-      form: form_id(assigns.id),
-      field: :note,
-      site_id: site_id,
-      person: assigns.current_user,
-      write: {MishkaAutomation.Builder.PublishNote.Writer, :write, [id]}
-    }
-  end
-
   defp writer(nil, _assigns), do: nil
+
+  defp writer(workflow, assigns),
+    do: PublishNote.Writer.writer(workflow, form_id(assigns.id), assigns.current_user)
 
   defp form_id(id), do: id <> "-note"
 
@@ -1038,7 +1031,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
           <.live_component
             module={MishkaGervaz.Form.Web.Live}
             id={@form_id}
-            resource={MishkaAutomation.Builder.PublishNote}
+            resource={PublishNote}
             current_user={@current_user}
             submit={:external}
             notify_dirty

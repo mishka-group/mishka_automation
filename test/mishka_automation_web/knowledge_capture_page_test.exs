@@ -817,6 +817,22 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
 
     assert [_one] =
              MishkaCmsCore.Runtime.Media |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    # The library's names leave the ending out: a file of another kind goes in under a free one.
+    table =
+      file_input(view, form, upload, [
+        %{name: "refunds.csv", content: "order,sum\n12,40\n", type: "text/csv"}
+      ])
+
+    render_upload(table, "refunds.csv")
+    save(view, %{"source" => "file"})
+    run_captures!()
+
+    assert ["refunds", "refunds-csv"] =
+             MishkaCmsCore.Runtime.Media
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+             |> Enum.map(& &1.name)
+             |> Enum.sort()
   end
 
   test "a recording no model writes out is refused before the media library stores it", ctx do

@@ -41,6 +41,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   alias MishkaAutomation.Hub.Protocol.Full
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson}
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Tools
   alias MishkaCmsCore.Accounts.User
 
   @typedoc "One tool of the MCP, as its Tools tab draws it."
@@ -449,7 +450,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
         :staff_only
 
       true ->
-        {:needs, missing(tool.needs, choices.person)}
+        {:needs, tool |> Tools.asked_for() |> missing(choices.person)}
     end
   end
 
