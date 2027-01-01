@@ -71,7 +71,7 @@ defmodule MishkaAutomation.Library.SkillForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "A skill for every site can be used by the AI steps of all of them, and only a master changes it. One site's skill is in the Library of that site."
+                "A skill for every site can be used by the AI steps and Coding agents of all of them, and only a master changes it. One site's skill is in the Library of that site."
               )
             end
           end

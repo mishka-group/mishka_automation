@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Builder.Picks do
   ## Test ids
 
   `ai-pick-card` (`data-name`), `ai-pick-drop`, `ai-pick-way` (`data-way`, `aria-checked`),
-  `ai-pick-held`, `ai-pick-kept`, `ai-pick-owner`, `ai-pick-tokens`, `ai-pick-gone`, `ai-pick-add`, `ai-pick-panel`, `ai-pick-search`, `ai-pick-row`
+  `ai-pick-held`, `ai-pick-kept`, `ai-pick-off`, `ai-pick-owner`, `ai-pick-tokens`, `ai-pick-gone`, `ai-pick-add`, `ai-pick-panel`, `ai-pick-search`, `ai-pick-row`
   (`data-name`, `aria-checked`), `ai-pick-back`, `ai-pick-next`, `ai-pick-page`, `ai-pick-empty`,
   `ai-pick-none`, `ai-pick-loading`, `ai-pick-failed`.
   """
@@ -515,6 +515,13 @@ defmodule MishkaAutomationWeb.Builder.Picks do
           {held_words(:kept)}
         </p>
         <p
+          :if={entry && entry.held == :off}
+          class="m-0 mt-1.5 text-[11px] font-semibold text-(--pb-warning-6)"
+          data-testid="ai-pick-off"
+        >
+          {off_words(@reader)}
+        </p>
+        <p
           :if={entry && not entry.owner?}
           class="m-0 mt-1.5 text-[11px] font-semibold text-(--pb-warning-6)"
           data-testid="ai-pick-owner"
@@ -721,8 +728,21 @@ defmodule MishkaAutomationWeb.Builder.Picks do
   defp gone_words(:skills, _model),
     do: gettext("This site has no live skill of this name, so the step fails.")
 
-  @doc "What a rule of the site decides for a tool whatever its step asks, in words."
-  @spec held_words(:blocked | :never | :person | :ask | :kept) :: String.t()
+  # What a run does with a skill on the step that was turned off since.
+  defp off_words(:agent),
+    do:
+      gettext(
+        "Turned off in the Library: the agent gets the task without these rules until somebody turns it on again."
+      )
+
+  defp off_words(_model),
+    do:
+      gettext(
+        "Turned off in the Library: the step goes on without these rules until somebody turns it on again."
+      )
+
+  @doc "What a rule of the site decides for a tool whatever its step asks, or why a skill cannot be picked, in words."
+  @spec held_words(:blocked | :never | :person | :ask | :kept | :off) :: String.t()
   def held_words(:blocked),
     do:
       gettext(
@@ -731,6 +751,12 @@ defmodule MishkaAutomationWeb.Builder.Picks do
 
   def held_words(:kept),
     do: gettext("Kept for other workflows: \"Who may use it\" on its page says which.")
+
+  def held_words(:off),
+    do:
+      gettext(
+        "Turned off in the Library: no run gets its rules until somebody turns it on again."
+      )
 
   def held_words(:never), do: gettext("A rule of this site keeps it from every agent.")
   def held_words(:person), do: gettext("A rule of this site keeps it for a person.")
