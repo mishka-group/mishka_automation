@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
   import MishkaAutomation.Test.Factory, only: [create_project!: 2]
   import MishkaAutomation.Test.CodeShelf, only: [connection!: 2]
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
+  import MishkaAutomation.Test.Knowledge, only: [memory!: 1]
   import MishkaAutomation.Test.StandInAgent, only: [hour!: 2]
   import MishkaAutomation.Test.StandInRunner, only: [ready_machine!: 2]
 
@@ -108,6 +109,58 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
       _read = render_async(view)
       refute has_element?(view, "[data-testid=job-skill]")
     end
+  end
+
+  test "lists the lessons its agent is told, ten first, each a link to its note", ctx do
+    at = %{site: ctx.site, site_admin: ctx.admin, memory: memory!(ctx.site)}
+
+    lesson = fn text ->
+      note!(at,
+        title: text,
+        text: text,
+        kind: :lesson,
+        scope: :project,
+        project_id: ctx.project.id,
+        actor: ctx.admin
+      )
+    end
+
+    for n <- 1..11, do: lesson.("Rule #{n}.")
+    last = lesson.("Name test files after the module they test.")
+    task = task!(ctx)
+    row = "[data-testid=job-facts] [data-testid=job-lesson]"
+
+    for conn <- [ctx.conn, ctx.master_conn] do
+      {:ok, view, _html} = live(conn, Routes.coding_job_path(task.id))
+      _read = render_async(view)
+
+      said =
+        view |> element(row <> ":has(a[href$='/notes/#{last.id}'])") |> render() |> unmarked()
+
+      assert said =~ "Name test files after the module they test."
+      assert said =~ "Version 1, this project."
+      refute has_element?(view, "#job-lessons-rest a[href$='/notes/#{last.id}']")
+      assert view |> element("#job-lessons-rest") |> render() =~ "Rule 1."
+      assert view |> element("#job-lessons-all") |> render() |> unmarked() =~ "Show all 12"
+    end
+
+    {:ok, _old} =
+      MishkaAutomation.Scope.update(last, :make_old, %{why: "No longer so."}, ctx.admin)
+
+    {:ok, view, _html} = live(ctx.conn, Routes.coding_job_path(task.id))
+    _read = render_async(view)
+
+    assert view |> element(row <> ":has(a[href$='/notes/#{last.id}'])") |> render() =~
+             "its agent is not told it"
+
+    reader = member!(ctx, ctx.project, :viewer, [@agents])
+
+    {:ok, view, _html} =
+      live(log_in(build_conn_for_host(), reader), Routes.coding_job_path(task.id))
+
+    _read = render_async(view)
+    assert has_element?(view, "[data-testid=job-facts]")
+    refute has_element?(view, "[data-testid=job-lesson]")
   end
 
   # What the checks decide, without a round of them.

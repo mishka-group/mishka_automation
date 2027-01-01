@@ -432,7 +432,7 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
   defp more(assigns) do
     ~H"""
     <.link
-      navigate={@to}
+      href={@to}
       id={@id}
       class="inline-flex h-8 items-center self-start rounded-[9px] border border-(--pb-focus-line-5) bg-(--pb-focus-soft) px-3 text-[11.5px] font-bold text-(--pb-focus) no-underline"
     >

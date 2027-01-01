@@ -65,10 +65,13 @@ defmodule MishkaAutomation.Coding.Step.Job do
   @doc """
   The task of the step that runs with `context`: the one it made before, ready again when this is a
   later round, else a new one with `work` (`title`, `body`, `input`, `output_shape`, `agent`,
-  `rounds`, the names of its `skills`, and with a `repository` its `connection` by name and its `checks`).
+  `rounds`, the names of its `skills`, whether it reads `lessons`, and with a `repository` its `connection` by name and its `checks`).
 
   `{:gone, sentence}` when `work` names a machine that takes no work of this step any more
   (`MishkaAutomation.Coding.Machines.Named`); no task is made then.
+
+  A task that was made or asked anew says in its metadata (`lessons`) which lessons were read for it and which the
+  limit left out (`MishkaAutomation.Coding.Tasks.Lessons.for_step/2`).
 
     * `trusted`: whether any machine may have the task of a run somebody outside started;
     * `outside`: whether its words come from outside whoever started the run;
@@ -102,6 +105,8 @@ defmodule MishkaAutomation.Coding.Step.Job do
          :ok <- Named.takes(work, context.site_id),
          {:ok, work} <- skilled(work, context),
          {:ok, work} <- placed(work, context) do
+      {work, lessons} = learned(work, work, context)
+
       work
       |> Map.merge(%{
         source: name,
@@ -115,7 +120,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
       })
       |> then(&Changeset.for_create(CodingTask, :for_step, &1, opts(context)))
       |> Ash.create()
-      |> said()
+      |> said(lessons)
     else
       {stopped, _why} = refused when stopped in [:error, :gone] ->
         refused
@@ -133,6 +138,14 @@ defmodule MishkaAutomation.Coding.Step.Job do
       {:error, sentence} -> {:error, final(sentence)}
     end
   end
+
+  # Last of all, so nothing is kept as read for a task that is not made.
+  defp learned(%{lessons: true} = work, task, context) do
+    found = Tasks.Lessons.for_step(Map.merge(%{repository: nil}, task), context)
+    {Map.put(work, :lessons, Tasks.Lessons.rows((found && found.read) || [])), found}
+  end
+
+  defp learned(work, _task, _context), do: {Map.put(work, :lessons, []), nil}
 
   defp placed(%{repository: key, connection: name} = work, %{site_id: site_id, run_id: run_id})
        when key not in [nil, ""] do
@@ -190,6 +203,8 @@ defmodule MishkaAutomation.Coding.Step.Job do
   end
 
   defp next_round(task, work, context) do
+    {work, lessons} = learned(work, task, context)
+
     given =
       work
       |> Map.drop([
@@ -208,7 +223,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
     task
     |> Changeset.for_update(:next_round, given, opts(context))
     |> Ash.update()
-    |> said()
+    |> said(lessons)
   end
 
   @doc "The title of a task whose text is `body`: its first line with words, at most 80 letters of it."
@@ -348,8 +363,14 @@ defmodule MishkaAutomation.Coding.Step.Job do
 
   defp values(said), do: to_string(said)
 
-  defp said({:ok, task}), do: {:ok, Ash.load!(task, :machine, authorize?: false)}
-  defp said({:error, error}), do: {:error, final(Exception.message(error))}
+  defp said({:ok, task}, lessons) do
+    {:ok,
+     task
+     |> Ash.load!(:machine, authorize?: false)
+     |> Ash.Resource.put_metadata(:lessons, lessons)}
+  end
+
+  defp said({:error, error}, _lessons), do: {:error, final(Exception.message(error))}
 
   defp final(sentence), do: %{message: sentence, retryable: false}
 

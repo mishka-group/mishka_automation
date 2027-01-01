@@ -434,6 +434,22 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     refute open?.(two)
   end
 
+  test "a role picked under Add people is gone after the drawer is closed with Discard", ctx do
+    view = row_action(open(ctx.admin_conn), "project_people", ctx.project)
+    add = "[id^=project-people-form] form"
+    picked = &has_element?(view, "#{add} input[type=radio][value=#{&1}][checked]")
+
+    view |> form(add, %{"form" => %{"role" => "editor"}}) |> render_change()
+    assert picked.("editor")
+
+    render_click(view, "close_window", %{"id" => "project-drawer"})
+    assert asks?(view)
+    render_click(view, "question_confirm", %{})
+
+    assert picked.("runner")
+    refute picked.("editor")
+  end
+
   test "People says what a role allows in the words of the page People, whether cards reach a person and how far they may raise",
        ctx do
     besides = fn role, extra ->

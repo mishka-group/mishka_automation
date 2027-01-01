@@ -4,6 +4,18 @@
 
 - Initial version
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
+- A role picked under "Add people" of a project is gone after its drawer was closed with Discard.
+- The Overview says what it counts: today's share is of the runs that ended, as the pulse's is, a spend under a dollar
+  reads as Fuel writes it and not "$0", each day's name stands under its bars, and the card of the bots no longer says
+  that there are none.
+- A note shows a list inside a list with its spaces.
+- Another port of the site's host is another server: the Audit no longer says such a step calls the site itself.
+- Library: "Asks first" no longer lists a tool only a person runs, and the line above says how many of the listed
+  sources offer a tool.
+- A template that starts at level 1 says why, and what would let it start at level 2.
+- New workflow opened on "Start empty" or "Describe it" puts the focus in that way's field.
+- The builder's links to other pages load them at once, with no error in the log, and a model the catalog does not
+  know is looked up without a warning.
 - Checks and learning has four tabs under its loop: Checks, Findings, Lessons and Prompts (#420). Each tab, filter and open
   drawer is in the address, so a link opens the same thing and the browser's Back goes one step back. Only the tab you
   see is read.
@@ -14,6 +26,14 @@
     stands under New. A finding's drawer leads to its check, its pack, its workflow, its step and its run.
   - An empty list says which view and which filter is empty, with a button to the next place to look.
   - A plugin's section joins one of the tabs or has a tab of its own, and `"checks:sections"` is handed the tabs too.
+- A coding agent is told the approved lessons with its task (#422), as AI steps are: those of its step, its workflow, its
+  repository, its project and the site. The step "Coding agent" has the switch "Read approved lessons", on as shipped. The
+  page of the task lists them, and a retired one is not sent any more.
+  - A lesson that came from work on a repository can be approved for "This repository": only coding agents that work on it
+    in that project are told it.
+  - Settings, Limits has "Letters of lessons a step reads" (3,000 as shipped). The nearest lessons are read first, and the
+    step's log names what was left out. Before, the newest twenty were read however long they were.
+  - A plugin may drop or reorder the lessons before they are read (`"automation:lessons:pick"`).
 - A page's nesting is limited. Of a link, a file or a crawl's first page over the limit Knowledge says "This page is nested
   too deeply to be read.", a crawl counts any other as failed, and a check that reads such a text has no result.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:

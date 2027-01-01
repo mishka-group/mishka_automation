@@ -34,10 +34,11 @@ defmodule MishkaAutomation.Knowledge.Lesson do
   still waited.
 
   Each says what it is about: the workflow and the step whose answer was judged, and the step whose
-  card was answered.
+  card was answered. When the judged step was a coding agent's on a repository, it says which, so the person who
+  approves it may pick "This repository" (`MishkaAutomation.Knowledge.NoteScope`).
 
   Queries: none for an answer that keeps no lesson; else the run with its workflow and version,
-  the step it judged, the memory, then the note's own add and its request.
+  the step it judged, the memory, the repository of its coding task, then the note's own add and its request.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -48,10 +49,10 @@ defmodule MishkaAutomation.Knowledge.Lesson do
   require Logger
 
   alias Ash.Error.Changes.InvalidAttribute
+  alias MishkaAutomation.{CodingTask, KnowledgeMemory, KnowledgeNote, Run}
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Knowledge.{StepMemories, Systems}
-  alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, Run}
   alias MishkaAutomation.Learning.Judged
   alias MishkaAutomationWeb.Run.Words
 
@@ -93,6 +94,8 @@ defmodule MishkaAutomation.Knowledge.Lesson do
   defp kept(card, reason, answer, actor) do
     with {:ok, run} <- run(card.run_id, card.site_id),
          {:ok, memory} <- memory(run) do
+      step_id = Judged.steps([card])[card.id]
+
       learn(
         %{
           memory_id: memory.id,
@@ -103,8 +106,9 @@ defmodule MishkaAutomation.Knowledge.Lesson do
           added_in_run_id: run.id,
           from_card_id: card.id,
           about_workflow_id: run.workflow_id,
-          about_step_id: Judged.steps([card])[card.id],
-          about_ask_id: card.step_id
+          about_step_id: step_id,
+          about_ask_id: card.step_id,
+          about_repository: repository(run.id, step_id, card.site_id)
         },
         card.site_id,
         actor
@@ -142,7 +146,8 @@ defmodule MishkaAutomation.Knowledge.Lesson do
                from_card_ids: asked.card_ids,
                about_workflow_id: run.workflow_id,
                about_step_id: asked.step_id,
-               about_ask_id: asked.ask_id
+               about_ask_id: asked.ask_id,
+               about_repository: repository(run.id, asked.step_id, asked.site_id)
              },
              asked.site_id,
              nil
@@ -179,6 +184,19 @@ defmodule MishkaAutomation.Knowledge.Lesson do
     |> Ash.Query.select([:id, :number, :workflow_id])
     |> Ash.Query.load(version: [:definition], workflow: [:project_id, :site_id])
     |> Ash.read_one(tenant: site_id, authorize?: false, not_found_error?: true)
+  end
+
+  # What the coding task of the judged step worked on; a step that made none worked on no repository.
+  defp repository(_run_id, nil, _site_id), do: nil
+
+  defp repository(run_id, step_id, site_id) do
+    CodingTask
+    |> Ash.Query.filter(run_id == ^run_id and step_id == ^step_id and not is_nil(repository))
+    |> Ash.Query.select([:repository])
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> Enum.find_value(& &1.repository)
   end
 
   # Both the memory the workflow names and its project's in one read: the named one wins.

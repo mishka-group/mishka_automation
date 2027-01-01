@@ -57,7 +57,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       {if is_nil(@way) and @why != :no_door,
         do: gettext("Ask someone who may change Automation's settings.")}
       <:way :if={@way}>
-        <.link navigate={elem(@way, 1)} class={link_class()}>{elem(@way, 0)}</.link>
+        <.link href={elem(@way, 1)} class={link_class()}>{elem(@way, 0)}</.link>
       </:way>
     </.notice>
     """
@@ -683,7 +683,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
           {gettext("What the try in the sandbox did")}
         </h4>
         <.link
-          navigate={Routes.run_path(@trial["run_id"])}
+          href={Routes.run_path(@trial["run_id"])}
           data-testid="assistant-trial-run"
           class={link_class()}
         >
@@ -911,7 +911,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       </div>
       <.link
         :if={@budget}
-        navigate={@budget}
+        href={@budget}
         data-testid="assistant-budget"
         class={[link_class(), "mt-1.5"]}
       >
