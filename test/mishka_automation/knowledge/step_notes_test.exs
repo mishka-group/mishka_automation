@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Knowledge.StepNotesTest do
       answer woke is not read for again;
     * one with notes on costs one read of the lessons, one insert of the lessons it read and the
       search's own queries;
-    * the newest approved lessons come first, five at most, and one that is also a hit is given once;
+    * the lessons are read nearest first, twenty at most, the log names what was left out, and one that is also a
+      hit is given once;
     * an answer with no text, a failed answer and a sandbox run keep nothing.
   """
   # A run's rows, and a reader the node keeps for each run.
@@ -151,7 +152,12 @@ defmodule MishkaAutomation.Knowledge.StepNotesTest do
                notes |> Enum.map(& &1["title"]) |> Enum.sort()
 
       assert [%{level: "info", message: said}] = new_data.log
-      assert unmarked(said) == "Read before it asks. Notes: 2. Lessons: 20."
+
+      assert unmarked(said) =~
+               ~r/^Read before it asks. Notes: 2. Lessons: 20. 20 lessons read, 1 left out: a step reads 20 at most\./
+
+      assert unmarked(said) =~
+               ~s(Left out: "Reviewer said: Tell how long a refund takes, rule 1.")
 
       assert Enum.count(tables, &(&1 == "mishka_automation_knowledge_note_versions")) == 1
       assert Enum.count(tables, &(&1 == "mishka_automation_knowledge_reads")) == 2
