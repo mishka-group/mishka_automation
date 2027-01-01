@@ -420,7 +420,13 @@ defmodule MishkaAutomation.Workflow.TrustRuleTest do
       assert said =~ "Before: 10 runs at its level, the last 6 in a row good"
 
       assert said =~
-               "Easier than the site's: Runs before it may ask (10), The last ones in a row, all good (6)."
+               "Easier than the site's rule: it may ask after 5 runs (site: 10); only the last 2 in a row must be good (site: 6)."
+
+      late = %{@site | in_a_row: 1, drop_after: 5, drop_checks: 9}
+      {:ok, _later} = set(ctx, late, ctx.owner, "It may fail")
+
+      assert ctx |> entries() |> hd() |> History.note() |> unmarked() =~
+               "Easier than the site's rule: only the last run must be good (site: 6); it drops only after 5 failed runs in a row (site: 3); it drops only after 9 runs in a row held by a check (site: 3)."
     end
 
     test "the ledger reads them on their own kind", ctx do
