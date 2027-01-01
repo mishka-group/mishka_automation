@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
 
   `lessons-row` (with `data-tab`), `lessons-open`, `lessons-place`, `lessons-approve`,
   `lessons-dismiss`, `lessons-reach`, `lessons-effect` (`data-verdict`), `lessons-back`,
-  `lessons-tried`,
+  `lessons-tried`, `lessons-untried`,
   `lessons-loading`, `lessons-empty` (`lessons-empty-next`), `lessons-none` (`lessons-none-every`), `lessons-more`.
   """
 
@@ -32,6 +32,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
 
   alias MishkaAutomation.Learning.{Effect, Lessons, Proposals}
   alias MishkaAutomation.Spend.Words, as: Spend
+  alias MishkaAutomationWeb.Checks.Path
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaAutomationWeb.Trust.When
@@ -231,6 +232,14 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
         {@lesson.tried.line || gettext("It is being tried on the workflow's examples now.")}
         <span class="text-[#6f6d68]">{trial_cost(@lesson.tried)}</span>
       </p>
+      <p
+        :if={is_nil(@lesson.tried)}
+        class="m-0 mt-1.5 text-[11.5px] font-medium leading-[1.5] text-[#6f6d68]"
+        data-testid="lessons-untried"
+      >
+        {gettext("Not tried on examples. Open it to see why.")}
+      </p>
+      <div class="mt-2"><Path.marks path={Path.lesson(:proposed, @lesson.tried)} small /></div>
       <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
         <label class="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-[#6f6d68] max-[640px]:w-full">
           <span class="flex-none">{gettext("Reaches")}</span>

@@ -49,8 +49,9 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.{NoteForm, Numbers, Systems}
+  alias MishkaAutomationWeb.Checks.Section
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Knowledge.{NoteTabs, Words}
+  alias MishkaAutomationWeb.Knowledge.Words
   alias MishkaCmsCore.Localized
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
@@ -999,7 +1000,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
 
   # A lesson is one site's own on Checks and learning.
   defp lessons(%{site_id: site_id, actor: actor}) do
-    case is_binary(site_id) and NoteTabs.lessons_page?(actor) do
+    case is_binary(site_id) and Section.opens?(actor) do
       true -> [navigate: Routes.checks_path(tab: "lessons")]
       false -> [patch: Routes.knowledge_path(kind: "les")]
     end

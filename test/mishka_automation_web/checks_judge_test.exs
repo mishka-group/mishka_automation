@@ -181,6 +181,14 @@ defmodule MishkaAutomationWeb.ChecksJudgeTest do
     said = "It read none of the 3 answers your people marked for it. It would grade its own work."
     assert has_element?(view, read, words(said))
     refute has_element?(view, read, "It accepted")
+
+    evals = "a[data-testid=checks-judge-mark][href='#{Routes.evals_path()}']"
+    assert has_element?(view, evals, "Mark more answers")
+
+    reader = ["admin:dashboard:automation:checks"]
+    view = reader |> create_user_with_permissions!(site_id: ctx.site.id) |> as() |> page()
+    assert has_element?(view, read, words(said))
+    refute has_element?(view, "[data-testid=checks-judge-mark]")
   end
 
   test "a site's judge is its own", ctx do

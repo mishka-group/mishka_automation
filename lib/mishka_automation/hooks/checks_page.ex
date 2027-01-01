@@ -55,6 +55,7 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
     Loop,
     Needs,
     Packs,
+    Spend,
     Versions
   }
 
@@ -131,6 +132,13 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
         order: 20,
         area: "checks",
         component: Packs
+      },
+      %{
+        key: "automation.checks.spend",
+        label: gettext_noop("What the checks cost and caught"),
+        order: 25,
+        area: "checks",
+        component: Spend
       },
       %{
         key: "automation.checks.judge",

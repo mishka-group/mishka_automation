@@ -12,18 +12,19 @@ defmodule MishkaAutomationWeb.Checks.Numbers do
     * `lessons`: `MishkaAutomation.Learning.Lessons.counts/1`;
     * `ready`: the prompts a person may publish (`MishkaAutomation.Learning.Shadow.ready/1`);
     * `checks`, `month`, `care`: how many checks the packs have, how each did in the last 30 days and
-      which need a look (`MishkaAutomation.Evals.CheckHealth`).
+      which need a look (`MishkaAutomation.Evals.CheckHealth`);
+    * `spend`: what all of them cost and caught in those days (`MishkaAutomation.Evals.CheckSpend`).
 
   One the person may not read, or that is one site's own while every site is shown, is nil.
 
   Queries: one for the findings, one for the lessons and two for the prompts, whenever something moves;
-  and five for the checks (the packs, their last results, the month), once a minute at most, or when a
+  and eight for the checks (the packs, their last results, the month, what it cost), once a minute at most, or when a
   pack changed.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Evals.{CheckHealth, PackGates, Packs}
+  alias MishkaAutomation.Evals.{CheckHealth, CheckSpend, PackGates, Packs}
   alias MishkaAutomation.Evals.Findings, as: FindingRows
   alias MishkaAutomation.Learning.{Lessons, Shadow}
   alias MishkaAutomationWeb.Checks.Findings
@@ -36,7 +37,8 @@ defmodule MishkaAutomationWeb.Checks.Numbers do
           ready: [map()] | nil,
           checks: non_neg_integer() | nil,
           month: %{CheckHealth.key() => CheckHealth.numbers()} | nil,
-          care: [CheckHealth.care()] | nil
+          care: [CheckHealth.care()] | nil,
+          spend: CheckSpend.t() | nil
         }
 
   @doc "What reads them for `context`, a function the page runs off its process; `checks?` reads those of the checks too."
@@ -59,7 +61,7 @@ defmodule MishkaAutomationWeb.Checks.Numbers do
         permissions: SidebarMenu.permissions("automation.workflows")
       )
 
-  defp checks(nil), do: %{checks: nil, month: nil, care: nil}
+  defp checks(nil), do: %{checks: nil, month: nil, care: nil, spend: nil}
 
   defp checks(site_id) do
     packs = Packs.all(site_id)
@@ -70,7 +72,8 @@ defmodule MishkaAutomationWeb.Checks.Numbers do
     %{
       checks: Enum.reduce(packs, 0, &(&2 + length(&1.checks))),
       month: month,
-      care: CheckHealth.care(packs, month, unsteady)
+      care: CheckHealth.care(packs, month, unsteady),
+      spend: CheckSpend.month(site_id)
     }
   end
 

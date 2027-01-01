@@ -33,7 +33,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   `checks-find-lessons`, `checks-lessons-<workflow|step|worse>` (the chips), `checks-lessons-pick-worse`,
   `checks-lessons-note`, `checks-lessons-runs`,
   `checks-lessons-many`, `checks-lessons-drawer`, `checks-lessons-from`, `checks-lessons-effect`,
-  `checks-lessons-retire`, `checks-lessons-undo`, `checks-lessons-tried`, `checks-lessons-prompt`,
+  `checks-lessons-retire`, `checks-lessons-undo`, `checks-lessons-tried`, `checks-lessons-untried`,
+  `checks-lessons-examples`, `checks-lessons-prompt`,
   `checks-lessons-prompt-says`, `checks-lessons-prompt-adds`, `checks-lessons-prompt-save`; the rows' in `MishkaAutomationWeb.Templates.LessonRows`.
   """
 
@@ -54,11 +55,12 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     PromptForm,
     Prompts,
     Rewrite,
+    Trial,
     Wording
   }
 
   alias MishkaAutomation.{LessonRow, Topics, Workflow}
-  alias MishkaAutomationWeb.Checks.{Find, FormWindow, Section}
+  alias MishkaAutomationWeb.Checks.{Find, FormWindow, Path, Section}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
@@ -94,6 +96,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
        address: nil,
        stands: nil,
        judged: [],
+       tried: nil,
+       examples?: nil,
        rewrite: :none,
        prompt: nil,
        wording: nil,
@@ -243,6 +247,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
           lesson: lesson,
           stands: tab,
           judged: Lessons.judged(id, actor),
+          tried: Trial.of([id], actor.site_id)[id],
+          examples?: lesson.workflow_id && Prompts.examples?(lesson.workflow_id, actor.site_id),
           rewrite: if(tab == :active, do: Rewrite.offer(id, actor), else: :none)
         }
 
@@ -713,6 +719,9 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         ui={UIAdapter}
       >
         <div :if={@lesson} class="flex flex-col gap-4" data-testid="checks-lessons-drawer">
+          <Components.drawer_section title={gettext("How far it came")}>
+            <Path.marks path={Path.lesson(@stands, @tried)} />
+          </Components.drawer_section>
           <.facts :if={@stands == :active} lesson={@lesson} />
           <Components.drawer_section title={gettext("The answers it comes from")}>
             <Components.drawer_list
@@ -724,20 +733,37 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
             </p>
           </Components.drawer_section>
           <Components.drawer_section
-            :if={@stands == :proposed && @lesson.tried}
+            :if={@tried}
             title={gettext("Tried on the workflow's examples")}
             testid="checks-lessons-tried"
           >
             <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
-              {@lesson.tried.line || gettext("It is being tried now.")}
-              {LessonRows.trial_cost(@lesson.tried)}
+              {@tried.line || gettext("It is being tried now.")}
+              {LessonRows.trial_cost(@tried)}
             </p>
             <Components.action_button
               :if={SidebarMenu.opens?(@context.actor, "automation.evals")}
               class="mt-2"
-              navigate={Routes.eval_suite_path(@lesson.tried.suite_id, "runs") <> "&run=" <> @lesson.tried.run_id}
+              navigate={Routes.eval_suite_path(@tried.suite_id, "runs") <> "&run=" <> @tried.run_id}
             >
               {gettext("Open the run")}
+            </Components.action_button>
+          </Components.drawer_section>
+          <Components.drawer_section
+            :if={@stands == :proposed and is_nil(@tried)}
+            title={gettext("Tried on the workflow's examples")}
+            testid="checks-lessons-untried"
+          >
+            <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
+              {untried(@lesson, @examples?)}
+            </p>
+            <Components.action_button
+              :if={@lesson.workflow_id && SidebarMenu.opens?(@context.actor, "automation.evals")}
+              class="mt-2"
+              navigate={Routes.workflow_path(@lesson.workflow_id, "checks")}
+              data-testid="checks-lessons-examples"
+            >
+              {(@examples? && gettext("See its examples")) || gettext("Make its first examples")}
             </Components.action_button>
           </Components.drawer_section>
           <Components.drawer_section
@@ -892,6 +918,19 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     do:
       gettext(
         "It rewrites the instructions so that they say the lesson, and replaces what stands below. Nothing is saved."
+      )
+
+  defp untried(%{workflow_id: nil}, _examples?),
+    do: gettext("Its workflow is not known, so there are no examples to try it on.")
+
+  defp untried(_lesson, true),
+    do:
+      gettext("Not tried yet. The night tries what it proposes, one lesson a workflow at a time.")
+
+  defp untried(_lesson, _none),
+    do:
+      gettext(
+        "Not tried: its workflow has no examples yet. With some, a lesson shows what it changes before you say yes."
       )
 
   defp rewrite({:ok, offer}),

@@ -336,6 +336,9 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     note = Routes.knowledge_note_path(ctx.lesson.id)
     assert has_element?(view, "a[data-testid=checks-lessons-note][href='#{note}']")
     refute has_element?(view, "[data-testid=checks-lessons-runs]")
+    assert has_element?(view, "[data-testid=checks-lessons-untried]", "no examples yet")
+    examples = Routes.workflow_path(ctx.workflow.id, "checks")
+    assert has_element?(view, "a[data-testid=checks-lessons-examples][href='#{examples}']")
 
     {:ok, page, _html} = live(as(ctx.admin), note)
     link = page |> settled() |> element("a[data-testid=knowledge-note-lesson-open]")
@@ -391,6 +394,7 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     view = ctx.admin |> as() |> open()
     assert has_element?(view, "[data-testid=lessons-tried]", "It is being tried")
     assert has_element?(view, "[data-testid=lessons-tried]", "A trial costs a run of the suite.")
+    assert has_element?(view, "[data-testid=lessons-row] [data-mark=tried][data-state=now]")
 
     kept = %{"compared" => 12, "same" => 9, "better" => 3, "worse" => 0, "new" => 0}
     done = %{report: %{"publish" => kept}, cost: Decimal.new("0.03"), left_out: 0}
@@ -404,6 +408,9 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     press(view, "lessons-open")
     assert has_element?(view, "[data-testid=checks-lessons-tried]", "3 are better.")
     assert has_element?(view, "[data-testid=checks-lessons-tried] a[href*='run=#{run.id}']")
+    drawer = "[data-testid=checks-lessons-drawer]"
+    assert has_element?(view, "#{drawer} [data-mark=compared][data-state=done]")
+    assert has_element?(view, "#{drawer} [data-mark=yes][data-state=now]")
   end
 
   test "dismissed with a reason it needs, it is on no tab and no run reads it", ctx do

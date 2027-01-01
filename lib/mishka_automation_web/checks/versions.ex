@@ -7,7 +7,8 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   "Prompt versions" (#41, #339, design board Checks): the versions of one step's prompt
   (`MishkaAutomation.Learning.Prompts`), each with how many of its workflow's examples passed, a dark
   mark where the live version stands, and how far it came: its examples, in shadow, on a share of runs, live. A press
-  opens what it changed. Under them stands what its eval set holds, with a link to it. Nothing goes live here: a publish is a person's, on the workflow's own page.
+  opens what it changed. Under them stands what a change is tried on: what its eval set holds, how many runs wait to
+  be read for it and what evals cost this month. Nothing goes live here: a publish is a person's, on the workflow's own page.
 
   Whoever edits the workflow runs a draft in shadow from its drawer, for as many runs as they say, and stops it
   there (`MishkaAutomation.PromptShadow`). Whoever publishes it lets it answer a share of the runs, and takes it
@@ -20,7 +21,8 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   ## Test ids
 
-  `checks-versions`, `checks-versions-<pick|role|empty|error|loading|more|foot|set|worn|suite>`, each
+  `checks-versions`, `checks-versions-<pick|role|empty|error|loading|more|foot|set|worn|suite>`, `checks-tried-on` with
+  `checks-tried-on-<examples|sets|met|waiting|spent>`, each
   `checks-version` (`data-number`, `data-state`) with its `checks-version-<count|mark|track|says>`, and in the
   drawer `checks-version-<drawer|gone|lines|others|evals|shadow|shadow-start|shadow-stop|share|share-start|share-stop>`
   and the windows `checks-shadow` and `checks-share` (`checks-share-<acts|steps|pace|over|over-press>`).
@@ -32,8 +34,9 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   alias MishkaAutomation.Evals.Sealed
   alias MishkaAutomation.Learning.{PromptPick, Prompts, Shadow, ShadowForm, Share, ShareForm}
   alias MishkaAutomation.{People, PromptShadow, Topics, VersionShare}
+  alias MishkaAutomation.Spend.Words, as: Spend
   alias MishkaAutomation.Workflow.States
-  alias MishkaAutomationWeb.Checks.{FormWindow, Section}
+  alias MishkaAutomationWeb.Checks.{FormWindow, Path, Section}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Live.Refresh
@@ -545,9 +548,15 @@ defmodule MishkaAutomationWeb.Checks.Versions do
               of: @live.evals["cases"]
             )}
           </p>
-          <.set :if={@picked && @evals?} suite={@read.suite} workflow_id={@picked.workflow_id} />
         </div>
       </Section.card>
+      <div :if={@picked && @evals?} class="mt-4">
+        <.set
+          suite={@read.suite}
+          workflow_id={@picked.workflow_id}
+          workflow={@picked.workflow}
+        />
+      </div>
 
       <Windows.drawer
         id="checks-version-drawer"
@@ -712,67 +721,88 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   attr(:suite, :map, default: nil)
   attr(:workflow_id, :string, required: true)
 
-  defp set(%{suite: %{cases_count: count}} = assigns) when count > 0 do
-    ~H"""
-    <dl
-      class="m-0 mt-3.5 grid grid-cols-2 gap-2 max-[400px]:grid-cols-1"
-      data-testid="checks-versions-set"
-    >
-      <div
-        :for={{value, says} <- boxes(@suite)}
-        class="flex flex-col rounded-xl bg-[#faf9f6] px-3 py-2.5"
-      >
-        <dt class="order-last text-[11.5px] font-medium text-[#6f6d68]">{says}</dt>
-        <dd class={[
-          "m-0 text-[17px] font-semibold tracking-[-0.02em] text-[#17161a]",
-          Components.space_font()
-        ]}>
-          {value}
-        </dd>
-      </div>
-    </dl>
-    <Components.drawer_note
-      :if={worn = Sealed.worn(@suite.worn_count)}
-      tone={:warn}
-      class="mt-2"
-      testid="checks-versions-worn"
-    >
-      {worn}
-    </Components.drawer_note>
-    <.link
-      navigate={Routes.eval_suite_path(@suite.id)}
-      class="mt-3 inline-block text-[12px] font-bold text-[#4f4bcc] no-underline hover:underline"
-      data-testid="checks-versions-suite"
-    >
-      {gettext("Open its eval set")}
-    </.link>
-    """
-  end
+  attr(:workflow, :string, required: true)
 
   defp set(assigns) do
+    assigns = assign(assigns, :any?, match?(%{cases_count: count} when count > 0, assigns.suite))
+
     ~H"""
-    <.line testid="checks-versions-set">
-      {gettext("Its workflow has no example yet, so nothing says whether a new version is better.")}
-      <.link
-        navigate={Routes.workflow_path(@workflow_id)}
-        class="font-bold text-[#4f4bcc] no-underline hover:underline"
+    <Section.card data-testid="checks-tried-on">
+      <Section.head title={gettext("What a change is tried on")}>
+        <:sub>
+          {gettext(
+            "The examples of \"{$workflow}\". A lesson, a prompt or a model is tried on them before a person decides.",
+            workflow: @workflow
+          )}
+        </:sub>
+        <Components.action_button
+          :if={@any?}
+          navigate={Routes.eval_suite_path(@suite.id)}
+          data-testid="checks-versions-suite"
+        >
+          {gettext("Open its eval set")}
+        </Components.action_button>
+      </Section.head>
+      <div :if={@any?} data-testid="checks-versions-set">
+        <Section.facts facts={facts(@suite)} testid="checks-tried-on" />
+        <p class="m-0 mt-2.5 text-[12px] font-medium leading-[1.55] text-[#6f6d68]">
+          {gettext(
+            "They are asked {$when} and before a publish. A proposal may see only those for training.",
+            when: String.downcase(Words.runs_on(@suite.runs_on))
+          )}
+        </p>
+      </div>
+      <Components.drawer_note
+        :if={worn = @any? && Sealed.worn(@suite.worn_count)}
+        tone={:warn}
+        class="mt-2"
+        testid="checks-versions-worn"
       >
-        {gettext("Open the workflow")}
-      </.link>
-    </.line>
+        {worn}
+      </Components.drawer_note>
+      <.line :if={!@any?} testid="checks-versions-set">
+        {gettext("Its workflow has no example yet, so nothing says whether a new version is better.")}
+        <.link
+          navigate={Routes.workflow_path(@workflow_id, "checks")}
+          class="font-bold text-[#4f4bcc] no-underline hover:underline"
+        >
+          {gettext("Make its first examples")}
+        </.link>
+      </.line>
+    </Section.card>
     """
   end
 
-  defp boxes(%{cases_count: count, aggregates: %{held: held}} = suite) do
+  defp facts(%{cases_count: count, tried_on: kept, aggregates: %{held: held}} = suite) do
     [
-      {gettext(
-         ".input {$count :number}\n.match $count\none {{1 example}}\n* {{{$count} examples}}",
-         count: count
-       ), gettext("with a known answer")},
-      {gettext("{$training} + {$held}", training: count - held, held: held),
-       gettext("for training, and held back")},
-      {Words.runs_on(suite.runs_on), gettext("and before a publish")},
-      {gettext("Training only"), gettext("is all a proposal may see")}
+      %{
+        key: "examples",
+        value: Localized.number(count),
+        says: gettext("examples with a known answer")
+      },
+      %{
+        key: "sets",
+        value: gettext("{$training} + {$held}", training: count - held, held: held),
+        says: gettext("for training, and held back")
+      },
+      %{
+        key: "met",
+        value: Localized.number(kept.met),
+        says: gettext("came from findings and refused answers")
+      },
+      %{
+        key: "waiting",
+        value: Localized.number(kept.waiting),
+        says:
+          (kept.waiting > 0 && gettext("runs wait to be read")) ||
+            gettext("no run waits to be read"),
+        to: kept.waiting > 0 && [navigate: Routes.eval_suite_path(suite.id)]
+      },
+      %{
+        key: "spent",
+        value: Spend.cost(kept.spent, 0),
+        says: gettext("spent on evals this month, of {$limit}", limit: Spend.cost(kept.limit, 0))
+      }
     ]
   end
 
@@ -938,6 +968,9 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   defp details(assigns) do
     ~H"""
     <div class="flex flex-col gap-4" data-testid="checks-version-drawer">
+      <Components.drawer_section title={gettext("How far it came")}>
+        <Path.marks path={Path.version(@version)} />
+      </Components.drawer_section>
       <Components.drawer_section title={gettext("What changed")}>
         <p :if={!@version.change} class="m-0 text-[12.5px] font-medium text-[#6f6d68]">
           {gettext("It is the first one.")}

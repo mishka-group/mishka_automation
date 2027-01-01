@@ -38,6 +38,14 @@
   - Lessons are searched by their words, and "+ Workflow", "+ Step" and "Got worse" keep the list to some of them. The
     place a lesson reaches is picked from a list that says what each place is.
   - A lesson leads to its note in Knowledge and to the runs that read it, and the note's page leads back to the lesson.
+  - "What the checks cost and caught" adds up the last 30 days: how often checks were asked, failed first, were repaired in
+    the same run or let through by a person, and what it cost, with judges and trials on examples beside it.
+  - A lesson and a prompt version show how far they came: seen, proposed, tried on the examples, compared with today, a
+    person's yes, watched. A lesson that was not tried says why, with a button to make the first examples.
+  - Under the prompt versions stands what a change is tried on: the examples and where they came from, the runs that wait
+    to be read, and what evals cost this month. A judge's rule that only warns leads to where more answers are marked.
+  - An example of a workflow that fails leads to what could fix it: the lessons of the step, its prompt versions and what
+    its checks found.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
     workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other

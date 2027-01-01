@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Evals.RepairsTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.Evals.Repairs
+  alias MishkaAutomation.Evals.{CheckSpend, Repairs}
   alias MishkaAutomation.Learning.Week
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.{StepCheck, StepRun, Wait}
@@ -96,6 +96,16 @@ defmodule MishkaAutomation.Evals.RepairsTest do
     [finding] = MishkaAutomation.Finding |> Ash.read!([load: :repair] ++ opts(ctx))
     assert %{over_why: :fixed, repair: %{rounds: rounds, passed_in: 2}} = finding
     assert [%{round: 1, status: :fail, reason: "" <> _why}, %{round: 2, status: :pass}] = rounds
+  end
+
+  test "the month counts each answer once, what was caught and repaired, and no sandbox run",
+       ctx do
+    run!(ctx, draft(%{}, []), ["A long text about tea", "Green tea"])
+
+    assert %{asked: 4, failed: 1, repaired: 1, let_through: 0, judged: 0, cost: nil, trials: 0} =
+             CheckSpend.month(ctx.site.id)
+
+    assert %{asked: 0, failed: 0, repaired: 0, ms: 0} = CheckSpend.month(create_site!().id)
   end
 
   test "the week counts who passed at the first try, beside the week before, and what was repaired",

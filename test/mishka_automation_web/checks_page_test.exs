@@ -350,13 +350,13 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
       for conn <- [ctx.master_conn, ctx |> person(["admin:dashboard:automation:*"]) |> as()] do
         view = open(conn)
         assert tabs(view) == ~w(checks findings lessons prompts)
-        assert shown(view) == ~w(loop needs care packs judge)
+        assert shown(view) == ~w(loop needs care packs spend judge)
 
         for {tab, there} <- [
               {"findings", ~w(loop needs findings)},
               {"lessons", ~w(loop needs lessons)},
               {"prompts", ~w(loop needs versions)},
-              {"checks", ~w(loop needs care packs judge)}
+              {"checks", ~w(loop needs care packs spend judge)}
             ] do
           press(view, "checks-tabs-" <> tab)
           assert_patch(view, Routes.checks_path(tab: tab))
@@ -365,7 +365,7 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
         end
 
         assert conn |> open(Routes.checks_path(tab: "nowhere")) |> shown() ==
-                 ~w(loop needs care packs judge)
+                 ~w(loop needs care packs spend judge)
       end
     end
 

@@ -115,6 +115,10 @@ defmodule MishkaAutomationWeb.ChecksFindTest do
     assert view |> element("[data-testid=checks-loop-steps] [data-role=before]") |> render() =~
              "last week"
 
+    assert has_element?(view, "[data-testid=checks-spend-failed]", "failed first")
+    refute has_element?(view, "[data-testid=checks-spend-repaired] a")
+    assert has_element?(view, "[data-testid=checks-spend-of]", "No judge was asked.")
+
     press(view, "checks-loop-still")
     assert assert_patch(view) =~ "tab=findings"
     assert has_element?(view, "[data-testid=check-finding]")

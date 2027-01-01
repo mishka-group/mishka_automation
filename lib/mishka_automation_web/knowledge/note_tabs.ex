@@ -38,9 +38,9 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
   alias MishkaAutomation.Knowledge.{Embedder, NoteForm, Share, Spaces}
   alias MishkaAutomation.Learning.Lessons
-  alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.Spend.Words, as: CostWords
-  alias MishkaAutomationWeb.{Components, PersonLink, Routes, SidebarMenu}
+  alias MishkaAutomationWeb.Checks.Section
+  alias MishkaAutomationWeb.{Components, PersonLink, Routes}
   alias MishkaAutomationWeb.Knowledge.{Sections, Words}
   alias MishkaAutomationWeb.Run.Words, as: RunWords
   alias MishkaAutomationWeb.Trust.When
@@ -103,15 +103,10 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         _dismissed -> nil
       end
 
-    if tab in Lessons.tabs(user) and lessons_page?(user), do: Atom.to_string(tab)
+    if tab in Lessons.tabs(user) and Section.opens?(user), do: Atom.to_string(tab)
   end
 
   defp lesson_tab(_note, _share, _user), do: nil
-
-  @doc "Whether `user` may open Checks and learning, where the lessons are."
-  @spec lessons_page?(map()) :: boolean()
-  def lessons_page?(user),
-    do: Features.on?(:checks) and SidebarMenu.opens?(user, "automation.checks")
 
   ## Banner and numbers
 

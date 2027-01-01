@@ -16,6 +16,17 @@ eval=1
 <div style="position: relative; margin: 12px 6% 0; height: 22px; border: 2px dashed #c3c1f0; border-top: none; border-radius: 0 0 18px 18px"><span style="position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%); $pill; border: 1px solid #c3c1f0; background: #f2f1fc; color: #4f4bcc"><ic n="loop" s="11" w="2"/>the next run reads the approved lesson</span></div>
 </section>
 
+<section style="$card; padding: 18px 20px">
+<div><h2 style="$h2">Needs you now</h2><div style="margin-top: 3px; $sub">{{needsText}}</div></div>
+<div style="margin-top: 13px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px">
+<sc-for list="{{needs}}" as="n" hint-placeholder-count="3"><button type="button" class="mk-card" onClick="{{n.go}}" style="$soft; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 12px 14px; cursor: pointer; text-align: left; font-family: inherit"><span style="$num; font-size: 20px; color: {{n.ink}}">{{n.v}}</span><span style="font-size: 12.5px; font-weight: 700; color: #17161a">{{n.k}}</span><span style="$sub; font-size: 11.5px">{{n.note}}</span></button></sc-for>
+</div>
+</section>
+
+<utabs x="tabs"/>
+
+<sc-if value="{{isChecks}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column; gap: 16px; animation: mk-fade .2s">
 <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
 <div><h2 style="$h2">Check packs</h2><div style="margin-top: 3px; $sub">{{profText}}</div></div>
 <div style="display: flex; align-items: center; gap: 12px"><a href="Settings.dc.html" onClick="{{toPlugins}}" style="$more">Plugins that bring packs</a><seg x="profs"/></div>
@@ -31,19 +42,6 @@ eval=1
 </div>
 </sc-for>
 </div>
-
-<div style="display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px; align-items: start">
-<section style="$card; overflow: hidden">
-<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 18px 20px 12px"><div><h2 style="$h2">Findings</h2><div style="margin-top: 3px; $sub">Every check reports in one shape, whatever tool made it. Press one to see it.</div></div><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><sc-if value="{{hasFq}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-b2" onClick="{{clearFq}}" title="Show every check again" style="$chip; cursor: pointer; border-color: #c3c1f0; background: #f2f1fc; color: #4f4bcc">{{fqText}}<ic n="x" s="10" w="2.4"/></button></sc-if><seg x="findSeg"/></div></div>
-<sc-if value="{{hasNew}}" hint-placeholder-val="{{true}}"><div style="margin: 0 20px 12px; display: flex; align-items: center; gap: 10px; border-radius: 12px; border: 1px solid #f0d5dc; background: #fbeef1; padding: 10px 13px; font-size: 12.5px; font-weight: 700; color: #a23a52"><ic n="shield" s="15"/><span style="flex: 1 1 auto">{{gateText}}</span><span style="$mono; color: #a23a52; white-space: nowrap">{{gateRound}}</span></div></sc-if>
-<sc-if value="{{noNew}}" hint-placeholder-val="{{false}}"><div style="margin: 0 20px 12px; display: flex; align-items: center; gap: 10px; border-radius: 12px; border: 1px solid #cfe9dc; background: #f3f8f4; padding: 10px 13px; font-size: 12.5px; font-weight: 700; color: #177a53; animation: mk-in .2s"><ic n="checkc" s="15"/><span>No new finding. Every gate that was closed by one is open again.</span></div></sc-if>
-<div style="display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.5fr) minmax(0, 1.1fr) 52px 104px; gap: 12px; $th"><span>Finding</span><span>Check</span><span>Where</span><span>Seen</span><span>Verdict</span></div>
-<sc-for list="{{finds}}" as="f" hint-placeholder-count="6"><button type="button" class="mk-row" onClick="{{f.open}}" style="display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.5fr) minmax(0, 1.1fr) 52px 104px; gap: 12px; $tr; padding: 11px 20px; width: 100%; box-sizing: border-box; border-left: none; border-right: none; border-top: none; background: #ffffff; text-align: left; cursor: pointer; color: #1b1a18; animation: {{f.an}}"><span style="font-size: 12.5px; font-weight: 700; color: #17161a">{{f.text}}</span><span style="min-width: 0"><span style="display: block; font-size: 12px; font-weight: 600; color: #3a382f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.check}}</span><span style="display: block; font-size: 10.5px; font-weight: 700; color: {{f.kFg}}">{{f.kind}}</span></span><span style="$mono; font-size: 10.5px; overflow: hidden; text-overflow: ellipsis">{{f.where}}</span><span style="font-size: 11.5px; font-weight: 700; color: {{f.nFg}}">{{f.seen}}</span><span><span style="$pill; padding: 3px 9px; border: 1px {{f.vLine}} {{f.vBd}}; background-color: {{f.vBg}}; color: {{f.vFg}}; background-image: {{f.vImg}}; background-size: 20px 20px; animation: {{f.vAn}}">{{f.verdict}}</span></span></button></sc-for>
-<sc-if value="{{findLoading}}" hint-placeholder-val="{{false}}"><div><sc-for list="{{skel}}" as="k" hint-placeholder-count="4"><div style="display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.5fr) minmax(0, 1.1fr) 52px 104px; gap: 12px; $tr; padding: 11px 20px"><span style="height: 14px; width: {{k}}; $skel"></span><span style="height: 24px; $skel"></span><span style="height: 12px; $skel"></span><span style="height: 12px; $skel"></span><span style="height: 22px; $skel; border-radius: 20px"></span></div></sc-for></div></sc-if>
-<sc-if value="{{noFinds}}" hint-placeholder-val="{{false}}"><div style="$empty"><span style="width: 44px; height: 44px; $tile; border-radius: 13px; background: #edf7f1; color: #177a53"><ic n="check" s="20" w="2.2"/></span><div style="font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 600; color: #17161a">{{noFindsTitle}}</div><div style="$sub; max-width: 380px">{{noFindsText}}</div><button type="button" class="mk-b2" onClick="{{showAllFinds}}" style="$btn2; margin-top: 6px">Show all findings</button></div></sc-if>
-<sc-if value="{{hasMore}}" hint-placeholder-val="{{false}}"><div style="padding: 12px 20px"><button type="button" class="mk-b2" onClick="{{more}}" style="$btn2; height: 32px">{{moreText}}</button></div></sc-if>
-</section>
-
 <section style="$card; padding: 20px">
 <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px"><div><h2 style="$h2">Rules for a judge</h2><div style="margin-top: 3px; $sub">A model may grade work, never its own.</div></div><button type="button" class="mk-b2" onClick="{{editJudge}}" style="$btn2; height: 32px"><ic n="edit" s="13"/>Change</button></div>
 <div style="margin-top: 14px; display: grid; grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr); gap: 8px; align-items: center">
@@ -57,10 +55,28 @@ eval=1
 <div style="margin-top: 14px; display: flex; flex-wrap: wrap; gap: 14px"><a href="Suite.dc.html" onClick="{{toJudgeSuite}}" style="$more">The suite that proves the judge</a><a href="Settings.dc.html" onClick="{{toModels}}" style="$more">Models</a></div>
 </section>
 </div>
+</sc-if>
 
-<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start">
+<sc-if value="{{isFindings}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 16px; animation: mk-fade .2s">
+<section style="$card; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 18px 20px 12px"><div><h2 style="$h2">Findings</h2><div style="margin-top: 3px; $sub">Every check reports in one shape, whatever tool made it. Press one to see it.</div></div><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><sc-if value="{{hasFq}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-b2" onClick="{{clearFq}}" title="Show every check again" style="$chip; cursor: pointer; border-color: #c3c1f0; background: #f2f1fc; color: #4f4bcc">{{fqText}}<ic n="x" s="10" w="2.4"/></button></sc-if><seg x="findSeg"/></div></div>
+<sc-if value="{{hasNew}}" hint-placeholder-val="{{true}}"><div style="margin: 0 20px 12px; display: flex; align-items: center; gap: 10px; border-radius: 12px; border: 1px solid #f0d5dc; background: #fbeef1; padding: 10px 13px; font-size: 12.5px; font-weight: 700; color: #a23a52"><ic n="shield" s="15"/><span style="flex: 1 1 auto">{{gateText}}</span><span style="$mono; color: #a23a52; white-space: nowrap">{{gateRound}}</span></div></sc-if>
+<sc-if value="{{noNew}}" hint-placeholder-val="{{false}}"><div style="margin: 0 20px 12px; display: flex; align-items: center; gap: 10px; border-radius: 12px; border: 1px solid #cfe9dc; background: #f3f8f4; padding: 10px 13px; font-size: 12.5px; font-weight: 700; color: #177a53; animation: mk-in .2s"><ic n="checkc" s="15"/><span>No new finding. Every gate that was closed by one is open again.</span></div></sc-if>
+<div style="display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.5fr) minmax(0, 1.1fr) 52px 104px; gap: 12px; $th"><span>Finding</span><span>Check</span><span>Where</span><span>Seen</span><span>Verdict</span></div>
+<sc-for list="{{finds}}" as="f" hint-placeholder-count="6"><button type="button" class="mk-row" onClick="{{f.open}}" style="display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.5fr) minmax(0, 1.1fr) 52px 104px; gap: 12px; $tr; padding: 11px 20px; width: 100%; box-sizing: border-box; border-left: none; border-right: none; border-top: none; background: #ffffff; text-align: left; cursor: pointer; color: #1b1a18; animation: {{f.an}}"><span style="font-size: 12.5px; font-weight: 700; color: #17161a">{{f.text}}</span><span style="min-width: 0"><span style="display: block; font-size: 12px; font-weight: 600; color: #3a382f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.check}}</span><span style="display: block; font-size: 10.5px; font-weight: 700; color: {{f.kFg}}">{{f.kind}}</span></span><span style="$mono; font-size: 10.5px; overflow: hidden; text-overflow: ellipsis">{{f.where}}</span><span style="font-size: 11.5px; font-weight: 700; color: {{f.nFg}}">{{f.seen}}</span><span><span style="$pill; padding: 3px 9px; border: 1px {{f.vLine}} {{f.vBd}}; background-color: {{f.vBg}}; color: {{f.vFg}}; background-image: {{f.vImg}}; background-size: 20px 20px; animation: {{f.vAn}}">{{f.verdict}}</span></span></button></sc-for>
+<sc-if value="{{findLoading}}" hint-placeholder-val="{{false}}"><div><sc-for list="{{skel}}" as="k" hint-placeholder-count="4"><div style="display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.5fr) minmax(0, 1.1fr) 52px 104px; gap: 12px; $tr; padding: 11px 20px"><span style="height: 14px; width: {{k}}; $skel"></span><span style="height: 24px; $skel"></span><span style="height: 12px; $skel"></span><span style="height: 12px; $skel"></span><span style="height: 22px; $skel; border-radius: 20px"></span></div></sc-for></div></sc-if>
+<sc-if value="{{noFinds}}" hint-placeholder-val="{{false}}"><div style="$empty"><span style="width: 44px; height: 44px; $tile; border-radius: 13px; background: #edf7f1; color: #177a53"><ic n="check" s="20" w="2.2"/></span><div style="font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 600; color: #17161a">{{noFindsTitle}}</div><div style="$sub; max-width: 380px">{{noFindsText}}</div><button type="button" class="mk-b2" onClick="{{showAllFinds}}" style="$btn2; margin-top: 6px">Show all findings</button></div></sc-if>
+<sc-if value="{{hasMore}}" hint-placeholder-val="{{false}}"><div style="padding: 12px 20px"><button type="button" class="mk-b2" onClick="{{more}}" style="$btn2; height: 32px">{{moreText}}</button></div></sc-if>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{isLessons}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 16px; animation: mk-fade .2s">
 <section id="lessons" style="$card; padding: 20px">
 <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px"><div><h2 style="$h2">Lessons</h2><div style="margin-top: 3px; $sub">{{lesSub}}</div></div><seg x="lesSeg"/></div>
+<div style="margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; $sub; font-size: 11.5px"><span style="$lbl">How far one comes</span><sc-for list="{{path}}" as="m" hint-placeholder-count="6"><span style="$chip">{{m}}</span></sc-for></div>
 <sc-if value="{{isProposed}}" hint-placeholder-val="{{true}}">
 <div style="margin-top: 13px; display: flex; flex-direction: column; gap: 9px; animation: mk-fade .2s">
 <sc-for list="{{lessons}}" as="l" hint-placeholder-count="3"><div style="border-radius: 13px; border: 1px solid #ecebe6; background: #ffffff; padding: 12px 14px; animation: mk-in .2s">
@@ -84,7 +100,11 @@ eval=1
 </div>
 </sc-if>
 </section>
+</div>
+</sc-if>
 
+<sc-if value="{{isPrompts}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 16px; animation: mk-fade .2s">
 <section id="versions" style="$card; padding: 20px">
 <div style="display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px"><div style="flex: 1 1 240px"><h2 style="$h2">Prompt versions</h2><div style="margin-top: 3px; $sub">A stable lesson becomes a new version. It must win on the eval set, then run in shadow, then on a small share of runs.</div></div><select class="mk-in" value="{{prompt}}" onChange="{{setPrompt}}" aria-label="Which prompt" style="$in; width: auto; max-width: 260px; height: 34px; padding: 0 8px; font-size: 12px; font-weight: 700; cursor: pointer"><sc-for list="{{promptOpts}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.label}}</option></sc-for></select></div>
 <div style="margin-top: 14px; display: grid; grid-template-columns: 46px minmax(0, 1fr) 150px; gap: 12px; padding: 0 12px 7px; font-size: 10.5px; font-weight: 700; color: #6f6d68"><span>Version</span><span>Score on the eval set</span><span style="display: flex; justify-content: space-between"><span>Eval</span><span>Shadow</span><span>5%</span><span>Live</span></span></div>
@@ -101,6 +121,8 @@ eval=1
 <a href="Suite.dc.html" onClick="{{toPromptSuite}}" style="$more; display: inline-block; margin-top: 12px">Open its eval set</a>
 </section>
 </div>
+</sc-if>
+
 @@js
     var Q = D.Q; var P = H.P; var S = H.S; var G = H.G, A = H.A, R = H.R; var T = H.T;
     var prof = H.val('prof', 1); var KIND = Q.CK;
@@ -117,7 +139,7 @@ eval=1
         return { name: c[0], kind: kd[0], kBg: on ? kd[1] : '#f6f5f2', kFg: on ? kd[2] : '#a8a5a0', cost: on ? c[2] : 'off', bg: on ? '#faf9f6' : 'transparent', fg: on ? '#17161a' : '#a8a5a0', dot: on ? G : '#e4e2dc', isOn: on, an: c[4] ? 'mk-new 2.4s ease-out' : 'none',
           open: H.drawer({ title: c[0], sub: 'A check of the pack "' + k.name + '"', icon: c[1] === 'judge' ? 'spark' : (c[1] === 'ver' ? 'beaker' : 'shield'), tone: on ? 'ok' : 'mute', chips: [[kd[0], 'info'], [on ? 'On in ' + Q.PROFILES[prof][0] : 'Off in ' + Q.PROFILES[prof][0], on ? 'ok' : 'mute']],
             sections: [{ t: 'What kind of check', text: Q.CKDOC[c[1]] }, { t: 'Facts', rows: [['Costs', c[2]], ['Runs from the profile', Q.PROFILES[c[3]][0] + ' and stricter'], ['When it fails', 'The gate of the step stays closed'], ['When it gives no verdict', 'Unknown, and the gate stays closed']] }, { t: 'Last week', rows: [['Ran', H.num(120 + c[0].length * 37) + ' times'], ['Failed', String(c[0].length % 7)], ['Gave no verdict', c[0] === 'Dialyzer' ? '1 (timed out)' : '0']] }],
-            actions: [{ label: 'Close' }, { label: 'See its findings', kind: 'primary', do: function () { H.set({ find: 'all', findQ: c[0] }); } }] }) }; });
+            actions: [{ label: 'Close' }, { label: 'See its findings', kind: 'primary', do: function () { H.set({ area: 'findings', find: 'all', findQ: c[0] }); } }] }) }; });
       var nOn = checks.filter(function (c) { return c.isOn; }).length;
       return { name: k.name, pkg: k.pkg, icon: P[k.icon] || P.shield, tile: t[0], ink: t[1], checks: checks, on: isOff ? 'Off' : nOn + ' of ' + checks.length + ' on', hist: H.hist(k.made ? 'nnnnnnnnnnnnnnnnnnnnnnnn' : hist), rate: rate, op: isOff ? '0.6' : '1', an: k.made ? 'mk-new 2.4s ease-out' : 'none',
         open: H.drawer({ title: k.name, sub: 'A check pack · ' + k.pkg, icon: k.icon || 'shield', tone: isOff ? 'mute' : 'info', chips: [[isOff ? 'Switched off' : nOn + ' of ' + checks.length + ' checks on', isOff ? 'mute' : 'ok'], ['Profile: ' + Q.PROFILES[prof][0], 'info']],
@@ -248,7 +270,17 @@ eval=1
       return Object.assign({ v: v, href: href, go: go, name: name, sub: sub, icon: P[icon], bg: K[0], fg: K[1], bd: K[2], l: first ? 'transparent' : '#dcdbf5', r: last ? 'transparent' : '#dcdbf5', an: live ? 'mk-pulse-i 2s infinite' : 'none' }, live === 'tick' ? H.flip(steps) : { even: true, odd: false }); };
     var run = S.qRun && S.qRun.id === 'checks' ? Q.runAt(S.qRun, 48, T) : null; var running = run && !run.done;
     var setOf = Q.suite(pr.wf || 'bots', S); var setCases = Q.cases(setOf, S); var setN = setCases.length; var setHeld = setCases.filter(function (c) { return c.held; }).length;
+    var area = H.val('area', 'checks');
+    var needs = [
+      { v: String(nNew), k: nNew === 1 ? 'new finding' : 'new findings', note: nNew ? 'They keep a run from going on.' : 'No run waits for a check.', ink: nNew ? R : G, go: function () { H.set({ area: 'findings', find: 'new', findQ: '' }); } },
+      { v: String(proposedOpen.length), k: proposedOpen.length === 1 ? 'lesson waits for a yes' : 'lessons wait for a yes', note: 'You pick how far each one reaches.', ink: proposedOpen.length ? A : G, go: function () { H.set({ area: 'lessons', les: 'proposed' }); } },
+      { v: '1', k: 'prompt runs beside the live one', note: 'A person publishes it.', ink: H.I, go: function () { H.set({ area: 'prompts', prompt: 'draft' }); } }
+    ];
     return {
+      tabs: H.seg('area', [['checks', 'Checks'], ['findings', 'Findings', nNew], ['lessons', 'Lessons', proposedOpen.length], ['prompts', 'Prompts']], 'checks'),
+      isChecks: area === 'checks', isFindings: area === 'findings', isLessons: area === 'lessons', isPrompts: area === 'prompts',
+      needs: needs, needsText: nNew || proposedOpen.length ? 'Each press opens the place where you settle it.' : 'Nothing waits for you.',
+      path: ['Seen', 'Proposed', 'Tried on the examples', 'Compared with today', 'A person\'s yes', 'Watched'],
       evalText: '47 of 48 pass', evalBd: '#cfe9dc', evalBg: '#edf7f1', evalFg: '#177a53',
       runSetText: running ? 'Running: case ' + Math.min(48, run.at + 1) + ' of 48' : 'Run the eval set',
       runSet: running ? H.say('The eval set is running. Follow it on its page.', { tone: 'info', href: 'Suite.dc.html', linkText: 'Open it', go: H.go({ suite: 'checks' }) })
@@ -257,12 +289,12 @@ eval=1
       loop: [
         node(H.num(steps), 'Step runs', 'recorded with a verdict', 'pulse', 'auto', 'Runs.dc.html', H.go({}, { filter: 'all' }), true, false, 'tick'),
         node('61', 'Rejected', 'each with a reason', 'x', 'auto', 'Decisions.dc.html', H.go({}, { tab: 'answered' })),
-        node('9', 'Lessons proposed', proposedOpen.length ? proposedOpen.length + ' wait for you' : 'all answered', 'spark', 'auto', '#lessons', function () { H.set({ les: 'proposed' }); }),
-        node(String(5 + approved.length), 'Approved', 'a person picks the scope', 'user', 'human', '#lessons', function () { H.set({ les: 'active' }); }),
-        node('2', 'New prompt version', 'from stable lessons', 'doc', 'auto', '#versions', function () { H.set({ prompt: 'draft' }); }),
-        node('2', 'Eval set', '1 scored lower, stopped', 'beaker', 'auto', '#versions', function () { H.set({ prompt: 'draft' }); }),
-        node('1', 'Shadow, then 5%', 'beside the live version', 'eye', 'live', '#versions', function () { H.set({ prompt: 'draft' }); }, false, false, true),
-        node('1', 'Promoted', 'a person says yes', 'checkc', 'human', '#versions', function () { H.set({ prompt: 'draft' }); }, false, true)
+        node('9', 'Lessons proposed', proposedOpen.length ? proposedOpen.length + ' wait for you' : 'all answered', 'spark', 'auto', '#lessons', function () { H.set({ area: 'lessons', les: 'proposed' }); }),
+        node(String(5 + approved.length), 'Approved', 'a person picks the scope', 'user', 'human', '#lessons', function () { H.set({ area: 'lessons', les: 'active' }); }),
+        node('2', 'New prompt version', 'from stable lessons', 'doc', 'auto', '#versions', function () { H.set({ area: 'prompts', prompt: 'draft' }); }),
+        node('2', 'Eval set', '1 scored lower, stopped', 'beaker', 'auto', '#versions', function () { H.set({ area: 'prompts', prompt: 'draft' }); }),
+        node('1', 'Shadow, then 5%', 'beside the live version', 'eye', 'live', '#versions', function () { H.set({ area: 'prompts', prompt: 'draft' }); }, false, false, true),
+        node('1', 'Promoted', 'a person says yes', 'checkc', 'human', '#versions', function () { H.set({ area: 'prompts', prompt: 'draft' }); }, false, true)
       ],
       profs: H.seg('prof', [[0, 'Light'], [1, 'Standard'], [2, 'Strict']], 1), profText: Q.PROFILES[prof][1], toPlugins: H.go({}, { section: 'plugins' }), packs: packs,
       findSeg: H.seg('find', [['new', 'New', nNew], ['known', 'Known', nKnown], ['all', 'All']], 'new', function () { H.set({ findQ: '' }); }),

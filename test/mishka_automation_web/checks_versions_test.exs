@@ -417,7 +417,9 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
 
     view = ctx.admin |> as() |> open()
     set = view |> element("[data-testid=checks-versions-set]") |> render() |> unmarked()
-    assert set =~ "12 examples"
+    assert set =~ ~r/examples with a known answer.*12/s
+    assert set =~ ~r/spent on evals this month/
+    assert set =~ "no run waits to be read"
     assert set =~ "11 + 1"
 
     link = Routes.eval_suite_path(ctx.suite.id)
