@@ -366,10 +366,12 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   # when there is no more, and when the text already stands in the summary's place.
   defp rest_text(%{summary: summary, current_version: %{text: text}})
        when is_binary(summary) and summary != "" and is_binary(text) do
+    # A first line keeps the spaces it starts with: they say a list stands inside another.
     case text
          |> String.trim()
          |> String.replace_prefix(String.trim(summary), "")
-         |> String.trim() do
+         |> String.replace(~r/\A(?:\s*\n|[ \t]+)/, "")
+         |> String.trim_trailing() do
       "" -> nil
       rest -> first_part(rest)
     end
@@ -406,13 +408,13 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
           sub={gettext("The summary is what a search shows and what a step reads first.")}
         />
         <div
-          class="whitespace-pre-line px-5 pb-4 text-[13px] font-medium leading-[1.65] text-[#3a382f]"
+          class="whitespace-pre-wrap [overflow-wrap:anywhere] px-5 pb-4 text-[13px] font-medium leading-[1.65] text-[#3a382f]"
           data-testid="knowledge-note-kept"
           phx-no-format
         >{kept_text(@note)}</div>
         <div
           :if={@rest}
-          class="whitespace-pre-line border-t border-[#f0efea] px-5 py-4 text-[13px] font-medium leading-[1.65] text-[#3a382f]"
+          class="whitespace-pre-wrap [overflow-wrap:anywhere] border-t border-[#f0efea] px-5 py-4 text-[13px] font-medium leading-[1.65] text-[#3a382f]"
           data-testid="knowledge-note-rest"
           phx-no-format
         >{@rest}</div>
@@ -735,9 +737,11 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     <div class="flex flex-col gap-4" data-testid="knowledge-note-version-drawer">
       <section>
         <h3 class={h2()}>{gettext("What it says")}</h3>
-        <p class="mt-2 whitespace-pre-line text-[13px] leading-[1.6] text-[#3a382f]">
-          {@version.summary || @version.text}
-        </p>
+        <p
+          class="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere] text-[13px] leading-[1.6] text-[#3a382f]"
+          data-testid="knowledge-note-version-text"
+          phx-no-format
+        >{@version.summary || @version.text}</p>
       </section>
       <section>
         <h3 class={h2()}>{gettext("Change")}</h3>
