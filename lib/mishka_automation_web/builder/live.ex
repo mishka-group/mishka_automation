@@ -535,7 +535,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
   @doc """
   The words of the Level chip on the top bar's status line: the workflow's autonomy level as it
-  opened (`MishkaAutomationWeb.Builder.Document`'s `meta`), "L2 · asks before outside actions".
+  opened (`MishkaAutomationWeb.Builder.Document`'s `meta`), "L2 · asks before outside or permanent steps".
   """
   @spec level_label(map()) :: String.t()
   def level_label(state) do
@@ -545,7 +545,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
     end
   end
 
-  @doc ~s(The Level drawer's heading: "Level 2 · asks before outside actions".)
+  @doc ~s(The Level drawer's heading: "Level 2 · asks before outside or permanent steps".)
   @spec level_title(map()) :: String.t()
   def level_title(state) do
     case level(state) do
@@ -564,9 +564,9 @@ defmodule MishkaAutomationWeb.Builder.Live do
   def level(%{session: %{meta: %{level: level}}}) when level in 1..4, do: level
   def level(_state), do: nil
 
-  defp level_words(1), do: gettext("asks every time")
-  defp level_words(2), do: gettext("asks before outside actions")
-  defp level_words(3), do: gettext("asks only when unsure")
+  defp level_words(1), do: gettext("asks before every step")
+  defp level_words(2), do: gettext("asks before outside or permanent steps")
+  defp level_words(3), do: gettext("today the same as level 2")
   defp level_words(4), do: gettext("runs alone")
 
   @doc """

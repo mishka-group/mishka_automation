@@ -149,14 +149,28 @@ defmodule MishkaAutomationWeb.UIAdapterTest do
         id: "level",
         value: "1",
         options: [
-          %{label: "Level 1", value: "1", description: "Asks every time", disabled: false},
-          %{label: "Level 3", value: "3", description: "Needs evidence first", disabled: true}
-        ]
+          %{label: "Level 1", value: "1", description: "Asks before every step", disabled: false},
+          %{
+            label: "Level 3",
+            value: "3",
+            description: "Today as level 2\nOpens after 30 runs",
+            disabled: true
+          }
+        ],
+        extra: %{help: fn -> %{title: "What is a good run?", text: "One with no warning."} end}
       )
 
     doc = LazyHTML.from_fragment(html)
     assert LazyHTML.attribute(LazyHTML.query(doc, "input[disabled]"), "value") == ["3"]
     assert LazyHTML.attribute(LazyHTML.query(doc, "input[checked]"), "value") == ["1"]
+
+    # Why it is closed is part of the card, so a screen reader says it with its name.
+    assert LazyHTML.text(LazyHTML.query(doc, "label[data-value='3'] span > span:nth-child(2)")) =~
+             "Opens after 30 runs"
+
+    # The help is a native disclosure: a press or a key opens it.
+    assert LazyHTML.text(LazyHTML.query(doc, "details > summary")) =~ "What is a good run?"
+    assert LazyHTML.text(LazyHTML.query(doc, "details > p")) == "One with no warning."
 
     [grid_class] =
       LazyHTML.attribute(LazyHTML.query(doc, "[data-role=gervaz-segmented-control]"), "class")
