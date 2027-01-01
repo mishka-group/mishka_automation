@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
   @moduledoc """
   "Raise anyway" on a workflow's Trust tab: who is offered it (`offer/2`), and the window it opens
-  (`window/1`), with what a person must know before they raise a workflow whose evidence is not full:
+  (`window/1`), with what a person must know before they raise a workflow whose rule is not met:
 
     * from which level to which;
     * what is missing: the lines the tab shows (`MishkaAutomationWeb.Workflow.Page.evidence/1`) and the
@@ -52,7 +52,7 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
   @doc """
   What the Trust tab offers `actor` for `workflow` (as `Page.read/2` loads it): `:open`, `:failing` (the
   button rests), `:others` (only a master or the site's owner may), or nil when there is nothing to
-  raise anyway: it is not live, stands at level 4, may ask with its evidence, or has a request open,
+  raise anyway: it is not live, stands at level 4, may ask with its rule met, or has a request open,
   whose own panel raises it then.
   """
   @spec offer(map(), map() | nil) :: :open | :failing | :others | nil
@@ -166,7 +166,7 @@ defmodule MishkaAutomationWeb.Workflow.RaiseWindow do
       tone={:danger}
       title={gettext("Raise \"{$name}\" to level {$n} anyway", name: @workflow.name, n: @raising.to)}
       sub={
-        gettext("From level {$from} to level {$to}, without its full evidence.",
+        gettext("From level {$from} to level {$to}, before its rule is met.",
           from: @raising.from,
           to: @raising.to
         )

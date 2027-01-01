@@ -2977,7 +2977,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=trust-level]",
-               words("Level 2: Asks before outside actions")
+               words("Level 2: Asks before outside or permanent steps")
              )
 
       assert has_element?(view, "[data-testid=trust-ladder-2][data-current=true]")
@@ -3229,13 +3229,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "#{history} [data-testid=trust-history-title]",
-               words("Raised from level 2 to level 3 without full evidence, until #{day}")
+               words("Raised from level 2 to level 3 before its rule was met, until #{day}")
              )
 
       assert has_element?(
                view,
                "#{history} [data-testid=trust-history-why]",
-               words(why <> " Not on")
+               words(why <> " Missing then")
              )
 
       refute has_element?(view, "#{history} [class*=line-clamp]")
@@ -3278,7 +3278,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         assert has_element?(
                  view,
                  "[data-testid=trust-raise-anyway-who]",
-                 words("Only a master or the site's owner may raise it without full evidence.")
+                 words("Only a master or the site's owner may raise it before its rule is met.")
                )
 
         render_click(view, "raise_anyway", %{})
@@ -3571,7 +3571,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=trust-evidence][data-tone=ok]",
-               words("Evidence for level 3")
+               words("Ready to ask for level 3")
              )
 
       refute has_element?(view, "[data-testid=trust-raise][title]")
@@ -3622,7 +3622,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=trust-evidence][data-tone=bad]",
-               words("Its request to go up stays open, but its evidence is not ready")
+               words("Its request to go up stays open, but its rule is not met now")
              )
 
       refute unmarked(render(view)) =~ "It can&#39;t ask to go up while its latest run failed"

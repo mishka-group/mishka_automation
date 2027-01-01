@@ -46,29 +46,9 @@ defmodule MishkaAutomationWeb.Trust.Page do
   def level_name(3), do: gettext("Trusted")
   def level_name(4), do: gettext("Autonomous")
 
-  @doc """
-  What a level lets a workflow do, as the engine's gate does it (`MishkaAutomation.Trust.Gate`):
-  at level 3 an outside or permanent step still waits for a person, until a plugin can say how
-  sure a step is.
-  """
+  @doc "What a level lets a workflow do (`MishkaAutomationWeb.Design.level/1`), true to the engine's gate."
   @spec level_text(1..4) :: String.t()
-  def level_text(1), do: gettext("Every step that reads or changes something waits for a person.")
-
-  def level_text(2),
-    do:
-      gettext("Reads and changes it can undo run. Outside or permanent steps wait for a person.")
-
-  def level_text(3),
-    do:
-      gettext(
-        "Reads and changes it can undo run. Outside or permanent steps wait for a person until a confidence plugin can answer for them."
-      )
-
-  def level_text(4),
-    do:
-      gettext(
-        "Every step runs on its own and is reported after. Risk classes still wait for a person."
-      )
+  def level_text(level), do: Design.level(level).text
 
   ## Reads
 
@@ -376,12 +356,4 @@ defmodule MishkaAutomationWeb.Trust.Page do
   @spec day(DateTime.t() | nil) :: String.t()
   def day(nil), do: ""
   def day(at), do: Localized.date(at, :MMMd)
-
-  @doc """
-  A level's rule in a few words (`MishkaAutomationWeb.Design.level/1`); level 3 says what the
-  engine does today: it asks before outside actions until a plugin can say how sure a step is.
-  """
-  @spec level_rule(1..4) :: String.t()
-  def level_rule(3), do: gettext("Asks when unsure; for now, before outside actions")
-  def level_rule(level), do: Design.level(level).rule
 end

@@ -974,13 +974,15 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(
                view,
                "#trust-history [data-testid=trust-history-what]",
-               words("without full evidence")
+               words("before its rule was met")
              )
 
       assert has_element?(
                view,
                "#trust-history [data-testid=trust-history-why]",
-               words("Raised without full evidence: Launch week, watched by hand. Not on record:")
+               words(
+                 "Raised before its rule was met: Launch week, watched by hand. Missing then:"
+               )
              )
     end
 

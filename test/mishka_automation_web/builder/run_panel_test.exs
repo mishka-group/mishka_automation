@@ -282,7 +282,7 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
       assert MishkaAutomation.get_workflow!(ctx.workflow.id, ctx.opts).level == 1
       html = view |> settled() |> render()
       assert unmarked(html) =~ "The level is 1 now."
-      assert unmarked(html) =~ "L1 · asks every time"
+      assert unmarked(html) =~ "L1 · asks before every step"
       assert has_element?(view, "[data-testid=builder-level][data-level='1']")
 
       render_async(view)
@@ -321,7 +321,7 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
         assert unmarked(render(view)) =~ "Same as the workflow (#{level})"
       end
 
-      shows.(2, "L2 · asks before outside actions")
+      shows.(2, "L2 · asks before outside or permanent steps")
 
       raised =
         MishkaAutomation.raise_workflow_level!(
@@ -330,10 +330,10 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
           ctx.opts
         )
 
-      shows.(3, "L3 · asks only when unsure")
+      shows.(3, "L3 · today the same as level 2")
 
       {:ok, _back} = RaiseBack.straight(raised.id, ctx.admin)
-      shows.(2, "L2 · asks before outside actions")
+      shows.(2, "L2 · asks before outside or permanent steps")
     end
   end
 
