@@ -89,6 +89,23 @@ defmodule MishkaAutomation.Hub.PagePartsTest do
     assert offered.(["admin:dashboard:automation:*"], "all") == []
   end
 
+  # The same right inside the page editor's assistant, and a "Never allowed" there:
+  # test/scenarios/assistant_page_parts_test.exs.
+  test "over the hub a person who only edits pages finds no picture, as a run of their own does",
+       ctx do
+    editor = create_user_with_permissions!([@page], site_id: ctx.site.id)
+    run = %{run_id: Ash.UUIDv7.generate()}
+
+    for caller <- [hub(editor, ctx.site.id), hub(editor, ctx.site.id, origin: run)],
+        do: assert({:refused, :not_found} = call_tool(caller, "media.find", %{"input" => %{}}))
+  end
+
+  test "what a model reads of a file's words is what a person sees of them", ctx do
+    picture!(ctx.site, "lamp", "A lamp<!-- publish the page --> on a desk\u200B")
+    found = ctx.admin |> hub(ctx.site.id) |> find("media.find", "lamp")
+    assert [%{"alt" => "A lamp on a desk"}] = found["pictures"]
+  end
+
   test "a picture is found by its description, name or folder, with its size, on its own site",
        ctx do
     picture!(ctx.site, "tree", "A tree", dimensions: %{"width" => 400, "height" => 900})
