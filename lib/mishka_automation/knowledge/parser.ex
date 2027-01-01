@@ -208,6 +208,44 @@ defmodule MishkaAutomation.Knowledge.Parser do
   end
 
   @doc """
+  `entries` as blocks, with the items of its lists grouped, for a parser that walks a tree. It adds
+  `:item` before what an item holds and `:item_end` after it, a list inside an item the same way. An
+  item's first paragraphs are its text, and the items of a list inside it follow it in the same
+  list. Anything else of an item (code, a table, a heading) is a block of its own, in its place. Two
+  lists with nothing between them are one.
+
+      iex> MishkaAutomation.Knowledge.Parser.grouped([
+      ...>   :item, %{type: :paragraph, text: "Ask"}, :item,
+      ...>   %{type: :paragraph, text: "the desk"}, :item_end, :item_end
+      ...> ])
+      [%{type: :list, items: ["Ask", "the desk"]}]
+  """
+  @spec grouped([block() | :item | :item_end]) :: [block()]
+  def grouped(entries) do
+    entries
+    |> Enum.reduce({[], false}, &entry/2)
+    |> elem(0)
+    |> Enum.reverse()
+    |> Enum.chunk_by(&is_list/1)
+    |> Enum.flat_map(fn
+      [texts | _items] = items when is_list(texts) -> [%{type: :list, items: items(items)}]
+      blocks -> blocks
+    end)
+  end
+
+  # An item is the list of its texts, in reverse, while the rest is read; `own?` is whether a
+  # paragraph read now is still its text.
+  defp entry(:item, {entries, _own?}), do: {[[] | entries], true}
+  defp entry(:item_end, {entries, _own?}), do: {entries, false}
+
+  defp entry(%{type: :paragraph, text: text}, {[texts | entries], true}),
+    do: {[[text | texts] | entries], true}
+
+  defp entry(block, {entries, _own?}), do: {[block | entries], false}
+
+  defp items(items), do: for(texts <- items, do: texts |> Enum.reverse() |> Enum.join(" "))
+
+  @doc """
   `block` as it is kept (`{:ok, block}`, its text trimmed), `:blank` when it holds no words, or
   `:error` when it is of no known shape.
   """

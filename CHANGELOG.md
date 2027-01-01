@@ -45,6 +45,11 @@
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
+- Knowledge reads a note's Markdown as GitHub does: a title with a line under it, a quote, indented code, a dividing line,
+  a small table (`| - |`) and "# Learn C#" are read right, and a text a page or a table brings in is never taken for a
+  heading or a list. A CSV file may separate by semicolons beside commas in quotes and may end its lines as old Macs do.
+  A page's nested lists and its lists of terms keep every item.
+- "Every image has alt text" and "Links resolve" leave out what is written as code.
 - The pages say plainly what each level does and what opens the next one. In New workflow, and in a new coding task,
   levels 3 and 4 say "Opens after 30 runs at level 2, the last 20 all good. Then a person says yes.", in the numbers of the
   site's own rule. Each card has an example, and a help under them tells what a good run is. Level 3 says that today it
