@@ -209,6 +209,20 @@ defmodule MishkaAutomation.Workflow.Trust do
   end
 
   @doc """
+  What in the settings `kept` (every key of `settings/0`) does not fit together, a sentence by its name:
+  more runs in a row than runs, which a workflow's own rule refuses too
+  (`MishkaAutomation.Workflow.TrustRule`).
+
+      iex> MishkaAutomation.Workflow.Trust.refused(%{"runs" => 40, "clean" => 40})
+      %{}
+  """
+  @spec refused(map()) :: %{String.t() => String.t()}
+  def refused(%{"runs" => runs, "clean" => row}) when row > runs,
+    do: %{"clean" => TrustRule.row_over_runs()}
+
+  def refused(_fits), do: %{}
+
+  @doc """
   The counts a site that set none follows: built in, then the application's config (see the
   moduledoc).
   """

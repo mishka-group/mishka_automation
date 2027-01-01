@@ -21,7 +21,8 @@ defmodule MishkaAutomationWeb.Projects.People do
   site's people through the site's own.
 
   The page hands the part the project as `record` and `%{actor:, site_id:}` as `context`, and
-  `reload: true` after a form saved, which closes a role being changed; and `members_changed:
+  `reload: true` after a form saved, which closes a role being changed; `discarded: true` after the
+  drawer was closed with Discard, which draws its forms anew; and `members_changed:
   true` when the project's people changed in another tab, which reads them again and keeps a
   form that is open. Removing asks through the page:
   `send(self(), {:projects_ask, confirm, fun})`. So does closing a role form, or opening another, over
@@ -58,17 +59,9 @@ defmodule MishkaAutomationWeb.Projects.People do
   def update(%{editing: member_id}, socket),
     do: {:ok, socket |> forget_role() |> assign(:editing, member_id)}
 
-  def update(%{reload: true}, socket) do
-    new_socket =
-      socket
-      |> forget_role()
-      |> forget_people()
-      |> update(:round, &(&1 + 1))
-      |> assign(:editing, nil)
-      |> read()
+  def update(%{reload: true}, socket), do: {:ok, socket |> start_over() |> read()}
 
-    {:ok, new_socket}
-  end
+  def update(%{discarded: true}, socket), do: {:ok, start_over(socket)}
 
   def update(assigns, socket) do
     new_socket =
@@ -113,6 +106,15 @@ defmodule MishkaAutomationWeb.Projects.People do
       %ProjectMember{} = member -> {:noreply, ask_remove(socket, member)}
       nil -> {:noreply, socket}
     end
+  end
+
+  # Closes a role being changed and draws "Add people" as a new form.
+  defp start_over(socket) do
+    socket
+    |> forget_role()
+    |> forget_people()
+    |> update(:round, &(&1 + 1))
+    |> assign(:editing, nil)
   end
 
   # A form that is taken off the drawer, not saved, counts no more when the drawer closes.

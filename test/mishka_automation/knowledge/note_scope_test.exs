@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Knowledge.NoteScopeTest do
 
   test "every scope needs only ids it keeps, and keeps nothing outside the scope ids" do
     for scope <- NoteScope.scopes() do
-      assert NoteScope.needs(scope) -- NoteScope.keeps(scope) == []
+      # What a lesson is about stays with it wherever it is, so it is no id of its place.
+      assert NoteScope.needs(scope) -- [:about_repository | NoteScope.keeps(scope)] == []
       assert NoteScope.keeps(scope) -- NoteScope.ids() == []
     end
   end

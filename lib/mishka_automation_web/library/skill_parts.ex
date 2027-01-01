@@ -168,7 +168,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
         testid="skill-stat-used"
         label={gettext("Used by")}
         value={workflows(@counts.workflows)}
-        note={gettext("name it in an AI step")}
+        note={gettext("name it in an AI step or a Coding agent")}
       />
       <Frame.stat
         compact
@@ -736,7 +736,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
         )}
         {if @skill.live,
           do: gettext("Version {$n :number} is kept and you can go back to it.", n: @skill.live),
-          else: gettext("Any AI step can name it from then on.")}
+          else: gettext("Any AI step or Coding agent can name it from then on.")}
       </p>
       <.live_component
         :if={@number}
@@ -839,7 +839,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
 
   ## Used by
 
-  @doc "The AI steps that name it, by workflow, each with the runs it loaded in."
+  @doc "The AI steps and Coding agents that name it, by workflow, each with the runs it loaded in."
   attr(:used, :map, required: true)
   attr(:workflows, :integer, required: true, doc: "how many workflows' steps are shown")
   attr(:sites?, :boolean, required: true)
@@ -851,7 +851,9 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
     ~H"""
     <Components.block
       title={gettext("Used by")}
-      sub={gettext("The AI steps that name this skill, in the workflows changed last.")}
+      sub={
+        gettext("The AI steps and Coding agents that name this skill, in the workflows changed last.")
+      }
       testid="skill-used"
     >
       <div
@@ -910,7 +912,11 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
         :if={@used.steps == []}
         status={:empty}
         title={gettext("Nothing uses it yet")}
-        text={gettext("Add it to an AI step in the builder. It costs nothing until then.")}
+        text={
+          gettext(
+            "Add it to an AI step or a Coding agent in the builder. It costs nothing until then."
+          )
+        }
         testid="skill-used-empty"
       />
       <p :if={@used.steps != []} class="m-0 px-5 py-3 text-[11.5px] font-medium text-[#6f6d68]">

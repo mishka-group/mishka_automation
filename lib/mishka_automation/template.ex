@@ -579,15 +579,27 @@ defmodule MishkaAutomation.Template do
   while the answers do not build yet.
   """
   @spec start_level(Entry.t(), map(), String.t() | nil) :: 1 | 2
-  def start_level(%Entry{origin: {:module, _module}} = entry, params, site_id) do
+  def start_level(entry, params, site_id), do: elem(start(entry, params, site_id), 0)
+
+  @doc """
+  `start_level/3` with why it is 1: `:saved` for a template no extension ships, else as
+  `MishkaAutomation.Template.StartLevel.why/2` says; nil at level 2 and while no answers build.
+  """
+  @spec start(Entry.t(), map(), String.t() | nil) ::
+          {1 | 2, StartLevel.why() | :saved | nil}
+  def start(%Entry{origin: {:module, _module}} = entry, params, site_id) do
     with {:error, _refused} <- answers(entry, params), {:error, _none} <- answers(entry, %{}) do
-      1
+      {1, nil}
     else
-      {:ok, built} -> level(entry, draft(entry, built), site_id)
+      {:ok, built} ->
+        case StartLevel.why(draft(entry, built), site_id) do
+          nil -> {2, nil}
+          why -> {1, why}
+        end
     end
   end
 
-  def start_level(_entry, _params, _site_id), do: 1
+  def start(_entry, _params, _site_id), do: {1, :saved}
 
   @doc """
   `draft`, one `entry` made, with what a person `picked` in the set-up in place of what the site

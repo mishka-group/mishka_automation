@@ -987,6 +987,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   @doc false
   def new_form_id(assigns), do: "new-workflow-form-#{assigns.form_round}"
 
+  # The field the New workflow window opens on when the address picked how to start. Without one
+  # the window focuses its first control, the choice "From a template".
+  @doc false
+  def start_focus(%{start_with: "empty"}), do: :name
+  def start_focus(%{start_with: "describe"}), do: :wish
+  def start_focus(_defaults), do: nil
+
   @doc false
   def bulk_form_id(assigns), do: "bulk-form-#{assigns.form_round}"
 

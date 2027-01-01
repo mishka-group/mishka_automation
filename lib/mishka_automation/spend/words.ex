@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Spend.Words do
 
   @doc """
   What `cost` reads as in whole dollars, cut down, as the band's tiles write it, `unpriced` of its
-  calls having no full price:
+  calls having no full price. Under one dollar it reads as `cost/3` writes it, never "$0":
 
       iex> alias MishkaAutomation.Spend.Words
       iex> Words.dollars(Decimal.new("412.6"), 0)
@@ -63,10 +63,17 @@ defmodule MishkaAutomation.Spend.Words do
       "$412+"
       iex> Words.dollars(Decimal.new(0), 3)
       "no price"
+      iex> Words.dollars(Decimal.new("0.0004"), 0)
+      "<$0.01"
+      iex> Words.dollars(Decimal.new("0.5"), 0)
+      "$0.50"
   """
   @spec dollars(Decimal.t(), non_neg_integer()) :: String.t()
   def dollars(cost, unpriced) do
+    cents? = Decimal.gt?(cost, 0) and Decimal.lt?(cost, 1)
+
     case {unknown?(cost, unpriced), unpriced} do
+      _under_a_dollar when cents? -> cost(cost, unpriced)
       {true, _some} -> none()
       {false, 0} -> Page.dollars(cost)
       {false, _some} -> Page.dollars(cost) <> "+"

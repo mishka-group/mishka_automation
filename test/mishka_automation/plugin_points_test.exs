@@ -135,6 +135,8 @@ defmodule MishkaAutomation.PluginPointsTest do
   # that names them: the file and the line that installs the probe there.
   @probed %{
     drafter: {"test/mishka_automation/drafter_test.exs", "plug_in(Events.drafter(), "},
+    lessons_pick:
+      {"test/mishka_automation/learning/lesson_reach_test.exs", "plug_in(Events.lessons_pick(), "},
     wait_reasons: {"test/outside_shop/warehouse_test.exs", "plug_in(:wait_reasons, "},
     eval_subjects: {"test/outside_shop/evals_test.exs", "plug_in(:eval_subjects, "},
     eval_sources: {"test/outside_shop/evals_test.exs", "plug_in(:eval_sources, "},

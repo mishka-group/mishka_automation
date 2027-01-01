@@ -67,11 +67,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
       socket
       |> assign(page_title: gettext("Projects"), context: context)
       |> assign(header_parts: PageParts.all(@page, :header_action, context))
-      |> assign(form_round: 0, editing: nil)
+      |> assign(form_round: 0, drawer_round: 0, editing: nil)
       |> assign(opened: nil, opened_id: nil, panels: [])
       |> PageRead.ok(:opened_read)
       |> Ask.attach()
-      |> Windows.attach(start_over: :form_round)
+      |> Windows.attach(start_over: :form_round, closed: &closed/2)
       |> Leave.attach(params: [])
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.tables(&MishkaAutomationWeb.Live.none/1, &Function.identity/1,
@@ -101,6 +101,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
     |> update(:form_round, &(&1 + 1))
     |> Windows.open(@window)
   end
+
+  # A Discard moves `form_round` on; over the People drawer its forms start over too.
+  defp closed(%{assigns: %{form_round: now, drawer_round: opened}} = socket, @drawer)
+       when now != opened do
+    send_update(People, id: panel_id("people"), discarded: true)
+    socket
+  end
+
+  defp closed(socket, _window), do: socket
 
   ## What the person presses
 
@@ -135,6 +144,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
     new_socket =
       socket
       |> assign(opened: nil, opened_id: id, panels: panels)
+      |> assign(drawer_round: socket.assigns.form_round)
       |> Windows.open(@drawer, :drawer)
       |> read_opened(id)
 

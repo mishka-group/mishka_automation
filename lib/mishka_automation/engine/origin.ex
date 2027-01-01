@@ -285,11 +285,13 @@ defmodule MishkaAutomation.Engine.Origin do
 
   @doc """
   Whether `url`'s host names `site_id` itself, as a request to it would be read
-  (`MishkaCmsCore.Runtime.Plugs.SiteLookupPlug.site_for/1`, the core's site cache, no query).
+  (`MishkaCmsCore.Runtime.Plugs.SiteLookupPlug.site_for/1`, the core's site cache, no query), on
+  the port of the site: 80, 443 or the endpoint's own. Another port of that host is another server.
   """
   @spec own_address?(term(), term()) :: boolean()
   def own_address?(url, site_id) when is_binary(url) and is_binary(site_id) do
-    with %URI{host: host} when is_binary(host) <- URI.parse(url),
+    with %URI{host: host, port: port} when is_binary(host) <- URI.parse(url),
+         true <- port in [nil, 80, 443] or port == URI.parse(endpoint().url()).port,
          name when is_binary(name) <- OriginValidator.host_name(host),
          {:ok, %{id: ^site_id}} <- SiteLookupPlug.site_for(name) do
       true

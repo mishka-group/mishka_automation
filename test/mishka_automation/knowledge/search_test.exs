@@ -99,7 +99,16 @@ defmodule MishkaAutomation.Knowledge.SearchTest do
 
     assert result.mode == :words
     assert result.arms == ["words"]
-    assert result.looked_in == %{step: 0, run: 0, workflow: 0, project: 0, site: 2, personal: 0}
+
+    assert result.looked_in == %{
+             step: 0,
+             run: 0,
+             workflow: 0,
+             repository: 0,
+             project: 0,
+             site: 2,
+             personal: 0
+           }
 
     assert [
              %{

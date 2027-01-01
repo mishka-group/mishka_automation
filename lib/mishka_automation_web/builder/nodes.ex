@@ -82,6 +82,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
         <span class="block truncate text-[12.5px] font-bold text-(--pb-ink)">{@face.label}</span>
         <span
           :if={@face.line}
+          title={@face.line}
           class="block truncate text-[10.5px] font-semibold text-(--pb-text-hint)"
         >
           {@face.line}

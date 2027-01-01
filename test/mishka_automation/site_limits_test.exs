@@ -353,6 +353,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
                "knowledge_search_days",
                "knowledge_meaning_floor",
                "knowledge_words_weight",
+               "lesson_letters",
                "page_bytes"
              ]
 

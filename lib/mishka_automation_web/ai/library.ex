@@ -206,7 +206,10 @@ defmodule MishkaAutomationWeb.AI.Library do
   def refusal(_kind, %{editable?: false}),
     do: gettext("This page only shows the workflow now, so nothing can be given to a step.")
 
-  def refusal(_kind, %{step: nil}),
+  def refusal(:skills, %{step: nil}),
+    do: gettext("Select an AI step or a Coding agent first, then give it skills.")
+
+  def refusal(:tools, %{step: nil}),
     do: gettext("Select an AI step first, then give it tools or skills.")
 
   def refusal(kind, %{step: step}) do
@@ -214,6 +217,11 @@ defmodule MishkaAutomationWeb.AI.Library do
     key = Atom.to_string(kind)
 
     cond do
+      "skills" not in takes and kind == :skills ->
+        gettext(
+          "Select an AI step or a Coding agent first. Plain automation steps take no skills."
+        )
+
       "skills" not in takes ->
         gettext("Select an AI step first. Plain automation steps take no tools or skills.")
 
