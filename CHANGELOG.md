@@ -67,6 +67,8 @@
   four agents that were thinking stopped every other run of their site.
 - A master sets "Model calls at once on each server" (50 unless set) in Limits on All sites, with the number advised for
   that server's database beside it.
+- A call to a model of an OpenAI compatible provider, or to a model `llm_db` does not know, no longer reads the whole
+  model catalog twice to match the provider's address. On a busy server that slowed every other run (#417).
 - After a deploy the agents begin again one after another, so pages and other runs stay fast, and a model's answer gets more
   time to end before the server stops.
 - The Turns tab says "Turn 3: waiting for the model, 12 s" while an agent's model is asked. When a deploy or a lost server cut

@@ -25,4 +25,18 @@ defmodule MishkaAutomation.AI.ProviderTest do
                length(current)
     end
   end
+
+  # Every model call asks for its row's address, so the answer may not read the whole catalog again.
+  test "a row's address is matched without reading the catalog's providers each time" do
+    url = "https://models.example.com/v1"
+    assert Provider.listed_at(url) == nil
+
+    {:reductions, before} = Process.info(self(), :reductions)
+    for _ <- 1..100, do: assert(Provider.listed_at(url) == nil)
+    {:reductions, later} = Process.info(self(), :reductions)
+
+    assert later - before < 100_000
+    assert Provider.listed_at("https://api.anthropic.com") == :anthropic
+    assert Provider.listed_at("https://opencode.ai/inference/go/anthropic") == :opencode_go
+  end
 end
