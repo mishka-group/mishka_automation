@@ -60,7 +60,7 @@ defmodule MishkaAutomation.SkillsTest do
   end
 
   defp skill!(ctx, attrs \\ %{}) do
-    %{title: "House style", category: :writing, files: files()}
+    %{title: "House style", category: "writing", files: files()}
     |> Map.merge(attrs)
     |> MishkaAutomation.create_skill!(opts(ctx))
   end

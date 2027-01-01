@@ -3,6 +3,17 @@
 ## 0.0.1
 
 - Initial version
+- A site has its own categories for its skills beside Writing, Engineering and Support (#435).
+  - In New skill and in a new version the category is a searched list. Type a name that is not there and its last row
+    adds it with the skill.
+  - "Manage categories" on the Library's Skills orders, hides, renames and deletes them. A category with skills asks where
+    they go, and moves them in the same step. The three that come with Automation can be hidden, not deleted.
+  - A master's category on All sites is for every site. No site sees what another one added.
+  - A plugin's skill brings the category it names. Before, one with a category of its own was left out.
+  - `mix mishka_automation.skill.import` asks where a skill of an unknown category goes, and does not fail for it.
+  - An agent reads the categories with `automation:skill_category:for_site` and adds one under the rules of writing a skill.
+  - A developer sets how long a name may be and how many a site adds: `config :mishka_automation,
+    MishkaAutomation.Skills.Categories, name_length: 40, most: 30`.
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
 - A role picked under "Add people" of a project is gone after its drawer was closed with Discard.
 - The Overview says what it counts: today's share is of the runs that ended, as the pulse's is, a spend under a dollar

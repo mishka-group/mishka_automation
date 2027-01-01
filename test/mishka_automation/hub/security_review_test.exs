@@ -40,6 +40,7 @@ defmodule MishkaAutomation.Hub.SecurityReviewTest do
     "runtime:site:get_archived" => "`TenantContext` keeps it a master's",
     "runtime:site:archived" => "`TenantContext` keeps it a master's",
     "automation:skill:for_site" => @globals,
+    "automation:skill_category:for_site" => @globals,
     "runtime:component:for_tenant_with_globals" => @globals,
     "runtime:component:get_for_tenant_with_globals" => @globals,
     "runtime:layout:for_tenant_with_globals" => @globals,

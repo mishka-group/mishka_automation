@@ -452,6 +452,17 @@ defmodule MishkaAutomation do
       define :list_site_skills, action: :for_site
     end
 
+    resource MishkaAutomation.SkillCategory do
+      define :add_skill_category, action: :create, args: [:name]
+      define :rename_skill_category, action: :rename, args: [:name]
+      define :remove_skill_category, action: :destroy
+      define :list_skill_categories, action: :for_site
+    end
+
+    resource MishkaAutomation.SkillCategoryOrder do
+      define :arrange_skill_categories, action: :save
+    end
+
     resource MishkaAutomation.SkillVersion
     resource MishkaAutomation.SkillFile
     resource MishkaAutomation.SkillUse
@@ -581,6 +592,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Trust.LedgerSearch
     resource MishkaAutomation.Library.Search
     resource MishkaAutomation.Library.SourcePick
+    resource MishkaAutomation.Library.CategoryMoveForm
     resource MishkaAutomation.Library.SkillForm
     resource MishkaAutomation.Library.SkillTrialForm
     resource MishkaAutomation.Library.SkillVersionForm

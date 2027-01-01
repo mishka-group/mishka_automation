@@ -296,7 +296,7 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
     defp skill!(actor, site),
       do:
         MishkaAutomation.create_skill!(
-          %{title: "House style", category: :writing, files: folder("Write short.")},
+          %{title: "House style", category: "writing", files: folder("Write short.")},
           actor: actor,
           tenant: site && site.id
         )
