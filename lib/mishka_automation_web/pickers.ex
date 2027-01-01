@@ -27,8 +27,9 @@ defmodule MishkaAutomationWeb.Pickers do
     * `people/2`: the accounts of that site, the person on the page, and for a master the masters;
       `site_people/2` the accounts of that site alone (a budget's person);
       `key_people/2` those of them who may use the MCP a new hub key is for;
-      `person_label/2` says each as `Name - email - site name` (or `- master`), and
-      `search_people/2` finds them by name or address (`MishkaAutomationWeb.PersonSearch`);
+      `person_label/2` says each by their name, never their address, and `telling_apart/1` adds what
+      tells two of one name apart; `search_people/2` finds them by name or address
+      (`MishkaAutomationWeb.PersonSearch`);
     * `card_people/2`: those of `people/2` who can answer the cards of a workflow; `answerer_label/2` says
       of one a form holds already that they no longer can, and `shut_out/2` how many;
     * `projects/2`: that site's projects the person may make a workflow in: every one for a master
@@ -67,6 +68,7 @@ defmodule MishkaAutomationWeb.Pickers do
   alias MishkaAutomationWeb.FormState
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.Runtime.States.SiteState
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
@@ -175,14 +177,6 @@ defmodule MishkaAutomationWeb.Pickers do
     query |> site_people(state) |> Ash.Query.filter(id not in ^locked)
   end
 
-  @doc "What a person reads as in `holders/2`: `Name - email`. All of them are of the form's one site."
-  @spec holder_label(map(), map()) :: String.t()
-  def holder_label(person, _state),
-    do:
-      [People.display(person), People.address(person)]
-      |> Enum.reject(&is_nil/1)
-      |> Enum.join(" - ")
-
   @doc """
   A picker of the person a new MCP hub key acts as: `people/2`, narrowed for an MCP the site made
   to those who may use the MCP the form holds now (`MishkaAutomation.Hub.Auth.who_may_use/4`):
@@ -218,29 +212,125 @@ defmodule MishkaAutomationWeb.Pickers do
     do: Ash.Query.filter(query, ^People.found_by(text))
 
   @doc """
-  What a person reads as in a picker where people of a site and masters stand side by side (an
-  alert's "Tell"): `Name - email - site name`, and `Name - email - master` for a master, so two
-  accounts of one name can be told apart. The site's name is read from the sites the node keeps
-  in memory (`MishkaCmsCore.Runtime.States.SiteState`), no query; the name from the account
-  (`MishkaAutomation.People.display/1`), the address by `MishkaAutomation.People.address/1`: a key that
-  acts as a bot names the bot without one. A master a site's form already names is "A master" to
-  the site's own people: a picker reads whom it holds whatever its options are.
+  The people picker `field` (a form's field or a table's filter) with each person it reads told from
+  another of their name, for `person_label/2`: its `load` scopes the read as before, then adds to it
+  how many accounts of the name come before on the person's own site
+  (`namesakes_before`, masters count among masters) and, for a master, whether the name is on
+  another site or among the masters too (`namesake_elsewhere`). Both are counted in the people's
+  own query. An account has no time it was made: the confirmed ones come in the order they were
+  confirmed, the others after them, so a number already given does not move. The name is the one `MishkaAutomation.People.display/1` gives, letters big or small
+  alike; a bot's account is no namesake. `MishkaAutomationWeb.PersonSearch` and
+  `MishkaAutomationWeb.PersonFilterSearch` read every people picker through it.
   """
-  @spec person_label(map(), map()) :: String.t()
-  def person_label(%{email: _read} = person, state) do
-    case named?(person, Map.get(state, :current_user)) do
+  @spec telling_apart(map()) :: map()
+  def telling_apart(field) do
+    scope = Map.get(field, :load)
+
+    Map.put(field, :load, fn query, state ->
+      query |> scoped(scope, state) |> count_namesakes(master?(state))
+    end)
+  end
+
+  defp scoped(query, scope, state) when is_function(scope, 2), do: scope.(query, state)
+  defp scoped(query, _scope, _state), do: query
+
+  defp count_namesakes(query, master?) do
+    earlier =
+      expr(
+        fragment(
+          "(coalesce(?, 'infinity'::timestamp), ?) < (coalesce(?, 'infinity'::timestamp), ?)",
+          confirmed_at,
+          id,
+          parent(confirmed_at),
+          parent(id)
+        )
+      )
+
+    same_site = expr(fragment("? IS NOT DISTINCT FROM ?", site_id, parent(site_id)))
+    other_site = expr(fragment("? IS DISTINCT FROM ?", site_id, parent(site_id)))
+
+    query =
+      Ash.Query.calculate(
+        query,
+        :namesakes_before,
+        :integer,
+        expr(
+          count(User,
+            multitenancy: :bypass,
+            filter: ^namesake_of_parent() and ^same_site and ^earlier
+          )
+        )
+      )
+
+    case master? do
       true ->
-        [People.display(person), People.address(person), where(person)]
-        |> Enum.reject(&is_nil/1)
-        |> Enum.join(" - ")
+        Ash.Query.calculate(
+          query,
+          :namesake_elsewhere,
+          :boolean,
+          expr(
+            count(User, multitenancy: :bypass, filter: ^namesake_of_parent() and ^other_site) > 0
+          )
+        )
 
       false ->
-        People.a_master()
+        query
     end
   end
 
+  # The name as `MishkaAutomation.People.display/1` makes it, without its capitals: the account's
+  # own, else the words of the part of its address before the `@`.
+  defp namesake_of_parent do
+    expr(
+      fragment(
+        "lower(coalesce(nullif(?, ''), btrim(regexp_replace(split_part(?::text, '@', 1), '[._+-]+', ' ', 'g'))))",
+        name,
+        email
+      ) ==
+        fragment(
+          "lower(coalesce(nullif(?, ''), btrim(regexp_replace(split_part(?::text, '@', 1), '[._+-]+', ' ', 'g'))))",
+          parent(name),
+          parent(email)
+        ) and ^Account.person_expr()
+    )
+  end
+
+  @doc """
+  What a person reads as in a picker: their name (`MishkaAutomation.People.display/1`), never their
+  address. A second account of one name on a site is "Name (2)" (`telling_apart/1`); for a
+  master, a name that is on another site too, or among the masters, also says where
+  ("Name · site name", "Name · master"). Both are read from what `telling_apart/1` loaded, and the
+  site's name from the sites the node keeps in memory (`MishkaCmsCore.Runtime.States.SiteState`),
+  so a label reads nothing. A master a site's form already names is "A master" to the site's own
+  people: a picker reads whom it holds whatever its options are.
+  """
+  @spec person_label(map(), map()) :: String.t()
+  def person_label(%{email: _read} = person, state) do
+    viewer = Map.get(state, :current_user)
+
+    case named?(person, viewer) do
+      true -> person |> People.display() |> numbered_person(person) |> placed(person, viewer)
+      false -> People.a_master()
+    end
+  end
+
+  defp numbered_person(name, %{calculations: %{namesakes_before: before}})
+       when is_integer(before) and before > 0,
+       do: "#{name} (#{before + 1})"
+
+  defp numbered_person(name, _person), do: name
+
+  defp placed(name, %{calculations: %{namesake_elsewhere: true}} = person, viewer) do
+    case AdminSite.master?(viewer) do
+      true -> "#{name} · #{where(person)}"
+      false -> name
+    end
+  end
+
+  defp placed(name, _person, _viewer), do: name
+
   defp named?(%{site_id: nil, id: id}, viewer),
-    do: match?(%{id: ^id}, viewer) or MishkaCmsCore.Accounts.AdminSite.master?(viewer)
+    do: match?(%{id: ^id}, viewer) or AdminSite.master?(viewer)
 
   defp named?(_person, _viewer), do: true
 

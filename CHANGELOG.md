@@ -8,6 +8,9 @@
   with a sentence that says what is missing. The same holds for an agent you connect. A new step may leave its group out.
 - A start that no pipe leaves is marked "Starts here" on the step a run begins at, and the Audit says so, with "Join
   them".
+- People are named by their name in every people picker and filter: two of one name on a site are "Name" and
+  "Name (2)", and a master also reads where another of the name is. The search still finds a person by address.
+- People: the Project box lists the projects a person may see.
 - "Run now" of a paused workflow says before the press that it starts nothing, with "Turn it on" for who may, and the
   box of a refused save is small and stands apart from the fields, in every form.
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
