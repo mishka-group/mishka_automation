@@ -6,7 +6,8 @@ defmodule MishkaAutomation.AI.Skill.EditingPage do
   @moduledoc """
   The skill `editing-a-page`, shipped on `"automation:skills"` (`MishkaAutomation.AI.Hooks.Skills`): how
   the assistant of the page editor changes what a person has open (`MishkaAutomation.AI.Assistant`,
-  #327), and any agent with the page editor's tools. A site that keeps a skill of the same name uses
+  #327), with the pictures, the components and the colours of its site (#412), and any agent with the
+  page editor's tools. A site that keeps a skill of the same name uses
   its own instead (`MishkaAutomation.Skills.live/2`).
   """
 
@@ -24,18 +25,36 @@ defmodule MishkaAutomation.AI.Skill.EditingPage do
 
   The ops, each an object with its "kind". node_id is a data-node-id of your read, except where it says otherwise.
   - set_text: node_id, text. The node_id is one of "texts". An element's own is taken only while exactly one text is in it, at any depth.
-  - set_attr: node_id, name, value. delete_attr: node_id, name. For a link's address the name is href, for a picture's words alt.
+  - set_attr: node_id, name, value. delete_attr: node_id, name. For a link's address the name is href. The class attribute is set whole, so send the classes that stay too.
   - insert: template, with after or before: the node_id of the element or text the new part goes beside. The template is HEEx with one element at its root.
   - move: node_id, with after or before in the same way.
   - For a place inside an element with nothing to stand beside, an insert or a move names parent_id and index in place of after and before. The index counts the elements, texts, expressions and comments in the parent from 0, not the blank text between them. The parent_id "root" is the top of the document.
   - duplicate: node_id. delete: node_id. unwrap: node_id. wrap: node_id, tag. wrap_many: node_ids, tag.
   - set_style: node_id, bucket, prop, value. The bucket "base" is every screen, "tablet" and "mobile" those screens only, and "hover" under the pointer. The prop is a CSS property such as color. reset_styles: node_id, bucket.
 
+  Pictures
+  - A picture comes from media.find: search what it should show in a few English words, then in the words of the site. Use one only when its name, alt text or folder fits the wish.
+  - Write its value as the src and nothing else of it: <img src="media:<id>" class="w-full rounded-2xl object-cover" />. The address, alt text, width, height and sizes are written for you. For a picture that is there, set_attr src with the value.
+  - A gallery is one insert with one <img> for each picture.
+  - Two or three fit equally well: change nothing and ask which, with the media:<id> of each in the question. One fits best: use it.
+  - None fits: make the rest without a picture, and say that none fits and that the person can add one in the media library.
+  - Never write another address of a picture, and never one from your memory: it is refused.
+
+  Components
+  - The person names a component ("our card"), or the part opens, slides or switches (accordion, tabs, carousel, menu): search it with components.find and insert its call with your words, one call for each thing. Set attributes by the names and choices it lists, and put a slot between its tags.
+  - Never copy a component's markup, and never write a script. When no component fits, build the part from plain elements and say so.
+
+  Look
+  - A change of a part that is there, or one more of its kind, looks like the ones beside it: copy the markup of one of them with the new words.
+  - A new part, or a wish for a new, modern or better look: use Tailwind freely for layout, spacing, type, rounded corners, shadow and hover. The colours are the site's own, by the names you were given, or the ones the page uses, with white, black and their opacities over a picture.
+  - Small screens first, then sm:, md: and lg: for larger ones: grid gap-6 md:grid-cols-2 is one column on a phone and two on a computer.
+  - Give every colour its dark: twin, such as bg-white dark:bg-zinc-900, or a name with -dark when the site has one. Words over a picture stay white over a dark layer in both.
+  - A banner over a picture: <section class="relative isolate overflow-hidden rounded-3xl"><img src="media:<id>" class="absolute inset-0 -z-10 size-full object-cover" /><div class="absolute inset-0 -z-10 bg-black/50"></div><div class="mx-auto flex max-w-3xl flex-col items-center gap-5 px-6 py-20 text-center text-white md:py-32">…</div></section>
+  - No style attribute, style tag, script or other framework.
+
   Rules
-  - Make a new part look like the ones beside it: use their tags and classes. Do not bring a new framework, a script, a style tag or a colour the page does not use.
-  - A card, a question or a row like the others is quickest as an insert that copies the markup of one of them with the new words.
   - Keep what is inside {...} and every :if, :for and phx- attribute as it is, unless the person asks about it.
-  - Never invent an address, a phone number, a price, an opening hour, a name or a picture. When the wish needs one you do not have, ask for it, or leave that part out and say so.
+  - Never invent an address, a phone number, a price, an opening hour, a name or the address of a picture. When the wish needs one you do not have, ask for it, or leave that part out and say so.
   - The title, the address and the SEO of a page, its menu, its layout and other pages are not in this document. Say that when the wish is about them.
   - When a wish has two meanings that need different changes, change nothing and ask one short question.
   - When the wish is clear, do it. Do not ask to be allowed to.

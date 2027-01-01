@@ -116,9 +116,16 @@ defmodule MishkaAutomation.Memory.Run do
   # A step a person looks at first once it read words from outside: nobody can be asked here.
   defp held(_step, %{read: []}), do: nil
 
-  defp held(step, %{ctx: %{site_id: site_id}}) do
-    if step.step |> Gate.of(site_id) |> Floor.holds?(), do: {:final, Floor.refused(step.name)}
+  defp held(step, %{ctx: %{site_id: site_id}} = state) do
+    at = %{given: state.data, read: state.read, steps: steps(state), site_id: site_id}
+
+    case step.step |> Floor.hold(Gate.of(step.step, site_id)) |> Floor.held(at) do
+      [] -> nil
+      _marks -> {:final, Floor.refused(step.name)}
+    end
   end
+
+  defp steps(%{plan: %{steps: steps}}), do: for({_id, %{step: step}} <- steps, do: step)
 
   defp attempt(step, state, visit, try, resume) do
     data = Map.put(state.data, "round", visit)

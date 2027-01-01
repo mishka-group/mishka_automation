@@ -21,6 +21,10 @@ defmodule MishkaAutomation.Evals.Check.Links do
   | is a page of the site itself (`/about`), a mail or a phone address | not opened, and it says so |
   | none | skipped |
 
+  Where words from outside the site may have chosen the links, only those to the site itself and to the hosts
+  the run's own steps were sent to are opened (`:hosts` of the context, `MishkaAutomation.Guard.Floor.hosts/3`);
+  the rest are said.
+
   What an address was asked with is not kept: an address is shown with no query.
   """
 
@@ -38,6 +42,7 @@ defmodule MishkaAutomation.Evals.Check.Links do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Evals.Check.{Read, Texts}
   alias MishkaAutomation.Evals.Verdict
   alias MishkaAutomation.StepType.Net
@@ -75,14 +80,19 @@ defmodule MishkaAutomation.Evals.Check.Links do
   @impl true
   def grade(%{data: data}, %{path: path, most: most}, context) do
     case Read.value(data, path) do
-      {:ok, value} -> value |> links() |> judged(most, context)
-      {:none, missing} -> missing
+      {:ok, value} ->
+        value
+        |> Texts.parts()
+        |> Read.known(&(&1 |> links() |> own(context) |> judged(most, context)))
+
+      {:none, missing} ->
+        missing
     end
   end
 
   # Each address once, at its first place.
-  defp links(value) do
-    for(%{where: where, links: links} <- Texts.parts(value), link <- links, do: {link, where})
+  defp links(parts) do
+    for(%{where: where, links: links} <- parts, link <- links, do: {link, where})
     |> Enum.uniq_by(&elem(&1, 0))
     |> Enum.split_with(fn {link, _where} -> web?(link) end)
   end
@@ -90,6 +100,23 @@ defmodule MishkaAutomation.Evals.Check.Links do
   defp web?("http://" <> _rest), do: true
   defp web?("https://" <> _rest), do: true
   defp web?(_inside), do: false
+
+  defp own({web, inside}, %{hosts: hosts, site_id: site_id}) when is_list(hosts) do
+    known? = &(Net.host(&1) in hosts or Origin.own_address?(&1, site_id))
+
+    case Enum.split_with(web, fn {link, _where} -> known?.(link) end) do
+      {[], [_one | _more]} -> :strangers
+      {own, others} -> {own, others ++ inside}
+    end
+  end
+
+  defp own(links, _context), do: links
+
+  defp judged(:strangers, _most, _context),
+    do:
+      Verdict.skipped(
+        gettext("Somebody outside the site may have chosen these links, so they were not opened.")
+      )
 
   defp judged({[], []}, _most, _context),
     do: Verdict.skipped(gettext("There is no link to open."))
@@ -99,7 +126,7 @@ defmodule MishkaAutomation.Evals.Check.Links do
 
     found =
       asked
-      |> Task.async_stream(&opened(&1, context[:site_id]),
+      |> Task.async_stream(&opened(&1, context),
         max_concurrency: @at_once,
         timeout: @each_ms * 2 + 1_000,
         on_timeout: :kill_task,
@@ -116,21 +143,28 @@ defmodule MishkaAutomation.Evals.Check.Links do
   defp answer({:exit, {{link, where}, _timeout}}),
     do: {:unknown, problem(link, where, gettext_noop("{$link} did not answer in time"))}
 
-  defp opened({link, where}, site_id) do
+  defp opened({link, where}, context) do
     case Net.check_address(link) do
-      :ok -> link |> ask("HEAD", site_id) |> again(link, site_id) |> read(link, where)
+      :ok -> link |> ask("HEAD", context) |> again(link, context) |> read(link, where)
       {:error, why} -> {:dead, %{"said" => shown(link) <> ": " <> why, "where" => where}}
     end
   end
 
-  defp ask(link, method, site_id),
-    do: Net.request(%{method: method, url: link, timeout_ms: @each_ms, site_id: site_id})
+  defp ask(link, method, context),
+    do:
+      Net.request(%{
+        method: method,
+        url: link,
+        timeout_ms: @each_ms,
+        site_id: context[:site_id],
+        stay: if(context[:hosts], do: :answer)
+      })
 
   # A server that knows no HEAD, or says a page is gone to one, is asked for the page itself.
-  defp again({:ok, %{status: status}}, link, site_id) when status >= 400,
-    do: ask(link, "GET", site_id)
+  defp again({:ok, %{status: status}}, link, context) when status >= 400,
+    do: ask(link, "GET", context)
 
-  defp again(answer, _link, _site_id), do: answer
+  defp again(answer, _link, _context), do: answer
 
   defp read({:ok, %{status: status}}, _link, _where) when status < 400, do: {:fine, nil}
 

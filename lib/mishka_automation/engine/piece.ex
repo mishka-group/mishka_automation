@@ -292,6 +292,7 @@ defmodule MishkaAutomation.Engine.Piece do
         started_by_kind: Map.get(piece, :started_by_kind),
         level: Map.get(piece, :level),
         visitor: if(Map.get(piece, :visitor), do: true),
+        looked: if(Map.get(piece, :held, []) != [], do: true),
         group_budgets: step["group_budgets"],
         piece_id: durable_id(piece),
         resume: Map.get(piece, :resume),

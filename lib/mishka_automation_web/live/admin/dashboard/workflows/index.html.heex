@@ -41,6 +41,15 @@ SPDX-License-Identifier: Apache-2.0
         view={:workflows}
       />
       <Components.action_button
+        :if={SidebarMenu.opens?(@current_user, "automation.projects")}
+        icon="folder"
+        navigate={Routes.projects_path()}
+        class="h-10"
+        data-testid="workflows-open-projects"
+      >
+        {gettext("Projects")}
+      </Components.action_button>
+      <Components.action_button
         :if={may_make?(assigns)}
         navigate={Routes.templates_path()}
         icon="grid"

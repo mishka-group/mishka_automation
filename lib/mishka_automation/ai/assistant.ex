@@ -43,8 +43,11 @@ defmodule MishkaAutomation.AI.Assistant do
   ## In the page editor
 
   What it works on is a `MishkaAutomation.Builder.Subject`, by the key of the editor. For a document of
-  the page editor its tools are two of the hub's, `builder:document:read` and `builder:document:apply`,
-  its skill is `editing-a-page`, and "this" is the element the person has chosen. A person who may open
+  the page editor its tools are four of the hub's, `builder:document:read`, `builder:document:apply`,
+  `media.find` and `components.find` (#412), its skill is `editing-a-page`, and "this" is the element the
+  person has chosen. Without one of the last two, by the person's permissions or a rule of the site, it
+  works on and is told so in the prompt, with the colours of the site's theme
+  (`MishkaAutomation.Builder.PageLook`). A person who may open
   that editor may ask there, whatever they may do in Automation. The document's "agents on" switch
   stays as it is: a call goes through the page's ask (`MishkaAutomation.Builder.AskedDocument`), and an
   agent outside still needs the switch. A page is in no project, so its cost counts in the site's oldest.
@@ -99,7 +102,7 @@ defmodule MishkaAutomation.AI.Assistant do
   alias MishkaAutomation.AI.StepType.Agent
   alias MishkaAutomation.AI.StepType.Agent.LeftOut
   alias MishkaAutomation.{AssistantMessage, People, Run, Scope, Shapes, Workflow}
-  alias MishkaAutomation.Builder.{AnswerFix, Door, Subject}
+  alias MishkaAutomation.Builder.{AnswerFix, Door, PageComponents, PageLook, Pictures, Subject}
   alias MishkaAutomation.Hub.{Caller, Catalog}
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Settings.SiteLimits
@@ -118,11 +121,16 @@ defmodule MishkaAutomation.AI.Assistant do
     workflow: %{
       tools:
         ~w(workflows.read_graph workflows.step_types workflows.apply workflows.check workflows.try),
+      may_miss: [],
       changes: "workflows.apply",
       skill: BuildingWorkflow
     },
     document: %{
-      tools: ~w(builder:document:read builder:document:apply),
+      tools:
+        ~w(builder:document:read builder:document:apply) ++
+          [Pictures.tool(), PageComponents.tool()],
+      # A person who may not use one still has a page to change: it is told of in the answer.
+      may_miss: [Pictures.tool(), PageComponents.tool()],
       changes: "builder:document:apply",
       skill: EditingPage
     }
@@ -163,9 +171,11 @@ defmodule MishkaAutomation.AI.Assistant do
 
   @document_instructions """
   You are the assistant of a page editor. The person has the page, layout, error page or component open and asks you to change it or to explain it.
-  You change only what they have open, and a person publishes it. You cannot publish, upload a picture, or change another page, a menu, a title or an address: say so when it is needed.
-  Work in few calls: read it once, then send all the ops in one builder:document:apply.
-  Say only what the tools answered. Never say a change is there when builder:document:apply did not take it.
+  You change only what they have open, and a person publishes it. You cannot publish, upload a picture, make a new component, or change another page, a menu, a title or an address: say so when it is needed.
+  Work in few calls: read it once, find the picture or the component the wish needs, then send all the ops in one builder:document:apply.
+  A picture comes from media.find only: write its media:<id> as the src and nothing else of it. A component of the site is used by its call from components.find, never by copied markup.
+  Say only what the tools answered. Never say a change is there when builder:document:apply did not take it. Say plainly what you could not do and what is possible instead.
+  When two or three pictures fit equally well, change nothing and ask which one: write the media:<id> of each in that question, and the person sees them small and picks.
   End in one to four short sentences for the person: what is different now, and what they still have to do. No ids, no HTML, no JSON, no headings.
   When you need to know something first, change nothing and let your last sentence be the question.
   """
@@ -180,6 +190,8 @@ defmodule MishkaAutomation.AI.Assistant do
   <<<chosen
   {{input.about}}
   chosen>>>
+  The colours of the site, each a Tailwind colour such as bg-<name> or text-<name>: {{input.colours}}
+  What you may not do here, and why: {{input.cannot}}
 
   What was said before, the oldest first.
   <<<talk
@@ -387,7 +399,7 @@ defmodule MishkaAutomation.AI.Assistant do
 
   defp answered(%{subject: subject, person: person} = asked, token) do
     case rule(subject, person) do
-      :ok -> started(asked, token)
+      {:ok, cannot} -> asked |> Map.put(:cannot, cannot) |> started(token)
       {:error, sentence} -> asked |> kept(%{state: :failed, note: sentence}) |> told()
     end
   end
@@ -427,9 +439,9 @@ defmodule MishkaAutomation.AI.Assistant do
   end
 
   # What the site lets an agent do as this person, asked before a model is: a draft it may not
-  # change is told now, for nothing.
+  # change is told now, for nothing. What it can do without is told to the model in words.
   defp rule(%{kind: kind, site_id: site_id}, person) do
-    %{tools: tools, changes: changes} = words(kind)
+    %{tools: tools, changes: changes, may_miss: may_miss} = words(kind)
 
     {:ok, caller} =
       Caller.builder(%{
@@ -442,7 +454,12 @@ defmodule MishkaAutomation.AI.Assistant do
 
     answers = Catalog.verdicts(caller, "all", tools)
 
-    case {answers[changes], Catalog.kept_from(answers, tools, site_id)} do
+    {missed, left_out} =
+      answers
+      |> Catalog.kept_from(tools, site_id)
+      |> Enum.split_with(fn {name, _why} -> name in may_miss end)
+
+    case {answers[changes], left_out} do
       {{:ok, _tool, %{cap: :ask}}, _left_out} ->
         {:error,
          gettext(
@@ -450,13 +467,28 @@ defmodule MishkaAutomation.AI.Assistant do
            tool: changes
          )}
 
-      {_apply, [_one | _more] = left_out} ->
+      {_apply, [_one | _more]} ->
         {:error, LeftOut.said(gettext("The assistant may not change this draft."), left_out)}
 
       {_apply, []} ->
-        :ok
+        asks_first = for name <- may_miss, {:ok, _tool, %{cap: :ask}} <- [answers[name]], do: name
+        {:ok, Enum.map(missed, &cannot/1) ++ Enum.map(asks_first, &cannot({&1, :ask}))}
     end
   end
+
+  # In the words of the person, who the model tells it to.
+  defp cannot({name, why}), do: "#{without(name)}: #{because(why, name)}"
+
+  defp without(name) do
+    case name == Pictures.tool() do
+      true -> "Find or place a picture of the media library"
+      false -> "Look up the site's components"
+    end
+  end
+
+  defp because(:no_right, _name), do: "the person who asks has no permission for it."
+  defp because(:ask, _name), do: "a rule of this site asks a person first."
+  defp because(why, name), do: LeftOut.said("the site keeps it from assistants.", [{name, why}])
 
   defp started(%{person: person} = asked, token) do
     with {:ok, ask} <- Door.open(token, @key, person) do
@@ -516,7 +548,8 @@ defmodule MishkaAutomation.AI.Assistant do
           Map.merge(named(subject), %{
             "name" => subject.name,
             "talk" => said(asked.talk),
-            "text" => asked.text,
+            "text" => asked.text <> picked(asked[:about]),
+            "cannot" => cannot_all(asked[:cannot]),
             "about" => about(asked[:about]),
             "person" => "user:" <> person.id
           })
@@ -537,13 +570,30 @@ defmodule MishkaAutomation.AI.Assistant do
   end
 
   # What the prompt names the record by, and what a page's tools take as its source.
-  defp named(%{kind: kind, id: id}) do
+  defp named(%{kind: kind, id: id, site_id: site_id}) do
     case kind == WorkflowKind.key() do
-      true -> %{"workflow" => id}
+      true ->
+        %{"workflow" => id}
+
       # The tools spell a section with an underscore, an editor's key with a dash.
-      false -> %{"document" => id, "source" => String.replace(kind, "-", "_")}
+      false ->
+        %{
+          "document" => id,
+          "source" => String.replace(kind, "-", "_"),
+          "colours" => site_id |> PageLook.colours() |> colours()
+        }
     end
   end
+
+  defp colours([]), do: "the theme names none, so use the ones of the page and Tailwind's own."
+  defp colours(names), do: Enum.join(names, ", ")
+
+  defp cannot_all([_one | _more] = cannot), do: Enum.join(cannot, " ")
+  defp cannot_all(_nothing), do: "-"
+
+  # A picture of the last question they pressed (`MishkaAutomationWeb.AI.AssistantTab`).
+  defp picked(%{"picture" => "" <> id}), do: "\n(The picture they picked is #{Pictures.mark(id)})"
+  defp picked(_none), do: ""
 
   defp about(%{"step" => step, "name" => name}), do: "#{name} (#{step})"
   defp about(_none), do: "-"
@@ -633,10 +683,18 @@ defmodule MishkaAutomation.AI.Assistant do
   defp line(%{role: :assistant} = answer) do
     landed = if answer.changed != [], do: made(answer) <> Enum.join(answer.changed, "; ")
 
-    ["Assistant: #{answer.text || answer.note}", landed, tried_out(answer.trial)]
+    ["Assistant: #{answer.text || answer.note}", shown(answer), landed, tried_out(answer.trial)]
     |> Enum.reject(&is_nil/1)
     |> Enum.join("\n")
   end
+
+  # So that "the second one" means a picture.
+  defp shown(%{pictures: [_one | _more] = pictures}),
+    do:
+      "Pictures shown to pick from: " <>
+        Enum.map_join(pictures, "; ", &"#{&1["name"]}: #{Pictures.mark(&1["id"])}")
+
+  defp shown(_none), do: nil
 
   defp made(%{taken_back: true}), do: "Changed, and taken back by a person since: "
   defp made(_there), do: "Changed: "

@@ -551,6 +551,8 @@ defmodule MishkaAutomation.StepTypesTest do
              "The page has no description."},
             {"<body><svg><title>Icon</title></svg></body>", "text/html",
              "The page has no title."},
+            {title <> String.duplicate("<div>", 2_000), "text/html",
+             "This page is nested too deeply to be read."},
             {"plain", "text/plain", nil}
           ] do
         Req.Test.stub(Net, fn conn ->

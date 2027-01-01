@@ -351,18 +351,24 @@ defmodule MishkaAutomation.StepType.Transform do
   defp first_lines(value, _whole), do: value
 
   defp links(page, of, most) when is_binary(page) do
+    case MishkaAutomation.Html.document(page) do
+      {:ok, page} -> pages(page, of, most)
+      {:error, _not_read} -> nil
+    end
+  end
+
+  defp links(_no_page, _of, _most), do: nil
+
+  defp pages(page, of, most) do
     base = URI.parse(of)
-    html = LazyHTML.from_document(page)
-    hrefs = html |> LazyHTML.query("a[href]") |> LazyHTML.attribute("href")
-    listed = html |> LazyHTML.query("loc") |> Enum.map(&LazyHTML.text/1)
+    hrefs = page |> LazyHTML.query("a[href]") |> LazyHTML.attribute("href")
+    listed = page |> LazyHTML.query("loc") |> Enum.map(&LazyHTML.text/1)
 
     [of | listed ++ hrefs]
     |> Stream.flat_map(&on_host(&1, base))
     |> Stream.uniq()
     |> Enum.take(most_links(most))
   end
-
-  defp links(_no_page, _of, _most), do: nil
 
   defp most_links(most) when is_integer(most) and most > 0, do: min(most, @most_links)
   defp most_links(_none), do: 50

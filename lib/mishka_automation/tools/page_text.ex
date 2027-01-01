@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Tools.PageText do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Html
+
   @inline ~w(a abbr b cite code del dfn em i img ins kbd mark q s samp small span strong sub sup time u var)
   @blocks ~w(article blockquote br caption col colgroup dd div dl dt figcaption figure h1 h2 h3 h4 h5 h6
              hr li ol p pre section table tbody td tfoot th thead tr ul)
@@ -40,7 +42,8 @@ defmodule MishkaAutomation.Tools.PageText do
   @spec words(String.t()) :: {:read, String.t()} | :as_written
   def words(text) do
     with true <- text =~ ~r/<[a-z]/i and not (text =~ ~r/<[!?]/),
-         tree = text |> LazyHTML.from_fragment() |> LazyHTML.to_tree(),
+         {:ok, page} <- Html.fragment(text),
+         tree = LazyHTML.to_tree(page),
          true <- Enum.all?(tree, &told?/1) and whole?(text, tree) do
       {:read, tree |> Enum.map_join(&said/1) |> String.split() |> Enum.join(" ")}
     else
