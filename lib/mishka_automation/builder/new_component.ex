@@ -324,13 +324,19 @@ defmodule MishkaAutomation.Builder.NewComponent do
   defp undrawn(fault),
     do: gettext("The markup cannot be drawn: {$why}", why: CodeCheck.message(fault))
 
-  defp samples(%{attrs: attrs}, site_id) do
+  # An attribute the markup does not read has nothing to draw.
+  defp samples(%{template: template, attrs: attrs}, site_id) do
+    %{attrs: read} = Interface.undeclared(template, [], [])
+
     attrs
+    |> Enum.filter(&(&1["name"] in read))
     |> Map.new(&{key(&1), sample(&1)})
     |> Map.merge(%{site: PageComponents.site_name(site_id), component_name: nil})
   end
 
-  # The names held to the rule of an identifier before, and a call gives at most a few.
+  # sobelow_skip ["DOS.StringToAtom"]
+  # Only a name the markup reads, which the check of the markup made an atom of when it parsed it. It held to the
+  # rule of an identifier before, and a call gives at most a few.
   defp key(%{"name" => name}), do: String.to_atom(name)
 
   # What is empty or off by default is drawn filled and on, so nothing of the markup stays unseen.
