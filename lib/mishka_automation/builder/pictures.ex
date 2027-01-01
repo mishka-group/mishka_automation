@@ -172,12 +172,12 @@ defmodule MishkaAutomation.Builder.Pictures do
   defp of_site(%{actor: actor, site_id: site_id}),
     do: Ash.Query.for_read(Media, :read, %{}, actor: actor, tenant: site_id)
 
-  # Words that came with a file are data, and the library shows them as they were typed.
+  # Words that came with a file are data: a model reads what a person would see of them.
   defp told(media) do
     words =
       for {key, "" <> text} <- [name: media.name, alt: alt(media), folder: folder(media)],
           into: %{},
-          do: {key, Clean.text(text, :text)}
+          do: {key, Clean.text(text)}
 
     %{picture: mark(media.id)}
     |> Map.merge(words)
