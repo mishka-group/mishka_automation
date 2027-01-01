@@ -4,10 +4,17 @@
 
 defmodule MishkaAutomationWeb.Checks.FindingDrawer do
   @moduledoc """
-  The drawer of one finding on Checks and learning (#337): what the check said and where, whether it
-  keeps its run from going on, who called it known and why, and what may be done about it
+  The drawer of one finding on Checks and learning (#337): what the check said and where, with its
+  check, its pack, its workflow, its step and its run a press away; whether it keeps its run from going
+  on, or what became of it; who called it known and why; and what may be done about it
   (`MishkaAutomationWeb.Checks.Findings` answers the presses). `know/0` and `ask/0` are the questions
   asked first, each with a reason that is kept with the finding.
+
+  ## Test ids
+
+  `checks-finding-drawer` (`data-seen`), `checks-finding-gone`, `checks-finding-seen`,
+  `checks-finding-to-<check|pack|workflow|step|run>`, `checks-finding-why`, `checks-finding-note`,
+  `checks-finding-run`, `checks-finding-know`, `checks-finding-ask`, `checks-finding-block`.
   """
 
   use Phoenix.Component
@@ -16,7 +23,7 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
   import MishkaCmsCore.Localized, only: [unmark: 1]
 
   alias MishkaAutomation.Finding
-  alias MishkaAutomationWeb.Checks.Words
+  alias MishkaAutomationWeb.Checks.{Section, Words}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Localized
@@ -58,6 +65,7 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
 
   attr(:id, :string, required: true)
   attr(:finding, :any, required: true, doc: "the finding, nil while it is read, or `:gone`")
+  attr(:context, :map, required: true)
   attr(:may?, :boolean, required: true)
   attr(:myself, :any, required: true)
 
@@ -79,14 +87,21 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
         class="m-0 text-[13px] font-medium text-[#5c5a54]"
         data-testid="checks-finding-gone"
       >
-        {gettext("It is over: its work does not have it any more, or a person answered its run.")}
+        {gettext("It is not here any more: the run it was found on was removed.")}
       </p>
-      <.body :if={is_struct(@finding, Finding)} finding={@finding} may?={@may?} myself={@myself} />
+      <.body
+        :if={is_struct(@finding, Finding)}
+        finding={@finding}
+        context={@context}
+        may?={@may?}
+        myself={@myself}
+      />
     </Windows.drawer>
     """
   end
 
   attr(:finding, :map, required: true)
+  attr(:context, :map, required: true)
   attr(:may?, :boolean, required: true)
   attr(:myself, :any, required: true)
 
@@ -107,7 +122,7 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
         <Components.chip :if={@finding.security}>{gettext("Security: two people")}</Components.chip>
       </div>
       <Components.drawer_section title={gettext("The finding")}>
-        <Components.drawer_rows rows={rows(@finding)} />
+        <Components.drawer_rows rows={rows(@finding, @context, @may?)} />
       </Components.drawer_section>
       <Components.drawer_section :if={@finding.seen == :known} title={gettext("Why it is known")}>
         <p class="m-0 text-[13px] font-medium text-[#3a382f]" data-testid="checks-finding-why">
@@ -133,7 +148,7 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
           {gettext("Open the run")}
         </Components.action_button>
         <Components.action_button
-          :if={@may? and @finding.seen == :new and !@finding.security}
+          :if={@may? and @finding.stands and @finding.seen == :new and !@finding.security}
           phx-click="know"
           phx-target={@myself}
           data-testid="checks-finding-know"
@@ -141,7 +156,10 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
           {gettext("Mark as known")}
         </Components.action_button>
         <Components.action_button
-          :if={@may? and @finding.seen == :new and @finding.security and is_nil(@finding.asked_why)}
+          :if={
+            @may? and @finding.stands and @finding.seen == :new and @finding.security and
+              is_nil(@finding.asked_why)
+          }
           phx-click="ask"
           phx-target={@myself}
           data-testid="checks-finding-ask"
@@ -161,33 +179,95 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
     """
   end
 
+  # Where a word of it leads, drawn as a link; the word alone where there is no way.
+  defp to(nil, _testid, _kind, _to), do: nil
+  defp to(text, _testid, _kind, nil), do: text
+
+  defp to(text, testid, kind, to) do
+    assigns = %{text: text, testid: testid, link: %{kind => to}}
+
+    ~H"""
+    <.link
+      {@link}
+      class="font-bold text-[#4f4bcc] no-underline hover:underline"
+      data-testid={"checks-finding-to-" <> @testid}
+    >
+      {@text}
+    </.link>
+    """
+  end
+
+  # A pack is one site's, so on All sites its drawer does not open.
+  defp to_check(%{pack: "" <> key, check_name: name}, %{all_sites: false}),
+    do: Section.tab_path("checks", %{"pack" => key, "check" => name})
+
+  defp to_check(_own, _context), do: nil
+
+  defp to_pack(%{pack: "" <> key}, %{all_sites: false}),
+    do: Section.tab_path("checks", %{"pack" => key})
+
+  defp to_pack(_own, _context), do: nil
+
   # Whether its work is still there to be checked again: a record, or a run that goes on.
+  defp stands?(%{state: :over}), do: false
   defp stands?(%{lasting: true}), do: true
   defp stands?(%{last_run: %{state: state}}), do: state in [:queued, :running, :waiting]
   defp stands?(_gone), do: false
 
-  defp seen(%{seen: :known}), do: gettext("Known: it blocks nothing")
-  defp seen(%{when_fails: :note}), do: gettext("New: only written down")
-  defp seen(_new), do: gettext("New: it blocks")
+  defp seen(%{seen: :known, stands: true}), do: gettext("Known: it blocks nothing")
+  defp seen(finding), do: Words.seen(finding).text
 
-  defp rows(finding) do
+  defp rows(finding, context, may?) do
+    pack = to_pack(finding, context)
+
     [
-      {gettext("Check"), finding.check_name},
-      finding.workflow && {gettext("Workflow"), finding.workflow.name},
-      {gettext("Step"), finding.step_name || finding.step_id},
+      {gettext("Check"), to(finding.check_name, "check", :patch, to_check(finding, context))},
+      pack && {gettext("Pack"), to(gettext("Open its pack"), "pack", :patch, pack)},
+      finding.workflow &&
+        {gettext("Workflow"),
+         to(
+           finding.workflow.name,
+           "workflow",
+           :navigate,
+           Routes.workflow_path(finding.workflow_id)
+         )},
+      {gettext("Step"),
+       to(
+         finding.step_name || finding.step_id,
+         "step",
+         :navigate,
+         if(may?, do: Routes.builder_path(finding.workflow_id, step: finding.step_id))
+       )},
       finding.about && {gettext("Record"), finding.about},
       finding.place && {gettext("Where"), finding.place},
       finding.times > 1 && {gettext("Times"), Localized.number(finding.times)},
       {gettext("First seen"), WorkflowParts.ago(finding.inserted_at)},
       {gettext("Last seen"), WorkflowParts.ago(finding.last_at)},
-      finding.last_run && {gettext("Run"), "##{finding.last_run.number}"}
+      finding.last_run &&
+        {gettext("Run"),
+         to(
+           "##{finding.last_run.number}",
+           "run",
+           :navigate,
+           Routes.run_path(finding.last_run_id, step: finding.step_id)
+         )}
     ]
     |> Enum.filter(& &1)
   end
 
+  defp tone(%{state: :over, over_why: :fixed}), do: :ok
+  defp tone(%{stands: false}), do: :mute
   defp tone(%{seen: :known}), do: :mute
   defp tone(%{keeps: true}), do: :danger
   defp tone(_new), do: :warn
+
+  defp note(%{state: :over, over_why: :fixed}, _names),
+    do: gettext("It was repaired: its work does not have it any more.")
+
+  defp note(%{state: :over, over_why: :let_through}, _names),
+    do: gettext("A person let its run go on with it.")
+
+  defp note(%{state: :over}, _names), do: gettext("A person stopped its run.")
 
   defp note(%{seen: :known, lasting: false} = finding, _names) do
     case stands?(finding) do
@@ -201,6 +281,9 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
       gettext(
         "It blocks again by itself if it gets worse: more of it in the same place, or a worse number."
       )
+
+  defp note(%{stands: false}, _names),
+    do: gettext("Its run is over. The next run is new work and is checked anew.")
 
   defp note(%{asked_why: "" <> _why = why}, names),
     do:

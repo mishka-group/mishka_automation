@@ -20,6 +20,16 @@ defmodule MishkaAutomationWeb.Checks.Section do
   parameters in its moduledoc, reads each with a default for a word it does not know, and changes
   one with a link or `go/2`, so an address opens the page as it was seen.
 
+  A section is drawn, and reads, only while its tab is shown. What it must still show when the person
+  comes back is in the address; a press that leads to another tab is a link to `tab_path/2`.
+
+  ## What a section may say of itself
+
+    * `topics/1`, a function of a site id: what the page follows for it;
+    * `one_site?/0`: true for what is one site's own, which the page does not draw on All sites;
+    * `undoes?/1`: whether the Undo of a message (the term it was sent with, `MishkaGervaz.Toast`) is
+      its own. The page then opens its tab before it tells it, so an Undo works from any tab.
+
   ## What the page tells it
 
   `update(%{heard: message}, socket)`, where `message` is:
@@ -47,6 +57,10 @@ defmodule MishkaAutomationWeb.Checks.Section do
     * `forget/1`: takes away the messages whose Undo has nothing left to undo;
     * `go/2`: the address with some of its parameters changed. A form's hook, which has no socket of
       the section, sends the page `{:checks_go, changes}` for the same.
+
+  ## What it is drawn with
+
+  `card/1`, `head/1` and `failed/1` are its look, and `only/1` the chip that says what its list is kept to.
   """
 
   use Phoenix.Component
@@ -107,6 +121,13 @@ defmodule MishkaAutomationWeb.Checks.Section do
   @spec path(map(), map()) :: String.t()
   def path(%{params: params}, changes), do: params |> Map.merge(changes) |> Routes.checks_path()
 
+  @doc """
+  The address of the tab `tab` with `changes` alone: what the tab it was pressed on was kept to does not
+  follow there. The browser goes to the page's tabs, so what opened is in view.
+  """
+  @spec tab_path(String.t(), map()) :: String.t()
+  defdelegate tab_path(tab, changes \\ %{}), to: Routes, as: :checks_tab_path
+
   @doc "Goes to `path/2`, with the page and what it has read left as they are."
   @spec go(Socket.t(), map()) :: Socket.t()
   def go(%{assigns: %{context: context}} = socket, changes),
@@ -160,6 +181,27 @@ defmodule MishkaAutomationWeb.Checks.Section do
       </div>
       {render_slot(@inner_block)}
     </div>
+    """
+  end
+
+  @doc "What a list is kept to, as a chip whose press takes that away (`to`, a `path/2`)."
+  attr(:to, :string, required: true)
+  attr(:title, :string, required: true, doc: "what the press does")
+  attr(:testid, :string, required: true)
+  slot(:inner_block, required: true)
+
+  def only(assigns) do
+    ~H"""
+    <.link
+      patch={@to}
+      title={@title}
+      aria-label={@title}
+      class="inline-flex min-h-[30px] max-w-full items-center gap-1.5 rounded-lg border border-[#c3c1f0] bg-[#f2f1fc] px-2 py-1 text-[11.5px] font-bold text-[#4f4bcc] no-underline max-[640px]:min-h-11"
+      data-testid={@testid}
+    >
+      <span class="truncate">{render_slot(@inner_block)}</span>
+      <Components.glyph name="x" size={10} stroke="2.4" />
+    </.link>
     """
   end
 

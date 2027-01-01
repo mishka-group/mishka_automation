@@ -10,30 +10,31 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
   hides or reorders the page's own on `"checks:sections"`
   (`MishkaAutomation.Events.checks_sections/0`).
 
-  A section is a `:panel` whose `area` places it: `"top"` across the page, `"proof"` the pair under
-  it (the wider one first), `"learning"` the pair under that, and any other under them all. The
-  page's own:
+  A section is a `:panel` whose `area` names where it stands: `"top"` above the tabs, whichever is
+  shown, or a tab (`tabs/0`: `"checks"`, `"findings"`, `"lessons"`, `"prompts"`), which it joins by its
+  `order`. With no `area`, or any other word, it gets a tab of its own, named by its `label`, whose
+  word in the address is the part's `key`. The page's own:
 
     * `automation.checks.loop` (10, top): the learning loop, this week
       (`MishkaAutomationWeb.Checks.Loop`);
-    * `automation.checks.packs` (20, top): the packs of checks (`MishkaAutomationWeb.Checks.Packs`),
+    * `automation.checks.packs` (20, checks): the packs of checks (`MishkaAutomationWeb.Checks.Packs`),
       which opens the head buttons `automation.checks.new_check` and `automation.checks.new_pack`;
-    * `automation.checks.findings` (30, proof): what the checks found
-      (`MishkaAutomationWeb.Checks.Findings`);
-    * `automation.checks.judge` (40, proof): who writes, who judges, and how far the judge may be
+    * `automation.checks.judge` (30, checks): who writes, who judges, and how far the judge may be
       trusted (`MishkaAutomationWeb.Checks.JudgeCard`);
-    * `automation.checks.lessons` (50, learning): the lessons made of what people refused
+    * `automation.checks.findings` (40, findings): what the checks found
+      (`MishkaAutomationWeb.Checks.Findings`);
+    * `automation.checks.lessons` (50, lessons): the lessons made of what people refused
       (`MishkaAutomationWeb.Checks.Lessons`);
-    * `automation.checks.versions` (60, learning): the versions of a step's prompt
+    * `automation.checks.versions` (60, prompts): the versions of a step's prompt
       (`MishkaAutomationWeb.Checks.Versions`).
 
-  A section is a live component that reads by itself; what it is given and how it speaks with the
-  page is in `MishkaAutomationWeb.Checks.Section`. A head button is a `:header_action` with
-  `handle`, or one a section opens: with no `handle`, its press reaches every section as
-  `{:head, key, params}`.
+  A section is a live component that reads by itself, while its tab is shown; what it is given and how
+  it speaks with the page is in `MishkaAutomationWeb.Checks.Section`. A head button is a
+  `:header_action` with `handle`, or one a section opens: with no `handle` its press reaches the
+  sections that are drawn as `{:head, key, params}`, after the page opened the tab its `area` names.
 
       def call(%{page: "automation.checks", kind: :panel, parts: parts} = data) do
-        part = %{key: "my_extension.audits", label: "Audits", order: 25, area: "top", component: MyExtension.Audits}
+        part = %{key: "my_extension.audits", label: "Audits", order: 45, area: "findings", component: MyExtension.Audits}
         {:reply, %{data | parts: parts ++ [part]}}
       end
   """
@@ -51,6 +52,16 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
   def call(%{page: @page, kind: :header_action} = data), do: Plugins.append(data, :parts, head())
   def call(data), do: {:reply, data}
 
+  @doc "The tabs of the page, in their order; a section with another `area` brings its own."
+  @spec tabs() :: [%{key: String.t(), label: String.t()}]
+  def tabs,
+    do: [
+      %{key: "checks", label: gettext_noop("Checks")},
+      %{key: "findings", label: gettext_noop("Findings")},
+      %{key: "lessons", label: gettext_noop("Lessons")},
+      %{key: "prompts", label: gettext_noop("Prompts")}
+    ]
+
   @doc "The page's own head buttons, which `MishkaAutomationWeb.Checks.Packs` opens."
   @spec head() :: [map()]
   def head,
@@ -62,7 +73,8 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
         icon: "plus",
         tone: :secondary,
         area: "one_site",
-        shown?: {Packs, :may_make?}
+        shown?: {Packs, :may_make?},
+        handle: {Packs, :new_check}
       },
       %{
         key: "automation.checks.new_pack",
@@ -70,7 +82,8 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
         order: 20,
         icon: "plus",
         area: "one_site",
-        shown?: {Packs, :may_make?}
+        shown?: {Packs, :may_make?},
+        handle: {Packs, :new_pack}
       }
     ]
 
@@ -89,35 +102,35 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
         key: "automation.checks.packs",
         label: gettext_noop("Check packs"),
         order: 20,
-        area: "top",
+        area: "checks",
         component: Packs
-      },
-      %{
-        key: "automation.checks.findings",
-        label: gettext_noop("Findings"),
-        order: 30,
-        area: "proof",
-        component: Findings
       },
       %{
         key: "automation.checks.judge",
         label: gettext_noop("Rules for a judge"),
-        order: 40,
-        area: "proof",
+        order: 30,
+        area: "checks",
         component: JudgeCard
+      },
+      %{
+        key: "automation.checks.findings",
+        label: gettext_noop("Findings"),
+        order: 40,
+        area: "findings",
+        component: Findings
       },
       %{
         key: "automation.checks.lessons",
         label: gettext_noop("Lessons"),
         order: 50,
-        area: "learning",
+        area: "lessons",
         component: Lessons
       },
       %{
         key: "automation.checks.versions",
         label: gettext_noop("Prompt versions"),
         order: 60,
-        area: "learning",
+        area: "prompts",
         component: Versions
       }
     ]

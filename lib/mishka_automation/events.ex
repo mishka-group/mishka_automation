@@ -119,7 +119,7 @@ defmodule MishkaAutomation.Events do
   | `knowledge_search_before/0` | `"knowledge:search:before"` | `MishkaAutomation.Knowledge.Search`: rewrite a question, lower its limit, or refuse it; a plugin that fails refuses the search, unless it exports `optional?/0` |
   | `knowledge_search_after/0` | `"knowledge:search:after"` | `MishkaAutomation.Knowledge.Search`: drop or annotate hits; an added one is read again as the reader; a plugin that fails refuses the search, unless it exports `optional?/0` |
   | `knowledge_sections/0` | `"knowledge:sections"` | the Knowledge page (#233): hide or reorder its sections, as `"hub:sections"` does the hub's |
-  | `checks_sections/0` | `"checks:sections"` | Checks and learning (#41): hide or reorder its sections, as `"knowledge:sections"` does Knowledge's |
+  | `checks_sections/0` | `"checks:sections"` | Checks and learning (#41): hide or reorder its sections and tabs, as `"knowledge:sections"` does Knowledge's |
   | `knowledge_share_asked/0` | `"knowledge:share:asked"` | `MishkaAutomation.Knowledge.Share`: a request to share a note wider was kept open; react, never change it (#235) |
   | `knowledge_share_decided/0` | `"knowledge:share:decided"` | `MishkaAutomation.Knowledge.Share`: a request was approved, kept narrow, taken back or undone; react, never change it (#235) |
   | `eval_subjects/0` | `"automation:eval:subjects"` | `MishkaAutomation.Plugins`: the `:eval_subjects` kind, what a suite tests |
@@ -506,7 +506,7 @@ defmodule MishkaAutomation.Events do
   @spec knowledge_page() :: String.t()
   def knowledge_page, do: "automation.knowledge"
 
-  @doc ~s(The sections of Checks and learning to hide or reorder: `"checks:sections"`.)
+  @doc ~s(The sections and tabs of Checks and learning to hide or reorder: `"checks:sections"`.)
   @spec checks_sections() :: String.t()
   def checks_sections, do: "checks:sections"
 
