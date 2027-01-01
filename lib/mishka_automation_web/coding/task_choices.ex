@@ -253,6 +253,14 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
   def alone?(state),
     do: plain?(state) or FormState.value(state, :workflow_id, nil) in [nil, ""]
 
+  @doc """
+  Whether the form offers skills: for one task, whose person may read those of its site
+  (`MishkaAutomation.Coding.Tasks.Skills.reader?/3`). The step of a workflow names its own.
+  """
+  @spec skills?(map()) :: boolean()
+  def skills?(state),
+    do: alone?(state) and Tasks.Skills.reader?(state.current_user, Pickers.site_id(state))
+
   @doc "Whether it is one task on a repository, so the form asks for all a workflow would know."
   @spec placed?(map()) :: boolean()
   def placed?(state), do: repository?(state) and alone?(state)

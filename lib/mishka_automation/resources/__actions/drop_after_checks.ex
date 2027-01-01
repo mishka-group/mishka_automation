@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Resources.Actions.DropAfterChecks do
   @moduledoc """
   `MishkaAutomation.Workflow`'s `:drop_after_checks`: a check held a live step and a person is asked
   (`:check_held`, after commit). When the checks held the workflow's last runs at this level in a row as often
-  as its site says (`MishkaAutomation.Workflow.Trust.rule/1`, `drop_checks`, 3 unless set), it drops one level by
+  as its rule says (`MishkaAutomation.Workflow.Trust.rule_of/1`, `drop_checks`, 3 unless set), it drops one level by
   itself (`:drop_for_checks`). Its ledger keeps the drop with nobody as its maker, the checks in its why and
   the runs in its evidence (`held_runs`), and who raised it last is told (`MishkaAutomation.Trust.DropNotice`).
 
@@ -44,10 +44,9 @@ defmodule MishkaAutomation.Resources.Actions.DropAfterChecks do
   @impl Ash.Resource.Actions.Implementation
   def run(%{arguments: %{signal: %{workflow_id: id}}, tenant: site_id}, _opts, _context)
       when is_binary(site_id) do
-    count = Trust.rule(site_id).drop_checks
-
     with {:ok, %{level: level} = workflow} when level > 1 <-
            DropAfterFailures.to_drop(id, site_id),
+         count = Trust.rule_of(workflow).drop_checks,
          [_one | _more] = runs <- held_in_a_row(workflow, count),
          {:ok, dropped} <- drop(workflow, runs) do
       DropNotice.tell(dropped, level)

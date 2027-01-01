@@ -530,6 +530,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         tool: tool_of(step),
         ai: ai_of(step),
         agent: agent_of(step),
+        skills: skills_of(step),
         note: step["note"],
         error: error_of(workflow.latest_run, step["id"], :error),
         output: error_of(workflow.latest_run, step["id"], :output)
@@ -553,6 +554,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     do: if(step_kind(type) == :ai, do: settings)
 
   defp ai_of(_step), do: nil
+
+  # The skills a step names, for its model or for its coding agent.
+  defp skills_of(%{"settings" => %{"skills" => names}}) when is_list(names), do: names
+  defp skills_of(_step), do: []
 
   # The coding agent a step gives its work to, by name.
   defp agent_of(%{"type" => "agent.session"} = step), do: agent_name(step["settings"]["agent"])
@@ -1300,7 +1305,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   """
   @spec checks(map(), map()) :: [%{met?: boolean(), text: String.t()}]
   def checks(workflow, numbers) do
-    rule = Trust.rule(workflow.site_id)
+    rule = Trust.rule_of(workflow)
 
     [runs_check(numbers, rule)] ++
       spread_check(numbers, rule) ++ [row_check(numbers, rule), failed_check(numbers, rule)]
@@ -1432,5 +1437,5 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       gettext("It asked to go up. The request waits for an answer of a person who may raise it.")
 
   defp not_ready(why, workflow, _numbers) when why in [:draft, :paused, :archived],
-    do: AskLevel.refusal(why, workflow.site_id)
+    do: AskLevel.refusal(why, workflow)
 end

@@ -595,6 +595,8 @@ section and write another skill's heading.
   its judge sees none.
 - **Shown**: the Library's cards (`Skills.library/1`, one query for the rows): files, tokens,
   the steps that used it and the share of their runs that loaded it, a draft marked.
+- **A coding agent's** step picks skills too, and so does "New task": they go with the task
+  (`Coding.Tasks.Skills`, `docs/coding.md`, "Its skills"), and its use row is the same (`Skills.Uses`).
 - **One skill's page** (#65, `/automation/library/skills/:slug`, `Skills.Page` its reads,
   `Library.SkillForm` and `SkillVersionForm` its forms): what it is and how it stands beside a
   step's own words, its files, its versions with what may be done with each, the steps that name it
@@ -605,7 +607,9 @@ section and write another skill's heading.
   `project_ids`, or `:owner`. A workflow it leaves out cannot pick it, and a draft that newly names
   it holds its publish (the to-do item `skills`, rule `ai_skill_kept`). One whose live version names
   it goes on, publishes again and its Audit says so. No run checks it. One query a publish, and the
-  workflow with its live version when a named skill is kept for some.
+  workflow with its live version when a named skill is kept for some. In the same query
+  (`Skills.Access.judged/4`): a skill the site does not have, or with no live version, holds the
+  publish too (the to-do item `skills_missing`, rule `skill_missing`), for the step would fail.
 - **Test it on a draft** (#65, `Skills.Trial`): a pasted text, or an AI step that ran asked again as
   a text answer, is answered with one version of the skill and, beside it, with another one or none.
   Both are private questions (`AI.Ask` with `skills`): no run, no `SkillUse`, nothing kept of the
@@ -870,7 +874,7 @@ the design; the parts:
   run, with the first turn, and stands above the turns on Turns. With none of the step's tools left
   the step ends `no_tools` before the first call, so nothing is spent. A run nobody starts by hand
   acts as the workflow's owner, so the tool's card in the Builder and the Audit
-  (`ai_not_for_owner`) say which tools the owner may not use (`AI.Builder.OwnerReach`).
+  (`ai_not_for_owner`) say which tools the owner may not use (`Builder.OwnerReach`).
 - **A "Use a CMS tool" step after the models** (#318): a run whose person may not use the tool of a step
   it will surely reach is refused at its start, before a model is paid
   (`Engine.BeforeStart.rights/3`, `Tools.Rights`, `Workflow.Ways`). A step on a branch only warns, in the
@@ -917,7 +921,7 @@ another extension's step type may name one too):
   queries, not waited for) and what the step cost a run lately (`Spend.Page.usual/4`, two more: the
   workflow's last 20 runs and the step's calls in them), said under Model as "about $0.03 a run",
   and as nothing before it called a model; the Tools and Skills lists are read when their chip opens
-  (`AI.Builder.Shelf`: at most one query each), searched and paged in memory, ten a page.
+  (`Builder.Shelf`: at most one query each), searched and paged in memory, ten a page.
 - The Library's Tools and Skills tabs (`MishkaAutomationWeb.AI.Library`, #284) list the same shelf
   under the board's headings, searched and paged in memory, and give an entry to the step chosen on
   the canvas, one undo step. What the step has is marked; when nothing can be given (no AI step is

@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Resources.Changes.MemoryControlled do
 
   `limits` (#163) are its own memory limits, `on_full`, `keep_failures`, `keep_failure_input`
   and `sample_every`, checked by `MishkaAutomation.Workflow.Definition.Limits.Memory` and put in
-  its draft's `limits.memory`, so they hold from its next publish. The draft's stamp
+  its newest draft's `limits.memory` (`MishkaAutomation.Resources.Changes.Draft.put_newest/3`), so they hold from its next publish. The draft's stamp
   (`draft_revision`) does not move, so an open builder's next save is not refused; that save
   keeps them (`MishkaAutomation.Resources.Changes.SaveDraft`). Their row's `from` and `to` are
   `limits_text/1`.
@@ -47,20 +47,25 @@ defmodule MishkaAutomation.Resources.Changes.MemoryControlled do
   defp put_limits(changeset, nil), do: changeset
 
   defp put_limits(changeset, %{} = limits) do
-    draft = changeset.data.draft || %{}
-    given = Map.new(@limits, &{&1, given(limits, &1)})
-    kept = draft |> memory() |> Map.merge(Map.reject(given, fn {_k, v} -> is_nil(v) end))
+    given =
+      @limits |> Map.new(&{&1, given(limits, &1)}) |> Map.reject(fn {_k, v} -> is_nil(v) end)
 
-    case MemoryLimits.builder(kept) do
+    Draft.put_newest(
+      changeset,
+      &with_limits(&1.draft, given),
+      &Changeset.force_change_attribute(&1, :draft, &2)
+    )
+  end
+
+  defp with_limits(draft, given) do
+    case draft |> memory() |> Map.merge(given) |> MemoryLimits.builder() do
       {:ok, built} ->
         memory = built |> Map.from_struct() |> Map.new(fn {k, v} -> {Atom.to_string(k), v} end)
-        kept = Draft.in_block(draft, "limits", "memory", memory)
-        Changeset.force_change_attribute(changeset, :draft, kept)
+        Draft.in_block(draft, "limits", "memory", memory)
 
       {:error, errors} ->
-        Enum.reduce(List.wrap(errors), changeset, fn error, acc ->
-          Changeset.add_error(acc, field: :limits, message: error[:message] || "is not valid")
-        end)
+        {:error, :limits,
+         errors |> List.wrap() |> Enum.map_join(" ", &(&1[:message] || "is not valid"))}
     end
   end
 

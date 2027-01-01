@@ -13,14 +13,14 @@ defmodule MishkaAutomationWeb.AI.Library do
   chosen, the chosen one calls no tools, it has the most a step takes, or the page only shows the
   workflow. An entry a rule of the site keeps from every agent says so and is never given. A tool
   that reaches outside or cannot be taken back asks a person first, as one picked in the step's own
-  Tools chip does (`MishkaAutomationWeb.AI.Inspector.Picks`).
+  Tools chip does (`MishkaAutomationWeb.Builder.Picks`).
 
   The Library has one search for its three tabs, kept by the builder: the box here sends its words
   to the Steps' table (`search_target`) and gets them back as `query`, so they stay when the tab
   changes.
 
   The entries are read once, when the tab opens, and not waited for
-  (`MishkaAutomation.AI.Builder.Shelf.read/3`: one query for the skills, at most one for the tools),
+  (`MishkaAutomation.Builder.Shelf.read/3`: one query for the skills, at most one for the tools),
   on the workflow's site, whoever looks; a search, a page and a press read nothing.
 
   ## Test ids
@@ -33,10 +33,11 @@ defmodule MishkaAutomationWeb.AI.Library do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.AI.Builder.{Shelf, SkillsSetup, ToolsSetup}
+  alias MishkaAutomation.AI.Builder.{SkillsSetup, ToolsSetup}
+  alias MishkaAutomation.Builder.Shelf
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Shapes
-  alias MishkaAutomationWeb.AI.Inspector.Picks
+  alias MishkaAutomationWeb.Builder.Picks
   alias MishkaAutomationWeb.Design.Icons
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilderWeb.Live.KindHost
@@ -216,6 +217,12 @@ defmodule MishkaAutomationWeb.AI.Library do
       "skills" not in takes ->
         gettext("Select an AI step first. Plain automation steps take no tools or skills.")
 
+      key not in takes and not asks_a_model?(step.type) ->
+        gettext(
+          "\"{$step}\" works with its coding agent's own tools and takes skills alone. Select a step that lets a model use tools.",
+          step: step.label
+        )
+
       key not in takes ->
         gettext(
           "\"{$step}\" asks a model once and calls no tools. Select a step that lets a model use tools.",
@@ -231,6 +238,11 @@ defmodule MishkaAutomationWeb.AI.Library do
       true ->
         nil
     end
+  end
+
+  # A coding agent's step takes skills too, and is no AI step.
+  defp asks_a_model?(type) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type), do: Plugins.values(module).kind == :ai
   end
 
   # Which of tools and skills the settings of a step of `type` hold.

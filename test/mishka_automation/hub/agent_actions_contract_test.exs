@@ -50,7 +50,7 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
                    coding_task:check_again coding_task:push_again coding_machine:restart
                    wait:answer wait:give wait:take_back wait:put_evidence wait:undo_level_answer
                    workflow:publish workflow:restore workflow:go_live workflow:raise_level
-                   workflow:undo_raise workflow:destroy budget:set budget:change budget:remove
+                   workflow:undo_raise workflow:set_trust_rule workflow:destroy budget:set budget:change budget:remove
                    settings_limits_form:save settings_stand_in_form:save triggers_defaults_form:save
                    script_sites_change:record memory_action:control_sites
                    check_pack:switch_off check_pack:remove_check

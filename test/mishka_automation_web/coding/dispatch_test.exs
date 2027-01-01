@@ -427,9 +427,12 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
       assert {200, %{"tools" => tools}} = listed(one)
 
       assert tools |> Enum.map(& &1["name"]) |> Enum.sort() ==
-               ~w(call_tool tasks-ask tasks-context tasks-progress tasks-release tasks-submit)
+               ~w(call_tool tasks-ask tasks-context tasks-progress tasks-release tasks-skill tasks-submit)
 
       assert {200, %{"isError" => true}} = tool(one, "tasks.context", %{"task_id" => not_mine})
+
+      assert {200, %{"isError" => true}} =
+               tool(one, "tasks.skill", %{"task_id" => not_mine, "skill" => "house-style"})
 
       for closed <- [
             "tasks.list",
