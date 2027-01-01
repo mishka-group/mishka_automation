@@ -643,7 +643,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
           </div>
           <div :if={@persons > 0} class={["mt-[3px]", muted()]} data-testid="library-tools-persons">
             {gettext(
-              ".input {$count :number}\n.match $count\none {{1 more is a person's: only a person runs it, in the admin.}}\n* {{{$count} more are a person's: only a person runs them, in the admin.}}",
+              ".input {$count :number}\n.match $count\none {{1 more is a person's: only a person runs it, in the admin. It counts under \"A person's\", not under \"Never\".}}\n* {{{$count} more are a person's: only a person runs them, in the admin. They count under \"A person's\", not under \"Never\".}}",
               count: @persons
             )}
           </div>

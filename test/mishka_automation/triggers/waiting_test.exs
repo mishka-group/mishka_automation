@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Triggers.WaitingTest do
   use MishkaAutomation.Test.Case, async: false
 
   import Ecto.Query, only: [from: 2]
+  import ExUnit.CaptureLog, only: [capture_log: 1]
 
   require Ash.Query
 
@@ -39,13 +40,14 @@ defmodule MishkaAutomation.Triggers.WaitingTest do
     Settings.put(Defaults.setting_keys().at_once, 500, site_id: ctx.site.id)
     set(ctx, %{max_parallel_runs: 100})
 
-    trigger =
-      MishkaAutomation.add_trigger!(
-        %{workflow_id: ctx.workflow.id, type: "webhook", settings: %{"verify" => "hmac_sha256"}},
-        opts(ctx)
-      )
+    Map.put(ctx, :row, webhook(ctx))
+  end
 
-    Map.put(ctx, :row, trigger)
+  defp webhook(ctx) do
+    MishkaAutomation.add_trigger!(
+      %{workflow_id: ctx.workflow.id, type: "webhook", settings: %{"verify" => "hmac_sha256"}},
+      opts(ctx)
+    )
   end
 
   defp set(ctx, settings),
@@ -524,6 +526,51 @@ defmodule MishkaAutomation.Triggers.WaitingTest do
              |> Ash.read_one!(authorize?: false, tenant: ctx.site.id)
 
     TurnedAway.room(ctx.workflow.id)
+  end
+
+  test "a site's counts are one write, and a trigger deleted since takes only its own along",
+       ctx do
+    rows = [gone | kept] = for _row <- 1..9, do: webhook(ctx)
+    Enum.each(rows, &TurnedAway.count(&1, :turned_away))
+    Enum.each(kept, &TurnedAway.count(&1, :unlogged))
+
+    Repo.query!("DELETE FROM mishka_automation_triggers WHERE id = $1", [Ecto.UUID.dump!(gone.id)])
+
+    ref = watch_telemetry([TurnedAway.turned_away_event()])
+    TurnedAway.flush()
+    assert counted(ctx) == {8, 0, 8}
+
+    for %{id: id} <- kept do
+      assert_received {_event, ^ref, %{count: 1}, %{trigger_id: ^id}}
+    end
+
+    refute_received {_event, ^ref, _count, _named}
+
+    # None deleted: one statement for the eight, and one read of their workflow, already told.
+    Enum.each(kept, &TurnedAway.count(&1, :turned_away))
+    {:ok, asked} = queries(&TurnedAway.flush/0)
+
+    assert Enum.reject(asked, &is_nil/1) == [
+             "mishka_automation_start_counts",
+             "mishka_automation_workflows"
+           ]
+
+    assert counted(ctx) == {16, 0, 8}
+  end
+
+  test "counts the database does not take are kept, and written once with the next ones", ctx do
+    renamed = fn from, to -> Repo.query!("ALTER TABLE #{from} RENAME TO #{to}") end
+    for _call <- 1..3, do: TurnedAway.count(ctx.row, :turned_away)
+
+    renamed.("mishka_automation_start_counts", "mishka_automation_start_counts_gone")
+    assert capture_log(&TurnedAway.flush/0) =~ "tries again"
+    renamed.("mishka_automation_start_counts_gone", "mishka_automation_start_counts")
+    assert counted(ctx) == {0, 0, 0}
+
+    for _call <- 1..2, do: TurnedAway.count(ctx.row, :turned_away)
+    TurnedAway.flush()
+    TurnedAway.flush()
+    assert counted(ctx) == {5, 0, 0}
   end
 
   test "the counts go with the signals, after the days the site keeps them", ctx do

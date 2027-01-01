@@ -32,8 +32,16 @@ defmodule MishkaAutomation.Coding.Factory do
           why: String.t() | nil
         }
 
-  # In the board's order.
-  @keys [:issue_to_pr, :pr_babysitter, :cve_watch, :post_deploy, :dedupe, :check_issues]
+  # In the board's order, then the one it came before.
+  @keys [
+    :issue_to_pr,
+    :pr_babysitter,
+    :cve_watch,
+    :post_deploy,
+    :dedupe,
+    :check_issues,
+    :flaky_tests
+  ]
 
   @doc "The cards for `user`'s site, or for every site to a master on All sites."
   @spec read(map()) :: [card()]
@@ -111,6 +119,11 @@ defmodule MishkaAutomation.Coding.Factory do
       {gettext("Check new issues first"),
        gettext("Sorts out spam and harmful issues before a coding agent hears of them."),
        "shield", :green}
+
+  defp about("flaky_tests"),
+    do:
+      {gettext("Find flaky tests"),
+       gettext("Lists the tests that failed and passed on the same code."), "beaker", :green}
 
   defp counts([], _user), do: %{}
 

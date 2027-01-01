@@ -257,7 +257,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHubTest do
       at =
         reset
         |> DateTime.from_unix!()
-        |> MishkaAutomation.SiteClock.text("%-d %b %Y, %H:%M", ctx.site.id)
+        |> MishkaAutomation.SiteClock.full(ctx.site.id)
 
       assert said(ctx, {401, %{"message" => "Bad credentials"}}) =~ "does not take this token"
       assert said(ctx, {404, %{"message" => "Not Found"}}) =~ "no branch work of #{key()}"

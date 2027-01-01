@@ -44,9 +44,9 @@ defmodule MishkaAutomation.Spend.Budgets do
   @no_jobs %{jobs: [], fallback_of: []}
   @others [:knowledge, :tool, :agent, :eval]
 
-  @typedoc "A kind of spend in By model: a model (`{:model, provider, model}`), Knowledge's embeds, reranks and recordings, the tools or the coding agents."
+  @typedoc "A kind of spend in By model: a model (`{:model, kind, provider_id, model}`, its provider's kind and id, `:any` on every site), Knowledge's embeds, reranks and recordings, the tools or the coding agents."
   @type part_key ::
-          {:model, String.t() | nil, String.t() | nil}
+          {:model, String.t() | nil, String.t() | :any | nil, String.t() | nil}
           | :knowledge
           | :tool
           | :agent
@@ -331,12 +331,13 @@ defmodule MishkaAutomation.Spend.Budgets do
 
   @doc """
   This month of `site_id` (nil: every site) by model: `:spent` (every kind), `:parts`, each
-  `%{key:, kind:, provider:, model:, name:, cost:, calls:, unpriced_calls:, share:}` (`share` in
-  percent of the spend), a model's also with `:jobs` and `:fallback_of`, the keys of the jobs of the
+  `%{key:, kind:, provider:, model:, cost:, calls:, unpriced_calls:, share:}` (`provider` its kind,
+  `share` in percent of the spend), a model's also with `:provider_id`, `:provider_name` and `:jobs` and `:fallback_of`, the keys of the jobs of the
   site it does now and of those that fall back to it (`MishkaAutomation.ModelJob`), the models that
   spent most first (at most eight; the rest in one part, `:other`), then what Knowledge spent (its
   embeds, reranks and recordings, never mixed with the models' answers), the tools that cost money and the
-  coding agents. Three queries.
+  coding agents. On one site each provider has its own line for a model; on every site, where each site
+  has providers of its own, a model is one line for a kind of provider. Three queries.
   """
   @spec models(String.t() | nil, map() | nil, DateTime.t()) :: %{
           spent: Decimal.t(),
@@ -350,39 +351,34 @@ defmodule MishkaAutomation.Spend.Budgets do
       |> reader(site_id, actor)
       |> Ash.Query.filter(day >= ^first and day <= ^today)
 
-    pairs =
-      month
-      |> Ash.Query.filter(kind == :model)
-      |> Ash.Query.distinct([:provider, :model])
-      |> Ash.Query.select([:provider, :model])
-      |> Ash.Query.limit(@models * 4)
-      |> Ash.read(Spend.as_system(site_id, actor))
-      |> case do
-        {:ok, rows} -> Enum.map(rows, &{&1.provider, &1.model})
-        {:error, _error} -> []
-      end
+    named = used(month, site_id, actor)
+    used = Enum.map(named, &elem(&1, 0))
 
     sums =
       month
-      |> Ash.aggregate(model_sums(pairs), Spend.as_system(site_id, actor))
+      |> Ash.aggregate(model_sums(used), Spend.as_system(site_id, actor))
       |> Reads.counted()
 
     spent = Spend.or_zero(sums[:spent])
 
     models =
-      pairs
+      named
       |> Enum.with_index()
-      |> Enum.map(fn {{provider, model}, index} ->
-        part({:model, provider, model}, sums, Reads.key(:model, index), spent)
+      |> Enum.map(fn {{{kind, provider_id, model}, name}, index} ->
+        {:model, kind, provider_id, model}
+        |> part(sums, Reads.key(:model, index), spent)
+        |> Map.merge(%{provider_id: provider_id, provider_name: name})
       end)
       |> Enum.sort_by(& &1.cost, {:desc, Decimal})
 
-    jobs = jobs_of(pairs, site_id, actor)
+    jobs = jobs_of(used, site_id, actor)
 
     shown =
       models
       |> Enum.take(@models)
-      |> Enum.map(&Map.merge(&1, Map.get(jobs, {&1.provider, &1.model}, @no_jobs)))
+      |> Enum.map(
+        &Map.merge(&1, Map.get(jobs, {&1.provider, &1.provider_id, &1.model}, @no_jobs))
+      )
 
     other_cost =
       shown
@@ -468,12 +464,47 @@ defmodule MishkaAutomation.Spend.Budgets do
     |> Map.get(:last)
   end
 
-  # The jobs of each `{provider, model}` of `pairs`, by their keys, in one query. On All sites a job
-  # many sites give one model is one.
+  # The models a month used, each `{{kind, provider_id, model}, the provider's name}`. On every site
+  # (`site_id` nil) a provider is its kind alone: `:any` of them, with no name.
+  defp used(month, nil, actor) do
+    month
+    |> Ash.Query.filter(kind == :model)
+    |> Ash.Query.distinct([:provider, :model])
+    |> Ash.Query.select([:provider, :model])
+    |> Ash.Query.limit(@models * 4)
+    |> Ash.read(Spend.as_system(nil, actor))
+    |> case do
+      {:ok, rows} -> Enum.map(rows, &{{&1.provider, :any, &1.model}, nil})
+      {:error, _error} -> []
+    end
+  end
+
+  defp used(month, site_id, actor) do
+    month
+    |> Ash.Query.filter(kind == :model)
+    |> Ash.Query.distinct([:provider, :provider_id, :model])
+    |> Ash.Query.select([:provider, :provider_id, :model])
+    |> Ash.Query.calculate(:provider_name, :string, Ash.Expr.expr(model_provider.name))
+    |> Ash.Query.limit(@models * 4)
+    |> Ash.read(Spend.as_system(site_id, actor))
+    |> case do
+      {:ok, rows} ->
+        Enum.map(
+          rows,
+          &{{&1.provider, &1.provider_id, &1.model}, &1.calculations[:provider_name]}
+        )
+
+      {:error, _error} ->
+        []
+    end
+  end
+
+  # The jobs of each of `used`, by their keys, in one query: those of its provider, or, for one with
+  # no provider's id, of its kind. On All sites a job many sites give one model is one.
   defp jobs_of([], _site_id, _actor), do: %{}
 
-  defp jobs_of(pairs, site_id, actor) do
-    names = pairs |> Enum.map(&elem(&1, 1)) |> Enum.reject(&is_nil/1)
+  defp jobs_of(used, site_id, actor) do
+    names = used |> Enum.map(&elem(&1, 2)) |> Enum.reject(&is_nil/1)
 
     ModelJob
     |> job_reader(site_id, actor)
@@ -481,18 +512,21 @@ defmodule MishkaAutomation.Spend.Budgets do
     |> Ash.Query.select([:job])
     |> Ash.Query.calculate(:model_name, :string, Ash.Expr.expr(model.model_id))
     |> Ash.Query.calculate(:model_kind, :string, Ash.Expr.expr(model.provider.kind))
+    |> Ash.Query.calculate(:model_provider, :uuid, Ash.Expr.expr(model.provider_id))
     |> Ash.Query.calculate(:fallback_name, :string, Ash.Expr.expr(fallback.model_id))
     |> Ash.Query.calculate(:fallback_kind, :string, Ash.Expr.expr(fallback.provider.kind))
+    |> Ash.Query.calculate(:fallback_provider, :uuid, Ash.Expr.expr(fallback.provider_id))
     |> Ash.Query.sort(job: :asc)
     |> Ash.Query.limit(@jobs)
     |> Ash.read(Spend.as_system(site_id, actor))
     |> case do
       {:ok, rows} ->
-        does = by_pair(rows, :model_kind, :model_name)
-        falls = by_pair(rows, :fallback_kind, :fallback_name)
+        does = by_model(rows, :model_provider, :model_kind, :model_name)
+        falls = by_model(rows, :fallback_provider, :fallback_kind, :fallback_name)
 
-        Map.new(pairs, fn pair ->
-          {pair, %{jobs: Map.get(does, pair, []), fallback_of: Map.get(falls, pair, [])}}
+        Map.new(used, fn {kind, provider_id, model} = key ->
+          of = {(is_binary(provider_id) && provider_id) || kind, model}
+          {key, %{jobs: Map.get(does, of, []), fallback_of: Map.get(falls, of, [])}}
         end)
 
       {:error, _error} ->
@@ -500,11 +534,15 @@ defmodule MishkaAutomation.Spend.Budgets do
     end
   end
 
-  # A usage row names its provider by the kind (`anthropic`, `openai_compatible`), not by the slug.
-  defp by_pair(rows, kind, name) do
+  # Each job under its model twice: with the provider's id, and with its kind (`anthropic`,
+  # `openai_compatible`), which is how a usage row with no id names it.
+  defp by_model(rows, provider_id, kind, name) do
     rows
-    |> Enum.group_by(&{&1.calculations[kind], &1.calculations[name]}, & &1.job)
-    |> Map.new(fn {pair, jobs} -> {pair, Enum.uniq(jobs)} end)
+    |> Enum.flat_map(fn %{calculations: of, job: job} ->
+      [{{of[provider_id], of[name]}, job}, {{of[kind], of[name]}, job}]
+    end)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Map.new(fn {key, jobs} -> {key, Enum.uniq(jobs)} end)
   end
 
   defp job_reader(query, nil, actor),
@@ -519,7 +557,7 @@ defmodule MishkaAutomation.Spend.Budgets do
       |> Ash.Query.for_read(:read, %{}, tenant: site_id, authorize?: false)
       |> fence(site_id, actor)
 
-  defp model_sums(pairs) do
+  defp model_sums(used) do
     models = Ash.Query.filter(UsageDay, kind == :model)
 
     [
@@ -528,8 +566,8 @@ defmodule MishkaAutomation.Spend.Budgets do
       {:model_calls, :sum, field: :calls, query: models},
       {:model_unpriced, :sum, field: :unpriced_calls, query: models}
     ] ++
-      Enum.flat_map(Enum.with_index(pairs), fn {{provider, model}, index} ->
-        of_pair = pair(models, provider, model)
+      Enum.flat_map(Enum.with_index(used), fn {{kind, provider_id, model}, index} ->
+        of_pair = of_model(models, kind, provider_id, model)
         key = Reads.key(:model, index)
 
         [
@@ -549,6 +587,14 @@ defmodule MishkaAutomation.Spend.Budgets do
         ]
       end)
   end
+
+  defp of_model(query, kind, :any, model), do: pair(query, kind, model)
+
+  defp of_model(query, kind, nil, model),
+    do: query |> pair(kind, model) |> Ash.Query.filter(is_nil(provider_id))
+
+  defp of_model(query, kind, provider_id, model),
+    do: query |> pair(kind, model) |> Ash.Query.filter(provider_id == ^provider_id)
 
   defp pair(query, nil, nil), do: Ash.Query.filter(query, is_nil(provider) and is_nil(model))
   defp pair(query, nil, model), do: Ash.Query.filter(query, is_nil(provider) and model == ^model)
@@ -586,14 +632,14 @@ defmodule MishkaAutomation.Spend.Budgets do
     }
   end
 
-  defp names({:model, provider, model}), do: {provider, model}
+  defp names({:model, provider, _provider_id, model}), do: {provider, model}
   defp names(_kind), do: {nil, nil}
 
-  defp kind_of({:model, _provider, _model}), do: :model
+  defp kind_of({:model, _provider, _provider_id, _model}), do: :model
   defp kind_of(kind), do: kind
 
   @doc """
-  Where one part of `models/3` (`key`: `{:model, provider, model}`, `:knowledge`,
+  Where one part of `models/3` (`key`: a `t:part_key/0`, as `{:model, kind, provider_id, model}`, `:knowledge`,
   `:tool`, `:agent` or `:other`) went this month on `site_id` (nil: every site): the projects it spent most on, at
   most five (`%{id:, name:, cost:}`), `:rest` for the spend of no project or of the others, and
   `:unpriced_calls`, those no full price is known for.
@@ -665,8 +711,8 @@ defmodule MishkaAutomation.Spend.Budgets do
     }
   end
 
-  defp of_part(query, {:model, provider, model}),
-    do: query |> Ash.Query.filter(kind == :model) |> pair(provider, model)
+  defp of_part(query, {:model, kind, provider_id, model}),
+    do: query |> Ash.Query.filter(kind == :model) |> of_model(kind, provider_id, model)
 
   defp of_part(query, kind) when kind in @others,
     do: Ash.Query.filter(query, kind == ^kind)

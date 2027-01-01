@@ -41,7 +41,7 @@ defmodule MishkaAutomationWeb.Coding.FactoryCard do
       more_navigate={Routes.templates_path()}
       testid="agents-factory"
     >
-      <div class="grid grid-cols-3 gap-3 max-[760px]:grid-cols-2 max-[480px]:grid-cols-1">
+      <div class="grid grid-cols-4 gap-3 max-[980px]:grid-cols-2 max-[480px]:grid-cols-1">
         <.link
           :for={%{why: nil} = card <- @cards}
           navigate={Routes.templates_path(card.key)}

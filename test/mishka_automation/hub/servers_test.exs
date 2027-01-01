@@ -955,7 +955,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
       assert %{health: :unreachable, failures: 41, checks: [%{"outcome" => "missed"}, _]} = now
       assert_in_delta DateTime.diff(now.retry_at, DateTime.utc_now()), 3_600, 5
 
-      time = now.checked_at |> DateTime.add(60) |> SiteClock.text("%-d %b %Y, %H:%M", ctx.site.id)
+      time = now.checked_at |> DateTime.add(60) |> SiteClock.full(ctx.site.id)
       assert {:failed, off} = list(ctx)
       assert off =~ "until #{time}"
       again = Ash.get!(HubServer, server.id, authorize?: false, tenant: ctx.site.id)
@@ -967,7 +967,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
       assert {:failed, off} = list(ctx)
 
       time =
-        server.checked_at |> DateTime.add(300) |> SiteClock.text("%-d %b %Y, %H:%M", ctx.site.id)
+        server.checked_at |> DateTime.add(300) |> SiteClock.full(ctx.site.id)
 
       assert off =~ "until #{time}"
       assert requests() == []

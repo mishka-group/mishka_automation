@@ -58,6 +58,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
     assigns =
       assigns
       |> assign(:shown, shown)
+      |> assign(:tried, assigns.context[:tried])
       |> assign(:q, filters["q"] || "")
       |> assign(
         :shows,
@@ -130,6 +131,25 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
         testid="eval-cases-worn"
       >
         {worn}
+      </Components.drawer_note>
+      <Components.drawer_note
+        :if={@shown != "wait" and @tried}
+        class="mb-3"
+        testid="eval-cases-tried"
+      >
+        {gettext(
+          "\"Not run yet\" here means that the suite did not run by itself. What each case answered when {$model} was tried is in that run.",
+          model: @tried.model
+        )}
+        <button
+          type="button"
+          phx-click="eval_run"
+          phx-value-id={@tried.id}
+          class="cursor-pointer border-0 bg-transparent p-0 font-[inherit] font-extrabold text-[#4f4bcc]"
+          data-testid="eval-cases-tried-open"
+        >
+          {gettext("Open that run")}
+        </button>
       </Components.drawer_note>
       <.live_component
         :if={@shown == "wait"}

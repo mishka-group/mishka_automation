@@ -149,8 +149,12 @@ defmodule MishkaAutomationWeb.Builder.SaveTemplateTest do
              name: "Digest",
              description: "Sends the weekly digest.",
              who: "project",
-             asks: ["connection", "approver"]
+             asks: ["approver"]
            } = SaveWindow.defaults(workflow)
+
+    call = %{"id" => "call", "type" => "http", "settings" => %{"connection" => "Shop"}}
+    signs_in = update_in(workflow.draft["steps"], &[call | &1])
+    assert %{asks: ["connection", "approver"]} = SaveWindow.defaults(signs_in)
 
     refute SaveWindow.Builder.may_save_template?(%{session: %{meta: %{}}})
     assert SaveWindow.Builder.may_save_template?(%{session: %{meta: %{may_save_template?: true}}})

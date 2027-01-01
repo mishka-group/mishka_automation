@@ -106,6 +106,7 @@ defmodule MishkaAutomationWeb.Design do
   def workflow_state(:waiting), do: entry(:warn, gettext("Waiting for you"), pulse: :warn)
   def workflow_state(:running), do: entry(:info, gettext("Running"), pulse: :info)
   def workflow_state(:healthy), do: entry(:ok, gettext("Healthy"))
+  def workflow_state(:never_ran), do: entry(:mute, gettext("Not run yet"))
   def workflow_state(:paused), do: entry(:mute, gettext("Paused"))
   def workflow_state(:draft), do: entry(:mute, gettext("Draft"), dot: "bg-[#d6d3cb]")
   def workflow_state(:archived), do: entry(:mute, gettext("Archived"), dot: "bg-[#d6d3cb]")

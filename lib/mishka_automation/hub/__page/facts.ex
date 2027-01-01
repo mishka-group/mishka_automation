@@ -62,6 +62,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.FormState
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
 
   require Ash.Query
@@ -953,6 +954,24 @@ defmodule MishkaAutomation.Hub.Page.Facts do
         description: gettext("No tool runs until you set it in the Library.")
       ]
     ]
+  end
+
+  @doc """
+  Which addresses a server may have, as the server form says it: the hosts of
+  `MishkaAutomation.Hub.Servers.private_hosts/0`, which the app's config lets the hub call, are named.
+  """
+  @spec address_text() :: String.t()
+  def address_text do
+    case Servers.private_hosts() do
+      [] ->
+        gettext("Only https. The hub never calls an address inside your own network.")
+
+      hosts ->
+        gettext(
+          "Only https, and http too for {$hosts}, which the setup of this app allows. The hub calls no other address inside your own network.",
+          hosts: Localized.list(hosts)
+        )
+    end
   end
 
   @doc "What the sign-in picked in the server form means for the people who use its tools."

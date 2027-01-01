@@ -400,11 +400,11 @@ defmodule MishkaAutomation.Evals do
          [_first | _rest] = examples <- examples(suite),
          {:ok, state} <- subject.rehearsed(suite, %{}),
          ready = ready(suite, subject, state, examples),
-         [] <- Map.get(state, :unpriced, []) ++ Grading.unpriced(ready) do
-      examples
-      |> Enum.reduce(Decimal.new(0), fn example, sum ->
-        example.expect
-        |> Enum.map(&Grading.ready(&1, ready))
+         read = Enum.map(examples, &{&1, graded(&1, ready)}),
+         [] <- Map.get(state, :unpriced, []) ++ Enum.flat_map(read, &unpriced/1) do
+      read
+      |> Enum.reduce(Decimal.new(0), fn {example, checks}, sum ->
+        checks
         |> Grading.worst()
         |> Decimal.add(subject.worst(example, state))
         |> Decimal.add(sum)
@@ -416,6 +416,9 @@ defmodule MishkaAutomation.Evals do
       _none -> nil
     end
   end
+
+  defp graded(example, ready), do: Enum.map(example.expect, &Grading.ready(&1, ready))
+  defp unpriced({_example, checks}), do: Grading.unpriced(checks)
 
   defp ready(suite, subject, state, examples) do
     examples

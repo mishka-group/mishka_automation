@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Template.Page.UseForm do
   @moduledoc """
   The form of "Use" on a card of the Templates page (#34, #108): the workflow's name (the
-  template's filled in) and the template's questions, drawn as the setup's questions are
+  template's filled in), its project (`projects`, those the person may add a workflow to; the one a
+  template was saved for is picked) and the template's questions, drawn as the setup's questions are
   (`MishkaAutomation.Template.Page.AnswersForm.keys/1`, checked live by its `Answers`
   validation), and what to use in place of what the site lacks, such as another job of its AI steps
   (`instead`, `MishkaAutomation.Template.Need.keys/1`). The resource has no table: `:use` makes the workflow with
@@ -20,7 +21,7 @@ defmodule MishkaAutomation.Template.Page.UseForm do
   picked the form says so under the field and makes nothing.
 
   The page opens it with `template` (the key), `site_id` (the site picked so far, if any),
-  `actor`, `name`, `answers`, `instead` and `instead_keys` in its `defaults`. Each change of the questions is handed to the page as the setup's are
+  `actor`, `name`, `project_id`, `projects`, `answers`, `instead` and `instead_keys` in its `defaults`. Each change of the questions is handed to the page as the setup's are
   (`AnswersForm.changed/2`), so "Set up step by step" keeps what was typed, and a pick of the site
   as `{:site_picked, UseForm, site_id}` (`changed/2`).
   """
@@ -58,6 +59,20 @@ defmodule MishkaAutomation.Template.Page.UseForm do
 
             description fn ->
               dgettext("mishka_gervaz", "The workflow's name, on its page and in the builder.")
+            end
+          end
+        end
+
+        field :project_id, :select do
+          mode :search
+          visible fn state -> state.defaults[:projects] not in [nil, []] end
+          options fn state -> state.defaults[:projects] || [] end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Project") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "The project decides who may see, run and change it.")
             end
           end
         end
@@ -124,7 +139,7 @@ defmodule MishkaAutomation.Template.Page.UseForm do
 
     create :use do
       description "Makes a draft on the person's own site from a template, named as given, with no sandbox try."
-      accept [:template, :name, :answers, :instead]
+      accept [:template, :name, :project_id, :answers, :instead]
       validate {TenantContext, require_master: false}
       validate AnswersForm.Answers
       manual MishkaAutomation.Template.Page.UseForm.Made
@@ -132,7 +147,7 @@ defmodule MishkaAutomation.Template.Page.UseForm do
 
     create :master_use do
       description "Makes a draft from a template on the site a master picks, named as given, with no sandbox try."
-      accept [:template, :site_id, :name, :answers, :instead]
+      accept [:template, :site_id, :name, :project_id, :answers, :instead]
 
       validate present(:site_id),
         message: dgettext_noop("mishka_gervaz", "Pick the site to make it on.")
@@ -148,6 +163,7 @@ defmodule MishkaAutomation.Template.Page.UseForm do
     attribute :template, :string, allow_nil?: false, public?: true
     attribute :site_id, :uuid, public?: true
     attribute :name, :string, public?: true, constraints: [allow_empty?: true]
+    attribute :project_id, :uuid, public?: true
     attribute :answers, :map, public?: true, default: %{}
     attribute :instead, :map, public?: true, default: %{}
     attribute :workflow_id, :uuid, public?: true
@@ -181,6 +197,7 @@ defmodule MishkaAutomation.Template.Page.UseForm do
 
       params = %{
         name: Changeset.get_attribute(changeset, :name),
+        project_id: Changeset.get_attribute(changeset, :project_id),
         answers: Changeset.get_attribute(changeset, :answers) || %{},
         instead: Changeset.get_attribute(changeset, :instead) || %{},
         try: false

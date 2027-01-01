@@ -707,6 +707,14 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   @spec fields() :: [atom()]
   def fields, do: @fields
 
+  @doc "What the form calls each of `names` (`fields/0` as strings), in the form's order; any other is left out."
+  @spec labels([String.t()]) :: [String.t()]
+  def labels(names) do
+    for %{name: name, ui: ui} <- MishkaGervaz.ResourceInfo.form_fields(__MODULE__),
+        to_string(name) in names,
+        do: MishkaGervaz.Helpers.resolve_label(ui.label)
+  end
+
   @doc """
   The form's `before_save`: a changed project is not saved here. It tells the page
   (`{:workflow_settings_move, values}`, the typed values with the comboboxes' picks), which asks
