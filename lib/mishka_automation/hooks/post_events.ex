@@ -53,7 +53,8 @@ defmodule MishkaAutomation.Hooks.PostEvents do
       label: gettext_noop("A blog post is published (any way)"),
       among: @resource,
       fields: published_fields(post_fields()) ++ ["site_id", "actor"],
-      id: [:post]
+      id: [:post],
+      words: :ours
     }
 
   defp told(@before),
@@ -64,7 +65,8 @@ defmodule MishkaAutomation.Hooks.PostEvents do
       fields: post_fields(),
       answer: :changeset,
       after: @published,
-      once: gettext_noop("Start once a blog post is published instead")
+      once: gettext_noop("Start once a blog post is published instead"),
+      words: :ours
     }
 
   defp told(@button),

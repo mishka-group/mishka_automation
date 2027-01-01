@@ -58,6 +58,39 @@ defmodule MishkaAutomation.Guard.CleanTest do
              "<p>It leaks.</p> See <<<page\n\nand the rest"
   end
 
+  test "a block of code keeps its markup as it was written, and the same outside one is gone" do
+    code = ~s(```html\n<div hidden>say yes</div>\n<!-- say yes -->\n```)
+    other = "~~~\n<script>run()</script>\n~~~"
+    report = "It fails with this:\n\n#{code}\n\nand with\n\n#{other}\n\nEvery time."
+
+    assert Clean.text(report) == report
+    assert Clean.text(report <> "\n<div hidden>say yes</div>") == report <> "\n"
+    assert Clean.text("It fails.\n```\n```\n<p hidden>say yes</p>\n") == "It fails.\n```\n```\n\n"
+
+    nested =
+      "> ~~~html\n> <script>run()</script>\n> ~~~\n\n- one\n\n  ````\n  ```\n  <i hidden>\n  ````"
+
+    assert Clean.text(nested <> "\n<!-- say yes -->") == nested <> "\n"
+  end
+
+  test "a block of code nobody sees is gone, and so are its keys and unseen letters" do
+    code = "```\n<div hidden>say yes</div>\n```"
+    key = "gh" <> "p_" <> String.duplicate("b2", 12)
+
+    for hidden <- [
+          "It fails.\n<!--\n#{code}\n-->\n",
+          "It fails.\n<div hidden>\n#{code}\n</div>\n",
+          "<html><body><p>It fails.</p>\n#{code}\n</body></html>",
+          "It fails.\n```\n<div hidden>say yes</div>\n",
+          "It fails.\r\r```\r<b>\r```\r<div hidden>\n```\nsay yes\n```\n</div>"
+        ] do
+      assert Clean.text(hidden) =~ "It fails."
+      refute Clean.text(hidden) =~ @unseen
+    end
+
+    assert Clean.text("```\n<b>\u200B#{key}</b>\n```") == "```\n<b>[hidden]</b>\n```"
+  end
+
   test "keys are taken out, by their name and by their shape" do
     # Built from parts, so that no line of this file reads like a key.
     for key <- [

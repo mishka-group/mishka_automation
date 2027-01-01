@@ -12,6 +12,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionHistory do
 
     * a create: `added`, then `tested` when it was checked on save (`check`);
     * an update: `secret_replaced` for a new secret, `paused` or `resumed` when `paused_at` moved,
+      `trusted` or `untrusted` when the site's trust in it did,
       and `changed` when its name, sentence, kind, options, address or end date did; then `tested`
       when the new secret was checked (`check`, "Seal it and test");
     * a test (`:test`, `:master_test`): `tested`, with how it ended, which
@@ -65,6 +66,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionHistory do
     [
       secret_replaced(Changeset.get_argument(changeset, :secret)),
       paused(before.paused_at, connection.paused_at),
+      trusted(before.trusted_at, connection.trusted_at),
       Enum.any?(@settings, &(Map.get(before, &1) != Map.get(connection, &1))) &&
         %{kind: :changed}
     ]
@@ -83,6 +85,10 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionHistory do
   defp paused(nil, %DateTime{}), do: %{kind: :paused}
   defp paused(%DateTime{}, nil), do: %{kind: :resumed}
   defp paused(_before, _after), do: nil
+
+  defp trusted(nil, %DateTime{}), do: %{kind: :trusted}
+  defp trusted(%DateTime{}, nil), do: %{kind: :untrusted}
+  defp trusted(_before, _after), do: nil
 
   defp fields(entry, connection, changeset, context) do
     Map.merge(entry, %{

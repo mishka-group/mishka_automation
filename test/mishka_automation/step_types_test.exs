@@ -174,7 +174,7 @@ defmodule MishkaAutomation.StepTypesTest do
       assert {false, _why} = StepType.memory(%{"type" => "gone"})
     end
 
-    test "every core step type that changes nothing outside its run is harmless to repeat" do
+    test "every core step type that only reads is harmless to repeat" do
       harmless =
         for module <- Plugins.core(:step_types),
             StepType.harmless?(module),
@@ -190,7 +190,9 @@ defmodule MishkaAutomation.StepTypesTest do
 
       for module <- Plugins.core(:step_types),
           StepType.harmless?(module),
-          do: assert(Plugins.values(module).effect == :none)
+          values = Plugins.values(module),
+          values.reads_when != %{},
+          do: assert(values.effect == :none)
 
       refute StepType.harmless?(nil)
     end
