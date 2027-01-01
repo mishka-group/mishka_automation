@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Template.CheckAddresses do
     key: "check_addresses",
     label: "Check a list of addresses",
     summary:
-      "Give it a list of web addresses. It checks each one and keeps which answered well and which did not.",
+      "Give it a list of web addresses. It checks each one and keeps which answered well and which did not. An address that comes by a webhook waits for a person's yes before it is asked.",
     settings: Asks,
     group: "Monitoring",
     source: "Core",

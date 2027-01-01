@@ -16,8 +16,9 @@ defmodule MishkaAutomation.Builder.Shelf do
   `held` says that the site's rules decide for a tool whatever its step asks
   (`MishkaAutomation.Hub.Rules.cap/2`): `:never` and `:person` keep it from every agent, `:ask` asks
   a person at every call; `:blocked`, that the site never allows it in a workflow
-  (`MishkaAutomation.Hub.Rules.never_allowed/2`). For a skill, `:kept` says that it is kept for
-  other workflows (`MishkaAutomation.Skills.Access`). `shut?/1` is whether it cannot be picked.
+  (`MishkaAutomation.Hub.Rules.never_allowed/2`). For a skill, `:off` says that it is turned off, so no
+  step gets its rules, and `:kept` that it is kept for other workflows (`MishkaAutomation.Skills.Access`).
+  `shut?/1` is whether it cannot be picked.
 
   `owner?` is false for a tool the workflow's owner may not use
   (`MishkaAutomation.Builder.OwnerReach`): a run nobody starts by hand goes on without it.
@@ -41,7 +42,7 @@ defmodule MishkaAutomation.Builder.Shelf do
           source: String.t() | nil,
           group: :cms | :web | :outside | :site | :every | :package,
           risk: atom() | nil,
-          held: :blocked | :never | :person | :ask | :kept | nil,
+          held: :blocked | :never | :person | :ask | :kept | :off | nil,
           owner?: boolean(),
           tokens: non_neg_integer() | nil,
           more: non_neg_integer() | nil
@@ -114,7 +115,7 @@ defmodule MishkaAutomation.Builder.Shelf do
 
         row
         |> skill(group, row.call_tokens || 0, row.tokens || 0)
-        |> Map.put(:held, if(row.slug in shut, do: :kept))
+        |> Map.put(:held, skill_held(row, shut))
       end)
 
     taken = MapSet.new(rows, & &1.name)
@@ -158,9 +159,12 @@ defmodule MishkaAutomation.Builder.Shelf do
     end
   end
 
-  @doc "Whether `entry` cannot be put on a step: a rule keeps it from every agent, or it is kept for others."
+  defp skill_held(%{off_at: %DateTime{}}, _shut), do: :off
+  defp skill_held(%{slug: slug}, shut), do: if(slug in shut, do: :kept)
+
+  @doc "Whether `entry` cannot be put on a step: a rule keeps it from every agent, or it is turned off or kept for others."
   @spec shut?(entry()) :: boolean()
-  def shut?(%{held: held}), do: held in [:never, :person, :blocked, :kept]
+  def shut?(%{held: held}), do: held in [:never, :person, :blocked, :kept, :off]
 
   defp listed(%{results: rows}), do: rows
   defp listed(rows), do: rows

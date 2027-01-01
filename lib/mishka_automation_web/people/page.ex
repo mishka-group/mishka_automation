@@ -1028,7 +1028,7 @@ defmodule MishkaAutomationWeb.People.Page do
         kind: "change",
         tone: level_tone(entry.kind),
         text: level_text(entry, name),
-        ref: gettext("Level of \"{$name}\"", name: name),
+        ref: level_ref(entry, name),
         note: entry.reason,
         at: entry.inserted_at,
         when: when_text(entry.inserted_at, now),
@@ -1111,6 +1111,9 @@ defmodule MishkaAutomationWeb.People.Page do
     end
   end
 
+  defp level_ref(%{evidence: %{"site_rule" => _values}}, _name), do: gettext("The site's rule")
+  defp level_ref(_entry, name), do: gettext("Level of \"{$name}\"", name: name)
+
   defp level_tone(:raised), do: :ok
   defp level_tone(:dropped), do: :bad
   defp level_tone(_other), do: :mute
@@ -1123,6 +1126,9 @@ defmodule MishkaAutomationWeb.People.Page do
 
   defp level_text(%{kind: :refused, level: level}, name),
     do: gettext("Refused to raise \"{$name}\" to {$n}", name: name, n: level)
+
+  defp level_text(%{kind: :rule, evidence: %{"site_rule" => _values}}, _name),
+    do: gettext("Changed the site's rule for levels")
 
   defp level_text(%{kind: :rule, evidence: %{"rule" => %{"to" => nil}}}, name),
     do: gettext("Set \"{$name}\" back to the site's rule", name: name)

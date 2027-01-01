@@ -859,7 +859,7 @@ and nobody while the workflow is failing.
 _Avoid_: force raise, override
 
 **Level history**:
-Every raise, drop, refusal, Undo, closed and expired request, and every change of an own rule, of a site, as `MishkaAutomation.LevelChange`
+Every raise, drop, refusal, Undo, closed and expired request, and every change of an own rule or of the site's rule, of a site, as `MishkaAutomation.LevelChange`
 keeps them; the History tab of Autonomy levels and of a workflow's Trust tab.
 _Avoid_: trust log, audit (the ledger is the entity's older name in code)
 
