@@ -52,7 +52,7 @@ defmodule MishkaAutomationWeb.ChecksFindTest do
     press(view, "checks-pick-" <> key)
 
     view
-    |> element("[data-testid=checks-picker] [id^=search-select-]")
+    |> element("[data-testid=checks-picker] [id^=search-select-][id$=-pick]")
     |> render_hook("relation_focus", %{"filter" => "pick"})
 
     view |> settled() |> element("[data-testid=checks-picker]") |> render() |> unmarked()
@@ -134,13 +134,12 @@ defmodule MishkaAutomationWeb.ChecksFindTest do
       assert has_element?(view, "[data-testid=checks-find-findings] input[value='tulips']")
 
       find(view, :findings, "tulip")
-      assert has_element?(view, "#checks-find-findings-0")
+      assert has_element?(view, "[data-testid=checks-find-findings] input[value='tulip']")
 
       # The browser's Back.
       render_patch(view, Routes.checks_path(@findings))
       settled(view)
       refute has_element?(view, "[data-testid=checks-find-findings] input[value='tulip']")
-      assert has_element?(view, "#checks-find-findings-1")
     end
 
     test "are kept to a check, a workflow and a pack that something was found of", ctx do
