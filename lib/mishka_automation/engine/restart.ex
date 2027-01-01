@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Engine.Restart do
 
     * no job and no step begins on a server that stops (`run/3`, `stopping?/1`): it is left to the next server;
     * a job still at work 8 seconds after the stop began ends its work and puts itself back (`run/3`), for the
-      next server to take at once. That uses up none of its tries.
+      next server to take at once. That uses up none of its tries;
+    * a job of the call lane (`MishkaAutomation.Engine.Lane`) gets the whole grace, less two seconds: what its
+      model answers is paid for.
 
   A step that was cut is as after a crash (`docs/when-a-step-runs-twice.md`): a keyed one is called
   again with its key, one that must not repeat is not called again.
@@ -28,6 +30,7 @@ defmodule MishkaAutomation.Engine.Restart do
   """
 
   alias AshOban.Errors.SnoozeJob
+  alias MishkaAutomation.Engine.Lane
 
   @cut_after 8_000
   @margin 2_000
@@ -68,9 +71,9 @@ defmodule MishkaAutomation.Engine.Restart do
 
   @doc """
   How long after the stop began a job is cut, in milliseconds: `cut_after`, and never later than two seconds
-  before the `grace` ends.
+  before the `grace` ends, which is when a job of the call lane is cut (`:infinity`).
   """
-  @spec cut_ms(non_neg_integer(), non_neg_integer()) :: non_neg_integer()
+  @spec cut_ms(non_neg_integer(), timeout()) :: non_neg_integer()
   def cut_ms(grace, cut_after), do: cut_after |> min(grace - @margin) |> max(0)
 
   @doc """
@@ -101,8 +104,13 @@ defmodule MishkaAutomation.Engine.Restart do
 
   defp watch(work, job, said) do
     case Task.yield(work, @look) do
-      nil -> work |> looked(left(queue(job), job.conf, cut_after())) |> ended(work, job, said)
-      ended -> ended(ended, work, job, said)
+      nil ->
+        work
+        |> looked(left(queue(job), job.conf, job.queue |> Lane.of_queue() |> cut_after()))
+        |> ended(work, job, said)
+
+      ended ->
+        ended(ended, work, job, said)
     end
   end
 
@@ -126,7 +134,11 @@ defmodule MishkaAutomation.Engine.Restart do
 
   defp left(_runs, _conf, _ms), do: :goes_on
 
-  defp cut_after,
+  @doc "How long a job of `lane` may go on once the stop began, before `cut_ms/2` holds it to the grace."
+  @spec cut_after(Lane.t()) :: timeout()
+  def cut_after(:call), do: :infinity
+
+  def cut_after(:work),
     do:
       :mishka_automation
       |> Application.get_env(__MODULE__, [])
