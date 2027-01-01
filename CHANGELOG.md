@@ -1063,3 +1063,8 @@
 - A saved template asks for a connection only when one of its steps signs in with one.
 - "Daily digest" picks its tool from the site's own tools that read records, and asks for one where Mishka Blog is not
   installed. Before, it was a text box that took a tool nobody has, and only publishing found out.
+- A suite that was only tried by hand says above its cases that "Not run yet" means its own runs, and opens the run of
+  that try. Before, its head said "6 of 6 pass" over six cases that had not run.
+- A suite says "What a run costs isn't known" only for a model that would answer. Before, a second judge with no price was
+  enough, also when the first one reads every answer.
+- The form of a case says when a judge is "proven" and what its "no result" means.

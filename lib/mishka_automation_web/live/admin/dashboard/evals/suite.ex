@@ -1307,7 +1307,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           form_round: assigns.settings_round,
           settings_dirty?: Windows.inline_dirty?(assigns),
           at: assigns.at,
-          waiting: assigns.waiting
+          waiting: assigns.waiting,
+          tried: if(is_nil(last), do: tried_run(assigns.trial))
         })
       )
 
@@ -1548,6 +1549,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       true -> {:mute, gettext("Not run yet")}
     end
   end
+
+  defp tried_run({_which, run}), do: run
+  defp tried_run(nil), do: nil
 
   defp tried({:in_use, run}), do: {trial_tone(run), Words.result(run)}
   defp tried({:some, _run}), do: {:mute, gettext("Not every model in use tried")}
