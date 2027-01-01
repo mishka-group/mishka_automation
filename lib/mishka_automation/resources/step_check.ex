@@ -31,6 +31,7 @@ defmodule MishkaAutomation.StepCheck do
   require Ash.Query
 
   alias MishkaAutomation.Evals.{Findings, Verdict}
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @statuses [:pass, :fail, :no_result, :skipped]
   # The same check of the same step in the same series.
@@ -70,6 +71,13 @@ defmodule MishkaAutomation.StepCheck do
                  default_limit: 50,
                  max_page_size: 200,
                  required?: false
+    end
+
+    read :master_read do
+      description "What the checks of every site's runs said: what a master on All sites counts."
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      pagination keyset?: true, offset?: true, required?: false
     end
 
     create :write do

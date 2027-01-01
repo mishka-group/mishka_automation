@@ -492,7 +492,8 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
     end
   end
 
-  test "a role with no Workflows and a master on All sites are told why they see none", ctx do
+  test "a role with no Workflows is told why it sees none, and a master on All sites picks one of the list",
+       ctx do
     checks = ["admin:dashboard:automation:checks"]
     view = checks |> create_user_with_permissions!(site_id: ctx.site.id) |> as() |> open()
     assert has_element?(view, "[data-testid=checks-versions-role]")
@@ -501,6 +502,12 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
     assert ctx.master_conn |> open() |> has_element?(version(1))
     AdminSite.keep(ctx.master, AdminSite.all())
     view = ctx.master |> as() |> open()
-    assert has_element?(view, "[data-testid=checks-pick-site]")
+    refute has_element?(view, version(1))
+    view |> element("[data-testid=checks-prompts-row]") |> render_click()
+    settled(view)
+    assert has_element?(view, version(1))
+    assert has_element?(view, "[data-testid=checks-versions-site]", ctx.site.name)
+    view |> element("[data-testid=checks-prompts-back]") |> render_click()
+    assert view |> settled() |> has_element?("[data-testid=checks-prompts-row]")
   end
 end

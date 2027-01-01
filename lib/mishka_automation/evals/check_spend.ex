@@ -33,28 +33,30 @@ defmodule MishkaAutomation.Evals.CheckSpend do
           trials_cost: Decimal.t() | nil
         }
 
-  @doc "The numbers of `site_id`, read as the system."
-  @spec month(String.t()) :: t()
+  @doc "The numbers of `site_id`, or of every site (nil), read as the system."
+  @spec month(String.t() | nil) :: t()
   def month(site_id) do
     since = DateTime.add(DateTime.utc_now(), -CheckHealth.days(), :day)
-    opts = [tenant: site_id, authorize?: false]
+    {checks, opts} = Reads.system(StepCheck, site_id)
+    {findings, _opts} = Reads.system(Finding, site_id)
+    {runs, _opts} = Reads.system(EvalRun, site_id, :everywhere)
 
     answers =
-      StepCheck
+      checks
       |> Ash.Query.filter(
         inserted_at >= ^since and run.sandbox == false and status not in [:skipped]
       )
       |> Ash.aggregate!(answers(), opts)
 
     let_through =
-      Finding
+      findings
       |> Ash.Query.filter(
         last_at >= ^since and (not is_nil(known_at) or over_why == :let_through)
       )
       |> Ash.count!(opts)
 
     trials =
-      EvalRun
+      runs
       |> Ash.Query.filter(inserted_at >= ^since and why in ^@trials)
       |> Ash.aggregate!([{:trials, :count}, {:trials_cost, :sum, field: :cost}], opts)
 

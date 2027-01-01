@@ -4,9 +4,10 @@
 
 defmodule MishkaAutomation.Learning.Lessons do
   @moduledoc """
-  The lessons of one site as Checks and learning shows them (#338): what waits for a person, what runs
-  read now and what they read no more. A lesson is a note of Knowledge of the kind `lesson`, read as
-  the person on the page, so another project's or another site's is never here.
+  The lessons of a site as Checks and learning shows them (#338), or of every site for a master on All
+  sites: what waits for a person, what runs read now and what they read no more. A lesson is a note of
+  Knowledge of the kind `lesson`, read as the person on the page, so another project's, or another site's
+  for the people of one, is never here.
 
   | Tab | Which |
   |---|---|
@@ -19,7 +20,8 @@ defmodule MishkaAutomation.Learning.Lessons do
 
   What a person does here is what they do on Knowledge and in Decisions: approving and dismissing
   answer the lesson's share request (`MishkaAutomation.Knowledge.ShareForms.answer/3`), retiring and
-  bringing back are the note's own steps, so each place tells the same story.
+  bringing back are the note's own steps, so each place tells the same story. Each is done by who the person is on
+  the lesson's own site (`MishkaAutomation.Scope.at/2`), its `site_id`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -27,6 +29,7 @@ defmodule MishkaAutomation.Learning.Lessons do
   require Ash.Query
 
   alias Ash.Error.Changes.InvalidAttribute
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Knowledge.{Share, ShareForms}
   alias MishkaAutomation.{KnowledgeNote, KnowledgeNoteVersion}
   alias MishkaAutomation.{KnowledgeShareRequest, People}
@@ -75,28 +78,40 @@ defmodule MishkaAutomation.Learning.Lessons do
   @spec places(String.t() | map(), map()) :: [LessonPlaces.place()]
   defdelegate places(lesson, actor), to: LessonPlaces
 
-  @doc "How many lessons each of their tabs holds for `actor` on their site, of those `kept` leaves. One read."
+  @doc "The lessons `actor` may read, of their site, or of every site for a master on All sites, as a query."
+  @spec read(map()) :: Ash.Query.t()
+  def read(%{site_id: site_id} = actor) do
+    KnowledgeNote
+    |> Ash.Query.for_read(Scope.action(actor, :read), %{}, Scope.opts(actor, site_id))
+    |> everywhere(site_id)
+    |> Ash.Query.filter(kind == :lesson)
+  end
+
+  # What a lesson loads, such as the runs that read it, is then read on the lesson's own site.
+  defp everywhere(query, nil), do: Reads.every_site(query)
+  defp everywhere(query, _site_id), do: query
+
+  @doc "How many lessons each of their tabs holds for `actor`, of those `kept` leaves. One read."
   @spec counts(map(), LessonPick.kept()) :: %{tab() => non_neg_integer()}
   def counts(%{site_id: site_id} = actor, kept \\ %{}) do
     counts = for tab <- tabs(actor), do: {tab, :count, query: on(KnowledgeNote, tab)}
 
-    KnowledgeNote
-    |> Ash.Query.filter(kind == :lesson)
+    actor
+    |> read()
     |> LessonPick.keep(kept, actor)
-    |> Ash.aggregate!(counts, actor: actor, tenant: site_id)
+    |> Ash.aggregate!(counts, Scope.opts(actor, site_id))
   end
 
   @doc """
-  The lessons of `tab` for `actor` on their site, the newest first, `limit` from `offset`, those that
+  The lessons of `tab` for `actor`, of their site or of every site for a master on All sites, the newest first, `limit` from `offset`, those that
   `kept` leaves (`t:MishkaAutomation.Learning.LessonPick.kept/0`), or those of `ids` alone. Each as the page draws it: its text, where it came from, and by its tab the request
   with the places a person may pick and what its trial found (`MishkaAutomation.Learning.Trial`),
   where it reaches with what it changed, or why it was retired.
   """
   @spec rows(map(), tab(), keyword()) :: [map()]
-  def rows(%{site_id: site_id} = actor, tab, opts \\ []) when is_binary(site_id) do
-    KnowledgeNote
-    |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
-    |> Ash.Query.filter(kind == :lesson)
+  def rows(actor, tab, opts \\ []) do
+    actor
+    |> read()
     |> on(tab)
     |> named(opts[:ids])
     |> LessonPick.keep(opts[:kept] || %{}, actor)
@@ -143,9 +158,14 @@ defmodule MishkaAutomation.Learning.Lessons do
         notes
 
       older ->
+        ids = Enum.map(older, & &1.id)
+
         found =
-          older
-          |> Ash.load!([workflow: workflow(), added_in_run: [workflow: workflow()]], actor: actor)
+          actor
+          |> read()
+          |> Ash.Query.filter(id in ^ids)
+          |> Ash.Query.load(workflow: workflow(), added_in_run: [workflow: workflow()])
+          |> Ash.read!()
           |> Map.new(&{&1.id, &1.workflow || (&1.added_in_run && &1.added_in_run.workflow)})
 
         Enum.map(notes, &%{&1 | about_workflow: found[&1.id] || &1.about_workflow})
@@ -172,11 +192,14 @@ defmodule MishkaAutomation.Learning.Lessons do
   defp shaped([], _tab, _actor), do: []
 
   defp shaped(notes, :proposed, actor) do
-    site = site_memory(notes, actor.site_id)
+    sites = site_memories(notes)
     tried = notes |> Enum.map(& &1.id) |> Trial.of(actor.site_id)
 
     for %{share_requests: [request | _none]} = note <- notes do
-      places = request |> Share.options(note, note.memory, site) |> Enum.map(&place(&1, note))
+      places =
+        request
+        |> Share.options(note, note.memory, sites[note.site_id])
+        |> Enum.map(&place(&1, note))
 
       Map.merge(row(note), %{
         request_id: request.id,
@@ -235,12 +258,10 @@ defmodule MishkaAutomation.Learning.Lessons do
     }
   end
 
-  # The site's own memory, one read for a page of them, and only when a lesson waits in another.
-  defp site_memory(notes, site_id) do
-    case Enum.any?(notes, &(&1.memory.kind != :shared)) do
-      true -> LessonPlaces.site_memory_id(site_id)
-      false -> nil
-    end
+  # The own memory of each site, one read for a page of them, and only when a lesson waits in another.
+  defp site_memories(notes) do
+    sites = for %{memory: %{kind: kind}, site_id: id} when kind != :shared <- notes, do: id
+    sites |> Enum.uniq() |> LessonPlaces.site_memories()
   end
 
   defp place(target, note),

@@ -15,13 +15,18 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   back with a reason (`MishkaAutomation.VersionShare`). A version that went live without a stage shows it as
   passed over.
 
-  It is the section of the tab Prompts (`MishkaAutomationWeb.Checks.Section`), one site's own, and reads `prompt`
-  (`workflow:step`, the one published last when it names none), `versions` (`all` for every one) and
+  For a master who shows every site it is a list of the prompts of every site first, each with its site, searched by
+  the names of its step and its workflow, ten workflows a page. A press opens the versions of one, and what is done
+  there is done on its own site. One that the address names opens for a master whatever site is picked.
+
+  It is the section of the tab Prompts (`MishkaAutomationWeb.Checks.Section`), and reads `prompt`
+  (`workflow:step`; when it names none, the one published last, or the list of every site's), `q`, `versions` (`all` for every one) and
   `version` (the number of the one whose drawer is open, which a press puts there) from the address.
 
   ## Test ids
 
-  `checks-versions`, `checks-versions-<pick|role|empty|error|loading|more|foot|set|worn|suite>`, `checks-tried-on` with
+  `checks-prompts`, each `checks-prompts-row` (`data-prompt`) with `checks-prompts-site`, `checks-prompts-pages`,
+  `checks-prompts-none`, `checks-prompts-back`; `checks-versions`, `checks-versions-site`, `checks-versions-<pick|role|empty|error|loading|more|foot|set|worn|suite>`, `checks-tried-on` with
   `checks-tried-on-<examples|sets|met|waiting|spent>`, each
   `checks-version` (`data-number`, `data-state`) with its `checks-version-<count|mark|track|says>`, and in the
   drawer `checks-version-<drawer|gone|lines|others|evals|shadow|shadow-start|shadow-stop|share|share-start|share-stop>`
@@ -36,9 +41,10 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   alias MishkaAutomation.{People, PromptShadow, Topics, VersionShare}
   alias MishkaAutomation.Spend.Words, as: Spend
   alias MishkaAutomation.Workflow.States
-  alias MishkaAutomationWeb.Checks.{FormWindow, Path, Section}
+  alias MishkaAutomationWeb.Checks.{Find, FormWindow, Path, Section}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Evals.Words
+  alias MishkaAutomationWeb.Knowledge.Words, as: Knowledge
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.Trust.When
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -53,6 +59,8 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   @window "checks-shadow"
   @share_window "checks-share"
   @few 4
+  # How many workflows a page of every site's prompts has.
+  @per_page 10
   @all 200
 
   @pills %{
@@ -78,10 +86,6 @@ defmodule MishkaAutomationWeb.Checks.Versions do
       Topics.workflows(site_id) ++
         Topics.eval_runs(site_id) ++ Topics.shadows(site_id) ++ Topics.shares(site_id)
 
-  @doc "A prompt is one site's own."
-  @spec one_site?() :: true
-  def one_site?, do: true
-
   @impl true
   def mount(socket),
     do:
@@ -93,6 +97,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
          shadow_of: nil,
          share_of: nil,
          round: 0,
+         page: 1,
          failed?: false,
          asked: nil,
          refresh_due: nil
@@ -110,6 +115,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
         reads?: opens?(context.actor, "automation.workflows"),
         evals?: opens?(context.actor, "automation.evals")
       )
+      |> Find.follow(context.params["q"])
       |> first()
       |> opened()
 
@@ -157,13 +163,13 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   defp opens?(actor, page),
     do: AccessPermissions.match?(actor, %{}, permissions: SidebarMenu.permissions(page))
 
-  # The first read, and one more when the address names another prompt or asks for every version.
-  defp first(%{assigns: %{reads?: true, context: %{site_id: id} = context}} = socket)
-       when is_binary(id) do
-    asked = Map.take(context.params, ["prompt", "versions"])
+  # The first read, and one more when the address names another prompt or other words, or asks for every version.
+  defp first(%{assigns: %{reads?: true, context: context, asked: before}} = socket) do
+    asked = Map.take(context.params, ["prompt", "versions", "q"])
 
-    another? = socket.assigns[:started?] == true and socket.assigns.asked != asked
-    new_socket = assign(socket, :asked, asked)
+    another? = socket.assigns[:started?] == true and before != asked
+    page = if before && before["q"] != asked["q"], do: 1, else: socket.assigns.page
+    new_socket = socket |> assign(asked: asked, page: page) |> emptied(before, asked)
 
     case another? do
       true -> Refresh.refresh(new_socket, &read/1, now: true)
@@ -173,16 +179,49 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   defp first(socket), do: socket
 
-  defp read(%{assigns: %{context: %{actor: actor, params: params}, evals?: evals?}}) do
+  # From the list of every site's prompts to one of them, and back: neither stands for the other while it is read.
+  defp emptied(%{assigns: %{context: %{site_id: nil}}} = socket, before, asked)
+       when is_map(before),
+       do: if(before["prompt"] == asked["prompt"], do: socket, else: assign(socket, :read, nil))
+
+  defp emptied(socket, _before, _asked), do: socket
+
+  defp read(%{assigns: assigns}),
+    do: if(every?(assigns.context), do: read_every(assigns), else: read_one(assigns))
+
+  defp every?(%{all_sites: all?, params: params}), do: all? and is_nil(params["prompt"])
+
+  defp read_every(assigns) do
+    %{q: q, page: page, context: %{actor: actor}} = assigns
+
+    fn ->
+      {prompts, count} = Prompts.every(actor, q, page, @per_page)
+      pages = max(ceil(count / @per_page), 1)
+      every = %{prompts: prompts, page: page, pages: pages}
+      Map.merge(none(), %{every: every, prompts: [], picked: nil, suite: nil, there: nil})
+    end
+  end
+
+  defp read_one(%{context: %{actor: actor, params: params}, evals?: evals?}) do
     limit = if params["versions"] == "all", do: @all, else: @few
     asked = number(params["version"])
 
     fn ->
-      prompts = Prompts.prompts(actor)
+      there = if id = params["prompt"], do: Prompts.there(id, actor), else: actor
+      prompts = if there, do: Prompts.prompts(there), else: []
       picked = picked(prompts, params["prompt"])
-      suite = if evals? && picked, do: Prompts.suite(picked, actor)
-      found = %{prompts: prompts, picked: picked, suite: suite, asked?: params["prompt"] != nil}
-      Map.merge(found, versions(picked, actor, limit, asked))
+      suite = if evals? && picked, do: Prompts.suite(picked, there)
+
+      picked
+      |> versions(there, limit, asked)
+      |> Map.merge(%{
+        every: nil,
+        there: there,
+        prompts: prompts,
+        picked: picked,
+        suite: suite,
+        asked?: params["prompt"] != nil
+      })
     end
   end
 
@@ -190,8 +229,9 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   defp picked(prompts, nil), do: List.first(prompts)
   defp picked(prompts, id), do: Enum.find(prompts, &(&1.id == id))
 
-  defp versions(nil, _actor, _limit, _asked),
-    do: %{versions: [], more?: false, edits?: false, publishes?: false}
+  defp none, do: %{versions: [], more?: false, edits?: false, publishes?: false, asked?: false}
+
+  defp versions(nil, _actor, _limit, _asked), do: none()
 
   defp versions(prompt, actor, limit, asked) do
     workflow = Prompts.workflow(prompt, actor)
@@ -242,6 +282,9 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     assign(socket, address: nil, open: nil)
   end
 
+  defp heard(%{assigns: %{read: %{every: %{}}}} = socket, {:checks_find, text}),
+    do: Find.typed(socket, text)
+
   defp heard(socket, {:form_saved, :create, %ShadowForm{kept: shadow}}) do
     Section.window(:close, @window)
 
@@ -276,7 +319,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     do: taken_back(socket, id, params["reason"])
 
   defp heard(%{assigns: %{started?: true}} = socket, {:moved, topics}) do
-    case Section.moved?(topics, topics(socket.assigns.context.site_id)) do
+    case Section.moved?(topics, &topics/1, followed(socket.assigns)) do
       true -> Refresh.refresh(socket, &read/1)
       false -> socket
     end
@@ -287,7 +330,11 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   defp heard(socket, _message), do: socket
 
-  defp taken_back(%{assigns: %{context: %{actor: actor}}} = socket, id, why) do
+  # The site of the prompt that is shown, every one while the list of them is.
+  defp followed(%{read: %{there: %{site_id: site_id}}}), do: site_id
+  defp followed(%{context: %{site_id: site_id}}), do: site_id
+
+  defp taken_back(%{assigns: %{read: %{there: %{} = actor}}} = socket, id, why) do
     opts = [actor: actor, tenant: actor.site_id]
 
     with {:ok, share} <- Ash.get(VersionShare, id, opts),
@@ -301,7 +348,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     Refresh.refresh(socket, &read/1, now: true)
   end
 
-  defp stopped(%{assigns: %{context: %{actor: actor}}} = socket, id) do
+  defp stopped(%{assigns: %{read: %{there: %{} = actor}}} = socket, id) do
     opts = [actor: actor, tenant: actor.site_id]
 
     with {:ok, shadow} <- Ash.get(PromptShadow, id, opts),
@@ -345,7 +392,17 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   def handle_event("retry", _params, socket),
     do: {:noreply, socket |> assign(:failed?, false) |> Refresh.refresh(&read/1, now: true)}
 
-  def handle_event("open", %{"number" => number}, socket) do
+  def handle_event("page", %{"page" => page}, %{assigns: %{read: %{every: %{}}}} = socket) do
+    case Integer.parse(to_string(page)) do
+      {number, ""} when number in 1..10_000 ->
+        {:noreply, socket |> assign(:page, number) |> Refresh.refresh(&read/1, now: true)}
+
+      _other_words ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("open", %{"number" => number}, %{assigns: %{read: %{}}} = socket) do
     %{read: %{versions: versions, picked: picked}, asked: asked} = socket.assigns
 
     case Enum.find(versions, &(to_string(&1.number) == number)) do
@@ -385,9 +442,10 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     {:noreply, Section.ask(socket, confirm, "shadow_stop", %{"id" => id})}
   end
 
-  def handle_event("share", _params, %{assigns: %{open: open, read: %{picked: picked}}} = socket)
+  def handle_event("share", _params, %{assigns: %{open: open, read: %{} = read}} = socket)
       when is_map(open) do
-    workflow = Prompts.workflow(picked, socket.assigns.context.actor)
+    %{picked: picked, there: there} = read
+    workflow = Prompts.workflow(picked, there)
     Section.window(:open, @share_window)
 
     {:noreply,
@@ -400,7 +458,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   end
 
   def handle_event("share_over", _params, %{assigns: %{share_of: %{workflow_id: id}}} = socket) do
-    %{actor: actor} = socket.assigns.context
+    %{there: actor} = socket.assigns.read
     Section.window(:close, @share_window)
 
     case MishkaAutomation.pass_share_over(id, %{}, actor: actor, tenant: actor.site_id) do
@@ -435,10 +493,17 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   # It ended while the drawer was open.
   def handle_event(event, _params, socket)
-      when event in ["shadow", "shadow_stop", "share", "share_over", "share_stop"],
+      when event in ["open", "page", "shadow", "shadow_stop", "share", "share_over", "share_stop"],
       do: {:noreply, Refresh.refresh(socket, &read/1, now: true)}
 
   ## Drawing
+
+  # The site of the prompt that is shown, when it is not the one the page shows alone.
+  defp elsewhere(%{read: %{there: %{site_id: of}}, context: %{site_id: site_id}})
+       when of != site_id,
+       do: Knowledge.site_name(of)
+
+  defp elsewhere(_their_own), do: nil
 
   @impl true
   def render(assigns) do
@@ -447,12 +512,37 @@ defmodule MishkaAutomationWeb.Checks.Versions do
         gone?: assigns.open == :gone,
         open: if(assigns.open != :gone, do: assigns.open),
         live: assigns.read && Enum.find(assigns.read.versions, &(&1.state == :live)),
-        picked: assigns.read && assigns.read.picked
+        picked: assigns.read && assigns.read.picked,
+        every?: every?(assigns.context),
+        elsewhere: elsewhere(assigns)
       )
 
     ~H"""
     <div id="prompt-versions" class="scroll-mt-20">
-      <Section.card data-testid="checks-versions">
+      <.every
+        :if={@every? and @reads?}
+        every={@read && @read.every}
+        q={@q}
+        round={@find_round}
+        failed?={@failed?}
+        context={@context}
+        myself={@myself}
+      />
+      <div
+        :if={@elsewhere && !@every?}
+        class="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5"
+      >
+        <.link
+          :if={@context.all_sites}
+          patch={Section.path(@context, %{"prompt" => nil, "versions" => nil})}
+          class="inline-flex text-[12.5px] font-bold text-[#4f4bcc] no-underline hover:underline max-[640px]:min-h-11 max-[640px]:items-center"
+          data-testid="checks-prompts-back"
+        >
+          {gettext("Every site's prompts")}
+        </.link>
+        <Components.site_label name={@elsewhere} testid="checks-versions-site" />
+      </div>
+      <Section.card :if={!@every? or !@reads?} data-testid="checks-versions">
         <Section.head title={gettext("Prompt versions")}>
           <:sub>
             {gettext(
@@ -470,7 +560,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
           >
             <.live_component
               module={MishkaGervaz.Form.Web.Live}
-              id="checks-prompt-pick-form"
+              id={Section.of(@context, "checks-prompt-pick-form")}
               resource={PromptPick}
               current_user={@context.actor}
               submit={:external}
@@ -525,7 +615,12 @@ defmodule MishkaAutomationWeb.Checks.Versions do
           </div>
           <ul :if={@picked} class="m-0 flex list-none flex-col gap-2 p-0">
             <li :for={version <- @read.versions}>
-              <.version version={version} live={@live} site_id={@context.site_id} myself={@myself} />
+              <.version
+                version={version}
+                live={@live}
+                site_id={@picked.site_id}
+                myself={@myself}
+              />
             </li>
           </ul>
           <.link
@@ -572,7 +667,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
         >
           {gettext("This version is not there any more.")}
         </p>
-        <.details :if={@open} version={@open} live={@live} site_id={@context.site_id} />
+        <.details :if={@open} version={@open} live={@live} site_id={@picked.site_id} />
         <:actions>
           <Components.action_button phx-click={Windows.ask_close("checks-version-drawer")}>
             {gettext("Close")}
@@ -623,7 +718,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
         id="checks-shadow"
         form={"checks-shadow-form-#{@round}"}
         resource={ShadowForm}
-        user={@context.actor}
+        user={@read.there}
         defaults={Map.take(@shadow_of, [:workflow_id, :step_id])}
         icon="eye"
         title={gettext("Run v{$number} in shadow", number: to_string(@shadow_of.number))}
@@ -644,7 +739,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
         id="checks-share"
         form={"checks-share-form-#{@round}"}
         resource={ShareForm}
-        user={@context.actor}
+        user={@read.there}
         defaults={
           %{
             workflow_id: @share_of.workflow_id,
@@ -804,6 +899,86 @@ defmodule MishkaAutomationWeb.Checks.Versions do
         says: gettext("spent on evals this month, of {$limit}", limit: Spend.cost(kept.limit, 0))
       }
     ]
+  end
+
+  attr(:every, :any,
+    required: true,
+    doc: "the page of every site's prompts, nil while it is read"
+  )
+
+  attr(:q, :string, default: nil)
+  attr(:round, :integer, required: true)
+  attr(:failed?, :boolean, required: true)
+  attr(:context, :map, required: true)
+  attr(:myself, :any, required: true)
+
+  # The prompts of every site.
+  defp every(assigns) do
+    ~H"""
+    <Section.card data-testid="checks-prompts">
+      <Section.head title={gettext("Prompts")}>
+        <:sub>
+          {gettext("Each step that asks a model, of every site. Press one for its versions.")}
+        </:sub>
+        <Find.box of={:prompts} q={@q} round={@round} user={@context.actor} />
+      </Section.head>
+      <div class="mt-[13px]" aria-busy={is_nil(@every) && "true"}>
+        <Section.failed
+          :if={@failed?}
+          title={gettext("The prompts could not be read")}
+          target={@myself}
+          testid="checks-prompts-error"
+        />
+        <span :if={!@failed? and is_nil(@every)} class="mk-late flex flex-col gap-2">
+          <span :for={_row <- 1..3} class="mk-skel h-[52px] rounded-xl"></span>
+        </span>
+        <.line :if={@every && @every.prompts == [] && @q} testid="checks-prompts-none">
+          {gettext("No prompt has \"{$words}\" in the name of its step or its workflow.", words: @q)}
+        </.line>
+        <.line :if={@every && @every.prompts == [] && !@q} testid="checks-prompts-none">
+          {gettext("No live workflow has a step that asks a model yet.")}
+        </.line>
+        <ul
+          :if={@every && @every.prompts != []}
+          class="m-0 flex list-none flex-col gap-2 p-0"
+        >
+          <li :for={prompt <- @every.prompts}>
+            <.link
+              patch={Section.path(@context, %{"prompt" => prompt.id})}
+              class="mk-row flex items-center gap-x-3 gap-y-1.5 rounded-xl border border-[#f0efea] bg-[#faf9f6] px-3 py-2.5 no-underline max-[640px]:flex-wrap"
+              data-testid="checks-prompts-row"
+              data-prompt={prompt.id}
+            >
+              <span class="min-w-0 flex-auto max-[640px]:basis-full">
+                <span class="block truncate text-[12.5px] font-bold text-[#17161a]">{prompt.step}</span>
+                <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
+                  {prompt.workflow}
+                </span>
+              </span>
+              <Components.site_label
+                name={Knowledge.site_name(prompt.site_id)}
+                testid="checks-prompts-site"
+              />
+              <span
+                class="flex-none whitespace-nowrap text-[11.5px] font-semibold text-[#5c5a54]"
+                title={When.title(prompt.published_at, prompt.site_id)}
+              >
+                {gettext("v{$number} is live", number: to_string(prompt.number))}
+              </span>
+            </.link>
+          </li>
+        </ul>
+        <div :if={@every && @every.pages > 1} class="mt-3">
+          <Components.pager
+            page={@every.page}
+            pages={@every.pages}
+            target={@myself}
+            testid="checks-prompts-pages"
+          />
+        </div>
+      </div>
+    </Section.card>
+    """
   end
 
   attr(:version, :map, required: true)

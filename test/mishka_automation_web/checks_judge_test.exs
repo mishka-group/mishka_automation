@@ -124,11 +124,16 @@ defmodule MishkaAutomationWeb.ChecksJudgeTest do
     refute has_element?(settled(view), "[data-testid=checks-judge-save]")
   end
 
-  test "on All sites it is not drawn, and the page asks for a site", ctx do
+  test "on All sites each site has its judge in a row, which a master changes there", ctx do
+    other = create_site!()
     AdminSite.keep(ctx.master, AdminSite.all())
     view = page(ctx.master_conn)
-    assert has_element?(view, "[data-testid=checks-pick-site]")
-    refute has_element?(view, @card)
+    row = &"[data-testid=checks-judge-site][data-site='#{&1.id}']"
+    assert has_element?(view, row.(ctx.site), "writer")
+    assert has_element?(view, row.(other), "Not set")
+
+    view |> element(row.(other) <> " [data-testid=checks-judge-change]") |> render_click()
+    assert view |> settled() |> render() |> unmarked() =~ "Who judges on #{other.name}"
   end
 
   test "what it said of the marked answers is counted, and each it read otherwise stands with both sentences",

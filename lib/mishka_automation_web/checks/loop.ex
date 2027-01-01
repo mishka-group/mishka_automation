@@ -94,14 +94,11 @@ defmodule MishkaAutomationWeb.Checks.Loop do
   defp heard(socket, {:moved, :all}), do: Refresh.refresh(socket, &read/1, now: true)
 
   # What moved is one of the page's own topics or another section's; only the page's own and those of
-  # the prompts move these numbers. On All sites every site's do.
+  # the prompts move these numbers, on All sites those of every site.
   defp heard(socket, {:moved, topics}) do
-    case socket.assigns.context.site_id do
-      nil ->
-        Refresh.refresh(socket, &read/1)
-
-      site_id ->
-        if(Section.moved?(topics, topics(site_id)), do: refresh(socket), else: socket)
+    case Section.moved?(topics, &topics/1, socket.assigns.context.site_id) do
+      true -> Refresh.refresh(socket, &read/1)
+      false -> socket
     end
   end
 
@@ -109,8 +106,6 @@ defmodule MishkaAutomationWeb.Checks.Loop do
     do: Refresh.due(socket, &read/1)
 
   defp heard(socket, _message), do: socket
-
-  defp refresh(socket), do: Refresh.refresh(socket, &read/1)
 
   @impl true
   def handle_async(:refresh, {:ok, numbers}, socket) do
@@ -143,7 +138,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :steps, steps(assigns.numbers, assigns.may))
+    assigns = assign(assigns, :steps, steps(assigns.numbers, assigns.may, assigns.context))
 
     ~H"""
     <div>
@@ -198,7 +193,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
 
   # Whether the work got better: what the numbers of two weeks say, and where to look next.
   defp since(assigns) do
-    assigns = assign(assigns, :also, also(assigns.numbers, assigns.finds?))
+    assigns = assign(assigns, :also, also(assigns))
 
     ~H"""
     <div
@@ -215,7 +210,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
           {gettext("Other things changed too: this is a count, not a proof.")}
           <.link
             :if={@finds?}
-            patch={Section.tab_path("findings", %{"findings" => "new"})}
+            patch={Section.tab_path(@context, "findings", %{"findings" => "new"})}
             class="font-bold text-[#4f4bcc] no-underline hover:underline"
             data-testid="checks-loop-still"
           >
@@ -261,15 +256,15 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       )
 
   # What came of it beside the eight numbers, each a press from where it stands.
-  defp also(numbers, finds?) do
+  defp also(%{numbers: numbers, finds?: finds?, context: context}) do
     Enum.filter(
       [
         finds? && numbers.repaired > 0 &&
           {"repaired", repaired(numbers.repaired), "bg-[#edf7f1] text-[#177a53]",
-           Section.tab_path("findings", %{"findings" => "fixed"})},
+           Section.tab_path(context, "findings", %{"findings" => "fixed"})},
         numbers.retired > 0 &&
           {"retired", retired(numbers.retired), "bg-[#f2f1ec] text-[#5c5a54]",
-           Section.tab_path("lessons", %{"lessons" => "retired"})}
+           Section.tab_path(context, "lessons", %{"lessons" => "retired"})}
       ],
       & &1
     )
@@ -356,10 +351,10 @@ defmodule MishkaAutomationWeb.Checks.Loop do
   defp link_attributes(%{to: {kind, to}}),
     do: [href: to, "data-phx-link": kind, "data-phx-link-state": "push"]
 
-  defp steps(numbers, may) do
+  defp steps(numbers, may, context) do
     numbers = numbers || @none
     decisions = "#{Routes.decisions_path()}?tab=answered"
-    versions = {"patch", Section.tab_path("prompts")}
+    versions = {"patch", Section.tab_path(context, "prompts")}
 
     [
       %{
@@ -384,7 +379,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
         sub: waiting(numbers.waiting),
         icon: "spark",
         kind: :auto,
-        to: {"patch", Section.tab_path("lessons", %{"lessons" => "proposed"})}
+        to: {"patch", Section.tab_path(context, "lessons", %{"lessons" => "proposed"})}
       },
       %{
         key: "approved",
@@ -392,7 +387,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
         sub: gettext("a person picks how far it reaches"),
         icon: "user",
         kind: :human,
-        to: {"patch", Section.tab_path("lessons", %{"lessons" => "active"})}
+        to: {"patch", Section.tab_path(context, "lessons", %{"lessons" => "active"})}
       },
       %{
         key: "versions",

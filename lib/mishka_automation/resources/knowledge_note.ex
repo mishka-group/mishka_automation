@@ -267,6 +267,13 @@ defmodule MishkaAutomation.KnowledgeNote do
   actions do
     defaults [:read]
 
+    read :master_read do
+      description "The notes of every site a master may read: never another person's own."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
     read :list do
       description "The notes of the person's own site they may read, the last changed first, a page at a time; of one memory when it is named."
       argument :memory_id, :uuid

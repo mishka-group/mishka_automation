@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
 
   ## Test ids
 
-  `lessons-row` (with `data-tab`), `lessons-open`, `lessons-place`, `lessons-approve`,
+  `lessons-row` (with `data-tab`), `lessons-site`, `lessons-open`, `lessons-place`, `lessons-approve`,
   `lessons-dismiss`, `lessons-reach`, `lessons-effect` (`data-verdict`), `lessons-back`,
   `lessons-tried`, `lessons-untried`,
   `lessons-loading`, `lessons-empty` (`lessons-empty-next`), `lessons-none` (`lessons-none-every`), `lessons-more`.
@@ -34,6 +34,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
   alias MishkaAutomation.Spend.Words, as: Spend
   alias MishkaAutomationWeb.Checks.Path
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Knowledge.Words
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaAutomationWeb.Trust.When
   alias MishkaCmsCoreWeb.TableTemplate
@@ -191,7 +192,8 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
         tab: tab,
         lesson: lesson,
         new?: TableTemplate.just_arrived?(assigns.record),
-        decides?: Lessons.may_decide?(assigns.state.current_user)
+        decides?: Lessons.may_decide?(assigns.state.current_user),
+        site: site(assigns.state.current_user, lesson)
       )
 
     ~H"""
@@ -202,15 +204,20 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
       data-tab={@tab}
       data-lesson={@lesson.id}
     >
-      <.proposed :if={@tab == :proposed} id={@id} lesson={@lesson} />
-      <.active :if={@tab == :active} lesson={@lesson} />
-      <.retired :if={@tab == :retired} lesson={@lesson} decides?={@decides?} />
+      <.proposed :if={@tab == :proposed} id={@id} lesson={@lesson} site={@site} />
+      <.active :if={@tab == :active} lesson={@lesson} site={@site} />
+      <.retired :if={@tab == :retired} lesson={@lesson} decides?={@decides?} site={@site} />
     </div>
     """
   end
 
+  # A master on All sites sees whose each one is.
+  defp site(%{site_id: nil}, %{site_id: site_id}), do: Words.site_name(site_id)
+  defp site(_of_the_site, _lesson), do: nil
+
   attr(:id, :string, required: true)
   attr(:lesson, :map, required: true)
+  attr(:site, :string, default: nil)
 
   defp proposed(assigns) do
     assigns = assign(assigns, section: @section, button: @button, plain: @plain)
@@ -223,6 +230,10 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
       class="rounded-[13px] border border-[#ecebe6] bg-white px-3.5 py-3"
     >
       <input type="hidden" name="request" value={@lesson.request_id} />
+      <input type="hidden" name="site" value={@lesson.site_id} />
+      <div :if={@site} class="mb-1.5">
+        <Components.site_label name={@site} testid="lessons-site" />
+      </div>
       <.words lesson={@lesson} tab={:proposed} serif />
       <p
         :if={@lesson.tried}
@@ -271,6 +282,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
             type="button"
             phx-click="dismiss"
             phx-value-id={@lesson.request_id}
+            phx-value-site={@lesson.site_id}
             phx-target={@section}
             class={[@button, @plain]}
             data-testid="lessons-dismiss"
@@ -335,6 +347,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
   def trial_cost(_tried), do: gettext("A trial costs a run of the suite.")
 
   attr(:lesson, :map, required: true)
+  attr(:site, :string, default: nil)
 
   defp active(assigns) do
     assigns =
@@ -356,6 +369,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
       <span class="min-w-0 flex-auto text-[12.5px] font-semibold text-[#17161a] max-[640px]:basis-full">
         {@lesson.text}
       </span>
+      <Components.site_label :if={@site} name={@site} testid="lessons-site" />
       <Components.chip class="max-w-[180px] bg-white" testid="lessons-reach">
         <span class="truncate">{@lesson.place}</span>
       </Components.chip>
@@ -379,6 +393,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
 
   attr(:lesson, :map, required: true)
   attr(:decides?, :boolean, required: true)
+  attr(:site, :string, default: nil)
 
   defp retired(assigns) do
     assigns = assign(assigns, section: @section, soft: @soft, button: @button, plain: @plain)
@@ -396,6 +411,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
           {retired_line(@lesson)}
         </span>
       </span>
+      <Components.site_label :if={@site} name={@site} testid="lessons-site" />
       <Components.chip class="max-w-[180px] bg-white" testid="lessons-reach">
         <span class="truncate">{@lesson.place}</span>
       </Components.chip>
@@ -404,6 +420,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
         type="button"
         phx-click="back"
         phx-value-id={@lesson.id}
+        phx-value-site={@lesson.site_id}
         phx-target={@section}
         class={[@button, @plain, "flex-none"]}
         data-testid="lessons-back"
