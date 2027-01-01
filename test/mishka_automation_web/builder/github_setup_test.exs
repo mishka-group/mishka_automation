@@ -192,6 +192,63 @@ defmodule MishkaAutomationWeb.Builder.GitHubSetupTest do
   end
 
   test "the checks of JavaScript take the folder of its project and the most its bundle may weigh",
+  test "a skill that is off, or only a draft, is not picked, and a step that names it says what a run does",
+       ctx do
+    made =
+      for name <- ["house-style", "only-draft"], into: %{} do
+        text = "---\nname: #{name}\ndescription: Any answer.\n---\nEnd with the line DONE."
+        file = %{path: "SKILL.md", text: text}
+        {name, MishkaAutomation.create_skill!(%{title: name, files: [file]}, ctx.opts)}
+      end
+
+    made["house-style"]
+    |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, ctx.opts)
+    |> MishkaAutomation.turn_skill_off!("Out of date", ctx.opts)
+
+    skills = "[data-testid=ai-picks-skills] "
+    row = skills <> "[data-testid=ai-pick-row]"
+    [%{slug: shipped} | _more] = MishkaAutomation.Skills.plugins()
+    card = skills <> "[data-testid=ai-pick-card]"
+
+    for conn <- ctx.conns do
+      {view, workflow} = builder!(ctx, conn, %{"task" => "Name a city"}, "agent.session")
+      render_async(view)
+      view |> element(skills <> "[data-testid=ai-pick-add]") |> render_click()
+      render_async(view)
+
+      assert has_element?(
+               view,
+               row <> "[data-name='house-style'][disabled]",
+               words("Turned off in the Library: no run gets its rules")
+             )
+
+      refute has_element?(view, row <> "[data-name='only-draft']")
+
+      # A forged press puts neither on the step.
+      for name <- Map.keys(made),
+          do:
+            view |> element(row <> "[data-name='#{shipped}']") |> render_click(%{"name" => name})
+
+      assert settings(workflow)["skills"] in [nil, []]
+
+      named = %{"task" => "Name a city", "skills" => Map.keys(made)}
+      {view, _workflow} = builder!(ctx, conn, named, "agent.session")
+      render_async(view)
+
+      assert has_element?(
+               view,
+               card <> "[data-name='house-style'] [data-testid=ai-pick-off]",
+               words("the agent gets the task without these rules")
+             )
+
+      assert has_element?(
+               view,
+               card <> "[data-name='only-draft'] [data-testid=ai-pick-gone]",
+               words("This site has no live skill of this name, so no agent gets the task.")
+             )
+    end
+  end
+
        ctx do
     stand!(%{"GET /user/repos" => [repository("octo-org/shop")]})
     code = %{"task" => "Fix it", "connection" => "Code", "repository" => "octo-org/shop"}

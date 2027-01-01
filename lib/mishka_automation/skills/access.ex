@@ -67,16 +67,30 @@ defmodule MishkaAutomation.Skills.Access do
 
   @doc """
   `shut/4`, and the named skills that no run of `site_id` finds: no site or global skill of that name has a
-  live version, and no plugin ships it (`missing`, each `%{step:, slug:}`). The same queries.
+  live version, and no plugin ships it (`missing`, each `%{step:, slug:}`), and those that are live and turned
+  off, whose rules every run goes on without (`off`, each `%{step:, slug:, title:}`). The same queries.
   """
   @spec judged([map()], String.t() | nil, String.t(), map() | nil) :: %{
           shut: [map()],
-          missing: [map()]
+          missing: [map()],
+          off: [map()]
         }
   def judged(steps, workflow_id, site_id, viewer) do
     named = for step <- steps, slug <- named(step), do: {step["id"], slug}
     rows = rows(site_id, named |> Enum.map(&elem(&1, 1)) |> Enum.uniq())
-    %{shut: kept_out(named, rows, workflow_id, site_id, viewer), missing: missing(named, rows)}
+
+    %{
+      shut: kept_out(named, rows, workflow_id, site_id, viewer),
+      missing: missing(named, rows),
+      off: off(named, rows)
+    }
+  end
+
+  defp off(named, rows) do
+    for {step, slug} <- named,
+        %{off_at: %DateTime{}, live_version: number, title: title} when is_integer(number) <-
+          [rows[slug]],
+        do: %{step: step, slug: slug, title: title}
   end
 
   defp kept_out(named, rows, workflow_id, site_id, viewer) do
@@ -117,7 +131,7 @@ defmodule MishkaAutomation.Skills.Access do
     |> Ash.Query.for_read(:library, %{site_id: site_id})
     |> Ash.Query.unset([:load, :aggregates, :sort])
     |> Ash.Query.filter(slug in ^slugs)
-    |> Ash.Query.select([:slug, :title, :who, :project_ids, :owner_id, :live_version])
+    |> Ash.Query.select([:slug, :title, :who, :project_ids, :owner_id, :live_version, :off_at])
     |> Ash.read!(authorize?: false)
     |> Map.new(&{&1.slug, &1})
   end

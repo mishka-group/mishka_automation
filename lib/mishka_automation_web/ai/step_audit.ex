@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   | `ai_not_for_owner` | an agent step that names a tool the workflow's owner may not use (`MishkaAutomation.Builder.OwnerReach`): a run that acts as them goes on without it, or ends `no_tools`. A run another person starts has that person's rights, and the words say so |
   | `model_left_out` | a step on a job whose second model did not pass Safety (`MishkaAutomation.Evals.Safety.left_out/2`): that one answers nothing, and the publish goes on. Where the site stops there it is the to-do item `model_unsafe` instead |
   | `ai_skill_kept` | a step names a skill its site keeps for other workflows (`MishkaAutomation.Skills.Access`), as its live version does: it goes on using it. A step that newly names one is the to-do item of the same rule, which holds the publish |
+  | `skill_off` | a step, a coding agent's too, names a skill that is turned off: its runs go on without the rules. Holds nothing |
   | `ai_outside_changes` | an agent step a start from outside reaches, with tools that change something and ask nobody, each named. "Ask before them" (`ask_before/1`) puts them in the step's `ask_before` |
   | `ai_outside_words` | an agent step with tools that reads words from outside the site (`MishkaAutomation.Guard.Ahead`). Such a step asks a person before each tool that changes something or reaches outside (`MishkaAutomation.Guard.Floor`), so it is said in place of `ai_outside_changes` |
   | `ai_no_budget` | a start from outside reaches an AI step, and no budget holds the workflow: none of its own, its project's or the site's (`MishkaAutomation.Budget`). Said once, on the first such step |
@@ -48,8 +49,8 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   then the workflow's owner is read too (one query, and theirs when the viewer is somebody else).
   A start from outside that reaches an AI step asks once whether a budget holds it (one query).
   Safety's word is asked once (one query, two more once a model of a job failed).
-  A step that names a skill asks once whether one is kept for some workflows (one query, and the
-  workflow with its live version then).
+  A step that names a skill asks once whether one is turned off or kept for some workflows (one query, and the
+  workflow with its live version for a kept one).
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -108,7 +109,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
     |> outside(draft)
     |> reading(draft, site_id)
     |> judged(Enum.filter(asking, &people_only?/1), site_id, ctx)
-    |> Kernel.++(kept_skills(List.wrap(draft["steps"]), site_id, ctx))
+    |> Kernel.++(skills(List.wrap(draft["steps"]), site_id, ctx))
     |> Enum.map(&Map.merge(&1, %{level: :warning, editors: [WorkflowKind.key()], priority: 200}))
   end
 
@@ -252,13 +253,40 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
   defp named(settings), do: settings |> Offers.named() |> Offers.of()
 
-  ## A skill kept for other workflows that its live version uses already
+  ## A skill that is turned off, and one kept for other workflows that its live version uses already
 
   # Of every step that takes skills, a coding agent's too.
-  defp kept_skills(_steps, site_id, _ctx) when not is_binary(site_id), do: []
+  defp skills(_steps, site_id, _ctx) when not is_binary(site_id), do: []
 
-  defp kept_skills(steps, site_id, ctx) do
-    for %{live?: true} = kept <- Access.shut(steps, ctx[:id], site_id, ctx[:actor]) do
+  defp skills(steps, site_id, ctx) do
+    %{off: off, shut: shut} = Access.judged(steps, ctx[:id], site_id, ctx[:actor])
+    off_skills(off) ++ kept_skills(shut)
+  end
+
+  defp off_skills(off) do
+    for skill <- off do
+      %{
+        key: "skill-off-#{skill.step}-#{skill.slug}",
+        rule: "skill_off",
+        group: gettext("Steps"),
+        node: skill.step,
+        field: "skills",
+        message:
+          gettext("Its skill \"{$title}\" is turned off, so it works without those rules",
+            title: skill.title
+          ),
+        detail:
+          gettext(
+            "The step does not fail. Every run goes on without the rules of this skill until somebody turns it on again."
+          ),
+        suggestion: gettext("Turn the skill on in the Library, or take it off the step."),
+        fixes: []
+      }
+    end
+  end
+
+  defp kept_skills(shut) do
+    for %{live?: true} = kept <- shut do
       %{
         key: "ai-skill-kept-#{kept.step}-#{kept.slug}",
         rule: "ai_skill_kept",
