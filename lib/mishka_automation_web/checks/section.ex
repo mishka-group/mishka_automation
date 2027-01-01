@@ -13,10 +13,11 @@ defmodule MishkaAutomationWeb.Checks.Section do
 
   `id` (`id/1` of its part), `part` and `context`, on every change of the page's address:
 
-      %{actor:, site_id:, all_sites:, params:}
+      %{actor:, site_id:, all_sites:, params:, numbers:}
 
   `actor` holds their permissions; `site_id` is nil for a master on All sites, where `all_sites` is
-  true; `params` is the address's query as it stands, strings by name. A section names its
+  true; `params` is the address's query as it stands, strings by name; `numbers` is what the page read
+  once for all of them (`t:MishkaAutomationWeb.Checks.Numbers.t/0`), nil until then. A section names its
   parameters in its moduledoc, reads each with a default for a word it does not know, and changes
   one with a link or `go/2`, so an address opens the page as it was seen.
 

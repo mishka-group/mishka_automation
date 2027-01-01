@@ -22,7 +22,12 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   findings stand (`MishkaAutomation.Evals.Packs`, `MishkaAutomation.Evals.PackGates`,
   `MishkaAutomation.Evals.Findings.standing/4`), four queries whatever their number, again when a pack
   changes or a run moved, at most once every two seconds. An open drawer reads its own with them: the
-  workflows that use a pack and how much it found, or a check's week and its newest findings.
+  workflows that use a pack and how much it found, or a check's newest findings. Its last 30 days are
+  the page's (`context.numbers`).
+
+  What a person sets for one check of a pack is asked here with its reason, from its drawer or from
+  `MishkaAutomationWeb.Checks.Care` (`{:check_set, pack, check, change}`, the words of
+  `MishkaAutomationWeb.Checks.PackDrawer.changes/1`).
 
   ## Test ids
 
@@ -62,9 +67,11 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   @spec one_site?() :: true
   def one_site?, do: true
 
-  @doc "Whether the Undo of a message is its own: a pack that was switched off."
+  @doc "Whether the Undo of a message is its own: a pack that was switched off, or a check that was set."
   @spec undoes?(term()) :: boolean()
-  def undoes?(undo), do: match?({:check_pack_on, _key}, undo)
+  def undoes?({:check_pack_on, _key}), do: true
+  def undoes?({:check_set, _key, _id, _before}), do: true
+  def undoes?(_undo), do: false
 
   @doc "Whether the reader of `context` may make a pack, so its head buttons are drawn."
   @spec may_make?(map()) :: boolean()
@@ -221,14 +228,11 @@ defmodule MishkaAutomationWeb.Checks.Packs do
 
   defp asked(_pack, nil, _closed, _most), do: fn -> %{users: nil, all: nil} end
 
-  defp asked(pack, check, %{context: %{actor: actor, site_id: site_id}, finds?: finds?}, _most) do
+  defp asked(_pack, check, %{context: %{actor: actor, site_id: site_id}, finds?: finds?}, _most) do
     name = PackDrawer.name(check)
 
     fn ->
-      %{
-        week: PackGates.week(pack.key, check.name, site_id),
-        newest: if(finds?, do: FindingRows.newest(actor, site_id, %{check: name}, @newest))
-      }
+      %{newest: if(finds?, do: FindingRows.newest(actor, site_id, %{check: name}, @newest))}
     end
   end
 
@@ -295,8 +299,89 @@ defmodule MishkaAutomationWeb.Checks.Packs do
     do:
       changed(socket, key, &Scope.update(&1, :remove_check, %{check_id: id}, &2), :check_removed)
 
+  defp heard(socket, {:check_set, key, id, change}), do: set(socket, key, id, change)
+
+  defp heard(
+         socket,
+         {:answer, "check_set", %{"key" => key, "id" => id, "change" => change} = said}
+       ) do
+    case check(socket, key, id) do
+      {_pack, check} -> set(socket, key, check, change, said["reason"])
+      nil -> gone(socket)
+    end
+  end
+
   defp heard(socket, {:toast_undo, {:check_pack_on, key}}), do: switch_on(socket, key)
+
+  defp heard(socket, {:toast_undo, {:check_set, key, id, before}}),
+    do:
+      changed(
+        socket,
+        key,
+        &Scope.update(&1, :set_check, Map.put(before, :check_id, id), &2),
+        :check_set_back
+      )
+
   defp heard(socket, _message), do: socket
+
+  # What makes a check do less is asked first, with why. The rest is done, and can be taken back.
+  defp set(%{assigns: %{may?: false}} = socket, _key, _id, _change), do: socket
+
+  defp set(socket, key, id, change) do
+    case check(socket, key, id) do
+      nil ->
+        gone(socket)
+
+      {pack, check} ->
+        case {change in PackDrawer.changes(check), PackDrawer.weaker?(change)} do
+          {false, _weaker?} ->
+            Refresh.refresh(socket, &read/1, now: true)
+
+          {true, true} ->
+            asked = %{"key" => key, "id" => id, "change" => change}
+            Section.ask(socket, PackDrawer.set(pack, check, change), "check_set", asked)
+
+          {true, false} ->
+            set(socket, key, check, change, nil)
+        end
+    end
+  end
+
+  defp set(socket, key, %{id: id, security: security?} = check, change, reason) do
+    action = if security? and PackDrawer.weaker?(change), do: :ask_check, else: :set_check
+    given = Map.merge(%{check_id: id, reason: reason}, given(change))
+    done = {:check, action, change, check, undone(check, change)}
+    changed(socket, key, &Scope.update(&1, action, given, &2), done)
+  end
+
+  defp given("strict"), do: %{from: :strict}
+  defp given("own"), do: %{from: :own}
+  defp given("note"), do: %{when_fails: :note}
+  defp given("block"), do: %{when_fails: :own}
+  defp given("back"), do: %{}
+
+  # What its Undo sets: what the change moved, as it was, with the reason it had. A security check has no
+  # Undo: to make it weaker again takes a second person.
+  defp undone(%{security: true}, _change), do: nil
+  defp undone(_check, "back"), do: nil
+  defp undone(_check, "strict"), do: %{from: :own}
+  defp undone(_check, "note"), do: %{when_fails: :own}
+
+  defp undone(%{set: set}, "own"),
+    do: %{from: Profile.named(set["from"]), reason: set["reason"]}
+
+  defp undone(%{set: set}, "block"), do: %{when_fails: :note, reason: set["reason"]}
+
+  defp gone(socket) do
+    Toast.send_toast(:error, gettext("This check is not in the pack any more."))
+    Refresh.refresh(socket, &read/1, now: true)
+  end
+
+  defp check(socket, key, id) do
+    with %{checks: checks} = pack <- pack(socket, key),
+         %{} = check <- Enum.find(checks, &(&1.id == id)),
+         do: {pack, check}
+  end
 
   defp gone(row, actor) do
     case Scope.destroy(row, :destroy, actor) do
@@ -339,6 +424,46 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   defp said(:check_removed, name, _key),
     do: Toast.send_toast(:ok, gettext("The check left the pack \"{$pack}\".", pack: name))
 
+  defp said(:check_set_back, _name, _key),
+    do: Toast.send_toast(:ok, gettext("The check is as it was."))
+
+  defp said({:check, :ask_check, _change, _check, _undo}, _name, _key),
+    do:
+      Toast.send_toast(
+        :info,
+        gettext(
+          "A second person was asked, on a card in Decisions. The check stays as it is until their yes."
+        ),
+        navigate: Routes.decisions_path(),
+        link_label: gettext("Decisions")
+      )
+
+  defp said({:check, :set_check, change, check, undo}, _name, key) do
+    Section.forget(&match?({:check_set, ^key, _id, _before}, &1))
+    undo = if undo, do: [undo: {:check_set, key, check.id, undo}], else: []
+    Toast.send_toast(:ok, set_to(change, PackDrawer.name(check), check), undo)
+  end
+
+  defp set_to("strict", name, _check),
+    do: gettext("\"{$check}\" is on from Strict only, from the next run.", check: name)
+
+  defp set_to("own", name, check),
+    do:
+      gettext("\"{$check}\" is on from {$profile} again.",
+        check: name,
+        profile: Profile.label(check.own.from)
+      )
+
+  defp set_to("note", name, _check),
+    do:
+      gettext("\"{$check}\" only writes down what it finds now, and stops no step.", check: name)
+
+  defp set_to("block", name, _check),
+    do: gettext("\"{$check}\" keeps a step from going on again.", check: name)
+
+  defp set_to("back", name, _check),
+    do: gettext("The question was taken back. \"{$check}\" stays as it is.", check: name)
+
   defp pack(%{assigns: %{packs: packs}}, key), do: Enum.find(packs || [], &(&1.key == key))
 
   defp name(socket, %{key: key, name: own}) do
@@ -363,6 +488,9 @@ defmodule MishkaAutomationWeb.Checks.Packs do
 
   def handle_event("off", %{"key" => key}, socket),
     do: {:noreply, ask(socket, key, &PackDrawer.off/1, "pack_off")}
+
+  def handle_event("set", %{"key" => key, "id" => id, "change" => change}, socket),
+    do: {:noreply, set(socket, key, id, change)}
 
   def handle_event("remove", %{"key" => key}, socket),
     do: {:noreply, ask(socket, key, &PackDrawer.remove/1, "pack_remove")}

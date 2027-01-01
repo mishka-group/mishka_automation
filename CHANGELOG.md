@@ -12,6 +12,17 @@
   - Findings have the view Fixed. A finding that was repaired, let through or stopped with its run says so, and no longer
     stands under New. A finding's drawer leads to its check, its pack, its workflow, its step and its run.
   - An empty list says which view and which filter is empty, with a button to the next place to look.
+  - "Needs you now" stands under the loop: new findings that keep runs waiting, lessons that wait for a yes, prompts that
+    came through shadow, and checks that need a look, each a press from where you settle it. The tabs say how much waits
+    in them.
+  - "Checks that need a look" names the checks that people overrule often, that give no answer, that say yes and no of the
+    same work, that are slow or costly, and that never fail. Each says why, and what you can do.
+  - You can set one check of a pack for your site, a plugin's too: use it from Strict only, or let it only write down what
+    it finds. It asks why, keeps it beside the check, and can be taken back. A security check needs a second person.
+  - A pack and a check show their last 30 days: how often they were asked, failed first, were repaired in the same run, were
+    let pass by a person or gave no answer, and the time and money of it.
+  - A finding says in which round its step repaired it, with what the check said in each round. "Make it an example" puts
+    its run among those that wait to be read on its workflow's eval set.
   - A plugin's section joins one of the tabs or has a tab of its own, and `"checks:sections"` is handed the tabs too.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - Escape in the "Roll back" box of the editor's History closes that box alone, as Cancel does, and asks first once a

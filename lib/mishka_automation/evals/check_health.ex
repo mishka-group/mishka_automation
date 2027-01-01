@@ -73,6 +73,11 @@ defmodule MishkaAutomation.Evals.CheckHealth do
   @spec days() :: pos_integer()
   def days, do: @days
 
+  @doc "The numbers of a check that was never asked."
+  @spec none() :: numbers()
+  def none,
+    do: %{asked: 0, failed: 0, repaired: 0, unknown: 0, cost: nil, ms: 0, found: 0, overruled: 0}
+
   @doc """
   The numbers of every check of `packs` on `site_id`, as the system: two queries, and two more for every
   #{@at_once} checks beyond the first. None for no check.

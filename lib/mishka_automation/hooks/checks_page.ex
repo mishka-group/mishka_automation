@@ -17,6 +17,9 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
 
     * `automation.checks.loop` (10, top): the learning loop, this week
       (`MishkaAutomationWeb.Checks.Loop`);
+    * `automation.checks.needs` (15, top): what waits for the person who looks
+      (`MishkaAutomationWeb.Checks.Needs`);
+    * `automation.checks.care` (17, checks): the checks that need a look (`MishkaAutomationWeb.Checks.Care`);
     * `automation.checks.packs` (20, checks): the packs of checks (`MishkaAutomationWeb.Checks.Packs`),
       which opens the head buttons `automation.checks.new_check` and `automation.checks.new_pack`;
     * `automation.checks.judge` (30, checks): who writes, who judges, and how far the judge may be
@@ -43,7 +46,17 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomationWeb.Checks.{Findings, JudgeCard, Lessons, Loop, Packs, Versions}
+
+  alias MishkaAutomationWeb.Checks.{
+    Care,
+    Findings,
+    JudgeCard,
+    Lessons,
+    Loop,
+    Needs,
+    Packs,
+    Versions
+  }
 
   @page MishkaAutomation.Events.checks_page()
 
@@ -97,6 +110,20 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
         order: 10,
         area: "top",
         component: Loop
+      },
+      %{
+        key: "automation.checks.needs",
+        label: gettext_noop("Needs you now"),
+        order: 15,
+        area: "top",
+        component: Needs
+      },
+      %{
+        key: "automation.checks.care",
+        label: gettext_noop("Checks that need a look"),
+        order: 17,
+        area: "checks",
+        component: Care
       },
       %{
         key: "automation.checks.packs",
