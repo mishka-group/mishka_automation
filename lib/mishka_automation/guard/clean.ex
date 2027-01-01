@@ -152,7 +152,7 @@ defmodule MishkaAutomation.Guard.Clean do
          text = String.replace(text, ["\r\n", "\r"], "\n"),
          {:ok, document} <- Markdown.parse(text),
          [_one | _more] = places <- places(document) do
-      signed(text, places)
+      without(text, places)
     else
       _no_code -> {text, %{}}
     end
@@ -175,7 +175,8 @@ defmodule MishkaAutomation.Guard.Clean do
 
   defp page?(_node), do: false
 
-  defp signed(text, places) do
+  # The text with a numbered sign for each block, and the blocks by their number.
+  defp without(text, places) do
     {rest, _line, signed, blocks} =
       places
       |> Stream.with_index()

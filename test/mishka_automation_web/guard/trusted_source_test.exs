@@ -36,6 +36,18 @@ defmodule MishkaAutomationWeb.Guard.TrustedSourceTest do
   defp webhook(ctx),
     do: Enum.find(Ash.read!(Trigger, ctx.opts), &(&1.workflow_id == ctx.workflow.id))
 
+  defp warehouse(ctx) do
+    MishkaAutomation.create_connection!(
+      %{
+        name: "Warehouse",
+        kind: "api_key",
+        base_url: "https://93.184.215.14",
+        secret: "a-test-value"
+      },
+      ctx.opts
+    )
+  end
+
   defp started(ctx) do
     {:ok, graph} = ctx.workflow.draft |> Document.to_graph() |> Graph.builder()
 
@@ -84,16 +96,7 @@ defmodule MishkaAutomationWeb.Guard.TrustedSourceTest do
   test "a connection is trusted on its page after a question", ctx do
     ctx = flow(ctx, @signed)
 
-    connection =
-      MishkaAutomation.create_connection!(
-        %{
-          name: "Warehouse",
-          kind: "api_key",
-          base_url: "https://93.184.215.14",
-          secret: "a-test-value"
-        },
-        ctx.opts
-      )
+    connection = warehouse(ctx)
 
     {:ok, view, _html} = live(ctx.conn, Routes.connection_path(connection, tab: "settings"))
     refute has_element?(view, "[data-testid=connection-trusted]")
@@ -107,5 +110,28 @@ defmodule MishkaAutomationWeb.Guard.TrustedSourceTest do
 
     view |> element("[data-testid=connection-trust-turn]") |> render_click()
     refute MishkaAutomation.get_connection!(connection.id, ctx.opts).trusted_at
+  end
+
+  test "a master with no site picked trusts a source of any site, and it is that site's", ctx do
+    ctx = flow(ctx, @signed)
+    master = create_user_with_permissions!(["*"])
+    ctx = Map.put(ctx, :conn, log_in(build_conn_for_host(), master))
+
+    view = tab(ctx)
+    view |> element("[data-testid=trigger-trust]") |> render_click()
+    view |> element("[data-testid=trigger-trust-confirm]") |> render_click()
+    assert webhook(ctx).trusted_by_id == master.id
+    assert has_element?(view, "[data-testid=trigger-trusted]")
+
+    connection = warehouse(ctx)
+
+    {:ok, view, _html} =
+      live(ctx.conn, Routes.connection_path(connection, tab: "settings", site: true))
+
+    view |> element("[data-testid=connection-trust-turn]") |> render_click()
+    render_submit(view, "question_confirm", %{})
+
+    assert MishkaAutomation.get_connection!(connection.id, ctx.opts).trusted_by_id == master.id
+    assert has_element?(view, "[data-testid=connection-trusted]")
   end
 end

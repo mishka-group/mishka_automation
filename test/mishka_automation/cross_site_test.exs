@@ -1389,6 +1389,13 @@ defmodule MishkaAutomation.CrossSiteTest do
          [%{"id" => id}] = pack.checks
          Scope.update(pack, :ask_check, %{check_id: id, from: :strict, reason: "Slow."}, actor)
        end, only: :site, control: false},
+      {CheckPack, [:ask_remove_check, :master_ask_remove_check],
+       "asks whether a check may leave another site's pack",
+       fn actor, _home, there ->
+         pack = hd(there.rows[CheckPack])
+         [%{"id" => id}] = pack.checks
+         Scope.update(pack, :ask_remove_check, %{check_id: id, reason: "Slow."}, actor)
+       end, only: :site, control: false},
       {MishkaAutomation.Skill, [:create, :master_create],
        "keeps a skill for a project of another site",
        fn actor, home, there ->

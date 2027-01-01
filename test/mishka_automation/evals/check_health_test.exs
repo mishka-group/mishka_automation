@@ -96,7 +96,8 @@ defmodule MishkaAutomation.Evals.CheckHealthTest do
     {:ok, pack} = Scope.update(pack, :set_check, given, ctx.admin)
     refute List.keymember?(care.(), "text.alt_text", 0)
 
-    {:ok, _off} = Scope.update(pack, :switch_off, %{reason: "It moves."}, ctx.admin)
+    {:ok, pack} = Scope.update(pack, :ask_switch_off, %{reason: "It moves."}, ctx.admin)
+    Ash.update!(pack, %{check_id: "*", yes: true}, action: :check_agreed, authorize?: false)
     assert care.() == []
   end
 end
