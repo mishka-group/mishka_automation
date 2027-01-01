@@ -7,8 +7,8 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
   The rows of the Lessons section of Checks and learning (#338, design board Checks), the template of
   `MishkaAutomation.LessonRow`'s table, one shape a tab:
 
-    * proposed: the lesson, which opens what it comes from, the places it may reach as chips to pick
-      one of, Approve and Dismiss;
+    * proposed: the lesson, which opens what it comes from, the places it may reach to pick one of,
+      Approve and Dismiss;
     * active: the lesson, where it reaches and what it changed in a few words, which opens the rest;
     * retired: the lesson struck through, when it was retired, by whom and why, and Bring back.
 
@@ -18,10 +18,10 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
 
   ## Test ids
 
-  `lessons-row` (with `data-tab`), `lessons-open`, `lessons-place` (its value), `lessons-approve`,
+  `lessons-row` (with `data-tab`), `lessons-open`, `lessons-place`, `lessons-approve`,
   `lessons-dismiss`, `lessons-reach`, `lessons-effect` (`data-verdict`), `lessons-back`,
-  `lessons-tried`,
-  `lessons-loading`, `lessons-empty` (`lessons-empty-next`), `lessons-more`.
+  `lessons-tried`, `lessons-untried`,
+  `lessons-loading`, `lessons-empty` (`lessons-empty-next`), `lessons-none` (`lessons-none-every`), `lessons-more`.
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -32,6 +32,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
 
   alias MishkaAutomation.Learning.{Effect, Lessons, Proposals}
   alias MishkaAutomation.Spend.Words, as: Spend
+  alias MishkaAutomationWeb.Checks.Path
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaAutomationWeb.Trust.When
@@ -63,6 +64,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
       assigns
       |> assign(:loading?, state.loading in [:initial, :loading] and state.loading_type != :more)
       |> assign(:tab, tab(state))
+      |> assign(:kept?, kept?(state))
 
     ~H"""
     <div id={@static.id}>
@@ -84,10 +86,27 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
         />
       </div>
       <.nothing
-        :if={@empty? and !@failed? and !@loading?}
+        :if={@empty? and !@failed? and !@loading? and !@kept?}
         tab={@tab}
         tabs={Lessons.tabs(@state.current_user)}
       />
+      <Components.list_state
+        :if={@empty? and !@failed? and !@loading? and @kept?}
+        status={:empty}
+        title={gettext("No lesson here matches")}
+        text={gettext("Other lessons may stand under the other views.")}
+        testid="lessons-none"
+      >
+        <:action>
+          <Components.action_button
+            phx-click="every"
+            phx-target="#lessons"
+            data-testid="lessons-none-every"
+          >
+            {gettext("Show every lesson")}
+          </Components.action_button>
+        </:action>
+      </Components.list_state>
       <div :if={@state.has_more?} class="mt-2.5 flex" data-testid="lessons-more">
         <Helpers.load_more static={@static} state={@state} myself={@myself} />
       </div>
@@ -100,6 +119,13 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
     given = to_string(Helpers.filter_value(state, :tab))
     Enum.find(Lessons.tabs(), :proposed, &(Atom.to_string(&1) == given))
   end
+
+  defp kept?(state),
+    do:
+      Enum.any?(
+        [:q, :workflow, :step, :worse],
+        &(Helpers.filter_value(state, &1) not in [nil, ""])
+      )
 
   attr(:tab, :atom, required: true)
   attr(:tabs, :list, required: true, doc: "those the person has")
@@ -141,7 +167,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
   defp empty(:proposed) do
     {gettext("No lesson waits for you"),
      gettext(
-       "The nightly job reads what people rejected and proposes new lessons at {$time}, the site's own time.",
+       "A lesson is proposed when people refuse the answers of one step. The nightly job reads them at {$time}, the site's own time, and what it proposes comes here for your yes.",
        time: Calendar.strftime(Time.new!(Proposals.hour(), 0, 0), "%H:%M")
      )}
   end
@@ -154,7 +180,9 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
   defp empty(:retired),
     do:
       {gettext("No lesson is retired"),
-       gettext("Retire a lesson that stopped helping from the Active list.")}
+       gettext(
+         "A lesson that stopped helping is retired from its drawer. It stays here and can come back."
+       )}
 
   @impl true
   def render_item(%{record: %{tab: tab, lesson: lesson}} = assigns) do
@@ -204,27 +232,32 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
         {@lesson.tried.line || gettext("It is being tried on the workflow's examples now.")}
         <span class="text-[#6f6d68]">{trial_cost(@lesson.tried)}</span>
       </p>
+      <p
+        :if={is_nil(@lesson.tried)}
+        class="m-0 mt-1.5 text-[11.5px] font-medium leading-[1.5] text-[#6f6d68]"
+        data-testid="lessons-untried"
+      >
+        {gettext("Not tried on examples. Open it to see why.")}
+      </p>
+      <div class="mt-2"><Path.marks path={Path.lesson(:proposed, @lesson.tried)} small /></div>
       <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
-        <fieldset class="m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-0 p-0">
-          <legend class="float-left me-1 p-0 text-[11px] font-semibold text-[#6f6d68]">
-            {gettext("Reaches")}
-          </legend>
-          <label
-            :for={place <- @lesson.places}
-            title={place.line}
-            class="inline-flex max-w-[220px] cursor-pointer items-center rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[11px] font-semibold text-[#3a382f] has-checked:border-[#c3c1f0] has-checked:bg-[#f2f1fc] has-checked:text-[#4f4bcc] has-focus-visible:outline-2 has-focus-visible:outline-[#4f4bcc] max-[640px]:py-2.5"
+        <label class="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-[#6f6d68] max-[640px]:w-full">
+          <span class="flex-none">{gettext("Reaches")}</span>
+          <select
+            name="to"
+            class="h-[30px] min-w-0 max-w-[320px] cursor-pointer truncate rounded-[9px] border border-[#ecebe6] bg-[#faf9f6] py-0 ps-2.5 pe-8 text-xs font-semibold text-[#3a382f] max-[640px]:h-11 max-[640px]:flex-1"
+            data-testid="lessons-place"
           >
-            <input
-              type="radio"
-              name="to"
+            <option
+              :for={place <- @lesson.places}
               value={place.value}
-              checked={place.value == @lesson.asked}
-              class="sr-only"
-              data-testid={"lessons-place-" <> place.value}
-            />
-            <span class="truncate">{place.name}</span>
-          </label>
-        </fieldset>
+              selected={place.value == @lesson.asked}
+              title={place.line}
+            >
+              {reach(place)}
+            </option>
+          </select>
+        </label>
         <span class="ms-auto inline-flex items-center gap-1.5">
           <button
             type="submit"
@@ -249,6 +282,18 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
     </form>
     """
   end
+
+  # A place by what it is and its name, since a workflow and its project may be called the same.
+  defp reach(%{value: "step", name: name}), do: gettext("this step: {$name}", name: name)
+  defp reach(%{value: "workflow", name: name}), do: gettext("this workflow: {$name}", name: name)
+
+  defp reach(%{value: "repository", name: name}),
+    do: gettext("this repository: {$name}", name: name)
+
+  defp reach(%{value: "project" <> _id, name: name}),
+    do: gettext("the project: {$name}", name: name)
+
+  defp reach(%{name: name}), do: name
 
   attr(:lesson, :map, required: true)
   attr(:tab, :atom, required: true)

@@ -44,6 +44,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
     new_socket =
       socket
       |> assign(assigns)
+      |> assign_new(:editor?, fn -> false end)
       |> assign_new(:choice, fn -> %{} end)
       |> assign_new(:why?, fn -> false end)
       |> assign_new(:refused, fn -> nil end)
@@ -145,7 +146,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   def render(%{look: %{state: :nothing}} = assigns) do
     ~H"""
     <section id={@id} data-testid="publish-examples" data-state="nothing">
-      <.left_out jobs={@look.left_out} />
+      <.left_out jobs={@look.left_out} editor?={@editor?} />
     </section>
     """
   end
@@ -153,7 +154,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   def render(assigns) do
     ~H"""
     <div id={@id}>
-      <.left_out jobs={@look.left_out} />
+      <.left_out jobs={@look.left_out} editor?={@editor?} />
       <section
         class={[box(), box_class(@look)]}
         aria-live="polite"
@@ -259,17 +260,28 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
           >
             {gettext("Publish anyway")}
           </.press>
-          <.way :if={@look.job} to={Routes.settings_path("models")} testid="publish-examples-job">
+          <.way
+            :if={@look.job}
+            editor?={@editor?}
+            to={Routes.settings_path("models")}
+            testid="publish-examples-job"
+          >
             {gettext("Open the jobs of the models")}
           </.way>
           <.way
             :if={@look.state == :unsafe}
+            editor?={@editor?}
             to={Routes.eval_suite_path("safety", "models")}
             testid="publish-examples-safety"
           >
             {gettext("Open Safety")}
           </.way>
-          <.way :if={@look.suite} to={suite_path(@look)} testid="publish-examples-all">
+          <.way
+            :if={@look.suite}
+            editor?={@editor?}
+            to={suite_path(@look)}
+            testid="publish-examples-all"
+          >
             {(@look.state == :tried && gettext("Show all")) || gettext("Open its examples")}
           </.way>
         </div>
@@ -279,6 +291,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   end
 
   attr(:jobs, :list, required: true)
+  attr(:editor?, :boolean, required: true)
 
   defp left_out(assigns) do
     ~H"""
@@ -291,10 +304,14 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
       <h3 class="m-0 text-[13px] font-bold text-[var(--pb-ink,#17161a)]">{out.title}</h3>
       <p class="m-0 text-[var(--pb-text-2,#3a382f)] [overflow-wrap:anywhere]">{out.why}</p>
       <div class="flex flex-wrap gap-2">
-        <.way to={Routes.settings_path("models")} testid="publish-left-out-jobs">
+        <.way editor?={@editor?} to={Routes.settings_path("models")} testid="publish-left-out-jobs">
           {gettext("Open the jobs of the models")}
         </.way>
-        <.way to={Routes.eval_suite_path("safety", "models")} testid="publish-left-out-safety">
+        <.way
+          editor?={@editor?}
+          to={Routes.eval_suite_path("safety", "models")}
+          testid="publish-left-out-safety"
+        >
           {gettext("Open Safety")}
         </.way>
       </div>
@@ -304,12 +321,18 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
 
   attr(:to, :string, required: true)
   attr(:testid, :string, required: true)
+
+  attr(:editor?, :boolean,
+    required: true,
+    doc: "in the builder, a `live_session` of its own that the link loads the page from"
+  )
+
   slot(:inner_block, required: true)
 
   defp way(assigns) do
     ~H"""
     <.link
-      navigate={@to}
+      {if @editor?, do: %{href: @to}, else: %{navigate: @to}}
       class="inline-flex h-9 items-center text-[12px] font-bold text-[var(--pb-focus,#4f4bcc)]"
       data-testid={@testid}
     >

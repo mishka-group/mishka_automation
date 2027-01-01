@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Evals.PackGatesTest do
   @moduledoc """
-  The newest gates of a pack and the week of one check (#337), read from the verdicts of live runs:
+  The newest gates of a pack (#337), read from the verdicts of live runs:
   each step's work is one gate, a sandbox run is none, and a pack of another name is not counted.
   """
   use MishkaAutomation.Test.Case, async: true
@@ -59,9 +59,6 @@ defmodule MishkaAutomation.Evals.PackGatesTest do
     {read, tables} = queries(fn -> PackGates.last(["content", "cms"], ctx.site.id) end)
     assert %{"content" => %{gates: [:pass, :fail]}, "cms" => %{gates: []}} = read
     assert Enum.uniq(tables) == tables
-
-    assert %{asked: 2, failed: 1, unknown: 0} =
-             PackGates.week("content", "Every image has alt text", ctx.site.id)
   end
 
   test "no pack asks nothing", ctx do

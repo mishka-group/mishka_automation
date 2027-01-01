@@ -67,7 +67,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
         change by themselves: an agent changes the open draft through `workflows.apply`
         (`MishkaAutomation.Builder.Agent`, #204), which runs each form's own action;
       * a page's pick or search box, never saved (`Settings.SiteForm`, `Decisions.DeckForm`, `Learning.PromptPick`,
-        `Trust.LedgerSearch`, `Library.Search`, `Library.SourcePick`, `Evals.Page.Search`, `Bots.Search`, `People.Search`, `People.HoldersSearch`, `People.ProjectPick`,
+        `Trust.LedgerSearch`, `Library.Search`, `Library.SourcePick`, `Evals.Page.Search`, `Evals.Page.ChecksSearch`, `Evals.Page.ChecksPick`, `Bots.Search`, `People.Search`, `People.HoldersSearch`, `People.ProjectPick`,
         `Template.Page.SiteForm`, `Hub.Page.ToolSiteForm`, `Workflow.Page.LowerManyForm`,
         `Workflow.Page.MoveForm`);
       * a check that keeps nothing (`Template.Page.AnswersForm`, `StepType.Page.TryForm`,
@@ -96,6 +96,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * **A receipt by its id and the latest ones** (`Receipt :get_by_receipt_id`, `:recent`, #83):
       the hand-written `receipts.read` and `receipts.recent` (`MishkaAutomation.Receipts.Agent`) are
       the one way, and find a receipt that is not saved yet.
+    * **Checks and learning for an agent** (`MishkaAutomation.Checks.Agent`, #420): the hand-written
+      `checks.*` and `lessons.*` are its actions' own.
     * **A theme's copy** (`MishkaAutomation.Theme.Agent`, `MishkaAutomation.ThemeImport`, #215):
       the hand-written `themes.*` tools are its actions' own.
     * **Knowledge's writes with a tool of their own**: a note's add (`KnowledgeNote :add`,
@@ -171,7 +173,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       script language (`ScriptSitesChange :record`), the sites and the servers' caps of memory
       runs (`MemoryAction :control_sites`, `:control_node_cap`), a step type turned on again
       (`StepTypeSwitch :turn_on`), a block on a kind of step lifted (`BlockRule :destroy`),
-      a pack of checks switched off or made smaller (`CheckPack`), and what a check found marked as
+      a pack of checks switched off or made smaller, and one of its checks made weaker
+      (`CheckPack`, `:set_check`, `:ask_check`, #420), and what a check found marked as
       known (`Finding :know`, `:ask_known`, #337): an agent never lets its own work through.
     * `:person`: a connection's secret, which would pass through the agent to be typed
       (`Connection :create`, `:update`), and its removal; a webhook's new secret, handed back once
@@ -384,6 +387,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     MishkaAutomation.Library.Search,
     MishkaAutomation.Library.SourcePick,
     MishkaAutomation.Evals.Page.Search,
+    MishkaAutomation.Evals.Page.ChecksSearch,
+    MishkaAutomation.Evals.Page.ChecksPick,
     MishkaAutomation.Bots.Search,
     MishkaAutomation.People.Search,
     MishkaAutomation.People.HoldersSearch,
@@ -503,6 +508,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {MishkaAutomation.Run.Agent, :all, "a run's answer, hand-written: runs.answer"},
           {MishkaAutomation.Receipts.Agent, :all,
            "the receipts' own tools, hand-written: receipts.read and receipts.recent"},
+          {MishkaAutomation.Checks.Agent, :all,
+           "Checks and learning's own tools, hand-written: checks.packs, .findings, .finding and .week, lessons.active, .read and .propose"},
           {MishkaAutomation.Theme.Agent, :all,
            "a theme's copy, hand-written: themes.export, .compare, .import, .publish and .undo"},
           {MishkaAutomation.ThemeImport, :all,
@@ -1077,6 +1084,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
        :master_switch_off,
        :remove_check,
        :master_remove_check,
+       :set_check,
+       :master_set_check,
+       :ask_check,
+       :master_ask_check,
        :destroy,
        :master_destroy
      ]},

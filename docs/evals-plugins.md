@@ -146,6 +146,14 @@ Register it on `"automation:checks:packs"`, and give each check of it `pack: "ou
 check may name a pack of somebody else, such as the core's `content` and `cms`. With `starts: true` a
 step that starts from Light, Standard or Strict gets the pack too.
 
+A person can set one check of your pack for their site: on from Strict only, or only written down
+(`MishkaAutomation.CheckPack`, `:set_check`). It stands beside your pack, never in it: a new version of your
+package keeps it, and what you changed in the check comes through. With `security: true` it takes two people.
+
+A check is told when it needs a look (`MishkaAutomation.Evals.CheckHealth`, ADR 0103): overruled often, without an
+answer, unsteady, slow, costly, or never failing, over its last 30 days. Say `Verdict.no_result/2` only when your check
+truly could not tell, and keep what it reads within its time, so it does not stand there for nothing.
+
 What a check finds is new or known (`MishkaAutomation.Finding`): known findings stop nothing until they
 get worse. A step type whose output holds records of the CMS says which (`records_of/2`), so the same
 problem of the same record is one finding, and one that was there before the check is known by itself.

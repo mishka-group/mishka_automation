@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.LessonRow do
   @moduledoc """
   The rows of the Lessons section of Checks and learning (#338): the lessons of one tab
-  (`MishkaAutomation.Learning.Lessons.tabs/0`, the table's `tab` filter) on the reader's site, ten at a
+  (`MishkaAutomation.Learning.Lessons.tabs/0`, the table's `tab` filter) on the reader's site, kept to
+  what its other filters say (`MishkaAutomation.Learning.LessonPick`), ten at a
   time, each as `MishkaAutomation.Learning.Lessons.rows/3` shapes it (`lesson`).
 
   It keeps nothing: its read (`Ash.DataLayer.Simple`) hands the data layer the rows of the page it
@@ -57,6 +58,26 @@ defmodule MishkaAutomation.LessonRow do
           visible false
           apply fn query, value, _assigns -> Ash.Query.set_argument(query, :tab, value) end
         end
+
+        filter :q, :text do
+          visible false
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :q, value) end
+        end
+
+        filter :workflow, :text do
+          visible false
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :workflow, value) end
+        end
+
+        filter :step, :text do
+          visible false
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :step, value) end
+        end
+
+        filter :worse, :text do
+          visible false
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :worse, value) end
+        end
       end
 
       pagination do
@@ -96,6 +117,11 @@ defmodule MishkaAutomation.LessonRow do
         default :proposed
         constraints one_of: Lessons.tabs()
       end
+
+      argument :q, :string, constraints: [max_length: 80]
+      argument :workflow, :uuid
+      argument :step, :string, constraints: [max_length: 200]
+      argument :worse, :boolean, default: false
 
       pagination offset?: true,
                  required?: false,
@@ -145,7 +171,8 @@ defmodule MishkaAutomation.LessonRow do
             |> Lessons.rows(tab,
               offset: page[:offset] || 0,
               limit: (page[:limit] || @most) + 1,
-              ids: Reads.ids(query)
+              ids: Reads.ids(query),
+              kept: Map.take(query.arguments, [:q, :workflow, :step, :worse])
             )
             |> Enum.with_index(),
           do: struct(__MODULE__, id: lesson.id, place: place, tab: tab, lesson: lesson)

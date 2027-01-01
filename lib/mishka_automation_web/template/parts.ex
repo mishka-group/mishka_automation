@@ -71,9 +71,10 @@ defmodule MishkaAutomationWeb.Template.Parts do
   @doc """
   What a workflow made from the template begins with, two soft boxes side by side, each its label
   over its value: "Usual cost" ("About $0.02 a run"), left out when the template declares none, and
-  "Starts at" (its level, `MishkaAutomation.Template.start_level/3`).
+  "Starts at" (its level, and why it is 1: `MishkaAutomation.Template.start/3`).
   """
   attr(:level, :integer, default: 1)
+  attr(:why, :any, default: nil)
   attr(:cost, :string, default: nil)
   attr(:class, :string, default: nil)
 
@@ -92,6 +93,13 @@ defmodule MishkaAutomationWeb.Template.Parts do
         <div class="mt-0.5 text-[12.5px] font-bold text-[#17161a]">
           {starts_at(@level)}
         </div>
+        <div
+          :if={@why}
+          class="mt-0.5 text-[11.5px] font-medium text-[#6f6d68] [overflow-wrap:anywhere]"
+          data-testid="template-level-why"
+        >
+          {why_not(@why)}
+        </div>
       </Components.soft>
     </div>
     """
@@ -101,6 +109,22 @@ defmodule MishkaAutomationWeb.Template.Parts do
 
   defp starts_at(_level),
     do: gettext("Level 2: its own approval step asks you before anything is saved or sent")
+
+  defp why_not(:no_yes),
+    do:
+      gettext(
+        "No step of it waits for a person's yes. With an Approval step before everything it changes, it would start at level 2."
+      )
+
+  defp why_not({:changes_first, step}),
+    do:
+      gettext(
+        "\"{$step}\" changes something before a person says yes. With the approval before that step, it would start at level 2.",
+        step: step
+      )
+
+  defp why_not(:saved),
+    do: gettext("Only a template an extension ships can start at level 2.")
 
   @doc """
   What a run of a template costs, as the panel and the Use window say it: what the last runs of the

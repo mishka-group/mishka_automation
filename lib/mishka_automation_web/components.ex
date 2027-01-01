@@ -1039,7 +1039,8 @@ defmodule MishkaAutomationWeb.Components do
   The segmented control: a few views of the same list, the current one white and raised, each
   with an optional count. It never runs past its row: on a narrow phone it scrolls sideways, with
   no bar shown. Each option is `%{value: "running", label: "Running", count: 37}`;
-  a count of `:loading` is drawn as one that is not read yet, and nil draws none.
+  a count of `:loading` is drawn as one that is not read yet, a text as it stands ("2 new"), and nil
+  draws none.
   A press sends `event` with `phx-value-<param>` set to the option's value; an option with a
   `patch` is a link to that address instead, for views the address keeps.
   """
@@ -1394,7 +1395,7 @@ defmodule MishkaAutomationWeb.Components do
       @on && "bg-[#eeedfb] text-[#4f4bcc]",
       !@on && "bg-[#eceae4] text-[#5c5a54]"
     ]}>
-      {Localized.number(@value)}
+      {if is_binary(@value), do: @value, else: Localized.number(@value)}
     </span>
     """
   end

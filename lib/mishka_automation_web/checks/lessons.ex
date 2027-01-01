@@ -8,8 +8,10 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   night proposes them (`MishkaAutomation.Learning.Proposals`), a person approves one and picks how far
   it reaches, and one that stopped helping is retired and can come back.
 
-  The section of the tab Lessons (`MishkaAutomationWeb.Checks.Section`), one site's own. Its address parameter is
-  `lessons`: `proposed` (the first), `active` or `retired`. `lesson` (its id) is the one whose drawer is
+  The section of the tab Lessons (`MishkaAutomationWeb.Checks.Section`), one site's own. Its address parameters are
+  `lessons`: `proposed` (the first), `active` or `retired`; `q`, the words of its search box; `workflow`, `step`
+  (`MishkaAutomation.Learning.LessonPick.step/2`) and `worse`, what the list is kept to, each a chip whose × takes it
+  away (`MishkaAutomationWeb.Checks.Find`). `lesson` (its id) is the one whose drawer is
   open: a press puts it there, and the address opens it again on whichever tab it stands. The rows are a gervaz table
   (`MishkaAutomation.LessonRow`), one a tab; the counts are read off the first paint and again when a
   note or a share request of the site moves, and the table with them.
@@ -27,15 +29,19 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   ## Test ids
 
-  `checks-lessons`, `checks-lessons-tabs`, `checks-lessons-role`,
+  `checks-lessons`, `checks-lessons-tabs`, `checks-lessons-role`, `checks-lessons-knowledge`,
+  `checks-find-lessons`, `checks-lessons-<workflow|step|worse>` (the chips), `checks-lessons-pick-worse`,
+  `checks-lessons-note`, `checks-lessons-runs`,
   `checks-lessons-many`, `checks-lessons-drawer`, `checks-lessons-from`, `checks-lessons-effect`,
-  `checks-lessons-retire`, `checks-lessons-undo`, `checks-lessons-tried`, `checks-lessons-prompt`,
+  `checks-lessons-retire`, `checks-lessons-undo`, `checks-lessons-tried`, `checks-lessons-untried`,
+  `checks-lessons-examples`, `checks-lessons-prompt`,
   `checks-lessons-prompt-says`, `checks-lessons-prompt-adds`, `checks-lessons-prompt-save`; the rows' in `MishkaAutomationWeb.Templates.LessonRows`.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
   require Logger
 
   alias MishkaAutomation.Hub.Error.Raised
@@ -44,28 +50,30 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   alias MishkaAutomation.Learning.{
     Effect,
+    LessonPick,
     LessonReach,
     Lessons,
     PromptForm,
     Prompts,
     Rewrite,
+    Trial,
     Wording
   }
 
-  alias MishkaAutomation.{LessonRow, Topics}
-  alias MishkaAutomationWeb.Checks.{FormWindow, Section}
+  alias MishkaAutomation.{LessonRow, Topics, Workflow}
+  alias MishkaAutomationWeb.Checks.{Find, FormWindow, Path, Section}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.Templates.LessonRows
   alias MishkaAutomationWeb.Trust.When
-  alias MishkaCmsCoreWeb.Live.Admin.{UrlNames, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
 
   @drawer "checks-lesson-drawer"
   @window "checks-lesson-prompt"
-  @names [prefix: "ls", filters: [:tab]]
+  @chips ~w(workflow step worse)
 
   @doc "What it follows beside the page's own: the trials of what was proposed."
   @spec topics(String.t()) :: [String.t()]
@@ -89,33 +97,108 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
        address: nil,
        stands: nil,
        judged: [],
+       tried: nil,
+       examples?: nil,
        rewrite: :none,
        prompt: nil,
        wording: nil,
        round: 0,
        started?: false,
        refresh_due: nil,
-       approved_at: nil
+       approved_at: nil,
+       workflow: nil,
+       step: nil,
+       worse: false,
+       named: %{},
+       pick: nil,
+       choices: nil
      )}
   end
 
   @impl true
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
 
-  def update(%{context: context} = assigns, socket) do
+  def update(%{context: %{params: params} = context} = assigns, socket) do
+    before = kept(socket)
+
     new_socket =
       socket
       |> assign(assigns)
       |> assign(:reads?, Lessons.may_read?(context.actor))
-      |> assign(:tab, tab(context.params["lessons"], Lessons.tabs(context.actor)))
+      |> assign(:tab, tab(params["lessons"], Lessons.tabs(context.actor)))
+      |> Find.follow(params["q"])
+      |> assign(
+        workflow: Helpers.uuid(params["workflow"]),
+        step: step(params["step"]),
+        worse: params["worse"] == "1"
+      )
+      |> kept_anew(before)
       |> first()
-      |> opened(Helpers.uuid(context.params["lesson"]))
+      |> opened(Helpers.uuid(params["lesson"]))
 
     {:ok, new_socket}
   end
 
   defp tab(given, [first | _others] = tabs),
     do: Enum.find(tabs, first, &(Atom.to_string(&1) == given))
+
+  defp step(given) when is_binary(given) do
+    with {workflow_id, step_id} <- given |> String.slice(0, 200) |> LessonPick.parts(),
+         id when is_binary(id) <- Helpers.uuid(workflow_id),
+         do: LessonPick.step(id, step_id)
+  end
+
+  defp step(_none), do: nil
+
+  # What the list is kept to; what a smaller part was approved of since is asked of the active ones alone.
+  defp kept(%{assigns: assigns}),
+    do: %{
+      q: assigns[:q],
+      workflow: assigns.workflow,
+      step: assigns.step,
+      worse: assigns.worse and assigns[:tab] == :active
+    }
+
+  # Another list than `before`: the views are counted again, and the chips named.
+  defp kept_anew(%{assigns: %{started?: started?}} = socket, before) do
+    case kept(socket) do
+      ^before ->
+        socket
+
+      kept ->
+        new_socket = names(socket, Map.take(kept, [:workflow, :step]))
+        if started?, do: Refresh.refresh(new_socket, &read/1, now: true), else: new_socket
+    end
+  end
+
+  # The names of the chips, as the person may read them.
+  defp names(%{assigns: %{named: %{of: of}}} = socket, of), do: socket
+  defp names(socket, %{workflow: nil, step: nil} = of), do: assign(socket, :named, %{of: of})
+
+  defp names(%{assigns: %{context: %{actor: actor}}} = socket, of) do
+    socket
+    |> assign(:named, %{of: of})
+    |> MishkaGervaz.Messages.start_async(:names, fn -> named(of, actor) end)
+  end
+
+  defp named(%{workflow: workflow_id, step: step} = of, %{site_id: site_id} = actor) do
+    {step_of, step_id} = (step && LessonPick.parts(step)) || {nil, nil}
+    ids = [workflow_id, step_of] |> Enum.filter(& &1) |> Enum.uniq()
+
+    workflows =
+      Workflow
+      |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
+      |> Ash.Query.filter(id in ^ids)
+      |> Ash.Query.select([:id, :name, :draft])
+      |> Ash.read!()
+      |> Map.new(&{&1.id, &1})
+
+    %{
+      of: of,
+      workflow: workflows[workflow_id] && workflows[workflow_id].name,
+      step: LessonPick.step_name(workflows[step_of], step_id)
+    }
+  end
 
   defp first(%{assigns: %{reads?: true, context: %{site_id: id}}} = socket) when is_binary(id),
     do: Section.first(socket, &read/1)
@@ -143,8 +226,12 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     MishkaGervaz.Messages.start_async(socket, :lesson, fn -> open(id, tab, actor) end)
   end
 
-  defp read(%{assigns: %{context: %{actor: actor}, lesson: lesson, stands: stands}}) do
-    fn -> %{counts: Lessons.counts(actor), open: lesson && open(lesson.id, stands, actor)} end
+  defp read(%{assigns: %{context: %{actor: actor}, lesson: lesson, stands: stands}} = socket) do
+    kept = kept(socket)
+
+    fn ->
+      %{counts: Lessons.counts(actor, kept), open: lesson && open(lesson.id, stands, actor)}
+    end
   end
 
   # The lesson `id` with what its drawer shows, from the tab it stands on, `first` looked at first.
@@ -161,6 +248,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
           lesson: lesson,
           stands: tab,
           judged: Lessons.judged(id, actor),
+          tried: Trial.of([id], actor.site_id)[id],
+          examples?: lesson.workflow_id && Prompts.examples?(lesson.workflow_id, actor.site_id),
           rewrite: if(tab == :active, do: Rewrite.offer(id, actor), else: :none)
         }
 
@@ -172,6 +261,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   ## What it hears
 
   defp heard(%{assigns: %{started?: false}} = socket, _message), do: socket
+
+  defp heard(socket, {:checks_find, text}), do: Find.typed(socket, text)
 
   # The drawer closed, so the address names no lesson any more.
   defp heard(%{assigns: %{shown: id}} = socket, {:closed, @drawer}) when is_binary(id) do
@@ -382,6 +473,28 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   def handle_event("lessons", %{"tab" => tab}, socket),
     do: {:noreply, Section.go(socket, %{"lessons" => tab})}
 
+  def handle_event("every", _params, socket),
+    do: {:noreply, Section.go(socket, Map.from_keys(["q" | @chips], nil))}
+
+  # The same button again puts its picker away.
+  def handle_event("pick", %{"key" => key}, %{assigns: %{pick: key}} = socket),
+    do: {:noreply, assign(socket, pick: nil, choices: nil)}
+
+  def handle_event("pick", %{"key" => key}, %{assigns: %{reads?: true, tab: tab}} = socket)
+      when key in ["workflow", "step"] do
+    actor = actor(socket)
+    of = if key == "workflow", do: :workflow, else: :step
+
+    new_socket =
+      socket
+      |> assign(pick: key, choices: nil)
+      |> MishkaGervaz.Messages.start_async(:choices, fn ->
+        {key, of |> LessonPick.choices(tab, actor) |> Enum.sort()}
+      end)
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("undo", %{"id" => id}, socket), do: {:noreply, undo(socket, :undo, id)}
 
   def handle_event("open", %{"id" => id}, %{assigns: %{tab: tab}} = socket) do
@@ -467,6 +580,21 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   def handle_async(:lesson, _of_another, socket), do: {:noreply, socket}
 
+  def handle_async(:names, {:ok, %{of: of} = named}, %{assigns: %{named: %{of: of}}} = socket),
+    do: {:noreply, assign(socket, :named, named)}
+
+  def handle_async(:names, _of_another, socket), do: {:noreply, socket}
+
+  def handle_async(:choices, {:ok, {key, choices}}, %{assigns: %{pick: key}} = socket),
+    do: {:noreply, assign(socket, :choices, choices)}
+
+  def handle_async(:choices, {:ok, _of_another}, socket), do: {:noreply, socket}
+
+  def handle_async(:choices, {:exit, _reason}, socket) do
+    Toast.send_toast(:error, gettext("They could not be read. Press it again."))
+    {:noreply, assign(socket, pick: nil, choices: nil)}
+  end
+
   def handle_async(:refresh, {:exit, _reason}, socket),
     do: {:noreply, Refresh.refreshed(socket, &read/1)}
 
@@ -503,6 +631,11 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   @impl true
   def render(assigns) do
+    chips = chips(assigns)
+
+    assigns =
+      assign(assigns, chips: chips, offers: offers(chips), kept: kept(%{assigns: assigns}))
+
     ~H"""
     <div id="lessons" class="scroll-mt-20">
       <Section.card data-testid="checks-lessons">
@@ -524,6 +657,40 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         >
           {gettext("Lessons are notes of Knowledge, which your role does not open.")}
         </p>
+        <div :if={@reads?} class="mt-3 flex max-w-full flex-wrap items-center gap-2">
+          <Find.box of={:lessons} q={@q} round={@find_round} user={@context.actor} />
+          <Section.only
+            :for={{key, text, title} <- @chips}
+            to={Section.path(@context, %{key => nil})}
+            title={title}
+            testid={"checks-lessons-" <> key}
+          >
+            {text}
+          </Section.only>
+          <Components.action_button
+            :if={@tab == :active and !@worse}
+            patch={Section.path(@context, %{"worse" => "1"})}
+            title={gettext("Those since which a smaller part of the answers was approved")}
+            data-testid="checks-lessons-pick-worse"
+          >
+            {gettext("Got worse")}
+          </Components.action_button>
+          <Find.picks
+            offers={@offers}
+            pick={@pick}
+            choices={@choices}
+            user={@context.actor}
+            target={@myself}
+          />
+          <.link
+            :if={SidebarMenu.opens?(@context.actor, "automation.knowledge")}
+            navigate={Routes.knowledge_path(kind: "les")}
+            class="ms-auto text-xs font-bold text-[#4f4bcc] no-underline hover:underline max-[640px]:ms-0 max-[640px]:py-3"
+            data-testid="checks-lessons-knowledge"
+          >
+            {gettext("Open in Knowledge")}
+          </.link>
+        </div>
         <div :if={@reads?} class="mt-[13px]">
           <Components.drawer_note
             :if={@tab == :active and many?(@counts)}
@@ -540,7 +707,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
             id={table(@tab)}
             resource={LessonRow}
             current_user={@context.actor}
-            url_state={url_state(@tab)}
+            url_state={url_state(@tab, @kept)}
           />
         </div>
       </Section.card>
@@ -553,6 +720,9 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         ui={UIAdapter}
       >
         <div :if={@lesson} class="flex flex-col gap-4" data-testid="checks-lessons-drawer">
+          <Components.drawer_section title={gettext("How far it came")}>
+            <Path.marks path={Path.lesson(@stands, @tried)} />
+          </Components.drawer_section>
           <.facts :if={@stands == :active} lesson={@lesson} />
           <Components.drawer_section title={gettext("The answers it comes from")}>
             <Components.drawer_list
@@ -564,20 +734,37 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
             </p>
           </Components.drawer_section>
           <Components.drawer_section
-            :if={@stands == :proposed && @lesson.tried}
+            :if={@tried}
             title={gettext("Tried on the workflow's examples")}
             testid="checks-lessons-tried"
           >
             <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
-              {@lesson.tried.line || gettext("It is being tried now.")}
-              {LessonRows.trial_cost(@lesson.tried)}
+              {@tried.line || gettext("It is being tried now.")}
+              {LessonRows.trial_cost(@tried)}
             </p>
             <Components.action_button
               :if={SidebarMenu.opens?(@context.actor, "automation.evals")}
               class="mt-2"
-              navigate={Routes.eval_suite_path(@lesson.tried.suite_id, "runs") <> "&run=" <> @lesson.tried.run_id}
+              navigate={Routes.eval_suite_path(@tried.suite_id, "runs") <> "&run=" <> @tried.run_id}
             >
               {gettext("Open the run")}
+            </Components.action_button>
+          </Components.drawer_section>
+          <Components.drawer_section
+            :if={@stands == :proposed and is_nil(@tried)}
+            title={gettext("Tried on the workflow's examples")}
+            testid="checks-lessons-untried"
+          >
+            <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
+              {untried(@lesson, @examples?)}
+            </p>
+            <Components.action_button
+              :if={@lesson.workflow_id && SidebarMenu.opens?(@context.actor, "automation.evals")}
+              class="mt-2"
+              navigate={Routes.workflow_path(@lesson.workflow_id, "checks")}
+              data-testid="checks-lessons-examples"
+            >
+              {(@examples? && gettext("See its examples")) || gettext("Make its first examples")}
             </Components.action_button>
           </Components.drawer_section>
           <Components.drawer_section
@@ -595,6 +782,31 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
           >
             {rewrite(@rewrite)}
           </Components.drawer_note>
+          <Components.drawer_section
+            :if={SidebarMenu.opens?(@context.actor, "automation.knowledge")}
+            title={gettext("The same record in Knowledge")}
+          >
+            <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
+              {gettext(
+                "A lesson is a note: its versions, who shared it and the runs that read it are there."
+              )}
+            </p>
+            <div class="mt-2 flex flex-wrap gap-2">
+              <Components.action_button
+                navigate={Routes.knowledge_note_path(@lesson.id)}
+                data-testid="checks-lessons-note"
+              >
+                {gettext("Open the note")}
+              </Components.action_button>
+              <Components.action_button
+                :if={@stands == :active and @lesson.read_by > 0}
+                navigate={Routes.knowledge_note_path(@lesson.id, "runs")}
+                data-testid="checks-lessons-runs"
+              >
+                {gettext("The runs that read it")}
+              </Components.action_button>
+            </div>
+          </Components.drawer_section>
           <Components.drawer_note :if={@stands == :proposed} tone={:info}>
             {gettext("An approved lesson is read by the next run in its reach at once.")}
           </Components.drawer_note>
@@ -709,6 +921,19 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         "It rewrites the instructions so that they say the lesson, and replaces what stands below. Nothing is saved."
       )
 
+  defp untried(%{workflow_id: nil}, _examples?),
+    do: gettext("Its workflow is not known, so there are no examples to try it on.")
+
+  defp untried(_lesson, true),
+    do:
+      gettext("Not tried yet. The night tries what it proposes, one lesson a workflow at a time.")
+
+  defp untried(_lesson, _none),
+    do:
+      gettext(
+        "Not tried: its workflow has no examples yet. With some, a lesson shows what it changes before you say yes."
+      )
+
   defp rewrite({:ok, offer}),
     do:
       gettext(
@@ -794,19 +1019,41 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     end
   end
 
-  defp tab_name(:proposed), do: gettext("Proposed")
+  defp tab_name(:proposed), do: gettext("Waiting for a yes")
   defp tab_name(:active), do: gettext("Active")
   defp tab_name(:retired), do: gettext("Retired")
 
   defp many?(nil), do: false
   defp many?(%{active: active}), do: active > LessonReach.most()
 
-  defp url_state(tab),
-    do:
-      UrlNames.decode(
-        %{"tab" => Atom.to_string(tab)},
-        Routes.checks_path(),
-        LessonRow,
-        @names
-      )
+  # A filter of the table is a word, as an address has it.
+  defp url_state(tab, kept) do
+    worse = if kept.worse, do: "true"
+    %{filters: Map.merge(kept, %{tab: Atom.to_string(tab), worse: worse})}
+  end
+
+  # What the list is not kept to yet. A step is one of a workflow's, so either one is enough.
+  defp offers(chips) do
+    for {key, words} <- [{"workflow", gettext("Workflow")}, {"step", gettext("Step")}],
+        not List.keymember?(chips, key, 0),
+        do: {key, words}
+  end
+
+  defp chips(%{named: named} = assigns) do
+    Enum.filter(
+      [
+        assigns.workflow &&
+          {"workflow",
+           gettext("Workflow: {$workflow}",
+             workflow: named[:workflow] || gettext("one workflow")
+           ), gettext("Show every workflow again")},
+        assigns.step &&
+          {"step", gettext("Step: {$step}", step: named[:step] || gettext("one step")),
+           gettext("Show every step again")},
+        assigns.worse && assigns.tab == :active &&
+          {"worse", gettext("Got worse"), gettext("Show every active lesson again")}
+      ],
+      & &1
+    )
+  end
 end

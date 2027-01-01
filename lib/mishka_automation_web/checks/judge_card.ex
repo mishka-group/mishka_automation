@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
   ## Test ids
 
   `checks-judge`, `checks-judge-writer`, `checks-judge-model`, `checks-judge-change`,
-  `checks-judge-read` (one a rule, `data-state` `counts` or `warns`), `checks-judge-apart` (one a
+  `checks-judge-read` (one a rule, `data-state` `counts` or `warns`) with `checks-judge-mark`, `checks-judge-apart` (one a
   marked answer the judge read otherwise, for who holds all of Automation), `checks-judge-suite`,
   `checks-judge-window`, `checks-judge-save`, `checks-judge-error`.
   """
@@ -237,6 +237,15 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
                 </span>
                 <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]">
                   {said(read)}
+                  <.link
+                    :if={read.missing && @reads?}
+                    navigate={Routes.evals_path()}
+                    class="font-bold text-[#4f4bcc] no-underline hover:underline"
+                    title={gettext("Open the eval set of a workflow and press Read your runs")}
+                    data-testid="checks-judge-mark"
+                  >
+                    {gettext("Mark more answers")}
+                  </.link>
                 </span>
                 <.apart
                   :for={one <- if(@reads?, do: Enum.take(read.disagreed, @apart), else: [])}

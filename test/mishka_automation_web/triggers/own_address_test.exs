@@ -191,6 +191,18 @@ defmodule MishkaAutomationWeb.Triggers.OwnAddressTest do
       on_exit(fn -> Application.delete_env(:mishka_automation, :allow_private_hosts) end)
     end
 
+    test "the same host on another port is another server, on the site's own port it is the site",
+         ctx do
+      id = ctx.site.id
+      host = ctx.site.host
+      own = URI.parse(Application.fetch_env!(:mishka_cms_core, :endpoint).url()).port
+
+      for url <- ["http://#{host}/x", "https://#{host}/x", "http://#{host}:#{own}/x"],
+          do: assert(Origin.own_address?(url, id), url)
+
+      refute Origin.own_address?("http://#{host}:#{own + 1}/x", id)
+    end
+
     test "an address each run would refuse stops the publish, on its step, in the run's words",
          ctx do
       opts = [actor: ctx.admin, tenant: ctx.site.id]

@@ -1072,6 +1072,11 @@ records) is held back at the index instead: its row under "What waits" has "Inde
 note. A private text a person writes by hand into their own notebook is found by them alone, with
 no question.
 
+**A lesson's note and its page (built, #420).** The note of a lesson says above its text that it is one and where it
+stands, with "Open the lesson" for whoever may open Checks and learning. There, a lesson has "Open the note" and the
+list "Open in Knowledge". An agent reads those of a place with `lessons.active`, one with `lessons.read`, and proposes one with `lessons.propose`
+(`MishkaAutomation.Checks.Agent`).
+
 **A lesson in the prompt (built, #339).** "Make it part of the prompt" on an active lesson
 (`MishkaAutomation.Learning.Rewrite`) puts it as the last line of the instructions of the step it came from, in
 the draft of its workflow: a person may say it in their own words first. The instructions are sent as written,

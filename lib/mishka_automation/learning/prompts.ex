@@ -33,9 +33,21 @@ defmodule MishkaAutomation.Learning.Prompts do
   require Ash.Query
   require Ash.Sort
 
-  alias MishkaAutomation.Evals.{Provide, Publish, Trial}
-  alias MishkaAutomation.{EvalSuite, Plugins, PromptShadow, Run, Version, VersionShare, Workflow}
+  alias MishkaAutomation.Evals.{Month, Provide, Publish, Trial}
+
+  alias MishkaAutomation.{
+    EvalCandidate,
+    EvalSuite,
+    Plugins,
+    PromptShadow,
+    Run,
+    Version,
+    VersionShare,
+    Workflow
+  }
+
   alias MishkaAutomation.Learning.{Shadow, Share}
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaCmsCore.Accounts.User
 
@@ -120,8 +132,13 @@ defmodule MishkaAutomation.Learning.Prompts do
     end
   end
 
-  @doc "The suite with the examples of a prompt's workflow, with how many it has and how many are held back, for an `actor` who may read Evals; nil without one."
-  @spec suite(prompt(), map()) :: EvalSuite.t() | nil
+  @doc """
+  The suite with the examples of a prompt's workflow, with how many it has and how many are held back, for
+  an `actor` who may read Evals; nil without one. Its `tried_on` says how many came from what a check
+  found or a person refused (`met`), how many runs wait to be read (`waiting`), and what evals `spent`
+  this month of their `limit`. Three queries.
+  """
+  @spec suite(prompt(), map()) :: map() | nil
   def suite(%{workflow_id: id}, %{site_id: site_id} = actor) do
     EvalSuite
     |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
@@ -131,6 +148,31 @@ defmodule MishkaAutomation.Learning.Prompts do
     |> Ash.Query.aggregate(:held, :count, :cases, query: [filter: expr(held)])
     |> Ash.Query.limit(1)
     |> Ash.read_one!()
+    |> tried_on(actor)
+  end
+
+  defp tried_on(nil, _actor), do: nil
+
+  defp tried_on(%{id: id} = suite, %{site_id: site_id} = actor) do
+    counts =
+      EvalCandidate
+      |> Ash.Query.filter(suite_id == ^id)
+      |> Ash.aggregate!(
+        [
+          {:waiting, :count, query: Ash.Query.filter(EvalCandidate, state == :waiting)},
+          {:met, :count,
+           query:
+             Ash.Query.filter(
+               EvalCandidate,
+               not is_nil(case_id) and why in [:check, :rejected, :changes]
+             )}
+        ],
+        actor: actor,
+        tenant: site_id
+      )
+
+    spent = %{spent: Month.spent(site_id), limit: SiteLimits.eval_month(site_id)}
+    Map.put(suite, :tried_on, Map.merge(counts, spent))
   end
 
   @doc "Whether the workflow `id` has an example that could say how a prompt of it does."

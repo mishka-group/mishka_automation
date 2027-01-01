@@ -121,6 +121,7 @@ defmodule MishkaAutomation.AI.Provider do
         }
 
   @abilities [:tools, :typed_output, :thinking, :prompt_cache, :tool_search, :pictures]
+  @hosts {__MODULE__, :hosts}
 
   guardedstruct do
     field :wire, atom(),
@@ -199,6 +200,24 @@ defmodule MishkaAutomation.AI.Provider do
   @spec fetch(String.t() | nil) :: {:ok, module()} | :error
   def fetch(key), do: MishkaAutomation.Plugins.fetch(:model_providers, key)
 
+  @doc """
+  `ReqLLM.model/1` for a look at a model, with no warning for a `"provider:id"` the catalog does
+  not know: it is handed to ReqLLM as an inline model.
+  """
+  @spec look(ReqLLM.model_input()) :: {:ok, LLMDB.Model.t()} | {:error, term()}
+  def look(spec) when is_binary(spec) do
+    with [name, id] <- String.split(spec, ":", parts: 2),
+         {:error, _unknown} <- LLMDB.model(spec),
+         provider when is_atom(provider) and not is_nil(provider) <-
+           Enum.find(ReqLLM.Providers.list(), &(Atom.to_string(&1) == name)) do
+      ReqLLM.model(%{provider: provider, id: id})
+    else
+      _known_or_unreadable -> ReqLLM.model(spec)
+    end
+  end
+
+  def look(spec), do: ReqLLM.model(spec)
+
   @doc "The wires a row of `module` may pick: its own first, then the others it takes."
   @spec wires(module()) :: [atom()]
   def wires(module) do
@@ -240,7 +259,7 @@ defmodule MishkaAutomation.AI.Provider do
   end
 
   defp thinking_budget(%{thinking: true} = own, module, %{wire: :anthropic} = provider, id) do
-    case provider |> module.spec(id) |> ReqLLM.model() do
+    case provider |> module.spec(id) |> look() do
       {:ok, model} ->
         Map.put(own, :thinking_budget, not ModelHelpers.adaptive_thinking_required?(model))
 
@@ -292,22 +311,38 @@ defmodule MishkaAutomation.AI.Provider do
   # OpenCode Go's Anthropic wire (`/inference/go/anthropic`) is the provider listed at its OpenAI
   # wire (`/inference/go/openai/v1`), not OpenCode Zen (`/zen/v1`).
   defp at_uri(%URI{host: host, path: path}) when is_binary(host) do
-    LLMDB.providers()
-    |> Enum.flat_map(fn
-      %{id: id, base_url: listed} when is_binary(listed) ->
-        case URI.parse(listed) do
-          %URI{host: ^host, path: at} -> [{shared(path, at), id}]
-          _elsewhere -> []
-        end
-
-      _other ->
-        []
-    end)
+    hosts()
+    |> Map.get(host, [])
+    |> Enum.map(fn {at, id} -> {shared(path, at), id} end)
     |> Enum.max_by(&elem(&1, 0), fn -> {0, nil} end)
     |> elem(1)
   end
 
   defp at_uri(_uri), do: nil
+
+  # The addresses of the catalog by host, as `{path, provider}`. Every model call asks for its row's, and the
+  # catalog unpacks each of its few hundred providers to answer, so they are kept for the catalog's revision.
+  defp hosts do
+    %{snapshot_id: revision} = LLMDB.loaded_catalog_revision()
+
+    case :persistent_term.get(@hosts, nil) do
+      {^revision, hosts} ->
+        hosts
+
+      _none_or_older ->
+        hosts = read_hosts()
+        :persistent_term.put(@hosts, {revision, hosts})
+        hosts
+    end
+  end
+
+  defp read_hosts do
+    for %{id: id, base_url: listed} when is_binary(listed) <- LLMDB.providers(),
+        %URI{host: host, path: path} when is_binary(host) <- [URI.parse(listed)],
+        reduce: %{} do
+      hosts -> Map.update(hosts, host, [{path, id}], &(&1 ++ [{path, id}]))
+    end
+  end
 
   defp shared(path, at) do
     [path, at]

@@ -42,6 +42,8 @@ defmodule MishkaAutomation.Knowledge.Lesson do
   card was answered. When the judged step was a coding agent's on a repository, it says which, so the person who
   approves it may pick "This repository" (`MishkaAutomation.Knowledge.NoteScope`).
 
+  `suggest/3` keeps the one an agent proposes of a run (`MishkaAutomation.Checks.Agent`, #420).
+
   Queries: none for an answer that keeps no lesson; else the run with its workflow and version,
   the step it judged, the memory, the repository of its coding task, then the note's own add and its request.
   """
@@ -63,6 +65,7 @@ defmodule MishkaAutomation.Knowledge.Lesson do
 
   @least 10
   @title 80
+  @suggested 5
 
   @doc """
   Keeps the lesson of `answer`, given by `actor` on `card`; `:none` when it holds none, or when it
@@ -146,6 +149,88 @@ defmodule MishkaAutomation.Knowledge.Lesson do
       {:ok, note}
     end
     |> told("the step #{asked.step_id}")
+  end
+
+  @doc """
+  Keeps the lesson an agent proposes for the step `step_id` from `run`, one `actor` may read: `text`, and
+  `why`, what showed it. It waits for a person as every lesson does. `{:ok, note, :there}` for the same
+  words of the same step that wait already or are read already, and `{:error, field, sentence}` when it cannot be
+  one: a sandbox try's, a step the run has not, #{@suggested} that wait for the step, or no memory to keep it in.
+  """
+  @spec suggest(map(), %{step_id: String.t(), text: String.t(), why: String.t()}, map()) ::
+          {:ok, map(), :new | :there} | {:error, atom(), String.t()}
+  def suggest(run, %{step_id: step_id, text: text, why: why}, actor) do
+    text = String.trim(text)
+    of_step = of_step(run, step_id)
+
+    with :ok <- suggestible(run, step_id),
+         nil <- Enum.find(of_step, &(&1.current_version.text == text)),
+         :ok <- room(Enum.count(of_step, &(&1.state == :needs_approval))),
+         {:ok, memory} <- memory(run),
+         {:ok, note} <- learn(suggested(run, step_id, memory, text, why), site(run), actor) do
+      {:ok, note, :new}
+    else
+      %{id: _id} = there -> {:ok, there, :there}
+      {:error, sentence} when is_binary(sentence) -> {:error, :run_id, sentence}
+      {:error, error} -> {:error, :text, refused(error, step_id)}
+      {:error, _field, _sentence} = refused -> refused
+    end
+  end
+
+  defp site(%{workflow: %{site_id: site_id}}), do: site_id
+
+  defp suggestible(%{sandbox: true}, _step_id),
+    do: {:error, :run_id, gettext("A try in the sandbox teaches nothing. Name a live run.")}
+
+  defp suggestible(%{version: %{definition: %{"steps" => steps}}}, step_id) when is_list(steps) do
+    case Enum.any?(steps, &(&1["id"] == step_id)) do
+      true -> :ok
+      false -> {:error, :step_id, gettext("The run has no step of this id.")}
+    end
+  end
+
+  defp suggestible(_run, _step_id),
+    do: {:error, :step_id, gettext("The run has no step of this id.")}
+
+  defp room(waiting) when waiting < @suggested, do: :ok
+
+  defp room(_full),
+    do:
+      {:error, :step_id,
+       gettext("{$count} lessons of this step wait for a person already.", count: @suggested)}
+
+  defp of_step(run, step_id) do
+    KnowledgeNote
+    |> Ash.Query.for_read(:engine_read, %{}, tenant: site(run), authorize?: false)
+    |> Ash.Query.filter(
+      kind == :lesson and state in [:needs_approval, :fresh] and is_nil(archived_at) and
+        about_workflow_id == ^run.workflow_id and about_step_id == ^step_id
+    )
+    |> Ash.Query.select([:id, :state])
+    |> Ash.Query.load(current_version: [:text])
+    |> Ash.read!()
+  end
+
+  defp suggested(run, step_id, memory, text, why),
+    do: %{
+      memory_id: memory.id,
+      workflow_id: run.workflow_id,
+      title: title(text),
+      text: text,
+      source:
+        plain("default", gettext_noop("An agent proposed it from run {$number}: {$why}"),
+          number: Words.number(run),
+          why: why |> String.split() |> Enum.join(" ")
+        ),
+      added_in_run_id: run.id,
+      about_workflow_id: run.workflow_id,
+      about_step_id: step_id,
+      about_repository: repository(run.id, step_id, site(run))
+    }
+
+  defp refused(error, step_id) do
+    Logger.warning("The lesson an agent proposed for #{step_id} was not kept: #{why(error)}")
+    gettext("The lesson could not be kept.")
   end
 
   defp proposed(asked, waiting, run, memory) do

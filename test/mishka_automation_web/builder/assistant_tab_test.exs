@@ -218,7 +218,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
 
         assert has_element?(
                  view,
-                 ~s([data-testid=assistant-trial-run][href="#{Routes.run_path(run["run_id"])}"])
+                 ~s|[data-testid=assistant-trial-run][href="#{Routes.run_path(run["run_id"])}"]:not([data-phx-link])|
                )
       end
 
@@ -420,7 +420,11 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     asked!(view, "Say hello.")
     render_async(view)
     assert has_element?(view, "#{@newest}[data-state=failed]")
-    assert has_element?(view, ~s([data-testid=assistant-budget][href*="trust?budget="]))
+
+    assert has_element?(
+             view,
+             ~s|[data-testid=assistant-budget][href*="trust?budget="]:not([data-phx-link])|
+           )
   end
 
   @tag provider: [prices: %{"stand-in-small" => {"0", "10000"}}], capture_log: true
@@ -436,7 +440,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     render_async(view)
     answer = ctx |> messages() |> Enum.find(&(&1.role == :assistant))
     assert %{state: :failed, note: "[de] " <> _said} = answer
-    link = ~s([data-testid=assistant-budget][href*="budget=#{budget.id}"])
+    link = ~s|[data-testid=assistant-budget][href*="budget=#{budget.id}"]:not([data-phx-link])|
     assert has_element?(view, link)
 
     # Its row as one from before it kept what stopped its call, with the sentence of an English site.

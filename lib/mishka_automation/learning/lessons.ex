@@ -30,7 +30,7 @@ defmodule MishkaAutomation.Learning.Lessons do
   alias MishkaAutomation.Knowledge.{Share, ShareForms}
   alias MishkaAutomation.{KnowledgeNote, KnowledgeNoteVersion}
   alias MishkaAutomation.{KnowledgeShareRequest, People}
-  alias MishkaAutomation.Learning.{Effect, LessonPlaces, LessonReach, Trial}
+  alias MishkaAutomation.Learning.{Effect, LessonPick, LessonPlaces, LessonReach, Trial}
   alias MishkaAutomation.{Project, Scope, Wait, Workflow}
   alias MishkaAutomation.Resources.Changes.KnowledgeShareUndo
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -75,19 +75,20 @@ defmodule MishkaAutomation.Learning.Lessons do
   @spec places(String.t() | map(), map()) :: [LessonPlaces.place()]
   defdelegate places(lesson, actor), to: LessonPlaces
 
-  @doc "How many lessons each of their tabs holds for `actor` on their site. One read."
-  @spec counts(map()) :: %{tab() => non_neg_integer()}
-  def counts(%{site_id: site_id} = actor) do
+  @doc "How many lessons each of their tabs holds for `actor` on their site, of those `kept` leaves. One read."
+  @spec counts(map(), LessonPick.kept()) :: %{tab() => non_neg_integer()}
+  def counts(%{site_id: site_id} = actor, kept \\ %{}) do
     counts = for tab <- tabs(actor), do: {tab, :count, query: on(KnowledgeNote, tab)}
 
     KnowledgeNote
     |> Ash.Query.filter(kind == :lesson)
+    |> LessonPick.keep(kept, actor)
     |> Ash.aggregate!(counts, actor: actor, tenant: site_id)
   end
 
   @doc """
-  The lessons of `tab` for `actor` on their site, the newest first, `limit` from `offset`, or those of
-  `ids` alone. Each as the page draws it: its text, where it came from, and by its tab the request
+  The lessons of `tab` for `actor` on their site, the newest first, `limit` from `offset`, those that
+  `kept` leaves (`t:MishkaAutomation.Learning.LessonPick.kept/0`), or those of `ids` alone. Each as the page draws it: its text, where it came from, and by its tab the request
   with the places a person may pick and what its trial found (`MishkaAutomation.Learning.Trial`),
   where it reaches with what it changed, or why it was retired.
   """
@@ -98,6 +99,7 @@ defmodule MishkaAutomation.Learning.Lessons do
     |> Ash.Query.filter(kind == :lesson)
     |> on(tab)
     |> named(opts[:ids])
+    |> LessonPick.keep(opts[:kept] || %{}, actor)
     |> Ash.Query.sort(sorted(tab))
     |> Ash.Query.offset(opts[:offset] || 0)
     |> Ash.Query.limit(opts[:limit] || @most)
@@ -107,12 +109,14 @@ defmodule MishkaAutomation.Learning.Lessons do
     |> shaped(tab, actor)
   end
 
-  defp on(query, :proposed),
+  @doc "Those of `query`, the lessons, that are on `tab`."
+  @spec on(Ash.Query.t() | module(), tab()) :: Ash.Query.t()
+  def on(query, :proposed),
     do:
       Ash.Query.filter(query, state == :needs_approval and exists(share_requests, state == :open))
 
-  defp on(query, :active), do: Ash.Query.filter(query, state == :fresh)
-  defp on(query, :retired), do: Ash.Query.filter(query, state == :old)
+  def on(query, :active), do: Ash.Query.filter(query, state == :fresh)
+  def on(query, :retired), do: Ash.Query.filter(query, state == :old)
 
   defp named(query, nil), do: query
   defp named(query, ids), do: Ash.Query.filter(query, id in ^ids)
