@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Memory.Keeper do
       (`"automation:step_type_switch:changed"`), and drops the gate row of its site, or of every
       site for a setting of every site (`MishkaAutomation.Memory.Gate.drop/1`); a change of a
       site's memory state also tells `[:mishka_cms, :automation_memory, :gate, :changed]`, and
-      one of the server cap puts it again (`MishkaAutomation.Memory.NodeCap.refresh/0`);
+      one of the server cap puts it again (`MishkaAutomation.Memory.NodeCap.refresh/0`), as one of the
+      model calls at once does on its queue (`MishkaAutomation.Engine.CallCap.refresh/1`);
     * a cancel another node pressed (`MishkaAutomation.Memory.Control.stop/1`), and a master's
       press for this node (`MishkaAutomation.Memory.Control.on_node/2`);
     * every node's numbers (`MishkaAutomation.Memory.Nodes`), which it keeps in its table;
@@ -51,6 +52,8 @@ defmodule MishkaAutomation.Memory.Keeper do
   """
 
   use GenServer
+
+  alias MishkaAutomation.Engine.CallCap
 
   alias MishkaAutomation.Memory.{
     Admission,
@@ -100,6 +103,7 @@ defmodule MishkaAutomation.Memory.Keeper do
 
     Process.send_after(self(), :tick, @tick)
     Process.send_after(self(), :minute, @minute)
+    Process.send_after(self(), :calls, 5 * @tick)
     :telemetry.execute(@gate, %{}, %{scope: :node, id: node(), state: :open, node: node()})
     {:ok, %{flush?: config(:flush), shown: MapSet.new()}}
   end
@@ -129,6 +133,12 @@ defmodule MishkaAutomation.Memory.Keeper do
     Admission.reconcile()
     in_task(&Admission.settle/0)
     Process.send_after(self(), :minute, @minute)
+    {:noreply, state}
+  end
+
+  def handle_info(:calls, state) do
+    in_task(&CallCap.refresh/0)
+    Process.send_after(self(), :calls, @minute)
     {:noreply, state}
   end
 
@@ -182,6 +192,7 @@ defmodule MishkaAutomation.Memory.Keeper do
     if String.starts_with?(key, "automation."), do: Gate.drop(data.site_id || :all)
     if key == Control.state_key(), do: gate_changed(data.site_id)
     if key == NodeCap.key(), do: NodeCap.refresh()
+    if key == CallCap.key(), do: in_task(&CallCap.refresh/0)
     {:noreply, state}
   end
 

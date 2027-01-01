@@ -561,7 +561,8 @@ _Avoid_: concurrency, parallel steps, runs at once (that is how many runs, not s
 
 **Model calls at once**:
 The same for the call lane (`automation.ai.calls_at_once`, 20): how many agents and AI steps of one site wait for a
-model at the same time. Each still counts as a run.
+model at the same time. Each still counts as a run. A master sets the same for a whole server, of every site
+together ("Model calls at once on each server", `automation.calls.node_at_once`, 50).
 _Avoid_: agents at once (a bot's own limit), parallel calls
 
 **Effect**:

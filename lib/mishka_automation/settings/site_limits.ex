@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Runs at once on this site ("on each site" on All sites) | `automation.runs.at_once` | runs | a run as it starts: over it, the run waits its turn (`held`) |
   | Steps at once on this site ("on each site" on All sites) | `automation.runs.steps_at_once` | steps | a run's or a branch's job as it starts: over it, the job snoozes a few seconds (`MishkaAutomation.Engine.Limits.room/1`). A step that waits for a model is none of them |
   | Model calls at once on this site ("on each site" on All sites) | `automation.ai.calls_at_once` | model calls, 1 to 500 | the same, for the agents and AI steps that wait for a model (`MishkaAutomation.Engine.Lane`) |
+  | Model calls at once on each server (on All sites only) | `automation.calls.node_at_once` | model calls, 1 to 1,000 | the limit of the call lane's queue on each server (`MishkaAutomation.Engine.CallCap`), every site together |
   | Workflows that start each other | `automation.runs.event_depth` | workflows in a row, 0 to 10 | a CMS event a run caused (`MishkaAutomation.Engine.Origin`): deeper, it starts nothing |
   | Refused calls before runs are skipped | `automation.runs.refused_before_skip` | refusals in a row, 1 to 100 | a connection refused to a workflow's runs (`MishkaAutomation.Connection.Skips`): that many in a row, its triggers' starts are skipped; a workflow's own wins |
   | A decision card ends after | `automation.cards.ends_after` | hours | a card as it is given (`MishkaAutomation.Decisions.Settings`) |
@@ -82,6 +83,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Engine.CallCap
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Settings.Defaults
   alias MishkaCmsCore.Runtime.Setting
@@ -403,7 +405,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         _nothing -> []
       end
 
-    (own(site_id) ++ Enum.flat_map(added, &built/1))
+    (own(site_id) ++ each_server(site_id) ++ Enum.flat_map(added, &built/1))
     |> Enum.uniq_by(& &1.name)
     |> Enum.sort_by(&{&1.order, &1.name})
   end
@@ -920,6 +922,31 @@ defmodule MishkaAutomation.Settings.SiteLimits do
       }
     ]
   end
+
+  # A server's limit is no site's: only a master sets it, on All sites.
+  defp each_server(nil) do
+    [
+      %Row{
+        name: "calls_on_server",
+        key: CallCap.key(),
+        type: :integer,
+        label: gettext_noop("Model calls at once on each server"),
+        note:
+          gettext(
+            "of every site together, 4 MB of memory each. Advised here: {$advised}, ten for each database connection; above {$most} they wait for the database",
+            advised: CallCap.advised(),
+            most: CallCap.most()
+          ),
+        unit: gettext_noop("model calls"),
+        min: 1,
+        max: CallCap.ceiling(),
+        default: CallCap.shipped(),
+        order: 56
+      }
+    ]
+  end
+
+  defp each_server(_site_id), do: []
 
   # A site raises its own up to what every site has; past that is a master's, for every site.
   defp answer_ceiling(nil, shipped), do: Map.get(shipped.ceilings, :answer_ms, 5_000)

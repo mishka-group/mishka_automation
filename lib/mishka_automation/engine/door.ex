@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Engine.Door do
   @moduledoc """
-  The one way a job of a run or a branch comes in to walk (ADR 0101): its site has room for it
+  The one way a job of a run or a branch comes in to walk (ADR 0105): its site has room for it
   (`MishkaAutomation.Engine.Limits.room/1`), and a job of the call lane takes its turn at the door of this server.
 
   Oban hands a free queue all it can take at once, so after a deploy a wide call lane starts hundreds of jobs in

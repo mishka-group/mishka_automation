@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Engine.Lane do
   @moduledoc """
-  The lane a step runs in (ADR 0101): `:work` for a step that does something here, `:call` for one that
+  The lane a step runs in (ADR 0105): `:work` for a step that does something here, `:call` for one that
   waits for an answer from the network, such as an agent for its model. A step type says its own
   (`MishkaAutomation.StepType`, `:lane`).
 
