@@ -285,8 +285,12 @@ defmodule MishkaAutomation.People.Roster do
     |> words(site_id, args[:q], args[:reader])
     |> project(args[:project])
     |> kind(site_id, args[:kind])
+    |> of_site(args[:site])
     |> ids(args[:ids])
   end
+
+  defp of_site(query, nil), do: query
+  defp of_site(query, site_id), do: Ash.Query.filter(query, site_id == ^site_id)
 
   defp ids(query, nil), do: query
   defp ids(query, ids), do: Ash.Query.filter(query, id in ^ids)
@@ -374,10 +378,12 @@ defmodule MishkaAutomation.People.Roster do
     |> Enum.map(&person/1)
   end
 
-  @doc "Whether `args` (`narrow/3`) leaves people out by words, a project or a kind."
+  @doc "Whether `args` (`narrow/3`) leaves people out by words, a project, a site or a kind."
   @spec narrowed?(map()) :: boolean()
   def narrowed?(args),
-    do: args[:q] not in [nil, ""] or not is_nil(args[:project]) or args[:kind] not in [nil, "all"]
+    do:
+      args[:q] not in [nil, ""] or not is_nil(args[:project]) or not is_nil(args[:site]) or
+        args[:kind] not in [nil, "all"]
 
   @doc "How many people of `site_id` `args` keeps (`narrow/3`). One query."
   @spec matched(String.t() | nil, map()) :: non_neg_integer()

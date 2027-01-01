@@ -52,7 +52,8 @@ defmodule MishkaAutomation.BlockRule do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
-    extensions: [MishkaGervaz.Resource, GuardedStruct.AshResource]
+    extensions: [MishkaGervaz.Resource, GuardedStruct.AshResource],
+    fragments: [MishkaAutomation.Resources.Fragments.SiteFilter]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 

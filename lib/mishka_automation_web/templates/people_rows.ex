@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.Templates.PeopleRows do
     features [:paginate]
   end
 
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, PageFilters, Routes}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.People.{Page, Parts}
   alias MishkaAutomationWeb.Templates.Helpers
@@ -69,6 +69,11 @@ defmodule MishkaAutomationWeb.Templates.PeopleRows do
 
     ~H"""
     <div id={@static.id}>
+      <PageFilters.site
+        table={%{state: @state, static: @static, myself: @myself}}
+        class={["mx-5 mb-3", PageFilters.beside()]}
+        testid="people-site-filter"
+      />
       <div class={Components.card_mode(:frame)}>
         <div class={[
           @grid,

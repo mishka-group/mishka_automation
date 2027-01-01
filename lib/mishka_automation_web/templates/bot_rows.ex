@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Templates.BotRows do
   end
 
   alias MishkaAutomationWeb.Bots.Words
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, PageFilters, Routes}
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.TableTemplate
@@ -61,6 +61,11 @@ defmodule MishkaAutomationWeb.Templates.BotRows do
 
     ~H"""
     <div id={@static.id}>
+      <PageFilters.site
+        table={%{state: @state, static: @static, myself: @myself}}
+        class={["mx-5 mb-3", PageFilters.beside()]}
+        testid="bots-site-filter"
+      />
       <div class={Components.card_mode(:frame)}>
         <div class={[
           @grid,
@@ -102,7 +107,11 @@ defmodule MishkaAutomationWeb.Templates.BotRows do
             </Components.action_button>
           </:action>
         </Components.list_state>
-        <.empty :if={!@loading? and !@failed? and @shown == 0} q={@q} picked={@picked} />
+        <.empty
+          :if={!@loading? and !@failed? and @shown == 0}
+          q={@q}
+          picked={Helpers.filter_value(@state, :site) || @picked}
+        />
       </div>
       <div :if={@more?} class="flex justify-center py-3" data-testid="bots-more">
         <Helpers.load_more

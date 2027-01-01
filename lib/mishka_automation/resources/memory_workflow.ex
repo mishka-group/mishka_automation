@@ -23,7 +23,8 @@ defmodule MishkaAutomation.MemoryWorkflow do
   use Ash.Resource,
     domain: MishkaAutomation,
     extensions: [MishkaGervaz.Resource],
-    primary_read_warning?: false
+    primary_read_warning?: false,
+    fragments: [MishkaAutomation.Resources.Fragments.SiteFilter]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 

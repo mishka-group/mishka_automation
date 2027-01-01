@@ -33,7 +33,10 @@ defmodule MishkaAutomation.Project do
     authorizers: [Ash.Policy.Authorizer],
     extensions: [GuardedStruct.AshResource],
     notifiers: [Ash.Notifier.PubSub],
-    fragments: [MishkaAutomation.Resources.Fragments.ProjectAdmin]
+    fragments: [
+      MishkaAutomation.Resources.Fragments.ProjectAdmin,
+      MishkaAutomation.Resources.Fragments.SiteFilter
+    ]
 
   alias MishkaAutomation.Resources.Changes.{CloseShares, DropBudgets, StillAsOpened}
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}

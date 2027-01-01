@@ -282,6 +282,10 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
         max_page_size 50
       end
 
+      events do
+        relation_filter MishkaAutomationWeb.PageFilters
+      end
+
       url_sync do
         mode :read_only
         params [:filters]

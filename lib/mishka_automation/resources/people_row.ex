@@ -25,7 +25,8 @@ defmodule MishkaAutomation.PeopleRow do
     domain: MishkaAutomation,
     extensions: [MishkaGervaz.Resource],
     authorizers: [Ash.Policy.Authorizer],
-    primary_read_warning?: false
+    primary_read_warning?: false,
+    fragments: [MishkaAutomation.Resources.Fragments.SiteFilter]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
@@ -88,6 +89,10 @@ defmodule MishkaAutomation.PeopleRow do
         pagination MishkaAutomationWeb.People.TablePages
       end
 
+      events do
+        relation_filter MishkaAutomationWeb.PageFilters
+      end
+
       url_sync do
         mode :read_only
         params [:filters]
@@ -113,6 +118,7 @@ defmodule MishkaAutomation.PeopleRow do
       argument :q, :string
       argument :project, :string
       argument :kind, :string
+      argument :site, :uuid
 
       pagination offset?: true,
                  required?: false,
@@ -156,28 +162,18 @@ defmodule MishkaAutomation.PeopleRow do
   """
   @spec read_page(Ash.Query.t(), map()) :: Ash.Query.t()
   def read_page(query, actor) do
-    page = query.page || []
-
-    rows =
+    Reads.page_rows(query, @most, fn offset, limit ->
       for {person, place} <-
-            actor
-            |> Page.rows(args(query), page[:offset] || 0, (page[:limit] || @most) + 1)
-            |> Enum.with_index(),
+            actor |> Page.rows(args(query), offset, limit) |> Enum.with_index(),
           do: struct(__MODULE__, id: person.id, place: place, person: person)
-
-    query
-    |> Ash.DataLayer.Simple.set_data(rows)
-    |> from_first(page)
+    end)
   end
 
   @doc "What `query` keeps the people by, as `MishkaAutomation.People.Roster.narrow/3` takes it."
   @spec args(Ash.Query.t()) :: map()
   def args(query) do
-    [:q, :project, :kind]
+    [:q, :project, :kind, :site]
     |> Map.new(&{&1, Ash.Query.get_argument(query, &1)})
     |> Map.put(:ids, Reads.ids(query))
   end
-
-  defp from_first(query, []), do: query
-  defp from_first(query, page), do: Ash.Query.page(query, Keyword.put(page, :offset, 0))
 end

@@ -87,7 +87,10 @@ defmodule MishkaAutomation.Connection do
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub, MishkaAutomation.Resources.Notifiers.MemoryNotices],
     extensions: [AshOban, GuardedStruct.AshResource],
-    fragments: [MishkaAutomation.Resources.Fragments.ConnectionAdmin]
+    fragments: [
+      MishkaAutomation.Resources.Fragments.ConnectionAdmin,
+      MishkaAutomation.Resources.Fragments.SiteFilter
+    ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 

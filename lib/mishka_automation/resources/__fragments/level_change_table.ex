@@ -280,6 +280,10 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
         max_page_size 50
       end
 
+      events do
+        relation_filter MishkaAutomationWeb.PageFilters
+      end
+
       url_sync do
         mode :read_only
         params [:filters]
@@ -321,12 +325,12 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
   def by_itself(query, _period, _assigns), do: query
 
   @doc """
-  Tells the page the History's Search and kind as the reader set them,
-  `{:trust_history_filter, %{q:, kind:, by_itself:}}`, so Export writes what the table shows.
+  Tells the page the History's Search, site and kind as the reader set them,
+  `{:trust_history_filter, %{q:, site:, kind:, by_itself:}}`, so Export writes what the table shows.
   """
   @spec on_filter(map(), Phoenix.LiveView.Socket.t()) :: {:cont, Phoenix.LiveView.Socket.t()}
   def on_filter(values, socket) do
-    send(self(), {:trust_history_filter, Map.take(values, [:q, :kind, :by_itself])})
+    send(self(), {:trust_history_filter, Map.take(values, [:q, :site, :kind, :by_itself])})
     {:cont, socket}
   end
 end

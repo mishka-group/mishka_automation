@@ -140,6 +140,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   alias MishkaAutomationWeb.{Components, Meanwhile, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Trust.{Budgets, Decide, Page, Parts, Rules, SiteRule}
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, UrlNames, Windows}
   alias MishkaGervaz.Toast
@@ -150,12 +151,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @rule_drawer "trust-rule-drawer"
   @block "trust-block-window"
   @head_read [:mishka_cms, :automation_trust, :head_read]
-  @history_names [prefix: "lc", filters: [:q, :kind, :by_itself]]
-  @history_filters ~w(q kind by_itself)
-  @request_names [prefix: "rq", filters: [:status, :move, :find]]
-  @request_filters ~w(status move find)
+  @history_names [prefix: "lc", filters: [:q, :site, :kind, :by_itself]]
+  @history_filters ~w(q site kind by_itself)
+  @history_kept [:q, :site, :kind, :by_itself]
+  @request_names [prefix: "rq", filters: [:status, :move, :find, :site]]
+  @request_filters ~w(status move find site)
   @trust_page MishkaAutomation.Events.trust_page()
-  @budget_names [prefix: "bg", filters: [:scope]]
+  @budget_names [prefix: "bg", filters: [:scope, :site]]
   @budget_params ~w(view show)
   @model_drawer "trust-model-drawer"
   @budgets_read [:mishka_cms, :automation_trust, :budgets_read]
@@ -222,8 +224,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @impl true
   def handle_params(params, uri, socket) do
     tab = Helpers.pick(params["tab"], Parts.tabs(), nil)
-    names = @history_filters ++ @request_filters ++ @budget_params
-    own = params |> Helpers.address(names) |> readable()
+    names = Enum.uniq(@history_filters ++ @request_filters ++ @budget_params)
+    own = params |> Helpers.address(names, ["site"]) |> readable()
     requests = Map.take(own, @request_filters)
     view = Helpers.pick(params["view"], Budgets.Parts.views(), "month")
     show = Helpers.pick(params["show"], Budgets.Parts.chips(), "all")
@@ -231,10 +233,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     new_socket =
       socket
       |> assign(tab: tab, params: own)
-      |> assign(history_filters: %{q: own["q"], kind: own["kind"], by_itself: own["by_itself"]})
+      |> assign(history_filters: Map.new(@history_kept, &{&1, own[to_string(&1)]}))
       |> assign(history_state: UrlNames.decode(own, uri, LevelChange, @history_names))
       |> assign(request_state: UrlNames.decode(requests, uri, Wait, @request_names))
-      |> assign(budget_state: budget_state(show, uri), budget_show: show)
+      |> assign(budget_state: budget_state(show, own["site"], uri), budget_show: show)
       |> budget_view(view)
       |> budget_asked(params)
       |> scrolled(tab, uri)
@@ -410,9 +412,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   ## Budgets
 
-  defp budget_state(show, uri) do
+  defp budget_state(show, site, uri) do
     scope = (show != "all" && show) || nil
-    UrlNames.decode(%{"scope" => scope}, uri, Budget, @budget_names)
+    UrlNames.decode(%{"scope" => scope, "site" => site}, uri, Budget, @budget_names)
   end
 
   # A view the address names is read once the page is connected: a new view starts from its grey
@@ -881,11 +883,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     {:noreply, new_socket}
   end
 
-  def handle_event("export", _params, %{assigns: %{writing: nil}} = socket) do
-    user = socket.assigns.current_user
+  def handle_event("export", _params, %{assigns: %{writing: nil} = assigns} = socket) do
+    user = history_reader(assigns.current_user, assigns.history_filters[:site])
 
     new_socket =
-      case MishkaAutomation.make_ledger_export(export_args(socket.assigns.history_filters),
+      case MishkaAutomation.make_ledger_export(export_args(assigns.history_filters),
              actor: user,
              tenant: user.site_id
            ) do
@@ -913,6 +915,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     to = if query == "", do: Routes.trust_path(), else: Routes.trust_path() <> "?" <> query
     push_patch(socket, Keyword.put(opts, :to, to))
   end
+
+  # The file holds what the list shows: of the one site a master on All sites keeps it to.
+  defp history_reader(%{site_id: nil} = master, "" <> site_id),
+    do: AdminSite.acting(master, site_id)
+
+  defp history_reader(user, _site), do: user
 
   defp export_args(filters) do
     kind = Helpers.pick(text(filters[:kind]), LevelChangeTable.kinds(), nil)
@@ -1165,6 +1173,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   end
 
   def handle_info(:trust_head, socket), do: {:noreply, read_head(socket)}
+
+  def handle_info({:page_filter, "site", value}, socket),
+    do: {:noreply, requests_patch(socket, %{"site" => value})}
 
   def handle_info({:trust_history_filter, values}, socket),
     do: {:noreply, assign(socket, :history_filters, values)}

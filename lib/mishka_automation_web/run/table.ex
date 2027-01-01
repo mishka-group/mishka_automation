@@ -109,7 +109,7 @@ defmodule MishkaAutomationWeb.Run.Table do
   """
   @spec names() :: keyword()
   def names,
-    do: [prefix: "rn", filters: [:q, :state, :project, :by, :mode, :range, :workflow, :x]]
+    do: [prefix: "rn", filters: [:q, :state, :site, :project, :by, :mode, :range, :workflow, :x]]
 
   @doc """
   The address's parameters for the table, with the values of the `:filter` parts packed into `x`

@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
     features [:filter, :paginate]
   end
 
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, PageFilters}
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaAutomationWeb.Trust.{Cells, Charts, Request, When}
   alias MishkaCmsCore.Localized
@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
 
     ~H"""
     <div id={@static.id} class="@container" data-testid="trust-request-table">
-      <.filter_bar :if={@bar?} state={@state} kept?={@kept?} />
+      <.filter_bar :if={@bar?} state={@state} static={@static} myself={@myself} kept?={@kept?} />
 
       <div class={Components.card_mode(:frame)}>
         <div class={[
@@ -179,7 +179,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
   end
 
   defp kept?(state) do
-    Enum.any?([:find, :status, :move], &Helpers.filter_value(state, &1))
+    Enum.any?([:find, :site, :status, :move], &Helpers.filter_value(state, &1))
   end
 
   defp bar?(%{fixed_filters: %{workflow: _workflow}}), do: false
@@ -187,6 +187,8 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
   defp bar?(_no_state), do: false
 
   attr(:state, :map, required: true)
+  attr(:static, :any, required: true)
+  attr(:myself, :any, required: true)
   attr(:kept?, :boolean, required: true)
 
   defp filter_bar(assigns) do
@@ -313,6 +315,11 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
             <Components.glyph name="search" size={15} />
           </span>
         </form>
+        <PageFilters.site
+          table={%{state: @state, static: @static, myself: @myself}}
+          class={PageFilters.beside()}
+          testid="trust-request-site"
+        />
         <button
           :if={@kept?}
           type="button"
@@ -557,7 +564,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
       |> assign(:kept?, bar?(state) and kept?(state))
 
     ~H"""
-    <.filter_bar :if={@bar?} state={@state} kept?={@kept?} />
+    <.filter_bar :if={@bar?} state={@state} static={@static} myself={@myself} kept?={@kept?} />
     <div class="mk-late" data-testid="trust-request-skeleton">
       <.skeleton_row :for={width <- @skeleton} grid={@grid} width={width} />
     </div>

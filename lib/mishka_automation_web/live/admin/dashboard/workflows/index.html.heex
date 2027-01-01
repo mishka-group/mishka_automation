@@ -156,6 +156,7 @@ SPDX-License-Identifier: Apache-2.0
         >
           <PageFilters.filter table={table} name={:q} testid="workflows-filter-q" />
           <.more_filters params={@params}>
+            <PageFilters.site table={table} testid="workflows-filter-site" />
             <PageFilters.filter table={table} name={:project} testid="workflows-filter-project" />
             <PageFilters.filter table={table} name={:owner} testid="workflows-filter-owner" />
             <PageFilters.filter table={table} name={:level} testid="workflows-filter-level" />

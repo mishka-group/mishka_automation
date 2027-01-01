@@ -68,7 +68,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   @window "people-access-window"
   @table "people-table"
-  @names [prefix: "pp", filters: [:q, :project, :kind]]
+  @names [prefix: "pp", filters: [:q, :project, :site, :kind]]
   @kinds ~w(all makers approvers)
 
   @impl true
@@ -76,7 +76,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     new_socket =
       socket
       |> assign(page_title: gettext("People"), context: %{actor: socket.assigns.current_user})
-      |> assign(params: %{}, q: nil, project: nil, kind: "all", url_state: nil)
+      |> assign(params: %{}, q: nil, project: nil, site: nil, kind: "all", url_state: nil)
       |> assign(top: nil, numbers: nil, projects: [{gettext("All projects"), "all"}], max_runs: 1)
       |> assign(manager?: false, failed?: false, form_round: 0)
       |> assign(heard: Heard.none(), none_heard: Heard.none())
@@ -109,8 +109,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   def handle_params(params, uri, socket) do
     new_socket =
       socket
-      |> assign(params: Map.take(params, ~w(q project filter)))
+      |> assign(params: Map.take(params, ~w(q project site filter)))
       |> assign(q: Helpers.search_text(params["q"]), project: Helpers.uuid(params["project"]))
+      |> assign(site: Helpers.id(params["site"]))
       |> assign(kind: Helpers.pick(params["filter"], @kinds, "all"))
       |> url_state(uri)
       |> read()
@@ -120,12 +121,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   # What the address keeps, as the table reads it: only what is valid of it.
   defp url_state(socket, uri) do
-    %{q: q, project: project, kind: kind} = socket.assigns
+    %{q: q, project: project, site: site, kind: kind} = socket.assigns
 
     kept =
       for {name, value} when is_binary(value) and value != "all" <- [
             {"q", q},
             {"project", project},
+            {"site", site},
             {"kind", kind}
           ],
           into: %{},
@@ -294,6 +296,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     {:noreply, new_socket}
   end
 
+  def handle_info({:page_filter, "site", value}, socket),
+    do: {:noreply, go(socket, %{"site" => value})}
+
   def handle_info({:people_project, project}, socket) do
     new_socket =
       case Helpers.uuid(project) == socket.assigns.project do
@@ -435,7 +440,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
           url_state={@url_state}
           total={(@top && @top.kinds["all"]) || 0}
           max_runs={@max_runs}
-          narrowed?={Roster.narrowed?(%{q: @q, project: @project, kind: @kind})}
+          narrowed?={Roster.narrowed?(%{q: @q, project: @project, site: @site, kind: @kind})}
           kind={@kind}
           kinds={(@top && @top.kinds) || %{}}
           q={@q}

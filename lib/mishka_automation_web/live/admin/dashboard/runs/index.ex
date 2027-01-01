@@ -70,7 +70,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   @path "/admin/dashboard/automation/runs"
   @table "runs-table"
   @export_window MishkaAutomation.Hooks.RunsPage.export_window()
-  @filters ~w(q state project by mode workflow)
+  @filters ~w(q state site project by mode workflow)
   @form_filters ~w(q state by mode)
 
   @impl true
@@ -98,7 +98,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   @impl true
   def handle_params(params, uri, socket) do
     keys = ["range" | @filters] ++ Enum.map(socket.assigns.parts.filter, & &1.key)
-    own = Helpers.address(params, keys, ~w(project workflow))
+    own = Helpers.address(params, keys, ~w(site project workflow))
     names = Keyword.put(Table.names(), :defaults, %{"range" => "today"})
 
     url_state =

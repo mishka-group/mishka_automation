@@ -28,10 +28,10 @@ defmodule MishkaAutomationWeb.Templates.TrustBudgetRows do
   use MishkaCmsCoreWeb.TableTemplate
 
   table_template do
-    features [:paginate]
+    features [:filter, :paginate]
   end
 
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, PageFilters}
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaAutomationWeb.Trust.Budgets.Cells
   alias MishkaCmsCoreWeb.TableTemplate
@@ -59,6 +59,12 @@ defmodule MishkaAutomationWeb.Templates.TrustBudgetRows do
 
     ~H"""
     <div id={@static.id} data-testid="trust-budget-table">
+      <PageFilters.site
+        table={%{state: @state, static: @static, myself: @myself}}
+        class={["mb-2.5", PageFilters.beside()]}
+        testid="trust-budget-site-filter"
+      />
+
       <div :if={@loading?} class="mk-late flex flex-col gap-3" data-testid="trust-budget-skeleton">
         <.skeleton />
       </div>

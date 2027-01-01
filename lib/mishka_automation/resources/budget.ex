@@ -71,7 +71,8 @@ defmodule MishkaAutomation.Budget do
       MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook,
       MishkaAutomation.Resources.Notifiers.TellHeld
     ],
-    extensions: [MishkaGervaz.Resource]
+    extensions: [MishkaGervaz.Resource],
+    fragments: [MishkaAutomation.Resources.Fragments.SiteFilter]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
@@ -197,6 +198,10 @@ defmodule MishkaAutomation.Budget do
         type :load_more
         page_size 20
         max_page_size 50
+      end
+
+      events do
+        relation_filter MishkaAutomationWeb.PageFilters
       end
 
       url_sync do

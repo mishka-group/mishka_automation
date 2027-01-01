@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Templates.MemoryRows do
     features [:filter, :paginate]
   end
 
-  alias MishkaAutomationWeb.{Components, Design, Routes}
+  alias MishkaAutomationWeb.{Components, Design, PageFilters, Routes}
   alias MishkaAutomationWeb.Control.MemoryNumbers
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
@@ -114,6 +114,11 @@ defmodule MishkaAutomationWeb.Templates.MemoryRows do
             <Components.glyph name="search" size={15} />
           </span>
         </div>
+        <PageFilters.site
+          table={%{state: @state, static: @static, myself: @myself}}
+          class={PageFilters.beside()}
+          testid="memory-site-filter"
+        />
       </form>
 
       <div class="overflow-x-auto">

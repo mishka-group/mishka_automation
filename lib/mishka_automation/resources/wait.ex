@@ -52,6 +52,7 @@ defmodule MishkaAutomation.Wait do
     extensions: [AshOban, MishkaAutomation.Hub.AgentRules],
     fragments: [
       MishkaAutomation.Resources.Fragments.LevelRequestTable,
+      MishkaAutomation.Resources.Fragments.SiteFilter,
       MishkaAutomation.Resources.Fragments.WaitLevel,
       MishkaAutomation.Resources.Fragments.RunRecordPolicies,
       # Track D

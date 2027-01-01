@@ -23,11 +23,11 @@ defmodule MishkaAutomationWeb.Templates.TrustRuleRows do
   use MishkaCmsCoreWeb.TableTemplate
 
   table_template do
-    features [:paginate]
+    features [:filter, :paginate]
   end
 
   alias MishkaAutomation.PlainWords
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, PageFilters}
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaAutomationWeb.Trust.{Cells, When}
   alias MishkaCmsCoreWeb.TableTemplate
@@ -55,6 +55,12 @@ defmodule MishkaAutomationWeb.Templates.TrustRuleRows do
 
     ~H"""
     <div id={@static.id} data-testid="trust-rule-table">
+      <PageFilters.site
+        table={%{state: @state, static: @static, myself: @myself}}
+        class={["mb-2.5", PageFilters.beside()]}
+        testid="trust-rule-site-filter"
+      />
+
       <div :if={@loading?} class="mk-late flex flex-col gap-1.5" data-testid="trust-rule-skeleton">
         <span :for={_ <- 1..3} class="h-11 rounded-[11px] bg-white/10"></span>
       </div>

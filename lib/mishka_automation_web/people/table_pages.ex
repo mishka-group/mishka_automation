@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.People.TablePages do
   @moduledoc """
   How the People table (`MishkaAutomation.PeopleRow`) counts its people: only a list narrowed by
-  words, a project or a kind has a total of its own ("10 of 14 match"), the whole list's is in the
+  words, a project, a site or a kind has a total of its own ("10 of 14 match"), the whole list's is in the
   numbers at the top of the page (`MishkaAutomation.People.Tiles`). A list that ends on the page
   read is counted from its rows, and "Show more" keeps the total, so one count is read when a
   narrowed list starts afresh and holds more than a page, and again after a change moved its rows.

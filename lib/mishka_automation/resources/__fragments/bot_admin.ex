@@ -122,6 +122,10 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
         max_page_size 60
       end
 
+      events do
+        relation_filter MishkaAutomationWeb.PageFilters
+      end
+
       url_sync do
         enabled true
         mode :read_only

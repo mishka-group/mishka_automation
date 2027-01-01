@@ -44,7 +44,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
   alias MishkaGervaz.Table.Web.Live, as: Table
   alias MishkaGervaz.Toast
 
-  @names [prefix: "bo", filters: [:q, :state]]
+  @names [prefix: "bo", filters: [:q, :site, :state]]
   @states ~w(all awake asleep held)
   @window "bot-window"
 
@@ -55,7 +55,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
     new_socket =
       socket
       |> assign(page_title: gettext("Bots"), reader: user, numbers: nil, url_state: nil)
-      |> assign(q: nil, state: "all", form_round: 0, making?: false)
+      |> assign(q: nil, site: nil, state: "all", form_round: 0, making?: false)
       |> assign(reads?: Page.may_read?(user), may_write?: Page.may_write?(user))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
@@ -70,17 +70,27 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
   @impl true
   def handle_params(params, uri, socket) do
     q = Helpers.search_text(params["q"])
+    site = Helpers.id(params["site"])
     state = Helpers.pick(params["state"], @states, "all")
 
     kept =
-      Map.reject(%{"q" => q, "state" => state}, fn {_key, value} -> value in [nil, "all"] end)
+      Map.reject(%{"q" => q, "site" => site, "state" => state}, fn {_key, value} ->
+        value in [nil, "all"]
+      end)
 
-    {:noreply,
-     assign(socket, q: q, state: state, url_state: UrlNames.decode(kept, uri, Bot, @names))}
+    new_socket =
+      assign(socket,
+        q: q,
+        site: site,
+        state: state,
+        url_state: UrlNames.decode(kept, uri, Bot, @names)
+      )
+
+    {:noreply, new_socket}
   end
 
-  defp go(%{assigns: %{q: q, state: state}} = socket, changes) do
-    %{"q" => q, "state" => state}
+  defp go(%{assigns: %{q: q, site: site, state: state}} = socket, changes) do
+    %{"q" => q, "site" => site, "state" => state}
     |> Map.merge(changes)
     |> Enum.reject(fn {_key, value} -> value in [nil, "", "all"] end)
     |> Enum.sort()
@@ -146,6 +156,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
 
     {:noreply, new_socket}
   end
+
+  def handle_info({:page_filter, "site", value}, socket),
+    do: {:noreply, go(socket, %{"site" => value})}
 
   def handle_info({:form_saved, :create, %Bot{} = bot}, socket) do
     new_socket =

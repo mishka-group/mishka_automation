@@ -122,6 +122,7 @@ defmodule MishkaAutomation.Workflow do
     ],
     fragments: [
       MishkaAutomation.Resources.Fragments.WorkflowAdmin,
+      MishkaAutomation.Resources.Fragments.SiteFilter,
       # Track G
       MishkaAutomation.Resources.Fragments.WorkflowStepTypes,
       # Track C
@@ -361,7 +362,7 @@ defmodule MishkaAutomation.Workflow do
 
     read :master_list do
       description "Reads the workflows of every site at once: a master on All sites."
-      multitenancy :bypass
+      multitenancy :bypass_all
       pagination offset?: true, countable: true, default_limit: 20, required?: false
 
       argument :per_state, :integer do

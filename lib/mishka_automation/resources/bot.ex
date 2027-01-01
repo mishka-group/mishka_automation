@@ -39,7 +39,10 @@ defmodule MishkaAutomation.Bot do
     authorizers: [Ash.Policy.Authorizer],
     extensions: [AshOban, GuardedStruct.AshResource],
     notifiers: [Ash.Notifier.PubSub, MishkaAutomation.Resources.Notifiers.CountBots],
-    fragments: [MishkaAutomation.Resources.Fragments.BotAdmin]
+    fragments: [
+      MishkaAutomation.Resources.Fragments.BotAdmin,
+      MishkaAutomation.Resources.Fragments.SiteFilter
+    ]
 
   use Gettext, backend: MishkaCmsCore.Gettext
 

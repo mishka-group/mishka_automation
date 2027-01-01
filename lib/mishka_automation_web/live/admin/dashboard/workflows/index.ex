@@ -110,12 +110,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   @new_window "new-workflow-window"
   @run_window "run-window"
   @bulk_window "bulk-window"
-  @params ~w(q project owner level trigger version state sort view scope page per)
-  @filters ~w(q project owner level trigger version state)
+  @params ~w(q site project owner level trigger version state sort view scope page per)
+  @filters ~w(q site project owner level trigger version state)
   @form_filters ~w(q level trigger version)
   @names [
     prefix: "wf",
-    filters: [:q, :project, :owner, :level, :trigger, :version, :state],
+    filters: [:q, :site, :project, :owner, :level, :trigger, :version, :state],
     template: {"view", %{"lanes" => :workflow_lanes, "board" => :workflow_board}},
     page: "page",
     page_size: "per",
@@ -156,7 +156,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   @impl true
   def handle_params(params, uri, socket) do
-    own = Params.address(params, @params, ~w(project owner))
+    own = Params.address(params, @params, ~w(site project owner))
     # Written each time: a table that is given no order keeps the one it has.
     drawn = drawn(own)
     url_state = drawn |> UrlNames.decode(uri, Workflow, @names) |> Map.put(:sort, sort(drawn))

@@ -30,7 +30,7 @@ defmodule MishkaAutomationWeb.Templates.TrustHistoryRows do
     features [:filter, :paginate]
   end
 
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, PageFilters}
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaAutomationWeb.Trust.{Cells, History}
   alias MishkaCmsCoreWeb.TableTemplate
@@ -69,7 +69,10 @@ defmodule MishkaAutomationWeb.Templates.TrustHistoryRows do
       |> assign(:skeleton, @skeleton)
       |> assign(:q, Helpers.filter_value(state, :q))
       |> assign(:kind, Helpers.filter_value(state, :kind))
-      |> assign(:kept?, Enum.any?([:q, :kind, :by_itself], &Helpers.filter_value(state, &1)))
+      |> assign(
+        :kept?,
+        Enum.any?([:q, :site, :kind, :by_itself], &Helpers.filter_value(state, &1))
+      )
       |> assign(:kinds, Cells.kind_options())
       |> assign(:fixed?, fixed?(state))
 
@@ -109,6 +112,11 @@ defmodule MishkaAutomationWeb.Templates.TrustHistoryRows do
             {label}
           </option>
         </select>
+        <PageFilters.site
+          table={%{state: @state, static: @static, myself: @myself}}
+          class={PageFilters.beside()}
+          testid="trust-history-site"
+        />
       </form>
 
       <div class={Components.card_mode(:frame)}>

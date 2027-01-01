@@ -50,7 +50,8 @@ defmodule MishkaAutomation.LevelChange do
     authorizers: [Ash.Policy.Authorizer],
     fragments: [
       MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies,
-      MishkaAutomation.Resources.Fragments.LevelChangeTable
+      MishkaAutomation.Resources.Fragments.LevelChangeTable,
+      MishkaAutomation.Resources.Fragments.SiteFilter
     ]
 
   postgres do

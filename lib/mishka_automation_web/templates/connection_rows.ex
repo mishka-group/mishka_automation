@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
     features [:filter, :paginate]
   end
 
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, PageFilters}
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Frame}
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCore.Localized
@@ -74,6 +74,7 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
       |> assign(:look, Helpers.filter_value(state, :look) || "all")
       |> assign(:counts, Map.get(state.filter_counts || %{}, :look) || %{})
       |> assign(:segments, @segments)
+      |> assign(:filtered?, filtered?(state))
 
     ~H"""
     <div id={@static.id} class="@container" data-testid="connections-table">
@@ -127,6 +128,11 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
             </span>
           </label>
         </fieldset>
+        <PageFilters.site
+          table={%{state: @state, static: @static, myself: @myself}}
+          class={PageFilters.beside()}
+          testid="connections-site"
+        />
       </form>
 
       <div class="overflow-x-auto">
@@ -172,17 +178,17 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
             data-testid="connections-empty"
           >
             <span class="flex h-11 w-11 items-center justify-center rounded-[13px] bg-[#f2f1ec] text-[#5c5a54]">
-              <Components.glyph name={(filtered?(@q, @look) && "search") || "key"} size={20} />
+              <Components.glyph name={(@filtered? && "search") || "key"} size={20} />
             </span>
             <div class={["text-base font-semibold text-[#17161a]", Components.space_font()]}>
-              {(filtered?(@q, @look) && gettext("No connection matches")) ||
+              {(@filtered? && gettext("No connection matches")) ||
                 gettext("No connection yet")}
             </div>
             <div class="max-w-[420px] text-xs font-medium text-[#6f6d68]">
               {empty_text(@q, @look)}
             </div>
             <button
-              :if={filtered?(@q, @look)}
+              :if={@filtered?}
               type="button"
               phx-click="clear_filters"
               phx-target={@myself}
@@ -356,7 +362,10 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
   defp narrow_hidden, do: @narrow_hidden
   defp tight_hidden, do: @tight_hidden
 
-  defp filtered?(q, look), do: not is_nil(q) or look != "all"
+  defp filtered?(state),
+    do:
+      Enum.any?([:q, :site], &Helpers.filter_value(state, &1)) or
+        Helpers.filter_value(state, :look) not in [nil, "all"]
 
   defp segment_count(value, value), do: "bg-[#eeedfb] text-[#4f4bcc]"
   defp segment_count(_value, _look), do: "bg-[#ebeae5] text-[#6f6d68]"
