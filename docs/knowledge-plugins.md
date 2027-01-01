@@ -156,7 +156,7 @@ use MishkaAutomation.Test.KnowledgeSourceCase,
 
 A capturing source keeps once what it fetches, as a note; the note is then the truth. One door
 takes a capture from anything (`MishkaAutomation.Knowledge.Capture.start/4`: the Knowledge page, a
-bot, later the AI step) and walks the board's five steps. The input reaches `check/1` and
+bot, later the AI step) and walks the steps of a capture. The input reaches `check/1` and
 `fetch/2` with atom keys: the common `url`, `text`, `media_id`, `from`, `title`, `number`, and the
 ones the source names in `inputs`. **Tested:**
 

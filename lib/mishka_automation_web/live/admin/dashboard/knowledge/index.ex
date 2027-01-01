@@ -47,7 +47,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     * With a memory of a linked system picked, the Notes say its pages are searched where they
       are, and Add a note is not offered: such a memory keeps no notes.
     * Capture (#237) saves a link, a text, a file or a chat message through
-      `MishkaAutomation.Knowledge.Capture.start/4`; its five steps light up as the job reaches
+      `MishkaAutomation.Knowledge.Capture.start/4`; its steps light up as the job reaches
       them, and once it asks, a press of This workflow, The project, Only me or The whole site
       places the note (`Capture.place/4`); when the press alone does not say which memory or
       workflow, a window asks (`MishkaAutomation.Knowledge.Page.CapturePlaceForm`). Cancel
