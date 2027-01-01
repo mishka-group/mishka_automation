@@ -85,6 +85,7 @@ defmodule MishkaAutomation.StepType.Http do
     memory: true,
     reads_when: %{method: [nil, "GET", "HEAD"]},
     outcomes: ["ok"],
+    words: :outside,
     settings: MishkaAutomation.StepType.Http.Settings
 
   import MishkaCmsCore.Localized, only: [plain: 3]
@@ -447,6 +448,14 @@ defmodule MishkaAutomation.StepType.Http do
     |> MishkaAutomation.list_sendable_connections!()
     |> Enum.map(&{to_string(&1.name), to_string(&1.name)})
   end
+
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
+  @impl MishkaAutomation.StepType
+  @doc "The status is a number."
+  def typed(_settings), do: %{"status" => %{"number" => true}}
 
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do

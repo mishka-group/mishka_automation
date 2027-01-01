@@ -304,6 +304,16 @@ defmodule MishkaAutomation.Decisions.Card do
       derives: "validate(optional=[boolean])",
       doc: "Whether its step says that it is urgent."
 
+    field :may_vouch, boolean(),
+      derives: "validate(optional=[boolean])",
+      doc:
+        "Whether its yes may be \"I read it, go on\", which lets the rest of the run go by its level (`MishkaAutomation.Guard.Floor`)."
+
+    field :touched, list(map()),
+      derives: "validate(optional=[list])",
+      doc:
+        "The marks of words from outside its step read (`MishkaAutomation.Guard.Words`), for the card to say whose words it asks about."
+
     field :sandbox_for, String.t(),
       derives: "validate(optional=[string, max_len=40])",
       doc:

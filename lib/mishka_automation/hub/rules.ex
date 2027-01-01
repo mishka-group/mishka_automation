@@ -43,7 +43,9 @@ defmodule MishkaAutomation.Hub.Rules do
       line naming the plugin, until the plugin is fixed (`MishkaAutomation.Helpers.Chain.run/2`).
     * `verdict/4`, from what the request already holds: the caller's key (`read_only`, its
       `rules`, source `:key`), its MCP (`reads_only`, its `rules`, source `:mcp`), the hub's own
-      rule that a caller who is not staff only reads (source `:hub`), and the Ash rule of the
+      rule that a caller who is not staff only reads (source `:hub`), for a run that read words from
+      outside the site that it asks before a call that reaches outside or cannot be taken back (source `:outside`,
+      `MishkaAutomation.Guard.Floor`), and the Ash rule of the
       tool's action (`MishkaAutomation.Hub.AgentRules`, source `:ash`, read from the compiled
       resource), and a derived tool's own `rule` (`MishkaAutomation.Hub.Tool`, ADR 0026, source
       `:plugin`): its extension's default, which the site may make stricter and never looser.
@@ -126,6 +128,7 @@ defmodule MishkaAutomation.Hub.Rules do
   require Logger
 
   alias MishkaAutomation.{BlockRule, Events, ToolChange, Topics}
+  alias MishkaAutomation.Guard.Floor
   alias MishkaAutomation.Helpers.Chain
   alias MishkaAutomation.Hub.{AgentRules, Caller, Group, Rule}
   alias MishkaAutomation.Hub.Rules.{Kept, OnRecord, StaysLive}
@@ -714,14 +717,16 @@ defmodule MishkaAutomation.Hub.Rules do
   @doc """
   The hub's own rules for `caller` through `group`, besides the kept and the plugins' ones: the
   key's (`read_only` and its `rules`, source `:key`), the MCP's (`reads_only` and its `rules`,
-  source `:mcp`), and that a caller who is not staff only reads (source `:hub`).
+  source `:mcp`), that a caller who is not staff only reads (source `:hub`), and that a run which read words
+  from outside asks before a call that reaches outside or cannot be taken back (source `:outside`,
+  `MishkaAutomation.Guard.Floor`).
   """
   @spec of_caller(Caller.t(), Group.t() | nil) :: [Rule.t()]
   def of_caller(%Caller{} = caller, group) do
     key = Enum.map(caller.rules, &%{&1 | source: :key})
     key = if caller.read_only, do: [reads(:key) | key], else: key
     hub = if Caller.staff?(caller), do: [], else: [reads(:hub)]
-    hub ++ of_group(group) ++ key
+    hub ++ of_group(group) ++ key ++ Floor.rules(caller.origin)
   end
 
   @doc "The rules of `group` (an MCP's `reads_only` and its `rules`, source `:mcp`)."

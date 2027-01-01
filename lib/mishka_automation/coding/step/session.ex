@@ -411,6 +411,10 @@ defmodule MishkaAutomation.Coding.Step.Session do
   def ended_text(outcome, %{"why" => why}) when outcome != "ok", do: why
   def ended_text(_outcome, _output), do: nil
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     opts = [trusted: settings.trusted, outside: outside?(settings, data)]

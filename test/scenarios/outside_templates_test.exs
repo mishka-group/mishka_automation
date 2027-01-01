@@ -86,6 +86,7 @@ defmodule MishkaAutomation.Scenarios.OutsideTemplatesTest do
 
       answers!(ctx, "Two pages need a look.")
       run = run!(ctx, made!(ctx, "site_audit", ctx.answers, 4))
+      run = answer!(ctx, run, @approved)
       assert run.state == :succeeded
 
       {wrote, _system} = asked(ctx)
@@ -314,6 +315,7 @@ defmodule MishkaAutomation.Scenarios.OutsideTemplatesTest do
 
       workflow = made!(ctx, "review_pull", Map.put(ctx.answers, "most", 1_000), 4)
       run = run!(ctx, workflow, event("opened", false))
+      run = answer!(ctx, run, @approved)
       assert run.state == :succeeded
       assert sent(@comment) == %{"body" => review}
 

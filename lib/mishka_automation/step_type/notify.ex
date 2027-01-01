@@ -164,6 +164,10 @@ defmodule MishkaAutomation.StepType.Notify do
         do: {user.id, %{name: MishkaAutomation.People.shown(user, nil)}}
       )
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, %{site_id: site_id, run_id: run_id} = context)
       when is_binary(site_id) and is_binary(run_id) do

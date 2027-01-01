@@ -30,6 +30,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Guard.Floor
   alias MishkaAutomation.Hub.{Asked, Servers}
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.Handed
@@ -42,12 +43,14 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   @doc """
   The decision of the `pending` calls (`%{"id", "tool", "arguments"}`) of turn `turn`, for a step
   with `settings` and the engine's `context`. `facts` is each tool's name and effect
-  (`MishkaAutomation.AI.StepType.Agent.Tools.facts/1`), and `cap` the cap the step reaches with
-  this turn (`MishkaAutomation.AI.StepType.Agent.Turn.cap/3`), nil while it may go on.
+  (`MishkaAutomation.AI.StepType.Agent.Tools.facts/1`). `at` is where the step stands: `:cap`, the cap it reaches
+  with this turn (`MishkaAutomation.AI.StepType.Agent.Turn.cap/3`), nil while it may go on, and `:unread`, the marks
+  of words from outside its calls ask for (`MishkaAutomation.AI.StepType.Agent.Tools.unread/1`).
   """
-  @spec decision([map()], pos_integer(), struct(), map(), map(), String.t() | nil) :: map()
-  def decision(pending, turn, settings, context, facts \\ %{}, cap \\ nil) do
+  @spec decision([map()], pos_integer(), struct(), map(), map(), map()) :: map()
+  def decision(pending, turn, settings, context, facts \\ %{}, at \\ %{}) do
     tools = tools(pending, facts)
+    marks = at[:unread] || []
 
     %{
       kind: "approval",
@@ -57,7 +60,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
       chips: chips(tools),
       look: pending |> Enum.map(&Map.take(&1, ["tool", "arguments"])) |> Handed.look(place()),
       first: first(tools),
-      then: then_ends(cap),
+      then: then_ends(at[:cap]),
+      touched: marks,
       proof: [
         %{"text" => gettext("Turn"), "value" => Integer.to_string(turn), "tone" => "ok"},
         %{
@@ -75,6 +79,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
       answered_by: answered_by(settings.answered_by, context[:actor]),
       expires_at: expires_at(context, settings.timeout_hours)
     }
+    |> Map.merge(Floor.card(marks, :agent))
   end
 
   # What a yes holds to of the outside servers' tools the calls ask for; nil with none.

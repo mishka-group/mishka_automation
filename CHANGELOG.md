@@ -10,6 +10,19 @@
     took skills.
   - The Audit says when a step names a skill that is not on the site or has no live version, and holds the publish.
     Before, the run failed at that step.
+  - A run knows which of its values somebody outside the site wrote: a webhook, a sent form, a visitor's comment, an
+    issue, a page it read. Its page and the card in Decisions say so, with who wrote it when that is known ("This step
+    read words from outside the site: Nina, through "Read an issue""), and the next workflow it starts knows it too. A
+    label out of a list, a yes or no, a number and a date are clean again.
+  - A step that sends such words on, or does with them what cannot be taken back, asks a person first at every level, and its
+    card says why. "I read it, go on" on the card lets the rest of that run go by its level. An agent with tools that read
+    such words asks before each tool that changes something or reaches outside, whatever the tool's rule, and when they
+    started the run it reads only what a signed-out visitor of the site may.
+  - The Audit says when a step gives words from outside to an agent with tools, and when a workflow that runs in memory would
+    send them on.
+  - Classify and Extract read words from outside by themselves with more care: an answer that does not fit is asked for once
+    more and then a person looks at it. Extract can hold a list to the answers you name. What a visitor of the page does not
+    see (hidden markup, comments, letters with no width) reaches no model, and a key in the text does not either.
   - Escape in the "Roll back" box of the editor's History closes that box alone, as Cancel does, and asks first once a
     note is typed. Before, the whole of History closed. It needs the mishka_cms_builder after 0.0.6-alpha.4.
   - Each search for people finds them by the words of their name or address ("lena fischer"): who is told, who answers,

@@ -249,6 +249,7 @@ defmodule MishkaAutomation.Memory do
       script_ms: gate.script_ms,
       script_mb: gate.script_mb,
       depth: opts[:depth] || 0,
+      touched: opts[:touched] || [],
       started_by_kind: opts[:started_by_kind],
       start_key: opts[:start_key] || "trigger",
       start_type: opts[:start_type],

@@ -674,7 +674,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   # `turns` hold this one, so a cap they reach already ends the step once its calls ran.
   defp asking(turn, turns, settings, context, plan, new) do
     cap = cap(settings, turns, most(context))
-    decision = Review.decision(turn.pending, turn.turn, settings, context, Tools.facts(plan), cap)
+    at = %{cap: cap, unread: Tools.unread(plan)}
+    decision = Review.decision(turn.pending, turn.turn, settings, context, Tools.facts(plan), at)
     log = left_out(plan, turns, context) ++ turn_lines(new)
     {:ok, %{wait: %{decision: decision}, log: log}}
   end
