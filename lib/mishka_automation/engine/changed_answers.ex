@@ -34,6 +34,7 @@ defmodule MishkaAutomation.Engine.ChangedAnswers do
   alias MishkaAutomation.Engine.{Actor, Data, Origin, Step}
   alias MishkaAutomation.Evals.AnswerShape
   alias MishkaAutomation.Evals.Check.AnswerShape, as: Rule
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Trust.Gate
 
   @engine %{private: %{ash_oban?: true}}
@@ -212,6 +213,8 @@ defmodule MishkaAutomation.Engine.ChangedAnswers do
         "run" => Data.run(run)
       }
 
+      read = Words.read_by(step, Words.given(input, run.data))
+
       context =
         Step.given(
           %{
@@ -220,7 +223,7 @@ defmodule MishkaAutomation.Engine.ChangedAnswers do
             visit: 1,
             attempt: 1,
             key: "answer_change:#{row.id}",
-            origin: Origin.of_run(run)
+            origin: run |> Origin.of_run() |> Origin.marked(read)
           },
           person
         )

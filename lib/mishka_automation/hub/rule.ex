@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Hub.Rule do
       `:outside` for an agent, `:workflow` for a workflow's tool step); no scope is everywhere;
     * `source`: who said it, set by the hub when it reads the rule, never by whoever declares it:
       `:ash` (an action's own, `MishkaAutomation.Hub.AgentRules`), `:hub` (the hub's own: a caller
-      who is not staff), `:master` (All sites), `:site`, `:mcp`, `:key`, `:plugin`
+      who is not staff), `:outside` (a run read words from outside, `MishkaAutomation.Guard.Floor`), `:master` (All sites), `:site`, `:mcp`, `:key`, `:plugin`
       (`"hub:rules"`), and in a verdict `:policy` (the site's Runs alone / Asks first / Never) or
       `:default` (the tool's own default).
   """

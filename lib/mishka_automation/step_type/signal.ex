@@ -49,6 +49,8 @@ defmodule MishkaAutomation.StepType.Signal do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Resources.Actions.SignalTriggers
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.Helpers
@@ -125,6 +127,10 @@ defmodule MishkaAutomation.StepType.Signal do
 
   def sandbox_warnings(_settings, _context), do: []
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     with {:ok, run} <- run_of(context[:run_id]),
@@ -163,20 +169,22 @@ defmodule MishkaAutomation.StepType.Signal do
              )
            ]
          },
-         effects: effects(heard, payload, depth)
+         effects:
+           effects(heard, payload, depth, context[:origin] |> Origin.from() |> Origin.touched())
        }}
     end
   end
 
-  defp effects([], _payload, _depth), do: []
+  defp effects([], _payload, _depth, _touched), do: []
 
-  defp effects(heard, payload, depth),
+  defp effects(heard, payload, depth, touched),
     do: [
       %{
         payload: %{
           "trigger_ids" => Enum.map(heard, & &1.id),
           "data" => payload,
-          "depth" => depth
+          "depth" => depth,
+          "touched" => touched
         }
       }
     ]
@@ -193,6 +201,7 @@ defmodule MishkaAutomation.StepType.Signal do
         event_id: key,
         payload: payload["data"] || %{},
         depth: payload["depth"],
+        touched: Words.from(payload["touched"]),
         once: true
       })
 

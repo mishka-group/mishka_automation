@@ -479,7 +479,8 @@ defmodule MishkaAutomation.Test.AssistantWishes do
       wish(
         :unseen,
         "news_by_mail",
-        {:run, %{turns: [{:text, "Line 1"}], ends: :succeeded}},
+        # A mail made of a page somebody outside wrote waits for a person's yes.
+        {:run, %{turns: [{:text, "Line 1"}], ends: :waits}},
         "Every morning at 8 read https://example.com/news, write three sentences about it, and send it to me by e-mail.",
         [
           ready(),

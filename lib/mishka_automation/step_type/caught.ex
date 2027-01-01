@@ -42,6 +42,10 @@ defmodule MishkaAutomation.StepType.Caught do
     end
   end
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: %{fail: true} = settings}, context) do
     report(:fell_back, settings, context)

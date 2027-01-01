@@ -83,6 +83,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.HeldIssues do
       ]
     ]
 
+  @impl StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(_params, %{sandbox: true}), do: taken([], nil)
 

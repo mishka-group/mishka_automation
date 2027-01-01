@@ -85,6 +85,10 @@ defmodule MishkaAutomation.StepType.Approval do
   def timeout_outcome(%{on_timeout: "fail"}), do: :error
   def timeout_outcome(_settings), do: "rejected"
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: settings}, %{resume: resume}), do: answer(resume, settings)
 

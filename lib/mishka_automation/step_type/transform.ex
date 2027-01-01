@@ -182,6 +182,13 @@ defmodule MishkaAutomation.StepType.Transform do
   @doc "Every value it sets."
   def card_values(output), do: Handed.ordered(output)
 
+  @impl MishkaAutomation.StepType
+  @doc "A length is a number."
+  def typed(%{"set" => %{} = set}),
+    do: for({name, %{"length" => _path}} <- set, into: %{}, do: {name, %{"number" => true}})
+
+  def typed(_settings), do: %{}
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, _context),
     do: {:ok, %{outcome: "ok", output: made(settings, data)}}

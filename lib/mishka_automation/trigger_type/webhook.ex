@@ -21,6 +21,7 @@ defmodule MishkaAutomation.TriggerType.Webhook do
     settings: MishkaAutomation.Workflow.Trigger.Webhook,
     icon: "link",
     started_by: :webhook,
+    words: :outside,
     source: "webhook",
     example: "/webhooks/automation/<id>/<token>"
 

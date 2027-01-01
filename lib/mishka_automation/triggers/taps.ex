@@ -301,20 +301,20 @@ defmodule MishkaAutomation.Triggers.Taps do
 
       site_id ->
         {keys, answering} = listeners(event, site_id)
-        hear(keys, answering, event, site_id, data, Origin.of_meta(meta))
+        hear(keys, answering, event, site_id, data, meta)
         {:reply, answered(answering, event, site_id, data, meta)}
     end
   end
 
-  defp hear([], nil, event, site_id, _data, _origin),
+  defp hear([], nil, event, site_id, _data, _meta),
     do: told(event, site_id, :not_listening, 0)
 
-  defp hear([], _answering, _event, _site_id, _data, _origin), do: :ok
+  defp hear([], _answering, _event, _site_id, _data, _meta), do: :ok
 
-  defp hear(keys, _answering, event, site_id, data, origin) do
+  defp hear(keys, _answering, event, site_id, data, meta) do
     {linked, own} = Enum.split_with(keys, &Follow.key?/1)
     followed(linked, event, site_id, data)
-    switched_on(own, event, site_id, data, origin)
+    switched_on(own, event, site_id, data, meta)
   end
 
   defp answered(nil, _event, _site_id, data, _meta), do: data
@@ -344,22 +344,22 @@ defmodule MishkaAutomation.Triggers.Taps do
     end
   end
 
-  defp switched_on([], event, site_id, _data, _origin), do: told(event, site_id, :followed, 0)
+  defp switched_on([], event, site_id, _data, _meta), do: told(event, site_id, :followed, 0)
 
-  defp switched_on(keys, event, site_id, data, origin) do
+  defp switched_on(keys, event, site_id, data, meta) do
     case Switch.on?(site_id) do
       false -> told(event, site_id, :off, 0)
-      true -> deep_enough(keys, event, site_id, data, origin)
+      true -> deep_enough(keys, event, site_id, data, {Origin.of_meta(meta), meta})
     end
   end
 
-  defp deep_enough(keys, event, site_id, data, nil),
-    do: hand_over(keys, event, site_id, data, nil)
+  defp deep_enough(keys, event, site_id, data, {nil, meta}),
+    do: hand_over(keys, event, site_id, data, meta)
 
-  defp deep_enough(keys, event, site_id, data, origin) do
+  defp deep_enough(keys, event, site_id, data, {origin, meta}) do
     case Origin.too_deep(origin, Origin.limit(site_id)) do
       :ok ->
-        hand_over(keys, event, site_id, data, origin)
+        hand_over(keys, event, site_id, data, meta)
 
       {:too_deep, depth, limit} ->
         MishkaAutomation.Triggers.DeepStops.count(site_id, event)
@@ -377,9 +377,10 @@ defmodule MishkaAutomation.Triggers.Taps do
     end
   end
 
-  defp hand_over(keys, event, site_id, data, origin) do
+  defp hand_over(keys, event, site_id, data, meta) do
+    meta = %{site_id: site_id, origin: Origin.of_meta(meta), actor: meta[:actor]}
+
     task = fn ->
-      meta = %{site_id: site_id, origin: origin}
       queued = Enum.sum_by(keys, &Events.heard(&1, data, meta))
       told(event, site_id, :queued, queued)
     end
