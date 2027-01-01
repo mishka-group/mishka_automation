@@ -1043,3 +1043,8 @@
   when they hold the CMS permission for projects; "Remove from Automation" and "Give the roles back" to a full admin of
   Automation and a master. Before, others were offered them and refused.
 - People opened from an address with a project names it in the Project box. Before, the box said "All projects".
+- "By model" of the budgets has a line for each provider, with its name. Before, one model on two providers of the same
+  kind was one line. On All sites a model stays one line for a kind of provider.
+- Budgets has no "Teams" chip: a team cannot have a budget yet.
+- The New and Known counts of the findings, and the line that says how many runs they keep, follow the workflow or the
+  check the list is kept to. Before, they stayed those of the whole site.
