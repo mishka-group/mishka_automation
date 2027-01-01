@@ -17,6 +17,7 @@ when it names another, or when a tested snippet here no longer matches its code.
 | a linked source | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` (`mode: :linked`) | `Test.KnowledgeSourceCase` | `cms.pages` (core), `blog.posts`, `document.pages` from their own repos |
 | a capturing source | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` (`mode: :capture`) | `Test.KnowledgeSourceCase` | `text`, `link`, `file`, `chat_message`; by itself `crawl`, `feed`, `folder` |
 | a parser | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `Test.KnowledgeParserCase` | `text`, `markdown`, `html`, `csv`, `pdf`; the AI part adds `recording` |
+| a cleaner | `"knowledge:cleaners"` | `MishkaAutomation.Knowledge.Cleaner` | `Test.KnowledgeCleanerCase` | `broken`, `frame_words`, `every_page`, `licence` |
 | a cut rule | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `Test.KnowledgeChunkerCase` | `structure`, `fixed` |
 | an enricher | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `Test.Knowledge` (`note!/2`, `index!/1`, `item/1`) | `lead_summary`, `language`, `private_shapes` |
 | an embedder | `"knowledge:embedders"` | `MishkaAutomation.Knowledge.Embedder` | `Test.KnowledgeEmbedderCase` | `req_llm` |
@@ -290,11 +291,48 @@ use MishkaAutomation.Test.KnowledgeParserCase,
   ]
 ```
 
+## A cleaner
+
+A cleaner leaves out of a captured text what says nothing, before the note is kept, and says why. It is handed the blocks the
+parser read and a context: the `source` (`"link"`, `"crawl"`...), its `media_type`, `title`, `language` and `address`, and in
+`frame` the words of what stands on most pages of the source. It answers the blocks that stay, in their order, and each one it
+left out with a reason a person reads. **Tested:**
+
+```elixir
+defmodule OutsideNotes.Knowledge.NoPriceTable do
+  use MishkaAutomation.Knowledge.Cleaner,
+    key: "outside_notes.no_price_table",
+    label: "Old price tables",
+    summary: "Leaves out a table of prices that ended."
+
+  @impl true
+  def clean(blocks, _context) do
+    {ended, kept} = Enum.split_with(blocks, &ended?/1)
+    {:ok, kept, Enum.map(ended, &%{block: &1, why: "a price table that ended"})}
+  end
+
+  defp ended?(%{type: :table, header: header}) when is_list(header), do: "Ended" in header
+  defp ended?(_block), do: false
+end
+```
+
+Its hook is `OutsideNotes.Knowledge.Cleaners` on `"knowledge:cleaners"`, the same three lines as the parser's. The cleaners run
+one after the other, until none of them leaves anything out any more.
+
+- **What it may not do:** change a code block or a table (it may leave one out), or leave a block out without a reason. Its
+  answer is then not used.
+- **When it fails** the text stays as it was, and the capture's Clean step names it.
+- **Nothing is lost:** what it left out is kept with the note's version, and a person can bring it back.
+- **No model:** it reads the blocks it is handed and nothing else, no database and no service.
+- **Telemetry:** `[:plugin, :dropped]` (`what: :clean`) for an answer that is not used.
+- **Prove it:** `use MishkaAutomation.Test.KnowledgeCleanerCase, module: ..., goes: [...], stays: [...]`.
+  **Tested:** `OutsideNotes.NoPriceTableContractTest` in `test/outside_notes/contracts_test.exs`.
+
 ## A cut rule
 
 A chunker cuts a parsed text's blocks into pieces, each `%{text:, heading_path:}` and, when it
 repeats the end of the one before, `overlap:` (characters). It is pure: no database, no service.
-The memory's settings give `target`, `overlap` and `max` tokens (300, 30, 512), counted as
+The memory's settings give `target`, `overlap`, `least` and `max` tokens (300, 30, 15, 512), counted as
 Knowledge counts them (`MishkaAutomation.Knowledge.Tokens.estimate/1`). **Tested:**
 
 ```elixir

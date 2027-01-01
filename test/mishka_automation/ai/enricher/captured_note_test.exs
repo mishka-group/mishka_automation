@@ -194,7 +194,7 @@ defmodule MishkaAutomation.AI.Enricher.CapturedNoteTest do
 
       note = "text" |> capture!(%{text: @text}, ctx.admin) |> note()
       assert note.tags == ["returns", "new-address", "due-date", "2026", "märz"]
-      assert String.length(note.summary) in 500..600
+      assert String.length(note.summary) in 300..400
       assert String.ends_with?(note.summary, "for a month.")
       refute note.summary =~ "\n"
     end

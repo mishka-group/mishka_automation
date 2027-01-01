@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Knowledge.Sources do
   @moduledoc """
   Sources that capture by themselves (#238, `docs/knowledge.md` "Sources"): what one run of a
   `MishkaAutomation.KnowledgeSource` does. A run is many captures, not a pipeline of its own:
-  each new thing it finds goes through the one door's five steps
+  each new thing it finds goes through the one door's six steps
   (`MishkaAutomation.KnowledgeCapture :from_source`, `MishkaAutomation.Knowledge.Capture`), as
   the person who added the source, straight to the source's memory: a project's memory takes
   the note at once; a shared one takes it once a person approves its share request, as a note a
@@ -26,6 +26,8 @@ defmodule MishkaAutomation.Knowledge.Sources do
        source already kept under another key, is not kept again. Past the cap the rest waits
        (`KnowledgeSourceEntry` `:waiting`) and the source comes back at the start of the next
        day (`[:source, :capped]`).
+       A page that is not worth keeping (`MishkaAutomation.Knowledge.Worth`) is no entry: `last_run`
+       counts it under its reason in `left_out`.
     5. **Gone.** A run that read all of its site (`complete`) marks what it no longer found
        `:gone`; the notes stay, since a captured note is the truth.
 
@@ -57,7 +59,7 @@ defmodule MishkaAutomation.Knowledge.Sources do
   alias MishkaAutomation.Hub.Error.Raised
 
   alias MishkaAutomation.Engine.Actor
-  alias MishkaAutomation.Knowledge.{Capture, Source}
+  alias MishkaAutomation.Knowledge.{Capture, LeftOut, Source}
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeMemory, KnowledgeNote}
   alias MishkaAutomation.{KnowledgeSource, KnowledgeSourceEntry, SiteClock}
   alias MishkaAutomation.Triggers.Clock
@@ -267,7 +269,8 @@ defmodule MishkaAutomation.Knowledge.Sources do
           do: row(source, entry, %{state: :kept, kept_at: nil, capture_id: nil, note_id: nil})
 
     write(source, kept_rows ++ waiting_rows ++ same_rows)
-    gone = if found.complete, do: gone(source, known, entries), else: 0
+    left_out = Map.get(found, :left_out, [])
+    gone = if found.complete, do: gone(source, known, entries ++ left_out), else: 0
 
     summary = %{
       "found" => length(entries),
@@ -277,7 +280,8 @@ defmodule MishkaAutomation.Knowledge.Sources do
       "waiting" => length(waiting),
       "gone" => gone,
       "failed" => failed + Map.get(found, :failed, 0),
-      "refused" => Map.get(found, :refused, 0)
+      "refused" => Map.get(found, :refused, 0),
+      "left_out" => Enum.frequencies_by(left_out, &to_string(&1.why))
     }
 
     case waiting do
@@ -387,14 +391,31 @@ defmodule MishkaAutomation.Knowledge.Sources do
     context = %{actor: actor, site_id: source.site_id}
 
     with {:ok, read} <- Capture.read(entry.source, entry.input, context),
-         {:ok, note} <- Ash.get(KnowledgeNote, note_id, actor: actor, tenant: source.site_id) do
+         {:ok, note} <-
+           Ash.get(KnowledgeNote, note_id,
+             actor: actor,
+             tenant: source.site_id,
+             load: [current_version: [:left_out]]
+           ) do
+      {text, left_out} =
+        LeftOut.again(
+          read.text,
+          read.left_out,
+          note.current_version && note.current_version.left_out
+        )
+
       note
       |> Ash.Changeset.for_update(
         :edit,
-        %{text: read.text, what_changed: gettext("The page changed.")},
+        %{text: text, what_changed: gettext("The page changed.")},
         actor: actor,
         tenant: source.site_id,
-        context: %{captured: true, from_outside: read.words == :outside}
+        context: %{
+          captured: true,
+          from_outside: read.words == :outside,
+          left_out: left_out,
+          dated_on: read.dated_on
+        }
       )
       |> Ash.update()
     end

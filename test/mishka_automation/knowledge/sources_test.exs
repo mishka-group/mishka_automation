@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
   require Ash.Query
 
   alias MishkaAutomation.Knowledge
-  alias MishkaAutomation.Knowledge.{Capture, Sources}
+  alias MishkaAutomation.Knowledge.{Capture, LeftOut, Sources}
   alias MishkaAutomation.Knowledge.Source.Crawl
 
   alias MishkaAutomation.{
@@ -254,6 +254,86 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
         )
 
       assert %{"found" => 1, "kept" => 1} = run_source!(source).last_run
+    end
+  end
+
+  describe "a crawl of a site with a frame" do
+    setup ctx do
+      pages =
+        for name <- ~w(mug cup plate bowl), into: %{} do
+          {"/" <> name,
+           "<!DOCTYPE html><h1>#{name}</h1><p>اسألنا في أي وقت</p><p>The #{name} is fired twice.</p>"}
+        end
+
+      links = Enum.map_join(Map.keys(pages), &~s(<a href="#{&1}">#{&1} of the shop</a> ))
+
+      site =
+        Map.merge(pages, %{
+          "/" => "<!DOCTYPE html><h1>Shop</h1><p>What we make, by hand: #{links}</p>",
+          "/old" => "<!DOCTYPE html><h1>Page not found</h1><p>It may have moved.</p>"
+        })
+
+      %{
+        pages:
+          update_in(
+            site["/"],
+            &(&1 <> ~s(<p>Or the <a href="/old">old one</a> of last year.</p>))
+          )
+      }
+      |> Map.put(
+        :source,
+        source!(ctx.memory, ctx.admin, kind: "crawl", address: "https://docs.example.com/")
+      )
+    end
+
+    test "leaves the frame out of each note with its reason, and an error page out of the memory",
+         ctx do
+      serve_site(ctx.pages)
+      ran = run_source!(ctx.source)
+
+      assert %{"found" => 5, "kept" => 5, "left_out" => %{"error_page" => 1}} = ran.last_run
+
+      for %{title: title} = note when title != "Shop" <- notes(ctx.memory) do
+        %{current_version: version} = Ash.load!(note, :current_version, authorize?: false)
+        assert version.text == "# #{title}\n\nThe #{title} is fired twice."
+        assert [%{"text" => "اسألنا في أي وقت", "by" => "every_page"}] = version.left_out
+      end
+    end
+
+    test "changes no note when only the frame changed, and keeps what a person brought back",
+         ctx do
+      serve_site(ctx.pages)
+      ran = run_source!(ctx.source)
+      note = ctx.memory |> notes() |> Enum.find(&(&1.title == "mug"))
+      %{current_version: version} = Ash.load!(note, :current_version, authorize?: false)
+      {:ok, text, left_out} = LeftOut.back(version.text, version.left_out, 0)
+
+      note
+      |> Ash.Changeset.for_update(:edit, %{text: text},
+        tenant: ctx.site.id,
+        actor: ctx.admin,
+        context: %{left_out: left_out}
+      )
+      |> Ash.update!()
+
+      serve_site(
+        Map.new(ctx.pages, fn {path, page} -> {path, String.replace(page, "اسألنا", "راسلنا")} end)
+      )
+
+      assert %{"changed" => 0, "unchanged" => 5} = run_source!(ran).last_run
+
+      serve_site(Map.update!(ctx.pages, "/mug", &String.replace(&1, "twice", "three times")))
+      assert %{"changed" => 1, "unchanged" => 4} = run_source!(ran).last_run
+      assert text_of(note) == "# mug\n\nاسألنا في أي وقت\n\nThe mug is fired three times."
+    end
+
+    defp text_of(note) do
+      %{version_number: number} = Ash.reload!(note, authorize?: false, tenant: note.site_id)
+
+      KnowledgeNoteVersion
+      |> Ash.Query.filter(note_id == ^note.id and number == ^number)
+      |> Ash.read_one!(tenant: note.site_id, authorize?: false)
+      |> Map.fetch!(:text)
     end
   end
 

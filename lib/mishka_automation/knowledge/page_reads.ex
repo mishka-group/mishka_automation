@@ -55,12 +55,18 @@ defmodule MishkaAutomation.Knowledge.PageReads do
       {:ok, uuid} ->
         KnowledgeMemory
         |> Ash.Query.filter(id == ^uuid)
-        |> Ash.Query.select([:id, :name, :system])
+        |> Ash.Query.select([:id, :name, :system, :tidy, :tidied])
         |> Ash.Query.load(:pages_count)
         |> Ash.read_one(actor: actor, tenant: site_id)
         |> case do
           {:ok, %{} = memory} ->
-            %{name: memory.name, system: Systems.get(memory.system), pages: memory.pages_count}
+            %{
+              name: memory.name,
+              system: Systems.get(memory.system),
+              pages: memory.pages_count,
+              tidy: memory.tidy,
+              tidied: memory.tidied
+            }
 
           _none ->
             nil

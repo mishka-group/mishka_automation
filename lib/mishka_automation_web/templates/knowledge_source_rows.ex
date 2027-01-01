@@ -176,22 +176,29 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeSourceRows do
   defp last(%{last_run: %{} = run}) do
     kept = Map.get(run, "kept", 0) + Map.get(run, "changed", 0)
 
-    case {kept, Map.get(run, "waiting", 0)} do
-      {0, 0} ->
-        gettext("nothing new on the last run")
+    left_out = run |> Map.get("left_out", %{}) |> Map.values() |> Enum.sum()
 
-      {kept, 0} ->
-        gettext(
-          ".input {$count :number}\n.match $count\none {{1 kept on the last run}}\n* {{{$count} kept on the last run}}",
-          count: kept
-        )
-
-      {kept, waiting} ->
-        gettext("{$kept} kept, {$waiting} wait for tomorrow", kept: kept, waiting: waiting)
-    end
+    [
+      kept_text(kept, Map.get(run, "waiting", 0)),
+      left_out > 0 && gettext("{$count} left out", count: left_out)
+    ]
+    |> Enum.filter(& &1)
+    |> Enum.join(", ")
   end
 
   defp last(_source), do: gettext("nothing kept yet")
+
+  defp kept_text(0, 0), do: gettext("nothing new on the last run")
+
+  defp kept_text(kept, 0),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 kept on the last run}}\n* {{{$count} kept on the last run}}",
+        count: kept
+      )
+
+  defp kept_text(kept, waiting),
+    do: gettext("{$kept} kept, {$waiting} wait for tomorrow", kept: kept, waiting: waiting)
 
   @impl true
   def render_loading(assigns) do

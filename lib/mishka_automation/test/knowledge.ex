@@ -672,6 +672,18 @@ defmodule MishkaAutomation.Test.Knowledge do
   end
 
   @doc """
+  Runs every cleaning of a memory that was asked for, and its undoing (`MishkaAutomation.KnowledgeMemory :tidy`, on
+  `knowledge_capture`).
+  """
+  @spec tidy_memories!() :: map()
+  def tidy_memories! do
+    AshOban.Test.schedule_and_run_triggers({MishkaAutomation.KnowledgeMemory, :tidy},
+      queue: :knowledge_capture,
+      with_safety: false
+    )
+  end
+
+  @doc """
   The suite's resolver for a captured link's host (`config/test.exs`): a host that starts with
   `inside.` answers a private address, as a name of the server's own network would, every other
   host a public one. No test looks a name up.

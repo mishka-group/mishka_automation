@@ -27,7 +27,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
 
   alias Ash.Error.Changes.StaleRecord
   alias AshStateMachine.Errors.NoMatchingTransition
-  alias MishkaAutomation.Knowledge.NotePage
+  alias MishkaAutomation.Knowledge.{LeftOut, NotePage}
   alias MishkaAutomation.KnowledgeNote
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
 
   # Each life step's twin for a master on All sites.
   @master %{
+    edit: :master_edit,
     make_old: :master_make_old,
     make_fresh: :master_make_fresh,
     archive: :master_archive,
@@ -146,6 +147,27 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
         gettext("It is kept for you alone. Your own searches find it in a moment.")
       )
 
+  @doc "Puts the block at `index` of what the cleaners left out of the page's note back in its text: a new version."
+  @spec keep_left_out(Phoenix.LiveView.Socket.t(), integer()) :: Phoenix.LiveView.Socket.t()
+  def keep_left_out(%{assigns: %{note: %{current_version: version} = note}} = socket, index) do
+    with %{text: text, left_out: [_one | _more] = left_out} <- version,
+         {:ok, text, left_out} <- LeftOut.back(text, left_out, index) do
+      input = %{
+        text: text,
+        what_changed: gettext("A part that was left out is back."),
+        opened_version: note.version_number
+      }
+
+      done(
+        socket,
+        life(socket, :edit, input, %{left_out: left_out}),
+        gettext("It is back in the text. Its pieces are being cut again.")
+      )
+    else
+      _none -> socket
+    end
+  end
+
   @doc "Brings the page's archived note back, in the state it had."
   @spec bring_back(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def bring_back(socket, _params),
@@ -171,12 +193,13 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
       )
 
   @doc """
-  Runs the life step `action` (`:make_old`, `:make_fresh`, `:archive`, `:bring_back`, `:keep_mine`) on the
-  page's note with `input`, as the person on the page in the note's site (a master on All sites
+  Runs the life step `action` (`:make_old`, `:make_fresh`, `:archive`, `:bring_back`, `:keep_mine`, `:edit`) on the
+  page's note with `input` and the action's `context`, as the person on the page in the note's site (a master on All sites
   through the twin, with no tenant).
   """
-  @spec life(Phoenix.LiveView.Socket.t(), atom(), map()) :: {:ok, term()} | {:error, term()}
-  def life(%{assigns: %{note: note, reader: user}}, action, input) do
+  @spec life(Phoenix.LiveView.Socket.t(), atom(), map(), map()) ::
+          {:ok, term()} | {:error, term()}
+  def life(%{assigns: %{note: note, reader: user}}, action, input, context \\ %{}) do
     {name, tenant} =
       if is_nil(user.site_id),
         do: {@master[action], nil},
@@ -192,7 +215,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
 
       _update ->
         note
-        |> Ash.Changeset.for_update(name, input, actor: user, tenant: tenant)
+        |> Ash.Changeset.for_update(name, input, actor: user, tenant: tenant, context: context)
         |> Ash.update()
     end
   end
