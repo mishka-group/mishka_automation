@@ -200,6 +200,8 @@ defmodule MishkaAutomation.MixProject do
       {:req, "~> 0.7.5"},
       {:telemetry, "~> 1.4"},
       {:lazy_html, "~> 0.1.17"},
+      {:mdex_native, "~> 0.5"},
+      {:nimble_csv, "~> 1.3"},
       {:toml, "~> 0.7.0"},
       {:jsv, "~> 0.29.1"},
       {:igniter_js, "~> 0.5"},

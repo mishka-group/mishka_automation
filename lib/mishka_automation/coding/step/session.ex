@@ -16,6 +16,8 @@ defmodule MishkaAutomation.Coding.Step.Session do
     * `task`: what is wanted, its `{{path}}` placeholders filled from the run;
     * `input`: named values. A value that is only a `{{path}}` stays what it is, a list or a map
       too. Keys and passwords in them are hidden;
+    * `skills`: skills of the site's Library, by name, whose rules the agent follows
+      (`MishkaAutomation.Coding.Tasks.Skills`): the versions that are live when the run starts;
     * `fields`: the values its answer must have (`MishkaAutomation.Schema`). An answer that does not
       fit goes back to the agent, `rounds` times at most;
     * `repository`: the code it works on, with the `connection` that reaches it. The site names a branch
@@ -126,6 +128,11 @@ defmodule MishkaAutomation.Coding.Step.Session do
           default: "",
           derives: "sanitize(trim) validate(string, max_len=300)"
       end
+
+      field :skills, list(String.t()),
+        default: [],
+        derives: "sanitize(uniq) validate(list, max_len=20, each=[string, max_len=120])",
+        doc: "The skills of the Library its agent follows, by name."
 
       field :connection, String.t(),
         derives: "sanitize(trim) validate(optional=[string, max_len=40])",
@@ -304,6 +311,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
       title: gettext("Name of the task"),
       input: gettext("Values it works with"),
       fields: gettext("The fields of its answer"),
+      skills: gettext("Skills"),
       connection: gettext("Connection"),
       repository: gettext("Repository"),
       from: gettext("Starts from the branch"),
@@ -403,6 +411,10 @@ defmodule MishkaAutomation.Coding.Step.Session do
   def ended_text(outcome, %{"why" => why}) when outcome != "ok", do: why
   def ended_text(_outcome, _output), do: nil
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     opts = [trusted: settings.trusted, outside: outside?(settings, data)]
@@ -463,6 +475,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
       title: title(settings, data, body),
       body: String.slice(body, 0, 50_000),
       input: input(settings.input, data),
+      skills: settings.skills,
       output_shape: Job.shape(settings.fields),
       agent: if(settings.machine in [nil, ""], do: settings.agent),
       rounds: settings.rounds,

@@ -5,24 +5,31 @@
 defmodule MishkaAutomationWeb.Checks.Packs do
   @moduledoc """
   "Check packs" on Checks and learning (#337, design board Checks): a card for each pack of the site,
-  a plugin's first, with its checks, which of them are on in the profile looked at, and its last gates.
-  A pack and a check open a drawer; a pack is switched off there with a reason, and on again. "New
-  check" and "New pack", the page's head buttons, are its windows.
+  a plugin's first, with its checks, which of them are on in the profile looked at, how many findings
+  of each still stand, and its last results. A pack and a check open a drawer; a pack is switched off
+  there with a reason, and on again. "New check" and "New pack", the page's head buttons, are its
+  windows.
 
-  A section of the page (`MishkaAutomationWeb.Checks.Section`). It reads one parameter of the address:
-  `profile` (`light`, `standard`, `strict`; `standard` for any other word), which only changes what is
-  shown: a step picks its own in the builder. Packs are one site's, so on All sites it asks for one.
+  A section of the tab Checks (`MishkaAutomationWeb.Checks.Section`), one site's own. What is open is
+  in the address, so a press is a link and Back closes what it opened:
 
-  It reads off the paint: the packs, how many workflows use each and their newest gates
-  (`MishkaAutomation.Evals.Packs`, `MishkaAutomation.Evals.PackGates`), three queries whatever their
-  number, again when a pack changes or a run moved, at most once every two seconds.
+    * `profile` (`light`, `standard`, `strict`; `standard` for any other word), which only changes what
+      is shown: a step picks its own in the builder;
+    * `pack`, the key of the pack whose drawer is open, and with `check` (its id) that check's;
+    * `new`, `check` or `pack`, the window that is open; a check joins the `pack` the address names.
+
+  It reads off the paint: the packs, how many workflows use each, their newest results and how many
+  findings stand (`MishkaAutomation.Evals.Packs`, `MishkaAutomation.Evals.PackGates`,
+  `MishkaAutomation.Evals.Findings.standing/4`), four queries whatever their number, again when a pack
+  changes or a run moved, at most once every two seconds. An open drawer reads its own with them: the
+  workflows that use a pack and how much it found, or a check's week and its newest findings.
 
   ## Test ids
 
   `checks-packs`, `checks-packs-profile-<name>`, each `checks-pack` (`data-key`, `data-off`) with
-  `checks-pack-check`, `checks-pack-place`, `checks-pack-gates` and `checks-pack-rate`; `checks-packs-loading`,
-  `checks-packs-error`, `checks-packs-all-sites`; the drawer's `checks-pack-off`, `checks-pack-on`,
-  `checks-pack-remove`, `checks-pack-add`, `checks-check-remove`, `checks-check-findings`; the windows'
+  `checks-pack-open`, `checks-pack-check` (`checks-pack-found` in it), `checks-pack-place`,
+  `checks-pack-gates`, `checks-pack-rate` and `checks-pack-used`; `checks-packs-loading`,
+  `checks-packs-error`; the drawers' in `MishkaAutomationWeb.Checks.PackDrawer`; the windows'
   `checks-new-check-save` and `checks-new-pack-save`.
   """
 
@@ -31,12 +38,18 @@ defmodule MishkaAutomationWeb.Checks.Packs do
 
   alias MishkaAutomation.{CheckPack, Scope, Topics}
   alias MishkaAutomation.Coding.Checks
+  alias MishkaAutomation.Evals.Findings, as: FindingRows
   alias MishkaAutomation.Evals.{PackGates, Packs, Profile}
   alias MishkaAutomation.Evals.Page.{PackCheckForm, PackForm}
-  alias MishkaAutomationWeb.Checks.{FormWindow, PackDrawer, Section, Words}
+  alias MishkaAutomationWeb.Checks.{Findings, FormWindow, PackDrawer, Section, Words}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Live.Refresh
+  alias MishkaCmsCoreWeb.Live.Admin.Leave
   alias MishkaGervaz.Toast
+
+  # How many findings of a check, and workflows of a pack, its drawer lists at once.
+  @newest 5
+  @users 10
 
   @drawer "checks-packs-drawer"
   @window "checks-packs-window"
@@ -45,10 +58,29 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   @spec topics(String.t()) :: [String.t()]
   def topics(site_id), do: ["automation:check_pack:#{site_id}:changed"]
 
+  @doc "A pack is one site's own."
+  @spec one_site?() :: true
+  def one_site?, do: true
+
+  @doc "Whether the Undo of a message is its own: a pack that was switched off."
+  @spec undoes?(term()) :: boolean()
+  def undoes?(undo), do: match?({:check_pack_on, _key}, undo)
+
   @doc "Whether the reader of `context` may make a pack, so its head buttons are drawn."
   @spec may_make?(map()) :: boolean()
   def may_make?(%{actor: actor, site_id: site_id}),
     do: Scope.may?(CheckPack, :make, actor, site_id)
+
+  @doc "The page's head button \"New check\": opens its window on the tab Checks."
+  @spec new_check(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def new_check(socket, _params), do: new(socket, "check")
+
+  @doc "The page's head button \"New pack\": opens its window on the tab Checks."
+  @spec new_pack(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def new_pack(socket, _params), do: new(socket, "pack")
+
+  defp new(%{assigns: %{context: %{all_sites: true}}} = socket, _what), do: socket
+  defp new(socket, what), do: Leave.open(socket, Section.tab_path("checks", %{"new" => what}))
 
   @impl true
   def mount(socket) do
@@ -57,11 +89,15 @@ defmodule MishkaAutomationWeb.Checks.Packs do
        packs: nil,
        used: %{},
        gates: %{},
+       found: nil,
        place?: false,
        failed?: false,
        refresh_due: nil,
+       address: nil,
        drawer: nil,
-       week: nil,
+       details: nil,
+       most: @users,
+       made: nil,
        window: nil,
        round: 0
      )}
@@ -74,19 +110,73 @@ defmodule MishkaAutomationWeb.Checks.Packs do
     new_socket =
       socket
       |> assign(id: assigns.id, context: context, profile: profile(context.params["profile"]))
-      |> assign(may?: may_make?(context))
-      |> first()
+      |> assign(may?: may_make?(context), finds?: Findings.reads?(context.actor))
+      |> Section.first(&read/1)
+      |> opened()
 
     {:ok, new_socket}
   end
 
   defp profile(name), do: Enum.find(Profile.names(), :standard, &(to_string(&1) == name))
 
-  defp first(%{assigns: %{context: %{site_id: nil}}} = socket), do: socket
+  # What the address names: a window, or the drawer of a check or of a pack.
+  defp named(%{"new" => "check"} = params), do: {:new, {:check, params["pack"] || "content"}}
+  defp named(%{"new" => "pack"}), do: {:new, :pack}
 
-  defp first(socket), do: Section.first(socket, &read/1)
+  defp named(%{"pack" => key, "check" => id}) when key != "" and id != "",
+    do: {:drawer, {:check, key, id}}
 
-  defp read(%{assigns: %{context: %{site_id: site_id}}}) do
+  defp named(%{"pack" => key}) when key != "", do: {:drawer, {:pack, key}}
+  defp named(_nothing), do: nil
+
+  # The address names something else than before: that opens once the page is connected, and what was
+  # open closes (the browser's Back).
+  defp opened(%{assigns: %{context: %{params: params}, address: before}} = socket) do
+    case {connected?(socket), named(params)} do
+      {false, _named} ->
+        socket
+
+      {true, ^before} ->
+        socket
+
+      {true, named} ->
+        socket |> assign(:address, named) |> put_away(before, named) |> shown(named)
+    end
+  end
+
+  defp put_away(socket, {:drawer, _was}, {:drawer, _is}), do: socket
+
+  defp put_away(socket, {:drawer, _was}, _is) do
+    Section.window(:close, @drawer)
+    socket
+  end
+
+  defp put_away(socket, {:new, _was}, _is) do
+    Section.window(:close, @window)
+    socket
+  end
+
+  defp put_away(socket, nil, _is), do: socket
+
+  defp shown(socket, nil), do: socket
+
+  defp shown(socket, {:drawer, drawer}) do
+    Section.drawer(@drawer)
+    socket |> assign(drawer: drawer, details: nil, most: @users) |> details()
+  end
+
+  defp shown(%{assigns: %{may?: false}} = socket, {:new, _what}) do
+    Toast.send_toast(:info, gettext("Only an admin of Automation changes the packs."))
+    Section.go_page(%{"new" => nil})
+    socket
+  end
+
+  defp shown(socket, {:new, what}) do
+    Section.window(:open, @window)
+    socket |> assign(:window, what) |> update(:round, &(&1 + 1))
+  end
+
+  defp read(%{assigns: %{context: %{actor: actor, site_id: site_id}, finds?: finds?}}) do
     fn ->
       packs = Packs.all(site_id)
       keys = Enum.map(packs, & &1.key)
@@ -95,22 +185,55 @@ defmodule MishkaAutomationWeb.Checks.Packs do
         packs: packs,
         used: Packs.used(keys, site_id),
         gates: PackGates.last(keys, site_id),
+        found: if(finds?, do: standing(packs, keys, actor, site_id)),
         place?: Checks.place(site_id) != nil
+      }
+    end
+  end
+
+  defp standing(packs, keys, actor, site_id) do
+    names = for %{checks: checks} <- packs, check <- checks, do: PackDrawer.name(check)
+    FindingRows.standing(actor, site_id, names, keys)
+  end
+
+  # What the open drawer shows of its own, once the packs are read: nothing when what it names is gone.
+  defp details(%{assigns: %{packs: packs, drawer: drawer}} = socket) do
+    case PackDrawer.opened(drawer, packs || []) do
+      {nil, nil} ->
+        socket
+
+      {pack, check} ->
+        read = asked(pack, check, socket.assigns, socket.assigns.most)
+        MishkaGervaz.Messages.start_async(socket, :details, fn -> {drawer, read.()} end)
+    end
+  end
+
+  defp asked(%{key: key}, nil, %{context: context, finds?: true}, most) do
+    %{actor: actor, site_id: site_id} = context
+
+    fn ->
+      %{
+        users: Packs.users(key, actor, site_id, most),
+        all: FindingRows.how_many(actor, site_id, %{pack: key})
+      }
+    end
+  end
+
+  defp asked(_pack, nil, _closed, _most), do: fn -> %{users: nil, all: nil} end
+
+  defp asked(pack, check, %{context: %{actor: actor, site_id: site_id}, finds?: finds?}, _most) do
+    name = PackDrawer.name(check)
+
+    fn ->
+      %{
+        week: PackGates.week(pack.key, check.name, site_id),
+        newest: if(finds?, do: FindingRows.newest(actor, site_id, %{check: name}, @newest))
       }
     end
   end
 
   ## What it hears
 
-  defp heard(
-         %{assigns: %{context: %{site_id: nil}}} = socket,
-         {:head, "automation.checks." <> _, _}
-       ) do
-    Toast.send_toast(:info, gettext("Packs are one site's. Pick a site at the top first."))
-    socket
-  end
-
-  defp heard(%{assigns: %{context: %{site_id: nil}}} = socket, _message), do: socket
   defp heard(socket, {:moved, :all}), do: Refresh.refresh(socket, &read/1, now: true)
 
   defp heard(%{assigns: %{context: %{site_id: site_id}}} = socket, {:moved, topics}) do
@@ -124,10 +247,16 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   defp heard(%{assigns: %{refresh_due: due}} = socket, :refresh_due) when is_reference(due),
     do: Refresh.due(socket, &read/1)
 
-  defp heard(socket, {:head, "automation.checks.new_check", _params}),
-    do: opened(socket, {:check, "content"})
+  # It closed by the person, so the address names it no more: a window leaves what it was opened from.
+  defp heard(%{assigns: %{address: {:drawer, _open}}} = socket, {:closed, @drawer}) do
+    Section.go_page(%{"pack" => nil, "check" => nil})
+    socket
+  end
 
-  defp heard(socket, {:head, "automation.checks.new_pack", _params}), do: opened(socket, :pack)
+  defp heard(%{assigns: %{address: {:new, _what}, made: nil}} = socket, {:closed, @window}) do
+    Section.go_page(%{"new" => nil})
+    socket
+  end
 
   defp heard(socket, {:form_saved, :create, %PackCheckForm{kept: %{pack: pack}}}) do
     Section.window(:close, @window)
@@ -140,10 +269,10 @@ defmodule MishkaAutomationWeb.Checks.Packs do
       )
     )
 
-    Refresh.refresh(socket, &read/1, now: true)
+    socket |> assign(:made, pack.key) |> Refresh.refresh(&read/1, now: true)
   end
 
-  defp heard(socket, {:form_saved, :create, %PackForm{name: name}}) do
+  defp heard(socket, {:form_saved, :create, %PackForm{name: name, kept: %{key: key}}}) do
     Section.window(:close, @window)
 
     Toast.send_toast(
@@ -153,7 +282,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
       link_label: gettext("Workflows")
     )
 
-    Refresh.refresh(socket, &read/1, now: true)
+    socket |> assign(:made, key) |> Refresh.refresh(&read/1, now: true)
   end
 
   defp heard(socket, {:answer, "pack_off", %{"key" => key, "reason" => reason}}),
@@ -185,6 +314,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
     with {:ok, row} <- Packs.row(key, actor), {:ok, _changed} <- change.(row, actor) do
       said(done, (pack && pack.name) || "", key)
       if done == :removed, do: Section.window(:close, @drawer)
+      if done == :check_removed, do: Section.go_page(%{"check" => nil})
     else
       {:error, error} -> Toast.send_toast(:error, FormWindow.sentence(error))
     end
@@ -218,16 +348,6 @@ defmodule MishkaAutomationWeb.Checks.Packs do
     end
   end
 
-  defp opened(%{assigns: %{may?: false}} = socket, _window) do
-    Toast.send_toast(:info, gettext("Only an admin of Automation changes the packs."))
-    socket
-  end
-
-  defp opened(socket, window) do
-    Section.window(:open, @window)
-    socket |> assign(:window, window) |> update(:round, &(&1 + 1))
-  end
-
   ## What is pressed
 
   @impl true
@@ -236,15 +356,8 @@ defmodule MishkaAutomationWeb.Checks.Packs do
     {:noreply, new_socket}
   end
 
-  def handle_event("pack", %{"key" => key}, socket) do
-    Section.drawer(@drawer)
-    {:noreply, assign(socket, drawer: {:pack, key})}
-  end
-
-  def handle_event("check", %{"key" => key, "id" => id}, socket) do
-    Section.drawer(@drawer)
-    {:noreply, socket |> assign(drawer: {:check, key, id}, week: nil) |> week(key, id)}
-  end
+  def handle_event("users", _params, socket),
+    do: {:noreply, socket |> update(:most, &(&1 + @users)) |> details()}
 
   def handle_event("on", %{"key" => key}, socket), do: {:noreply, switch_on(socket, key)}
 
@@ -257,17 +370,6 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   def handle_event("check_remove", %{"key" => key, "id" => id}, socket),
     do: {:noreply, ask(socket, key, &PackDrawer.take_out/1, "check_remove", %{"id" => id})}
 
-  def handle_event("add", %{"key" => key}, socket) do
-    Section.window(:close, @drawer)
-    {:noreply, opened(socket, {:check, key})}
-  end
-
-  # The findings of one check, in the section beside this one.
-  def handle_event("findings", %{"name" => name}, socket) do
-    Section.window(:close, @drawer)
-    {:noreply, Section.go(socket, %{"findings" => "all", "check" => name})}
-  end
-
   defp ask(socket, key, confirm, event, more \\ %{}) do
     case pack(socket, key) do
       nil -> socket
@@ -275,20 +377,18 @@ defmodule MishkaAutomationWeb.Checks.Packs do
     end
   end
 
-  defp week(%{assigns: %{context: %{site_id: site_id}}} = socket, key, id) do
-    with %{checks: checks} <- pack(socket, key),
-         %{name: name} <- Enum.find(checks, &(&1.id == id)) do
-      MishkaGervaz.Messages.start_async(socket, :week, fn ->
-        {id, PackGates.week(key, name, site_id)}
-      end)
-    else
-      _gone -> socket
-    end
-  end
-
   @impl true
-  def handle_async(:refresh, {:ok, read}, socket),
-    do: {:noreply, socket |> assign(read) |> assign(failed?: false) |> Refresh.refreshed(&read/1)}
+  def handle_async(:refresh, {:ok, read}, socket) do
+    new_socket =
+      socket
+      |> assign(read)
+      |> assign(failed?: false)
+      |> made()
+      |> details()
+      |> Refresh.refreshed(&read/1)
+
+    {:noreply, new_socket}
+  end
 
   def handle_async(:refresh, {:exit, _reason}, socket) do
     new_socket =
@@ -297,15 +397,27 @@ defmodule MishkaAutomationWeb.Checks.Packs do
     {:noreply, new_socket}
   end
 
-  def handle_async(:week, {:ok, {id, numbers}}, socket) do
-    case socket.assigns.drawer do
-      {:check, _key, ^id} -> {:noreply, assign(socket, :week, numbers)}
-      _another -> {:noreply, socket}
+  def handle_async(:details, {:ok, {drawer, details}}, %{assigns: %{drawer: drawer}} = socket),
+    do: {:noreply, assign(socket, :details, details)}
+
+  def handle_async(:details, {:ok, _of_another}, socket), do: {:noreply, socket}
+
+  def handle_async(:details, {:exit, _reason}, socket),
+    do: {:noreply, assign(socket, :details, :failed)}
+
+  # The pack that was made, or that a check joined, opens once it is read.
+  defp made(%{assigns: %{made: nil}} = socket), do: socket
+
+  defp made(%{assigns: %{made: key}} = socket) do
+    case pack(socket, key) do
+      nil ->
+        socket
+
+      _pack ->
+        Section.go_page(%{"new" => nil, "check" => nil, "pack" => key})
+        assign(socket, :made, nil)
     end
   end
-
-  def handle_async(:week, {:exit, _reason}, socket),
-    do: {:noreply, assign(socket, :week, :failed)}
 
   ## What it shows
 
@@ -315,7 +427,11 @@ defmodule MishkaAutomationWeb.Checks.Packs do
     <div>
       <section id="packs" class="flex scroll-mt-20 flex-col gap-3.5" data-testid="checks-packs">
         <Section.head title={gettext("Check packs")}>
-          <:sub>{Words.profile_text(@profile)}</:sub>
+          <:sub>
+            {gettext(
+              "A pack is a set of checks a step uses together. Press a pack or a check to open it."
+            )}
+          </:sub>
           <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
             <.link
               navigate={Routes.settings_path("plugins")}
@@ -338,12 +454,11 @@ defmodule MishkaAutomationWeb.Checks.Packs do
             />
           </div>
         </Section.head>
+        <p class="m-0 -mt-1.5 text-[12px] font-medium leading-[1.5] text-[#6f6d68]">
+          {Words.profile_text(@profile)}
+          {gettext("This only changes what you see here: each step picks its own in the builder.")}
+        </p>
 
-        <Section.card :if={@context.site_id == nil} data-testid="checks-packs-all-sites">
-          <p class="m-0 text-[13px] font-medium text-[#5c5a54]">
-            {gettext("Packs are one site's. Pick a site at the top to see and change its packs.")}
-          </p>
-        </Section.card>
         <Section.failed
           :if={@failed?}
           title={gettext("The packs could not be read")}
@@ -351,7 +466,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
           testid="checks-packs-error"
         />
         <div
-          :if={@context.site_id != nil and !@failed?}
+          :if={!@failed?}
           class="grid grid-cols-3 items-start gap-3.5 max-[1100px]:grid-cols-2 max-[640px]:grid-cols-1"
           aria-busy={is_nil(@packs) && "true"}
         >
@@ -369,8 +484,10 @@ defmodule MishkaAutomationWeb.Checks.Packs do
             pack={pack}
             profile={@profile}
             gates={@gates[pack.key]}
+            found={(@found && @found.checks) || %{}}
+            used={@used[pack.key] || 0}
             place?={@place?}
-            myself={@myself}
+            context={@context}
           />
         </div>
       </section>
@@ -378,10 +495,13 @@ defmodule MishkaAutomationWeb.Checks.Packs do
       <PackDrawer.drawer
         id="checks-packs-drawer"
         open={@drawer}
-        packs={@packs || []}
+        packs={@packs}
         used={@used}
         gates={@gates}
-        week={@week}
+        found={@found}
+        finds?={@finds?}
+        details={@details}
+        context={@context}
         profile={@profile}
         place?={@place?}
         may?={@may?}
@@ -428,8 +548,10 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   attr(:pack, :map, required: true)
   attr(:profile, :atom, required: true)
   attr(:gates, :map, default: nil)
+  attr(:found, :map, required: true)
+  attr(:used, :integer, required: true)
   attr(:place?, :boolean, required: true)
-  attr(:myself, :any, required: true)
+  attr(:context, :map, required: true)
 
   defp pack(assigns) do
     %{pack: pack, profile: profile, gates: read} = assigns
@@ -450,13 +572,11 @@ defmodule MishkaAutomationWeb.Checks.Packs do
       data-key={@pack.key}
       data-off={to_string(@off?)}
     >
-      <button
-        type="button"
-        phx-click="pack"
-        phx-value-key={@pack.key}
-        phx-target={@myself}
+      <.link
+        patch={Section.path(@context, %{"pack" => @pack.key, "check" => nil})}
         title={gettext("Open this pack")}
-        class="mk-row flex w-full cursor-pointer items-center gap-[11px] rounded-xl border-0 bg-transparent p-0.5 text-left font-[inherit] text-[#1b1a18]"
+        class="mk-row flex w-full items-center gap-[11px] rounded-xl p-0.5 text-left text-[#1b1a18] no-underline"
+        data-testid="checks-pack-open"
       >
         <span class="flex size-10 flex-none items-center justify-center rounded-xl bg-[#eeedfb] text-[#4f4bcc]">
           <Components.glyph name={@pack.icon} size={19} />
@@ -474,7 +594,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
             do: gettext("Off"),
             else: gettext("{$on} of {$count} on", on: @on, count: length(@pack.checks))}
         </Components.chip>
-      </button>
+      </.link>
       <PackDrawer.place
         :if={Packs.of_code?(@pack)}
         place?={@place?}
@@ -488,7 +608,8 @@ defmodule MishkaAutomationWeb.Checks.Packs do
           key={@pack.key}
           on?={!@off? and Packs.on?(check, @profile)}
           unsteady?={MapSet.member?(@unsteady, check.name)}
-          myself={@myself}
+          found={(@found[PackDrawer.name(check)] || %{found: 0}).found}
+          context={@context}
         />
         <p :if={@pack.checks == []} class="m-0 px-2 text-xs font-medium text-[#6f6d68]">
           {gettext("It has no check yet.")}
@@ -497,7 +618,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
       <div class="mt-3 border-t border-[#f0efea] pt-3">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[10.5px] font-bold text-[#6f6d68]">
-            {gettext("Last {$count} gates", count: PackGates.most())}
+            {gettext("Last {$count} results", count: PackGates.most())}
           </span>
           <span
             class={["text-[10.5px] text-[#6f6d68]", Components.mono_font()]}
@@ -513,6 +634,24 @@ defmodule MishkaAutomationWeb.Checks.Packs do
             data-gate={gate}
           ></span>
         </div>
+        <p
+          class="m-0 mt-2.5 text-[11.5px] font-medium text-[#6f6d68]"
+          data-testid="checks-pack-used"
+        >
+          <.link
+            :if={@used > 0}
+            patch={Section.path(@context, %{"pack" => @pack.key, "check" => nil})}
+            class="font-bold text-[#4f4bcc] no-underline hover:underline"
+          >
+            {gettext("Used by {$workflows}", workflows: Words.used(@used))}
+          </.link>
+          <span :if={@used == 0}>
+            {gettext("No workflow uses it yet.")}
+            <.link navigate={Routes.workflows_path()} class="font-bold text-[#4f4bcc]">
+              {gettext("Pick it on a step in the builder")}
+            </.link>
+          </span>
+        </p>
       </div>
     </Section.card>
     """
@@ -529,18 +668,15 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   attr(:key, :string, required: true)
   attr(:on?, :boolean, required: true)
   attr(:unsteady?, :boolean, required: true)
-  attr(:myself, :any, required: true)
+  attr(:found, :integer, required: true)
+  attr(:context, :map, required: true)
 
   defp check(assigns) do
     ~H"""
-    <button
-      type="button"
-      phx-click="check"
-      phx-value-key={@key}
-      phx-value-id={@check.id}
-      phx-target={@myself}
+    <.link
+      patch={Section.path(@context, %{"pack" => @key, "check" => @check.id})}
       class={[
-        "mk-row grid w-full cursor-pointer grid-cols-[8px_minmax(0,1fr)_auto_48px] items-center gap-2 rounded-[9px] border-0 px-[9px] py-1.5 text-left font-[inherit] max-[640px]:min-h-11",
+        "mk-row grid w-full grid-cols-[8px_minmax(0,1fr)_auto_minmax(48px,auto)] items-center gap-2 rounded-[9px] px-[9px] py-1.5 text-left no-underline max-[640px]:min-h-11",
         (@on? && "bg-[#faf9f6]") || "bg-transparent"
       ]}
       data-testid="checks-pack-check"
@@ -552,7 +688,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
         "truncate text-xs font-semibold max-[640px]:whitespace-normal",
         (@on? && "text-[#17161a]") || "text-[#6f6d68]"
       ]}>
-        {@check.name || @check.check}
+        {PackDrawer.name(@check)}
         <span :if={@unsteady?} class="font-bold text-[#8a5a00]" data-testid="checks-pack-unsteady">
           · {gettext("unsteady")}
         </span>
@@ -560,14 +696,21 @@ defmodule MishkaAutomationWeb.Checks.Packs do
       <span class={["rounded-full px-2 py-0.5 text-[10.5px] font-bold", Words.kind_class(@check.kind)]}>
         {Words.kind(@check.kind)}
       </span>
-      <span class={["text-right text-[10.5px] text-[#6f6d68]", Components.mono_font()]}>
+      <span
+        class={[
+          "text-right text-[11px]",
+          (@found > 0 && "font-bold text-[#a23a52]") || "font-medium text-[#6f6d68]"
+        ]}
+        data-testid="checks-pack-found"
+      >
         {cond do
           !@check.there? -> gettext("gone")
-          @on? -> Words.cost(@check.cost)
+          @found > 0 -> gettext("{$count} found", count: @found)
+          @on? -> nil
           true -> gettext("off")
         end}
       </span>
-    </button>
+    </.link>
     """
   end
 end

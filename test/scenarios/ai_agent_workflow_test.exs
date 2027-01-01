@@ -1151,7 +1151,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
 
     test "are read as a loop tool, fenced, with one use row that names what was read", ctx do
       skill!(ctx)
-      loaded = watch_telemetry([MishkaAutomation.AI.Skills.loaded_event()])
+      loaded = watch_telemetry([MishkaAutomation.Skills.Uses.loaded_event()])
       AI.expect_call(ctx.stand_in, {:tool_calls, [read("notes/1.md")]})
       AI.expect_call(ctx.stand_in, {:tool_call, "hub_test-project-read", %{}})
       AI.expect_call(ctx.stand_in, {:text, "Named it."})
@@ -1182,7 +1182,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
                uses(ctx, run)
 
       # Only the turn that first sent it kept the use: a turn that read nothing writes no row.
-      event = MishkaAutomation.AI.Skills.loaded_event()
+      event = MishkaAutomation.Skills.Uses.loaded_event()
       assert_receive {^event, ^loaded, _tokens, %{files_read: 1}}
       refute_received {^event, ^loaded, _tokens, _again}
     end

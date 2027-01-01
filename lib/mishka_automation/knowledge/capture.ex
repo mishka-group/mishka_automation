@@ -348,36 +348,66 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   @doc """
   Parsed blocks (`MishkaAutomation.Knowledge.Parser`) written as Markdown, a blank line between
-  two, so a captured page reads as a note does.
+  two, so a captured page reads as a note does, and `Parser.Markdown` reads the same blocks back. A
+  text that would be read as another block ("- 5 degrees", "1986. A good year") has a backslash at
+  its first mark.
 
       iex> MishkaAutomation.Knowledge.Capture.markdown([
       ...>   %{type: :heading, level: 2, text: "Refunds"},
       ...>   %{type: :list, items: ["14 days", "in full"]},
-      ...>   %{type: :table, header: ["Plan", "Days"], rows: [["Pro", "30"]]}
+      ...>   %{type: :table, header: ["Plan", "Days"], rows: [["Pro", "30"]]},
+      ...>   %{type: :paragraph, text: "1986. A good year"}
       ...> ])
-      "## Refunds\\n\\n- 14 days\\n- in full\\n\\n| Plan | Days |\\n| --- | --- |\\n| Pro | 30 |"
+      "## Refunds\\n\\n- 14 days\\n- in full\\n\\n| Plan | Days |\\n| --- | --- |\\n| Pro | 30 |\\n\\n1986\\\\. A good year"
   """
   @spec markdown([Parser.block()]) :: String.t()
   def markdown(blocks), do: Enum.map_join(blocks, "\n\n", &block/1)
 
-  defp block(%{type: :heading, level: level, text: text}),
-    do: String.duplicate("#", level) <> " " <> text
+  # A `#` after the last space would end the heading, so a closing one is written behind it.
+  defp block(%{type: :heading, level: level, text: text}) do
+    closing = if Regex.match?(~r/(\A|\s)#+\z/, text), do: " #", else: ""
+    marked(String.duplicate("#", level) <> " ", text, closing)
+  end
 
-  defp block(%{type: :list, items: items}), do: Enum.map_join(items, "\n", &("- " <> &1))
+  defp block(%{type: :list, items: items}), do: Enum.map_join(items, "\n", &marked("- ", &1))
 
   defp block(%{type: :table, header: header, rows: rows}) do
-    width = rows |> Enum.map(&length/1) |> Enum.max(fn -> 0 end) |> max(length(header || []))
-    head = header || List.duplicate("", width)
+    width = [header || [] | rows] |> Enum.map(&length/1) |> Enum.max()
 
-    Enum.map_join([head, List.duplicate("---", width) | rows], "\n", fn cells ->
+    Enum.map_join([header || [], List.duplicate("---", width) | rows], "\n", fn cells ->
+      cells = cells ++ List.duplicate("", width - length(cells))
       "| " <> Enum.map_join(cells, " | ", &cell/1) <> " |"
     end)
   end
 
-  defp block(%{type: :code, text: text} = code),
-    do: "```" <> (code[:language] || "") <> "\n" <> text <> "\n```"
+  # The fence is longer than any in the code.
+  defp block(%{type: :code, text: text} = code) do
+    longest =
+      ~r/`{3,}/ |> Regex.scan(text) |> Enum.map(&byte_size(hd(&1))) |> Enum.max(fn -> 2 end)
 
-  defp block(%{text: text}), do: text
+    fence = String.duplicate("`", longest + 1)
+    fence <> (code[:language] || "") <> "\n" <> text <> "\n" <> fence
+  end
+
+  defp block(%{text: text}), do: marked("", text)
+
+  # `text` between its marks, with a backslash at its first mark when the parser would not read it
+  # back as it is. A text that begins with a letter always is, so the parser is not asked.
+  defp marked(before, text, behind \\ "")
+
+  defp marked(before, <<letter, _rest::binary>> = text, behind)
+       when letter in ?a..?z or letter in ?A..?Z or letter > 127,
+       do: before <> text <> behind
+
+  defp marked(before, text, behind) do
+    written = before <> text <> behind
+
+    case Parser.parse(Parser.Markdown, written) do
+      {:ok, %{blocks: [%{text: ^text}]}} -> written
+      {:ok, %{blocks: [%{items: [^text]}]}} -> written
+      _another -> before <> Regex.replace(~r/\A\d*\K(?=[[:punct:]])/, text, "\\\\") <> behind
+    end
+  end
 
   # A pipe is escaped, and each backslash right before it, so `Parser.Markdown` reads the cell as it was.
   # A row is one line, so the lines of a cell become one.

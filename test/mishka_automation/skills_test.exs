@@ -35,7 +35,6 @@ defmodule MishkaAutomation.SkillsTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.AI.Skills, as: AISkills
   alias MishkaAutomation.{Skill, Skills, SkillVersion}
 
   doctest Skills
@@ -172,7 +171,7 @@ defmodule MishkaAutomation.SkillsTest do
     test "a file SKILL.md does not name never loads" do
       {:ok, [skill]} = {:ok, [live_of(Skills.folder(%{files: files()}))]}
 
-      assert AISkills.named(skill) |> Enum.map(& &1.path) == ["examples/good-post.md"]
+      assert Skills.named(skill) |> Enum.map(& &1.path) == ["examples/good-post.md"]
       refute Skills.named?(skill.instructions, "notes/unnamed.md")
       refute Skills.named?(skill.instructions, "SKILL.md")
     end
@@ -308,7 +307,7 @@ defmodule MishkaAutomation.SkillsTest do
 
       system = MishkaAutomation.AI.Prompt.with_skills("", [skill])
       assert String.ends_with?(system, "point to one: data.md (reference).")
-      assert Enum.map(AISkills.named(skill), & &1.path) == ["data.md"]
+      assert Enum.map(Skills.named(skill), & &1.path) == ["data.md"]
     end
 
     test "a skill's text sits in a fence it cannot close, the same bytes every run" do
@@ -484,6 +483,13 @@ defmodule MishkaAutomation.SkillsTest do
       assert {:ok,
               [%{slug: "refund-rules", skill_id: nil, instructions: "Check the order first."}]} =
                Skills.live(ctx.site.id, ["refund-rules"])
+
+      steps = [
+        %{"id" => "answer", "settings" => %{"skills" => ["refund-rules", "house-style"]}}
+      ]
+
+      assert %{missing: [%{step: "answer", slug: "house-style"}], shut: []} =
+               Skills.Access.judged(steps, nil, ctx.site.id, nil)
 
       assert %{source: :plugin, cat: "support"} =
                Enum.find(Skills.library(ctx.site.id).cards, &(&1.id == "refund-rules"))

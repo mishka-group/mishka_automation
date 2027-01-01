@@ -19,6 +19,8 @@ defmodule MishkaAutomation.Workflow.TrustTest do
   alias MishkaAutomation.Trust.AnswerNotice
   alias MishkaAutomation.Workflow.{RaiseBack, Trust}
 
+  doctest MishkaAutomation.Workflow.Trust
+
   @reader ["admin:dashboard:automation:workflow"]
   @lines ~w(scope failures silent undo)
 

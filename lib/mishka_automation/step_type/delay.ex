@@ -129,6 +129,10 @@ defmodule MishkaAutomation.StepType.Delay do
 
   def memory_of(_settings), do: true
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(_params, %{resume: _resume}), do: {:ok, %{outcome: "ok", output: %{}}}
 

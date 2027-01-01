@@ -26,10 +26,10 @@ defmodule MishkaAutomation.Engine.Signals do
       runs of its site start while their workflow and the site have free slots
       (`MishkaAutomation.Run :release_held`), after commit (`AshOban.Signals`), under the site's
       start lock. Its workflow drops one level when its last runs failed in a row as often as its
-      site says (`MishkaAutomation.Workflow :drop_after_failures`), after commit too.
+      rule says (`MishkaAutomation.Workflow :drop_after_failures`), after commit too.
     * `:check_held`: a check held a live step, which now waits for a person (`MishkaAutomation.Engine.StepChecks`;
       emitted by the wait that asks, `MishkaAutomation.Wait :open`). Its workflow drops one level when that went
-      on for as many runs in a row as its site says (`MishkaAutomation.Workflow :drop_after_checks`), after
+      on for as many runs in a row as its rule says (`MishkaAutomation.Workflow :drop_after_checks`), after
       commit.
     * `:inner_gate_closed`: a gate a branch opened (a group inside a group) closed.
       `MishkaAutomation.Branch :wake` listens on `:waiting_one`, inline: a parent the gate above
@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Engine.Signals do
       lowered or dropped by itself, a request to raise it was refused (a level card answered
       with a refusal, `MishkaAutomation.Wait`), the answer to such a request was taken back, or a
       request closed by itself (`closed`: its workflow moved, `expired`: nobody answered it in
-      time). `MishkaAutomation.LevelChange :record` keeps it as an entry of the ledger, inline.
+      time), or its own rule was set (`rule`: no level changed). `MishkaAutomation.LevelChange :record` keeps it as an entry of the ledger, inline.
     * `:workflow_moved`: a `MishkaAutomation.Workflow`'s level changed (raised, lowered, dropped
       by itself, a raise taken back), or it was paused or archived. `MishkaAutomation.Wait`
       closes its open request to go up when the request no longer fits (asked from another level,
@@ -133,7 +133,7 @@ defmodule MishkaAutomation.Engine.Signals do
 
     # Track C
     signal :level_changed do
-      description "A workflow was made at a level, its level changed, or a raise was refused; its ledger keeps it."
+      description "A workflow was made at a level, its level or its own rule changed, or a raise was refused; its ledger keeps it."
       argument :workflow_id, :uuid, allow_nil?: false
       argument :workflow_name, :string, description: "Its name then, which its history keeps."
       argument :level, :integer, allow_nil?: false
@@ -143,7 +143,9 @@ defmodule MishkaAutomation.Engine.Signals do
 
       argument :kind, :atom,
         default: :created,
-        constraints: [one_of: [:created, :raised, :dropped, :refused, :undone, :closed, :expired]],
+        constraints: [
+          one_of: [:created, :raised, :dropped, :refused, :undone, :closed, :expired, :rule]
+        ],
         description: "What happened: made at a level unless an emitter says otherwise."
 
       argument :evidence, :map, description: "The evidence on record at that moment."

@@ -28,6 +28,8 @@ defmodule MishkaAutomation.Hooks.CodingTools do
      "Takes one coding task of tasks.list, the next one when none is named. Only one agent can hold a task: a second claim is refused."},
     {"tasks.context", :read_context,
      "Gives what you need for a task you claimed: what is wrong, the repository, the branch and how to work."},
+    {"tasks.skill", :read_skill,
+     "Reads a file of a skill your task has: the skills of tasks.context are the rules of the site you follow."},
     {"tasks.progress", :add_progress,
      "Writes one line to the log of your task, so people can follow it."},
     {"tasks.ask", :ask_person,

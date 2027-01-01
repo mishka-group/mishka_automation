@@ -67,12 +67,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   alias MishkaAutomation.AgentTurn
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Answer
-  alias MishkaAutomation.AI.{Fence, Prompt, Skills, Step}
+  alias MishkaAutomation.AI.{Fence, Prompt, Step}
   alias MishkaAutomation.AI.StepType.Agent.{Asked, LeftOut, Review, Tools, Wire}
   alias MishkaAutomation.AI.StepType.Extract
   alias MishkaAutomation.Engine.{Hooks, Lines, Piece}
   alias MishkaAutomation.Events
   alias MishkaAutomation.Settings.SiteLimits
+  alias MishkaAutomation.Skills.Uses
   alias MishkaAutomation.Spend
   alias MishkaAutomation.Topics
   alias ReqLLM.{Context, ToolCall}
@@ -351,7 +352,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
 
     skills
     |> Enum.filter(&(first? or Enum.any?(reads, fn read -> read.skill == &1.slug end)))
-    |> Skills.record(request, before ++ reads)
+    |> Uses.record(request, before ++ reads)
   end
 
   defp first_sent?(1, %{state: :tools}, _answered), do: true
@@ -687,7 +688,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   # `turns` hold this one, so a cap they reach already ends the step once its calls ran.
   defp asking(turn, turns, settings, context, plan, new) do
     cap = cap(settings, turns, most(context))
-    decision = Review.decision(turn.pending, turn.turn, settings, context, Tools.facts(plan), cap)
+    at = %{cap: cap, unread: Tools.unread(plan)}
+    decision = Review.decision(turn.pending, turn.turn, settings, context, Tools.facts(plan), at)
     log = left_out(plan, turns, context) ++ turn_lines(new)
     {:ok, %{wait: %{decision: decision}, log: log}}
   end

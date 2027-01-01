@@ -3,7 +3,37 @@
 ## 0.0.1
 
 - Initial version
+- The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
+- Checks and learning has four tabs under its loop: Checks, Findings, Lessons and Prompts (#420). Each tab, filter and open
+  drawer is in the address, so a link opens the same thing and the browser's Back goes one step back. Only the tab you
+  see is read.
+  - A check's drawer shows the newest findings of that check, and a pack's drawer shows its checks and its workflows by
+    name. "See all its findings" opens the tab Findings with the check, the pack or the workflow named as a chip; its ×
+    takes that filter alone away.
+  - Findings have the view Fixed. A finding that was repaired, let through or stopped with its run says so, and no longer
+    stands under New. A finding's drawer leads to its check, its pack, its workflow, its step and its run.
+  - An empty list says which view and which filter is empty, with a button to the next place to look.
+  - A plugin's section joins one of the tabs or has a tab of its own, and `"checks:sections"` is handed the tabs too.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
+  - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
+    workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other
+    files when they need them. A task keeps its version to the end, and its page names it. Before, only AI steps
+    took skills.
+  - The Audit says when a step names a skill that is not on the site or has no live version, and holds the publish.
+    Before, the run failed at that step.
+  - A run knows which of its values somebody outside the site wrote: a webhook, a sent form, a visitor's comment, an
+    issue, a page it read. Its page and the card in Decisions say so, with who wrote it when that is known ("This step
+    read words from outside the site: Nina, through "Read an issue""), and the next workflow it starts knows it too. A
+    label out of a list, a yes or no, a number and a date are clean again.
+  - A step that sends such words on, or does with them what cannot be taken back, asks a person first at every level, and its
+    card says why. "I read it, go on" on the card lets the rest of that run go by its level. An agent with tools that read
+    such words asks before each tool that changes something or reaches outside, whatever the tool's rule, and when they
+    started the run it reads only what a signed-out visitor of the site may.
+  - The Audit says when a step gives words from outside to an agent with tools, and when a workflow that runs in memory would
+    send them on.
+  - Classify and Extract read words from outside by themselves with more care: an answer that does not fit is asked for once
+    more and then a person looks at it. Extract can hold a list to the answers you name. What a visitor of the page does not
+    see (hidden markup, comments, letters with no width) reaches no model, and a key in the text does not either.
   - Escape in the "Roll back" box of the editor's History closes that box alone, as Cancel does, and asks first once a
     note is typed. Before, the whole of History closed. It needs the mishka_cms_builder after 0.0.6-alpha.4.
   - Each search for people finds them by the words of their name or address ("lena fischer"): who is told, who answers,
@@ -43,10 +73,28 @@
   the call, the turn says "asked again", the run's log says it may have been paid, and the Cost tab has a line for it.
 - The Control room says how many model calls are out now of the site's limit, and how long the next one waits when the
   servers are full.
+- The assistant in the page editor places pictures of your media library, with the alt text and sizes kept there, and the
+  components of your site, and makes new parts in your own colours. When two or three pictures fit it shows them small and
+  you pick one; when none fits it says so and opens the media library. Without a permission for the library it places none.
+  An address of a picture nobody gave is refused. An agent connected to the site finds both with `media.find` and
+  `components.find`. Before, the assistant could place no picture and copied a component's markup.
+- Knowledge reads a note's Markdown as GitHub does: a title with a line under it, a quote, indented code, a dividing line,
+  a small table (`| - |`) and "# Learn C#" are read right, and a text a page or a table brings in is never taken for a
+  heading or a list. A CSV file may separate by semicolons beside commas in quotes and may end its lines as old Macs do.
+  A page's nested lists and its lists of terms keep every item.
+- "Every image has alt text" and "Links resolve" leave out what is written as code.
 - The pages say plainly what each level does and what opens the next one. In New workflow, and in a new coding task,
   levels 3 and 4 say "Opens after 30 runs at level 2, the last 20 all good. Then a person says yes.", in the numbers of the
   site's own rule. Each card has an example, and a help under them tells what a good run is. Level 3 says that today it
   asks as level 2 does. Before, the closed cards said "Needs evidence first".
+- "Change the rule" on Autonomy levels opens the site's rule in a drawer on that page, with the workflows that have their
+  own rule under it. A change of it, and of any plugin's settings, is a line of the activity log with what changed.
+- A workflow may have its own rule to go up and to drop, on its Trust tab: the runs before it may ask, the last ones in a
+  row, and the failed or held runs that lower it. It wins over the site's. A publisher sets one as strict as the site's or
+  stricter; an easier number takes a master or the site's owner, a reason, and a workflow that is not failing. The level
+  history keeps each change. Hosts run `mix ash.codegen` and `mix ash.migrate` for a new column.
+- Lowering or raising a level, a level that drops by itself, and the memory switch keep what the editor saved at the same
+  moment. Before, the draft went back to what it was when the page had read it.
 - "Raise anyway" on a workflow's Trust tab: a master or the site's owner raises it one level before its rule is met,
   with a reason and an end day (7 days unless you pick another, 3 months at most). The window says first what is missing
   and how many of its steps then run alone, those that only steer the run or write to the log too, and the message after

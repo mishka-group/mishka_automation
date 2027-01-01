@@ -43,6 +43,9 @@ defmodule MishkaAutomation.CodingTask do
   agent hands in is always `MishkaAutomation.Coding.HandIn`: its `answer`, its `output` and, with no
   repository, its `files` (`MishkaAutomation.CodingFile`).
 
+  `skills` are the rules of the site's Library its agent follows, by the version each was made with
+  (`MishkaAutomation.Coding.Tasks.Skills`).
+
   ## Who
 
   `automation:agents` reads the tasks of a site, `automation:agents:write` makes and changes them. What
@@ -69,7 +72,18 @@ defmodule MishkaAutomation.CodingTask do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.Tasks.{Branch, ForMachine, LetGo, Log, Shape, Trim, Vouch}
+
+  alias MishkaAutomation.Coding.Tasks.{
+    Branch,
+    ForMachine,
+    LetGo,
+    Log,
+    PickSkills,
+    Shape,
+    Trim,
+    Vouch
+  }
+
   alias MishkaAutomation.CodingMachine
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaAutomation.Resources.Changes.TellLog
@@ -105,6 +119,7 @@ defmodule MishkaAutomation.CodingTask do
     :input,
     :output_shape
   ]
+  @skill_names "The skills of the Library its agent follows, by name; it keeps the version that is live now."
   @agents_own [:claim, :progress, :ask, :answered, :hear, :hand_in, :wrong, :let_go, :give_back]
   @runners_own [:sent, :told, :push_told]
   @checks_own [:start_from, :warn, :check, :judge]
@@ -112,6 +127,7 @@ defmodule MishkaAutomation.CodingTask do
     :for_step,
     :for_eval,
     :next_round,
+    :holding_skill,
     :drop,
     :given,
     :tell_step,
@@ -221,6 +237,13 @@ defmodule MishkaAutomation.CodingTask do
 
     field :stopped_why, :string,
       derives: "sanitize(trim, squish) validate(optional=[string, max_len=300])"
+
+    sub_field :skills, list(struct()), structs: true do
+      field :slug, String.t(), enforce: true, derives: "validate(string, not_empty, max_len=40)"
+      field :title, String.t(), enforce: true, derives: "validate(string, not_empty)"
+      field :version, integer(), enforce: true, derives: "validate(integer, min_len=1)"
+      field :version_id, String.t(), derives: "validate(optional=[uuid])"
+    end
   end
 
   actions do
@@ -253,6 +276,13 @@ defmodule MishkaAutomation.CodingTask do
       description "Makes a task of the person's own site, ready for an agent, and names its branch."
       primary? true
       accept @given
+
+      argument :skill_names, {:array, :string} do
+        default []
+        constraints max_length: 20, items: [max_length: 40]
+        description @skill_names
+      end
+
       validate {TenantContext, require_master: false}
       validate present(:project_id)
       validate Shape
@@ -263,12 +293,20 @@ defmodule MishkaAutomation.CodingTask do
                 field: :connection_id, resource: MishkaAutomation.Connection, optional: true}
 
       change relate_actor(:made_by, allow_nil?: true)
+      change PickSkills
       change Branch
     end
 
     create :master_add do
       description "Makes a task of the site a master picks, ready for an agent, and names its branch."
       accept [:site_id | @given]
+
+      argument :skill_names, {:array, :string} do
+        default []
+        constraints max_length: 20, items: [max_length: 40]
+        description @skill_names
+      end
+
       validate present([:site_id, :project_id])
       validate Shape
       validate {TenantContext, require_master: true}
@@ -280,6 +318,7 @@ defmodule MishkaAutomation.CodingTask do
                 field: :connection_id, resource: MishkaAutomation.Connection, optional: true}
 
       change relate_actor(:made_by, allow_nil?: true)
+      change PickSkills
       change Branch
     end
 
@@ -530,7 +569,16 @@ defmodule MishkaAutomation.CodingTask do
       description "A Coding agent step makes its task (`MishkaAutomation.Coding.Step.Job`)."
 
       accept @given ++
-               [:only_machine_id, :run_id, :step_id, :step_key, :visit, :groups, :made_by_id]
+               [
+                 :skills,
+                 :only_machine_id,
+                 :run_id,
+                 :step_id,
+                 :step_key,
+                 :visit,
+                 :groups,
+                 :made_by_id
+               ]
 
       change set_attribute(:kind, :step)
       change set_attribute(:asked_at, &DateTime.utc_now/0)
@@ -560,6 +608,22 @@ defmodule MishkaAutomation.CodingTask do
       change LetGo
       change {Log, tag: :ready, say: :next_round}
       change {MishkaAutomation.Coding.Tasks.Hint, from: :workflow}
+    end
+
+    read :holding_skill do
+      description "The tasks that are not over and work with a skill, by its name: what keeps it from being removed."
+      multitenancy :allow_global
+      argument :slug, :string, allow_nil?: false
+      pagination offset?: true, required?: false, countable: true
+
+      filter expr(
+               state not in ^@ended and
+                 fragment(
+                   "EXISTS (SELECT 1 FROM unnest(?) AS held WHERE held->>'slug' = ?)",
+                   skills,
+                   ^arg(:slug)
+                 )
+             )
     end
 
     update :drop do
@@ -984,6 +1048,14 @@ defmodule MishkaAutomation.CodingTask do
       public? true
 
       description "The shape its `output` must fit (`MishkaAutomation.Schema`); any when none is given."
+    end
+
+    attribute :skills, {:array, :map} do
+      allow_nil? false
+      public? true
+      default []
+
+      description "The skills its agent follows, each the version it was made with (`MishkaAutomation.Coding.Tasks.Skills`)."
     end
 
     attribute :answer, :string do

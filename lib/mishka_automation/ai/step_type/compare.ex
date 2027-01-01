@@ -317,6 +317,10 @@ defmodule MishkaAutomation.AI.StepType.Compare do
   @doc "Run it for real calls every model and the judge, and spends."
   def sandbox_warnings(_settings, context), do: Step.sandbox_warnings(context)
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     with :call <- Step.sandbox(__MODULE__, settings, data, context, "ok") do

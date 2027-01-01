@@ -112,6 +112,10 @@ defmodule MishkaAutomation.StepType.Join do
   defp choices(kind),
     do: Enum.map(MishkaAutomation.Plugins.infos(kind), &{&1.label, &1.key})
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(_params, _context), do: {:ok, %{outcome: "ok", output: %{}}}
 end

@@ -157,6 +157,40 @@ defmodule MishkaAutomationWeb.Builder.GitHubSetupTest do
     end
   end
 
+  test "a Coding agent step picks skills of the Library, which its card names", ctx do
+    text = "---\nname: house-style\ndescription: Any answer.\n---\nEnd with the line DONE."
+
+    %{title: "House style", files: [%{path: "SKILL.md", text: text}]}
+    |> MishkaAutomation.create_skill!(ctx.opts)
+    |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, ctx.opts)
+
+    skills = "[data-testid=ai-picks-skills] "
+
+    for conn <- ctx.conns do
+      {view, workflow} = builder!(ctx, conn, %{"task" => "Name a city"}, "agent.session")
+      render_async(view)
+      view |> element(skills <> "[data-testid=ai-pick-add]") |> render_click()
+      render_async(view)
+
+      view
+      |> element(skills <> "[data-testid=ai-pick-row][data-name='house-style']")
+      |> render_click()
+
+      render_async(view)
+      assert %{"skills" => ["house-style"], "task" => "Name a city"} = settings(workflow)
+
+      card = skills <> "[data-testid=ai-pick-card][data-name='house-style']"
+      assert view |> element(card) |> render() |> unmarked() =~ "tokens with the task"
+
+      # Another field that is typed leaves it, and it can be taken off.
+      type!(view, %{"task" => "Name two cities"})
+      assert %{"skills" => ["house-style"]} = settings(workflow)
+      view |> element(skills <> "[data-testid=ai-pick-drop]") |> render_click()
+      render_async(view)
+      assert %{"skills" => []} = settings(workflow)
+    end
+  end
+
   test "the checks of JavaScript take the folder of its project and the most its bundle may weigh",
        ctx do
     stand!(%{"GET /user/repos" => [repository("octo-org/shop")]})

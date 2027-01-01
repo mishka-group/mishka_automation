@@ -35,6 +35,7 @@ defmodule MishkaAutomation.Engine.Advance do
   require Ash.Query
 
   alias MishkaAutomation.Engine.{Branches, Data, EndedOn, Lane, Limits, Lines, StepChecks, Walk}
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Workflow.Definition
 
   @side_by_side ["fan_out", "for_each"]
@@ -221,13 +222,17 @@ defmodule MishkaAutomation.Engine.Advance do
   def own(_type, _state), do: :walk
 
   @impl Walk
-  def given(%{data: data, run: run, opts: opts} = state),
-    do: %{
-      "steps" => Data.resolve(data["steps"] || %{}, opts),
-      "input" => run.input,
-      "trigger" => state.trigger,
-      "run" => Data.run(run)
-    }
+  def given(%{data: data, run: run, opts: opts} = state) do
+    Words.given(
+      %{
+        "steps" => Data.resolve(data["steps"] || %{}, opts),
+        "input" => run.input,
+        "trigger" => state.trigger,
+        "run" => Data.run(run)
+      },
+      data
+    )
+  end
 
   @impl Walk
   def place(%{run: run}), do: %{scope: run.id, branch_id: nil}

@@ -71,6 +71,7 @@ defmodule MishkaAutomation.Events do
   | `ai_before_call/0` | `"automation:ai:before_call"` | the model call, Knowledge's embeds, reranks and recordings too: a plugin stops or changes a call before it is sent |
   | `ai_after_call/0` | `"automation:ai:after_call"` | the model call: a plugin reads its answer and usage |
   | `ai_tool_before_call/0` | `"automation:ai:tool:before_call"` | an agent step's tool call: a plugin refuses it or has a person asked first |
+  | `guard_reader/0` | `"automation:guard:reader"` | `MishkaAutomation.Guard.Reader`: a plugin answers in the model's place for a Classify or Extract step that reads words from outside |
   | `ai_agent_before_end/0` | `"automation:ai:agent:before_end"` | an agent step whose model gave its last answer: a plugin has it look at one more thing first |
   | `budget_held/0` | `"automation:budget:held"` | the budget gate: a budget stopped a call, told once a period |
   | `budget_near/0` | `"automation:budget:near"` | the budget gate: a budget reached its warning line, told once a period |
@@ -119,7 +120,7 @@ defmodule MishkaAutomation.Events do
   | `knowledge_search_before/0` | `"knowledge:search:before"` | `MishkaAutomation.Knowledge.Search`: rewrite a question, lower its limit, or refuse it; a plugin that fails refuses the search, unless it exports `optional?/0` |
   | `knowledge_search_after/0` | `"knowledge:search:after"` | `MishkaAutomation.Knowledge.Search`: drop or annotate hits; an added one is read again as the reader; a plugin that fails refuses the search, unless it exports `optional?/0` |
   | `knowledge_sections/0` | `"knowledge:sections"` | the Knowledge page (#233): hide or reorder its sections, as `"hub:sections"` does the hub's |
-  | `checks_sections/0` | `"checks:sections"` | Checks and learning (#41): hide or reorder its sections, as `"knowledge:sections"` does Knowledge's |
+  | `checks_sections/0` | `"checks:sections"` | Checks and learning (#41): hide or reorder its sections and tabs, as `"knowledge:sections"` does Knowledge's |
   | `knowledge_share_asked/0` | `"knowledge:share:asked"` | `MishkaAutomation.Knowledge.Share`: a request to share a note wider was kept open; react, never change it (#235) |
   | `knowledge_share_decided/0` | `"knowledge:share:decided"` | `MishkaAutomation.Knowledge.Share`: a request was approved, kept narrow, taken back or undone; react, never change it (#235) |
   | `eval_subjects/0` | `"automation:eval:subjects"` | `MishkaAutomation.Plugins`: the `:eval_subjects` kind, what a suite tests |
@@ -316,6 +317,15 @@ defmodule MishkaAutomation.Events do
   @spec ai_agent_before_end() :: String.t()
   def ai_agent_before_end, do: "automation:ai:agent:before_end"
 
+  @doc """
+  Where a plugin answers in the model's place for a step that reads words from outside the site:
+  `"automation:guard:reader"`, given `%{schema:, system:, messages:, site_id:, run_id:, step_id:, answer: nil}`
+  (`MishkaAutomation.Guard.Reader`). It answers `answer: map` in the shape of `schema`, which is checked as a model's is; the
+  model is asked when none does or one raises.
+  """
+  @spec guard_reader() :: String.t()
+  def guard_reader, do: "automation:guard:reader"
+
   @doc "The budget gate stopped a call: `%{budget:, site_id:, spent:, share:}`."
   @spec budget_held() :: String.t()
   def budget_held, do: "automation:budget:held"
@@ -506,7 +516,7 @@ defmodule MishkaAutomation.Events do
   @spec knowledge_page() :: String.t()
   def knowledge_page, do: "automation.knowledge"
 
-  @doc ~s(The sections of Checks and learning to hide or reorder: `"checks:sections"`.)
+  @doc ~s(The sections and tabs of Checks and learning to hide or reorder: `"checks:sections"`.)
   @spec checks_sections() :: String.t()
   def checks_sections, do: "checks:sections"
 

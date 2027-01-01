@@ -776,6 +776,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp whose(:key), do: plain("default", gettext_noop("A rule of this access key"), [])
   defp whose(:policy), do: plain("default", gettext_noop("The Library choice"), [])
   defp whose(:default), do: plain("default", gettext_noop("The tool's own default"), [])
+  defp whose(:outside), do: plain("default", gettext_noop("What the run read"), [])
   defp whose(:ash), do: plain("default", gettext_noop("The tool's own action"), [])
   defp whose(_plugin), do: plain("default", gettext_noop("A rule of an installed extension"), [])
 
@@ -1156,6 +1157,13 @@ defmodule MishkaAutomation.Hub.Call do
   defp why_line("rule:master"), do: gettext_noop("A rule of All sites asks first for this tool.")
   defp why_line("rule:key"), do: gettext_noop("This agent's key asks first for this tool.")
   defp why_line("rule:mcp"), do: gettext_noop("This MCP asks first for this tool.")
+
+  defp why_line("rule:outside"),
+    do:
+      gettext_noop(
+        "The run read words that came from outside the site, so a person looks at each call that reaches outside or cannot be taken back."
+      )
+
   defp why_line("check"), do: gettext_noop("A check of the hub asks first for this call.")
   defp why_line(_rule), do: gettext_noop("The extension of this tool asks first for it.")
 
@@ -1898,6 +1906,7 @@ defmodule MishkaAutomation.Hub.Call do
   # A call of the site's assistant goes through the page of the person who asked it.
   defp execute(ash_tool, args, context, seen) do
     with :none <- AskedDocument.run(ash_tool, args, context),
+         {:ok, args} <- AskedDocument.pictured(ash_tool, args, context),
          {:ok, data, raw} <- Seen.run(ash_tool, args, context, seen) do
       {:ok, AnswerData.json(data), raw}
     end

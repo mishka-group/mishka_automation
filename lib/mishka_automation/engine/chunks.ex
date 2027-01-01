@@ -57,7 +57,21 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   alias Jido.Flow.Ref
   alias MishkaAutomation.Engine
-  alias MishkaAutomation.Engine.{Data, EndedOn, Hooks, Lines, Needs, Piece, StepChecks, Walk}
+
+  alias MishkaAutomation.Engine.{
+    Data,
+    EndedOn,
+    Hooks,
+    Lines,
+    Needs,
+    Origin,
+    Piece,
+    StepChecks,
+    Walk
+  }
+
+  alias MishkaAutomation.Guard.{Floor, Words}
+  alias MishkaAutomation.Trust.Gate
 
   import MishkaAutomation.Engine.Helpers, only: [step_name: 2]
 
@@ -107,7 +121,14 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   defp all_plain?(state, body) do
     now = state |> Walk.with_blocks() |> Walk.with_level_now()
-    Enum.all?(body, &plain?(now, &1))
+    Enum.all?(body, &plain?(now, &1)) and not may_hold?(state, body)
+  end
+
+  # A step that asks a person once it read words from outside, where such words are or a step brings them.
+  defp may_hold?(state, body) do
+    Enum.any?(body, &(&1 |> Gate.of(state.run.site_id) |> Floor.holds?())) and
+      (Words.everything(state.run.data || %{}) != [] or Words.everything(state.data) != [] or
+         Enum.any?(body, &Words.door?/1))
   end
 
   defp join(state, group),
@@ -152,12 +173,12 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   @doc """
   Walks every item of a chunk's branch to the join, a step at a time, each step one Durable map.
-  Answers the branch's end: `{state, output, steps_done, ends}`, `ends` the items that ended on an
-  outcome nothing follows (`MishkaAutomation.Engine.EndedOn`), or `:skipped` when its gate or run
-  went away between two steps.
+  Answers the branch's end: `{state, output, steps_done, {ends, marks}}`, `ends` the items that ended on an
+  outcome nothing follows (`MishkaAutomation.Engine.EndedOn`) and `marks` those of words from outside its
+  items read, or `:skipped` when its gate or run went away between two steps.
   """
   @spec run(map(), (map() -> :go | {:stop, term()})) ::
-          {:succeeded | :failed, map(), non_neg_integer(), [map()]} | :skipped
+          {:succeeded | :failed, map(), non_neg_integer(), {[map()], [Words.mark()]}} | :skipped
   def run(state, check) do
     %{"values" => values, "from" => from} = state.branch.item
 
@@ -174,6 +195,7 @@ defmodule MishkaAutomation.Engine.Chunks do
           status: :open,
           error: nil,
           ended_on: nil,
+          touched: [],
           done: 0
         }
       end)
@@ -214,20 +236,25 @@ defmodule MishkaAutomation.Engine.Chunks do
       Enum.map(cursors, fn cursor ->
         key = Piece.key("#{state.branch.scope}:#{cursor.index}", id, 1)
 
-        data = %{
-          "steps" => Map.merge(run_steps, cursor.steps),
-          "input" => state.run.input,
-          "trigger" => state.trigger,
-          "run" => Data.run(state.run),
-          "item" => cursor.value,
-          "index" => cursor.index
-        }
+        data =
+          Words.given(
+            %{
+              "steps" => Map.merge(run_steps, cursor.steps),
+              "input" => state.run.input,
+              "trigger" => state.trigger,
+              "run" => Data.run(state.run),
+              "item" => cursor.value,
+              "index" => cursor.index
+            },
+            state.run.data,
+            state.branch.item
+          )
 
         context = %{
           run_id: state.run.id,
           site_id: state.run.site_id,
           actor_id: state.run.started_by_id,
-          origin: MishkaAutomation.Engine.Origin.of_run(state.run),
+          origin: state.run |> Origin.of_run() |> Origin.marked(Words.read_by(step, data)),
           step_id: id,
           visit: 1,
           key: key,
@@ -274,9 +301,11 @@ defmodule MishkaAutomation.Engine.Chunks do
         }
       )
 
-      cursors
-      |> Enum.zip(results)
-      |> Map.new(fn {cursor, result} -> {cursor.index, moved(cursor, result, state, id)} end)
+      [cursors, results, items]
+      |> Enum.zip_with(fn [cursor, result, %{data: data}] ->
+        {cursor.index, moved(cursor, result, state, {id, Words.read_by(step, data)})}
+      end)
+      |> Map.new()
     end
   end
 
@@ -357,7 +386,7 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   # one step run per step of a chunk: its Durable execution, for the page and the cleanup
   defp record!(state, id, durable_id) do
-    facts = MishkaAutomation.Trust.Gate.of(state.steps[id], state.run.site_id)
+    facts = Gate.of(state.steps[id], state.run.site_id)
 
     MishkaAutomation.StepRun
     |> Ash.Changeset.for_create(
@@ -371,7 +400,7 @@ defmodule MishkaAutomation.Engine.Chunks do
         attempt: 1,
         key: durable_id,
         execution_id: durable_id,
-        risk_kind: MishkaAutomation.Trust.Gate.kind(facts),
+        risk_kind: Gate.kind(facts),
         risk_class: facts.risk_class
       },
       state.opts
@@ -379,13 +408,21 @@ defmodule MishkaAutomation.Engine.Chunks do
     |> Ash.create!(upsert?: true, upsert_identity: :one_per_execution)
   end
 
-  defp moved(cursor, %{status: :ok, value: %{outcome: outcome, output: output}}, state, id) do
+  defp moved(
+         cursor,
+         %{status: :ok, value: %{outcome: outcome, output: output}},
+         state,
+         {id, read}
+       ) do
     output = MishkaAutomation.Shapes.to_data(output)
+    marks = Words.of_answer(state.steps[id], read, output)
+    answer = Words.kept_on(%{"outcome" => outcome, "output" => output}, marks)
 
     cursor = %{
       cursor
-      | steps: Map.put(cursor.steps, id, %{"outcome" => outcome, "output" => output}),
+      | steps: Map.put(cursor.steps, id, answer),
         last: output,
+        touched: Words.union(cursor.touched, Words.of(marks)),
         done: cursor.done + 1
     }
 
@@ -401,7 +438,7 @@ defmodule MishkaAutomation.Engine.Chunks do
     end
   end
 
-  defp moved(cursor, %{status: :ok}, state, id),
+  defp moved(cursor, %{status: :ok}, state, {id, _read}),
     do: %{
       cursor
       | status: :failed,
@@ -411,16 +448,21 @@ defmodule MishkaAutomation.Engine.Chunks do
           )
     }
 
-  defp moved(cursor, %{status: :error, error: error}, state, id),
-    do: %{
+  defp moved(cursor, %{status: :error, error: error}, state, {id, read}) do
+    message = error_message(error)
+    marks = Words.of_answer(state.steps[id], read, %{"error" => message})
+
+    %{
       cursor
       | status: :failed,
+        touched: Words.union(cursor.touched, Words.of(marks)),
         error:
           plain("default", gettext_noop("{$step} failed: {$error}"),
             step: step_name(state.steps, id),
-            error: error_message(error)
+            error: message
           )
     }
+  end
 
   # The item's end when it ended on an outcome nothing follows, or nil when nothing was lost.
   defp ended_on(state, %{index: index}, id, outcome) do
@@ -441,6 +483,7 @@ defmodule MishkaAutomation.Engine.Chunks do
 
     final = if Enum.any?(cursors, &(&1.status == :failed)), do: :failed, else: :succeeded
     ends = for %{ended_on: %{} = ended} <- cursors, do: ended
-    {final, %{"items" => entries}, Enum.sum_by(cursors, & &1.done), ends}
+    marks = Enum.reduce(cursors, [], &Words.union(&2, &1.touched))
+    {final, %{"items" => entries}, Enum.sum_by(cursors, & &1.done), {ends, marks}}
   end
 end

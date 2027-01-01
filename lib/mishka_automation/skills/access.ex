@@ -8,14 +8,15 @@ defmodule MishkaAutomation.Skills.Access do
   name it. Every one of the site is the default; else those of the projects it names, or those its
   owner owns. A global skill reads the same on each site, and a plugin's is everybody's.
 
-  It holds where a skill is picked and where a workflow is published, never in a run: a workflow
+  It holds where a skill is picked, where a workflow is published and where a person makes a coding task
+  (`kept_from/3`), never in a run: a workflow
   whose live version names the skill goes on using it, and its Audit says so. `shut/3` tells the
   two apart.
   """
 
   require Ash.Query
 
-  alias MishkaAutomation.{Skill, Workflow}
+  alias MishkaAutomation.{Skill, Skills, Workflow}
 
   @typedoc "A workflow as this asks about it: its project and the person who owns it."
   @type of :: %{project_id: String.t() | nil, owner_id: String.t() | nil}
@@ -61,27 +62,62 @@ defmodule MishkaAutomation.Skills.Access do
   live version when one is kept for some workflows.
   """
   @spec shut([map()], String.t() | nil, String.t(), map() | nil) :: [map()]
-  def shut(steps, workflow_id, site_id, viewer) do
-    named = for step <- steps, slug <- named(step), do: {step["id"], slug}
+  def shut(steps, workflow_id, site_id, viewer),
+    do: judged(steps, workflow_id, site_id, viewer).shut
 
-    case kept(site_id, named |> Enum.map(&elem(&1, 1)) |> Enum.uniq()) do
+  @doc """
+  `shut/4`, and the named skills that no run of `site_id` finds: no site or global skill of that name has a
+  live version, and no plugin ships it (`missing`, each `%{step:, slug:}`). The same queries.
+  """
+  @spec judged([map()], String.t() | nil, String.t(), map() | nil) :: %{
+          shut: [map()],
+          missing: [map()]
+        }
+  def judged(steps, workflow_id, site_id, viewer) do
+    named = for step <- steps, slug <- named(step), do: {step["id"], slug}
+    rows = rows(site_id, named |> Enum.map(&elem(&1, 1)) |> Enum.uniq())
+    %{shut: kept_out(named, rows, workflow_id, site_id, viewer), missing: missing(named, rows)}
+  end
+
+  defp kept_out(named, rows, workflow_id, site_id, viewer) do
+    case Map.reject(rows, fn {_slug, skill} -> skill.who == :site end) do
       kept when kept == %{} -> []
       kept -> refused(named, kept, workflow(workflow_id, site_id, viewer))
     end
   end
 
+  # The plugins are asked only for a name no live row has.
+  defp missing(named, rows) do
+    case Enum.reject(named, fn {_step, slug} -> rows[slug] && rows[slug].live_version end) do
+      [] ->
+        []
+
+      left ->
+        shipped = Enum.map(Skills.plugins(), & &1.slug)
+        for {step, slug} <- left, rows[slug] || slug not in shipped, do: %{step: step, slug: slug}
+    end
+  end
+
+  @doc """
+  The titles of the skills `slugs` that work of `of` on `site_id` may not start to use: a coding task a
+  person makes, which has no live version that names one already. One query, none for `[]`.
+  """
+  @spec kept_from([String.t()], String.t(), of()) :: [String.t()]
+  def kept_from(slugs, site_id, of),
+    do: for({_slug, skill} <- rows(site_id, slugs), not open?(skill, of), do: skill.title)
+
   defp named(%{"settings" => %{"skills" => slugs}}) when is_list(slugs), do: slugs
   defp named(_step), do: []
 
-  # The named skills somebody kept for some workflows, by name.
-  defp kept(_site_id, []), do: %{}
+  # The named skills of the site and the global ones, by name.
+  defp rows(_site_id, []), do: %{}
 
-  defp kept(site_id, slugs) do
+  defp rows(site_id, slugs) do
     Skill
     |> Ash.Query.for_read(:library, %{site_id: site_id})
     |> Ash.Query.unset([:load, :aggregates, :sort])
-    |> Ash.Query.filter(slug in ^slugs and who != :site)
-    |> Ash.Query.select([:slug, :title, :who, :project_ids, :owner_id])
+    |> Ash.Query.filter(slug in ^slugs)
+    |> Ash.Query.select([:slug, :title, :who, :project_ids, :owner_id, :live_version])
     |> Ash.read!(authorize?: false)
     |> Map.new(&{&1.slug, &1})
   end

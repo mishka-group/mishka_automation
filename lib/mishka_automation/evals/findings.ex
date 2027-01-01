@@ -31,9 +31,17 @@ defmodule MishkaAutomation.Evals.Findings do
   alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Evals.Page.RuleRows
   alias MishkaAutomation.{Finding, Plugins, Scope, Version, Wait}
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Resources.Changes.AskKnown
 
   @open [:fail, :no_result]
+
+  @typedoc "What a list of findings is kept to; nil and what is left out keep every one."
+  @type kept :: %{
+          optional(:check) => String.t() | nil,
+          optional(:pack) => String.t() | nil,
+          optional(:workflow_id) => String.t() | nil
+        }
 
   @typedoc "One finding before it is a row."
   @type one :: %{said: String.t(), place: String.t() | nil, record: map() | nil}
@@ -465,13 +473,10 @@ defmodule MishkaAutomation.Evals.Findings do
 
   @doc """
   How many findings that stand `actor` reads, on `site_id` or on every site (`nil`, a master), only
-  those of `kept` (a `:check`'s name, a `:workflow_id`; nil for every one): the new and the known ones,
-  the new ones that keep a run from going on, and how many runs they keep. One query.
+  those of `kept`: the new and the known ones, the new ones that keep a run from going on, and how many
+  runs they keep. One query.
   """
-  @spec counts(map(), String.t() | nil, %{
-          optional(:check) => String.t() | nil,
-          optional(:workflow_id) => String.t() | nil
-        }) :: %{
+  @spec counts(map(), String.t() | nil, kept()) :: %{
           new: non_neg_integer(),
           known: non_neg_integer(),
           keep: non_neg_integer(),
@@ -493,5 +498,121 @@ defmodule MishkaAutomation.Evals.Findings do
       ],
       opts
     )
+  end
+
+  @doc """
+  The numbers of the views of Findings for what it is `kept` to, as `actor` reads them: `counts/3`, and
+  the `fixed` ones and `all` that are kept beside them. One query.
+  """
+  @spec views(map(), String.t() | nil, kept()) :: %{
+          new: non_neg_integer(),
+          known: non_neg_integer(),
+          fixed: non_neg_integer(),
+          all: non_neg_integer(),
+          keep: non_neg_integer(),
+          runs: non_neg_integer()
+        }
+  def views(actor, site_id, kept \\ %{}) do
+    keeps = Ash.Query.filter(Finding, keeps)
+    fixed = Ash.Query.filter(Finding, state == :over and over_why == :fixed)
+    opts = Scope.opts(actor, site_id)
+
+    actor
+    |> every(kept, opts)
+    |> Ash.aggregate!(
+      [
+        {:new, :count, query: Ash.Query.filter(Finding, stands and seen == :new)},
+        {:known, :count, query: Ash.Query.filter(Finding, stands and seen == :known)},
+        {:fixed, :count, query: fixed},
+        {:all, :count},
+        {:keep, :count, query: keeps},
+        {:runs, :count, query: keeps, field: :last_run_id, uniq?: true}
+      ],
+      opts
+    )
+  end
+
+  @doc """
+  The `most` findings of `kept` that were met last, over or not, as `actor` reads them, and how many
+  there are. Two queries.
+  """
+  @spec newest(map(), String.t() | nil, kept(), pos_integer()) :: %{
+          rows: [Finding.t()],
+          count: non_neg_integer()
+        }
+  def newest(actor, site_id, kept, most) do
+    %{results: rows, count: count} =
+      actor
+      |> every(kept, Scope.opts(actor, site_id))
+      |> Ash.Query.sort(last_at: :desc, id: :desc)
+      |> Ash.Query.load(:stands)
+      |> Ash.read!(page: [limit: most, count: true])
+
+    %{rows: rows, count: count}
+  end
+
+  @doc "How many findings of `kept` are kept, over or not, as `actor` reads them. One query."
+  @spec how_many(map(), String.t() | nil, kept()) :: non_neg_integer()
+  def how_many(actor, site_id, kept),
+    do: actor |> every(kept, Scope.opts(actor, site_id)) |> Ash.count!()
+
+  @doc """
+  How many findings that stand each check of `names` and each pack of `packs` has, and how many of them
+  are new, as `actor` reads them: one query whatever their number, none for none.
+  """
+  @spec standing(map(), String.t() | nil, [String.t()], [String.t()]) :: %{
+          checks: %{String.t() => %{found: non_neg_integer(), new: non_neg_integer()}},
+          packs: %{String.t() => %{found: non_neg_integer(), new: non_neg_integer()}}
+        }
+  def standing(_actor, _site_id, [], []), do: %{checks: %{}, packs: %{}}
+
+  def standing(actor, site_id, names, packs) do
+    opts = Scope.opts(actor, site_id)
+    checks = names |> Enum.uniq() |> Enum.with_index()
+    packs = Enum.with_index(packs)
+
+    of_checks =
+      Enum.flat_map(checks, fn {name, n} ->
+        pair(:check, n, Ash.Query.filter(Finding, check_name == ^name))
+      end)
+
+    of_packs =
+      Enum.flat_map(packs, fn {key, n} ->
+        pair(:pack, n, Ash.Query.filter(Finding, pack == ^key))
+      end)
+
+    counts =
+      Finding
+      |> Ash.Query.for_read(Scope.action(actor, :rows), %{}, opts)
+      |> Ash.Query.unset([:sort, :load])
+      |> Ash.aggregate!(of_checks ++ of_packs, opts)
+
+    %{checks: paired(:check, checks, counts), packs: paired(:pack, packs, counts)}
+  end
+
+  defp pair(of, n, query),
+    do: [
+      {Reads.key(of, n), :count, query: query},
+      {Reads.key(key(of), n), :count, query: Ash.Query.filter(query, seen == :new)}
+    ]
+
+  defp paired(of, listed, counts) do
+    for {name, n} <- listed, into: %{} do
+      {name,
+       %{
+         found: Map.fetch!(counts, Reads.key(of, n)),
+         new: Map.fetch!(counts, Reads.key(key(of), n))
+       }}
+    end
+  end
+
+  defp key(:check), do: :new_of_check
+  defp key(:pack), do: :new_of_pack
+
+  # Every finding of `kept` that is kept, with nothing read beside it.
+  defp every(actor, kept, opts) do
+    Finding
+    |> Ash.Query.for_read(Scope.action(actor, :rows), Map.put(kept, :seen, :any), opts)
+    |> Ash.Query.unset([:sort, :load])
   end
 end

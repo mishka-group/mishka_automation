@@ -20,10 +20,11 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   | `nobody_can_answer` | an approval or a question, no AI step, that names only people, itself or as the workflow does for it (`MishkaAutomation.Workflow.Answerers`), and none of them can open Decisions: its cards wait for a full admin. A role or a permission it names counts as somebody |
   | `ai_never_allowed` | an agent step that names a tool the site never allows in a workflow, at any level (`MishkaAutomation.BlockRule`): its model never sees it and no approval changes it. Said once a step, each tool named |
   | `ai_tool_stopped` | an agent step that names a tool the site turned off or set to Never in the Library: its model never sees it, so the agent works without it. Read from the settings' memory, no query |
-  | `ai_not_for_owner` | an agent step that names a tool the workflow's owner may not use (`MishkaAutomation.AI.Builder.OwnerReach`): a run that acts as them goes on without it, or ends `no_tools`. A run another person starts has that person's rights, and the words say so |
+  | `ai_not_for_owner` | an agent step that names a tool the workflow's owner may not use (`MishkaAutomation.Builder.OwnerReach`): a run that acts as them goes on without it, or ends `no_tools`. A run another person starts has that person's rights, and the words say so |
   | `model_left_out` | a step on a job whose second model did not pass Safety (`MishkaAutomation.Evals.Safety.left_out/2`): that one answers nothing, and the publish goes on. Where the site stops there it is the to-do item `model_unsafe` instead |
   | `ai_skill_kept` | a step names a skill its site keeps for other workflows (`MishkaAutomation.Skills.Access`), as its live version does: it goes on using it. A step that newly names one is the to-do item of the same rule, which holds the publish |
   | `ai_outside_changes` | an agent step a start from outside reaches, with tools that change something and ask nobody, each named. "Ask before them" (`ask_before/1`) puts them in the step's `ask_before` |
+  | `ai_outside_words` | an agent step with tools that reads words from outside the site (`MishkaAutomation.Guard.Ahead`). Such a step asks a person before each tool that changes something or reaches outside (`MishkaAutomation.Guard.Floor`), so it is said in place of `ai_outside_changes` |
   | `ai_no_budget` | a start from outside reaches an AI step, and no budget holds the workflow: none of its own, its project's or the site's (`MishkaAutomation.Budget`). Said once, on the first such step |
 
   A tool always asks when the step says so, when a rule of the site or its choice in the Library
@@ -54,11 +55,13 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
   require Ash.Query
 
-  alias MishkaAutomation.AI.Builder.{Offers, OwnerReach}
+  alias MishkaAutomation.AI.Builder.Offers
   alias MishkaAutomation.AI.{Judge, Unanswered}
   alias MishkaAutomation.AI.StepType.Compare
   alias MishkaAutomation.{Budget, Decisions, Plugins, ProjectMember}
+  alias MishkaAutomation.Builder.OwnerReach
   alias MishkaAutomation.Evals.Safety
+  alias MishkaAutomation.Guard.{Ahead, Said}
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Settings.{Providers, SiteLimits, StandIns}
@@ -99,9 +102,13 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
     {asking, ai} = Enum.split_with(steps, &(&1.kind == :human))
 
+    site_id = Document.site_of(ctx)
+
     ai
     |> outside(draft)
-    |> judged(Enum.filter(asking, &people_only?/1), Document.site_of(ctx), ctx)
+    |> reading(draft, site_id)
+    |> judged(Enum.filter(asking, &people_only?/1), site_id, ctx)
+    |> Kernel.++(kept_skills(List.wrap(draft["steps"]), site_id, ctx))
     |> Enum.map(&Map.merge(&1, %{level: :warning, editors: [WorkflowKind.key()], priority: 200}))
   end
 
@@ -120,13 +127,13 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
     Enum.flat_map(steps, &not_given/1) ++
       no_key(steps, site_id) ++
       left_out(steps, site_id) ++
-      kept_skills(steps, site_id, ctx) ++
       Enum.flat_map(steps, &judge(&1, site_id)) ++
       caps(agents, site_id) ++
       over_rounds(agents, SiteLimits.agent_rounds(site_id)) ++
       never_allowed(with_tools, site_id, ctx) ++
       stopped(with_tools, site_id) ++
       not_for_owner(with_tools, site_id, ctx) ++
+      outside_words(with_tools) ++
       tools(agents, people, site_id, ctx) ++
       no_budget(Enum.find(steps, & &1.outside?), site_id, ctx[:id])
   end
@@ -153,6 +160,14 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
       held_by = Draft.filled(groups, [%{"group" => step.group}])
       Map.put(step, :outside?, not MapSet.disjoint?(held_by, reached))
     end)
+  end
+
+  # Each step with the marks of the words from outside it will read.
+  defp reading([], _draft, _site_id), do: []
+
+  defp reading(steps, draft, site_id) do
+    read = Ahead.read(draft, site_id)
+    Enum.map(steps, &Map.put(&1, :words, Map.get(read, &1.id, [])))
   end
 
   defp from_outside?(trigger) do
@@ -239,9 +254,11 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
   ## A skill kept for other workflows that its live version uses already
 
+  # Of every step that takes skills, a coding agent's too.
+  defp kept_skills(_steps, site_id, _ctx) when not is_binary(site_id), do: []
+
   defp kept_skills(steps, site_id, ctx) do
-    for %{live?: true} = kept <-
-          steps |> Enum.map(& &1.step) |> Access.shut(ctx[:id], site_id, ctx[:actor]) do
+    for %{live?: true} = kept <- Access.shut(steps, ctx[:id], site_id, ctx[:actor]) do
       %{
         key: "ai-skill-kept-#{kept.step}-#{kept.slug}",
         rule: "ai_skill_kept",
@@ -541,11 +558,35 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
         }
   end
 
+  ## Words from outside handed to an agent with tools
+
+  defp outside_words(agents) do
+    for %{id: id, words: [_one | _more] = marks} <- agents,
+        do: %{
+          key: "ai-outside-words-#{id}",
+          rule: "ai_outside_words",
+          group: gettext("Steps"),
+          node: id,
+          field: "tools",
+          message: gettext("This step gives a stranger's words to an agent with tools"),
+          detail:
+            gettext(
+              "It reads words from outside the site ({$doors}). So a person is asked before each of its tools that changes something or reaches outside, at every level. When those words start the run, its tools read only what a signed-out visitor may.",
+              doors: Said.doors(marks)
+            ),
+          suggestion:
+            gettext(
+              "Sort the words first with a step that has no tools, such as Classify, and give the agent its answer. Or take off the tools it does not need."
+            ),
+          fixes: []
+        }
+  end
+
   ## What an agent's tools do
 
   defp tools(agents, people, site_id, ctx) do
     unanswered = nobody_there(agents, people, site_id, ctx)
-    outside = Enum.filter(agents, &(&1.outside? and picked(&1.settings) != []))
+    outside = Enum.filter(agents, &(&1.outside? and &1.words == [] and picked(&1.settings) != []))
     known = known(unanswered ++ outside, site_id, ctx)
     level = level(ctx)
 

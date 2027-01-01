@@ -39,6 +39,11 @@ defmodule MishkaAutomation.ToolChange do
   (`:live_alone`) or asks again (`:live_asks`, ADR 0098), written by
   `MishkaAutomation.HubClient :trust_live` in its own transaction.
 
+  `:plugin_settings` keeps that the settings of a plugin of Automation were changed, the rule of the Autonomy
+  levels among them (`tool` its `plugin:<package>`, `reason` what changed, "Runs at its level: 30 to 40."),
+  written by `MishkaAutomation.Settings.StandIns.save_plugin_settings/4` with the settings themselves;
+  nobody calls it.
+
   `:record` writes the change in the site's settings and keeps the line in one transaction
   (`MishkaAutomation.Settings.StandIns.tool_setting/3`,
   `MishkaAutomation.Resources.Changes.ToolChanged`): both are kept, or neither.
@@ -226,6 +231,13 @@ defmodule MishkaAutomation.ToolChange do
       change relate_actor(:by, allow_nil?: true)
     end
 
+    create :plugin_settings do
+      description "Keeps that the settings of a plugin were changed, and what in them, as one line of the activity log (`MishkaAutomation.Settings.StandIns`)."
+      accept [:tool, :reason]
+      change set_attribute(:kind, :plugin_settings)
+      change relate_actor(:by, allow_nil?: true)
+    end
+
     create :open_limits do
       description "Sets the ceilings of the MCPs without sign-in (calls a minute), on All sites for every site, kept as one line of the activity log."
       accept [:reason]
@@ -250,7 +262,7 @@ defmodule MishkaAutomation.ToolChange do
       authorize_if {AccessPermissions, permissions: @manage}
     end
 
-    policy action([:cards_ended, :client_live]) do
+    policy action([:cards_ended, :client_live, :plugin_settings]) do
       forbid_if always()
     end
 
@@ -306,7 +318,8 @@ defmodule MishkaAutomation.ToolChange do
                     :group_on,
                     :cards_ended,
                     :live_alone,
-                    :live_asks
+                    :live_asks,
+                    :plugin_settings
                   ]
     end
 

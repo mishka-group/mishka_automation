@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
   ## Test ids
 
   `job-log`, `job-work`, `job-work-link`, `job-copy-branch`, `job-handed-in`, `job-file`, `job-facts`,
-  `job-machine`, `job-maker`, `job-workspace`, `job-host`, `job-talk`, `job-said` (with `data-side`),
+  `job-machine`, `job-skill`, `job-maker`, `job-workspace`, `job-host`, `job-talk`, `job-said` (with `data-side`),
   `job-earlier`, `job-say`, `job-say-send`, `job-say-note`, `job-requests`, `job-request`,
   `job-no-requests`.
   """
@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{Coding, Plugins}
-  alias MishkaAutomation.Coding.Tasks.JobForm
+  alias MishkaAutomation.Coding.Tasks.{JobForm, Skills}
   alias MishkaAutomation.Coding.Workspace
   alias MishkaAutomationWeb.Coding.{JobHead, JobPress, JobWords, Parts, TaskParts, TaskWords}
   alias MishkaAutomationWeb.{Components, Design, PersonLink, Routes}
@@ -158,6 +158,16 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
         <.fact :if={@task.source} name={gettext("Comes from")}>{@task.source}</.fact>
         <.fact :if={@task.branch} name={gettext("Branch")} mono>{@task.branch}</.fact>
         <.fact name={gettext("Agent")}>{JobWords.agent(@task)}</.fact>
+        <.fact :if={@task.skills != []} name={gettext("Skills")}>
+          <.link
+            :for={skill <- Skills.of(@task)}
+            navigate={Routes.skill_path(skill.slug)}
+            class="block text-[#4f4bcc] no-underline"
+            data-testid="job-skill"
+          >
+            {gettext("{$skill}, version {$number}", skill: skill.title, number: skill.version)}
+          </.link>
+        </.fact>
         <.fact name={gettext("Runs on")}>
           <.link
             :if={@task.machine}

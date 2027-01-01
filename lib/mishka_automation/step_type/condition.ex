@@ -127,6 +127,15 @@ defmodule MishkaAutomation.StepType.Condition do
   @doc "Whether its rules held."
   def output, do: Output
 
+  @impl MishkaAutomation.StepType
+  @doc "The path of each rule."
+  def reads(%{"rules" => [_one | _more] = rules}), do: for(%{"path" => path} <- rules, do: path)
+  def reads(_an_expression), do: []
+
+  @impl MishkaAutomation.StepType
+  @doc "Whether its rules hold is a yes or a no."
+  def typed(_settings), do: %{"holds" => %{"yes_no" => true}}
+
   @impl Jido.Action
   def run(%{settings: %{script: script}} = params, context) when is_binary(script) do
     data = Map.get(params, :input) || %{}

@@ -450,7 +450,7 @@ call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `w
 | Step | Settings | Outcomes | Output |
 |---|---|---|---|
 | `ai.generate` (Generate) | the shared ones below | `ok`, `refused` | `text` |
-| `ai.extract` (Extract) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`, `most`, the letters a text may have, and `choices`, the only answers it may be, apart by commas) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`), and `heading` (the text field whose line no other text of the answer opens with: one that repeats it has the line taken off) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
+| `ai.extract` (Extract) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`, `most`, the letters a text may have, and `choices`, the only answers it may be or a list may hold, apart by commas) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`), and `heading` (the text field whose line no other text of the answer opens with: one that repeats it has the line taken off) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
 | `ai.classify` (Classify) | the shared ones, `labels` (each `key` and what it `means`, two at least) and `unsure` (may answer unsure, on by default) | one per label, `unsure`, `refused` | `label`, `why`, `confidence` (0 to 100) |
 | `ai.answer` (Answer from notes, #313) | the shared ones without `prompt`, `question` and `sources` (one `{{path}}`: the hits of a Search Knowledge step) | `answered`, `no_answer`, `refused` | `answer`, `text`, `sentences`, `cited`, `removed`, `why` |
 
@@ -495,6 +495,9 @@ the step added up) and `card`.
   was wrong (its second call is turn 1 of the step's usage, or turn 4 when its skills have a
   file to read: turns 1 to 3 are kept for the reads, `AI.Skills.turns/1`); a second miss takes `invalid`
   (extract), `unsure` (classify, when allowed) or fails the step.
+- **Words from outside** ([ADR 0100](adr/0100-words-from-outside-lower-rights.md)) reach every step of these as a reader of them sees them
+  (`MishkaAutomation.Guard.Clean`). Extract and Classify then read as `MishkaAutomation.Guard.Reader` says: with no pipe for `invalid`,
+  `unsure` or `refused` a person looks at the step, and their typed answers go on with no mark.
 - **A classify step's outcomes** are its labels: `c:MishkaAutomation.StepType.outcomes_of/1`,
   read through `StepType.outcomes/2` by the Definition's edge check, a try's stand-ins, the
   sandbox choice and the Builder's pipes. A line just drawn out of its group offers each label
@@ -592,6 +595,8 @@ section and write another skill's heading.
   its judge sees none.
 - **Shown**: the Library's cards (`Skills.library/1`, one query for the rows): files, tokens,
   the steps that used it and the share of their runs that loaded it, a draft marked.
+- **A coding agent's** step picks skills too, and so does "New task": they go with the task
+  (`Coding.Tasks.Skills`, `docs/coding.md`, "Its skills"), and its use row is the same (`Skills.Uses`).
 - **One skill's page** (#65, `/automation/library/skills/:slug`, `Skills.Page` its reads,
   `Library.SkillForm` and `SkillVersionForm` its forms): what it is and how it stands beside a
   step's own words, its files, its versions with what may be done with each, the steps that name it
@@ -602,7 +607,9 @@ section and write another skill's heading.
   `project_ids`, or `:owner`. A workflow it leaves out cannot pick it, and a draft that newly names
   it holds its publish (the to-do item `skills`, rule `ai_skill_kept`). One whose live version names
   it goes on, publishes again and its Audit says so. No run checks it. One query a publish, and the
-  workflow with its live version when a named skill is kept for some.
+  workflow with its live version when a named skill is kept for some. In the same query
+  (`Skills.Access.judged/4`): a skill the site does not have, or with no live version, holds the
+  publish too (the to-do item `skills_missing`, rule `skill_missing`), for the step would fail.
 - **Test it on a draft** (#65, `Skills.Trial`): a pasted text, or an AI step that ran asked again as
   a text answer, is answered with one version of the skill and, beside it, with another one or none.
   Both are private questions (`AI.Ask` with `skills`): no run, no `SkillUse`, nothing kept of the
@@ -794,7 +801,9 @@ the design; the parts:
   draws them live, with the text as it streams (`Topics.agent/1`).
 - A tool runs as the person who started the run (a webhook's, a schedule's or an event's run acts as
   the workflow's owner), through `Hub.Call`: a tool the person may not
-  use is refused and the model is told. A tool waits on a **Tool review** card when it is in
+  use is refused and the model is told. Once the agent read words from outside, each tool that changes something or reaches
+  outside asks, and when such words started the run it reads as a signed-out visitor (`MishkaAutomation.Guard.Floor`,
+  `MishkaAutomation.Guard.Visitor`). A tool waits on a **Tool review** card when it is in
   `ask_before`, when the Library's policy asks first, or when the workflow's level says so
   (`Trust.Gate.of_tool/1`: at level 1 every tool asks, reads and changes that undo run alone from
   level 2, outside and permanent tools ask at levels 1 and 2 and at 3 when unsure; a "Use a CMS
@@ -874,7 +883,7 @@ the design; the parts:
   run, with the first turn, and stands above the turns on Turns. With none of the step's tools left
   the step ends `no_tools` before the first call, so nothing is spent. A run nobody starts by hand
   acts as the workflow's owner, so the tool's card in the Builder and the Audit
-  (`ai_not_for_owner`) say which tools the owner may not use (`AI.Builder.OwnerReach`).
+  (`ai_not_for_owner`) say which tools the owner may not use (`Builder.OwnerReach`).
 - **A "Use a CMS tool" step after the models** (#318): a run whose person may not use the tool of a step
   it will surely reach is refused at its start, before a model is paid
   (`Engine.BeforeStart.rights/3`, `Tools.Rights`, `Workflow.Ways`). A step on a branch only warns, in the
@@ -921,7 +930,7 @@ another extension's step type may name one too):
   queries, not waited for) and what the step cost a run lately (`Spend.Page.usual/4`, two more: the
   workflow's last 20 runs and the step's calls in them), said under Model as "about $0.03 a run",
   and as nothing before it called a model; the Tools and Skills lists are read when their chip opens
-  (`AI.Builder.Shelf`: at most one query each), searched and paged in memory, ten a page.
+  (`Builder.Shelf`: at most one query each), searched and paged in memory, ten a page.
 - The Library's Tools and Skills tabs (`MishkaAutomationWeb.AI.Library`, #284) list the same shelf
   under the board's headings, searched and paged in memory, and give an entry to the step chosen on
   the canvas, one undo step. What the step has is marked; when nothing can be given (no AI step is
@@ -1444,9 +1453,20 @@ assistant works on is a `Builder.Subject`, named by the key of its editor: `Subj
 `Subject.Section`. A subject says who may open it, which tools a wish uses, what is still to do and each
 sentence an answer ends with, so nothing else asks which editor it is.
 
-- **Its tools** are `builder:document:read` and `builder:document:apply`, its skill `editing-a-page`. "This"
-  is the element the person has chosen. It never publishes, uploads, or touches another page, a menu, a
-  title or an address.
+- **Its tools** are `builder:document:read`, `builder:document:apply`, `media.find` and `components.find`, its
+  skill `editing-a-page`. "This" is the element the person has chosen. It never publishes, uploads, makes a
+  component, or touches another page, a menu, a title or an address. Without one of the last two, by the
+  person's permissions or a rule of the site, it still works, and says what it may not do.
+- **A picture** (#412) comes from the site's media library and is named `media:<id>` (`Builder.Pictures`).
+  The model writes that alone; our code writes the address, the sizes and the alt text as the editor's own
+  picker does, for an outside agent's edits too. An address that is not in the page, the library or the
+  person's own words is refused. Two or three that fit are shown small under the question, and a press on one
+  answers it (`AssistantMessage.pictures`); when none fits a button opens the library (`no_picture`).
+- **A component** is placed by its call, as the palette places it (`Builder.PageComponents`): the best three
+  for the words are told with their attributes and slots, the others by name.
+- **The look** is free within the site's own colours, which the prompt names from the theme
+  (`Builder.PageLook`). A class no page used before is styled in the draft's preview and, once the page is
+  published, in the site's compiled CSS.
 - **Who may ask:** whoever may open that editor on the record's site, with no right in Automation needed;
   a master on any site. A record of no site has nobody to pay for a model, so nobody is asked on it.
 - **It works as the person, in the page they have open** (`Builder.AskedDocument`, in the builder
@@ -1458,7 +1478,8 @@ sentence an answer ends with, so nothing else asks which editor it is.
 - **Its cost** counts in the site's oldest project, since a page is in none.
 - **It is there** on a site with Automation on.
 
-Tests: `scenarios/assistant_page_edit_test.exs`, `builder/assistant_page_tab_test.exs`.
+Tests: `scenarios/assistant_page_edit_test.exs`, `scenarios/assistant_page_parts_test.exs`,
+`builder/pictures_test.exs`, `hub/page_parts_test.exs`, `builder/assistant_page_tab_test.exs`.
 
 ### A fix of a changed answer (#358)
 

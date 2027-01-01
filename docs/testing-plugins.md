@@ -269,6 +269,34 @@ proves it for Shape data.
 A step whose output holds a list of records with fields known from its settings names them in
 `lists/1`, so a field no record has is a warning too, as `item` in a loop over the list.
 
+### A step or a start that brings words from outside
+
+A step type that reads what somebody outside the site wrote says `words: :outside`, and a start type the same; one that
+knows it only from the answer answers `words_of/2` (`:outside`, `:ours`, `:passes`, or `{:outside, writer}` to name who).
+Nothing else is needed: the engine marks the value and keeps the mark ([ADR 0100](adr/0100-words-from-outside-lower-rights.md),
+`MishkaAutomation.Guard.Words`). Three things decide how long a mark goes with a value:
+
+- a type with no `reads/1` may have read the whole run, so its answer takes every mark of it. One that reads only the
+  `{{path}}` texts of its settings answers `[]`;
+- a field that can be only a label of a list, a yes or no, a number or a date is named in `typed/1`
+  (`%{"kind" => %{"label" => ["bug", "question"]}}`), and the next step that reads it reads no mark;
+- a type that says nothing at all hands on what it read.
+
+`words_of/2` is asked with `nil` for the output before any run, by the Audit: answer there what the step may bring.
+
+What the marks take away needs nothing of you either (`MishkaAutomation.Guard.Floor`): a step whose `effect` is `:outside` or
+`:permanent`, or that has a risk class, asks a person once it read a mark, so declare its effect as it is. A step type
+that asks a model (`kind: :ai`) is handed what people outside wrote as a reader of it sees it
+(`MishkaAutomation.Guard.Clean`), and with a `typed/1` it is a reader (`MishkaAutomation.Guard.Reader`): a person looks at what it
+ended `unsure` on, or on one of its `failures`, when no pipe takes that.
+
+`MishkaAutomation.Test.Obedient` is a model that does whatever it read, for `MishkaAutomation.Test.AI.expect_call/2`.
+
+An event of an extension says it in its description (`words: :outside` on `"automation:trigger_events"`), a signal and a
+start of a workflow with `words:` (`MishkaAutomation.API.signal/4`, `start_run/5`), a bridge with `words: :outside`.
+`test/mishka_automation/guard/words_in_runs_test.exs` shows how to prove it: start a run with
+`words: {:outside, "Nina"}` and read `touched` of its step runs.
+
 ### The words a step is asked for by
 
 An agent finds a step with `workflows.step_types` by its key, label and summary. When people ask for
@@ -591,7 +619,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:coding:checks"` | `%{modules: [...]}` | `MishkaAutomation.Coding.Check` modules, what the server runner runs on a hand-in: a command, its time and what it needs ([coding.md](coding.md)) | `coding/seam_test.exs` |
 | `"automation:coding:hosts"` | `%{modules: [...]}` | `MishkaAutomation.Coding.Host` modules, where repositories, issues and pull requests are | `coding/seam_test.exs` |
 | `"automation:channel:heard"` | `%{heard:, outcome: nil}` | `outcome: %{by:, note:}` when the hook takes what a chat told; one that finds an outcome leaves it (`MishkaAutomation.Channels`) | `channels_test.exs` |
-| `"automation:trigger_events"` | `%{events: []}` | `%{key:, label:, fields:, id:, instead_of:, answer:, after:, once:}`, a label and field list for an event the code fires, the raw events it stands for in the picker, and for one that waits for a workflow's answer how that goes back (`:changeset`, `{:key, name}` or `{module, function}`, `MishkaAutomation.Triggers.Answer.Shape`), the event that tells the same once it is done and the words of the Audit's button that starts there (`MishkaAutomation.Triggers.Events.told_after/1`) | `plugin_points_test.exs` |
+| `"automation:trigger_events"` | `%{events: []}` | `%{key:, label:, fields:, id:, instead_of:, answer:, after:, once:, words:}`, a label and field list for an event the code fires, the raw events it stands for in the picker, and for one that waits for a workflow's answer how that goes back (`:changeset`, `{:key, name}` or `{module, function}`, `MishkaAutomation.Triggers.Answer.Shape`), the event that tells the same once it is done and the words of the Audit's button that starts there (`MishkaAutomation.Triggers.Events.told_after/1`) | `plugin_points_test.exs` |
 | `"automation:workflow:to_do"` | `%{workflow:, items:}` | items, one per thing still to do; an open one holds the publish and may say why (`detail`), link to where it is done (`action: "go"`, `href`, `verb`) and be pinned on steps in the Audit (`places`) | `workflow_to_do_test.exs` |
 | `"knowledge:note:before_save"` | `%{note:, text:, memory:, writer:, through:, site_id:, hold: false, refuse: nil, reason: nil}` | `hold: true` and a `reason` to keep the note waiting for a person, or a sentence in `refuse` to keep nothing; a plugin that raises or cannot run holds it | `knowledge/before_save_test.exs` |
 | `"knowledge:parsers"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Parser` modules; the first that names an item's media type reads it | `knowledge/index_plugins_test.exs` |
@@ -617,7 +645,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"knowledge:eval:cases"` | `%{site_id:, suite:, cases: []}` | `cases`, each a map with a `name`, a `question` and the notes it expects; kept in step with the suite, held back, never edited (#242) | `knowledge/eval_plugin_test.exs` |
 | `"knowledge:space:before_swap"` | `%{site_id:, space:, live:, hold: nil}` | a sentence in `hold` to keep a whole new space waiting; a plugin that raises or cannot run holds it too | `knowledge/embedding_hold_test.exs` |
 | `"knowledge:sections"` | `%{page:, context:, sections:}` | the Knowledge page's sections, some hidden or reordered, as `"hub:sections"` does the hub's | `mishka_automation_web/knowledge_page_plugin_test.exs` |
-| `"checks:sections"` | `%{page:, context:, sections:}` | the sections of Checks and learning, some hidden or reordered, as `"hub:sections"` does the hub's; what a section of it is given, hears and asks is in `MishkaAutomationWeb.Checks.Section` | `mishka_automation_web/checks_page_test.exs` |
+| `"checks:sections"` | `%{page:, context:, sections:, tabs:}` | the sections of Checks and learning and its tabs, some hidden or reordered, as `"hub:sections"` does the hub's; a section's `area` names its tab (`"checks"`, `"findings"`, `"lessons"`, `"prompts"`), `"top"` stands above them, and any other has a tab of its own; what a section of it is given, hears and asks is in `MishkaAutomationWeb.Checks.Section` | `mishka_automation_web/checks_page_test.exs` |
 | `"knowledge:search:before"` | `%{question:, reader:, options:, refuse: nil}` | another `question`, a lower `options.limit`, or a sentence in `refuse`; a plugin that fails or cannot run refuses the search, and one that exports `optional?/0` is left out and said | `knowledge/search_plugins_test.exs` |
 | `"knowledge:search:after"` | `%{hits:, reader:, question:}` | fewer or annotated `hits`; a hit it adds is read again as the reader, by its `cite.piece_id`, and dropped when the reader may not read it; a plugin that fails or cannot run refuses the search, and one that exports `optional?/0` is left out and said | `knowledge/search_plugins_test.exs` |
 | `"automation:export:columns"` | `%{groups: []}` | column groups of a runs export | `run_export_test.exs` |
@@ -644,6 +672,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:models:test"` | `%{provider:, actor_id:, tested?: false}` | `tested?: true` once it ran the conformance test of the provider row (the AI folder's own runs it, `MishkaAutomation.AI.Hooks.ProviderTest`); nothing answering, "Test it" ends with "No plugin tests model providers now." It runs in the job of the `:conform` trigger | `ai/conformance_test.exs` |
 | `"automation:models:key_check"` | `%{kind:, wire:, base_url:, headers:, key:, checked: nil}` | `checked: :ok` (with `listed?: false` when the address gives no list of its models), `{:refused, sentence}` or `{:error, sentence}` before a typed key or address is saved, `key` nil for an address that has none (the AI folder's own makes one listing call, `MishkaAutomation.AI.Hooks.KeyCheck`); a refusal or an error keeps the Provider page's key window from saving anything, and nothing answering seals the key unchecked. It runs in the page's process; never keep or log `key` | `ai/key_check_test.exs` |
 | `"automation:ai:tool:before_call"` | `%{tool:, arguments:, site_id:, run_id:, step_id:, turn:, actor:, decision: :go}` | the data with `decision: {:refuse, sentence}` to refuse an agent step's tool call (the model is told the sentence) or `decision: :ask` to open a Tool review card first (`MishkaAutomation.AI.StepType.Agent.Tools`); it runs in the step's process | `scenarios/ai_agent_workflow_test.exs` |
+| `"automation:guard:reader"` | `%{schema:, system:, messages:, site_id:, run_id:, step_id:, answer: nil}` | the data with `answer: map`, in the shape of `schema`, to answer in the model's place for a Classify or Extract step that reads words from outside (`MishkaAutomation.Guard.Reader`); it is checked as the model's is, and the model is asked when nothing answers or one raises; it runs in the step's process | `ai/outside_reader_test.exs` |
 | `"automation:ai:agent:before_end"` | `%{text:, turns:, times:, site_id:, run_id:, step_id:, actor:, more: nil}` | the data with `more: sentence` to have an agent step's model read the sentence and go on before the step ends (`MishkaAutomation.AI.StepType.Agent.Turn`), inside the step's caps; `times` counts how often that was so, so end it yourself; one that raises holds nothing; it runs in the step's process | `scenarios/ai_agent_workflow_test.exs` |
 
 The module doc of the code that fires each event says more (`MishkaAutomation.Events` names

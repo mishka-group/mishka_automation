@@ -18,7 +18,9 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
   An answer says, in this order, what the model wrote, what changed in the draft (a press chooses the
   part on the canvas), what it could not do and why, and what the person does next: what still stops a
-  publish, each line on the part it is about. A question back has its own answer box.
+  publish, each line on the part it is about. A question back has its own answer box, and one about
+  pictures shows them small: a press on one answers it. An answer that looked for a picture and placed none
+  has a button that opens the media library beside the page.
 
   The sentence a workflow was made with ("Describe it", #325) is its first message, and it waits there:
   the tab sends it when the person who wrote it opens the page, and an answer follows it from then on,
@@ -56,7 +58,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   `assistant-tab`, `assistant-head`, `assistant-revisions`, `assistant-advanced`, `assistant-connected`
   (`data-state`), `assistant-model`, `assistant-model-set`, `assistant-revision`, `assistant-loading`, `assistant-refused`, `assistant-missing`,
   `assistant-empty`, `assistant-earlier`, `assistant-message` (`data-role`, `data-state`),
-  `assistant-changed`, `assistant-tried`, `assistant-apart`, `assistant-apart-yes`, `assistant-remember`, `assistant-next`, `assistant-to-do`, `assistant-try`, `assistant-undo`,
+  `assistant-changed`, `assistant-tried`, `assistant-apart`, `assistant-apart-yes`, `assistant-remember`, `assistant-pictures`, `assistant-picture`, `assistant-library`, `assistant-next`, `assistant-to-do`, `assistant-try`, `assistant-undo`,
   `assistant-undo-sure`, `assistant-undone`, `assistant-budget`, `assistant-cost`, `assistant-doing`,
   `assistant-slow`, `assistant-stop`, `assistant-about`, `assistant-held`, `assistant-box`,
   `assistant-chip`, `assistant-room`, `assistant-send`, `assistant-clear`, `assistant-clear-sure`.
@@ -442,6 +444,22 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   def handle_event("try", _params, %{assigns: %{messages: messages}} = socket) do
     fix = messages |> List.last() |> AnswerFix.of()
     {:noreply, asked(socket, gettext("Try it in the sandbox."), fix)}
+  end
+
+  # A picture the question shows: the answer to it, as the person's words.
+  def handle_event("picture", %{"id" => id, "picture" => picture}, socket) do
+    %{messages: messages} = socket.assigns
+    {before, asked} = Enum.split_while(messages, &(&1.id != id))
+
+    with [%{pictures: pictures} | _newer] <- asked,
+         %{"name" => name} <- Enum.find(pictures, &(&1["id"] == picture)) do
+      text = gettext("Use this picture: {$name}", name: name) |> Localized.unmark()
+      said = before |> Enum.reverse() |> Enum.find(&(&1.role == :person))
+      about = Map.take((said && said.about) || %{}, ["step", "name", "tag"])
+      {:noreply, asked(socket, text, Map.put(about, "picture", picture))}
+    else
+      _gone -> {:noreply, socket}
+    end
   end
 
   # What a fix may not do by itself, said yes to: a message as any other.

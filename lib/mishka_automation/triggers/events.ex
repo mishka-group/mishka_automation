@@ -119,6 +119,12 @@ defmodule MishkaAutomation.Triggers.Events do
   An event with none (`nil`), every `after_*` one among them, has nobody who reads an answer, so it
   only ever starts a run in the background.
 
+  ## Whose words it hands over
+
+  A description may say it: `words: :outside` for what a visitor wrote, `words: :ours` for what staff did.
+  Without it the event's actor and its resource tell (`touched/3`). A run that starts on words from outside
+  handles them with more care (`MishkaAutomation.Guard.Words`).
+
   ## The payload
 
   `heard/3` gives the run as its input the event's data made plain (`fields/1`): a record becomes
@@ -133,8 +139,12 @@ defmodule MishkaAutomation.Triggers.Events do
   require Logger
 
   alias Ash.Resource.Info
+  alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Hooks.ResourceEvents
+  alias MishkaAutomation.Hub.Caller
   alias MishkaAutomation.Hub.Error.Raised
+  alias MishkaAutomation.People
   alias MishkaCmsCore.Install.Extensions
   alias MishkaInstaller.Event.Discovery
 
@@ -676,7 +686,7 @@ defmodule MishkaAutomation.Triggers.Events do
   """
   @spec heard(String.t(), struct() | map(), map() | nil) :: non_neg_integer()
   def heard(key, record, meta) do
-    origin = MishkaAutomation.Engine.Origin.of_meta(meta)
+    origin = Origin.of_meta(meta)
 
     MishkaAutomation.signal_triggers!(
       key,
@@ -684,11 +694,110 @@ defmodule MishkaAutomation.Triggers.Events do
         type: "event",
         event_id: event_id(key, record),
         payload: fields(record),
+        touched: touched(key, record, meta),
         origin: origin,
-        depth: origin && MishkaAutomation.Engine.Origin.next_depth(origin)
+        depth: origin && Origin.next_depth(origin)
       },
       tenant: site_id(record, meta),
       context: @engine
+    )
+  end
+
+  @doc """
+  The marks of the words the event `key` hands over (`MishkaAutomation.Guard.Words`), from what its extension
+  said of it (`words:`, `:outside` or `:ours`), else from who did it (`meta.actor`):
+
+    * somebody who is no staff of the site: theirs, with their name;
+    * staff or a workflow that made the record: none;
+    * nobody signed in who made it, or anybody who changed or removed it: from outside when the record is
+      of a kind a visitor may make, such as a comment, since it holds what the visitor wrote.
+
+  It asks no query: whether a visitor may make one is read from the resource's own policies. An event with a
+  plain map that names nobody has none, unless its extension said so.
+  """
+  @spec touched(String.t(), term(), map() | nil) :: [Words.mark()]
+  def touched(key, record, meta) do
+    case described()[key] do
+      %{words: :ours} -> []
+      %{words: :outside} -> [Words.mark("event", by(meta))]
+      _unsaid -> by_whom(key, record, meta || %{})
+    end
+  end
+
+  @doc "Whether the event `key` may hand over words from outside, told before it is heard (`touched/3`). No query."
+  @spec may_bring?(String.t() | nil, String.t() | nil) :: boolean()
+  def may_bring?(key, site_id) when is_binary(key) do
+    case described()[key] do
+      %{words: words} when words in [:ours, :outside] ->
+        words == :outside
+
+      _unsaid ->
+        with({resource, _where} <- record(key), do: visitors?(resource, site_id)) || false
+    end
+  end
+
+  def may_bring?(_no_event, _site_id), do: false
+
+  defp by_whom(key, record, meta) do
+    site_id = site_id(record, meta)
+    resource = resource_of(record)
+    ours? = Origin.of_meta(meta) != nil or Caller.staff_of?(meta[:actor], site_id)
+
+    cond do
+      meta[:actor] && not Caller.staff_of?(meta[:actor], site_id) ->
+        [Words.mark("event", by(meta))]
+
+      ours? and made?(key, resource) ->
+        []
+
+      visitors?(resource, site_id) ->
+        [Words.mark("event")]
+
+      true ->
+        []
+    end
+  end
+
+  defp by(%{actor: %{email: _email} = actor}), do: People.display(actor)
+  defp by(_nobody), do: nil
+
+  # Whether the event is of an action that makes a record. One of any save may be a change of it.
+  defp made?(_key, nil), do: false
+
+  defp made?(key, resource) do
+    case key |> String.split(":") |> List.last() do
+      "any_create" -> true
+      "after_" <> action -> makes?(resource, action)
+      "before_" <> action -> makes?(resource, action)
+      _of_its_own -> false
+    end
+  end
+
+  defp makes?(resource, action),
+    do: Enum.any?(creates(resource), &(Atom.to_string(&1.name) == action))
+
+  defp creates(resource), do: resource |> Info.actions() |> Enum.filter(&(&1.type == :create))
+
+  defp resource_of(%Ash.Changeset{resource: resource}), do: resource
+
+  defp resource_of(%resource{}),
+    do: if(Info.resource?(resource), do: resource)
+
+  defp resource_of(_plain), do: nil
+
+  defp visitors?(nil, _site_id), do: false
+
+  # A changeset with no input: no change of the action runs, only its policies are read.
+  defp visitors?(resource, site_id) do
+    changeset = resource |> Ash.Changeset.new() |> Ash.Changeset.set_tenant(site_id)
+    visitor = [actor: nil]
+
+    resource
+    |> creates()
+    |> Enum.any?(
+      &Ash.can?(%{changeset | action: &1, action_type: :create}, visitor[:actor],
+        run_queries?: false
+      )
     )
   end
 

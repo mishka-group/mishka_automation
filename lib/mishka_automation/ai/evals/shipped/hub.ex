@@ -33,6 +33,16 @@ defmodule MishkaAutomation.AI.Evals.Shipped.Hub do
         "A question about the notes finds their search",
         "search the notes",
         "knowledge.search"
+      ),
+      looked_for(
+        "The words of a wish find the pictures of the media library",
+        "find a picture",
+        "media.find"
+      ),
+      looked_for(
+        "The words of a wish find the components of the site",
+        "find a component",
+        "components.find"
       )
     ]
   end

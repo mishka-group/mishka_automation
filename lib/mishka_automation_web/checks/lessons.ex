@@ -8,7 +8,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   night proposes them (`MishkaAutomation.Learning.Proposals`), a person approves one and picks how far
   it reaches, and one that stopped helping is retired and can come back.
 
-  A section of `automation.checks` (`MishkaAutomationWeb.Checks.Section`). Its address parameter is
+  The section of the tab Lessons (`MishkaAutomationWeb.Checks.Section`), one site's own. Its address parameter is
   `lessons`: `proposed` (the first), `active` or `retired`. `lesson` (its id) is the one whose drawer is
   open: a press puts it there, and the address opens it again on whichever tab it stands. The rows are a gervaz table
   (`MishkaAutomation.LessonRow`), one a tab; the counts are read off the first paint and again when a
@@ -16,8 +16,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   What waits is shown to who may share notes, since they decide; anyone else who reads Knowledge has
   the other two tabs. Every answer is the person's own (`MishkaAutomation.Learning.Lessons`), so it
-  shows on Knowledge and in Decisions as well, and each has its Undo. On All sites it asks for a
-  site: a lesson is one site's own.
+  shows on Knowledge and in Decisions as well, and each has its Undo.
 
   An open drawer follows its lesson: when somebody else answers it, the drawer shows it as it stands
   then (`stands`, one of the tabs), and closes when it is on none.
@@ -28,7 +27,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   ## Test ids
 
-  `checks-lessons`, `checks-lessons-tabs`, `checks-lessons-sites`, `checks-lessons-role`,
+  `checks-lessons`, `checks-lessons-tabs`, `checks-lessons-role`,
   `checks-lessons-many`, `checks-lessons-drawer`, `checks-lessons-from`, `checks-lessons-effect`,
   `checks-lessons-retire`, `checks-lessons-undo`, `checks-lessons-tried`, `checks-lessons-prompt`,
   `checks-lessons-prompt-says`, `checks-lessons-prompt-adds`, `checks-lessons-prompt-save`; the rows' in `MishkaAutomationWeb.Templates.LessonRows`.
@@ -61,6 +60,14 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   @doc "What it follows beside the page's own: the trials of what was proposed."
   @spec topics(String.t()) :: [String.t()]
   defdelegate topics(site_id), to: Topics, as: :eval_runs
+
+  @doc "A lesson is one site's own."
+  @spec one_site?() :: true
+  def one_site?, do: true
+
+  @doc "Whether the Undo of a message is its own."
+  @spec undoes?(term()) :: boolean()
+  def undoes?(undo), do: match?({:checks_lesson, _step, _id}, undo)
 
   @impl true
   def mount(socket) do
@@ -205,7 +212,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     Toast.send_toast(
       :ok,
       in_draft(saved.kept, Prompts.examples?(saved.workflow_id, saved.kept.site_id)),
-      navigate: prompt_path(socket, saved),
+      navigate: Routes.prompt_versions_path(saved.workflow_id, saved.step_id),
       link_label: gettext("Prompt versions")
     )
 
@@ -226,9 +233,6 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         "The draft of \"{$workflow}\" has it. It has no examples to try it on, so read it before you publish it.",
         workflow: name
       )
-
-  defp prompt_path(%{assigns: %{context: context}}, %{workflow_id: id, step_id: step_id}),
-    do: Section.path(context, %{"prompt" => "#{id}:#{step_id}"}) <> "#prompt-versions"
 
   defp undo(socket, :undo, id) do
     decided(socket, Lessons.undo(id, actor(socket)), fn request ->
@@ -365,6 +369,9 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     {:noreply, decided(socket, Lessons.bring_back(id, actor), &active_again(&1, undo))}
   end
 
+  def handle_event("lessons", %{"tab" => tab}, socket),
+    do: {:noreply, Section.go(socket, %{"lessons" => tab})}
+
   def handle_event("undo", %{"id" => id}, socket), do: {:noreply, undo(socket, :undo, id)}
 
   def handle_event("open", %{"id" => id}, %{assigns: %{tab: tab}} = socket) do
@@ -492,7 +499,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         <Section.head title={gettext("Lessons")}>
           <:sub>{sub(@tab)}</:sub>
           <Components.segmented
-            :if={@reads? and !@context.all_sites}
+            :if={@reads?}
             label={gettext("Which lessons")}
             value={@tab}
             options={options(@counts, @context)}
@@ -501,20 +508,13 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         </Section.head>
 
         <p
-          :if={@context.all_sites}
-          class="m-0 mt-3 text-[12.5px] font-medium text-[#6f6d68]"
-          data-testid="checks-lessons-sites"
-        >
-          {gettext("A lesson is one site's own. Pick a site at the top to see its lessons.")}
-        </p>
-        <p
-          :if={!@reads? and !@context.all_sites}
+          :if={!@reads?}
           class="m-0 mt-3 text-[12.5px] font-medium text-[#6f6d68]"
           data-testid="checks-lessons-role"
         >
           {gettext("Lessons are notes of Knowledge, which your role does not open.")}
         </p>
-        <div :if={@reads? and !@context.all_sites} class="mt-[13px]">
+        <div :if={@reads?} class="mt-[13px]">
           <Components.drawer_note
             :if={@tab == :active and many?(@counts)}
             class="mb-2"
@@ -779,7 +779,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         value: tab,
         label: tab_name(tab),
         count: counts && counts[tab],
-        patch: Section.path(context, %{"lessons" => Atom.to_string(tab)}) <> "#lessons"
+        patch: Section.path(context, %{"lessons" => Atom.to_string(tab)})
       }
     end
   end

@@ -15,8 +15,7 @@ defmodule MishkaAutomation.Skills.AccessTest do
   import MishkaCmsCore.Test.Admin
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
-  alias MishkaAutomation.AI.Builder.Shelf
-  alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.Builder.{Publishing, Shelf}
   alias MishkaAutomation.Run
   alias MishkaAutomation.Skills.Access
   alias MishkaAutomation.Test.AI
@@ -202,6 +201,52 @@ defmodule MishkaAutomation.Skills.AccessTest do
         skill!(ctx, %{who: :projects, project_ids: ids})
       end
     end
+  end
+
+  test "a skill that is nowhere, or never went live, holds the publish, at a coding agent too",
+       ctx do
+    skill!(ctx, %{})
+    file = [%{path: "SKILL.md", text: "---\nname: still-a-draft\ndescription: A.\n---\nB."}]
+    MishkaAutomation.create_skill!(%{title: "Still a draft", files: file}, opts(ctx))
+
+    hand = fn names ->
+      %{
+        "id" => "hand",
+        "group" => "g",
+        "type" => "agent.session",
+        "name" => "Hand over",
+        "settings" => %{"task" => "Name a city", "skills" => names}
+      }
+    end
+
+    made = fn steps ->
+      draft = %{draft() | "steps" => steps}
+      workflow = create_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+      start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx))
+      workflow
+    end
+
+    missing = fn workflow ->
+      workflow
+      |> Ash.load!([:to_do], opts(ctx))
+      |> Map.get(:to_do)
+      |> Enum.find(&(&1.key == "skills_missing"))
+    end
+
+    fine = made.([hand.(["house-style"])])
+    assert missing.(fine) == nil
+    assert {:ok, _live} = publish(ctx, fine)
+
+    broken =
+      made.([hand.(["house-style", "gone"]), %{hand.(["still-a-draft"]) | "id" => "two"}])
+
+    assert %{rule: "skill_missing", places: [gone, draft]} = item = missing.(broken)
+    assert %{node: "hand", field: "skills", suggestion: suggestion} = gone
+    assert unmarked(gone.message) =~ "The skill gone is not on this site, or has no live version."
+    assert draft.node == "two"
+    assert suggestion =~ "Take the skill off the step"
+    assert unmarked(item.detail) =~ "still-a-draft"
+    assert {:error, _held} = publish(ctx, broken)
   end
 
   test "costs one query while nobody is kept out, and the workflow's when somebody is", ctx do

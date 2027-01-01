@@ -76,6 +76,7 @@ defmodule MishkaAutomation.Engine.Branches do
 
   alias MishkaAutomation.Branch
   alias MishkaAutomation.Engine.{Advance, Chunks, Data, EndedOn, Lane, Limits, Lines, Piece, Walk}
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Changes.EnqueueBranch
   alias MishkaAutomation.Settings.Defaults
@@ -191,13 +192,16 @@ defmodule MishkaAutomation.Engine.Branches do
   defp starts(state, %{"type" => "for_each", "id" => id} = step) do
     start = Walk.edge(state, id, "ok")
     path = step["settings"]["items"]
+    given = state.owner.given(state)
 
-    case Condition.read(state.owner.given(state), path) do
+    case Condition.read(given, path) do
       nil ->
         {:ok, []}
 
       items when is_list(items) and not is_nil(start) ->
-        {:ok, lane(state, step, items, start)}
+        marks = Words.read_by(step, given)
+        starts = lane(state, step, items, start)
+        {:ok, Enum.map(starts, &%{&1 | item: Words.beside(&1.item, marks)})}
 
       items when is_list(items) ->
         {:ok, items(items, start)}
@@ -534,7 +538,7 @@ defmodule MishkaAutomation.Engine.Branches do
         state: :succeeded,
         output: branch.output,
         steps_done: 0,
-        data: Map.take(branch.data, ["branch_ended_on"])
+        data: Map.take(branch.data, ["branch_ended_on", "branch_touched"])
       })
 
   defp opened_rows(%Ash.BulkResult{status: :success, records: records}), do: records
@@ -557,7 +561,12 @@ defmodule MishkaAutomation.Engine.Branches do
   """
   @spec join(Walk.state(), String.t()) :: term()
   def join(state, gate_id) do
-    gate = Ash.get!(StepRun, gate_id, [load: [:branch_steps, :branch_ends]] ++ state.opts)
+    gate =
+      Ash.get!(
+        StepRun,
+        gate_id,
+        [load: [:branch_steps, :branch_ends, :branch_touched]] ++ state.opts
+      )
 
     skipped = gate.branches_total - gate.branches_ok - gate.branches_failed
 
@@ -611,7 +620,7 @@ defmodule MishkaAutomation.Engine.Branches do
       :ok = Lines.gate_closed(state.run, state.steps[id], joined, gate)
 
       state
-      |> Walk.put_step(id, "ok", output)
+      |> Walk.put_step(id, "ok", output, Words.of_branches(gate.branch_touched))
       |> Walk.follow("ok")
     end)
   end
@@ -622,7 +631,7 @@ defmodule MishkaAutomation.Engine.Branches do
 
     Walk.record_step(state, attributes, fn joined ->
       :ok = Lines.gate_closed(state.run, state.steps[id], joined, gate)
-      state = Walk.put_step(state, id, "error", output)
+      state = Walk.put_step(state, id, "error", output, Words.of_branches(gate.branch_touched))
 
       case {Walk.edge(state, id, "error"), gate.closed_reason} do
         {nil, _reason} -> Walk.fail(state, message)
@@ -716,9 +725,11 @@ defmodule MishkaAutomation.Engine.Branches do
       :skipped ->
         :skipped
 
-      {final, output, done, ends} ->
+      {final, output, done, {ends, marks}} ->
+        data = state.data |> EndedOn.items(ends) |> Words.of_branch(marks)
+
         finish(
-          %{state | steps_done: state.steps_done + done, data: EndedOn.items(state.data, ends)},
+          %{state | steps_done: state.steps_done + done, data: data},
           final,
           output,
           nil
@@ -792,14 +803,18 @@ defmodule MishkaAutomation.Engine.Branches do
   def given(%{run: run, branch: branch, data: data} = state) do
     steps = Map.merge(run.data["steps"] || %{}, data["steps"] || %{})
 
-    %{
-      "steps" => Data.resolve(steps, state.opts),
-      "input" => run.input,
-      "trigger" => state.trigger,
-      "run" => Data.run(run),
-      "item" => branch.item && branch.item["value"],
-      "index" => branch.index
-    }
+    Words.given(
+      %{
+        "steps" => Data.resolve(steps, state.opts),
+        "input" => run.input,
+        "trigger" => state.trigger,
+        "run" => Data.run(run),
+        "item" => branch.item && branch.item["value"],
+        "index" => branch.index
+      },
+      run.data,
+      branch.item
+    )
   end
 
   @impl Walk
@@ -906,7 +921,7 @@ defmodule MishkaAutomation.Engine.Branches do
 
   defp finish(state, final, output, error) do
     attributes =
-      state
+      %{state | data: Words.of_branch(state.data, Words.of_steps(state.data["steps"]))}
       |> cursor()
       |> Map.merge(%{
         state: final,
