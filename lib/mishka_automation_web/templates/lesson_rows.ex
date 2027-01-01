@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
   `lessons-row` (with `data-tab`), `lessons-open`, `lessons-place` (its value), `lessons-approve`,
   `lessons-dismiss`, `lessons-reach`, `lessons-effect` (`data-verdict`), `lessons-back`,
   `lessons-tried`,
-  `lessons-loading`, `lessons-empty`, `lessons-more`.
+  `lessons-loading`, `lessons-empty` (`lessons-empty-next`), `lessons-more`.
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -83,7 +83,11 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
           state={@state}
         />
       </div>
-      <.nothing :if={@empty? and !@failed? and !@loading?} tab={@tab} />
+      <.nothing
+        :if={@empty? and !@failed? and !@loading?}
+        tab={@tab}
+        tabs={Lessons.tabs(@state.current_user)}
+      />
       <div :if={@state.has_more?} class="mt-2.5 flex" data-testid="lessons-more">
         <Helpers.load_more static={@static} state={@state} myself={@myself} />
       </div>
@@ -98,10 +102,12 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
   end
 
   attr(:tab, :atom, required: true)
+  attr(:tabs, :list, required: true, doc: "those the person has")
 
   defp nothing(assigns) do
     {title, text} = empty(assigns.tab)
-    assigns = assign(assigns, title: title, text: text)
+    to = if assigns.tab == :active, do: :proposed, else: :active
+    assigns = assign(assigns, title: title, text: text, to: to, section: @section)
 
     ~H"""
     <div
@@ -116,6 +122,18 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
       </span>
       <div class="text-[13.5px] font-bold text-[#17161a]">{@title}</div>
       <div class="max-w-[340px] text-[12.5px] font-medium leading-[1.5] text-[#6f6d68]">{@text}</div>
+      <Components.action_button
+        :if={@to in @tabs}
+        phx-click="lessons"
+        phx-target={@section}
+        phx-value-tab={@to}
+        class="mt-1"
+        data-testid="lessons-empty-next"
+      >
+        {if @to == :proposed,
+          do: gettext("See what is proposed"),
+          else: gettext("See the active ones")}
+      </Components.action_button>
     </div>
     """
   end

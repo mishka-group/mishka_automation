@@ -88,8 +88,7 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
   defp as(user), do: log_in(build_conn_for_host(), user)
 
   defp open(conn, tab \\ nil) do
-    path = if tab, do: Routes.checks_path(%{"lessons" => tab}), else: Routes.checks_path()
-    {:ok, view, _html} = live(conn, path)
+    {:ok, view, _html} = live(conn, Routes.checks_path(tab: "lessons", lessons: tab))
     settled(view)
   end
 
@@ -160,14 +159,16 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     assert assert_patch(view) =~ "lesson=#{ctx.lesson.id}"
 
     {:ok, again, _html} =
-      live(conn, Routes.checks_path(lessons: "active", lesson: ctx.lesson.id))
+      live(conn, Routes.checks_path(tab: "lessons", lessons: "active", lesson: ctx.lesson.id))
 
     assert again |> settled() |> has_element?("[data-testid=checks-lessons-drawer]")
 
     render_click(again, "close_window", %{"id" => "checks-lesson-drawer"})
     refute assert_patch(again) =~ "lesson="
 
-    {:ok, gone, _html} = live(conn, Routes.checks_path(lesson: Ash.UUID.generate()))
+    {:ok, gone, _html} =
+      live(conn, Routes.checks_path(tab: "lessons", lesson: Ash.UUID.generate()))
+
     assert gone |> settled() |> render() =~ "This lesson is not here any more."
   end
 
@@ -275,10 +276,13 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     assert [%{"settings" => %{"instructions" => "Write for buyers.\n" <> @text}}] = draft["steps"]
     assert view |> render() |> unmarked() =~ "has it. It has no examples to try it on"
 
-    view = ctx.admin |> as() |> open("active")
+    {:ok, prompts, _html} = live(as(ctx.admin), Routes.checks_path(tab: "prompts"))
     card = "[data-testid=checks-version][data-number='2'][data-state=draft]"
-    assert view |> element(card) |> render() |> unmarked() =~ "Adds: Write for buyers."
 
+    assert prompts |> settled() |> element(card) |> render() |> unmarked() =~
+             "Adds: Write for buyers."
+
+    view = ctx.admin |> as() |> open("active")
     press(view, "lessons-open")
     assert has_element?(view, "[data-testid=checks-lessons-prompt-says]", "says it already")
     refute has_element?(view, "[data-testid=checks-lessons-prompt]")
@@ -540,7 +544,7 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
 
       AdminSite.keep(ctx.master, AdminSite.all())
       view = ctx.master |> as() |> open()
-      assert has_element?(view, "[data-testid=checks-lessons-sites]")
+      assert has_element?(view, "[data-testid=checks-pick-site]")
       refute has_element?(view, "[data-testid=lessons-row]")
     end
   end

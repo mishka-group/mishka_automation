@@ -11,8 +11,8 @@ defmodule MishkaAutomationWeb.Checks.Loop do
   seen. A step a person takes is amber, one that happens by itself is grey, and the one where a prompt answers
   beside the live version is filled. A place the person may not open is drawn with no link.
 
-  It is a section of Checks and learning (`MishkaAutomationWeb.Checks.Section`) and reads the
-  address's nothing; its links to the lessons set `lessons`, those of a prompt open Prompt versions.
+  It is a section of Checks and learning (`MishkaAutomationWeb.Checks.Section`), above its tabs, and
+  reads nothing of the address; its links into this page open the tab Lessons, on `lessons`, or Prompts.
 
   ## Test ids
 
@@ -124,7 +124,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :steps, steps(assigns.numbers, assigns.may, assigns.context))
+    assigns = assign(assigns, :steps, steps(assigns.numbers, assigns.may))
 
     ~H"""
     <div>
@@ -226,10 +226,10 @@ defmodule MishkaAutomationWeb.Checks.Loop do
   defp link_attributes(%{to: {kind, to}}),
     do: [href: to, "data-phx-link": kind, "data-phx-link-state": "push"]
 
-  defp steps(numbers, may, context) do
+  defp steps(numbers, may) do
     numbers = numbers || @none
     decisions = "#{Routes.decisions_path()}?tab=answered"
-    versions = {"patch", Section.path(context, %{}) <> "#prompt-versions"}
+    versions = {"patch", Section.tab_path("prompts")}
 
     [
       %{
@@ -257,7 +257,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
         sub: waiting(numbers.waiting),
         icon: "spark",
         kind: :auto,
-        to: {"patch", Section.path(context, %{"lessons" => "proposed"}) <> "#lessons"}
+        to: {"patch", Section.tab_path("lessons", %{"lessons" => "proposed"})}
       },
       %{
         key: "approved",
@@ -266,7 +266,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
         sub: gettext("a person picks how far it reaches"),
         icon: "user",
         kind: :human,
-        to: {"patch", Section.path(context, %{"lessons" => "active"}) <> "#lessons"}
+        to: {"patch", Section.tab_path("lessons", %{"lessons" => "active"})}
       },
       %{
         key: "versions",

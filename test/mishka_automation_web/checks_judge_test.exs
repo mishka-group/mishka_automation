@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.ChecksJudgeTest do
   @moduledoc """
   "Rules for a judge" on Checks and learning (#333) in a browser's shoes: a site's admin and a master who
   picked the site set the judge, its fallback and from when its word counts; the writer's own model is
-  refused at its box; a reader changes nothing, and All sites asks for one.
+  refused at its box; a reader changes nothing, and on All sites it is not drawn.
   """
   # A page test serves `localhost`, which the node caches.
   use MishkaAutomation.Test.KnowledgePageCase
@@ -124,11 +124,11 @@ defmodule MishkaAutomationWeb.ChecksJudgeTest do
     refute has_element?(settled(view), "[data-testid=checks-judge-save]")
   end
 
-  test "on All sites it asks for a site", ctx do
+  test "on All sites it is not drawn, and the page asks for a site", ctx do
     AdminSite.keep(ctx.master, AdminSite.all())
     view = page(ctx.master_conn)
-    assert has_element?(view, @card, "A judge is one site's.")
-    refute has_element?(view, "[data-testid=checks-judge-change]")
+    assert has_element?(view, "[data-testid=checks-pick-site]")
+    refute has_element?(view, @card)
   end
 
   test "what it said of the marked answers is counted, and each it read otherwise stands with both sentences",

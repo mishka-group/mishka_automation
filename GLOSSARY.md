@@ -1563,11 +1563,13 @@ _Avoid_: check set, bundle, preset
 
 **Gate** (of a pack):
 One reading of a step's work by a pack: passed, failed or unknown (`MishkaAutomation.Evals.PackGates`).
+On a page it is a **result** ("Last 24 results").
 
-**Finding**, **New** and **Known**:
+**Finding**, **New**, **Known** and **Fixed**:
 One thing a check found on a live step (`MishkaAutomation.Finding`). A new one keeps its run from going
 on; a known one, which was there before its check or which a person marked with a reason, stops nothing
-until it gets worse. One of a security check is marked by two people.
+until it gets worse. A fixed one was repaired before its run went on. New and Known count what stands: one that
+was fixed, let through or stopped with its run is history. One of a security check is marked by two people.
 _Avoid_: issue, violation, baseline, suppression
 
 **Proofreader**:

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomationWeb.Checks.Words do
-  @moduledoc "How Checks and learning (#337) says a kind of check, a gate, a finding and its place."
+  @moduledoc "How Checks and learning (#337) says a kind of check, a result, a finding and its place."
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -61,9 +61,9 @@ defmodule MishkaAutomationWeb.Checks.Words do
   def profile_text(:standard), do: gettext("Standard: what most work needs.")
   def profile_text(:strict), do: gettext("Strict: everything, for work that goes public.")
 
-  @doc "How many gates passed, failed and gave no answer, in one line."
+  @doc "How many results passed, failed and gave no answer, in one line."
   @spec gates([atom()]) :: String.t()
-  def gates([]), do: gettext("no gate yet")
+  def gates([]), do: gettext("no result yet")
 
   def gates(gates) do
     count = Enum.frequencies(gates)
@@ -88,10 +88,21 @@ defmodule MishkaAutomationWeb.Checks.Words do
         count: count
       )
 
-  @doc "Whether a finding is new or known."
-  @spec seen(atom()) :: String.t()
-  def seen(:new), do: gettext("New")
-  def seen(:known), do: gettext("Known")
+  @doc "What became of a finding (`stands` loaded), and the tone of it in a list of a drawer."
+  @spec seen(map()) :: %{text: String.t(), tone: atom()}
+  def seen(%{state: :over, over_why: :fixed}), do: %{text: gettext("Fixed"), tone: :ok}
+
+  def seen(%{state: :over, over_why: :let_through}),
+    do: %{text: gettext("Let through"), tone: :mute}
+
+  def seen(%{state: :over}), do: %{text: gettext("Its run was stopped"), tone: :mute}
+  def seen(%{stands: false}), do: %{text: gettext("Its run is over"), tone: :mute}
+  def seen(%{seen: :known}), do: %{text: gettext("Known"), tone: :mute}
+
+  def seen(%{when_fails: :note}),
+    do: %{text: gettext("New: only written down"), tone: :warn}
+
+  def seen(_new), do: %{text: gettext("New: it blocks"), tone: :danger}
 
   @doc "What a finding's check answered, with the colours of its pill."
   @spec verdict(atom()) :: %{text: String.t(), class: String.t()}
@@ -109,22 +120,62 @@ defmodule MishkaAutomationWeb.Checks.Words do
   defp name(%{name: name}), do: name
   defp name(_not_read), do: nil
 
-  @doc "The title of a list with no finding, in the view `seen` (nil for all)."
-  @spec none_title(String.t() | nil) :: String.t()
-  def none_title("known"), do: gettext("Nothing is marked as known")
-  def none_title(_new_or_all), do: gettext("Nothing new")
-
-  @doc "Why it is empty."
-  @spec none_text(String.t() | nil) :: String.t()
-  def none_text("known"),
-    do: gettext("A finding becomes known when a person marks it, with a reason.")
-
-  def none_text("new"),
+  @doc "What stands where findings are, for a person who may not open workflows."
+  @spec closed() :: String.t()
+  def closed,
     do:
       gettext(
-        "No check found something it has not seen before. Known findings block nothing until they get worse."
+        "What checks find is part of a workflow's runs, and you may not open workflows here."
       )
 
-  def none_text(_all),
-    do: gettext("The checks of your live runs found nothing that still stands.")
+  @doc """
+  What an empty list of findings says in the view `view` (`new`, `known`, `fixed`, `all`), kept to
+  `only` (its check, pack or workflow, in words) or to nothing.
+  """
+  @spec none(String.t(), String.t() | nil) :: %{title: String.t(), text: String.t()}
+  def none("new", nil),
+    do: %{
+      title: gettext("Nothing new"),
+      text:
+        gettext(
+          "No check found something it has not seen before. Known findings block nothing until they get worse."
+        )
+    }
+
+  def none("known", nil),
+    do: %{
+      title: gettext("Nothing is marked as known"),
+      text: gettext("A finding becomes known when a person marks it, with a reason.")
+    }
+
+  def none("fixed", nil),
+    do: %{
+      title: gettext("Nothing was repaired yet"),
+      text:
+        gettext(
+          "When a check fails and the step repairs its work in the same run, it is listed here."
+        )
+    }
+
+  def none(_all, nil),
+    do: %{
+      title: gettext("Nothing was found yet"),
+      text: gettext("The checks of your live runs found nothing so far.")
+    }
+
+  def none("all", only),
+    do: %{
+      title: gettext("No finding of {$only}", only: only),
+      text: gettext("It found nothing on a live run so far.")
+    }
+
+  def none(view, only),
+    do: %{
+      title: none_of(view, only),
+      text: gettext("There is none of this kind. Its other findings are under the other views.")
+    }
+
+  defp none_of("new", only), do: gettext("No new finding of {$only}", only: only)
+  defp none_of("known", only), do: gettext("No known finding of {$only}", only: only)
+  defp none_of("fixed", only), do: gettext("No fixed finding of {$only}", only: only)
 end

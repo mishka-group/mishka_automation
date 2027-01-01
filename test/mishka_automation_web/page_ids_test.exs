@@ -130,8 +130,9 @@ defmodule MishkaAutomationWeb.PageIdsTest do
     %{workflow_id: id} = MishkaAutomation.get_run!(card!(ctx).run_id, opts(ctx))
 
     # The browser keeps the part after the # for itself.
-    path = id |> Routes.findings_path() |> String.replace_suffix("#findings", "")
+    path = id |> Routes.findings_path() |> String.replace_suffix("#checks-tabs", "")
 
-    for conn <- Map.values(ctx.conns), do: assert(said(conn, path, "#findings") =~ "Only: Letter")
+    for conn <- Map.values(ctx.conns),
+        do: assert(said(conn, path, "#findings") =~ "Workflow: Letter")
   end
 end

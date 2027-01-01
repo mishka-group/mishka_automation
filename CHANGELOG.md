@@ -86,6 +86,16 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- Checks and learning has four tabs under its loop: Checks, Findings, Lessons and Prompts (#420). Each tab, filter and open
+  drawer is in the address, so a link opens the same thing and the browser's Back goes one step back. Only the tab you
+  see is read.
+  - A check's drawer shows the newest findings of that check, and a pack's drawer shows its checks and its workflows by
+    name. "See all its findings" opens the tab Findings with the check, the pack or the workflow named as a chip; its ×
+    takes that filter alone away.
+  - Findings have the view Fixed. A finding that was repaired, let through or stopped with its run says so, and no longer
+    stands under New. A finding's drawer leads to its check, its pack, its workflow, its step and its run.
+  - An empty list says which view and which filter is empty, with a button to the next place to look.
+  - A plugin's section joins one of the tabs or has a tab of its own, and `"checks:sections"` is handed the tabs too.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - A run knows which of its values somebody outside the site wrote: a webhook, a sent form, a visitor's comment, an
     issue, a page it read. Its page and the card in Decisions say so, with who wrote it when that is known ("This step
@@ -130,6 +140,11 @@
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
+- Knowledge reads a note's Markdown as GitHub does: a title with a line under it, a quote, indented code, a dividing line,
+  a small table (`| - |`) and "# Learn C#" are read right, and a text a page or a table brings in is never taken for a
+  heading or a list. A CSV file may separate by semicolons beside commas in quotes and may end its lines as old Macs do.
+  A page's nested lists and its lists of terms keep every item.
+- "Every image has alt text" and "Links resolve" leave out what is written as code.
 - The pages say plainly what each level does and what opens the next one. In New workflow, and in a new coding task,
   levels 3 and 4 say "Opens after 30 runs at level 2, the last 20 all good. Then a person says yes.", in the numbers of the
   site's own rule. Each card has an example, and a help under them tells what a good run is. Level 3 says that today it
