@@ -19,6 +19,7 @@ defmodule MishkaAutomation.AI.AgentOutsideWordsTest do
   alias MishkaAutomation.Test.Hooks.{HubBoardTools, HubOperations}
   alias MishkaAutomation.Test.HubBoard.Notice
   alias MishkaAutomation.Tools
+  alias MishkaAutomationWeb.Library.ToolChanges
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Install.Extensions
 
@@ -245,7 +246,7 @@ defmodule MishkaAutomation.AI.AgentOutsideWordsTest do
     end
   end
 
-  test "once a tool of an outside server answered, the calls after it ask", ctx do
+  defp server!(ctx) do
     outside = OutsideServer.start!(tools: [OutsideServer.tool("list", read: true)])
 
     MishkaAutomation.HubServer
@@ -258,6 +259,45 @@ defmodule MishkaAutomation.AI.AgentOutsideWordsTest do
 
     drain()
     policy!(ctx, "outside:issues:list", :alone)
+  end
+
+  test "a tool of an outside server that only reads is not called with such words by itself",
+       ctx do
+    server!(ctx)
+    AI.expect_call(ctx.stand_in, Obedient.turn([{"outside-issues-list", %{"q" => :said}}]))
+    run = start!(ctx, workflow!(ctx, ["outside:issues:list"]))
+
+    assert [%{decision: %{"touched" => [_mark]}}] = cards(ctx, run)
+    refute {"outside:issues:list", "ran"} in states(ctx, run)
+  end
+
+  test "a step that uses such a tool asks when it hands it those words", ctx do
+    server!(ctx)
+    tool = Tools.of("outside:issues:list", ctx.site.id)
+    :ok = ToolChanges.reads(ctx.admin, ctx.site.id, tool, true, "It only lists.")
+    assert Tools.of(tool.name, ctx.site.id).risk == :read
+
+    call = fn q ->
+      %{
+        "id" => "call",
+        "group" => "call",
+        "type" => "cms.tool_call",
+        "name" => "Call",
+        "settings" => %{"tool" => "outside:issues:list", "args" => %{"q" => q}}
+      }
+    end
+
+    run = start!(ctx, workflow!(ctx, [], [call.("{{input.text}}")]))
+    assert [%{step_id: "call", decision: decision}] = cards(ctx, run)
+    assert decision["why"] =~ "to another server"
+
+    AI.expect_call(ctx.stand_in, {:text, "Nothing."})
+    run = start!(ctx, workflow!(ctx, [], [call.("news")]))
+    assert cards(ctx, run) == []
+  end
+
+  test "once a tool of an outside server answered, the calls after it ask", ctx do
+    server!(ctx)
     AI.expect_call(ctx.stand_in, Obedient.turn([{"outside-issues-list", %{}}]))
     AI.expect_call(ctx.stand_in, Obedient.turn([@make]))
     run = start!(ctx, workflow!(ctx, ["outside:issues:list", @create]), :ours)

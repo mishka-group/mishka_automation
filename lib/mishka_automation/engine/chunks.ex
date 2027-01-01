@@ -124,9 +124,9 @@ defmodule MishkaAutomation.Engine.Chunks do
     Enum.all?(body, &plain?(now, &1)) and not may_hold?(state, body)
   end
 
-  # A step that asks a person once it read words from outside, where such words are or a step brings them.
+  # A step that may ask a person once it read words from outside, where such words are or a step brings them.
   defp may_hold?(state, body) do
-    Enum.any?(body, &(&1 |> Gate.of(state.run.site_id) |> Floor.holds?())) and
+    Enum.any?(body, &(Floor.hold(&1, Gate.of(&1, state.run.site_id)) != :never)) and
       (Words.everything(state.run.data || %{}) != [] or Words.everything(state.data) != [] or
          Enum.any?(body, &Words.door?/1))
   end

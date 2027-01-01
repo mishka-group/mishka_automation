@@ -121,6 +121,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   }
 
   alias MishkaAutomation.Hub.Error.Raised
+  alias MishkaAutomation.Hub.Servers
   alias MishkaAutomation.Hub.Servers.Arguments
   alias MishkaAutomation.Hub.Tool, as: HubTool
   alias MishkaAutomation.Settings.StandIns
@@ -282,6 +283,17 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
   def effect_of(%{"tool" => name}, site_id), do: effect_of(%{tool: name}, site_id)
   def effect_of(_settings, _site_id), do: nil
+
+  @impl MishkaAutomation.StepType
+  @doc "A tool of an outside server that only reads is handed its values there; one of the CMS reads here."
+  def reaches(%{"tool" => name, "args" => args}) when is_binary(name) do
+    case name |> String.trim() |> String.downcase() |> Servers.prefix() do
+      nil -> :anyone
+      _server -> {:sends, Helpers.paths(args)}
+    end
+  end
+
+  def reaches(_settings), do: :anyone
 
   @impl MishkaAutomation.StepType
   @doc "What a sandbox run writes down: the tool and what it would be handed."

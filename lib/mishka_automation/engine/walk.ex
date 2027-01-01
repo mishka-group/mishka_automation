@@ -149,6 +149,7 @@ defmodule MishkaAutomation.Engine.Walk do
     Piece,
     PluginSettings,
     Restart,
+    Sandbox,
     Step,
     StepChecks,
     Subflow,
@@ -326,8 +327,18 @@ defmodule MishkaAutomation.Engine.Walk do
 
     read = Words.read_by(step, given)
     vouched = Floor.vouched_at(state.data, if(place.branch_id, do: state.run.data))
-    unread = Floor.unread(read, vouched)
-    state = Map.put(state, :read, %{unread: unread, step: step, given: given})
+    hold = Floor.hold(step, facts)
+
+    held =
+      Floor.held(hold, %{
+        given: given,
+        read: read,
+        vouched: vouched,
+        steps: Map.values(state.steps),
+        site_id: state.run.site_id
+      })
+
+    state = Map.put(state, :read, %{held: held, hold: hold, step: step, given: given})
 
     {way, state} = way_now(state, step, facts, answer, {visit, resume})
 
@@ -345,7 +356,7 @@ defmodule MishkaAutomation.Engine.Walk do
       origin: state.run |> Origin.of_run() |> Origin.marked(read) |> Origin.vouched(vouched),
       touched: read,
       visitor: Visitor.asked?(state.run.data),
-      held: if(Floor.holds?(facts), do: unread, else: []),
+      held: held,
       step: step,
       visit: visit,
       attempt: attempt,
@@ -353,7 +364,7 @@ defmodule MishkaAutomation.Engine.Walk do
       resume: resume,
       sandbox: state.run.sandbox,
       trial: Trial.of(state.run),
-      stand_in: stand_in(state.run, step),
+      stand_in: state.run |> stand_in(step) |> Sandbox.held(hold, held),
       timeout_ms: state |> left() |> min_left(Limits.attempt_ms(step, state.limits))
     }
 
@@ -575,7 +586,7 @@ defmodule MishkaAutomation.Engine.Walk do
   defp unblocked(state, %{"id" => id} = step, facts, nil, visit) do
     case get_in(state.data, ["cleared", id]) do
       ^visit when is_integer(visit) -> :asked
-      _not_yet -> step |> review() |> before(state, step, facts) |> at_least(state, facts, visit)
+      _not_yet -> step |> review() |> before(state, step, facts) |> at_least(state, visit)
     end
   end
 
@@ -617,10 +628,10 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   # A step that read words from outside is held more strictly than its level says (`Floor`).
-  defp at_least(way, %{read: %{unread: unread} = read} = state, facts, visit),
-    do: Floor.way(way, facts, unread, fn -> shown?(state, read, visit) end)
+  defp at_least(way, %{read: %{held: held} = read} = state, visit),
+    do: Floor.way(way, held, fn -> shown?(state, read, visit) end)
 
-  defp at_least(way, _state, _facts, _visit), do: way
+  defp at_least(way, _state, _visit), do: way
 
   # Whether a yes on the way was given to a card that showed the words themselves.
   defp shown?(state, %{step: %{"id" => id} = step, given: given}, visit) do
@@ -738,7 +749,7 @@ defmodule MishkaAutomation.Engine.Walk do
       |> Map.merge(
         Map.take(card || %{}, [:title, :prompt, :body, :look, :handed, :outside, :calls])
       )
-      |> Map.merge(Floor.card(piece.held))
+      |> Map.merge(Floor.card(piece.held, state.read.hold))
       |> Map.merge(look)
       |> once_more(state, piece.step)
       |> Map.merge(%{
