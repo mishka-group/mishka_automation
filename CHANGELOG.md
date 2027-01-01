@@ -3,10 +3,6 @@
 ## 0.0.1
 
 - Initial version
-- **Knowledge on All sites** shows a master every site's memories, notes, sources, share requests, captures and numbers,
-  each with its site, and a Site filter that is in the address (#448). Find by meaning asks all the sites at once and
-  names those it searched by words alone. "New memory", "Capture" and "Add a note" have a site field, and a button on a
-  row works on that row's site. Another person's own notes stay hidden, as they are with one site picked.
 - A site has its own categories for its skills beside Writing, Engineering and Support (#435).
   - In New skill and in a new version the category is a searched list. Type a name that is not there and its last row
     adds it with the skill.
@@ -33,6 +29,10 @@
 - Library: "Asks first" no longer lists a tool only a person runs, and the line above says how many of the listed
   sources offer a tool.
 - A template that starts at level 1 says why, and what would let it start at level 2.
+- **Knowledge on All sites** shows a master every site's memories, notes, sources, share requests, captures and numbers,
+  each with its site, and a Site filter that is in the address (#448). Find by meaning asks all the sites at once and
+  names those it searched by words alone. "New memory", "Capture" and "Add a note" have a site field, and a button on a
+  row works on that row's site. Another person's own notes stay hidden, as they are with one site picked.
 - New workflow opened on "Start empty" or "Describe it" puts the focus in that way's field.
 - The builder's links to other pages load them at once, with no error in the log, and a model the catalog does not
   know is looked up without a warning.
