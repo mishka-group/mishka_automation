@@ -790,11 +790,14 @@ defmodule MishkaAutomation.Triggers.Events do
   # A changeset with no input: no change of the action runs, only its policies are read.
   defp visitors?(resource, site_id) do
     changeset = resource |> Ash.Changeset.new() |> Ash.Changeset.set_tenant(site_id)
+    visitor = [actor: nil]
 
     resource
     |> creates()
     |> Enum.any?(
-      &Ash.can?(%{changeset | action: &1, action_type: :create}, nil, run_queries?: false)
+      &Ash.can?(%{changeset | action: &1, action_type: :create}, visitor[:actor],
+        run_queries?: false
+      )
     )
   end
 

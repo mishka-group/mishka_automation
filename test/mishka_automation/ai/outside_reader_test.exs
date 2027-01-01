@@ -13,11 +13,11 @@ defmodule MishkaAutomation.AI.OutsideReaderTest do
 
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.{API, Run, StepRun}
+  alias MishkaAutomation.{API, Events, Run, StepRun}
   alias MishkaAutomation.Guard.{Clean, Words}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Test.{AI, Obedient, OutsideServer}
-  alias MishkaAutomation.Triggers.Events
+  alias MishkaAutomation.Triggers.Events, as: TriggerEvents
 
   require Ash.Query
 
@@ -220,7 +220,7 @@ defmodule MishkaAutomation.AI.OutsideReaderTest do
 
   describe "a reader of an extension" do
     test "answers in the model's place, and its answer is checked as the model's", ctx do
-      :ok = plug_in("automation:guard:reader", OwnReader)
+      :ok = plug_in(Events.guard_reader(), OwnReader)
       run = start!(ctx, flow!(ctx, [sort()]))
 
       assert run.data["steps"]["sort"]["output"]["label"] == "bug"
@@ -236,7 +236,7 @@ defmodule MishkaAutomation.AI.OutsideReaderTest do
     end
 
     test "that raises answers nothing, and the model is asked", ctx do
-      :ok = plug_in("automation:guard:reader", OwnReader)
+      :ok = plug_in(Events.guard_reader(), OwnReader)
 
       AI.expect_call(
         ctx.stand_in,
@@ -248,7 +248,7 @@ defmodule MishkaAutomation.AI.OutsideReaderTest do
     end
 
     test "is not asked about the site's own words", ctx do
-      :ok = plug_in("automation:guard:reader", OwnReader)
+      :ok = plug_in(Events.guard_reader(), OwnReader)
 
       AI.expect_call(
         ctx.stand_in,
@@ -305,7 +305,7 @@ defmodule MishkaAutomation.AI.OutsideReaderTest do
         values: %{text: @dirty}
       }
 
-      assert Events.heard(event, sent, %{site_id: ctx.site.id}) == 1
+      assert TriggerEvents.heard(event, sent, %{site_id: ctx.site.id}) == 1
       drain()
       read_clean!(ctx)
     end
