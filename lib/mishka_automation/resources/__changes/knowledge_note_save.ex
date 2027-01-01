@@ -39,6 +39,10 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   open already. A note that is one person's own opens one only by that person's own hand; else it
   stays theirs and they are told how to ask (`open_for/3`).
 
+  A note says whether words from outside the site are in it (`from_outside`): its text was read from a source whose
+  words are not the site's own (`MishkaAutomation.Knowledge.Source`, `words`), or the run that writes it had read such
+  words and nobody vouched for them (`MishkaAutomation.Guard.Floor`). A later edit keeps it.
+
   A lesson (`lesson: true`, the `:learn` action, `MishkaAutomation.Knowledge.Lesson`) is a
   person's note, or the night's proposal with no writer, that always waits, unless a plugin refuses
   it, and asks to reach the project (`origin: :lesson`): its writer answered a card of the project's
@@ -68,6 +72,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
 
   alias Ash.Changeset
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Guard.Floor
   alias MishkaAutomation.Hub.Asked
   alias MishkaAutomation.Knowledge.{BeforeSave, KeptNotice, NoteScope, Share, Systems}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeShareRequest, ProjectMember, Run, Workflow}
@@ -173,6 +178,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   defp kept_text(changeset), do: changeset
 
   defp save(%{action_type: :create} = changeset, actor) do
+    changeset = from_outside(changeset)
     through = written_through(changeset, actor)
 
     changeset
@@ -197,7 +203,16 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
         authorize?: false
       )
 
-    check(changeset, memory, actor)
+    changeset |> from_outside() |> check(memory, actor)
+  end
+
+  # What its writer says of the text (`from_outside` in the context), or the words the run that writes it had read.
+  defp from_outside(changeset) do
+    case changeset.context[:from_outside] == true or
+           Floor.strangers(origin(changeset)) != [] do
+      true -> Changeset.force_change_attribute(changeset, :from_outside, true)
+      false -> changeset
+    end
   end
 
   # A lesson names the run whose draft was judged; any other note is a run's only by its origin.

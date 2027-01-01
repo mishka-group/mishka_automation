@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Resources.Changes.SyncTriggers do
   the group it starts in, so renaming or moving that group keeps the row and its webhook secret.
   A row is made the first time
   (`MishkaAutomation.Trigger :sync`), then its type and settings follow its trigger (`:follow`);
-  its switch, secret and times stay. A trigger of a type that is not installed (a chat message
+  its switch, secret and times stay, and the site's trust in it until the workflow goes back to an earlier version
+  (`MishkaAutomation.Guard.Trusted`). A trigger of a type that is not installed (a chat message
   while chat is off) hides its row, and a start that left the draft gets `removed_at`. A publish
   that cannot keep its triggers is refused.
   """
@@ -27,8 +28,10 @@ defmodule MishkaAutomation.Resources.Changes.SyncTriggers do
 
   @impl true
   def change(changeset, _opts, _context) do
+    back? = changeset.action.name in [:restore, :master_restore]
+
     Changeset.after_action(changeset, fn _changeset, workflow ->
-      case sync(workflow) do
+      case sync(workflow, back?) do
         :ok -> {:ok, workflow}
         {:error, error} -> {:error, error}
       end
@@ -57,7 +60,7 @@ defmodule MishkaAutomation.Resources.Changes.SyncTriggers do
   defp typed(%{"type" => type} = trigger) when is_binary(type), do: trigger
   defp typed(_trigger), do: %{"type" => "manual"}
 
-  defp sync(workflow) do
+  defp sync(workflow, back?) do
     starts = starts(workflow.draft)
 
     rows =
@@ -73,11 +76,11 @@ defmodule MishkaAutomation.Resources.Changes.SyncTriggers do
 
     starts
     |> Enum.map(fn {key, card} -> {key, card, by_key[key]} end)
-    |> Enum.reduce_while(:ok, fn start, :ok -> start |> sync_start(workflow) |> next() end)
+    |> Enum.reduce_while(:ok, fn start, :ok -> start |> sync_start(workflow, back?) |> next() end)
     |> remove(left)
   end
 
-  defp sync_start({key, card, row}, workflow) do
+  defp sync_start({key, card, row}, workflow, back?) do
     case {Plugins.fetch(:trigger_types, card["type"]), row} do
       {:error, nil} ->
         :ok
@@ -103,7 +106,12 @@ defmodule MishkaAutomation.Resources.Changes.SyncTriggers do
         |> done()
 
       {{:ok, _module}, row} ->
-        follow(row, %{type: card["type"], settings: card["settings"] || %{}, removed_at: nil})
+        follow(row, %{
+          type: card["type"],
+          settings: card["settings"] || %{},
+          removed_at: nil,
+          untrust: back?
+        })
     end
   end
 

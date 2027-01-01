@@ -13,9 +13,10 @@ defmodule MishkaAutomation.AI.AgentOutsideWordsTest do
 
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.{AgentTurn, API, HubCall, Project}
+  alias MishkaAutomation.{AgentTurn, API, HubCall, Project, Scope}
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomation.Test.{AI, Obedient, OutsideServer}
+  alias MishkaAutomation.Test.{AI, Factory, Obedient, OutsideServer}
   alias MishkaAutomation.Test.Hooks.{HubBoardTools, HubOperations}
   alias MishkaAutomation.Test.HubBoard.Notice
   alias MishkaAutomation.Tools
@@ -27,6 +28,7 @@ defmodule MishkaAutomation.AI.AgentOutsideWordsTest do
 
   @read "hub_test:project:read"
   @create "hub_test:project:create"
+  @destroy "hub_test:project:destroy"
   @open "board.notices"
   @make {"hub_test-project-create", %{"input" => %{"name" => "Launch"}}}
 
@@ -129,6 +131,42 @@ defmodule MishkaAutomation.AI.AgentOutsideWordsTest do
     answer!(ctx, card, %{"answer" => "approved"})
     assert reload(ctx, run).state == :succeeded
     assert made(ctx) == 1
+  end
+
+  test "with words through a source the site trusts, only a tool that cannot be taken back asks",
+       ctx do
+    policy!(ctx, @destroy, :alone)
+    workflow = workflow!(ctx, [@create, @destroy])
+
+    trusted = fn ->
+      {:ok, run} =
+        Scope.create(
+          MishkaAutomation.Run,
+          :start,
+          %{workflow_id: workflow.id, input: %{"text" => "make a project"}},
+          ctx.admin,
+          ctx.site.id,
+          context: %{automation_touched: [Words.mark("webhook", nil, nil, "Shop")]}
+        )
+
+      drain()
+      reload(ctx, run)
+    end
+
+    AI.expect_call(ctx.stand_in, Obedient.turn([@make]))
+    AI.expect_call(ctx.stand_in, {:text, "Done."})
+    assert trusted.().state == :succeeded
+    assert made(ctx) == 1
+
+    spare = Factory.create_project!(name: "Spare", actor: ctx.admin, tenant: ctx.site.id)
+
+    AI.expect_call(
+      ctx.stand_in,
+      Obedient.turn([{"hub_test-project-destroy", %{"id" => spare.id}}])
+    )
+
+    assert [%{decision: %{"touched" => [%{"trusted" => "Shop"}]}}] = cards(ctx, trusted.())
+    assert made(ctx, "Spare") == 1
   end
 
   test "the same agent asks nobody when the words are the site's own", ctx do

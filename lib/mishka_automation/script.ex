@@ -109,6 +109,7 @@ defmodule MishkaAutomation.Script do
   @tasks MishkaAutomation.Script.Tasks
   @private __MODULE__
   @clock {__MODULE__, :clock}
+  @outside {__MODULE__, :from_outside}
   @wait_ms 60_000
   @instructions_per_ms 20_000
   @call_depth 200
@@ -147,7 +148,11 @@ defmodule MishkaAutomation.Script do
         }
 
   @typedoc "What a script answered: its result as plain data, and the lines it logged."
-  @type done :: %{result: term(), log: [String.t()]}
+  @type done :: %{
+          required(:result) => term(),
+          required(:log) => [String.t()],
+          optional(:from_outside) => true
+        }
 
   @typedoc """
   A call in a script's code it may not make (`refused_calls/2`): the dotted name as written, the
@@ -298,7 +303,7 @@ defmodule MishkaAutomation.Script do
     task =
       Task.Supervisor.async_nolink(@tasks, fn ->
         Process.put(@clock, clock)
-        evaluate(code, opts, limits, apis)
+        code |> evaluate(opts, limits, apis) |> outside_kept()
       end)
 
     {answered, waits} = awaited(task, clock, limits.ms, limits.wait, %{})
@@ -307,6 +312,11 @@ defmodule MishkaAutomation.Script do
     ended = answered |> ended(limits) |> raised(answered, opts[:raised])
     {ended |> compiled(code) |> waited(told), waits}
   end
+
+  defp outside_kept({:ok, %{} = done}) when not is_map_key(done, :from_outside),
+    do: {:ok, if(from_outside?(), do: Map.put(done, :from_outside, true), else: done)}
+
+  defp outside_kept(failed), do: failed
 
   # A caller that hands the script its own surface may say an error of it in its own words.
   defp raised(
@@ -623,7 +633,11 @@ defmodule MishkaAutomation.Script do
   defp instructions(_none, ms), do: ms * @instructions_per_ms
 
   defp ended({:ok, {:ok, %{error: nil} = done}}, _limits),
-    do: {:ok, %{result: done.result, log: lines(done.print_output)}}
+    do:
+      {:ok,
+       done
+       |> Map.take([:from_outside])
+       |> Map.merge(%{result: done.result, log: lines(done.print_output)})}
 
   defp ended({:ok, {:ok, %{result: result, error: error}}}, _limits) when not is_nil(result),
     do: {:error, second_value(error)}
@@ -1097,6 +1111,20 @@ defmodule MishkaAutomation.Script do
       Process.flag(:max_heap_size, limit)
     end
   end
+
+  @doc """
+  Told by an `"automation:script_api"` function that what it hands the script holds words from outside the site
+  (`MishkaAutomation.Guard.Words`): the script's answer then counts as such words, and its `t:done/0` says so.
+  """
+  @spec heard_outside() :: :ok
+  def heard_outside do
+    Process.put(@outside, true)
+    :ok
+  end
+
+  @doc "Whether the script of this process was handed such words (`heard_outside/0`)."
+  @spec from_outside?() :: boolean()
+  def from_outside?, do: Process.get(@outside, false)
 
   # The clock is taken off the process while the work runs, so a call inside it tells nothing.
   defp paused(call) do
