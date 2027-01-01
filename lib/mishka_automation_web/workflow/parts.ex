@@ -927,11 +927,38 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   @doc """
   What a person reads over a "Run now" form before they press: while Automation is off for the site
   only that (`MishkaAutomationWeb.Workflow.Actions.off_note/2`), since nothing starts then, a sandbox
-  run included; else why they may not start it, what the run will wait for and which steps cost money.
+  run included; else, for a paused workflow, that it starts nothing, with "Turn it on" (`run_resume`)
+  for `user` if they may publish it; else why they may not start it, what the run will wait for and
+  which steps cost money.
   """
   attr(:workflow, :map, required: true)
+  attr(:user, :map, required: true)
   attr(:off, :string, default: nil)
   attr(:refusal, :string, default: nil)
+
+  def run_notes(%{off: nil, workflow: %{state: :paused}} = assigns) do
+    assigns =
+      assign(assigns, :may?, WorkflowParts.may?(assigns.workflow, assigns.user, :publisher))
+
+    ~H"""
+    <div
+      class="m-0 mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] border border-[#e8c674] bg-[#fdf8ec] px-3 py-2 text-[12px] font-semibold text-[#8a5a00]"
+      role="status"
+      data-testid="run-paused"
+    >
+      <span class="min-w-0 flex-[1_1_200px]">{paused_words()}</span>
+      <button
+        :if={@may?}
+        type="button"
+        phx-click="run_resume"
+        class="cursor-pointer rounded-[8px] border border-[#e8c674] bg-white px-2.5 py-1 text-[12px] font-bold text-[#8a5a00] hover:bg-[#fdf3da]"
+        data-testid="run-resume"
+      >
+        {gettext("Turn it on")}
+      </button>
+    </div>
+    """
+  end
 
   def run_notes(%{off: nil} = assigns) do
     ~H"""
@@ -953,16 +980,25 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     """
   end
 
-  @doc "The button that starts the run of the form `form`; pale, and not to be pressed, while Automation is `off`."
+  defp paused_words, do: gettext("A paused workflow starts nothing. Turn it on first.")
+
+  @doc """
+  The button that starts the run of the form `form`; pale, and not to be pressed, while Automation
+  is `off` or `workflow` is paused, a sandbox run included.
+  """
   attr(:form, :string, required: true)
+  attr(:workflow, :map, required: true)
   attr(:off, :string, default: nil)
 
   def run_start(assigns) do
+    assigns = assign(assigns, :why, held_why(assigns.off, assigns.workflow))
+
     ~H"""
     <button
       type="submit"
       form={@form}
-      disabled={@off != nil}
+      disabled={@why != nil}
+      title={@why}
       data-testid="run-start"
       class={[
         "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 disabled:shadow-none",
@@ -975,6 +1011,9 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     </button>
     """
   end
+
+  defp held_why(nil, %{state: :paused}), do: paused_words()
+  defp held_why(off, _workflow), do: off
 
   @doc """
   The "Run now" window (#56): the run form of `MishkaAutomation.Run` (its input, the sandbox and
@@ -1008,7 +1047,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           :if={@sandbox or @workflow.state == :draft}
           lines={Actions.ready(@workflow)}
         />
-        <.run_notes workflow={@workflow} off={@off} refusal={@refusal} />
+        <.run_notes workflow={@workflow} user={@user} off={@off} refusal={@refusal} />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={@form_id}
@@ -1036,7 +1075,12 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         >
           {gettext("Cancel")}
         </button>
-        <.run_start :if={@workflow} form={@form_id <> "-form"} off={@off} />
+        <.run_start
+          :if={@workflow}
+          form={@form_id <> "-form"}
+          workflow={@workflow}
+          off={@off}
+        />
       </:footer>
     </UIAdapter.window>
     """

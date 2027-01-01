@@ -382,7 +382,8 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       {:ok, view, _html} = reopened(conn, workflow, type)
       assert saved_step(workflow, type)["settings"]["answered_by"] == ["user:" <> mate.id]
       refute ("user:" <> stranger.id) in saved_step(workflow, type)["settings"]["answered_by"]
-      assert has_element?(view, "#step-setup-#{type}-form", "mate.one@site.test")
+      assert has_element?(view, "#step-setup-#{type}-form", "Mate One")
+      refute has_element?(view, "#step-setup-#{type}-form", "mate.one@site.test")
       refute said(view, "#step-setup-#{type}-form") =~ "cannot open Decisions now"
 
       mate
