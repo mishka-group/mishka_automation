@@ -180,6 +180,39 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     assert has_element?(open(ctx), "[data-testid=trigger-last]", words("last: just now"))
   end
 
+  test "the starts of a paused workflow say that they start nothing", ctx do
+    last = "[data-testid=trigger-last]"
+    assert has_element?(open(ctx), last, "next:")
+
+    MishkaAutomation.pause_workflow!(ctx.workflow, %{}, actor: ctx.admin, tenant: ctx.site.id)
+    view = open(ctx)
+
+    assert has_element?(view, last, "paused: it starts nothing")
+    refute has_element?(view, last, "next:")
+    assert has_element?(view, "[data-testid=trigger-by-hand-on]", "paused: it starts nothing")
+  end
+
+  test "a workflow that runs in memory says when it last ran there", ctx do
+    %{workflow: workflow} = ctx
+    written = "UPDATE mishka_automation_workflows SET live_mode = 'memory' WHERE id = $1"
+    MishkaAutomation.Repo.query!(written, [Ecto.UUID.dump!(workflow.id)])
+    last = "[data-testid=trigger-last]"
+    assert has_element?(open(ctx), last, "last: never")
+
+    counts = %{workflow_id: workflow.id, node: "one", started: 2, ok: 2}
+
+    MishkaAutomation.MemoryStat
+    |> Ash.Changeset.for_create(
+      :write,
+      Map.put(counts, :minute, DateTime.add(DateTime.utc_now(:second), -2, :hour)),
+      tenant: workflow.site_id,
+      context: %{private: %{ash_oban?: true}}
+    )
+    |> Ash.create!()
+
+    assert has_element?(open(ctx), last, words("last run in memory: 2 hr. ago"))
+  end
+
   test "a webhook is added; its secret is shown once on the address the server answers, port kept, then only its first characters",
        ctx do
     view = open(ctx)

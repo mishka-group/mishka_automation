@@ -884,7 +884,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     refute has_element?(view, "[data-testid=workflow-run-now]")
 
     view |> element("[data-testid=workflow-banner-resume]") |> render_click()
-    assert has_element?(view, "[data-testid=workflow-state]", "Healthy")
+    assert has_element?(view, "[data-testid=workflow-state]", "Not run yet")
   end
 
   test "the banner stays when the tab changes", ctx do
@@ -3586,7 +3586,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     test "a run starting elsewhere moves the banner and the lane without a reload", ctx do
       workflow = live!(ctx)
       view = open(ctx.conn, workflow)
-      assert has_element?(view, "[data-testid=workflow-state]", "Healthy")
+      assert has_element?(view, "[data-testid=workflow-state]", "Not run yet")
 
       ref = watch_telemetry([LivePage.settled_event()])
       start_run!(%{workflow_id: workflow.id}, ctx.opts)
