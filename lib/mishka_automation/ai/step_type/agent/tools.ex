@@ -452,7 +452,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     end
   end
 
-  @doc "The skill files this piece read, once (`MishkaAutomation.AI.Skills.record/3`)."
+  @doc "The skill files this piece read, once (`MishkaAutomation.Skills.Uses.record/3`)."
   @spec reads() :: [Skills.sent()]
   def reads, do: Process.delete(@reads) || []
 

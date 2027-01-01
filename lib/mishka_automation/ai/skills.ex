@@ -28,38 +28,23 @@ defmodule MishkaAutomation.AI.Skills do
       a provider that asks to slow down after some files were read answers `{:snooze, seconds,
       so_far}`, the finished reads as plain data for the step to keep, and `ask/3` with that
       `so_far` goes on from the turn that was slowed down, its turns counted from there.
-    * `read/5` and `record/3` are for a step that runs a conversation of its own (`ai.agent`,
+    * `read/5` is for a step that runs a conversation of its own (`ai.agent`,
       #275): it offers `tools/1`, reads each file with the same rules and the same fence, and
-      keeps the uses itself.
+      keeps the uses itself (`MishkaAutomation.Skills.Uses.record/3`).
     * Once the call answered (refused or not), each skill keeps one `MishkaAutomation.SkillUse`
       row for the step's visit (`loaded`, the files read, the tokens it added), written again by
       the same key when the step asks once more.
-
-  ## Telemetry
-
-    * `[:mishka_cms, :automation_skill, :loaded]` for each skill a call sent, with the
-      measurement `:tokens` and the metadata `:site_id`, `:run_id`, `:step_id`, `:skill` (its
-      name), `:version` and `:files_read` (how many);
-    * `[:mishka_cms, :automation_skill, :read]` for each file the model read, with the metadata
-      `:site_id`, `:run_id`, `:step_id`, `:skill` and `:path`.
-
-  Never a skill's text.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  require Logger
-
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.AI.Prompt
-  alias MishkaAutomation.Hub.Error.Raised
-  alias MishkaAutomation.{Skills, SkillUse}
+  alias MishkaAutomation.Skills
+  alias MishkaAutomation.Skills.Uses
 
   @tool "read_skill_file"
   @most_reads 3
-  @engine %{private: %{ash_oban?: true}}
-  @loaded [:mishka_cms, :automation_skill, :loaded]
-  @read [:mishka_cms, :automation_skill, :read]
   @summed [:tokens_in, :tokens_out, :cache_read, :cache_write, :reasoning]
 
   @typedoc "A file a step read: the skill's name and the file's path."
@@ -113,14 +98,6 @@ defmodule MishkaAutomation.AI.Skills do
   @spec most_reads() :: pos_integer()
   def most_reads, do: @most_reads
 
-  @doc "The telemetry event of a skill a call sent."
-  @spec loaded_event() :: [atom()]
-  def loaded_event, do: @loaded
-
-  @doc "The telemetry event of a skill's file the model read."
-  @spec read_event() :: [atom()]
-  def read_event, do: @read
-
   @doc "The name of the tool a call that may read a skill's file has."
   @spec tool_name() :: String.t()
   def tool_name, do: @tool
@@ -145,9 +122,7 @@ defmodule MishkaAutomation.AI.Skills do
   def put(request, [%{slug: _slug} | _more] = given), do: sent_with(request, given)
 
   def put(request, slugs) do
-    read = if(request[:trial?], do: &Skills.tried/3, else: &Skills.live/3)
-
-    case read.(request.site_id, slugs, Skills.started_at(request[:run_id])) do
+    case Skills.of_run(request.site_id, slugs, request[:run_id], request[:trial?] == true) do
       {:ok, skills} -> sent_with(request, skills)
       {:error, sentence} -> Map.put(request, :skills, {:error, sentence})
     end
@@ -168,7 +143,7 @@ defmodule MishkaAutomation.AI.Skills do
   """
   @spec tools([Skills.live()]) :: [ReqLLM.Tool.t()]
   def tools(skills) do
-    case Enum.any?(skills, &(named(&1) != [])) do
+    case Enum.any?(skills, &(Skills.named(&1) != [])) do
       true -> [tool()]
       false -> []
     end
@@ -190,10 +165,6 @@ defmodule MishkaAutomation.AI.Skills do
   @doc false
   @spec not_run(map()) :: {:error, String.t()}
   def not_run(_arguments), do: {:error, "A skill's file is read by the step, not by its tool."}
-
-  @doc "The other files of a skill its `SKILL.md` names: the only ones the model may read."
-  @spec named(Skills.live()) :: [map()]
-  def named(skill), do: Enum.filter(skill.files, &Skills.named?(skill.instructions, &1.path))
 
   @doc """
   Makes the call `call` (`MishkaAutomation.AI.Call.text/2` or `object/2`) of a `request` from
@@ -303,13 +274,14 @@ defmodule MishkaAutomation.AI.Skills do
   @doc """
   Reads the file `path` of the skill named `skill` for a step whose `skills` are live
   (`MishkaAutomation.Skills.live/3`), after the files it was `sent`: only a file the skill's
-  `SKILL.md` names (`named/1`), each once, at most `most_reads/0` in all. `about` holds the
+  `SKILL.md` names (`MishkaAutomation.Skills.named/1`), each once, at most `most_reads/0` in all. `about` holds the
   `:site_id`, `:run_id` and `:step_id` the telemetry of a file sent names. `told/1` says it to the
   model.
   """
   @spec read([Skills.live()], String.t(), String.t(), [sent()], map()) :: read()
   def read(skills, skill, path, sent, about) do
-    case {file(skills, skill, path), again?(sent, skill, path), length(sent) >= @most_reads} do
+    case {Skills.file(skills, skill, path), again?(sent, skill, path),
+          length(sent) >= @most_reads} do
       {nil, _again?, _full?} -> %{state: :missing, skill: skill, path: path}
       {_file, true, _full?} -> %{state: :again, skill: skill, path: path}
       {_file, false, true} -> %{state: :limit, skill: skill, path: path}
@@ -317,22 +289,10 @@ defmodule MishkaAutomation.AI.Skills do
     end
   end
 
-  defp file(skills, name, path) do
-    with %{} = skill <- Enum.find(skills, &(&1.slug == name)),
-         do: skill |> named() |> Enum.find(&(&1.path == path))
-  end
-
   defp again?(sent, skill, path), do: Enum.any?(sent, &(&1.skill == skill and &1.path == path))
 
   defp sent_now(file, skill, path, about) do
-    :telemetry.execute(@read, %{}, %{
-      site_id: about.site_id,
-      run_id: about[:run_id],
-      step_id: about[:step_id],
-      skill: skill,
-      path: path
-    })
-
+    Uses.read(about, skill, path)
     %{state: :sent, skill: skill, path: path, text: file.text}
   end
 
@@ -368,9 +328,7 @@ defmodule MishkaAutomation.AI.Skills do
     do:
       "The limit of #{@most_reads} skill files for this answer is reached: the file #{file.path} of the skill #{file.skill} is not sent. Go on with what you have."
 
-  def told(file),
-    do:
-      "The skill #{file.skill} has no file #{file.path} that its instructions name: it cannot be read."
+  def told(file), do: Skills.no_file(file.skill, file.path)
 
   defp summed(answer, []), do: answer
 
@@ -405,75 +363,9 @@ defmodule MishkaAutomation.AI.Skills do
        do: {stopped, why, plain(done)}
 
   defp kept({status, _answer} = result, request, skills, done) when status in [:ok, :refused] do
-    record(skills, request, done.reads)
+    Uses.record(skills, request, done.reads)
     result
   end
 
   defp kept(result, _request, _skills, _done), do: result
-
-  @doc """
-  Keeps the use of each of `skills` by the step's visit `request` names (its `:site_id`,
-  `:run_id`, `:step_id`, `:visit`, `:step_run_id` and `:workflow_id`), with the files it was sent
-  (`reads`): one `MishkaAutomation.SkillUse` row a skill, written again by the same key when the
-  step read more, and `:off` for one that was turned off. Nothing is kept for a call outside a run.
-  """
-  @spec record([Skills.live()], map(), [sent()]) :: :ok
-  def record(skills, %{run_id: run_id} = request, reads) when is_binary(run_id),
-    do:
-      Enum.each(
-        skills,
-        &use!(&1, request, for(read <- reads, read.skill == &1.slug, do: read.path))
-      )
-
-  def record(_skills, _request, _reads), do: :ok
-
-  defp use!(skill, request, reads) do
-    paths = Enum.uniq(reads)
-
-    tokens =
-      skill.files
-      |> Enum.filter(&(&1.path in ["SKILL.md" | paths]))
-      |> Enum.sum_by(&(&1.tokens || 0))
-
-    SkillUse
-    |> Ash.Changeset.for_create(
-      :record,
-      %{
-        skill_id: skill.skill_id,
-        skill_slug: skill.slug,
-        version: skill.version,
-        run_id: request.run_id,
-        step_id: request.step_id,
-        step_run_id: request[:step_run_id],
-        visit: request[:visit] || 1,
-        workflow_id: request[:workflow_id],
-        step_key: Enum.join([request[:workflow_id], request.step_id], ":"),
-        state: if(skill.off?, do: :off, else: :loaded),
-        files_read: paths,
-        tokens: tokens
-      },
-      tenant: request.site_id,
-      context: @engine
-    )
-    |> Ash.create(return_skipped_upsert?: true)
-    |> case do
-      {:ok, %{state: :off}} ->
-        :ok
-
-      {:ok, _use} ->
-        :telemetry.execute(@loaded, %{tokens: tokens}, %{
-          site_id: request.site_id,
-          run_id: request.run_id,
-          step_id: request.step_id,
-          skill: skill.slug,
-          version: skill.version,
-          files_read: length(paths)
-        })
-
-      {:error, error} ->
-        Logger.warning(
-          "A skill's use was not kept: site #{request.site_id}, run #{request.run_id}, skill #{skill.slug}: #{Raised.kinds(error)}"
-        )
-    end
-  end
 end

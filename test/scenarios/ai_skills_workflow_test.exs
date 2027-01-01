@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Scenarios.AISkillsWorkflowTest do
 
   alias MishkaAutomation.AI.Skills, as: AISkills
   alias MishkaAutomation.{Run, Skills, SkillUse, Usage}
+  alias MishkaAutomation.Skills.Uses
   alias MishkaAutomation.Test.AI
 
   @skill_md """
@@ -118,7 +119,7 @@ defmodule MishkaAutomation.Scenarios.AISkillsWorkflowTest do
 
   test "a step with a skill sends its SKILL.md in the stable prefix and keeps one use a run",
        ctx do
-    ref = watch_telemetry([AISkills.loaded_event()])
+    ref = watch_telemetry([Uses.loaded_event()])
     workflow = draft!(ctx)
 
     runs =
@@ -159,7 +160,7 @@ defmodule MishkaAutomation.Scenarios.AISkillsWorkflowTest do
 
   test "the model reads a file SKILL.md names as one more turn, and never one it does not name",
        ctx do
-    ref = watch_telemetry([AISkills.read_event()])
+    ref = watch_telemetry([Uses.read_event()])
 
     AI.expect_call(
       ctx.stand_in,

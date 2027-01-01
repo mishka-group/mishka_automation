@@ -64,12 +64,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   alias MishkaAutomation.AgentTurn
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Answer
-  alias MishkaAutomation.AI.{Fence, Prompt, Skills, Step}
+  alias MishkaAutomation.AI.{Fence, Prompt, Step}
   alias MishkaAutomation.AI.StepType.Agent.{LeftOut, Review, Tools, Wire}
   alias MishkaAutomation.AI.StepType.Extract
   alias MishkaAutomation.Engine.{Hooks, Lines, Piece}
   alias MishkaAutomation.Events
   alias MishkaAutomation.Settings.SiteLimits
+  alias MishkaAutomation.Skills.Uses
   alias MishkaAutomation.Spend
   alias MishkaAutomation.Topics
   alias ReqLLM.{Context, ToolCall}
@@ -340,7 +341,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
 
     skills
     |> Enum.filter(&(first? or Enum.any?(reads, fn read -> read.skill == &1.slug end)))
-    |> Skills.record(request, before ++ reads)
+    |> Uses.record(request, before ++ reads)
   end
 
   defp first_sent?(1, %{state: :tools}, _answered), do: true

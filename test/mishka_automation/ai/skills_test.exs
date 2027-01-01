@@ -11,6 +11,7 @@ defmodule MishkaAutomation.AI.SkillsTest do
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.AI.Skills, as: AISkills
+  alias MishkaAutomation.Skills.Uses
 
   doctest AISkills
 
@@ -77,7 +78,7 @@ defmodule MishkaAutomation.AI.SkillsTest do
     defp told(sent), do: sent.messages |> List.last() |> Map.fetch!(:content)
 
     test "one turn asking for twelve files sends three, then a turn with no tool" do
-      ref = watch_telemetry([AISkills.read_event()])
+      ref = watch_telemetry([Uses.read_event()])
       paths = for n <- 1..12, do: "notes/#{rem(n - 1, 5) + 1}.md"
 
       assert {:ok, %{text: "ok"}} = ask!([reads(paths)])
@@ -123,8 +124,8 @@ defmodule MishkaAutomation.AI.SkillsTest do
     end
 
     test "a slow-down after a read hands the reads so far on, and the next ask goes on from them" do
-      ref = watch_telemetry([AISkills.read_event()])
-      event = AISkills.read_event()
+      ref = watch_telemetry([Uses.read_event()])
+      event = Uses.read_event()
 
       slowed = fn
         %{turn: 0} -> {:ok, answer(reads(["notes/1.md"]))}

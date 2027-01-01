@@ -12,8 +12,8 @@ defmodule MishkaAutomation.SkillUse do
   the skill the model asked for, `tokens` what the skill added to the call.
 
   One row a skill for each step's visit, written again by the same key when the step's call is
-  asked once more (its typed answer did not fit): `:record`, the AI step's own
-  (`MishkaAutomation.AI.Skills`). The counts of the Library (steps that used it, the share of
+  asked once more (its typed answer did not fit): `:record`, the step's own
+  (`MishkaAutomation.Skills.Uses`), of an AI step and of a coding agent's. The counts of the Library (steps that used it, the share of
   their runs that loaded it) are aggregates over these rows, of the reader's site
   (`MishkaAutomation.Skills.library/2`). Read by whoever reads runs or the Library; it goes with
   its run. Each is announced on `automation:skill_use:[<site_id>:]recorded`.
