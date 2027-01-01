@@ -35,8 +35,7 @@ defmodule MishkaAutomation.SavedTemplate do
   Automation hold every role.
 
   "Save as a template" on One workflow is its gervaz form (`MishkaAutomationWeb.Template.SaveWindow`):
-  a name, what it is for, who may use it ("Every site of this install" for a master only), what its
-  setup asks, and the icon, tint and group of its card.
+  a name, what it is for, who may use it, what its setup asks, and the icon, tint and group of its card.
 
   The person who may change one (its maker, a person holding all of Automation on its site, a
   master) renames it (`:rename`: name and what it is for), copies its source workflow's draft again

@@ -1,24 +1,26 @@
 # MishkaAutomation
 
-**TODO: Add description**
+Workflows, durable runs, human decisions, AI agents and an MCP hub for
+[Mishka CMS](https://github.com/mishka-group/mishka_cms), as an extension.
+
+A person builds a workflow on a canvas from ready-made steps. It starts by hand, on a schedule, by a
+webhook or by something that happens in the CMS, survives a restart, and waits for a person wherever
+its autonomy level asks for one.
 
 ## Installation
 
-If [available in Hex](https://hex.pm/docs/publish), the package can be installed
-by adding `mishka_automation` to your list of dependencies in `mix.exs`:
+The package is not on [Hex](https://hex.pm) yet. Until then, add it from GitHub to the `mix.exs` of
+your Mishka CMS:
 
 ```elixir
 def deps do
   [
-    {:mishka_automation, "~> 0.1.0"}
+    {:mishka_automation, github: "mishka-group/mishka_automation"}
   ]
 end
 ```
 
-Documentation can be generated with [ExDoc](https://github.com/elixir-lang/ex_doc)
-and published on [HexDocs](https://hexdocs.pm). Once published, the docs can
-be found at <https://hexdocs.pm/mishka_automation>.
-
+The guides in `docs/artifacts/guides` show every section of the admin, in reading order.
 
 ## Tools on the server
 
@@ -37,8 +39,14 @@ Without it a PDF is kept but not read, its capture says what to install, and Set
 
 ## Queues
 
-Automation's jobs run on three Oban queues, which the CMS adds to its own Oban config:
-`automation` (ticks, wait expiries, alerts, exports, signal delivery and every scheduler job),
-`automation_runs` (a run's steps) and `automation_branches` (a group's branches). A slow step can
+Automation's jobs run on its own Oban queues, which the CMS adds to its Oban config by itself:
+
+- `automation`: ticks, wait expiries, alerts, exports, signal delivery and every scheduler job
+- `automation_runs`: a run's steps
+- `automation_branches`: a group's branches
+- `knowledge_index`, `knowledge_capture`, `knowledge_embed` and `knowledge_eval`: Knowledge's notes,
+  sources, search by meaning and eval suites
+
+A slow step can
 only slow other steps, never the engine's clock, and one site runs at most its "steps at once"
 (4 by default, on the site's limits page). See `MishkaAutomation.Engine`, "Queues".

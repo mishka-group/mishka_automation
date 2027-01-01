@@ -219,7 +219,7 @@ defmodule MishkaAutomation.Coding.Machines.PairForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "When it is off, the step stops after the wait and tells its owner."
+                "With this off, the step stops after the wait and tells its owner."
               )
             end
           end

@@ -25,8 +25,9 @@ defmodule MishkaAutomation.AI.StepType.Agent do
   answer goes on with the same conversation: approved, the call runs once, as the run's person;
   rejected, the model is told no and goes on.
 
-  The step itself changes nothing (`effect: :none`): the level gate does not stop it as a whole,
-  and gates each of its calls by the tool's effect instead. `effect_of/1` says the widest effect
+  The step itself changes nothing (`effect: :none`): from level 2 on the level gate does not stop
+  it as a whole, and gates each of its calls by the tool's effect instead. At level 1 a person says
+  yes before the step begins. `effect_of/1` says the widest effect
   its tools may have, for a page that shows it.
 
   ## Outcomes
