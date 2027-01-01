@@ -3,6 +3,7 @@
 ## 0.0.1
 
 - Initial version
+- The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
 - Checks and learning has four tabs under its loop: Checks, Findings, Lessons and Prompts (#420). Each tab, filter and open
   drawer is in the address, so a link opens the same thing and the browser's Back goes one step back. Only the tab you
   see is read.
