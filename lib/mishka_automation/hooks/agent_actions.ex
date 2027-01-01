@@ -38,7 +38,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       `Workflow :ask_level`), a usage row's day line (`UsageDay :add`, #257).
     * **A skill's versions, files and uses** (#262): written only by the skill's own `create`,
       `new_version`, `go_live`, `go_back` and `discard_draft`, and by the AI step that loads it (`SkillUse :record`); an agent
-      reads `Skill :for_site`.
+      reads `Skill :for_site`, and the categories it may put one in with `SkillCategory :for_site`.
     * **What a call spent** (`Usage :record`, #257): written only by `MishkaAutomation.Spend.record/1`
       for the engine; its policy refuses every person. An agent step's turns (`AgentTurn :save`,
       `:take_back`, #260) are written only by the step, and read on One run's Turns tab (`:read`, `:of_step`).
@@ -313,6 +313,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     ScriptSitesChange,
     Signal,
     Skill,
+    SkillCategory,
+    SkillCategoryOrder,
     SkillFile,
     SkillUse,
     SkillVersion,
@@ -401,6 +403,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
 
   @over_actions [
     {MishkaAutomation.Library.SkillForm, "Skill :create"},
+    {MishkaAutomation.Library.CategoryMoveForm, "SkillCategory :destroy"},
     {MishkaAutomation.Library.SkillVersionForm, "Skill :new_version"},
     {MishkaAutomation.Decisions.AnswerForm, "Wait :answer"},
     {MishkaAutomation.Decisions.RejectForm, "Wait :answer"},
@@ -1017,6 +1020,12 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            "a site's own skills, without the global ones; an agent reads for_site"},
           {Skill, [:library, :taken],
            "the system's reads of the Library's cards and of a name a new skill takes"},
+          {Skill, [:sort],
+           "the skills of a removed category, moved only by SkillCategory :destroy"},
+          {SkillCategory, [:read],
+           "the categories a site added, without the shipped and the plugins' ones; an agent reads for_site"},
+          {SkillCategoryOrder, [:read],
+           "how a site arranged its categories; SkillCategory :for_site answers them in that order"},
           {SkillVersion, :all, "a skill's version, written only by the skill's own actions"},
           {SkillFile, [:read], @primary},
           {SkillFile, [:live], "the live files an AI step sends, read by the step itself"},
@@ -1070,6 +1079,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
        :destroy,
        :master_destroy
      ]},
+    {SkillCategory, [:destroy, :master_destroy]},
     {Budget, [:set, :change, :remove]},
     {Bot, [:create, :edit, :resume, :archive, :restore]},
     {MishkaAutomation.Settings.LimitsForm, [:save]},
@@ -1161,6 +1171,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
        :turn_off,
        :master_turn_off
      ]},
+    {SkillCategory, [:create, :master_create, :rename, :master_rename]},
+    {SkillCategoryOrder, [:save, :master_save]},
     {KnowledgeSource, [:edit, :turn, :run_now, :remove, :bring_back]},
     {Channel, [:create, :update]},
     {ChannelAccount, [:pause]},

@@ -79,7 +79,7 @@ defmodule MishkaAutomation.Events do
   | `budget_near/0` | `"automation:budget:near"` | the budget gate: a budget reached its warning line, told once a period |
   | `model_test/0` | `"automation:models:test"` | a provider's "Test it" job (`MishkaAutomation.ModelProvider` `:conform`): the AI plugin runs its conformance test |
   | `model_key_check/0` | `"automation:models:key_check"` | the Provider page's key window (`MishkaAutomation.Settings.ProviderKeys`): the AI plugin checks a typed key with one listing call before it is sealed |
-  | `skills/0` | `"automation:skills"` | `MishkaAutomation.Skills`: an extension ships skills (folders or modules), shown as global, read-only skills |
+  | `skills/0` | `"automation:skills"` | `MishkaAutomation.Skills`: an extension ships skills (folders or modules), shown as global, read-only skills under the category each names |
 
   ## The MCP hub's events
 
