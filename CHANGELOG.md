@@ -62,6 +62,15 @@
   - An agent reads the checks over the MCP hub: `checks.packs`, `checks.findings`, `checks.finding`, `checks.week`,
     `lessons.active` (what a step, a workflow, a repository or a project reads now) and `lessons.read`, in the new group `checks`. With `lessons.propose` it proposes a lesson, which waits for a person. Approving
     a lesson, marking a finding as known and weakening a check stay a person's.
+- Markdown is read by MDEx on every server. Its fast native parser is a dependency of its own now, which
+  `mix mishka_automation.install` adds (or the line `{:mdex_native, "~> 0.5"}`); without it the pure Elixir one reads the same,
+  slower.
+- A page's nesting, size and attributes are limited by the parser's own limits. Of a link, a file or a crawl's first page over a
+  limit Knowledge says which one ("This page is nested too deeply to be read."), a crawl counts any other as failed, and a
+  check that reads such a text has no result.
+- Settings, Limits has "Largest web page to read": 1000 KB as shipped (1 MB), 500 to 5000, for each site. A page over it says its
+  size, the limit and the setting, with the way there for who may change it.
+- "Every image has alt text" reads an image however its tag is written (`<IMG>` too).
 - A coding agent is told the approved lessons with its task (#422), as AI steps are: those of its step, its workflow, its
   repository, its project and the site. The step "Coding agent" has the switch "Read approved lessons", on as shipped. The
   page of the task lists them, and a retired one is not sent any more.
@@ -70,8 +79,6 @@
   - Settings, Limits has "Letters of lessons a step reads" (3,000 as shipped). The nearest lessons are read first, and the
     step's log names what was left out. Before, the newest twenty were read however long they were.
   - A plugin may drop or reorder the lessons before they are read (`"automation:lessons:pick"`).
-- A page's nesting is limited. Of a link, a file or a crawl's first page over the limit Knowledge says "This page is nested
-  too deeply to be read.", a crawl counts any other as failed, and a check that reads such a text has no result.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
     workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other
@@ -148,8 +155,19 @@
   now its talk shows the question with Yes and No, the same card stands in Decisions, and it goes on after the yes.
   Another person who edits the page reads who it waits for. After a no, or 12 hours without an answer, it leaves that
   part alone and says so.
+- Agents that wait for their model no longer hold up a site's other work. They count under a limit of their own, "Model calls
+  at once on this site" (20 unless set, Settings, Limits), and "Steps at once" counts only the steps that do work. Before,
+  four agents that were thinking stopped every other run of their site.
+- A master sets "Model calls at once on each server" (50 unless set) in Limits on All sites, with the number advised for
+  that server's database beside it.
 - A call to a model of an OpenAI compatible provider, or to a model `llm_db` does not know, no longer reads the whole
   model catalog twice to match the provider's address. On a busy server that slowed every other run (#417).
+- After a deploy the agents begin again one after another, so pages and other runs stay fast, and a model's answer gets more
+  time to end before the server stops.
+- The Turns tab says "Turn 3: waiting for the model, 12 s" while an agent's model is asked. When a deploy or a lost server cut
+  the call, the turn says "asked again", the run's log says it may have been paid, and the Cost tab has a line for it.
+- The Control room says how many model calls are out now of the site's limit, and how long the next one waits when the
+  servers are full.
 - The assistant in the page editor places pictures of your media library, with the alt text and sizes kept there, and the
   components of your site, and makes new parts in your own colours. When two or three pictures fit it shows them small and
   you pick one; when none fits it says so and opens the media library. Who may pick a picture from the editor's Assets

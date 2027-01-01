@@ -39,6 +39,7 @@ defmodule MishkaAutomation.AI.StepType.Answer do
     effect: :none,
     repeat: :keyed,
     waits: true,
+    lane: :call,
     family: "ai",
     outcomes: ["answered", "no_answer", "refused"],
     failures: ["no_answer", "refused"],

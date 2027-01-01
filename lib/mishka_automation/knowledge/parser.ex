@@ -22,8 +22,10 @@ defmodule MishkaAutomation.Knowledge.Parser do
 
   `parse/2` answers `{:ok, %{title:, language:, blocks:}}` or `{:error, sentence}`, the sentence
   a person reads on the failed item. A parser of recordings adds `seconds:`, how long it was. The
-  options are empty for a text in the index; Capture hands over the file's `media_type`, its `name`,
-  the `site_id` and `who` it is for (`t:MishkaAutomation.AI.OnProvider.who/0`). A block is one of:
+  options hold `most_bytes`, how large a web page its site reads
+  (`MishkaAutomation.Settings.SiteLimits.page_bytes/1`); for a recording Capture hands over the file's
+  `media_type`, its `name`, the `site_id` and `who` it is for (`t:MishkaAutomation.AI.OnProvider.who/0`).
+  A block is one of:
 
     * `%{type: :heading, level: 1..6, text: text}`;
     * `%{type: :paragraph, text: text}`;

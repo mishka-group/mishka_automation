@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
 
   alias MishkaAutomation.Knowledge.Capture
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeMemory, KnowledgeNote, KnowledgeNoteVersion}
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaCmsCore.Runtime.Media
 
   setup :automation_site
@@ -452,6 +453,27 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
       capture = capture!("file", %{media_id: ctx.media.id}, admin)
       assert capture.failure == "This file is not in the media library of this site."
       assert capture.title == nil
+    end
+
+    test "that is a web page over the size is refused, but on a site that raised it", ctx do
+      page = "<title>Refunds</title><p>" <> String.duplicate("They take 14 days. ", 80_000)
+      other = create_site!()
+      admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+      rows = SiteLimits.rows(other.id)
+      assert {:ok, _saved} = SiteLimits.save(admin, other.id, rows, %{"page_bytes" => 2_000})
+
+      assert {:error, "This page is 1.6 MB, and at most 1 MB is read." <> _where} =
+               Capture.readable("text/html", page, ctx.site.id)
+
+      assert Capture.readable("text/html", page, other.id) == :ok
+
+      file = media_file!(ctx.site, "refunds.html", page)
+
+      assert %{failure: "This page is 1.6 MB, and at most 1 MB is read." <> _where} =
+               capture!("file", %{media_id: file.id}, ctx.admin)
+
+      file = media_file!(other, "refunds.html", page)
+      assert %{state: :asking} = capture!("file", %{media_id: file.id}, admin)
     end
 
     test "that no format of Capture names is refused with a plain sentence", ctx do

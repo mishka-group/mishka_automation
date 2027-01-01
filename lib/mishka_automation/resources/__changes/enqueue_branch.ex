@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Resources.Changes.EnqueueBranch do
   @moduledoc """
   Queues a branch's `:advance` job (`AshOban.run_trigger/3`, queue `automation_branches`) once
   the action that made it ready has written it, in the same transaction. AshOban keeps one job per
-  branch; `successor: true` as `MishkaAutomation.Resources.Changes.EnqueueAdvance`.
+  branch; `:successor` and `:lane` as `MishkaAutomation.Resources.Changes.EnqueueAdvance`.
   """
 
   use Ash.Resource.Change
@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Resources.Changes.EnqueueBranch do
     end)
   end
 
-  @doc "Queues the `:advance` job of each branch; `successor: true` as `EnqueueAdvance.enqueue/3`."
+  @doc "Queues the `:advance` job of each branch; `opts` as `EnqueueAdvance.enqueue/3`."
   @spec enqueue([MishkaAutomation.Branch.t()], term(), keyword()) :: :ok
   def enqueue(branches, actor, opts \\ [])
   def enqueue([], _actor, _opts), do: :ok
@@ -29,7 +29,7 @@ defmodule MishkaAutomation.Resources.Changes.EnqueueBranch do
       branches,
       :advance,
       [actor: actor, tenant: first.site_id] ++
-        MishkaAutomation.Resources.Changes.EnqueueAdvance.unique(opts)
+        MishkaAutomation.Resources.Changes.EnqueueAdvance.job(opts)
     )
 
     :ok

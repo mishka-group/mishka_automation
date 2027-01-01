@@ -148,6 +148,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     "admin:dashboard:automation:knowledge:memory",
     "admin:api:automation:knowledge:memory"
   ]
+  @settings_area ["admin:dashboard:automation:settings"]
   @write_area [
     "admin:dashboard:automation:knowledge:write",
     "admin:api:automation:knowledge:write"
@@ -196,7 +197,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   defp may(user),
     do: %{
       memory?: AccessPermissions.match?(user, %{}, permissions: @memory_area),
-      write?: AccessPermissions.match?(user, %{}, permissions: @write_area)
+      write?: AccessPermissions.match?(user, %{}, permissions: @write_area),
+      settings?: AccessPermissions.match?(user, %{}, permissions: @settings_area)
     }
 
   @doc """
@@ -1172,7 +1174,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         sub={@source_drawer && source_sub(@source_drawer.source)}
         icon="hero-globe-alt"
       >
-        <SourceActions.drawer :if={@source_drawer} drawer={@source_drawer} />
+        <SourceActions.drawer
+          :if={@source_drawer}
+          drawer={@source_drawer}
+          settings?={@may.settings?}
+        />
         <:footer>
           <SourceActions.drawer_actions :if={@source_drawer} drawer={@source_drawer} />
         </:footer>

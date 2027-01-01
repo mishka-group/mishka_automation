@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Engine.Chunks do
   ## Which bodies
 
   `chunked?/2`: every step between the for-each and its join has a step type that never waits
-  (`waits: false`), one attempt (`retry.max_attempts` 1: a pause between tries is a wait), nothing
+  (`waits: false`) and runs in the work lane (`MishkaAutomation.Engine.Lane`), one attempt (`retry.max_attempts` 1: a pause between tries is a wait), nothing
   that must not repeat (`MishkaAutomation.StepType.repeat/2`: a stop of the server runs a chunk's step
   again for every item), no group inside, no step the level gate would hold for a person or the site's blocklist refuses (`Walk.level_gate/2`), and no step whose Guard asks a person to look at it (`Walk.review/1`); the level gate's
   join and failure rules are the core's. Anything else runs one branch per item.
@@ -141,6 +141,7 @@ defmodule MishkaAutomation.Engine.Chunks do
     case Plugins.fetch(:step_types, step["type"]) do
       {:ok, module} ->
         not Map.get(Plugins.values(module), :waits, false) and
+          Plugins.values(module).lane == :work and
           step["type"] not in ["fan_out", "for_each"] and
           get_in(step, ["retry", "max_attempts"]) == 1 and
           StepType.repeat(step, state.run.site_id) != :unsafe and
