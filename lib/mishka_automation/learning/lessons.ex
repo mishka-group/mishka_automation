@@ -30,7 +30,7 @@ defmodule MishkaAutomation.Learning.Lessons do
   alias MishkaAutomation.Knowledge.{Share, ShareForms}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, KnowledgeNoteVersion}
   alias MishkaAutomation.{KnowledgeShareRequest, People}
-  alias MishkaAutomation.Learning.{Effect, Trial}
+  alias MishkaAutomation.Learning.{Effect, LessonPick, Trial}
   alias MishkaAutomation.{Project, Scope, Wait, Workflow}
   alias MishkaAutomation.Resources.Changes.KnowledgeShareUndo
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -67,19 +67,20 @@ defmodule MishkaAutomation.Learning.Lessons do
   @spec may_decide?(map() | nil) :: boolean()
   defdelegate may_decide?(actor), to: Share, as: :may_share?
 
-  @doc "How many lessons each of their tabs holds for `actor` on their site. One read."
-  @spec counts(map()) :: %{tab() => non_neg_integer()}
-  def counts(%{site_id: site_id} = actor) do
+  @doc "How many lessons each of their tabs holds for `actor` on their site, of those `kept` leaves. One read."
+  @spec counts(map(), LessonPick.kept()) :: %{tab() => non_neg_integer()}
+  def counts(%{site_id: site_id} = actor, kept \\ %{}) do
     counts = for tab <- tabs(actor), do: {tab, :count, query: on(KnowledgeNote, tab)}
 
     KnowledgeNote
     |> Ash.Query.filter(kind == :lesson)
+    |> LessonPick.keep(kept, actor)
     |> Ash.aggregate!(counts, actor: actor, tenant: site_id)
   end
 
   @doc """
-  The lessons of `tab` for `actor` on their site, the newest first, `limit` from `offset`, or those of
-  `ids` alone. Each as the page draws it: its text, where it came from, and by its tab the request
+  The lessons of `tab` for `actor` on their site, the newest first, `limit` from `offset`, those that
+  `kept` leaves (`t:MishkaAutomation.Learning.LessonPick.kept/0`), or those of `ids` alone. Each as the page draws it: its text, where it came from, and by its tab the request
   with the places a person may pick and what its trial found (`MishkaAutomation.Learning.Trial`),
   where it reaches with what it changed, or why it was retired.
   """
@@ -90,6 +91,7 @@ defmodule MishkaAutomation.Learning.Lessons do
     |> Ash.Query.filter(kind == :lesson)
     |> on(tab)
     |> named(opts[:ids])
+    |> LessonPick.keep(opts[:kept] || %{}, actor)
     |> Ash.Query.sort(sorted(tab))
     |> Ash.Query.offset(opts[:offset] || 0)
     |> Ash.Query.limit(opts[:limit] || @most)

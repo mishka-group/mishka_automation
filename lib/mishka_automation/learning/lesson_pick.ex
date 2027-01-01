@@ -1,0 +1,149 @@
+# SPDX-FileCopyrightText: 2027 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Learning.LessonPick do
+  @moduledoc """
+  What the lists of lessons (`MishkaAutomation.Learning.Lessons`) are kept to, and what there is to pick:
+
+  | Of `t:kept/0` | Which lessons |
+  |---|---|
+  | `q` | each word of it is in the lesson or in where it came from |
+  | `workflow` | those of one workflow's answers, by its id |
+  | `step` | those of one step's answers, as `step/2` writes it |
+  | `worse` | active ones since which a smaller part was approved (`MishkaAutomation.Learning.Effect`) |
+  """
+
+  require Ash.Query
+
+  alias MishkaAutomation.{KnowledgeNote, Workflow}
+  alias MishkaAutomation.Learning.{Effect, Lessons}
+
+  @typedoc "What a list is kept to. A part that is nil or not there keeps it to nothing."
+  @type kept :: %{
+          optional(:q) => String.t() | nil,
+          optional(:workflow) => String.t() | nil,
+          optional(:step) => String.t() | nil,
+          optional(:worse) => boolean()
+        }
+
+  # The newest active lessons whose effect is counted to find those that got worse, so many a read.
+  @compared 200
+  @at_once 50
+  @offered 500
+
+  @doc "Keeps `query`, the lessons, to what `kept` says, as `actor` may read them."
+  @spec keep(Ash.Query.t(), kept(), map()) :: Ash.Query.t()
+  def keep(query, kept, actor) do
+    query
+    |> said(kept[:q])
+    |> of_workflow(kept[:workflow])
+    |> of_step(kept[:step] && parts(kept.step))
+    |> worse(kept[:worse] == true, actor)
+  end
+
+  @doc "Whether `kept` leaves any lesson out."
+  @spec narrowed?(kept()) :: boolean()
+  def narrowed?(kept), do: Enum.any?(kept, fn {_of, value} -> value not in [nil, false] end)
+
+  @doc """
+  A step of a workflow as one word of an address.
+
+      iex> MishkaAutomation.Learning.LessonPick.step("w1", "write")
+      "w1:write"
+  """
+  @spec step(String.t(), String.t()) :: String.t()
+  def step(workflow_id, step_id), do: workflow_id <> ":" <> step_id
+
+  @doc """
+  The workflow and the step that `step/2` wrote, nil for anything else.
+
+      iex> MishkaAutomation.Learning.LessonPick.parts("w1:write")
+      {"w1", "write"}
+      iex> MishkaAutomation.Learning.LessonPick.parts("write")
+      nil
+  """
+  @spec parts(String.t()) :: {String.t(), String.t()} | nil
+  def parts(step) do
+    case String.split(step, ":", parts: 2) do
+      [workflow_id, step_id] when step_id != "" -> {workflow_id, step_id}
+      _none -> nil
+    end
+  end
+
+  @doc "The workflows or the steps the lessons of `tab` come from, `{name, value}` each, as `actor` reads them. Two reads."
+  @spec choices(:workflow | :step, Lessons.tab(), map()) :: [{String.t(), String.t()}]
+  def choices(:workflow, tab, actor) do
+    for %{about_workflow: %{id: id, name: name}} <- sources([:about_workflow_id], tab, actor),
+        do: {name, id}
+  end
+
+  def choices(:step, tab, actor) do
+    for %{about_workflow: %{id: id} = workflow, about_step_id: step_id} <-
+          sources([:about_workflow_id, :about_step_id], tab, actor),
+        is_binary(step_id),
+        do: {"#{step_name(workflow, step_id) || step_id} · #{workflow.name}", step(id, step_id)}
+  end
+
+  @doc "The name of a step in its workflow's draft, nil when it is not there."
+  @spec step_name(map() | nil, String.t()) :: String.t() | nil
+  def step_name(%{draft: %{"steps" => steps}}, step_id) when is_list(steps),
+    do: Enum.find_value(steps, &(&1["id"] == step_id && &1["name"]))
+
+  def step_name(_workflow, _step_id), do: nil
+
+  defp sources(fields, tab, %{site_id: site_id} = actor) do
+    KnowledgeNote
+    |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
+    |> Ash.Query.filter(kind == :lesson and not is_nil(about_workflow_id))
+    |> Lessons.on(tab)
+    |> Ash.Query.distinct(fields)
+    |> Ash.Query.select([:id, :site_id | fields])
+    |> Ash.Query.load(about_workflow: Ash.Query.select(Workflow, [:id, :name, :draft]))
+    |> Ash.Query.limit(@offered)
+    |> Ash.read!()
+  end
+
+  defp said(query, nil), do: query
+
+  defp said(query, q) do
+    q
+    |> String.split()
+    |> Enum.reduce(query, fn word, query ->
+      like = "%" <> String.replace(word, ["\\", "%", "_"], &("\\" <> &1)) <> "%"
+      Ash.Query.filter(query, ilike(current_version.text, ^like) or ilike(source, ^like))
+    end)
+  end
+
+  defp of_workflow(query, nil), do: query
+  defp of_workflow(query, id), do: Ash.Query.filter(query, about_workflow_id == ^id)
+
+  defp of_step(query, nil), do: query
+
+  defp of_step(query, {workflow_id, step_id}),
+    do: query |> of_workflow(workflow_id) |> Ash.Query.filter(about_step_id == ^step_id)
+
+  defp worse(query, false, _actor), do: query
+
+  defp worse(query, true, actor) do
+    ids = worse(actor)
+    Ash.Query.filter(query, id in ^ids)
+  end
+
+  # Whether a lesson got worse is counted from the answers, so it is asked of the active ones first.
+  defp worse(%{site_id: site_id} = actor) do
+    KnowledgeNote
+    |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
+    |> Ash.Query.filter(kind == :lesson and not is_nil(about_ask_id))
+    |> Lessons.on(:active)
+    |> Ash.Query.select([:id, :site_id, :about_ask_id, :about_workflow_id, :active_since])
+    |> Ash.Query.sort(active_since: :desc_nils_last, id: :desc)
+    |> Ash.Query.limit(@compared)
+    |> Ash.read!()
+    |> Enum.chunk_every(@at_once)
+    |> Enum.flat_map(&Effect.of(&1, site_id))
+    |> Enum.flat_map(fn {id, effect} ->
+      if Effect.verdict(effect) == :less, do: [id], else: []
+    end)
+  end
+end

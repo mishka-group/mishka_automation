@@ -18,6 +18,9 @@
   `UPDATE mishka_automation_findings SET asked_in = ARRAY[pack, pack || '/' || "check"] WHERE pack IS NOT NULL AND asked_in = '{}'`,
   and the same on `mishka_automation_step_checks`. It is right for the checks a plugin brings; those a site made go by their own id.
 - **Search and pick**: `Checks.Find` with `Evals.Page.ChecksSearch` and `Evals.Page.ChecksPick`, for any list of the page.
+- **Lessons**: `Learning.LessonPick` keeps a list of lessons to words, a workflow, a step or those that got worse, for
+  anything that lists them. `Learning.Week` counts this week and the one before in the same queries.
+- **Knowledge**: a lesson's note and its place on the page lead to each other (`Knowledge.NoteTabs.lesson/1`).
 - **Files for agents**: `CHANGELOG.md`, `GLOSSARY.md`, `docs/testing-plugins.md`, `docs/INDEX.md`, guide 11's text and ADR 0102 and 0103
   updated. `TODO.md`, `usage-rules/` and `FRICTION.md` not needed.
 - **Next**: the rest of #420, and new pictures for guide 11.

@@ -33,6 +33,11 @@
     finding leads to all that was found in its run. With many packs there is a box to find a pack or a check, and nine
     are drawn at a time.
   - A plugin's section joins one of the tabs or has a tab of its own, and `"checks:sections"` is handed the tabs too.
+  - The learning loop shows last week under each of its numbers. Below it stands whether the work got better: how many
+    checked steps passed at the first try, this week and last, with what was repaired and which lessons were retired.
+  - Lessons are searched by their words, and "+ Workflow", "+ Step" and "Got worse" keep the list to some of them. The
+    place a lesson reaches is picked from a list that says what each place is.
+  - A lesson leads to its note in Knowledge and to the runs that read it, and the note's page leads back to the lesson.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
     workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other

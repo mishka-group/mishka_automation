@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Evals.Page.ChecksPick do
   @moduledoc """
-  The picker that keeps a list of Checks and learning to one check, pack or workflow, as mishka_gervaz
+  The picker that keeps a list of Checks and learning to one check, pack, workflow or step, as mishka_gervaz
   declares it: searchable, a page at a time. The section hands it `defaults`: `key`, the parameter of the
   address it sets, and `choices`, `{words, value}` pairs.
 

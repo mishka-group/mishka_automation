@@ -50,7 +50,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
 
   alias MishkaAutomation.Knowledge.{NoteForm, Numbers, Systems}
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Knowledge.Words
+  alias MishkaAutomationWeb.Knowledge.{NoteTabs, Words}
   alias MishkaCmsCore.Localized
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
@@ -997,12 +997,21 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
     [memory_name, scope, run] |> Enum.reject(&(&1 in [nil, false, ""])) |> Enum.join(" · ")
   end
 
+  # A lesson is one site's own on Checks and learning.
+  defp lessons(%{site_id: site_id, actor: actor}) do
+    case is_binary(site_id) and NoteTabs.lessons_page?(actor) do
+      true -> [navigate: Routes.checks_path(tab: "lessons")]
+      false -> [patch: Routes.knowledge_path(kind: "les")]
+    end
+  end
+
   ## Asking to be shared wider
 
   @doc """
   Asking to be shared wider (#235): the open share requests the person may read
   (`MishkaAutomation.KnowledgeShareRequest`'s `:knowledge_share_requests` table, live), their
-  count, and Lessons, the notes of that kind.
+  count, and Lessons, which opens them on Checks and learning, or the notes of that kind for who may not
+  open that page or has no one site picked.
   """
   def share(assigns) do
     numbers = ok(assigns.context.numbers)
@@ -1022,7 +1031,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         </div>
         <span class="inline-flex flex-none items-center gap-2.5">
           <.link
-            patch={Routes.knowledge_path(kind: "les")}
+            {lessons(@context)}
             class="text-xs font-bold text-[#4f4bcc] no-underline"
             data-testid="knowledge-share-lessons"
           >
