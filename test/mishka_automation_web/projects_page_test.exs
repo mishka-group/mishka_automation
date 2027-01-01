@@ -186,6 +186,17 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     refute has_element?(view, "[data-testid=table-empty]", "No project yet")
   end
 
+  test "the search finds a project in capital or small letters", ctx do
+    view = open(ctx.admin_conn)
+
+    for words <- ["cONt", "content"] do
+      view |> form("#projects-table_projects-filter") |> render_change(%{"q" => words})
+      render_async(view)
+
+      assert names(view) == ["Content"]
+    end
+  end
+
   test "New project makes one, with the person as its first publisher", ctx do
     view = open(ctx.admin_conn)
 

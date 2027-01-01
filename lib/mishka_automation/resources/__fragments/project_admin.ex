@@ -112,7 +112,7 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
       filters do
         filter :q, :text do
           apply fn query, value, _assigns ->
-            Ash.Query.filter(query, contains(name, ^value))
+            Ash.Query.filter(query, contains(string_downcase(name), ^String.downcase(value)))
           end
 
           ui do
