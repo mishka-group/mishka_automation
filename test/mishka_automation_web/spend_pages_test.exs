@@ -221,17 +221,19 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
       )
 
       budget!(ctx.site, scope: :person, scope_id: person.id, cap: 40)
+      # The day 13 days ago is among the 14 bars, and in the sum only from the 14th of a month on.
+      spent = if(ctx.today.day > 13, do: "$9.00", else: "$7.00")
 
       view = open(ctx.admin, @people <> "/" <> person.id)
 
-      assert text(view, "[data-testid=person-usage]") =~ "$9.00"
+      assert text(view, "[data-testid=person-usage]") =~ spent
 
       assert text(view, "[data-testid=person-usage-of]") == "of $40.00 this month"
 
       assert text(view, "[data-testid=person-usage-limit]") ==
                "When it is reached: their runs wait and the owner is asked."
 
-      assert text(view, "[data-testid=person-stat-spend]") =~ "$9.00"
+      assert text(view, "[data-testid=person-stat-spend]") =~ spent
       assert text(view, "[data-testid=person-stat-spend]") =~ "of $40.00"
 
       tiles = texts(view, "[data-testid=person-usage-tile]")
