@@ -14,6 +14,8 @@ defmodule MishkaAutomation.Builder.WhatChangedTest do
   alias MishkaAutomation.{Version, Workflow}
   alias MishkaAutomation.Workflow.{Definition, Draft}
 
+  doctest WhatChanged
+
   @long String.duplicate("The mugs are blue. ", 60)
 
   @draft %{

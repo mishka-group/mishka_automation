@@ -109,7 +109,8 @@ defmodule MishkaAutomation.AI.Step do
   `extra` adds to it (a `schema`, a `turn`), and its `messages` take the place of the step's `prompt`
   for a step that has none. A trial of an eval suite is asked for the site and its project, never
   against its workflow's own budget. The step's skills end the system prompt
-  (`MishkaAutomation.AI.Skills.put/2`); a private question hands its own in the context's `:skills`.
+  (`MishkaAutomation.AI.Skills.put/2`); a private question hands its own in the context's `:skills`, and
+  in `:asked_for` the job its usage row names.
   """
   @spec request(struct(), map(), map(), String.t(), keyword()) :: map()
   def request(settings, data, context, system, extra \\ []) do
@@ -125,6 +126,7 @@ defmodule MishkaAutomation.AI.Step do
       messages: extra[:messages] || Prompt.messages(settings, data, context),
       max_tokens: settings.max_tokens,
       effort: Map.get(@efforts, settings.effort),
+      asked_for: context[:asked_for],
       run_id: context[:run_id],
       step_id: context[:step_id],
       step_run_id: context[:step_run_id],

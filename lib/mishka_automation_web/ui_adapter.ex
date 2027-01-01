@@ -443,6 +443,10 @@ defmodule MishkaAutomationWeb.UIAdapter do
   a plugin's functions are offered only while its package is on there. A form whose defaults
   already hold them (`completions: %{place => list}`, read once as the form opens, as a Lua
   step's Setup does) hands those on, and they are not read again each time the box is drawn.
+
+  A field with `extra %{writer: writer}` lets a model write its text: it is drawn inside
+  `MishkaAutomationWeb.ChangeNoteWriter`, whose bar stands under the text in the same box. With a nil
+  `writer` it is the plain area.
   """
   def textarea(%{extra: %{code: language}, readonly: true} = assigns) when is_binary(language) do
     ~H"""
@@ -468,6 +472,25 @@ defmodule MishkaAutomationWeb.UIAdapter do
     |> super()
   end
 
+  def textarea(%{extra: %{writer: nil} = extra} = assigns),
+    do: assigns |> assign(:extra, Map.delete(extra, :writer)) |> textarea()
+
+  def textarea(%{extra: %{writer: %{} = writer} = extra} = assigns) do
+    assigns = assign(assigns, writer: writer, extra: Map.delete(extra, :writer))
+
+    ~H"""
+    <.live_component
+      :let={debounce}
+      module={MishkaAutomationWeb.ChangeNoteWriter}
+      id={"#{@id}-writer"}
+      writer={@writer}
+      value={@value}
+    >
+      {textarea(written_in(assigns, debounce))}
+    </.live_component>
+    """
+  end
+
   def textarea(%{extra: %{} = extra} = assigns) when map_size(extra) > 0, do: super(assigns)
 
   def textarea(assigns) do
@@ -476,6 +499,16 @@ defmodule MishkaAutomationWeb.UIAdapter do
       @field <> " mb-[5px] block px-[13px] py-[10px] leading-[1.5] font-medium"
     end)
     |> super()
+  end
+
+  # The box around it has the border and the focus ring, and room under the text for the bar. While a
+  # model writes, each letter is sent at once, so the answer never lands on one that waits.
+  defp written_in(assigns, debounce) do
+    assign(assigns,
+      phx_debounce: debounce || assigns[:phx_debounce],
+      class:
+        "block w-full resize-none border-0 bg-transparent px-[13px] pt-[10px] pb-1 text-[13px] leading-[1.5] font-medium text-[#17161a] outline-none placeholder:text-[#a8a5a0]"
+    )
   end
 
   defp completions(%{state: %{defaults: %{completions: %{} = read}}}, place)

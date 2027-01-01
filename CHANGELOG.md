@@ -1027,3 +1027,8 @@
   Before, some showed "2282".
 - "Workflows made" of a person and the Makers of People count the workflows that are not archived, as the tab "Made by
   them" lists them. Before, the archived ones were in the number and not in the list.
+- "What changed" in the Publish window can be written by a model: the spark at the foot of the box compares the draft with
+  the live version and fills the field. Nothing is published by it, "Put mine back" gives your own text again, and what you
+  type meanwhile stays. The gear beside it picks another model for this window. Settings, Models and providers has the job
+  "What changed" for the model that writes it, and "Always this model" so nobody picks another. With no model, or the
+  budget spent, the spark is pale and says why.

@@ -1234,7 +1234,7 @@ defmodule MishkaAutomation.AI.Call do
       provider: chosen.provider.kind,
       provider_id: chosen.provider.id,
       model: chosen.model.model_id,
-      job: request.job,
+      job: request.asked_for || request.job,
       tokens_in: usage.tokens_in,
       tokens_out: usage.tokens_out,
       cache_read: usage.cache_read,

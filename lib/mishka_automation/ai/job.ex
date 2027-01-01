@@ -7,8 +7,8 @@ defmodule MishkaAutomation.AI.Job do
   A kind of job an AI step names instead of a model (`docs/ai.md`): "Fast and cheap", "Writing",
   "Judge". A site says which of its models does each job, with what effort and what it falls back
   to, in a `MishkaAutomation.ModelJob` row; a step names only the job, so a change of model is one
-  change for every step. The core's are `default`, `fast_cheap`, `writing`, `hardest`, `judge`
-  and `assistant`.
+  change for every step. The core's are `default`, `fast_cheap`, `writing`, `hardest`, `judge`,
+  `assistant` and `what_changed`.
   An extension adds its own on `"automation:model_jobs"` (`MishkaAutomation.Plugins`, kind
   `:model_jobs`):
 
@@ -203,4 +203,23 @@ defmodule MishkaAutomation.AI.Job.Assistant do
 
   @impl true
   def picks(models), do: first(models)
+end
+
+defmodule MishkaAutomation.AI.Job.WhatChanged do
+  @moduledoc """
+  The core job `what_changed`: the note of a new version, written from what differs
+  (`MishkaAutomation.ChangeNote`). A site that set no model for it is answered by its `default`.
+  """
+  use MishkaAutomation.AI.Job,
+    key: "what_changed",
+    label: "What changed",
+    summary: "writes the note of a new version",
+    effort: :low,
+    icon: "history",
+    tone: :g
+
+  import MishkaAutomation.AI.Job, only: [by_price: 2]
+
+  @impl true
+  def picks(models), do: by_price(models, :low)
 end

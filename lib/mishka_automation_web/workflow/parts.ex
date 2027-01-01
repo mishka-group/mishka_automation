@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.Builder.{Publishing, WhatChanged}
   alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.Spend.Words
@@ -1510,7 +1510,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         data-kind={change.kind}
       >
         <p class="m-0 text-[13px] font-bold text-[var(--pb-ink,#17161a)] [overflow-wrap:anywhere]">
-          {change_title(change)}
+          {WhatChanged.title(change)}
         </p>
         <div
           :for={field <- change.fields}
@@ -1557,34 +1557,6 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
 
   defp version_word(%{version: %{number: number}}), do: "v#{number}"
   defp version_word(_draft), do: gettext("Draft")
-
-  defp change_title(%{kind: :settings_changed}), do: gettext("Its settings")
-  defp change_title(%{kind: :about_changed}), do: gettext("Its name and description")
-
-  defp change_title(%{kind: :ways_changed, name: name}),
-    do: gettext("Where the run goes after {$step}", step: name)
-
-  defp change_title(%{how: :order, kind: :pipes_changed}),
-    do: gettext("The order its pipes are tried in")
-
-  defp change_title(%{how: :order}), do: gettext("The order of its starts")
-
-  defp change_title(%{how: how, name: name, kind: kind}),
-    do: change_title(how, part_word(kind), name)
-
-  defp change_title(:added, part, name),
-    do: gettext("{$part} added: {$name}", part: part, name: name)
-
-  defp change_title(:removed, part, name),
-    do: gettext("{$part} removed: {$name}", part: part, name: name)
-
-  defp change_title(:changed, part, name),
-    do: gettext("{$part} changed: {$name}", part: part, name: name)
-
-  defp part_word(:groups_changed), do: gettext("Group")
-  defp part_word(:trigger_changed), do: gettext("Start")
-  defp part_word(:pipes_changed), do: gettext("Pipe")
-  defp part_word(_steps), do: gettext("Step")
 
   # What its examples said before it was published; nil for the draft and for one nothing was asked of.
   defp kept(%{version: %{evals: %{} = kept}}), do: kept

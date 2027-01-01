@@ -158,7 +158,7 @@ defmodule MishkaAutomationWeb.MeanwhileTest do
       defaults = %{
         jobs: JobsForm.kept(jobs),
         second: "leave_out",
-        opened: JobsForm.opened(jobs, "leave_out")
+        opened: JobsForm.opened(jobs, "leave_out", false)
       }
 
       put = fn rows -> %{jobs: Map.merge(defaults.jobs, rows)} end

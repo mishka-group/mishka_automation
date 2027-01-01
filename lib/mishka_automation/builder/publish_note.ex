@@ -45,6 +45,8 @@ defmodule MishkaAutomation.Builder.PublishNote do
                 "Shown in the Versions tab and on the runs of this version."
               )
             end
+
+            extra fn state -> %{writer: state.defaults[:writer]} end
           end
         end
 
@@ -107,4 +109,91 @@ defmodule MishkaAutomation.Builder.PublishNote.Keep do
     tell = Ash.Changeset.get_attribute(changeset, :tell)
     {:ok, struct(changeset.resource, id: Ash.UUID.generate(), note: note, tell: tell)}
   end
+end
+
+defmodule MishkaAutomation.Builder.PublishNote.Writer do
+  @moduledoc """
+  The note of a publish written by a model (`MishkaAutomation.ChangeNote`): what it is told of the workflow.
+
+  It reads what the window lists, the live version against the draft
+  (`MishkaAutomation.Builder.Publishing.changed_fields/2`), each part with its short texts before and now.
+  A value under a name that reads like a secret is named, never told. A workflow that was never published is
+  told by its name, its own description, what starts it and its steps. Only a person who may publish the
+  workflow gets a note, and a draft with nothing new in it asks no model.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Builder.{Publishing, WhatChanged}
+  alias MishkaAutomation.{ChangeNote, Plugins}
+  alias MishkaAutomation.Engine.Lines
+
+  @doc "The note of what a publish of the workflow `id` changes, by `model_id` or the site's own model for it."
+  @spec write(String.t(), map(), String.t() | nil) :: {:ok, String.t()} | {:error, String.t()}
+  def write(id, actor, model_id \\ nil) do
+    with {:ok, workflow} <- Publishing.workflow(id, actor, [:live_version]),
+         :ok <- may(workflow, actor),
+         {:ok, changes} <- changes(workflow, actor) do
+      ChangeNote.write(%{
+        site_id: workflow.site_id,
+        actor: actor,
+        of: "a workflow",
+        first?: is_nil(workflow.live_version),
+        changes: changes,
+        model_id: model_id
+      })
+    end
+  end
+
+  defp may(workflow, actor) do
+    ctx = %{stage: %{workflow: workflow}, actor: actor}
+
+    case Publishing.may_publish?(ctx) do
+      true -> :ok
+      false -> {:error, Publishing.locked(ctx)}
+    end
+  end
+
+  defp changes(%{live_version: nil} = workflow, _actor), do: {:ok, about(workflow)}
+
+  defp changes(%{live_version: live} = workflow, actor) do
+    case Publishing.changed_fields(workflow, actor) do
+      [] -> {:error, Publishing.same_as(live.number)}
+      changes -> {:ok, Enum.flat_map(changes, &lines/1)}
+    end
+  end
+
+  @doc "One part that differs, as lines the model reads: its heading, then each field before and now."
+  @spec lines(WhatChanged.change()) :: [String.t()]
+  def lines(%{fields: fields} = change),
+    do: [WhatChanged.title(change) | Enum.map(fields, &field/1)]
+
+  defp field(%{hidden?: true, label: label}), do: "- #{label}: changed, and its value is hidden"
+
+  defp field(%{label: label, before: before, now: now}),
+    do: "- #{label}: before: #{before || "nothing"} | now: #{now || "nothing"}"
+
+  # Nothing stands before the first version, so it is told by what it is.
+  defp about(%{draft: draft} = workflow) do
+    said = Lines.received_text(get_in(draft, ["meta", "description"]) || "")
+    starts = for trigger <- draft["triggers"] || [], do: "Starts: #{WhatChanged.start(trigger)}"
+
+    steps =
+      for step <- draft["steps"] || [], do: "Step: #{step["name"] || step["id"]}#{type(step)}"
+
+    [
+      "Its name: #{workflow.name}"
+      | if(said == "", do: [], else: ["What it says of itself: #{said}"])
+    ] ++
+      starts ++ steps
+  end
+
+  defp type(%{"type" => type}) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> " (#{module.info().label})"
+      :error -> ""
+    end
+  end
+
+  defp type(_step), do: ""
 end

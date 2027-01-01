@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
   alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.People
   alias MishkaAutomation.People.Holders
-  alias MishkaAutomation.Settings.{Defaults, SecondModel}
+  alias MishkaAutomation.Settings.{Defaults, NoteModel, SecondModel}
 
   alias MishkaAutomation.Settings.SiteLimits
 
@@ -432,6 +432,32 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
              form <> " option[selected]",
              "Stop publishing until it is replaced"
            )
+  end
+
+  test "a site keeps the notes of what changed to their job's model, with Save the jobs", ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    model_provider!("anthropic", ~w(claude-opus-5-5 claude-haiku-5-5), opts)
+    view = open(ctx.site_conn, @path <> "?section=models")
+    form = "#site-jobs-0-form"
+    assert has_element?(view, form <> " [data-testid=settings-job-what_changed-model]")
+    assert has_element?(view, form, "Always this model for \"What changed\"")
+    assert has_element?(view, form, "People cannot pick another one when they publish.")
+    refute NoteModel.always?(ctx.site.id)
+
+    view |> form(form, %{"form" => %{"always" => "true"}}) |> render_change()
+    assert has_element?(view, "[data-testid=settings-jobs-dirty]")
+    view |> form(form) |> render_submit()
+    render_async(view)
+
+    assert NoteModel.always?(ctx.site.id)
+    refute NoteModel.always?(create_site!().id)
+    refute SecondModel.stops?(ctx.site.id)
+
+    view = open(ctx.site_conn, @path <> "?section=models")
+    view |> form(form, %{"form" => %{"always" => "false"}}) |> render_change()
+    view |> form(form) |> render_submit()
+    render_async(view)
+    refute NoteModel.always?(ctx.site.id)
   end
 
   test "a job put back as it was has no change to save, and Save is in sight from every row",

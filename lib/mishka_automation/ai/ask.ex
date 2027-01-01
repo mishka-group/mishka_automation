@@ -65,7 +65,8 @@ defmodule MishkaAutomation.AI.Ask do
   makes no draft and no run: the same step type is run at once, in a task of its own, and nothing
   of the text or the answer is kept. The provider and keys, the budget gate, the usage row, the
   fallback and the check of the answer are the same. Two things differ: its cost counts in the
-  site's budget and the person's, never in a project's, and its `run_id` is nil. One that takes
+  site's budget and the person's, never in a project's, and its `run_id` is nil. Its usage row names the
+  job it was asked for, also when `default` or a model of its own answered. One that takes
   longer than `timeout_ms` goes on in its task, so what it cost is still counted.
 
   ## Its answers
@@ -95,7 +96,7 @@ defmodule MishkaAutomation.AI.Ask do
   alias MishkaAutomation.AI.StepType.{Extract, Generate}
   alias MishkaAutomation.Engine.Steps
   alias MishkaAutomation.Hub.Error.Raised
-  alias MishkaAutomation.{ModelJob, Run, Scope, Shapes, StepType, Topics, Workflow}
+  alias MishkaAutomation.{ModelJob, Plugins, Run, Scope, Shapes, StepType, Topics, Workflow}
 
   @asked [:mishka_cms, :automation_ai, :asked]
   @answered [:mishka_cms, :automation_ai, :answered]
@@ -367,7 +368,8 @@ defmodule MishkaAutomation.AI.Ask do
       started_by_kind: if(ask.by_itself, do: :source, else: :person),
       sandbox: true,
       stand_in: %{"mode" => "run"},
-      skills: if(ask.skills != [], do: ask.skills)
+      skills: if(ask.skills != [], do: ask.skills),
+      asked_for: asked_for(ask.job)
     }
 
     fn ->
@@ -383,6 +385,16 @@ defmodule MishkaAutomation.AI.Ask do
       nil -> {:error, :timeout}
     end
   end
+
+  # Its usage row names the job of the site it was asked for, whichever model answered.
+  defp asked_for(job) when job != "default" do
+    case Plugins.fetch(:model_jobs, job) do
+      {:ok, _module} -> job
+      :error -> nil
+    end
+  end
+
+  defp asked_for(_default), do: nil
 
   defp alone({:ok, %{outcome: outcome, output: output}}, schema),
     do: answer(%{"outcome" => outcome, "output" => output}, schema, nil, nil)

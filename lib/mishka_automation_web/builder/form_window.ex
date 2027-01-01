@@ -690,7 +690,8 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   builder before the window opens), what it still waits for (the first try in the sandbox, with
   "Try it now", and why the last press was refused, which each press brings into view and into
   focus; its button waits with it, and for what its examples and Safety hold), the note of what changed
-  (`MishkaAutomation.Builder.PublishNote`), and at its foot whether a run is in flight, which
+  (`MishkaAutomation.Builder.PublishNote`), which a model writes when its icon is pressed
+  (`MishkaAutomationWeb.ChangeNoteWriter`), and at its foot whether a run is in flight, which
   finishes on the live version (a sandbox run tries the draft, so it is not counted). When the form saves, the note goes to the builder
   (`MishkaCmsBuilderWeb.Live.KindHost.publish/1`), which runs its gates and publishes. The form
   starts again with the note that was sent, so a publish the builder refuses leaves the window
@@ -745,10 +746,26 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
       |> assign_new(:stage, fn -> Map.take(read, [:live, :next, :changed?]) end)
       |> assign_new(:changes, fn -> Publishing.changes(read.workflow) end)
       |> assign_new(:running, fn -> in_flight(read.workflow, assigns.current_user) end)
+      |> assign_new(:writer, fn -> writer(read.workflow, assigns) end)
       |> assign(waiting(new_socket.assigns.audit, assigns[:params]))
 
     {:ok, final_socket}
   end
+
+  # Who writes the note when its icon is pressed (`MishkaAutomationWeb.ChangeNoteWriter`).
+  defp writer(%MishkaAutomation.Workflow{id: id, site_id: site_id}, assigns) do
+    %{
+      form: form_id(assigns.id),
+      field: :note,
+      site_id: site_id,
+      person: assigns.current_user,
+      write: {MishkaAutomation.Builder.PublishNote.Writer, :write, [id]}
+    }
+  end
+
+  defp writer(nil, _assigns), do: nil
+
+  defp form_id(id), do: id <> "-note"
 
   # The four checks that sum the draft up, then what holds the publish, apart from what is only
   # worth knowing, and the builder's answer to the last press.
@@ -868,7 +885,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :form_id, "#{assigns.id}-note")
+    assigns = assign(assigns, :form_id, form_id(assigns.id))
 
     ~H"""
     <div data-testid="builder-publish-window">
@@ -1019,7 +1036,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
             current_user={@current_user}
             submit={:external}
             notify_dirty
-            defaults={%{notify: {__MODULE__, @id}, note: @note, tell: @tell}}
+            defaults={%{notify: {__MODULE__, @id}, note: @note, tell: @tell, writer: @writer}}
           />
         </Parts.form_ground>
       </Frame.frame>

@@ -266,8 +266,8 @@ model call, Knowledge's embeds, reranks and recordings among them, is checked be
 3. `MishkaAutomation.Spend.Gate` (pure) takes the tightest budget: under its warning line the
    call goes; at the line it moves to the job's fallback when the budget (`at_limit: :cheaper`),
    the job
-   (`cheaper_at_warning`: on for `default` and `fast_cheap`, off for writing, hardest and the
-   judge) and the workflow's budget allow it, and the answer says "The cheaper model was used: …
+   (`cheaper_at_warning`: on for `default` and `fast_cheap`, off for writing, hardest, the
+   judge, the assistant and `what_changed`) and the workflow's budget allow it, and the answer says "The cheaper model was used: …
    is at 85%." in `fell_back.said` for the step's log; at the cap, or when this call would pass
    it, `stop` is "Held: … is spent." and nothing reaches the provider. A budget may also hold one
    run: `per_run` dollars (what the run spent, one more query only when a budget sets it, with
@@ -1267,13 +1267,38 @@ MishkaAutomation.ask(%{
   their notebook (#312). A run shows its input to whoever may read the site's runs, so a private
   question makes no draft and no run: the same step runs at once in a task of its own, and only its
   usage row is kept, with no run on it (`run_id` is nil). It counts in the site's budget and the
-  person's, not in a project's. One that is late goes on and is still counted. With
+  person's, not in a project's, and the row names the job it was asked for, also when `default` or a model
+  named by itself answered. One that is late goes on and is still counted. With
   `by_itself: true` nobody pressed anything for it, so only the keys for runs that start by
   themselves are used.
   It may name its model (`model_id`) and carry the skills it is asked with as they stand
   (`skills`, `t:MishkaAutomation.Skills.live/0`), which is how a skill's draft is tried.
 - **It waits** in the caller's process and the engine's queue does the work, so never call it inside
   a database transaction or in a LiveView's own process: use `start_async/3`.
+
+## The note of what changed
+
+A "What changed" field lets a model write its text: the spark at the foot of the box compares the two versions
+and fills the field, and the person reads it, changes it and saves it, or not. The publish window of a workflow
+has it.
+
+- **`MishkaAutomation.ChangeNote`** knows no kind of record: the caller hands it the lines of what differs, and it
+  answers one or two plain sentences of at most 160 letters in the language of the page. It is a private question
+  on the job `what_changed` (low effort, falls to `default`), so its usage row names that job.
+- **`Builder.PublishNote.Writer`** is the caller of a publish. It checks at each press that the person may publish
+  the workflow, and reads what the window lists (`Builder.Publishing.changed_fields/2`), with the values hidden
+  that a run's data hides. A first version is told by its name, its starts and its steps; a draft with nothing
+  new asks no model.
+- **`MishkaAutomationWeb.ChangeNoteWriter`** draws the bar inside a gervaz text area whose field says
+  `extra fn state -> %{writer: state.defaults[:writer]} end`. Another "What changed" field needs that line, a
+  `writer` in its form's defaults and a function that answers `{:ok, text}` or `{:error, sentence}`.
+- **Which model:** the job's, in Settings, Models and providers. The gear beside the spark picks another of the
+  site's models for the open window. "Always this model for "What changed"" under the jobs takes the gear away, and
+  the server asks the job's whatever the page names (`Settings.NoteModel`).
+- **It costs the window three queries** after it is drawn, and no model call before the press. With no model,
+  Automation off or the site's or the person's budget spent, the spark is pale and its tooltip says why.
+
+Tests: `change_note_test.exs`, `builder/change_note_test.exs`.
 
 ## The assistant of the workflow builder (#323)
 
