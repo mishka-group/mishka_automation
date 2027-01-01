@@ -121,6 +121,7 @@ defmodule MishkaAutomation.AI.Provider do
         }
 
   @abilities [:tools, :typed_output, :thinking, :prompt_cache, :tool_search, :pictures]
+  @hosts {__MODULE__, :hosts}
 
   guardedstruct do
     field :wire, atom(),
@@ -310,22 +311,38 @@ defmodule MishkaAutomation.AI.Provider do
   # OpenCode Go's Anthropic wire (`/inference/go/anthropic`) is the provider listed at its OpenAI
   # wire (`/inference/go/openai/v1`), not OpenCode Zen (`/zen/v1`).
   defp at_uri(%URI{host: host, path: path}) when is_binary(host) do
-    LLMDB.providers()
-    |> Enum.flat_map(fn
-      %{id: id, base_url: listed} when is_binary(listed) ->
-        case URI.parse(listed) do
-          %URI{host: ^host, path: at} -> [{shared(path, at), id}]
-          _elsewhere -> []
-        end
-
-      _other ->
-        []
-    end)
+    hosts()
+    |> Map.get(host, [])
+    |> Enum.map(fn {at, id} -> {shared(path, at), id} end)
     |> Enum.max_by(&elem(&1, 0), fn -> {0, nil} end)
     |> elem(1)
   end
 
   defp at_uri(_uri), do: nil
+
+  # The addresses of the catalog by host, as `{path, provider}`. Every model call asks for its row's, and the
+  # catalog unpacks each of its few hundred providers to answer, so they are kept for the catalog's revision.
+  defp hosts do
+    %{snapshot_id: revision} = LLMDB.loaded_catalog_revision()
+
+    case :persistent_term.get(@hosts, nil) do
+      {^revision, hosts} ->
+        hosts
+
+      _none_or_older ->
+        hosts = read_hosts()
+        :persistent_term.put(@hosts, {revision, hosts})
+        hosts
+    end
+  end
+
+  defp read_hosts do
+    for %{id: id, base_url: listed} when is_binary(listed) <- LLMDB.providers(),
+        %URI{host: host, path: path} when is_binary(host) <- [URI.parse(listed)],
+        reduce: %{} do
+      hosts -> Map.update(hosts, host, [{path, id}], &(&1 ++ [{path, id}]))
+    end
+  end
 
   defp shared(path, at) do
     [path, at]

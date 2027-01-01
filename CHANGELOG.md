@@ -130,6 +130,8 @@
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
+- A call to a model of an OpenAI compatible provider, or to a model `llm_db` does not know, no longer reads the whole
+  model catalog twice to match the provider's address. On a busy server that slowed every other run (#417).
 - The assistant in the page editor places pictures of your media library, with the alt text and sizes kept there, and the
   components of your site, and makes new parts in your own colours. When two or three pictures fit it shows them small and
   you pick one; when none fits it says so and opens the media library. Without a permission for the library it places none.
