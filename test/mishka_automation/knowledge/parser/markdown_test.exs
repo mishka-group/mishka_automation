@@ -240,7 +240,7 @@ defmodule MishkaAutomation.Knowledge.Parser.MarkdownTest do
     wide = many <> String.duplicate("|b|\n", 5_000)
     assert [%{type: :paragraph, text: "|a|a" <> _}] = blocks(Parser.Markdown, wide).blocks
 
-    long = String.duplicate("# word\n\n", 700_000)
+    long = "# word\n\n" <> String.duplicate("a", 5_000_000)
     assert [%{type: :paragraph, text: "# word"} | _] = blocks(Parser.Markdown, long).blocks
 
     assert [%{type: :paragraph, text: "a"}] =
