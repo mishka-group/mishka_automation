@@ -124,7 +124,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
     do:
       Enum.any?(
         [:q, :workflow, :step, :worse],
-        &(Helpers.filter_value(state, &1) not in [nil, "", false])
+        &(Helpers.filter_value(state, &1) not in [nil, ""])
       )
 
   attr(:tab, :atom, required: true)
