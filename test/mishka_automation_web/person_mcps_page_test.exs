@@ -427,7 +427,9 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
       view = open_tab(ctx.site_admin_conn, ctx.staff)
 
       view |> element("[data-testid=person-mcp-new-key]") |> render_click()
-      assert view |> element("#hub-key-window") |> render() =~ to_string(ctx.staff.email)
+
+      assert view |> element("#hub-key-window") |> render() =~
+               MishkaAutomation.People.display(ctx.staff.email)
 
       mcps = "[id^=search-select-hub-key-form][id$=-group]"
 
@@ -532,7 +534,10 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
 
       view |> element("[data-testid=person-mcp-new-mcp]") |> render_click()
       assert has_element?(view, "#hub-mcp-window [data-testid=hub-mcp-save]")
-      assert view |> element("#hub-mcp-window") |> render() =~ to_string(ctx.member.email)
+
+      assert view |> element("#hub-mcp-window") |> render() =~
+               MishkaAutomation.People.display(ctx.member.email)
+
       tick(view, @tool)
 
       read_again([view], fn ->

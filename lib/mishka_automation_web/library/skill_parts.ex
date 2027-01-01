@@ -38,13 +38,6 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   def state(%{draft: draft}) when is_integer(draft), do: {:ok, gettext("In use · a draft waits")}
   def state(_skill), do: {:ok, gettext("In use")}
 
-  @doc "The name of a skill's category."
-  @spec category(String.t()) :: String.t()
-  def category("writing"), do: gettext("Writing")
-  def category("engineering"), do: gettext("Engineering")
-  def category("support"), do: gettext("Support")
-  def category(category), do: category
-
   @doc "The workflows of `count` as words."
   @spec workflows(non_neg_integer()) :: String.t()
   def workflows(count),
@@ -257,7 +250,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
     [
       {gettext("Its description"), skill.summary, "skill-summary"},
       {gettext("Short name"), skill.slug},
-      {gettext("Category"), category(skill.category)},
+      {gettext("Category"), skill.category_name},
       {gettext("Came from"), came_from(skill), "skill-source"},
       {gettext("Who may use it"), kept_for(skill.kept), "skill-kept"},
       {gettext("Evals of the parts that use it"), standing(skill, standing), "skill-evals"}

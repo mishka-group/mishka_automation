@@ -40,6 +40,7 @@ defmodule MishkaAutomation.Topics do
   | the assistant's talk | `assistant/1` | `automation:assistant:<document_id>` (a message kept, a change that landed, an answer ended, the talk cleared, `MishkaAutomation.AssistantMessage`, #323) |
   | `channels` | `channels/1` | `automation:channel:<site>:created`, `…:updated`, `…:destroyed` |
   | `skills` | `skills/1` | `automation:skill:<site>:created`, `…:updated`, `…:destroyed` |
+  | `skill_categories` | `skill_categories/1` | `automation:skill_category:<site>:changed`, `automation:skill_category_order:<site>:changed` (`MishkaAutomation.Skills.Categories`) |
   | `skill_uses` | `skill_uses/1` | `automation:skill_use:<site>:recorded` |
   | step runs | `step_runs/1` | `automation:step_run:<site>:created`, `…:updated` (every step of a site's runs) |
   | step type switches | `step_type_switches/1` | `automation:step_type_switch:<site>:changed` (a step type turned off or on, `MishkaAutomation.StepTypeSwitch`) |
@@ -326,6 +327,13 @@ defmodule MishkaAutomation.Topics do
   @doc "The skills of a site, made, changed, published or removed. `nil` is every site's."
   @spec skills(String.t() | nil) :: [String.t()]
   def skills(site_id), do: site(site_id, "automation:skill", ~w(created updated destroyed))
+
+  @doc "The categories of a site's skills, added, renamed, removed or arranged. `nil` is every site's."
+  @spec skill_categories(String.t() | nil) :: [String.t()]
+  def skill_categories(site_id) do
+    ~w(automation:skill_category automation:skill_category_order)
+    |> Enum.flat_map(&site(site_id, &1, ["changed"]))
+  end
 
   @doc "Each use of a skill by a step of a site's runs (`MishkaAutomation.SkillUse`). `nil` is every site's."
   @spec skill_uses(String.t() | nil) :: [String.t()]

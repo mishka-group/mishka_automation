@@ -225,7 +225,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       MishkaAutomation.create_skill!(
         %{
           title: "House style",
-          category: :writing,
+          category: "writing",
           files: [
             %{
               path: "SKILL.md",
@@ -1731,7 +1731,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       refute render(view) =~ "sent in one message after"
     end
 
-    test "Tell offers a site admin only their site's people, each as name, email and site", ctx do
+    test "Tell offers a site admin only their site's people, each by name", ctx do
       create_user!(site_id: ctx.site.id, email: "lena.fischer@site.test")
       create_user_with_permissions!(["admin:dashboard:*"], email: "boss@master.test")
       other = create_site!()
@@ -1741,9 +1741,10 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       view |> element("[data-testid=control-new-alert]") |> render_click()
       options = tell_options(view, "e")
 
-      assert "Lena Fischer - lena.fischer@site.test - #{ctx.site.name}" in options
-      assert Enum.all?(options, &String.ends_with?(&1, " - " <> ctx.site.name))
-      refute Enum.any?(options, &(&1 =~ "boss@master.test" or &1 =~ "other.test"))
+      assert "Lena Fischer" in options
+      refute "Boss" in options
+      assert Enum.count(options, &String.starts_with?(&1, "Lena")) == 1
+      refute Enum.any?(options, &(&1 =~ "@"))
     end
 
     test "Tell asks a master for a site first, then offers its people and the masters", ctx do
@@ -1773,9 +1774,10 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       refute render(view) =~ "Pick a site first"
       options = tell_options(view, "e")
 
-      assert "Lena Fischer - lena.fischer@site.test - #{ctx.site.name}" in options
-      assert "Boss - boss@master.test - master" in options
-      refute Enum.any?(options, &(&1 =~ "other.test"))
+      assert "Lena Fischer" in options
+      assert "Boss" in options
+      refute "Lena Other" in options
+      refute Enum.any?(options, &(&1 =~ "@"))
 
       view
       |> form("#control-alert-form-1-form")
@@ -1922,7 +1924,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert alert_names(view) == [back.id]
     end
 
-    test "New alert's Tell chip names the person on the page, with their address and site: a site admin and a master in one site; a master on All sites picks a site first",
+    test "New alert's Tell chip names the person on the page, by name and with no address: a site admin and a master in one site; a master on All sites picks a site first",
          ctx do
       master = create_user_with_permissions!(["admin:dashboard:*"])
       in_one_site = create_user_with_permissions!(["admin:dashboard:*"])
@@ -1944,7 +1946,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
         assert chip == MishkaAutomationWeb.Pickers.person_label(user, %{current_user: user}),
                inspect(user.email)
 
-        assert chip =~ " - #{user.email} - "
+        refute chip =~ "@"
       end
 
       view = open(master)

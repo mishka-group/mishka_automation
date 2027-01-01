@@ -1090,7 +1090,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       MishkaAutomation.create_skill(
         %{
           title: "House style",
-          category: :writing,
+          category: "writing",
           files: [
             %{
               "path" => "SKILL.md",
@@ -1133,7 +1133,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
           %{"path" => "notes/secret.md", "text" => "Not named by SKILL.md."}
         ] ++ Enum.map(names, &%{"path" => &1, "text" => "The text of #{&1}"})
 
-      %{title: "House style", category: :writing, files: files}
+      %{title: "House style", category: "writing", files: files}
       |> MishkaAutomation.create_skill!(opts(ctx))
       |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, opts(ctx))
     end

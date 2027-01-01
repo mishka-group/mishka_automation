@@ -155,6 +155,70 @@ defmodule MishkaAutomationWeb.SkillPageTest do
       assert text =~ "Be kind.\nRead examples/good.md."
     end
 
+    defp ask(view, form, event, params) do
+      view
+      |> element("#search-select-#{form}-category")
+      |> render_hook(event, Map.put(params, "field", "category"))
+    end
+
+    defp search(view, form, text),
+      do: view |> ask(form, "relation_search", %{"value" => text}) |> unmarked()
+
+    test "its category is searched, and a typed name is added with the skill", ctx do
+      MishkaAutomation.add_skill_category!("Customer care", ctx.opts)
+      view = open(ctx.conn, Routes.library_path())
+      press(view, "library-new-skill")
+      form = "library-skill-0"
+
+      assert view |> element("#search-select-#{form}-category") |> render() |> unmarked() =~
+               "Writing"
+
+      care = search(view, form, "care")
+      assert care =~ "Customer care" and care =~ ~s(Add &quot;care&quot;)
+      same = search(view, form, "customerCARE")
+      assert same =~ "Customer care"
+      refute same =~ ~s(Add &quot;)
+      assert search(view, form, "Marketing") =~ ~s(Add &quot;Marketing&quot;)
+
+      ask(view, form, "relation_select", %{
+        "id" => "new:Marketing",
+        "label" => "Add \"Marketing\""
+      })
+
+      names = fn ->
+        ctx.site.id |> Skills.Categories.list() |> Enum.map(& &1.name) |> Enum.drop(3)
+      end
+
+      assert names.() == ["Customer care"]
+
+      view
+      |> form("##{form}-form")
+      |> render_submit(%{
+        "form" => %{
+          "title" => "Launch",
+          "slug" => "launch",
+          "applies" => "A launch.",
+          "md" => "Be kind."
+        }
+      })
+
+      assert_redirect(view, Routes.skill_path("launch", "versions"))
+      assert names.() == ["Customer care", "Marketing"]
+      assert {:ok, %{category_name: "Marketing"} = skill} = Page.read("launch", ctx.admin)
+
+      view = page(ctx.conn, nil, "launch")
+      press(view, "skill-write")
+      form = "skill-version-1"
+      ask(view, form, "relation_select", %{"id" => "new:Campaigns", "label" => "Campaigns"})
+
+      view
+      |> form("##{form}-form")
+      |> render_submit(%{"form" => %{"note" => "Moved"}})
+
+      assert view |> settled() |> render() |> unmarked() =~ "Campaigns"
+      assert Ash.get!(Skill, skill.row.id, authorize?: false).category != skill.category
+    end
+
     test "a master on All sites picks its site, or keeps it for every site", ctx do
       for {slug, site_id} <- [{"for-all", nil}, {"for-one", ctx.site.id}] do
         view = open(ctx.master_conn, Routes.library_path())
