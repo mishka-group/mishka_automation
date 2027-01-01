@@ -112,6 +112,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   require Logger
 
   alias Ash.Resource.Info, as: ResourceInfo
+  alias MishkaAutomation.Builder.Pictures
   alias MishkaAutomation.{Events, HubMcp, Tools}
   alias MishkaAutomation.Hooks.HubMadeGroups
   alias MishkaAutomation.Hub.{Caller, Group, Reach, Rule, Rules, Servers, Tool, ToolVectors}
@@ -1080,8 +1081,10 @@ defmodule MishkaAutomation.Hub.Catalog do
   defp permitted?(%Tool{needs: []}, caller),
     do: AccessPermissions.match?(caller.user, %{}, permissions: ["admin:dashboard:*"])
 
-  defp permitted?(%Tool{needs: needs}, caller),
-    do: AccessPermissions.match?(caller.user, %{}, permissions: needs)
+  defp permitted?(%Tool{needs: needs} = tool, caller) do
+    AccessPermissions.match?(caller.user, %{}, permissions: needs) or
+      Pictures.by_hand?(tool.name, caller)
+  end
 
   defp best(ranked, caller, key), do: ranked |> Enum.take(@found) |> told(:find, caller, key)
 

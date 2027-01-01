@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   alias MishkaAutomation.Scope
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Decisions.Press
   alias MishkaCmsBuilderWeb.Live.Panels
 
   attr(:testid, :string, required: true)
@@ -150,6 +151,12 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   attr(:writes, :map, default: nil)
   attr(:slow?, :boolean, required: true)
   attr(:may_stop?, :boolean, required: true)
+
+  attr(:card, :map,
+    default: nil,
+    doc: "the card it waits on (`MishkaAutomation.AI.Assistant.Card`)"
+  )
+
   attr(:page?, :boolean, required: true)
   attr(:target, :any, required: true)
   slot(:answer, doc: "the box that answers a question back")
@@ -220,6 +227,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
           writes={@writes}
           slow?={@slow?}
           may_stop?={@may_stop?}
+          card={@card}
           target={@target}
         />
 
@@ -365,6 +373,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   attr(:writes, :map, default: nil)
   attr(:slow?, :boolean, required: true)
   attr(:may_stop?, :boolean, required: true)
+  attr(:card, :map, default: nil)
   attr(:target, :any, required: true)
 
   defp work(assigns) do
@@ -386,10 +395,16 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
         class="whitespace-pre-wrap break-words text-[12.5px] font-medium text-(--pb-ink)"
         phx-no-format
       >{bare(@writes.text)}</p>
+      <.asks :if={@card} {@card} target={@target} />
       <div class="flex items-center gap-2 text-[12px] font-semibold text-(--pb-text-hint)">
-        <span class="size-[13px] flex-none animate-spin rounded-full border-2 border-(--pb-focus-line-5) border-t-(--pb-focus-from) motion-reduce:animate-none" />
+        <span
+          :if={is_nil(@card)}
+          class="size-[13px] flex-none animate-spin rounded-full border-2 border-(--pb-focus-line-5) border-t-(--pb-focus-from) motion-reduce:animate-none"
+        />
         <span class="flex-auto">
-          {gettext("The assistant reads the draft and writes a change…")}
+          {if @card,
+            do: gettext("The assistant waits, and goes on after the answer."),
+            else: gettext("The assistant reads the draft and writes a change…")}
         </span>
         <button
           :if={@may_stop?}
@@ -403,7 +418,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
         </button>
       </div>
       <p
-        :if={@slow?}
+        :if={@slow? and is_nil(@card)}
         data-testid="assistant-slow"
         class="text-[11.5px] font-medium text-(--pb-text-hint)"
       >
@@ -412,6 +427,69 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
         )}
       </p>
     </div>
+    """
+  end
+
+  attr(:card, :map, required: true)
+  attr(:may?, :boolean, required: true)
+  attr(:who, :string, required: true)
+  attr(:decisions?, :boolean, required: true)
+  attr(:target, :any, required: true)
+
+  # The card that stands in Decisions, answered here: it says the same, and a press holds for it as read.
+  defp asks(assigns) do
+    ~H"""
+    <section
+      data-testid="assistant-card"
+      aria-label={gettext("The assistant asks")}
+      class="rounded-[10px] border border-(--pb-focus-line-3) bg-(--pb-focus-soft-4) px-[11px] py-[9px]"
+    >
+      <h4 dir="auto" class="m-0 text-[12.5px] font-bold text-(--pb-ink)">{@card.title}</h4>
+      <p
+        :if={@card.decision["body"]}
+        dir="auto"
+        tabindex="0"
+        class="mt-1 max-h-44 overflow-y-auto whitespace-pre-wrap break-words text-[12px] font-medium text-(--pb-text-2)"
+        phx-no-format
+      >{@card.decision["body"]}</p>
+      <p
+        :if={not @may?}
+        data-testid="assistant-card-who"
+        class="mt-2 text-[12px] font-medium text-(--pb-text-2)"
+      >
+        {gettext("It waits for an answer of {$who}.", who: @who)}
+      </p>
+      <div class="mt-2 flex flex-wrap items-center gap-2">
+        <button
+          :for={{answer, label} <- [{"yes", gettext("Yes")}, {"no", gettext("No")}]}
+          :if={@may?}
+          type="button"
+          phx-click="card"
+          phx-value-id={@card.id}
+          phx-value-version={Press.version(@card)}
+          phx-value-answer={answer}
+          phx-target={@target}
+          data-testid={"assistant-card-#{answer}"}
+          class={[
+            quiet(),
+            "min-w-14 phx-click-loading:opacity-60",
+            answer == "yes" && "border-(--pb-focus) text-(--pb-focus)"
+          ]}
+        >
+          {label}
+        </button>
+        <.link
+          :if={@decisions?}
+          href={Routes.decisions_path(@card.id)}
+          target="_blank"
+          rel="noopener"
+          data-testid="assistant-card-open"
+          class={[link_class(), "ms-auto"]}
+        >
+          {gettext("Open in Decisions")}
+        </.link>
+      </div>
+    </section>
     """
   end
 
