@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Engine.Limits do
   4 by default) at a time over all its runs and branches, so one site never takes every slot of
   the `automation_runs` queue. Its "model calls at once" (`calls_at_once/1`, 20) does the same for the steps of
   the call lane (`MishkaAutomation.Engine.Lane`), and neither counts a step of the other. A run's or a
-  branch's job asks `room/1` before it walks: one
+  branch's job asks `room/1` as it comes in (`MishkaAutomation.Engine.Door`): one
   count of the site's step runs of its lane still `running`, younger than `attempt_max_seconds` (a row a dead
   job left behind stops counting then). Over it, the job snoozes
   (`AshOban.Errors.SnoozeJob`) for a few seconds without spending an attempt. Two jobs may pass
@@ -176,7 +176,7 @@ defmodule MishkaAutomation.Engine.Limits do
   @doc """
   Whether the job of `job` may walk now: `:ok`, or `{:error, snooze}` with an `AshOban.Errors.SnoozeJob`
   when its site already runs as many steps of its lane as it may. `:branch_id` is nil for a run's own job,
-  `:lane` nil for work no queue runs, which counts as work.
+  `:lane` nil for work no queue runs, which counts as work. `MishkaAutomation.Engine.Door.enter/2` asks it.
   """
   @spec room(job()) :: :ok | {:error, Exception.t()}
   def room(%{sandbox: true}), do: :ok

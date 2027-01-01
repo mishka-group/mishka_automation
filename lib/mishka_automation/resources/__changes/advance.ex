@@ -22,12 +22,12 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   commit.
 
   A job whose site already runs its "steps at once" (or its "model calls at once") walks nothing and snoozes
-  (`MishkaAutomation.Engine.Limits.room/1`); a sandbox run is never held back.
+  (`MishkaAutomation.Engine.Door`); a sandbox run is never held back.
   """
 
   use Ash.Resource.Change
 
-  alias MishkaAutomation.Engine.{Advance, Lane, Limits, Lines, Restart}
+  alias MishkaAutomation.Engine.{Advance, Door, Lane, Lines, Restart}
 
   @impl true
   def change(changeset, _opts, context) do
@@ -57,13 +57,10 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   end
 
   defp room(%{data: run, context: context}) do
-    Limits.room(%{
-      site_id: run.site_id,
-      run_id: run.id,
-      branch_id: nil,
-      sandbox: run.sandbox,
-      lane: context |> Lane.queue() |> Lane.of_queue()
-    })
+    Door.enter(
+      %{site_id: run.site_id, run_id: run.id, branch_id: nil, sandbox: run.sandbox},
+      Lane.queue(context)
+    )
   end
 
   defp advance(%{data: run} = changeset, context) do

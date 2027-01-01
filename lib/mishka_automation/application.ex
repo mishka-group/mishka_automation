@@ -342,6 +342,7 @@ defmodule MishkaAutomation.Application do
         MishkaAutomation.Triggers.Taps.children() ++
         plugins() ++ MishkaAutomation.Triggers.Bridges.children()
 
+    :ok = MishkaAutomation.Engine.Door.open()
     :ok = MishkaAutomation.Engine.QueueTime.attach()
     :ok = MishkaAutomation.LastWrites.attach()
     :ok = MishkaAutomation.Triggers.Taps.table()

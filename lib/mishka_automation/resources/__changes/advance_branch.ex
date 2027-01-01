@@ -7,27 +7,21 @@ defmodule MishkaAutomation.Resources.Changes.AdvanceBranch do
   The body of a branch's `:advance` job: `MishkaAutomation.Engine.Branches.advance/2` walks its
   cursor. Every move it makes (start, progress, park, finish) is its own guarded action, so this
   one writes nothing itself. A job whose site already runs its "steps at once" (or its "model calls at once")
-  walks nothing and snoozes (`MishkaAutomation.Engine.Limits.room/1`), and so does one whose server stops
+  walks nothing and snoozes (`MishkaAutomation.Engine.Door`), and so does one whose server stops
   (`MishkaAutomation.Engine.Restart`).
   """
 
   use Ash.Resource.Change
 
-  alias MishkaAutomation.Engine.{Advance, Branches, Lane, Limits, Restart}
+  alias MishkaAutomation.Engine.{Advance, Branches, Door, Lane, Restart}
 
   @impl true
   def change(changeset, _opts, context) do
     Ash.Changeset.before_action(changeset, fn changeset ->
       branch = changeset.data
+      job = %{site_id: branch.site_id, run_id: branch.run_id, branch_id: branch.id}
 
-      job = %{
-        site_id: branch.site_id,
-        run_id: branch.run_id,
-        branch_id: branch.id,
-        lane: changeset.context |> Lane.queue() |> Lane.of_queue()
-      }
-
-      with :ok <- Limits.room(job),
+      with :ok <- Door.enter(job, Lane.queue(changeset.context)),
            {:ok, _answer} <- advance(changeset, context.actor) do
         changeset
       else

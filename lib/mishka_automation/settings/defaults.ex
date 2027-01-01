@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Settings.Defaults do
                    loops: 100, max_starts: 20, script_ms: 10_000, script_mb: 64,
                    event_depth: 10, memory_at_once_node: 10_000, memory_share: 30,
                    memory_per_second: 20_000, answer_mb: 5, answer_ms: 5000],
-        engine: [slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500],
+        engine: [slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500,
+                 call_starts_per_second: nil],
         runs: [max_seconds: 86_400, count_waiting: false, at_once: 20, steps_at_once: 4, calls_at_once: 20,
                signal_depth: 5, event_depth: 3, refused_before_skip: 3],
         scripts: [max_ms: 1000, max_mb: 16],
@@ -144,7 +145,12 @@ defmodule MishkaAutomation.Settings.Defaults do
     answer_mb: 5,
     answer_ms: 5_000
   }
-  @engine %{slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500}
+  @engine %{
+    slice_seconds: 600,
+    attempt_max_seconds: 1200,
+    job_timeout_seconds: 1500,
+    call_starts_per_second: nil
+  }
   @runs %{
     max_seconds: 86_400,
     count_waiting: false,
@@ -401,6 +407,13 @@ defmodule MishkaAutomation.Settings.Defaults do
   """
   @spec calls_at_once(String.t() | nil) :: pos_integer()
   def calls_at_once(site_id), do: max(get(site_id).runs.calls_at_once, 1)
+
+  @doc "How many database connections this server holds: the `pool_size` of the CMS's repo."
+  @spec connections() :: pos_integer()
+  def connections do
+    repo = Application.fetch_env!(:mishka_cms_core, :repo)
+    Keyword.get(repo.config(), :pool_size, 10)
+  end
 
   @doc """
   How long a run may take, in seconds, `nil` for no limit: the shorter of the workflow's own
