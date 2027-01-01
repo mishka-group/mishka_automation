@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
   import MishkaAutomation.Test.Knowledge, only: [memory!: 1, share_request: 1]
 
   alias MishkaAutomation.{EvalRun, KnowledgeNote, Learning, People, Wait}
+  alias MishkaAutomation.Learning.{LessonPick, Lessons}
   alias MishkaAutomation.Test.AI
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
@@ -32,9 +33,9 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     Map.merge(ctx, %{workflow: workflow, lesson: lesson!(ctx, workflow)})
   end
 
-  defp workflow!(ctx) do
+  defp workflow!(ctx, name \\ "Release post") do
     draft = %{
-      "meta" => %{"name" => "Release post"},
+      "meta" => %{"name" => name},
       "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "desk", "name" => "Desk"}],
       "steps" => [
@@ -131,11 +132,11 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     for {place, name} <- [step: "Write the post", workflow: "Release post", project: "Content"],
         do:
           assert(
-            has_element?(view, "label:has([data-testid=lessons-place-#{place}])", name),
+            has_element?(view, "[data-testid=lessons-place] option[value=#{place}]", name),
             "#{place} is #{name}"
           )
 
-    assert has_element?(view, "[data-testid=lessons-place-site]")
+    assert has_element?(view, "[data-testid=lessons-place] option[value=site]")
 
     approve(view, "step")
     assert %{state: :fresh, scope: :step, step_id: "write"} = again(ctx)
@@ -201,6 +202,183 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     settled(view)
   end
 
+  describe "the list is kept to" do
+    setup ctx do
+      {:ok, desk} =
+        MishkaAutomation.create_project(%{name: "Shop"}, actor: ctx.admin, tenant: ctx.site.id)
+
+      other = workflow!(%{ctx | project: desk}, "Shop mail")
+      %{other: lesson!(ctx, other, "Say the price with its currency."), mail: other}
+    end
+
+    test "the words typed, which its address holds, and a search of nothing offers them all",
+         ctx do
+      view = ctx.admin |> as() |> open()
+      assert count(view, "proposed") == "2"
+      find(view, "currency price")
+      assert assert_patch(view) =~ "q=currency"
+      assert lessons(view) == [ctx.other.id]
+      assert count(view, "proposed") == "1"
+
+      find(view, "100%")
+      assert lessons(view) == []
+      refute has_element?(view, "[data-testid=lessons-empty]")
+      press(view, "lessons-none-every")
+      assert Enum.sort(lessons(view)) == Enum.sort([ctx.lesson.id, ctx.other.id])
+    end
+
+    test "a workflow and a step of it, each named and taken away by its chip", ctx do
+      view = ctx.admin |> as() |> open()
+      assert offered(view, "workflow") =~ "Shop mail"
+      pick(view, "workflow", ctx.mail.id)
+      assert lessons(view) == [ctx.other.id]
+      assert words(view, "checks-lessons-workflow") =~ "Workflow: Shop mail"
+      press(view, "checks-lessons-workflow")
+      assert length(lessons(view)) == 2
+
+      assert offered(view, "step") =~ "Write the post · Shop mail"
+      pick(view, "step", LessonPick.step(ctx.mail.id, "write"))
+      assert lessons(view) == [ctx.other.id]
+      assert words(view, "checks-lessons-step") =~ "Step: Write the post"
+
+      for wrong <- [[workflow: "nope"], [step: "nope"], [step: "nope:write"]] do
+        {:ok, view, _html} = live(as(ctx.admin), Routes.checks_path([tab: "lessons"] ++ wrong))
+        assert view |> settled() |> lessons() |> length() == 2
+      end
+    end
+
+    test "those that got worse, among the active ones alone", ctx do
+      for lesson <- [ctx.lesson, ctx.other],
+          do: {:ok, _yes} = Lessons.approve(share_request(lesson).id, "workflow", ctx.admin)
+
+      answered!(ctx, ctx.workflow, 9, 5)
+      answered!(ctx, ctx.mail, 9, 10)
+
+      view = ctx.admin |> as() |> open("active")
+      assert length(lessons(view)) == 2
+      press(view, "checks-lessons-pick-worse")
+      assert lessons(view) == [ctx.lesson.id]
+      assert has_element?(view, "[data-testid=lessons-effect][data-verdict=less]")
+      refute has_element?(view, "[data-testid=checks-lessons-pick-worse]")
+      press(view, "checks-lessons-worse")
+      assert length(lessons(view)) == 2
+    end
+
+    test "none that got worse: the list says none matches, not that none is active", ctx do
+      {:ok, _yes} = Lessons.approve(share_request(ctx.lesson).id, "workflow", ctx.admin)
+
+      view = ctx.admin |> as() |> open("active")
+      press(view, "checks-lessons-pick-worse")
+      assert lessons(view) == []
+      assert has_element?(view, "[data-testid=lessons-none]")
+      refute has_element?(view, "[data-testid=lessons-empty]")
+      press(view, "lessons-none-every")
+      assert lessons(view) == [ctx.lesson.id]
+    end
+  end
+
+  defp lessons(view),
+    do:
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=lessons-row]")
+      |> LazyHTML.attribute("data-lesson")
+
+  defp words(view, testid),
+    do: view |> element("[data-testid=#{testid}]") |> render() |> unmarked()
+
+  defp find(view, words) do
+    view
+    |> element("[data-testid=checks-find-lessons] form")
+    |> render_change(%{"form" => %{"lessons" => words}})
+
+    settled(view)
+  end
+
+  # What the picker of `key` offers once its box is pressed.
+  defp offered(view, key) do
+    press(view, "checks-pick-" <> key)
+
+    view
+    |> element("[data-testid=checks-picker] [id^=search-select-][id$=-pick]")
+    |> render_hook("relation_focus", %{"filter" => "pick"})
+
+    settled(view)
+    words(view, "checks-picker")
+  end
+
+  defp pick(view, _key, value) do
+    view
+    |> element("[data-testid=checks-picker] form")
+    |> render_change(%{"form" => %{"pick" => value}})
+
+    settled(view)
+  end
+
+  # Ten answers on the card of `workflow` a day before its lesson was active and ten since, of which
+  # `before` and `since` said yes. No action writes an answer of another day.
+  defp answered!(ctx, workflow, before, since) do
+    run = start_run!(%{workflow_id: workflow.id}, actor: ctx.admin, tenant: ctx.site.id)
+    now = DateTime.utc_now()
+
+    for {day, good} <- [{-1, before}, {1, since}], n <- 1..10 do
+      Ash.Seed.seed!(
+        Wait,
+        %{
+          site_id: ctx.site.id,
+          run_id: run.id,
+          step_id: "ask",
+          visit: 1,
+          kind: :decision,
+          state: :answered,
+          answer_kind: if(n <= good, do: :approved, else: :rejected),
+          answered_at: DateTime.add(now, day, :day),
+          answered_by_id: ctx.admin.id
+        },
+        tenant: ctx.site.id
+      )
+    end
+  end
+
+  test "a lesson and its note in Knowledge lead to each other", ctx do
+    view = ctx.admin |> as() |> open()
+    assert has_element?(view, "a[data-testid=checks-lessons-knowledge][href*='kind=les']")
+    press(view, "lessons-open")
+    note = Routes.knowledge_note_path(ctx.lesson.id)
+    assert has_element?(view, "a[data-testid=checks-lessons-note][href='#{note}']")
+    refute has_element?(view, "[data-testid=checks-lessons-runs]")
+    assert has_element?(view, "[data-testid=checks-lessons-untried]", "no examples yet")
+    examples = Routes.workflow_path(ctx.workflow.id, "checks")
+    assert has_element?(view, "a[data-testid=checks-lessons-examples][href='#{examples}']")
+
+    {:ok, page, _html} = live(as(ctx.admin), note)
+    link = page |> settled() |> element("a[data-testid=knowledge-note-lesson-open]")
+    {:ok, view, _html} = link |> render_click() |> follow_redirect(as(ctx.admin))
+    assert view |> settled() |> has_element?("[data-testid=checks-lessons-drawer]")
+
+    # Dismissed, it is on no tab, so its note leads to none.
+    {:ok, _narrow} = Lessons.dismiss(share_request(ctx.lesson).id, "Known already.", ctx.admin)
+    {:ok, page, _html} = live(as(ctx.admin), note)
+    refute page |> settled() |> has_element?("[data-testid=knowledge-note-lesson]")
+  end
+
+  test "a note's page does not lead to a lesson the reader may not open", ctx do
+    {:ok, _yes} = Lessons.approve(share_request(ctx.lesson).id, "site", ctx.admin)
+    note = Routes.knowledge_note_path(ctx.lesson.id)
+    knowledge = "admin:dashboard:automation:knowledge"
+
+    for {permissions, leads?} <- [
+          {[knowledge], false},
+          {[knowledge, "admin:dashboard:automation:checks"], true}
+        ] do
+      reader = create_user_with_permissions!(permissions, site_id: ctx.site.id)
+      {:ok, page, _html} = live(as(reader), note)
+      shown? = page |> settled() |> has_element?("[data-testid=knowledge-note-lesson]")
+      assert shown? == leads?, "#{inspect(permissions)} leads there: #{shown?}"
+    end
+  end
+
   # `config/test.exs` holds the guard for ten minutes, so the second press always comes too early.
   test "a late second click does not approve the lesson that took the row's place", ctx do
     next = lesson!(ctx, ctx.workflow, "Name the version in the title.")
@@ -228,6 +406,7 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     view = ctx.admin |> as() |> open()
     assert has_element?(view, "[data-testid=lessons-tried]", "It is being tried")
     assert has_element?(view, "[data-testid=lessons-tried]", "A trial costs a run of the suite.")
+    assert has_element?(view, "[data-testid=lessons-row] [data-mark=tried][data-state=now]")
 
     kept = %{"compared" => 12, "same" => 9, "better" => 3, "worse" => 0, "new" => 0}
     done = %{report: %{"publish" => kept}, cost: Decimal.new("0.03"), left_out: 0}
@@ -241,6 +420,9 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     press(view, "lessons-open")
     assert has_element?(view, "[data-testid=checks-lessons-tried]", "3 are better.")
     assert has_element?(view, "[data-testid=checks-lessons-tried] a[href*='run=#{run.id}']")
+    drawer = "[data-testid=checks-lessons-drawer]"
+    assert has_element?(view, "#{drawer} [data-mark=compared][data-state=done]")
+    assert has_element?(view, "#{drawer} [data-mark=yes][data-state=now]")
   end
 
   test "dismissed with a reason it needs, it is on no tab and no run reads it", ctx do

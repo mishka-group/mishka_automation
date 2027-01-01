@@ -1523,6 +1523,22 @@ until it gets worse. A fixed one was repaired before its run went on. New and Kn
 was fixed, let through or stopped with its run is history. One of a security check is marked by two people.
 _Avoid_: issue, violation, baseline, suppression
 
+**Repaired** (of a check):
+It said no in one round and yes in a later round of the same series: the same run, step and check, in one try
+at the step (`MishkaAutomation.Evals.Repairs`). A loop that comes back, and each item of a For each group, is a
+try of its own.
+_Avoid_: healed, retried
+
+**Needs a look** (of a check):
+It stood out in the last 30 days (`MishkaAutomation.Evals.CheckHealth`, ADR 0103): unsteady, gives no answer,
+overruled often, slow or costly, or never fails. Checks and learning says why and offers what settles it; nothing
+changes by itself.
+
+**Set** (of a check):
+What a site made of one check of a pack (`overrides` of `MishkaAutomation.CheckPack`): on from a later profile, or only
+written down, with why, who and when. Of a security check two people set it.
+_Avoid_: override on screen, exception
+
 **Proofreader**:
 Who reads a text of one language for the check "Grammar and spelling"
 (`MishkaAutomation.Evals.Proofreader`, plugin kind `:proofreaders`). English ships with Automation; a

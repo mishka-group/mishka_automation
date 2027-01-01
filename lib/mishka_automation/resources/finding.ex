@@ -42,6 +42,7 @@ defmodule MishkaAutomation.Finding do
       MishkaAutomation.Resources.Fragments.FindingAdmin
     ]
 
+  alias MishkaAutomation.Resources.Calculations.FindingRepair
   alias MishkaAutomation.Resources.Changes.{AskKnown, KnowFinding}
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -66,6 +67,7 @@ defmodule MishkaAutomation.Finding do
     :check_name,
     :kind,
     :pack,
+    :asked_in,
     :security,
     :when_fails,
     :verdict,
@@ -103,7 +105,7 @@ defmodule MishkaAutomation.Finding do
       index [:last_run_id, :step_id], all_tenants?: true
       index [:site_id, :subject], all_tenants?: true
       index [:site_id, :last_at], all_tenants?: true
-      index [:site_id, :check_name, :last_at], all_tenants?: true
+      index [:asked_in], using: "gin", all_tenants?: true
       index [:run_id], where: "run_id IS NOT NULL", all_tenants?: true
       index [:workflow_id], all_tenants?: true
       index [:known_by_id], where: "known_by_id IS NOT NULL", all_tenants?: true
@@ -125,11 +127,13 @@ defmodule MishkaAutomation.Finding do
     end
 
     read :rows do
-      description "What the checks found, the newest first, a page at a time: the table of Checks and learning. Those that stand, or by `seen` the `new` and `known` ones of them, the `fixed` ones, or `any`, over ones too."
-      argument :seen, :atom, constraints: [one_of: [:new, :known, :fixed, :any]]
-      argument :check, :string, constraints: [max_length: 160]
+      description "What the checks found, the newest first, a page at a time: the table of Checks and learning. Those that stand, or by `seen` the `new` and `known` ones of them, the `fixed` ones, those that `ended` another way, or `any`, over ones too. `check` and `pack` are of `asked_in`."
+      argument :seen, :atom, constraints: [one_of: [:new, :known, :fixed, :ended, :any]]
+      argument :check, :string, constraints: [max_length: 260]
       argument :pack, :string, constraints: [max_length: 120]
       argument :workflow_id, :uuid
+      argument :run_id, :uuid
+      argument :q, :string, constraints: [max_length: 120]
       pagination offset?: true, countable: true, default_limit: 20, required?: false
       prepare MishkaAutomation.Resources.Preparations.FindingRows
     end
@@ -137,10 +141,12 @@ defmodule MishkaAutomation.Finding do
     read :master_rows do
       description "What the checks of every site found, the newest first, a page at a time, by `seen` as `rows`: a master on All sites."
       multitenancy :bypass
-      argument :seen, :atom, constraints: [one_of: [:new, :known, :fixed, :any]]
-      argument :check, :string, constraints: [max_length: 160]
+      argument :seen, :atom, constraints: [one_of: [:new, :known, :fixed, :ended, :any]]
+      argument :check, :string, constraints: [max_length: 260]
       argument :pack, :string, constraints: [max_length: 120]
       argument :workflow_id, :uuid
+      argument :run_id, :uuid
+      argument :q, :string, constraints: [max_length: 120]
       validate {TenantContext, require_master: true}
       pagination offset?: true, countable: true, default_limit: 20, required?: false
       prepare MishkaAutomation.Resources.Preparations.FindingRows
@@ -337,6 +343,15 @@ defmodule MishkaAutomation.Finding do
 
     attribute :pack, :string, public?: true, constraints: [max_length: 120]
 
+    attribute :asked_in, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+      constraints items: [max_length: 260]
+
+      description "The packs it was asked for and its entry in each, such as `content` and `content/text.alt_text`; `step/` and its key for a check of the step's own."
+    end
+
     attribute :security, :boolean do
       allow_nil? false
       public? true
@@ -476,11 +491,25 @@ defmodule MishkaAutomation.Finding do
       description "It is open, and its work is still there: a run's own is over with the run, unless a person marked it as known."
     end
 
+    calculate :ended,
+              :boolean,
+              expr(not stands and (state == :open or over_why != :fixed)) do
+      public? true
+
+      description "Nothing repaired it, and it stands no more: a person let it through, or its run ended."
+    end
+
     calculate :keeps,
               :boolean,
               expr(stands and seen == :new and when_fails != :note and last_run.state == :waiting) do
       public? true
       description "It keeps the run that met it from going on."
+    end
+
+    calculate :repair, :map, FindingRepair do
+      public? true
+
+      description "What its check said in each round of the run that met it last (`rounds`), and the round that passed (`passed_in`)."
     end
   end
 

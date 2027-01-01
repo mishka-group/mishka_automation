@@ -9,6 +9,7 @@ defmodule MishkaAutomation.EvalCandidate do
   them (`MishkaAutomation.Evals.OfRun`), and it goes with them.
 
   `why` says how it came: `:run`, the person asked to read the workflow's runs ("Read your runs");
+  `:check`, a check found something in it (`MishkaAutomation.Evals.Candidates.of_finding/2`, #420);
   `:rejected` and `:changes`, a card was refused or sent back because the answer was wrong; `:picked`,
   an approval that fell in the random pick, the only ones a rate may be counted from
   (`MishkaAutomation.Evals.Source.Answers`).
@@ -224,9 +225,9 @@ defmodule MishkaAutomation.EvalCandidate do
       allow_nil? false
       public? true
       default :run
-      constraints one_of: [:run, :rejected, :changes, :picked]
+      constraints one_of: [:run, :check, :rejected, :changes, :picked]
 
-      description "How it came: from the workflow's runs, a refused or returned card, or the random pick of the approved ones."
+      description "How it came: from the workflow's runs, what a check found in one, a refused or returned card, or the random pick of the approved ones."
     end
 
     attribute :lesson, :boolean do

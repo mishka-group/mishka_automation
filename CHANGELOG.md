@@ -22,10 +22,46 @@
   - A check's drawer shows the newest findings of that check, and a pack's drawer shows its checks and its workflows by
     name. "See all its findings" opens the tab Findings with the check, the pack or the workflow named as a chip; its ×
     takes that filter alone away.
-  - Findings have the view Fixed. A finding that was repaired, let through or stopped with its run says so, and no longer
-    stands under New. A finding's drawer leads to its check, its pack, its workflow, its step and its run.
-  - An empty list says which view and which filter is empty, with a button to the next place to look.
+  - Findings have the views Fixed and Ended: what was repaired, and what a person let through or whose run ended. New,
+    Known, Fixed and Ended make up All. A finding's drawer leads to its check, its pack, its workflow, its step and its run.
+  - A check that two packs ask keeps its own name, and what it finds counts for it in both. Its address stays the same
+    when it gets another name.
+  - A card of a pack says how many findings of a check are new, or that they are all known. "Lessons proposed" counts as
+    waiting only what the tab Lessons lists under "Waiting for a yes".
+  - An open prompt version is in the address too, so Back closes it and a link opens it.
+  - An empty list says which view and which filter is empty, with a button to the next place to look. An address that
+    names a check, a pack, a workflow or a run that is not there says so.
+  - "Needs you now" stands under the loop: new findings that keep runs waiting, lessons that wait for a yes, prompts that
+    came through shadow, and checks that need a look, each a press from where you settle it. The tabs say how much waits
+    in them.
+  - "Checks that need a look" names the checks that people overrule often, that give no answer, that say yes and no of the
+    same work, that are slow or costly, and that never fail. Each says why, and what you can do.
+  - You can set one check of a pack for your site, a plugin's too: use it from Strict only, or let it only write down what
+    it finds. It asks why, keeps it beside the check, and can be taken back. A security check needs a second person.
+  - A pack and a check show their last 30 days: how often they were asked, failed first, were repaired in the same run, were
+    let pass by a person or gave no answer, and the time and money of it.
+  - A finding says in which round its step repaired it, with what the check said in each round. "Make it an example" puts
+    its run among those that wait to be read on its workflow's eval set.
+  - Findings are searched by what was said, and "+ Check", "+ Workflow" and "+ Pack" keep the list to one of them. A
+    finding leads to all that was found in its run. With many packs there is a box to find a pack or a check, and nine
+    are drawn at a time.
   - A plugin's section joins one of the tabs or has a tab of its own, and `"checks:sections"` is handed the tabs too.
+  - The learning loop shows last week under each of its numbers. Below it stands whether the work got better: how many
+    checked steps passed at the first try, this week and last, with what was repaired and which lessons were retired.
+  - Lessons are searched by their words, and "+ Workflow", "+ Step" and "Got worse" keep the list to some of them. The
+    place a lesson reaches is picked from a list that says what each place is.
+  - A lesson leads to its note in Knowledge and to the runs that read it, and the note's page leads back to the lesson.
+  - "What the checks cost and caught" adds up the last 30 days: how often checks were asked, failed first, were repaired in
+    the same run or let through by a person, and what it cost, with judges and trials on examples beside it.
+  - A lesson and a prompt version show how far they came: seen, proposed, tried on the examples, compared with today, a
+    person's yes, watched. A lesson that was not tried says why, with a button to make the first examples.
+  - Under the prompt versions stands what a change is tried on: the examples and where they came from, the runs that wait
+    to be read, and what evals cost this month. A judge's rule that only warns leads to where more answers are marked.
+  - An example of a workflow that fails leads to what could fix it: the lessons of the step, its prompt versions and what
+    its checks found.
+  - An agent reads the checks over the MCP hub: `checks.packs`, `checks.findings`, `checks.finding`, `checks.week`,
+    `lessons.active` (what a step, a workflow, a repository or a project reads now) and `lessons.read`, in the new group `checks`. With `lessons.propose` it proposes a lesson, which waits for a person. Approving
+    a lesson, marking a finding as known and weakening a check stay a person's.
 - A coding agent is told the approved lessons with its task (#422), as AI steps are: those of its step, its workflow, its
   repository, its project and the site. The step "Coding agent" has the switch "Read approved lessons", on as shipped. The
   page of the task lists them, and a retired one is not sent any more.
