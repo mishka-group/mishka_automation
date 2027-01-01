@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.HubAllSitesTest do
   require Ash.Query
 
   alias MishkaAutomation.Dev.Generator
-  alias MishkaAutomation.Hub.{Call, RuleRows, Rules}
+  alias MishkaAutomation.Hub.{Call, Numbers, RuleRows, Rules}
   alias MishkaAutomation.Hub.Page.{Facts, McpPage}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.{HubCall, HubServer, HubSiteRule, People, Scope}
@@ -124,6 +124,7 @@ defmodule MishkaAutomationWeb.HubAllSitesTest do
     end
 
     assert Scope.on_site(ctx.site_admin, ctx.other.id) == ctx.site_admin
+    assert Numbers.scope(ctx.site_admin, nil) == nil
 
     for master <- [ctx.master], site <- [ctx.site, ctx.other] do
       assert %{site_id: site_id} = Scope.on_site(master, site.id)
@@ -185,8 +186,7 @@ defmodule MishkaAutomationWeb.HubAllSitesTest do
       key!(ctx, admin, site, "more-#{n}")
     end
 
-    {%{users: five}, more} = queries(read)
-    assert length(five) == 5
+    {%{users: [_, _, _, _, _]}, more} = queries(read)
     assert length(more) == length(two)
   end
 
