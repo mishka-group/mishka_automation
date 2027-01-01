@@ -160,6 +160,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **The cost of one connection a call is not measured.** A public provider's call opens its own, with its TLS handshake; the measurement of 500 calls at once (#417) ran without TLS. `ai/call/net.ex`
 
 - [ ] **A deploy with many calls out is measured in one VM only** (#417): after the cut of 200 agents most began again 9 seconds late, and the cause is not known. Measure one cut where the new server is a new VM. `engine/door.ex`, `engine/restart.ex`
+- [ ] **A job over its site's "Steps at once" looks again after 5 seconds, always** (#417), also when a place is free after one. With slow steps a site's runs wait longer than they need. Look again after 1, 2 and then 5 seconds, and measure it with slow steps. Issue: [#415](https://github.com/mishka-group/mishka_automation/issues/415). `engine/limits.ex`
 
 ## The AI steps
 

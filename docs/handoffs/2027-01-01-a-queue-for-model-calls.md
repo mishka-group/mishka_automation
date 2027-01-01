@@ -18,6 +18,11 @@
 - The touched tests pass here, the full suite on GitHub.
 - Measured by hand with a slow model server, a pool of 10 and no real model; the table is in #417. 500 agents at once on
   one server: 24 calls begun in a second at most, 95 of 100 plain runs under 60 ms, no usage row lost.
+- Thirty minutes with 200 calls out: memory and processes did not grow.
+- On a full processor, 95 of 100 plain runs took at most 839 ms with no agent, 1,257 ms with 50 calls out (the line was
+  1,258, so it holds only just) and 738 ms with 20. On master as it was, 11 of 64 ended within the minute.
+- What slowed the plain runs there first was not the queue: each call read the whole catalog of `llm_db` twice to match its
+  provider's address. `AI.Provider.listed_at/1` keeps the addresses now.
 
 ## Files for agents
 
@@ -31,6 +36,7 @@ The two rows of 2027-01-01 about many agents at once in [../../FRICTION.md](../.
 ## Next
 
 - #429: a model server inside the network answers 8 calls of a server at a time.
+- A job over its site's "Steps at once" looks again after 5 seconds, always: after 1, 2 and then 5 (#415).
 - The cost of one connection a call, with TLS, is not measured (`TODO.md`, "The model call").
 - 500 runs of one workflow at a time: its choices end at 100.
 
