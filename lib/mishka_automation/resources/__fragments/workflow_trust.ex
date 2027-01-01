@@ -55,9 +55,15 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       runs it.
     * `:drop_after_failures`: a run of it ended (`:run_ended`, after commit, `AshOban.Signals`);
       when its last runs at this level ended failed in a row as often as its site says
-      (`MishkaAutomation.Workflow.Trust.rule/1`, `drop_after`), it drops one level by itself with
+      (`MishkaAutomation.Workflow.Trust.rule_of/1`, `drop_after`), it drops one level by itself with
       `:drop_for_failures` (`MishkaAutomation.Resources.Actions.DropAfterFailures`). Only the
       signal runs it.
+
+    * `:set_trust_rule` (`:master_set_trust_rule`): whoever may change its settings gives it its own rule
+      (`trust_rule`), or its site's again; a number easier than the site's takes who may raise anyway, a
+      reason and a workflow that is not failing (`MishkaAutomation.Resources.Changes.SetTrustRule`). It
+      holds at once, with no publish, and its ledger keeps a `rule` line. The level, the count so far and
+      an open request stay as they are. A copy and a template start with the site's rule.
 
   Each one that changes the level emits `:level_changed` (`MishkaAutomation.Engine.Signals`), so
   the ledger keeps it with who, why and the evidence.
@@ -78,6 +84,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+  @archived dgettext_noop(
+              "errors",
+              "It is archived, so it can't be changed. Bring it back first."
+            )
 
   oban do
     triggers do
@@ -229,6 +239,54 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
         where: [changing(:level)]
     end
 
+    update :set_trust_rule do
+      description "Gives it its own rule (when it may ask to go up, and when it drops), or its site's again."
+      require_atomic? false
+      validate {TenantContext, require_master: false}
+
+      argument :rule, :map do
+        description "The four numbers together: `runs`, `in_a_row`, `drop_after` and `drop_checks`; nil for the site's rule."
+      end
+
+      argument :reason, :string,
+        constraints: [max_length: 500],
+        description: "Why; needed when a number is easier than the site's."
+
+      argument :evidence, :map, public?: false
+      validate attribute_does_not_equal(:state, :archived), message: @archived
+      change Changes.SetTrustRule
+
+      emit MishkaAutomation.Engine.Signals, :level_changed,
+        fields: [workflow_id: :id, workflow_name: :name],
+        values: LevelChanged.by_person(:rule, [:reason, :evidence]),
+        where: [changing(:trust_rule)]
+    end
+
+    update :master_set_trust_rule do
+      description "Gives it its own rule (when it may ask to go up, and when it drops), or its site's again, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+
+      argument :rule, :map do
+        description "The four numbers together: `runs`, `in_a_row`, `drop_after` and `drop_checks`; nil for the site's rule."
+      end
+
+      argument :reason, :string,
+        constraints: [max_length: 500],
+        description: "Why; needed when a number is easier than the site's."
+
+      argument :evidence, :map, public?: false
+      validate attribute_does_not_equal(:state, :archived), message: @archived
+      change Changes.SetTrustRule
+
+      emit MishkaAutomation.Engine.Signals, :level_changed,
+        fields: [workflow_id: :id, workflow_name: :name],
+        values: LevelChanged.by_person(:rule, [:reason, :evidence]),
+        where: [changing(:trust_rule)]
+    end
+
     update :drop_level do
       description "Its raise ended: it drops one level by itself."
       require_atomic? false
@@ -310,6 +368,12 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       authorize_if {ProjectRole, role: :publisher}
     end
 
+    policy action([:set_trust_rule, :master_set_trust_rule]) do
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :publisher}
+    end
+
     policy action([:raise_level, :master_raise_level]) do
       authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
@@ -333,6 +397,12 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
     attribute :level_until, :utc_datetime_usec do
       public? true
       description "When its raise ends and it drops one level; nil when no raise is running."
+    end
+
+    attribute :trust_rule, :map do
+      public? true
+
+      description "Its own rule, the four numbers of `MishkaAutomation.Workflow.TrustRule`, which win over its site's; nil while it goes by the site's."
     end
   end
 

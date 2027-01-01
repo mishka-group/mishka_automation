@@ -69,7 +69,7 @@ defmodule MishkaAutomationWeb.Trust.Request do
   def summary(card) do
     decision = card.decision || %{}
     workflow = Map.get(card, :workflow)
-    rule = Trust.rule(card.site_id)
+    rule = Trust.rule_of(workflow || %{site_id: card.site_id, trust_rule: nil})
     evidence = evidence(workflow)
     numbers = Trust.numbers(evidence)
     recorded = decision["evidence"] || %{}

@@ -104,7 +104,7 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
 
       {_well, {:ok, recorded}} ->
         measured
-        |> Trust.missing(recorded, Trust.rule(workflow.site_id), level)
+        |> Trust.missing(recorded, Trust.rule_of(workflow), level)
         |> check(changeset, actor)
 
       {_well, {:error, message}} ->

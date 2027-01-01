@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Resources.Preparations.RequestRows do
   alias MishkaAutomation.Workflow.Trust
 
   @select [:id, :site_id, :workflow_id, :purpose, :state, :decision, :until, :inserted_at]
-  @workflow [:id, :site_id, :project_id, :name, :level, :state]
+  @workflow [:id, :site_id, :project_id, :name, :level, :state, :trust_rule]
 
   @impl true
   def prepare(query, _opts, context) do

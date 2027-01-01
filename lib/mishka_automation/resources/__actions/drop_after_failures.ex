@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Resources.Actions.DropAfterFailures do
   @moduledoc """
   `MishkaAutomation.Workflow`'s `:drop_after_failures`: a run of the workflow ended
   (`:run_ended`, after commit). When its last runs at this level ended failed in a row as often as
-  its site says (`MishkaAutomation.Workflow.Trust.rule/1`, `drop_after`, 3 unless set), it drops one
+  its rule says (`MishkaAutomation.Workflow.Trust.rule_of/1`, `drop_after`, 3 unless set), it drops one
   level by itself (`:drop_for_failures`), and the ledger keeps the drop as it keeps a person's
   lower, with nobody as its maker and the why "By itself: 3 runs in a row failed."
   (`MishkaAutomation.Resources.Changes.DropLevel`).
@@ -18,7 +18,8 @@ defmodule MishkaAutomation.Resources.Actions.DropAfterFailures do
   counts from. A workflow at level 1 stays where it is. After a drop the row starts again, so the
   next drop takes as many new failures.
 
-  One read for most ends: the newest finished runs of the workflow. Only when they all failed is
+  One read for a run that ended well: the newest finished runs of the workflow, as many as a rule may ask
+  for. When the newest failed, one more by its id for its level and its rule, and only when enough did is
   the workflow locked (`FOR UPDATE`, so two runs ending at once drop it once) with its
   `level_since`, and the row read again from then, then the drop written.
 
@@ -34,7 +35,7 @@ defmodule MishkaAutomation.Resources.Actions.DropAfterFailures do
   require Ash.Query
 
   alias MishkaAutomation.{Run, Workflow}
-  alias MishkaAutomation.Workflow.Trust
+  alias MishkaAutomation.Workflow.{Trust, TrustRule}
 
   @dropped [:mishka_cms, :automation_level, :dropped_by_failures]
 
@@ -45,19 +46,29 @@ defmodule MishkaAutomation.Resources.Actions.DropAfterFailures do
   @impl Ash.Resource.Actions.Implementation
   def run(%{arguments: %{signal: %{workflow_id: id}}, tenant: site_id}, _opts, _context)
       when is_binary(site_id) do
-    rule = Trust.rule(site_id)
-
-    case all_failed?(id, site_id, rule.drop_after, nil) do
-      true -> locked(id, site_id, rule.drop_after)
-      false -> :ok
+    with failed when failed > 0 <- failed_in_a_row(id, site_id, nil),
+         %{level: level} = workflow when level > 1 <- ruled(id, site_id),
+         true <- failed >= Trust.rule_of(workflow).drop_after do
+      locked(id, site_id)
+    else
+      _stays -> :ok
     end
   end
 
   def run(_input, _opts, _context), do: :ok
 
-  defp locked(id, site_id, failed) do
+  defp ruled(id, site_id) do
+    Workflow
+    |> Ash.Query.for_read(:engine_read, %{}, authorize?: false, tenant: site_id)
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.select([:id, :site_id, :level, :trust_rule])
+    |> Ash.read_one!(authorize?: false, tenant: site_id)
+  end
+
+  defp locked(id, site_id) do
     with {:ok, %{level: level} = workflow} when level > 1 <- to_drop(id, site_id),
-         true <- all_failed?(id, site_id, failed, workflow.level_since),
+         failed = failed_in_a_row(id, site_id, workflow.level_since),
+         true <- failed >= Trust.rule_of(workflow).drop_after,
          {:ok, _dropped} <- drop(workflow, failed) do
       :telemetry.execute(@dropped, %{count: 1}, %{
         site_id: site_id,
@@ -84,9 +95,11 @@ defmodule MishkaAutomation.Resources.Actions.DropAfterFailures do
     |> Ash.read_one(authorize?: false, tenant: site_id)
   end
 
-  # Whether the newest `count` finished runs (succeeded or failed, at this level when `since` is
-  # given) are `count` and all failed, newest first by when they started.
-  defp all_failed?(id, site_id, count, since) do
+  # How many of the newest finished runs (succeeded or failed, at this level when `since` is given)
+  # failed in a row, the newest first by when they started: as many as a rule may ask for at most.
+  defp failed_in_a_row(id, site_id, since) do
+    _least..most//_step = TrustRule.range(:drop_after)
+
     Run
     |> Ash.Query.for_read(:read_any, %{}, authorize?: false, tenant: site_id)
     |> Ash.Query.filter(
@@ -94,10 +107,13 @@ defmodule MishkaAutomation.Resources.Actions.DropAfterFailures do
     )
     |> after_change(since)
     |> Ash.Query.sort(inserted_at: :desc)
-    |> Ash.Query.limit(count)
+    |> Ash.Query.limit(most)
     |> Ash.Query.select([:state])
     |> Ash.read!(authorize?: false, tenant: site_id)
-    |> then(&(length(&1) == count and Enum.all?(&1, fn run -> run.state == :failed end)))
+    |> Enum.reduce_while(0, fn
+      %{state: :failed}, count -> {:cont, count + 1}
+      _ended_well, count -> {:halt, count}
+    end)
   end
 
   defp after_change(query, nil), do: query
