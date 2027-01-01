@@ -36,8 +36,11 @@ its one call as any other step is.
 **A deploy, or any other normal stop.** The server first finishes what it can: a step at work goes on, and
 no new one begins there. A step that is still at work 8 seconds later is cut, as in the table's second row, and
 the server that starts takes the run on at once. This uses up none of the step's tries, and the run's log says "The
-server stopped while "{step}" worked. The run goes on from there." A model that was cut in its answer is asked, and paid,
-again.
+server stopped while "{step}" worked. The run goes on from there."
+
+A step that waits for a model gets more: all of Oban's grace, less two seconds (13 seconds unless the host set another).
+A model that was cut in its answer all the same is asked, and paid, again. An agent's turn says so, "asked again", and
+so does the run's log. A call that had not gone out yet, because many began at once, is put back and costs nothing.
 
 This needs a CMS that starts `MishkaCmsCore.Supervision.children(:caches)` before Oban in its application's children. In
 one that starts Oban first, a step that ends while the server stops loses its settings and fails there; Automation

@@ -156,6 +156,9 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 - [ ] **Anthropic's server-side fallback on a stream:** text and typed output send `fallbacks: "default"` (`ai/call/wire.ex`); a stream and an agent's turn fall back on the job's fallback only, until ReqLLM can send the field and keeps `usage.iterations` and the `fallback` block of a stream. No recorded Opus answer yet, on purpose (no real call). Issue: [#384](https://github.com/mishka-group/mishka_automation/issues/384).
 
+- [ ] **A model server inside the site's own network answers 8 calls of a server at a time,** whatever "Model calls at once" says: ReqLLM's pool for such a host is fixed at 8. Issue: [#429](https://github.com/mishka-group/mishka_automation/issues/429). `ai/call/net.ex`
+- [ ] **The cost of one connection a call is not measured.** A public provider's call opens its own, with its TLS handshake; the measurement of 500 calls at once (#417) ran without TLS. `ai/call/net.ex`
+
 ## The AI steps
 
 - [ ] **Four forms still ask "Discard your changes?" after only their opening choice,** with every mishka_gervaz: the same form also edits what is kept, where that choice is a change, and `marks_dirty` is one value for both. "Add a server" `kind`, `auth`; "Connect" (a connection) `kind`; a trigger `kind`, `how_often`; a workflow's example `typed`. Done when gervaz takes `marks_dirty` apart for a new and a saved record. `resources/__fragments/{hub_server,connection}_admin.ex`, `triggers/trigger_form.ex`, `evals/__page/workflow_case_form.ex`

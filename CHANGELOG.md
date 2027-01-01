@@ -32,6 +32,17 @@
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
+- Agents that wait for their model no longer hold up a site's other work. They count under a limit of their own, "Model calls
+  at once on this site" (20 unless set, Settings, Limits), and "Steps at once" counts only the steps that do work. Before,
+  four agents that were thinking stopped every other run of their site.
+- A master sets "Model calls at once on each server" (50 unless set) in Limits on All sites, with the number advised for
+  that server's database beside it.
+- After a deploy the agents begin again one after another, so pages and other runs stay fast, and a model's answer gets more
+  time to end before the server stops.
+- The Turns tab says "Turn 3: waiting for the model, 12 s" while an agent's model is asked. When a deploy or a lost server cut
+  the call, the turn says "asked again", the run's log says it may have been paid, and the Cost tab has a line for it.
+- The Control room says how many model calls are out now of the site's limit, and how long the next one waits when the
+  servers are full.
 - The pages say plainly what each level does and what opens the next one. In New workflow, and in a new coding task,
   levels 3 and 4 say "Opens after 30 runs at level 2, the last 20 all good. Then a person says yes.", in the numbers of the
   site's own rule. Each card has an example, and a help under them tells what a good run is. Level 3 says that today it
