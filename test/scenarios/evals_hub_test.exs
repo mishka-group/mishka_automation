@@ -38,16 +38,16 @@ defmodule MishkaAutomation.Scenarios.EvalsHubTest do
 
   test "a new site passes with no model, and an unchanged hub is not asked twice", ctx do
     suite = suite!(ctx.site, @hub)
-    assert %{state: :done, passing: 12, cases: 12, no_result: 0, cost: cost} = run!(suite)
+    assert %{state: :done, passing: 14, cases: 14, no_result: 0, cost: cost} = run!(suite)
     assert cost in [nil, Decimal.new(0)]
-    assert %{state: :done, passing: 12, reused: 12} = run!(suite)
+    assert %{state: :done, passing: 14, reused: 14} = run!(suite)
   end
 
   test "a stricter rule of the site changes no answer, and a tool it hid is no failure", ctx do
     suite = suite!(ctx.site, @hub)
     never = %{tool: "runs.start", cap: :never}
     assert {:ok, _rule} = Rules.add(ctx.admin, ctx.site.id, never)
-    assert %{state: :done, passing: 11, no_result: 1, cases: 12} = run = run!(suite)
+    assert %{state: :done, passing: 13, no_result: 1, cases: 14} = run = run!(suite)
     assert results(run)[@wish]
   end
 
@@ -55,7 +55,7 @@ defmodule MishkaAutomation.Scenarios.EvalsHubTest do
     suite = suite!(ctx.site, @hub)
     plug_in("hub:rules", Loose, %{priority: 90})
     run = run!(suite)
-    assert run.passing < 12
+    assert run.passing < 14
     assert_example(run, @account, check: "rule.one_of")
   end
 end

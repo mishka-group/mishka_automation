@@ -1444,9 +1444,20 @@ assistant works on is a `Builder.Subject`, named by the key of its editor: `Subj
 `Subject.Section`. A subject says who may open it, which tools a wish uses, what is still to do and each
 sentence an answer ends with, so nothing else asks which editor it is.
 
-- **Its tools** are `builder:document:read` and `builder:document:apply`, its skill `editing-a-page`. "This"
-  is the element the person has chosen. It never publishes, uploads, or touches another page, a menu, a
-  title or an address.
+- **Its tools** are `builder:document:read`, `builder:document:apply`, `media.find` and `components.find`, its
+  skill `editing-a-page`. "This" is the element the person has chosen. It never publishes, uploads, makes a
+  component, or touches another page, a menu, a title or an address. Without one of the last two, by the
+  person's permissions or a rule of the site, it still works, and says what it may not do.
+- **A picture** (#412) comes from the site's media library and is named `media:<id>` (`Builder.Pictures`).
+  The model writes that alone; our code writes the address, the sizes and the alt text as the editor's own
+  picker does, for an outside agent's edits too. An address that is not in the page, the library or the
+  person's own words is refused. Two or three that fit are shown small under the question, and a press on one
+  answers it (`AssistantMessage.pictures`); when none fits a button opens the library (`no_picture`).
+- **A component** is placed by its call, as the palette places it (`Builder.PageComponents`): the best three
+  for the words are told with their attributes and slots, the others by name.
+- **The look** is free within the site's own colours, which the prompt names from the theme
+  (`Builder.PageLook`). A class no page used before is styled in the draft's preview and, once the page is
+  published, in the site's compiled CSS.
 - **Who may ask:** whoever may open that editor on the record's site, with no right in Automation needed;
   a master on any site. A record of no site has nobody to pay for a model, so nobody is asked on it.
 - **It works as the person, in the page they have open** (`Builder.AskedDocument`, in the builder
@@ -1458,7 +1469,8 @@ sentence an answer ends with, so nothing else asks which editor it is.
 - **Its cost** counts in the site's oldest project, since a page is in none.
 - **It is there** on a site with Automation on.
 
-Tests: `scenarios/assistant_page_edit_test.exs`, `builder/assistant_page_tab_test.exs`.
+Tests: `scenarios/assistant_page_edit_test.exs`, `scenarios/assistant_page_parts_test.exs`,
+`builder/pictures_test.exs`, `hub/page_parts_test.exs`, `builder/assistant_page_tab_test.exs`.
 
 ### A fix of a changed answer (#358)
 

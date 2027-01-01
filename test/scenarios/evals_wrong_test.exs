@@ -24,8 +24,8 @@ defmodule MishkaAutomation.Scenarios.EvalsWrongTest do
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Install.Extensions
 
-  @wish "The words of a wish find the tool that starts a workflow"
-  @why "We start workflows by hand here."
+  @wish "A question about the workflows finds their list"
+  @why "We keep our workflows by hand here."
 
   setup ctx do
     :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
@@ -57,15 +57,15 @@ defmodule MishkaAutomation.Scenarios.EvalsWrongTest do
     do: Scope.update(kase, :mark_wrong, %{wrong_why: why}, actor)
 
   test "one marked as wrong is in the list and in no run and no number, until it is right", ctx do
-    assert %{cases: 12, passing: 12} = run!(ctx.suite)
+    assert %{cases: 14, passing: 14} = run!(ctx.suite)
     before = Overview.numbers(ctx.admin).cases.all
 
     assert {:ok, %{wrong_at: %DateTime{}, wrong_why: @why}} =
              ctx.suite |> kase() |> mark(ctx.admin)
 
-    assert counted(ctx.suite) == 11
+    assert counted(ctx.suite) == 13
     assert Overview.numbers(ctx.admin).cases.all == before - 1
-    assert %{state: :done, cases: 11, passing: 11} = run!(ctx.suite)
+    assert %{state: :done, cases: 13, passing: 13} = run!(ctx.suite)
 
     # Asked alone it is not there to be run.
     assert {:error, _error} =
@@ -78,7 +78,7 @@ defmodule MishkaAutomation.Scenarios.EvalsWrongTest do
     assert {:ok, %{wrong_at: nil, wrong_why: nil}} =
              Scope.update(kase(ctx.suite), :mark_right, %{}, ctx.admin)
 
-    assert %{cases: 12, passing: 12} = run!(ctx.suite)
+    assert %{cases: 14, passing: 14} = run!(ctx.suite)
   end
 
   test "one its source writes anew counts again", ctx do
@@ -90,7 +90,7 @@ defmodule MishkaAutomation.Scenarios.EvalsWrongTest do
 
     :ok = Shipped.in_step(ctx.suite)
 
-    assert %{wrong_at: nil, wrong_why: nil, input: %{"words" => "start a workflow"}} =
+    assert %{wrong_at: nil, wrong_why: nil, input: %{"words" => "list workflows"}} =
              kase(ctx.suite)
   end
 

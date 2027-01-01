@@ -1055,6 +1055,20 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
            )
   end
 
+  test "the head leads to Projects for who may open them, and nobody else", ctx do
+    projects = "[data-testid=workflows-open-projects][href='#{Routes.projects_path()}']"
+
+    keeper =
+      create_user_with_permissions!([@area, "admin:dashboard:automation:project"],
+        site_id: ctx.site.id
+      )
+
+    reader = create_user_with_permissions!([@area], site_id: ctx.site.id)
+
+    assert build_conn_for_host() |> log_in(keeper) |> open() |> has_element?(projects)
+    refute build_conn_for_host() |> log_in(reader) |> open() |> has_element?(projects)
+  end
+
   test "a role given while the page is open brings the button without a reload", ctx do
     person = create_user_with_permissions!([@area], site_id: ctx.site.id)
     view = open(log_in(build_conn_for_host(), person))
