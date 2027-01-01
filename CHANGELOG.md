@@ -139,6 +139,9 @@
   sheet by hand gets it from the assistant too, also without the permission for the library.
   An address of a picture nobody gave is refused. An agent connected to the site finds both with `media.find` and
   `components.find`. Before, the assistant could place no picture and copied a component's markup.
+- The page assistant sets the title, the description and the share picture of the page you have open, when you ask for it.
+  They go into the page's draft, nobody outside sees them before a publish, and "Take it back" under the answer puts back
+  what stood there, but for what somebody changed since.
 - The page assistant's answers are easier to read: one line for the new look of a part, no ids, and the media library is
   offered only when no picture was found. A picture it places loads the file that fits its place, not always the widest.
 - Knowledge reads a note's Markdown as GitHub does: a title with a line under it, a quote, indented code, a dividing line,

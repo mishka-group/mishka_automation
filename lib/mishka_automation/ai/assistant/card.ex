@@ -30,7 +30,6 @@ defmodule MishkaAutomation.AI.Assistant.Card do
 
   alias MishkaAutomation.AI.Ask
   alias MishkaAutomation.{AssistantMessage, People, Scope, Wait}
-  alias MishkaAutomation.Builder.Subject.Section
   alias MishkaAutomation.Decisions.{Audience, Refused}
   alias MishkaAutomation.Decisions.People, as: Answering
   alias MishkaAutomation.Hub.Asked
@@ -50,19 +49,7 @@ defmodule MishkaAutomation.AI.Assistant.Card do
 
   @doc "Whether a call of the run `run_id` may ask a person: the run answers a message in the page editor."
   @spec asks?(String.t() | nil, String.t() | nil) :: boolean()
-  def asks?(run_id, site_id), do: answering(run_id, site_id) != nil
-
-  defp answering(run_id, site_id) when is_binary(run_id) and is_binary(site_id) do
-    with %{state: :working, document_kind: kind} = message <-
-           AssistantMessage.of_run(run_id, site_id),
-         true <- kind in Section.kinds() do
-      message
-    else
-      _another_run -> nil
-    end
-  end
-
-  defp answering(_run_id, _site_id), do: nil
+  def asks?(run_id, site_id), do: AssistantMessage.on_a_page(run_id, site_id) != nil
 
   @doc """
   What the card of an agent step that asks for the tools `names` says otherwise when its run answers a
@@ -71,7 +58,7 @@ defmodule MishkaAutomation.AI.Assistant.Card do
   """
   @spec words(map(), [String.t()]) :: map()
   def words(%{sandbox: true, actor: person} = context, names) do
-    case answering(context[:run_id], context[:site_id]) do
+    case AssistantMessage.on_a_page(context[:run_id], context[:site_id]) do
       nil ->
         %{}
 

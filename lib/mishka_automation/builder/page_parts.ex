@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Builder.PageParts do
   @moduledoc """
-  What an agent may put on a page of the site it works on (#412), two reads that the hub offers as tools
+  What an agent may put on a page of the site it works on (#412), which the hub offers as tools
   (`MishkaAutomation.Hooks.HubTools`) and the assistant of the page editor has beside the editor's own
   (`MishkaAutomation.AI.Assistant`):
 
@@ -12,12 +12,14 @@ defmodule MishkaAutomation.Builder.PageParts do
   |---|---|---|
   | `:read_pictures` | `media.find` | `MishkaAutomation.Builder.Pictures.search/2` |
   | `:read_components` | `components.find` | `MishkaAutomation.Builder.PageComponents.search/2` |
+  | `:write_details` | `page.details` | `MishkaAutomation.Builder.PageDetails.run/2` |
 
-  Both read as the caller, on the caller's site: a site user's own, a master's the one the call names.
+  Each works as the caller, on the caller's site: a site user's own, a master's the one the call names.
+  `:write_details` is the assistant's alone: it writes the page its person has open.
   """
   use Ash.Resource, domain: MishkaAutomation
 
-  alias MishkaAutomation.Builder.{PageComponents, Pictures}
+  alias MishkaAutomation.Builder.{PageComponents, PageDetails, Pictures}
 
   actions do
     action :read_pictures, :map do
@@ -45,7 +47,33 @@ defmodule MishkaAutomation.Builder.PageParts do
         PageComponents.search(arguments[:words], of(context))
       end
     end
+
+    action :write_details, :map do
+      description "Sets the title, the description or the share picture of the page the person has open, in its draft: send only what changes. With none of them it answers how they stand."
+
+      argument :title, :string do
+        description "What the page is called, up to 200 letters."
+        constraints max_length: 200
+      end
+
+      argument :description, :string do
+        description "What a search result says under the title: one or two sentences, up to 500 letters."
+        constraints max_length: 500
+      end
+
+      argument :picture, :string do
+        description "The picture shown when the page is shared: media:<id> as media.find answered it."
+        constraints max_length: 200
+      end
+
+      run fn %{arguments: arguments} = input, context ->
+        PageDetails.run(arguments, Map.put(of(context), :origin, origin(input)))
+      end
+    end
   end
+
+  defp origin(%{context: %{shared: %{automation_origin: %{} = origin}}}), do: origin
+  defp origin(_no_run), do: %{}
 
   # A site user's own site, whatever tenant is named.
   defp of(%{actor: actor, tenant: tenant}),

@@ -62,6 +62,7 @@ defmodule MishkaAutomation.AssistantMessage do
   require Ash.Query
 
   alias MishkaAutomation.Builder.Changed
+  alias MishkaAutomation.Builder.Subject.Section
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -177,6 +178,22 @@ defmodule MishkaAutomation.AssistantMessage do
       |> Ash.Query.for_read(:of_run, %{run_id: run_id}, tenant: site_id, authorize?: false)
       |> Ash.read_one!()
 
+  @doc """
+  The answer that works for the run `run_id` of `site_id` on a page, a layout, an error page or a component,
+  which is what the page editor's assistant works on; nil for any other run. One query, none without a run.
+  """
+  @spec on_a_page(String.t() | nil, String.t() | nil) :: t() | nil
+  def on_a_page(run_id, site_id) when is_binary(run_id) and is_binary(site_id) do
+    with %{state: :working, document_kind: kind} = answer <- of_run(run_id, site_id),
+         true <- kind in Section.kinds() do
+      answer
+    else
+      _another_run -> nil
+    end
+  end
+
+  def on_a_page(_run_id, _site_id), do: nil
+
   postgres do
     table "mishka_automation_assistant_messages"
     repo Application.compile_env!(:mishka_cms_core, :repo)
@@ -269,6 +286,53 @@ defmodule MishkaAutomation.AssistantMessage do
           tried: [],
           step_ids: Enum.uniq(step_ids ++ List.wrap(step_id))
         })
+      end
+    end
+
+    update :drafted do
+      description "It wrote to a draft beside the document itself: what changed, in words, and what stood there before."
+      require_atomic? false
+      argument :changed, {:array, :string}, allow_nil?: false
+      argument :draft, :map, allow_nil?: false
+
+      # Written twice, a draft keeps what stood there before the first of them.
+      change fn %{data: %{changed: changed, parts: parts, drafts: drafts}} = changeset,
+                _context ->
+        said = Ash.Changeset.get_argument(changeset, :changed)
+        draft = Ash.Changeset.get_argument(changeset, :draft)
+        was = Enum.find(drafts, draft, &(&1["draft_id"] == draft["draft_id"]))
+
+        kept = %{
+          draft
+          | "before" => Map.merge(draft["before"], was["before"]),
+            "after" => Map.merge(was["after"], draft["after"])
+        }
+
+        Ash.Changeset.force_change_attributes(changeset, %{
+          changed: changed ++ said,
+          parts: parts ++ Enum.map(said, fn _sentence -> %{} end),
+          tried: [],
+          drafts: Enum.reject(drafts, &(&1["draft_id"] == draft["draft_id"])) ++ [kept]
+        })
+      end
+    end
+
+    update :draft_back do
+      description "A person took back what it wrote to one of its drafts."
+      require_atomic? false
+      argument :draft_id, :uuid, allow_nil?: false
+
+      change fn %{data: %{drafts: drafts}} = changeset, _context ->
+        draft_id = Ash.Changeset.get_argument(changeset, :draft_id)
+
+        Ash.Changeset.force_change_attribute(
+          changeset,
+          :drafts,
+          Enum.map(
+            drafts,
+            &if(&1["draft_id"] == draft_id, do: Map.put(&1, "taken_back", true), else: &1)
+          )
+        )
       end
     end
 
@@ -491,6 +555,14 @@ defmodule MishkaAutomation.AssistantMessage do
       public? true
       default []
       description "The undo steps of the builder it made."
+    end
+
+    attribute :drafts, {:array, :map} do
+      allow_nil? false
+      public? true
+      default []
+
+      description "The drafts it wrote to beside the document itself: the `kind` and `id` of what each is of, its `draft_id`, the fields `before` and `after`, and whether a person has `taken_back` it."
     end
 
     attribute :taken_back, :boolean do

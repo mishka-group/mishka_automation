@@ -251,6 +251,26 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
     end
   end
 
+  test "a new title is told with its own Take it back, and one press puts the old one there",
+       ctx do
+    view = tab(ctx.admin, ctx.page)
+
+    AI.expect_call(
+      ctx.stand_in,
+      {:tool_call, "page-details", %{"input" => %{"title" => "Mugs by the sea"}}}
+    )
+
+    AI.expect_call(ctx.stand_in, {:text, "The title is new."})
+    asked!(view, "Call the page Mugs by the sea.")
+
+    assert has_element?(view, "[data-testid=assistant-changed]", "Mugs by the sea")
+    view |> element("[data-testid=assistant-draft-undo]") |> render_click()
+
+    settled(view)
+    assert has_element?(view, "[data-testid=assistant-draft-back]")
+    refute has_element?(view, "[data-testid=assistant-draft-undo]")
+  end
+
   test "a starter is written after what stands in the box, and sends nothing", ctx do
     view = tab(ctx.admin, ctx.page)
     chip = element(view, "[data-testid=assistant-chip]", "Make it responsive")
