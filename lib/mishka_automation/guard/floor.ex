@@ -11,11 +11,16 @@ defmodule MishkaAutomation.Guard.Floor do
   |---|---|
   | a model step with no tools | it runs |
   | an agent step with tools | it runs, and reads what whoever asked may read (`MishkaAutomation.Guard.Visitor`); each tool that changes something or reaches outside the site asks a person, at every level |
+  | a step that only reads | its level decides, unless those words choose the address it opens, or it hands them to a tool of an outside server: then it asks a person, at every level |
   | a step that changes the site and can be taken back | its level decides |
   | a step that reaches outside the site, cannot be taken back or has a risk class | it asks a person, at every level |
   | a step that reads typed answers alone | its level decides: they have no mark |
 
-  It is asked by the engine before a step (`way/4`), by an agent step before each call of a tool, and by the
+  Where the words go is what counts, not where they came from. An address is the choice of the site's people
+  when they gave its host, there or in another step of the workflow (`hosts/3`), or when it is the site's own: words in its path or its query then go to that
+  host and no further, since such a request follows no redirect to another one (`MishkaAutomation.StepType.Net`).
+
+  It is asked by the engine before a step (`way/3`), by an agent step before each call of a tool, and by the
   MCP hub's door for every call a run makes (`rules/1`, the source `:outside` of `MishkaAutomation.Hub.Rules`). It is
   only ever stricter: a tool a rule lets run alone asks, and one that is Never stays so.
 
@@ -34,9 +39,11 @@ defmodule MishkaAutomation.Guard.Floor do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Guard.Words
-  alias MishkaAutomation.Hub.Rule
-  alias MishkaAutomation.StepType.Helpers
+  alias MishkaAutomation.Hub.{Rule, Servers}
+  alias MishkaAutomation.StepType
+  alias MishkaAutomation.StepType.{Helpers, Net}
   alias MishkaAutomation.Trust.Gate
 
   @doc """
@@ -55,27 +62,103 @@ defmodule MishkaAutomation.Guard.Floor do
   def of_origin(%{touched: marks} = origin), do: unread(marks, origin[:vouched])
   def of_origin(_no_marks), do: []
 
-  @doc "Whether a step of `facts` (`MishkaAutomation.Trust.Gate.of/2`) asks a person once it read words from outside."
-  @spec holds?(Gate.facts()) :: boolean()
-  def holds?(%{risk_class: class}) when is_binary(class), do: true
-  def holds?(facts), do: Gate.kind(facts) in ["outside", "permanent"]
+  @typedoc """
+  When a step asks a person because of the words it read: `:never`, `:always` (any word of them), or only when
+  they choose its address or are among what it hands another server (`t:MishkaAutomation.StepType.reaches/0`).
+  """
+  @type hold :: :never | :always | {:address, String.t()} | {:sends, [String.t()]}
 
   @doc """
-  What the gate does with a step of `facts` that read `marks` nobody vouched for, where its level alone says
-  `way`: it asks unless a person saw the very values (`shown?`, called only then).
+  When `step` (as data), of `facts` (`MishkaAutomation.Trust.Gate.of/2`), asks a person because of words from
+  outside. No query.
   """
-  @spec way(way, Gate.facts(), [Words.mark()], (-> boolean())) :: way | :ask | :covered
-        when way: nil | :alone | :covered | :ask
-  def way(way, _facts, [], _shown?), do: way
-
-  def way(way, facts, _marks, shown?) when way in [:alone, :covered] do
-    case {holds?(facts), way} do
-      {false, way} -> way
-      {true, _way} -> if(shown?.(), do: :covered, else: :ask)
+  @spec hold(map(), Gate.facts()) :: hold()
+  def hold(step, facts) do
+    case holds?(facts) do
+      true -> :always
+      false -> of_reading(StepType.reaches(step))
     end
   end
 
-  def way(way, _facts, _marks, _shown?), do: way
+  defp of_reading({:address, text} = hold) when is_binary(text),
+    do: if(Net.host_paths(text) == [], do: :never, else: hold)
+
+  defp of_reading({:sends, [_one | _more]} = hold), do: hold
+  defp of_reading(_goes_nowhere), do: :never
+
+  defp holds?(%{risk_class: class}) when is_binary(class), do: true
+  defp holds?(facts), do: Gate.kind(facts) in ["outside", "permanent"]
+
+  @doc """
+  The marks nobody vouched for (`unread/2`) that hold a step of `hold`, `[]` when it goes by its level. `at` is what
+  it reads (`:given`), the marks it `:read`, those `:vouched` for, the `:steps` of its workflow and its `:site_id`. With
+  no value to read yet (`given` of `MishkaAutomation.Guard.Ahead`, `:ahead`), an address may go anywhere.
+  """
+  @spec held(hold(), %{
+          required(:given) => map(),
+          required(:read) => [Words.mark()],
+          required(:steps) => [map()],
+          required(:site_id) => String.t() | nil,
+          optional(:vouched) => [Words.mark()],
+          optional(:ahead) => boolean()
+        }) :: [Words.mark()]
+  def held(:never, _at), do: []
+  def held(_hold, %{read: []}), do: []
+  def held(:always, at), do: unread(at.read, at[:vouched])
+  def held({:sends, paths}, at), do: paths |> Words.at_paths(at.given) |> unread(at[:vouched])
+
+  def held({:address, text}, at) do
+    case text |> Net.host_paths() |> Words.at_paths(at.given) |> unread(at[:vouched]) do
+      [] -> []
+      marks -> if(at[:ahead] != true and authors?(text, at), do: [], else: marks)
+    end
+  end
+
+  # The address those words make is at a host the site's people chose, or the site's own.
+  defp authors?(text, %{given: given, steps: steps, site_id: site_id} = at) do
+    url = text |> Helpers.written(given) |> String.trim()
+    host = Net.host(url)
+
+    is_binary(host) and
+      (host in hosts(steps, given, at[:vouched]) or Origin.own_address?(url, site_id))
+  end
+
+  @doc """
+  The hosts the site's own people chose: those of the addresses `steps` (as data) open that no word of `given` from
+  outside chose, but for the marks `vouched` for.
+  """
+  @spec hosts([map()], map(), [Words.mark()] | nil) :: [String.t()]
+  def hosts(steps, given, vouched) do
+    for step <- steps,
+        {:address, text} when is_binary(text) <- [StepType.reaches(step)],
+        text |> Net.host_paths() |> Words.at_paths(given) |> unread(vouched) == [],
+        host = text |> Helpers.written(given) |> String.trim() |> Net.host(),
+        uniq: true,
+        do: host
+  end
+
+  @doc """
+  Whether a call to `text`, an address as its step wrote it, goes to its host and no further: words from outside nobody
+  vouched for are in it, and no person looked at it before the step ran (`:looked` of its `context`).
+  """
+  @spec stays?(String.t(), map(), map()) :: boolean()
+  def stays?(_text, _given, %{looked: true}), do: false
+
+  def stays?(text, given, context) do
+    vouched = context[:origin][:vouched]
+    text |> Helpers.placeholders() |> Words.at_paths(given) |> unread(vouched) != []
+  end
+
+  @doc """
+  What the gate does with a step that the marks `held` (`held/2`) hold, where its level alone says `way`: it
+  asks unless a person saw the very values (`shown?`, called only then).
+  """
+  @spec way(way, [Words.mark()], (-> boolean())) :: way | :ask | :covered
+        when way: nil | :alone | :covered | :ask
+  def way(way, [_one | _more], shown?) when way in [:alone, :covered],
+    do: if(shown?.(), do: :covered, else: :ask)
+
+  def way(way, _held, _shown?), do: way
 
   @doc """
   Whether the card of the approval step `human` showed every one of `paths` (`MishkaAutomation.Guard.Words.marked/2`) as
@@ -140,6 +223,13 @@ defmodule MishkaAutomation.Guard.Floor do
             risks: [:outside, :permanent],
             source: :outside,
             line: gettext_noop("The run read words from outside the site.")
+          },
+          %Rule{
+            tool: Servers.any_tool(),
+            cap: :ask,
+            risks: [:read],
+            source: :outside,
+            line: gettext_noop("The run read words from outside the site.")
           }
         ]
     end
@@ -147,23 +237,35 @@ defmodule MishkaAutomation.Guard.Floor do
 
   @doc """
   What a card adds when the floor is why it asks: the sentence that says so (`:why`) and that its person may
-  say "I read it, go on" (`:may_vouch`). Empty for no marks. `of` is `:step` or `:agent`, whose next calls ask.
+  say "I read it, go on" (`:may_vouch`). Empty for no marks. `of` is what holds the step (`hold/2`) or `:agent`, whose
+  next calls ask.
   """
-  @spec card([Words.mark()], :step | :agent) :: map()
-  def card(marks, of \\ :step)
+  @spec card([Words.mark()], hold() | :agent) :: map()
   def card([], _of), do: %{}
   def card(_marks, of), do: %{why: why(of), may_vouch: true}
-
-  defp why(:step),
-    do:
-      gettext(
-        "It uses words that came from outside the site, and it reaches outside the site or cannot be taken back. So a person looks at it first, at every level."
-      )
 
   defp why(:agent),
     do:
       gettext(
         "The agent read words that came from outside the site. So a person looks at each tool that changes something or reaches outside the site, at every level."
+      )
+
+  defp why({:address, _text}),
+    do:
+      gettext(
+        "Words from outside the site decide where this call goes. So a person looks at the address first, at every level."
+      )
+
+  defp why({:sends, _paths}),
+    do:
+      gettext(
+        "It hands words that came from outside the site to another server. So a person looks at them first, at every level."
+      )
+
+  defp why(_any_word),
+    do:
+      gettext(
+        "It uses words that came from outside the site, and it reaches outside the site or cannot be taken back. So a person looks at it first, at every level."
       )
 
   @doc "Why a run in memory ends at `step`: nobody can be asked there."

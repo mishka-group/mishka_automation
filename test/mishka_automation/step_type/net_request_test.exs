@@ -290,6 +290,18 @@ defmodule MishkaAutomation.StepType.NetRequestTest do
       assert_received {:resolved, "www.shop.example", :inet}
     end
 
+    test "to another host is not followed by a request that stays, and one to its own host is" do
+      moves!(%{
+        "http://shop.example/a" => "http://shop.example/b",
+        "http://shop.example/b" => "https://www.shop.example/c"
+      })
+
+      assert {:ok, %{status: 301}} = get("http://shop.example/a", %{stay: :answer})
+      assert {:refused, "Not there."} = get("http://shop.example/a", %{stay: "Not there."})
+      assert_received {:asked, "GET", "http://shop.example/b", _headers}
+      refute_received {:asked, "GET", "https://www.shop.example/c", _headers}
+    end
+
     test "is followed three times, not more" do
       moves!(for at <- 1..4, into: %{}, do: {"http://shop.example/#{at}", "/#{at + 1}"})
 
