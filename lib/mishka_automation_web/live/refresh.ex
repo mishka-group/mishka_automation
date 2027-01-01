@@ -35,7 +35,8 @@ defmodule MishkaAutomationWeb.Live.Refresh do
 
   @doc """
   Reads the page again with `read` (see the moduledoc): at once off the process, later when a read
-  runs or ran within `every/0`, or at once with `now: true` unless a read runs.
+  runs or ran within `every/0`. With `now: true`, as after a person's own change, at once, or as soon
+  as the read that runs has ended.
   """
   @spec refresh(
           Phoenix.LiveView.Socket.t(),
@@ -48,12 +49,22 @@ defmodule MishkaAutomationWeb.Live.Refresh do
     wait = wait(Map.get(assigns, :refreshed_at))
 
     cond do
-      Map.get(assigns, :refreshing?) == true -> assign(socket, :refresh_again?, true)
-      Keyword.get(opts, :now, false) or wait <= 0 -> start(socket, read)
-      is_reference(Map.get(assigns, :refresh_due)) -> socket
-      true -> assign(socket, :refresh_due, Process.send_after(self(), @due, wait))
+      Map.get(assigns, :refreshing?) == true ->
+        assign(socket, :refresh_again?, again(assigns, opts))
+
+      Keyword.get(opts, :now, false) or wait <= 0 ->
+        start(socket, read)
+
+      is_reference(Map.get(assigns, :refresh_due)) ->
+        socket
+
+      true ->
+        assign(socket, :refresh_due, Process.send_after(self(), @due, wait))
     end
   end
+
+  defp again(%{refresh_again?: :now}, _opts), do: :now
+  defp again(_assigns, opts), do: if(Keyword.get(opts, :now, false), do: :now, else: true)
 
   @doc "The read held back is due: it runs now, or after the read that runs."
   @spec due(Phoenix.LiveView.Socket.t(), (Phoenix.LiveView.Socket.t() -> (-> term()))) ::
@@ -64,20 +75,18 @@ defmodule MishkaAutomationWeb.Live.Refresh do
     |> refresh(read)
   end
 
-  @doc "A read ended: a change heard while it ran reads once more, within `every/0`."
+  @doc "A read ended: a change heard while it ran reads once more, within `every/0`, or at once when it was asked `now`."
   @spec refreshed(Phoenix.LiveView.Socket.t(), (Phoenix.LiveView.Socket.t() -> (-> term()))) ::
           Phoenix.LiveView.Socket.t()
   def refreshed(socket, read) do
-    again? = Map.get(socket.assigns, :refresh_again?) == true
+    again? = Map.get(socket.assigns, :refresh_again?, false)
+    new_socket = socket |> assign(:refreshing?, false) |> assign(:refresh_again?, false)
 
-    socket
-    |> assign(:refreshing?, false)
-    |> assign(:refresh_again?, false)
-    |> again(again?, read)
+    case again? do
+      false -> new_socket
+      when? -> refresh(new_socket, read, now: when? == :now)
+    end
   end
-
-  defp again(socket, true, read), do: refresh(socket, read)
-  defp again(socket, false, _read), do: socket
 
   defp wait(nil), do: 0
   defp wait(at), do: at + @every - now()

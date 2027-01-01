@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.AI.Builder.OwnerReach do
+defmodule MishkaAutomation.Builder.OwnerReach do
   @moduledoc """
   The tools a workflow's owner may not use (#304). A run nobody starts by hand (a schedule, an
   event, a webhook) acts as the owner (`MishkaAutomation.Resources.Actions.Fire`), so an agent step

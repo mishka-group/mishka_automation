@@ -468,8 +468,8 @@ defmodule MishkaAutomationWeb.Routes do
   def practice_path, do: "/admin/dashboard/automation/bots/channels/practice/chat"
 
   @doc """
-  The address of Checks and learning (#41), with its parameters in `query`: `lessons` (`proposed`,
-  `active`, `retired`), and those its other sections read.
+  The address of Checks and learning (#41), with its parameters in `query`: `tab` (`checks`,
+  `findings`, `lessons`, `prompts`), and those the sections of that tab read.
   """
   @spec checks_path(map() | keyword()) :: String.t()
   def checks_path(query \\ []) do
@@ -479,14 +479,23 @@ defmodule MishkaAutomationWeb.Routes do
     end
   end
 
+  @doc """
+  The tab `tab` of Checks and learning, with what its sections read in `query` (words by name). The
+  browser goes to the page's tabs, so what opened is in view.
+  """
+  @spec checks_tab_path(String.t(), %{optional(String.t()) => String.t() | nil}) :: String.t()
+  def checks_tab_path(tab, query \\ %{}),
+    do: query |> Map.put("tab", tab) |> checks_path() |> Kernel.<>("#checks-tabs")
+
   @doc "The versions and cases of the prompt of the step `step_id` of the workflow `id`, on Checks and learning (#25)."
   @spec prompt_versions_path(String.t(), String.t()) :: String.t()
   def prompt_versions_path(id, step_id),
-    do: checks_path(%{"prompt" => "#{id}:#{step_id}"}) <> "#prompt-versions"
+    do: checks_tab_path("prompts", %{"prompt" => "#{id}:#{step_id}"})
 
-  @doc "What the checks of the workflow `id` found, new and known, on Checks and learning (#41)."
+  @doc "What the checks of the workflow `id` found, whatever became of it, on Checks and learning (#41)."
   @spec findings_path(String.t()) :: String.t()
-  def findings_path(id), do: checks_path(findings: "all", workflow: id) <> "#findings"
+  def findings_path(id),
+    do: checks_tab_path("findings", %{"findings" => "all", "workflow" => id})
 
   @doc "The Evals page (#43, #329), with its view (`filter`) and search (`q`) when given."
   @spec evals_path(map() | keyword() | [{String.t(), String.t()}]) :: String.t()

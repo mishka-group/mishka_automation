@@ -4,9 +4,13 @@
 
 defmodule MishkaAutomation.Resources.Preparations.FindingRows do
   @moduledoc """
-  The findings that stand (`stands`), what the table of Checks and learning shows: those of `seen`,
-  of `check` and of `workflow_id` when given, new ones first, then the one met last, each with its run's number, its
-  workflow, its site and who marked it.
+  The findings the table of Checks and learning shows, those of `check`, `pack` and `workflow_id` when
+  given, each with its run's number, its workflow, its site and who marked it. `seen` says which:
+
+    * none: those that stand (`stands`), new ones first, then the one met last;
+    * `:new`, `:known`: of those;
+    * `:fixed`: those whose work has them no more, the one met last first;
+    * `:any`: every one that is kept, the one met last first.
   """
 
   use Ash.Resource.Preparation
@@ -16,24 +20,37 @@ defmodule MishkaAutomation.Resources.Preparations.FindingRows do
   @impl true
   def prepare(query, _opts, _context) do
     query
-    |> Ash.Query.filter(stands)
-    |> kept(:seen)
+    |> seen(Ash.Query.get_argument(query, :seen))
     |> kept(:check)
+    |> kept(:pack)
     |> kept(:workflow_id)
     |> Ash.Query.load([
       :keeps,
+      :stands,
       last_run: [:number, :state],
       workflow: [:name, :owner_id],
       known_by: [:name, :email],
       site: [:name]
     ])
-    |> Ash.Query.sort(seen: :desc, last_at: :desc, id: :desc)
   end
+
+  defp seen(query, :any), do: Ash.Query.sort(query, last_at: :desc, id: :desc)
+
+  defp seen(query, :fixed),
+    do: query |> Ash.Query.filter(state == :over and over_why == :fixed) |> seen(:any)
+
+  defp seen(query, nil),
+    do:
+      query
+      |> Ash.Query.filter(stands)
+      |> Ash.Query.sort(seen: :desc, last_at: :desc, id: :desc)
+
+  defp seen(query, seen), do: query |> Ash.Query.filter(seen == ^seen) |> seen(nil)
 
   defp kept(query, name) do
     case Ash.Query.get_argument(query, name) do
       nil -> query
-      value when name == :seen -> Ash.Query.filter(query, seen == ^value)
+      value when name == :pack -> Ash.Query.filter(query, pack == ^value)
       value when name == :workflow_id -> Ash.Query.filter(query, workflow_id == ^value)
       value -> Ash.Query.filter(query, check_name == ^value)
     end

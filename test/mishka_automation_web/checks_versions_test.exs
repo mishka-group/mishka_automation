@@ -41,7 +41,7 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
   defp as(user), do: log_in(build_conn_for_host(), user)
 
   defp open(conn, params \\ %{}) do
-    {:ok, view, _html} = live(conn, Routes.checks_path(params))
+    {:ok, view, _html} = live(conn, Routes.checks_path(Map.put(params, "tab", "prompts")))
     settled(view)
   end
 
@@ -450,7 +450,7 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
     |> render_change(%{"form" => %{"prompt" => "#{ctx.workflow.id}:write"}})
 
     settled(view)
-    assert_patched(view, Routes.checks_path(%{"prompt" => "#{ctx.workflow.id}:write"}))
+    assert_patched(view, Routes.checks_path(tab: "prompts", prompt: "#{ctx.workflow.id}:write"))
     assert has_element?(view, version(2))
 
     view = ctx.admin |> as() |> open(%{"prompt" => "gone:write"})
@@ -472,6 +472,6 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
     assert ctx.master_conn |> open() |> has_element?(version(1))
     AdminSite.keep(ctx.master, AdminSite.all())
     view = ctx.master |> as() |> open()
-    assert has_element?(view, "[data-testid=checks-versions-sites]")
+    assert has_element?(view, "[data-testid=checks-pick-site]")
   end
 end
