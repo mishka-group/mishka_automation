@@ -19,7 +19,8 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Signal
+  alias MishkaAutomation.{Signal, SiteClock}
+  alias MishkaAutomation.Test.Leaving
   alias MishkaAutomation.Triggers.TriggerForm
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -40,12 +41,6 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
       live(ctx.conn, "/admin/dashboard/automation/workflows/#{ctx.workflow.id}?tab=triggers")
 
     view
-  end
-
-  # A toast a component sends reaches the page one message later.
-  defp settled(view) do
-    render(view)
-    render(view)
   end
 
   defp form(view), do: view |> element("#trigger-window form")
@@ -139,7 +134,9 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
     assert has_element?(view, "[data-testid=record-tabs-triggers-count]", "2")
     assert has_element?(view, "[data-testid=trigger-from-builder]")
-    assert has_element?(view, "[data-testid=trigger-code]", "0 2 * * * · Etc/UTC")
+    code = view |> element("[data-testid=trigger-code]") |> render()
+    assert code =~ "0 2 * * * · #{SiteClock.zone_name("Etc/UTC")}"
+    refute code =~ "Etc/UTC"
     assert has_element?(view, "[data-testid=trigger-edit-builder]")
     refute has_element?(view, "[data-testid=trigger-remove]")
     assert has_element?(view, "[data-testid=trigger-by-hand]")
@@ -180,7 +177,40 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
     start_run!(%{workflow_id: ctx.workflow.id}, actor: ctx.admin, tenant: ctx.site.id)
 
-    refute has_element?(open(ctx), "[data-testid=trigger-last]", "last: never")
+    assert has_element?(open(ctx), "[data-testid=trigger-last]", words("last: just now"))
+  end
+
+  test "the starts of a paused workflow say that they start nothing", ctx do
+    last = "[data-testid=trigger-last]"
+    assert has_element?(open(ctx), last, "next:")
+
+    MishkaAutomation.pause_workflow!(ctx.workflow, %{}, actor: ctx.admin, tenant: ctx.site.id)
+    view = open(ctx)
+
+    assert has_element?(view, last, "paused: it starts nothing")
+    refute has_element?(view, last, "next:")
+    assert has_element?(view, "[data-testid=trigger-by-hand-on]", "paused: it starts nothing")
+  end
+
+  test "a workflow that runs in memory says when it last ran there", ctx do
+    %{workflow: workflow} = ctx
+    written = "UPDATE mishka_automation_workflows SET live_mode = 'memory' WHERE id = $1"
+    MishkaAutomation.Repo.query!(written, [Ecto.UUID.dump!(workflow.id)])
+    last = "[data-testid=trigger-last]"
+    assert has_element?(open(ctx), last, "last: never")
+
+    counts = %{workflow_id: workflow.id, node: "one", started: 2, ok: 2}
+
+    MishkaAutomation.MemoryStat
+    |> Ash.Changeset.for_create(
+      :write,
+      Map.put(counts, :minute, DateTime.add(DateTime.utc_now(:second), -2, :hour)),
+      tenant: workflow.site_id,
+      context: %{private: %{ash_oban?: true}}
+    )
+    |> Ash.create!()
+
+    assert has_element?(open(ctx), last, words("last run in memory: 2 hr. ago"))
   end
 
   test "a webhook is added; its secret is shown once on the address the server answers, port kept, then only its first characters",
@@ -195,7 +225,7 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     |> form()
     |> render_submit(%{"form" => %{"kind" => "webhook", "verify" => "hmac_sha256"}})
 
-    html = settled(view)
+    html = view |> settled() |> render()
 
     assert unmarked(html) =~ ~s(The trigger &quot;A webhook&quot; is saved.)
     refute has_element?(view, "#trigger-window form")
@@ -344,7 +374,7 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
     view |> element(card <> " [data-testid=trigger-new-secret]") |> render_click()
     view |> element("[data-testid=trigger-new-secret-confirm]") |> render_click()
-    html = settled(view)
+    html = view |> settled() |> render()
     assert html =~ "has a new secret. The old address and signature stopped."
 
     new_address = text(view, "[data-testid=triggers-secret-address]")
@@ -465,6 +495,18 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     refute has_element?(view, "#trigger-window input[value=manual]")
   end
 
+  test "Back to another tab, and off the page, asks over a typed trigger form", ctx do
+    path = "/admin/dashboard/automation/workflows/#{ctx.workflow.id}"
+
+    for {to, how} <- [{path, [patch: true]}, {"/admin/dashboard/automation/workflows", []}] do
+      view = open(ctx)
+      view |> element("[data-testid=triggers-add]") |> render_click()
+      refute Leaving.armed?(view)
+      view |> form() |> render_change(%{"form" => %{"kind" => "webhook"}})
+      Leaving.assert_window_held(view, to, "#trigger-window form", how)
+    end
+  end
+
   test "the form closes at once with nothing typed, and asks first when it holds changes", ctx do
     view = open(ctx)
     view |> element("[data-testid=triggers-add]") |> render_click()
@@ -498,19 +540,21 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
   test "a trigger is switched off and on, at once, with its toast", ctx do
     view = open(ctx)
     view |> element("[data-testid=trigger-switch]") |> render_click()
-    html = settled(view)
+    html = view |> settled() |> render()
 
     assert unmarked(html) =~ "is off. It starts nothing now."
     assert has_element?(view, "[data-testid=trigger-switch][aria-pressed=false]")
 
     view |> element("[data-testid=trigger-switch]") |> render_click()
-    assert unmarked(settled(view)) =~ ~s(The trigger &quot;Every night at 02:00&quot; is on.)
+
+    assert unmarked(render(settled(view))) =~
+             ~s(The trigger &quot;Every night at 02:00&quot; is on.)
   end
 
   test "Send a test starts a sandbox run and links to it", ctx do
     view = open(ctx)
     view |> element("[data-testid=trigger-test]") |> render_click()
-    html = settled(view)
+    html = view |> settled() |> render()
 
     assert html =~ "A test was sent. A sandbox run of"
     assert html =~ "Follow it"
@@ -538,7 +582,7 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
            )
 
     view |> element("[data-testid=trigger-remove-confirm]") |> render_click()
-    html = settled(view)
+    html = view |> settled() |> render()
     assert html =~ "was removed."
     refute has_element?(view, "[data-testid=trigger-#{trigger.id}]")
 

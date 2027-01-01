@@ -53,14 +53,6 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
     %{admin: admin, workflow: workflow}
   end
 
-  # A broadcast reaches the table through the kind's forwarder, and the table reads the rows it
-  # names in a burst of its own: each render waits for the messages sent before it.
-  defp settle(view) do
-    render(view)
-    render(view)
-    render_async(view)
-  end
-
   defp versions(view) do
     view
     |> render()
@@ -80,6 +72,32 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
     assert versions.key == "versions"
     assert drafts.editors == ["automation.workflow"]
     refute MishkaCmsCore.Builder.Descriptor.for_editor?(drafts, "page")
+  end
+
+  test "a site admin reads who saved a named draft", %{site: site, workflow: workflow} do
+    [one, other] =
+      for _person <- 1..2,
+          do: create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+
+    MishkaAutomation.WorkflowDraft
+    |> MishkaAutomation.Scope.create(
+      :save_as,
+      %{workflow_id: workflow.id, name: "Theirs", draft: @draft},
+      other,
+      site.id
+    )
+
+    {:ok, view, _html} =
+      live(log_in(build_conn_for_host(), one), Routes.builder_path(workflow.id))
+
+    render_click(view, "open_sheet", %{"tab" => "drafts"})
+    render_async(view)
+
+    assert has_element?(
+             view,
+             "[data-testid=builder-draft-row]",
+             MishkaAutomation.People.display(other)
+           )
   end
 
   test "a named draft saved from the builder shows in the Drafts tab", %{
@@ -129,8 +147,7 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
     |> form("[data-testid=builder-roll-back-ask] form", %{"form" => %{"reason" => "Two broke it"}})
     |> render_submit()
 
-    render(view)
-    render_async(view)
+    settled(view)
     assert unmarked(view |> element("#pb-kind-stage-pill") |> render()) =~ "v3 live"
   end
 
@@ -150,7 +167,7 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
     assert versions(view) == [{"v1", true}]
 
     {:ok, _live} = MishkaAutomation.go_live(live, %{note: "Two"}, opts)
-    settle(view)
+    settled(view)
     assert versions(view) == [{"v2", true}, {"v1", false}]
   end
 

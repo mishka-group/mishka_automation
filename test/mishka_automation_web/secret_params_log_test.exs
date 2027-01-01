@@ -25,7 +25,8 @@ defmodule MishkaAutomationWeb.SecretParamsLogTest do
     Dashboard.Settings.Connection,
     Dashboard.Templates.Index,
     Dashboard.Hub.Index,
-    Dashboard.Hub.Server
+    Dashboard.Hub.Server,
+    Dashboard.Channels.Connect
   ]
 
   setup :serve_localhost!

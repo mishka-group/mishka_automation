@@ -107,7 +107,7 @@ defmodule MishkaAutomation.EvalRun do
       description "The runs of one suite, newest first, a page at a time: the Runs tab."
       argument :suite_id, :uuid, allow_nil?: false
       filter expr(suite_id == ^arg(:suite_id))
-      prepare build(sort: [inserted_at: :desc], load: [:by, :subject])
+      prepare build(sort: [inserted_at: :desc], load: [:by_text, :subject])
       pagination offset?: true, countable: true, default_limit: 12, required?: false
     end
 
@@ -442,6 +442,12 @@ defmodule MishkaAutomation.EvalRun do
   end
 
   calculations do
+    calculate :by_text,
+              :string,
+              {MishkaAutomation.Resources.Calculations.PersonName, by: :by_id} do
+      description "Who started it by hand, as the reader may read them; nil for nobody."
+    end
+
     calculate :under_bar,
               :boolean,
               expr(cases > no_result and passing * 100 < bar * (cases - no_result)) do

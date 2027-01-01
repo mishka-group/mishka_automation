@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Runtime.States.SiteState
+  alias MishkaCmsCoreWeb.Live.Admin.Leave
   alias MishkaGervaz.Toast
 
   @form "hub-open-sites"
@@ -47,7 +48,7 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
 
   defp heard(socket, {:form_saved, _mode, %OpenLimitsForm{}}) do
     Toast.send_toast(:ok, gettext("The limits of MCPs without sign-in are saved."))
-    assign(socket, :limits_round, socket.assigns.limits_round + 1)
+    new_limits(socket)
   end
 
   defp heard(socket, {:automation_settings, _site_id, "automation.hub." <> _rest = key}),
@@ -60,12 +61,14 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
   # A change saved elsewhere draws both forms again, unless this one is being edited.
   defp refreshed(%{assigns: %{dirty?: true}} = socket), do: socket
 
-  defp refreshed(socket),
-    do:
-      assign(socket,
-        round: socket.assigns.round + 1,
-        limits_round: socket.assigns.limits_round + 1
-      )
+  defp refreshed(socket), do: socket |> update(:round, &(&1 + 1)) |> new_limits()
+
+  defp new_limits(socket) do
+    Leave.forget(limits_id(socket.assigns))
+    update(socket, :limits_round, &(&1 + 1))
+  end
+
+  defp limits_id(assigns), do: "#{@limits_form}-#{assigns.limits_round}"
 
   defp saved_text(0), do: gettext("Every site may have MCPs without sign-in now.")
 
@@ -115,7 +118,7 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
           {gettext("The most one MCP may take"), ceilings.mcp_most}
         ],
         form_id: "#{@form}-#{assigns.round}",
-        limits_id: "#{@limits_form}-#{assigns.limits_round}"
+        limits_id: limits_id(assigns)
       )
 
     ~H"""
@@ -222,6 +225,7 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
                 resource={OpenLimitsForm}
                 current_user={@master}
                 submit={:external}
+                notify_dirty
                 defaults={Map.put(@ceilings, :opened, Meanwhile.opened(@ceilings))}
               />
             </div>

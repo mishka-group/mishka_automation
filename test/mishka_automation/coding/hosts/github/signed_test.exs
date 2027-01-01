@@ -100,14 +100,15 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.SignedTest do
     refute need(ctx, ctx.admin, %{})
   end
 
-  test "a template of GitHub's own steps offers no other kind either", ctx do
+  test "a template of GitHub's own steps offers no other kind either, and picks the only one",
+       ctx do
     for person <- ctx.people do
       key =
         %{site_id: ctx.site.id, actor: person}
         |> PrBabysitter.setup_keys()
         |> Enum.find(&(&1[:name] == :connection))
 
-      assert key[:options] == [{"GitHub", "GitHub"}, {"Code", "Code"}]
+      assert key[:options] == [{"Code", "Code"}]
     end
   end
 end

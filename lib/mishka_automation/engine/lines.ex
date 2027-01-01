@@ -58,13 +58,16 @@ defmodule MishkaAutomation.Engine.Lines do
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{People, PipeKind, StepType}
   alias MishkaAutomation.Run.SiteLines
+  alias MishkaAutomation.SiteClock
 
   import MishkaAutomation.Engine.Helpers, only: [step_name: 1]
 
   @max 1_900
-  @secret ~r/pass(word)?|secret|token|authori[sz]ation|cookie|api[-_]?key|private[-_]?key|signature|credential/i
+  # "passage" and "passed" are plain words.
+  @secret ~r/pass(?!(?:ages?|ed)(?![a-z]))|secret|token|authori[sz]ation|cookie|api[-_]?key|private[-_]?key|signature|credential/i
 
-  # A count of tokens a model read or wrote is no token: a whole number under one of these names.
+  # A count of tokens a model read or wrote is no token: a whole number under one of these names, or
+  # one left empty.
   @counts ~w(max_tokens judge_max_tokens most_tokens budget_tokens tokens tokens_in tokens_out
              input_tokens output_tokens reasoning_tokens cached_tokens cache_read_tokens
              cache_write_tokens cache_creation_tokens)
@@ -361,7 +364,7 @@ defmodule MishkaAutomation.Engine.Lines do
       )
 
   defp done_sentence(step, {:answered, outcome, {_id, who}})
-       when outcome in ["approved", "rejected", "answered", "changes"],
+       when outcome in ["approved", "rejected", "answered", "changes", "again", "carry_on"],
        do:
          plain(
            "default",
@@ -370,6 +373,8 @@ defmodule MishkaAutomation.Engine.Lines do
              "rejected" -> gettext_noop("{$step}: {$who} rejected")
              "answered" -> gettext_noop("{$step}: {$who} answered")
              "changes" -> gettext_noop("{$step}: {$who} asked for changes")
+             "again" -> gettext_noop("{$step}: {$who} had it tried again")
+             "carry_on" -> gettext_noop("{$step}: {$who} let the run carry on")
            end,
            step: step_name(step),
            who: person(who)
@@ -521,7 +526,7 @@ defmodule MishkaAutomation.Engine.Lines do
     message =
       plain("default", gettext_noop("{$step}: waits until {$time}"),
         step: step_name(step),
-        time: Calendar.strftime(wait.until, "%H:%M:%S")
+        time: SiteClock.text(wait.until, "%H:%M:%S", run)
       )
 
     meta = Map.put(at(step_run), "until", wait.until)
@@ -748,7 +753,7 @@ defmodule MishkaAutomation.Engine.Lines do
         gettext_noop("Nobody answered \"{$card}\" in time: it went to {$who}, until {$time}"),
         card: wait.title || wait.step_id,
         who: who,
-        time: Calendar.strftime(wait.until, "%Y-%m-%d %H:%M")
+        time: SiteClock.text(wait.until, "%Y-%m-%d %H:%M", wait)
       )
 
     meta = %{
@@ -886,8 +891,10 @@ defmodule MishkaAutomation.Engine.Lines do
 
   defp secret?({name, value}) do
     name = to_string(name)
-    Regex.match?(@secret, name) and not (is_integer(value) and name in @counts)
+    Regex.match?(@secret, name) and not (count?(value) and name in @counts)
   end
+
+  defp count?(value), do: is_integer(value) or value in [nil, ""]
 
   @doc """
   `text`, such as a line a step logged or a tool's answer cut short, by the rule of `received/1`:

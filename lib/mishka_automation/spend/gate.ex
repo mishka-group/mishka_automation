@@ -214,9 +214,51 @@ defmodule MishkaAutomation.Spend.Gate do
         cap: Page.money(cap)
       )
 
+  @typedoc """
+  What stopped a call before it was sent, as the row of its step keeps it (`call_stopped_by` of
+  `MishkaAutomation.StepRun`): the `"id"` of a budget or of the model provider whose cap it is, with the
+  `"field"` of a budget's own limit of a run (`"per_run"` or `"per_loop"`), or the `"group"` whose budget
+  it is; empty for a plugin that gave no more than its sentence.
+  """
+  @type call_stopped_by :: %{optional(String.t()) => String.t()}
+
+  @doc """
+  Whether the call of the step `step_run` was stopped before it was sent. A row written before it
+  kept `call_stopped_by` is read by its sentence, which only an English site wrote so.
+
+      iex> MishkaAutomation.Spend.Gate.stopped?(%{call_stopped_by: %{}, error: "Angehalten."})
+      true
+      iex> MishkaAutomation.Spend.Gate.stopped?(%{call_stopped_by: nil, error: "The page is gone."})
+      false
+  """
+  @spec stopped?(%{
+          required(:call_stopped_by) => call_stopped_by() | nil,
+          required(:error) => String.t() | nil,
+          optional(atom()) => term()
+        }) :: boolean()
+  def stopped?(%{call_stopped_by: %{}}), do: true
+  def stopped?(%{error: error}), do: refusal?(error)
+
+  @doc """
+  Whether what stopped the step's call is a budget or a provider's cap, which stops every call like it:
+  not a limit of its own run (`"field"`, `"group"`), and not a plugin that says no more than its sentence.
+
+      iex> MishkaAutomation.Spend.Gate.holds_all?(%{call_stopped_by: %{"id" => "b1"}})
+      true
+      iex> MishkaAutomation.Spend.Gate.holds_all?(%{call_stopped_by: %{"id" => "b1", "field" => "per_run"}})
+      false
+  """
+  @spec holds_all?(%{
+          required(:call_stopped_by) => call_stopped_by() | nil,
+          optional(atom()) => term()
+        }) :: boolean()
+  def holds_all?(%{call_stopped_by: %{"id" => _budget} = by}), do: by["field"] == nil
+  def holds_all?(_step_run), do: false
+
   @doc """
   Whether `sentence`, the error of a step or a run, is a refusal of a budget, a cap or a plugin
-  before the model was called ("Held: …", "Stopped: …"): the same call would be refused again.
+  before the model was called ("Held: …", "Stopped: …"). It knows only an English one: a
+  step's row is asked with `stopped?/1`.
   """
   @spec refusal?(term()) :: boolean()
   def refusal?("Held: " <> _what), do: true

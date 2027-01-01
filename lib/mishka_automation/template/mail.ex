@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Template.Mail do
       kind: :setup,
       check: __MODULE__,
       name: gettext("A mail provider"),
+      in_sentence: gettext("a mail provider"),
       help: gettext("An admin picks one under Settings, Email.")
     }
 

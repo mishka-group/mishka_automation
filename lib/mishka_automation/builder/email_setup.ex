@@ -80,7 +80,7 @@ defmodule MishkaAutomation.Builder.EmailSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Or an address") end
-            placeholder "{{input.email}}"
+            placeholder fn -> "{{input.email}}" end
 
             description fn ->
               dgettext(
@@ -113,6 +113,10 @@ defmodule MishkaAutomation.Builder.EmailSetup do
 
       hooks do
         on_validate &Typed.changed/2
+      end
+
+      data_loader do
+        relation MishkaAutomationWeb.PersonSearch
       end
 
       presentation do

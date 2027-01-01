@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.AI.Unanswered do
   @moduledoc """
   The AI steps of a draft that no model answers on its site, and why in a sentence: the job has no
-  model, the model is gone or off, or its provider has no key or is turned off. A run would stop at
+  model, the model is gone or off or reads no pictures where the step looks at one, or its provider
+  has no key or is turned off. A run would stop at
   such a step, so the workflow's to-do list says it before it is published
   (`MishkaAutomation.AI.Hooks.ToDo`).
 
@@ -18,7 +19,7 @@ defmodule MishkaAutomation.AI.Unanswered do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.AI.Builder.Offers
-  alias MishkaAutomation.AI.{Judge, Models}
+  alias MishkaAutomation.AI.{Judge, Models, Picture}
   alias MishkaAutomation.Plugins
 
   @typedoc "One step no model answers: its id, why, and whether a run stops there."
@@ -40,9 +41,10 @@ defmodule MishkaAutomation.AI.Unanswered do
 
   @doc """
   What the steps of `steps` that a run would stop at ask in vain, each once: `named`, the job or the
-  model as `MishkaAutomation.AI.Builder.Offers.named/1` writes it, and `why`. The queries of `steps/2`.
+  model as `MishkaAutomation.AI.Builder.Offers.named/1` writes it, `why`, and `picture?`, whether it is
+  to look at a picture. The queries of `steps/2`.
   """
-  @spec asks([map()], String.t()) :: [%{named: String.t(), why: String.t()}]
+  @spec asks([map()], String.t()) :: [%{named: String.t(), why: String.t(), picture?: boolean()}]
   def asks(steps, site_id) do
     {asking, silent} = read(steps, site_id)
 
@@ -50,7 +52,7 @@ defmodule MishkaAutomation.AI.Unanswered do
         stops?(asks, silent),
         ask <- asks -- [judge()],
         uniq: true,
-        do: %{named: Offers.named(ask), why: silent[ask]}
+        do: %{named: Offers.named(ask), why: silent[ask], picture?: ask["picture"] == true}
   end
 
   # Each AI step with what it asks, and the sentence of every ask no model answers.
@@ -92,7 +94,12 @@ defmodule MishkaAutomation.AI.Unanswered do
   defp asked(%{"candidates" => [_one | _more] = candidates}),
     do: Enum.map(candidates, &named/1) ++ [judge()]
 
-  defp asked(settings), do: [named(settings)]
+  defp asked(settings) do
+    case Picture.looks?(settings) do
+      true -> [settings |> named() |> Map.put("picture", true)]
+      false -> [named(settings)]
+    end
+  end
 
   defp named(settings) do
     case {settings |> Offers.named() |> Offers.of(), settings["fallback_id"]} do
@@ -120,6 +127,12 @@ defmodule MishkaAutomation.AI.Unanswered do
 
   defp sentence(:model_off, _ask, model),
     do: said(gettext_noop("The model {$model} is off."), model: model.model_id)
+
+  defp sentence(:no_pictures, _ask, model),
+    do:
+      said(gettext_noop("The model {$model} reads no pictures, and this step looks at one."),
+        model: model.model_id
+      )
 
   defp sentence(:provider_off, _ask, %{provider: provider}),
     do: said(gettext_noop("{$provider} is turned off."), provider: provider.name)

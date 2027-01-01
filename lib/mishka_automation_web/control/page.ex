@@ -166,7 +166,7 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   @doc """
   The model providers of the site that are connected and on, as the map's Uses column draws them,
-  the ones with the most calls today first: `%{id:, name:, sub:, kind:, models:, calls:}`, `calls`
+  the ones with the most calls today first: `%{id:, name:, sub:, kind:, models:, row_id:, calls:}`, `calls`
   nil for a reader who may not read usage. Nil on All sites, where a provider is one site's. The
   providers' two queries (`MishkaAutomation.Settings.Providers.connected/1`) and one for their calls.
   """
@@ -182,19 +182,22 @@ defmodule MishkaAutomationWeb.Control.Page do
           name: provider.name,
           sub: Providers.sub(provider),
           kind: provider.kind,
-          models: Enum.map(provider.models, & &1.id)
+          models: Enum.map(provider.models, & &1.id),
+          row_id: provider.row.id
         }
       end
+
+    own = Enum.map(providers, &%{id: &1.row_id, kind: &1.kind, models: &1.models})
 
     calls =
       spend(
         user,
-        fn site_id, user, now -> SpendPage.provider_calls(site_id, providers, user, now) end,
+        fn site_id, user, now -> SpendPage.provider_calls(site_id, own, user, now) end,
         now
       )
 
     providers
-    |> Enum.map(&Map.put(&1, :calls, calls && Map.fetch!(calls, &1.id)))
+    |> Enum.map(&Map.put(&1, :calls, calls && Map.fetch!(calls, &1.row_id)))
     |> Enum.sort_by(&(&1.calls || 0), :desc)
   end
 
@@ -760,11 +763,8 @@ defmodule MishkaAutomationWeb.Control.Page do
     |> with_counts(user, now)
   end
 
-  defp alert_loads(user) do
-    if Scope.master?(user),
-      do: [user: [:name, :email], site: [:name]],
-      else: [user: [:name, :email]]
-  end
+  defp alert_loads(user),
+    do: if(Scope.master?(user), do: [:made_by_text, site: [:name]], else: [:made_by_text])
 
   defp with_counts([], _user, _now), do: []
 

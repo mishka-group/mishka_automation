@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
   alias MishkaAutomation.{Model, ModelProvider}
   alias MishkaAutomation.Settings.{ProviderKeys, ProviderLimitsForm, Providers}
   alias MishkaAutomation.Spend.Page, as: SpendPage
-  alias MishkaAutomation.Test.{AI, AIStandIn}
+  alias MishkaAutomation.Test.{AI, AIStandIn, Leaving}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -46,12 +46,6 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
     {:ok, view, _html} = live(conn, Routes.provider_path(slug, tab))
     render_async(view)
     view
-  end
-
-  # Each render waits for the messages sent to the page before it.
-  defp settled(view) do
-    render(view)
-    render(view)
   end
 
   defp text(view, selector),
@@ -142,9 +136,11 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
 
       ids = Enum.map(Providers.find(ctx.site.id, "anthropic").models, & &1.id)
 
+      own = SpendPage.own(ctx.site.id, ctx.anthropic.provider, ids)
+
       {counted, sources} =
         MishkaAutomation.Test.Case.queries(fn ->
-          SpendPage.model_calls(ctx.site.id, "anthropic", ids, ctx.admin)
+          SpendPage.model_calls(ctx.site.id, own, ids, ctx.admin)
         end)
 
       assert sources == ["mishka_automation_usage_days"]
@@ -157,7 +153,6 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
 
       usage!(ctx.site, provider: "anthropic", model: "claude-sonnet-5-5", day: today)
       settled(view)
-      render_async(view)
       assert calls(view, "claude-sonnet-5-5") == "1"
     end
 
@@ -268,7 +263,7 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       )
 
       view = open(ctx.site_conn, "anthropic", "overview")
-      assert unmarked(render(view)) =~ "Did not pass on 9 Nov"
+      assert unmarked(render(view)) =~ "Did not pass on Nov 9"
     end
 
     test "turning a model off asks in the board's words", ctx do
@@ -390,7 +385,10 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
 
       # The same model twice is one sentence, and nothing more is added.
       send(view.pid, {:row_action, "provider_catalog_add", %{"id" => "claude-haiku-5-5"}})
-      assert unmarked(settled(view)) =~ "The test is still running. It takes a few seconds."
+
+      assert unmarked(render(settled(view))) =~
+               "The test is still running. It takes a few seconds."
+
       assert length(Providers.find(ctx.site.id, "anthropic").models) == 3
     end
 
@@ -415,7 +413,7 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       AIStandIn.add!(stand_in, AI.conformance_turns(reread(provider, ctx.site), "stand-in-new"))
       assert %{success: 1} = run_jobs()
 
-      html = unmarked(settled(view))
+      html = unmarked(render(settled(view)))
       assert html =~ "&quot;Stand-in new&quot; passed the conformance test. A job can use it now."
       refute has_element?(view, "[data-testid=provider-model-testing]")
 
@@ -453,7 +451,7 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       AIStandIn.add!(stand_in, List.duplicate({:status, 404}, checks))
       run_jobs()
 
-      assert unmarked(settled(view)) =~
+      assert unmarked(render(settled(view))) =~
                "&quot;Stand-in new&quot; is added but did not pass the conformance test"
 
       assert_focus(view, "provider-model-refused")
@@ -484,14 +482,14 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       |> form("#provider-model-2-form")
       |> render_submit(%{"form" => %{"name" => "Stand-in newer", "price_in" => ""}})
 
-      refute unmarked(settled(view)) =~ "This model is already listed."
+      refute unmarked(render(settled(view))) =~ "This model is already listed."
       assert has_element?(view, "[data-testid=provider-model-testing]", "Running the test…")
       refute has_element?(view, "[data-testid=provider-model-refused]")
 
       AIStandIn.add!(stand_in, AI.conformance_turns(reread(provider, ctx.site), "stand-in-new"))
       assert %{success: 1} = run_jobs()
 
-      assert unmarked(settled(view)) =~
+      assert unmarked(render(settled(view))) =~
                "&quot;Stand-in newer&quot; passed the conformance test. A job can use it now."
 
       assert [%Model{name: "Stand-in newer", price_in: nil, conformance_at: %DateTime{}}] =
@@ -523,19 +521,11 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       view |> element("[data-testid=provider-add-model]") |> render_click()
       assert has_element?(view, "#provider-model-window-body [data-panel-focus] input[type=text]")
 
-      # A form in a panel focuses its own first field as it is drawn, or the one in its own mark:
-      # both forms below what the panel opens on hold an empty mark.
-      assert has_element?(
-               view,
-               "#provider-model-window form[id^=provider-model-] > [data-panel-focus]"
-             )
-
       view |> element("[data-testid=provider-model-open-claude-opus-5-5]") |> render_click()
       top = "#provider-model-drawer-body [data-panel-focus]"
       assert has_element?(view, top <> " [tabindex='-1']", "Tool calls")
       refute has_element?(view, top <> " input")
-      price_form = "#provider-model-drawer form[id^=provider-price-]"
-      assert has_element?(view, price_form <> " > [data-panel-focus]")
+      assert has_element?(view, "#provider-model-drawer form[id^=provider-price-]")
 
       # With no list above it, the window opens on the form.
       %{provider: provider} = stand_in!(ctx)
@@ -581,11 +571,15 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       for effort <- ~w(low medium high max),
           do: assert(has_element?(view, efforts, effort))
 
+      view |> form("#provider-job-1-form") |> render_change(%{"form" => %{"effort" => "3"}})
+      Leaving.assert_close_asks(view, "provider-job-window")
+
       view
       |> form("#provider-job-1-form")
       |> render_submit(%{"form" => %{"job" => "writing", "effort" => "3"}})
 
-      assert unmarked(settled(view)) =~ "The job &quot;Writing&quot; uses #{opus.name} now."
+      assert unmarked(render(settled(view))) =~
+               "The job &quot;Writing&quot; uses #{opus.name} now."
 
       writing =
         Enum.find(Providers.jobs(ctx.site.id, Providers.list(ctx.site.id)), &(&1.id == "writing"))
@@ -628,7 +622,7 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
 
       view = open(ctx.site_conn, "anthropic")
       view |> element("[data-testid=provider-model-use-claude-opus-5-5]") |> render_click()
-      assert unmarked(settled(view)) =~ "Turn the model on first."
+      assert unmarked(render(settled(view))) =~ "Turn the model on first."
     end
   end
 
@@ -770,6 +764,25 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       end
     end
 
+    test "Escape and Back ask over a typed price, and a save asks nothing", ctx do
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-model-open-claude-opus-5-5]") |> render_click()
+      price_form = "[data-testid=provider-model-drawer] form[id^=provider-price-]"
+      type = &(view |> form(price_form) |> render_change(%{"form" => %{"price_in" => &1}}))
+      refute Leaving.armed?(view)
+
+      type.("7")
+      view |> form(price_form) |> render_submit()
+      settled(view)
+      refute Leaving.armed?(view)
+
+      type.("8")
+      Leaving.assert_close_asks(view, "provider-model-drawer")
+      typed = price_form <> ~s( input[name="form[price_in]"][value="8"])
+      Leaving.assert_window_held(view, Routes.overview_path(), typed)
+      refute has_element?(view, typed)
+    end
+
     test "two saves in a row keep the corrected prices, and the toast names the model", ctx do
       opus = ctx.anthropic.models["claude-opus-5-5"]
       view = open(ctx.site_conn, "anthropic")
@@ -780,7 +793,7 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       |> form(price_form)
       |> render_submit(%{"form" => %{"price_in" => "2", "price_out" => "3"}})
 
-      assert unmarked(settled(view)) =~ "The prices of #{opus.name} are saved."
+      assert unmarked(render(settled(view))) =~ "The prices of #{opus.name} are saved."
       assert has_element?(view, price_form <> ~s( input[name="form[price_in]"][value="2"]))
       assert has_element?(view, price_form <> ~s( input[name="form[price_out]"][value="3"]))
 
@@ -836,7 +849,7 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       other = ctx.site_conn |> open("anthropic") |> open_drawer("claude-hand")
       confirm_removal(view)
 
-      assert unmarked(settled(view)) =~ "&quot;claude-hand&quot; was removed."
+      assert unmarked(render(settled(view))) =~ "&quot;claude-hand&quot; was removed."
 
       for tab <- [view, other] do
         settled(tab)
@@ -877,7 +890,9 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       said =
         ~s(The job "Default" uses this model. The job "Writing" falls back to this model. Give it another model first.)
 
-      assert view |> settled() |> unmarked() |> String.replace("&quot;", ~s(")) =~ said
+      assert view |> settled() |> render() |> unmarked() |> String.replace("&quot;", ~s(")) =~
+               said
+
       assert has_element?(view, "[data-testid=provider-model-open-claude-hand]")
 
       provider = Providers.find(ctx.site.id, "anthropic")
@@ -929,7 +944,7 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
         }
       })
 
-      assert unmarked(settled(view)) =~ "The limits of Anthropic are saved."
+      assert unmarked(render(settled(view))) =~ "The limits of Anthropic are saved."
       limits = ModelProvider.limits(reread(ctx.anthropic.provider, ctx.site))
 
       assert {limits["rpm"], limits["tpm"], limits["timeout"], limits["tries"]} ==

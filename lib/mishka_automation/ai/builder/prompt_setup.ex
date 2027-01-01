@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.AI.Builder.PromptSetup do
   @moduledoc """
   The Prompt chip of an AI step in the Builder (#266): what the step asks, who does the work, the
-  job or model that answers with its fallback, and what its own type adds: the fields `ai.extract`
+  job or model that answers with its fallback, the picture it looks at (only models that read
+  pictures are offered then), and what its own type adds: the fields `ai.extract`
   reads, the labels of `ai.classify`, the question of `ai.answer` and the search it answers from, the
   candidates, the judge and the rubric of `ai.compare`, and
   the caps of `ai.agent`. One gervaz form for the six types: each field shows for the types whose
@@ -14,9 +15,8 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   what the Search Knowledge steps before the step found (`notes` in the defaults), so nobody writes a
   path.
 
-  The fields of `ai.extract` and the labels of `ai.classify` go up and down a place where the
-  installed mishka_gervaz moves rows (`MishkaAutomation.Builder.RowsMove`), and are saved in the
-  order they stand.
+  The fields of `ai.extract` and the labels of `ai.classify` go up and down a place, and are saved
+  in the order they stand.
 
   It is saved as it is typed (`MishkaAutomation.Builder.Typed`, `MishkaAutomation.Builder.SetupForm`),
   one op a setting, so the step's tools and skills, which have forms of their own, are left alone.
@@ -30,9 +30,8 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
   @behaviour MishkaAutomation.Builder.SetupForm
 
-  import MishkaAutomation.Builder.RowsMove, only: [movable_rows: 0]
-
   alias MishkaAutomation.AI.Builder.{Offers, PromptSetup, RowsFit}
+  alias MishkaAutomation.AI.Picture
   alias MishkaAutomation.Builder.{AskSetup, Rows, SetupForm, Typed}
   alias MishkaAutomation.Coding.Step.SessionSetup
   alias MishkaAutomation.Settings.SiteLimits
@@ -55,7 +54,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
   @most_candidates 3
   @numbers ~w(max_tokens rounds max_tool_calls max_minutes timeout_hours judge_max_tokens hours)
-  @texts ~w(prompt question sources instructions rubric effort shape work reach agent if_off)
+  @texts ~w(prompt picture question sources instructions rubric effort shape work reach agent if_off)
   @switches ~w(unsure judge_sees_models trusted)
   @caps @numbers ++ ["max_cost"]
 
@@ -78,6 +77,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
         group :asks do
           fields [
             :prompt,
+            :picture,
             :question,
             :sources,
             :work,
@@ -129,6 +129,24 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Prompt") end
+          end
+        end
+
+        field :picture, :text do
+          live_errors true
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :picture)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "A picture it looks at") end
+            placeholder fn -> dgettext("mishka_gervaz", "None: it reads the prompt only") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "The id of a picture of the media library, most often a value of the run, such as the id of a new file. Only models that read pictures are offered then."
+              )
+            end
           end
         end
 
@@ -335,7 +353,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
           visible &PromptSetup.holds?(&1, :fields)
           readonly &AskSetup.looking?/1
 
-          movable_rows()
+          movable true
 
           row_label fn _field, index ->
             dgettext("mishka_gervaz", "Field {$n}", n: index + 1)
@@ -422,7 +440,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
           visible &PromptSetup.holds?(&1, :labels)
           readonly &AskSetup.looking?/1
 
-          movable_rows()
+          movable true
 
           row_label fn _label, index ->
             dgettext("mishka_gervaz", "Label {$n}", n: index + 1)
@@ -495,19 +513,27 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
           resource MishkaCmsCore.Accounts.User
           readonly &AskSetup.looking?/1
           visible &PromptSetup.holds?(&1, :answered_by)
-          display_field &MishkaAutomationWeb.Pickers.person_label/2
+          display_field &MishkaAutomationWeb.Pickers.answerer_label/2
           search_field :email
           mode :search_multi
           load_action :picker_read
-          load &AskSetup.people/2
+          load &MishkaAutomationWeb.Pickers.card_people/2
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Who approves its tools") end
             placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
-            empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
 
-            description fn ->
-              dgettext("mishka_gervaz", "Left empty, the person the run acts as answers.")
+            empty_text fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Nobody who can open Decisions matches. Give a person access on People first."
+              )
+            end
+
+            description fn state ->
+              MishkaAutomationWeb.Pickers.shut_out(state, :answered_by) ||
+                AskSetup.left_empty(state) ||
+                dgettext("mishka_gervaz", "Left empty, the person the run acts as answers.")
             end
           end
         end
@@ -637,6 +663,10 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
         relation PicksHandler
       end
 
+      data_loader do
+        relation MishkaAutomationWeb.PersonSearch
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -657,6 +687,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   attributes do
     uuid_primary_key :id
     attribute :prompt, :string, public?: true
+    attribute :picture, :string, public?: true, constraints: [max_length: 300]
     attribute :question, :string, public?: true
     attribute :sources, :string, public?: true
     attribute :reach, :string, public?: true, default: "pull"
@@ -824,10 +855,12 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
   @doc "The jobs, then the models, the step may name (`MishkaAutomation.AI.Builder.Offers.choices/2`)."
   @spec models(map()) :: [{String.t(), String.t()}]
-  def models(%{defaults: defaults}) do
+  def models(%{defaults: defaults} = state) do
     Offers.choices(
       defaults[:offers],
-      Enum.reject([defaults[:model] | List.wrap(defaults[:candidates])], &is_nil/1)
+      Enum.reject([defaults[:model] | List.wrap(defaults[:candidates])], &is_nil/1),
+      holds?(state, :picture) and
+        Picture.looks?(%{picture: FormState.value(state, :picture, nil)})
     )
   end
 
@@ -981,7 +1014,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   def picks, do: [:candidates, :answered_by, :machine]
 
   @impl SetupForm
-  def value_keys, do: ["prompt", "question"]
+  def value_keys, do: ["prompt", "question", "picture"]
 
   @impl SetupForm
   @doc "One op for each setting the form shows for the step's type, a blank one taken out."

@@ -133,6 +133,7 @@ defmodule MishkaAutomation.LogExport do
           default "runs"
           options &MishkaAutomation.LogExport.holds_options/0
           visible &MishkaAutomation.LogExport.offers_receipts?/1
+          marks_dirty false
 
           ui do
             label fn -> dgettext("mishka_gervaz", "What the file holds") end

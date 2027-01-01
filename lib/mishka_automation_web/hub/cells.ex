@@ -16,16 +16,16 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   alias MishkaAutomation.People
   alias MishkaAutomation.Resources.Fragments.HubClientAdmin
   alias MishkaAutomation.Run.List, as: RunList
-  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
-  alias MishkaAutomationWeb.Decisions.Parts
+  alias MishkaAutomationWeb.{Components, PersonLink}
   alias MishkaAutomationWeb.Run.Words
-  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCore.Localized
 
   @doc """
-  A client's state: `:revoked`, `:ended` (past `ends_at`), `:connected` (used in the last few
-  minutes) or `:idle`.
+  A client's state: `:revoked`, `:ended` (past `ends_at`), `:off_list` (its person is not on its
+  MCP's list, the client's `off_list`), `:connected` (used in the last few minutes) or `:idle`.
   """
-  @spec state(map(), DateTime.t()) :: :revoked | :ended | :connected | :idle
+  @spec state(map(), DateTime.t()) :: :revoked | :ended | :off_list | :connected | :idle
   def state(client, now \\ DateTime.utc_now())
   def state(%{revoked_at: %DateTime{}}, _now), do: :revoked
 
@@ -37,6 +37,8 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   end
 
   def state(client, now), do: live_state(client, now)
+
+  defp live_state(%{off_list: true}, _now), do: :off_list
 
   defp live_state(%{last_used_at: %DateTime{} = at}, now) do
     case DateTime.diff(now, at) <= HubClientAdmin.connected_minutes() * 60 do
@@ -51,6 +53,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   @spec state_text(atom()) :: String.t()
   def state_text(:revoked), do: gettext("Revoked")
   def state_text(:ended), do: gettext("Ended")
+  def state_text(:off_list), do: gettext("Not on the list any more: it can't call this MCP")
   def state_text(:connected), do: gettext("Connected now")
   def state_text(:idle), do: gettext("Not connected")
 
@@ -77,16 +80,16 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def active_seconds, do: Application.get_env(:mishka_automation, :hub_active_seconds, 120)
 
   @doc """
-  A client's live status on its own page, from `last_call` (its newest call, or nil): `:revoked`
-  and `:ended` as `state/2` says, `:active` within `active_seconds/0` of the last call,
+  A client's live status on its own page, from `last_call` (its newest call, or nil): `:revoked`,
+  `:ended` and `:off_list` as `state/2` says, `:active` within `active_seconds/0` of the last call,
   `{:last, at}` after it, `:never` when it never called. The newer of `last_call` and its
   `last_used_at` counts, as the sign-in notes a use at most once a minute.
   """
   @spec status(map(), DateTime.t() | nil, DateTime.t()) ::
-          :revoked | :ended | :active | :never | {:last, DateTime.t()}
+          :revoked | :ended | :off_list | :active | :never | {:last, DateTime.t()}
   def status(client, last_call, now \\ DateTime.utc_now()) do
     case {state(client, now), newest(client.last_used_at, last_call)} do
-      {ended, _at} when ended in [:revoked, :ended] -> ended
+      {stopped, _at} when stopped in [:revoked, :ended, :off_list] -> stopped
       {_live, nil} -> :never
       {_live, at} -> if left_ms(at, now) > 0, do: :active, else: {:last, at}
     end
@@ -108,14 +111,17 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   defp newest(one, other), do: if(DateTime.after?(one, other), do: one, else: other)
 
   @doc """
-  The words of `status/3` for `client`: "Active now", "Last call 12 min ago", "Never called", and
-  how one that no longer works ended (`state_text/2`).
+  The words of `status/3` for `client`: "Active now", "Last call 12 min. ago", "Never called", and
+  why one that no longer works does not (`state_text/2`).
   """
   @spec status_text(atom() | {:last, DateTime.t()}, map()) :: String.t()
   def status_text(:active, _client), do: gettext("Active now")
   def status_text(:never, _client), do: gettext("Never called")
-  def status_text({:last, at}, _client), do: gettext("Last call {$ago}", ago: Parts.ago(at))
-  def status_text(ended, client), do: state_text(ended, client)
+
+  def status_text({:last, at}, _client),
+    do: gettext("Last call {$ago}", ago: WorkflowParts.ago(at))
+
+  def status_text(stopped, client), do: state_text(stopped, client)
 
   @doc "The states the Clients list is kept to, each as `{label, value}`: the choices of its State filter."
   @spec state_options() :: [{String.t(), String.t()}]
@@ -161,7 +167,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
 
   @doc """
   The person `id` by `name`: a link to their People page when `viewer` may open it
-  (`automation.people.person`), otherwise their name alone.
+  (`MishkaAutomationWeb.PersonLink`), otherwise their name alone.
   """
   attr(:id, :string, default: nil)
   attr(:name, :string, required: true)
@@ -169,31 +175,16 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   attr(:testid, :string, required: true)
 
   def person_link(assigns) do
-    assigns = assign(assigns, :to, person_path(assigns.id, assigns.viewer))
-
     ~H"""
-    <.link
-      :if={@to}
-      navigate={@to}
-      class="text-[#4f4bcc] no-underline hover:underline"
+    <PersonLink.name
+      id={@id}
+      name={@name}
+      viewer={@viewer}
+      link_class="text-[#4f4bcc] no-underline hover:underline"
       data-testid={@testid}
-    >
-      {@name}
-    </.link>
-    <span :if={!@to} data-testid={@testid}>{@name}</span>
+    />
     """
   end
-
-  defp person_path(id, viewer) when is_binary(id) do
-    case AccessPermissions.match?(viewer, %{},
-           permissions: SidebarMenu.permissions("automation.people.person")
-         ) do
-      true -> Routes.person_path(id)
-      false -> nil
-    end
-  end
-
-  defp person_path(_nobody, _viewer), do: nil
 
   @doc ~s(How many calls a client made today: "214 calls today".)
   @spec calls_today_text(map()) :: String.t()
@@ -207,9 +198,11 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   defp client_calls(%{calls_today: calls}) when is_integer(calls), do: calls
   defp client_calls(_client), do: 0
 
-  @doc ~s(When a client was last used: "used 3 min ago", or "not used yet".)
+  @doc ~s(When a client was last used: "used 3 min. ago", or "not used yet".)
   @spec used_text(map()) :: String.t()
-  def used_text(%{last_used_at: %DateTime{} = at}), do: gettext("used {$ago}", ago: Parts.ago(at))
+  def used_text(%{last_used_at: %DateTime{} = at}),
+    do: gettext("used {$ago}", ago: WorkflowParts.ago(at))
+
   def used_text(_client), do: gettext("not used yet")
 
   @doc ~s"""
@@ -311,7 +304,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def refused_text(_reason), do: gettext("refused")
 
   @doc """
-  A call's time on its line, in `zone`: "14:05:09" today, "24 Dec 14:05" on an earlier day; an
+  A call's time on its line, in `zone`: "14:05:09" today, "Dec 24, 14:05" on an earlier day; an
   open MCP's minute row the minute it counts, which it is written after.
   """
   @spec time_text(map(), String.t()) :: String.t()
@@ -331,7 +324,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
     today = DateTime.utc_now() |> Words.local(zone) |> DateTime.to_date()
 
     (DateTime.to_date(at) == today && Calendar.strftime(at, "%H:%M:%S")) ||
-      Calendar.strftime(at, "%-d %b %H:%M")
+      Localized.datetime(at, :MMMdHm, time_zone: zone)
   end
 
   @doc """

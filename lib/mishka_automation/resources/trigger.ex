@@ -121,6 +121,14 @@ defmodule MishkaAutomation.Trigger do
         max_attempts(3)
         worker_module_name(MishkaAutomation.Triggers.Workers.ListenAll)
       end
+
+      schedule :follow_zone, "@reboot" do
+        action :follow_zone
+        queue(:automation)
+        max_attempts(3)
+        worker_opts(unique: [period: :infinity, states: [:available, :scheduled, :retryable]])
+        worker_module_name(MishkaAutomation.Triggers.Workers.FollowZone)
+      end
     end
 
     triggers do
@@ -236,6 +244,16 @@ defmodule MishkaAutomation.Trigger do
       description "Hands every site's CMS events to every node's taps, once a node starts (`MishkaAutomation.Triggers.Taps.sync_all/0`)."
 
       run fn _input, _context -> MishkaAutomation.Triggers.Taps.sync_all() end
+    end
+
+    action :follow_zone do
+      description "Works out the next time of what follows a site's time zone again, once it changed."
+
+      argument :site_id, :uuid do
+        description "The site whose time zone changed; nil for every site."
+      end
+
+      run MishkaAutomation.Resources.Actions.FollowZone
     end
 
     create :add do
@@ -579,7 +597,18 @@ defmodule MishkaAutomation.Trigger do
     end
 
     bypass [
-      action([:tick, :hear, :gather, :sync, :follow, :fired, :fire, :signal, :listen_all]),
+      action([
+        :tick,
+        :hear,
+        :gather,
+        :sync,
+        :follow,
+        :fired,
+        :fire,
+        :signal,
+        :listen_all,
+        :follow_zone
+      ]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -591,6 +620,7 @@ defmodule MishkaAutomation.Trigger do
              :listening_in,
              :listened,
              :listen_all,
+             :follow_zone,
              :tick,
              :hear,
              :gather,
@@ -736,7 +766,7 @@ defmodule MishkaAutomation.Trigger do
 
     attribute :deep_stopped_on, :date do
       public? true
-      description "The UTC day `deep_stops` counts."
+      description "The day of its site `deep_stops` counts."
     end
 
     attribute :deep_stopped_at, :utc_datetime_usec do
@@ -776,20 +806,21 @@ defmodule MishkaAutomation.Trigger do
     end
   end
 
+  calculations do
+    calculate :unmatched_today,
+              :integer,
+              {MishkaAutomation.Resources.Calculations.Today, of: :unmatched} do
+      public? true
+      description "Events that came today while its \"Only when\" did not hold."
+    end
+  end
+
   aggregates do
     max :last_run_at, :runs, :inserted_at do
       filter expr(sandbox == false)
       public? true
 
       description "When a run last began at this trigger's start, by hand or by the trigger; a try in the sandbox is none."
-    end
-
-    sum :unmatched_today, :start_counts, :unmatched do
-      public? true
-      filter expr(minute >= fragment("date_trunc('day', timezone('UTC', now()))"))
-      multitenancy :bypass
-      authorize? false
-      description "Events that came today (UTC) while its \"Only when\" did not hold."
     end
   end
 

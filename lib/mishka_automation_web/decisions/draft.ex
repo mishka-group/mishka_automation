@@ -63,7 +63,7 @@ defmodule MishkaAutomationWeb.Decisions.Draft do
     </details>
     <p
       :if={!@html}
-      class="m-0 whitespace-pre-line text-[12.5px] font-medium leading-5 text-[#3a382f]"
+      class="m-0 whitespace-pre-wrap text-[12.5px] font-medium leading-5 text-[#3a382f] [overflow-wrap:anywhere]"
       data-testid="drawer-look-text"
       phx-no-format
     >{@text}</p>
@@ -129,7 +129,8 @@ defmodule MishkaAutomationWeb.Decisions.Draft.Scrubber do
     * a picture is not loaded, which would tell its server who reads the card and when: its words
       stand in its place, or its address;
     * a link goes only to another page on the web or an email address, in a tab of its own that
-      learns nothing of this one; a link into the site itself (`/admin/…`) keeps its words only.
+      learns nothing of this one; a link into the site itself (`/admin/…`) keeps its words only. Its
+      address stands behind its words, whatever it is, since the text it is written in keeps it.
   """
   use HtmlSanitizeEx, extend: :basic_html
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -153,14 +154,18 @@ defmodule MishkaAutomationWeb.Decisions.Draft.Scrubber do
   defp picture(%{"src" => src}) when src != "", do: src
   defp picture(_attributes), do: gettext("no words")
 
+  defp with_address([href], href), do: [href]
+  defp with_address(children, ""), do: children
+  defp with_address(children, href), do: List.wrap(children) ++ [" (", href, ")"]
+
   defp link(href, children) do
     case Regex.match?(@link, href) do
       true ->
         {"a", [{"href", href}, {"target", "_blank"}, {"rel", "noopener noreferrer nofollow"}],
-         children}
+         with_address(children, href)}
 
       false ->
-        {"span", [], children}
+        {"span", [], with_address(children, href)}
     end
   end
 end

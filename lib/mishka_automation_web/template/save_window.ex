@@ -269,6 +269,7 @@ defmodule MishkaAutomationWeb.Template.SaveWindow.Builder do
           resource={MishkaAutomation.SavedTemplate}
           current_user={@current_user}
           submit={:external}
+          notify_dirty
           defaults={@defaults}
         />
       </Frame.frame>

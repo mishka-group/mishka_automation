@@ -41,19 +41,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
       MishkaAutomationWeb.SidebarMenu.permissions("automation.library.skill")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :skill})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{EvalRun, Scope, Skill, SkillUse, Topics, Workflow}
   alias MishkaAutomation.Evals.OnSkill
   alias MishkaAutomation.Library.{SkillFiles, SkillTrialForm, SkillVersionForm}
   alias MishkaAutomation.Skills.{Page, Trial}
-  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter, Undo}
+  alias MishkaAutomationWeb.{Components, PageRead, RecordSite, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Evals.SkillCheck
   alias MishkaAutomationWeb.Library.SkillParts
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Accounts.AdminSite
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Errors
   alias MishkaGervaz.Toast
   alias Phoenix.Socket.Broadcast
@@ -79,6 +80,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
       |> assign(counts: @none, uses: [], files: [], versions: [], used: %{steps: [], count: 0})
       |> Ask.attach()
       |> Windows.attach(start_over: :round)
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&skill_topics/1)
 
@@ -662,11 +664,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
       <RecordPage.not_here
         :if={!@sites}
         title={gettext("This skill is not here")}
-        text={gettext("It was removed, or it is another site's.")}
+        text={RecordSite.why(@current_user, gettext("It was removed, or it is another site's."))}
         back={gettext("Open the Library")}
         navigate={Routes.library_path()}
         testid="skill-not-here"
       />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -908,6 +911,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
         ready?={@live_choice[:ready?] == true}
       />
 
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

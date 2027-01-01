@@ -118,7 +118,17 @@ defmodule MishkaAutomation.Workflow.Draft do
   alias MishkaAutomation.Spend.GroupCap
   alias MishkaAutomation.StepType.Page.Fields
   alias MishkaAutomation.Tools.{Arguments, Use}
-  alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Readable, RunsOn, Step, Trigger}
+
+  alias MishkaAutomation.Workflow.{
+    Answerers,
+    Definition,
+    GroupRules,
+    Parts,
+    Readable,
+    RunsOn,
+    Step,
+    Trigger
+  }
 
   @made "__"
   @tried "tries_from_workflow"
@@ -667,11 +677,12 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp check_pipes(pipes, by_key, steps, start_groups) do
     filled = by_key |> Map.values() |> filled(steps)
+    split = for %{type: "fan_out", group: group} <- steps, into: MapSet.new(), do: group
 
     pipes
     |> Enum.with_index(1)
     |> Enum.flat_map(fn {pipe, n} ->
-      pipe_errors(pipe, n, by_key, {filled, start_groups, pipes})
+      pipe_errors(pipe, n, by_key, split, {filled, start_groups, pipes})
     end)
   end
 
@@ -949,11 +960,11 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp top_key(%{"key" => key, "parent" => nil}), do: key
   defp top_key(_group), do: nil
 
-  defp pipe_errors(pipe, n, by_key, {_filled, _starts, pipes} = filled) do
+  defp pipe_errors(pipe, n, by_key, split, {_filled, _starts, pipes} = filled) do
     [
       kind_error(pipe, n) || any_failure_error(pipe, n),
       tone_error(pipe, n),
-      otherwise_error(pipe, n, pipes, by_key),
+      otherwise_error(pipe, n, pipes, by_key, pipe.from in split),
       paths_error(pipe, n, pipes, Defaults.max_paths()),
       loop_error(pipe, n, Defaults.loop_ceiling()),
       child_error(pipe, n, by_key) || joins_error(pipe, n, by_key, filled)
@@ -1052,23 +1063,30 @@ defmodule MishkaAutomation.Workflow.Draft do
   end
 
   # A group has one Otherwise line (kind `always`, no condition) on each outcome: a run takes it
-  # when no condition line beside it holds, so a second could never be told apart.
-  defp otherwise_error(pipe, n, pipes, by_key) do
+  # when no condition line beside it holds, so a second could never be told apart. Who put a Fan out in the
+  # group (`split?`) wants both at once, which one group set to Together does.
+  defp otherwise_error(pipe, n, pipes, by_key, split?) do
     earlier = Enum.take(pipes, n - 1)
 
     case otherwise?(pipe) and Enum.any?(earlier, &(path?(&1, pipe) and otherwise?(&1))) do
       true ->
-        message =
-          gettext("{$group} already has an Otherwise line. Give this one a condition.",
-            group: group_name(by_key[pipe.from], pipe.from)
-          )
-
-        error(:pipes, message, pipe: n, rule: "paths")
+        name = group_name(by_key[pipe.from], pipe.from)
+        error(:pipes, second_otherwise(name, split?), pipe: n, rule: "paths")
 
       false ->
         nil
     end
   end
+
+  defp second_otherwise(name, false),
+    do: gettext("{$group} already has an Otherwise line. Give this one a condition.", group: name)
+
+  defp second_otherwise(name, true),
+    do:
+      gettext(
+        "{$group} already has an Otherwise line. To run steps side by side, put them in one group and set it to Together.",
+        group: name
+      )
 
   # At most `groups.max_paths` condition lines out of a group on one outcome, when a developer set
   # a limit (`MishkaAutomation.Settings.Defaults.max_paths/0`); none by default.
@@ -1271,13 +1289,21 @@ defmodule MishkaAutomation.Workflow.Draft do
   without them. A step that sets its own keeps it; without the option, a step takes
   `MishkaAutomation.Workflow.Step.Retry`'s default.
 
+  A step that asks a person and names nobody asks the people the draft names for the whole workflow
+  (`MishkaAutomation.Workflow.Answerers.put/1`), marked in the `metadata` the same way.
+
   `run_mode:` is the workflow's own `run_mode` ("How it runs", ADR 0017). The workflow holds it and
   its draft never does, so whatever builds the draft as the next version would keep it gives it here.
   """
   @spec definition(map() | t(), String.t() | nil, keyword()) ::
           {:ok, Definition.t()} | {:error, [map()]}
   def definition(draft, site_id \\ nil, opts \\ []) do
-    draft = draft |> RunsOn.put() |> tried(opts[:step_retries]) |> moded(opts[:run_mode])
+    draft =
+      draft
+      |> RunsOn.put()
+      |> Answerers.put()
+      |> tried(opts[:step_retries])
+      |> moded(opts[:run_mode])
 
     case compile(draft, site_id) do
       {:ok, attrs} ->
@@ -1646,13 +1672,15 @@ defmodule MishkaAutomation.Workflow.Draft do
   steps a person made. Publishing and restoring put it back on the workflow. A limit the person
   left empty stays out of it, so the draft never holds a value nobody typed: a run limit left
   empty keeps taking the site's (`MishkaAutomation.Settings.Defaults.run_limit/2`), and a step's
-  tries filled from the workflow's "When a step fails" (`definition/3`) keep taking it.
+  tries filled from the workflow's "When a step fails" (`definition/3`) keep taking it, as a step that
+  names nobody to answer its cards keeps asking the workflow's people (`MishkaAutomation.Workflow.Answerers`).
   """
   @spec of(Definition.t() | map()) :: map()
   def of(definition) do
     data = Shapes.to_data(definition)
     filled = get_in(data, ["metadata", @tried]) || []
     of_groups = get_in(data, ["metadata", RunsOn.mark()]) || []
+    of_workflow = get_in(data, ["metadata", Answerers.mark()]) || []
 
     data
     |> Map.take([
@@ -1677,6 +1705,7 @@ defmodule MishkaAutomation.Workflow.Draft do
           step
           |> untried(filled)
           |> RunsOn.out(of_groups)
+          |> Answerers.out(of_workflow)
           |> Map.drop(["keep_rounds", "group_budgets"])
       )
     )
@@ -1687,7 +1716,9 @@ defmodule MishkaAutomation.Workflow.Draft do
   @spec tried_mark() :: String.t()
   def tried_mark, do: @tried
 
-  defp untried_metadata(%{} = metadata), do: Map.drop(metadata, [@tried, RunsOn.mark()])
+  defp untried_metadata(%{} = metadata),
+    do: Map.drop(metadata, [@tried, RunsOn.mark(), Answerers.mark()])
+
   defp untried_metadata(metadata), do: metadata
 
   defp untried(%{"id" => id, "retry" => %{} = retry} = step, filled) do
@@ -1713,6 +1744,29 @@ defmodule MishkaAutomation.Workflow.Draft do
   def made?(%{"id" => id}) when is_binary(id), do: String.contains?(id, @made)
   def made?(%{id: id}) when is_binary(id), do: String.contains?(id, @made)
   def made?(_step), do: false
+
+  @doc """
+  Each of `steps` with its place and its number among the steps a person made. A join or a check
+  a pipe compiled to has a place and no number, so the numbers go as far as a count of the steps.
+
+      iex> steps = [%{"id" => "read"}, %{"id" => "read__loop"}, %{"id" => "tell"}]
+      iex> for {step, {place, number}} <- MishkaAutomation.Workflow.Draft.numbered(steps), do: {step["id"], place, number}
+      [{"read", 0, 1}, {"read__loop", 1, nil}, {"tell", 2, 2}]
+  """
+  @spec numbered([map()]) :: [{map(), {non_neg_integer(), pos_integer() | nil}}]
+  def numbered(steps) do
+    {numbered, _last} =
+      steps
+      |> Enum.with_index()
+      |> Enum.map_reduce(0, fn {step, at}, last ->
+        case made?(step) do
+          true -> {{step, {at, nil}}, last}
+          false -> {{step, {at, last + 1}}, last + 1}
+        end
+      end)
+
+    numbered
+  end
 
   @doc """
   The ids of the steps a person made on the line of the start `key` (`nil` is the main one's), in

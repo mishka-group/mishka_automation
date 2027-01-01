@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
   import MishkaCmsCore.Test.Admin
   import MishkaCmsCore.Test.Text
 
+  alias MishkaAutomation.AI.Hooks
   alias MishkaAutomation.Test.{AI, AssistantPage}
   alias MishkaCmsBuilder.EditorSession
   alias MishkaCmsBuilder.States.EditorSessionState
@@ -64,14 +65,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
 
     render_async(view)
     view |> element("#pb-rail-assistant") |> render_click()
-    render_async(view)
-    seen(view)
-  end
-
-  defp seen(view) do
-    render(view)
-    render(view)
-    view
+    settled(view)
   end
 
   defp said(view, id) do
@@ -119,9 +113,9 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
 
   defp asked!(view, text) do
     view |> form(@box, %{"form" => %{"text" => text}}) |> render_submit()
-    seen(view)
+    settled(view)
     drain()
-    seen(view)
+    settled(view)
   end
 
   for who <- [:admin, :master] do
@@ -142,6 +136,9 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
         assert said(view, "assistant-changed") =~
                  ~s(Changed the words "Contact Us" to "Talk to us".)
 
+        assert said(view, "assistant-revision") =~ "r1"
+        assert said(view, "assistant-changed") =~ "1 change"
+        assert has_element?(view, "[data-testid=assistant-revisions]", "1 revision")
         assert said(view, "assistant-next") =~ "publish it when it is right"
         refute has_element?(view, "[data-testid=assistant-try]")
         assert render(view) =~ "Talk to us"
@@ -152,34 +149,129 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
 
         {id, _words} = heading(ctx.page)
         assert session(ctx.page).selection == id
-        assert has_element?(seen(view), "[data-testid=assistant-about]", "Talk to us")
+        assert has_element?(settled(view), "[data-testid=assistant-about]", "Talk to us")
 
         view |> element("[data-testid=assistant-undo]") |> render_click()
         assert Serializer.serialize(session(ctx.page).tree) =~ "Contact Us"
-        assert has_element?(seen(view), "[data-testid=assistant-undone]")
+        assert has_element?(settled(view), "[data-testid=assistant-undone]")
 
         # Done again by the editor's own Redo, and back once more.
         {:ok, _again} = EditorSession.redo(session(ctx.page).token)
-        assert has_element?(seen(view), "[data-testid=assistant-undo]")
+        assert has_element?(settled(view), "[data-testid=assistant-undo]")
         {:ok, _back} = EditorSession.undo(session(ctx.page).token)
-        seen(view)
+        settled(view)
 
         # A page opened later has no history to tell it from: the talk itself does.
         AssistantPage.close_all()
         view = tab(ctx[ctx.who], ctx.page)
         assert has_element?(view, "[data-testid=assistant-changed]", "Taken back")
+        assert has_element?(view, "[data-testid=assistant-revisions]", "1 revision")
         refute has_element?(view, "[data-testid=assistant-tab]", "Applied to the draft")
       end
     end
   end
 
+  test "a starter is written after what stands in the box, and sends nothing", ctx do
+    view = tab(ctx.admin, ctx.page)
+    chip = element(view, "[data-testid=assistant-chip]", "Make it responsive")
+    view |> form(@box, %{"form" => %{"text" => "The hero is dull."}}) |> render_change()
+
+    # Only the starter is sent: a text the button was drawn with is older than what was typed since.
+    refute render(chip) =~ "The hero is dull"
+    render_click(chip)
+
+    assert has_element?(
+             view,
+             "[data-testid=assistant-box]",
+             "The hero is dull. Make it responsive"
+           )
+
+    refute has_element?(view, "[data-testid=assistant-message]")
+  end
+
+  test "a message is about the element chosen, by its tag, until a press means all of the page",
+       ctx do
+    view = tab(ctx.admin, ctx.page)
+    {id, _words} = heading(ctx.page)
+    {:ok, _session} = EditorSession.select(session(ctx.page).token, id)
+    assert has_element?(settled(view), "[data-testid=assistant-about]", "<h1>")
+    AI.expect_call(ctx.stand_in, {:text, "It is the first heading."})
+    asked!(view, "What is this?")
+
+    assert has_element?(view, "[data-testid=assistant-message][data-role=person]", "<h1>")
+    assert has_element?(view, @newest, "<h1>")
+
+    view |> element("#assistant-whole") |> render_click()
+    refute has_element?(view, "[data-testid=assistant-about]")
+  end
+
+  test "the advanced settings name the model, and lead who may to where it is set", ctx do
+    view = tab(ctx.admin, ctx.page)
+    settings = ~s([data-testid=assistant-model-set][href*="settings?section=models"])
+    assert has_element?(view, "[data-testid=assistant-connected][data-state=connected]")
+    assert has_element?(view, "[data-testid=assistant-head]", "edits this page")
+    assert has_element?(view, settings)
+    AssistantPage.close_all()
+
+    writer =
+      create_user_with_permissions!(
+        ["admin:dashboard:automation:workflow", "admin:dashboard:runtime:page"],
+        site_id: ctx.site.id
+      )
+
+    view = tab(writer, ctx.page)
+    assert has_element?(view, "[data-testid=assistant-model]", "can pick another")
+    refute has_element?(view, settings)
+  end
+
   test "on Published it says to switch to Draft, and has no box", ctx do
     view = tab(ctx.admin, ctx.page)
     {:ok, _session} = EditorSession.set_stage(session(ctx.page).token, :published)
-    seen(view)
+    settled(view)
 
     assert has_element?(view, "[data-testid=assistant-tab]", "Switch to Draft")
     refute has_element?(view, @box)
+  end
+
+  test "both tabs of one page may ask, and Published pressed in one takes the box from both",
+       ctx do
+    first = tab(ctx.admin, ctx.page)
+    second = tab(ctx.admin, ctx.page)
+    settled(first)
+    for view <- [first, second], do: assert(has_element?(view, @box))
+
+    render_click(first, "set_stage", %{"stage" => "published"})
+    settled(second)
+    settled(first)
+
+    for view <- [first, second] do
+      refute has_element?(view, @box)
+      assert has_element?(view, "[data-testid=assistant-held]", "Switch to Draft")
+    end
+
+    render_click(second, "set_stage", %{"stage" => "draft"})
+    settled(first)
+    settled(second)
+    for view <- [first, second], do: assert(has_element?(view, @box))
+  end
+
+  test "on Published nothing is kept and no model is asked, the Audit's Fix too", ctx do
+    view = tab(ctx.admin, ctx.page)
+    {:ok, session} = EditorSession.set_stage(session(ctx.page).token, :published)
+    test = self()
+
+    :sys.replace_state(view.pid, fn state ->
+      wish = %{text: "Fix this.", node_id: nil, reason: :audit}
+      send(test, {:taken, Hooks.AssistantTab.take(session, wish, ctx.admin)})
+      state
+    end)
+
+    assert_received {:taken, {:error, sentence}}
+    assert sentence =~ "Switch to Draft"
+    drain()
+    refute_received {:ai_stand_in, _port, _seen}
+    settled(view)
+    refute has_element?(view, "[data-testid=assistant-message]")
   end
 
   test "another page of the same editor has a talk of its own", ctx do

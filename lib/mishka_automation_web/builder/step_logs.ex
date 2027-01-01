@@ -5,8 +5,8 @@
 defmodule MishkaAutomationWeb.Builder.StepLogs do
   @moduledoc """
   The Logs chip of a step (#33): what the step did in its latest runs, newest first, streamed, ten
-  at a time with "Show more", and three numbers over them: how many finished well, the usual time
-  and the cost of a run (none is recorded yet). One read per page.
+  at a time with "Show more", and two numbers over them: how many finished well and the usual time.
+  They count the first page, and a line says so once there are more. One read per page.
   """
   use Phoenix.LiveComponent
   alias MishkaAutomation.Engine.Errors
@@ -16,8 +16,10 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
   require Ash.Expr
   require Ash.Query
 
-  alias MishkaAutomation.{StepRun, Workflow}
-  alias MishkaAutomationWeb.Run.StepWords
+  alias MishkaAutomation.{Run, StepRun, Workflow}
+  alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.Run.{StepWords, Words}
+  alias MishkaCmsCore.Localized
 
   @page 10
 
@@ -41,7 +43,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
 
     socket
     |> assign(loaded: socket.assigns.step.id, more?: more?, offset: length(rows))
-    |> assign(:counts, counts(rows))
+    |> assign(:counts, rows |> counts() |> Map.put(:of, if(more?, do: length(rows))))
     |> stream(:rows, rows, reset: true)
   end
 
@@ -71,7 +73,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
            |> Ash.Query.calculate(:outside, :boolean, open_wait(:outside))
            |> Ash.Query.calculate(:retried, :boolean, open_wait(:retry))
            |> Ash.Query.calculate(:over, :boolean, over())
-           |> Ash.Query.load(:let_on?)
+           |> Ash.Query.load([:let_on?, run: [:number]])
            |> Ash.Query.sort(inserted_at: :desc)
            |> Ash.Query.offset(offset)
            |> Ash.Query.limit(@page + 1)
@@ -147,13 +149,19 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
       <p class="m-0 mb-2 text-[11.5px] font-medium text-(--pb-text-hint)">
         {gettext("What this step did in its latest runs. Open one to read its full log.")}
       </p>
-      <div class="mb-2.5 grid grid-cols-3 gap-1.5 text-center">
+      <div class="mb-2.5 grid grid-cols-2 gap-1.5 text-center">
         <.number label={gettext("Finished well")} value={"#{@counts.well}/#{@counts.finished}"} />
         <.number
           label={gettext("Usual time")}
           value={@counts.usual && gettext("{$s} s", s: @counts.usual)}
         />
-        <.number label={gettext("Cost a run")} value={nil} />
+        <span
+          :if={@counts.of}
+          data-testid="step-logs-of"
+          class="col-span-2 text-[10.5px] font-medium text-(--pb-text-hint)"
+        >
+          {gettext("Of its latest {$n} tries.", n: @counts.of)}
+        </span>
       </div>
       <div id={"#{@id}-rows"} phx-update="stream" class="space-y-1.5">
         <div
@@ -174,9 +182,9 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
               {what(row, at(row, @step))}
             </span>
             <span class="block text-[11px] font-medium text-(--pb-text-hint)">
-              {gettext("run {$id} · {$time} · attempt {$n}",
-                id: String.slice(row.run_id, 0, 8),
-                time: Calendar.strftime(row.inserted_at, "%d %b %H:%M"),
+              <.run_number run={row.run} />
+              {gettext("{$time} · attempt {$n}",
+                time: Localized.datetime(row.inserted_at, :MMMdHm),
                 n: row.attempt
               )}
             </span>
@@ -204,6 +212,20 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
     </div>
     """
   end
+
+  attr(:run, :any, required: true, doc: "the try's run, nil for one the reader may not open")
+
+  defp run_number(%{run: %Run{}} = assigns) do
+    ~H"""
+    <a
+      href={Routes.run_path(@run.id)}
+      data-testid="step-log-run"
+      class="font-bold text-(--pb-focus)"
+    >{gettext("run {$number}", number: Words.number(@run))}</a> ·
+    """
+  end
+
+  defp run_number(assigns), do: ~H""
 
   attr(:label, :string, required: true)
   attr(:value, :any, default: nil)

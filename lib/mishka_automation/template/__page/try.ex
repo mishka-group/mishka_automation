@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Template.Page.Try do
   A sandbox run needs its workflow, so `start/4` makes the draft first as a try
   (`:create_from_template` with `try: true`, or `:master_create_from_template` on the site of
   `opts`' tenant for a master on All sites), or saves the new answers into the try it made
-  before, and starts one sandbox run of it with the template's sample input
+  before, and starts one sandbox run of it with the template's sample input for those answers
   (`MishkaAutomation.Engine.Sandbox`: reads are real, outside actions are only written down, a
   person's step is answered by the sandbox). `create/2` keeps the try ("Create the workflow"),
   `drop/2` removes one the person left for another template.
@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Template.Page.Try do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Run, Scope, StepRun, Workflow}
+  alias MishkaAutomation.{Run, Scope, SiteClock, StepRun, Workflow}
   alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Page.Entry
 
@@ -77,7 +77,7 @@ defmodule MishkaAutomation.Template.Page.Try do
 
   @doc """
   Starts one more sandbox run of the try `workflow` with `extra` run arguments (such as
-  `stand_ins`, so a step answers what the person wants to see), the template's sample input.
+  `stand_ins`, so a step answers what the person wants to see), with the same sample input.
   """
   @spec again(Entry.t(), Workflow.t(), map(), keyword()) ::
           {:ok, Workflow.t(), Run.t()} | {:error, Workflow.t(), term()}
@@ -85,7 +85,10 @@ defmodule MishkaAutomation.Template.Page.Try do
 
   defp run(entry, workflow, opts, extra \\ %{}) do
     params =
-      Map.merge(%{workflow_id: workflow.id, sandbox: true, input: entry.sample_input}, extra)
+      Map.merge(
+        %{workflow_id: workflow.id, sandbox: true, input: Template.sample_of(workflow.draft)},
+        extra
+      )
 
     case Scope.create(Run, :start, params, opts[:actor], workflow.site_id) do
       {:ok, run} ->
@@ -120,11 +123,14 @@ defmodule MishkaAutomation.Template.Page.Try do
         |> Template.draft(built)
         |> Template.instead(entry, meta[:instead])
         |> Map.put("meta", workflow.draft["meta"])
+        |> Template.put_sample(entry, built)
+
+      metadata = Map.merge(workflow.draft["metadata"] || %{}, draft["metadata"] || %{})
 
       Scope.update(
         workflow,
         :save_draft,
-        %{draft: Map.merge(workflow.draft, draft)},
+        %{draft: workflow.draft |> Map.merge(draft) |> Map.put("metadata", metadata)},
         opts[:actor]
       )
     end
@@ -290,10 +296,11 @@ defmodule MishkaAutomation.Template.Page.Try do
   @spec next_start(Workflow.t() | nil, DateTime.t()) :: {DateTime.t(), String.t()} | nil
   def next_start(workflow, now \\ DateTime.utc_now())
 
-  def next_start(%Workflow{draft: %{"triggers" => triggers}}, now) when is_list(triggers) do
+  def next_start(%Workflow{draft: %{"triggers" => triggers}} = workflow, now)
+      when is_list(triggers) do
     with %{"settings" => %{"cron" => cron} = settings} <-
            Enum.find(triggers, &(&1["type"] == "schedule")),
-         zone = settings["timezone"] || "Etc/UTC",
+         zone = SiteClock.schedule_zone(settings, workflow.site_id),
          {:ok, expression} <- Crontab.CronExpression.Parser.parse(cron),
          {:ok, local} <- DateTime.shift_zone(now, zone),
          {:ok, naive} <-

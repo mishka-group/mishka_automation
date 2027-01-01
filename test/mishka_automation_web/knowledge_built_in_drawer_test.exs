@@ -75,9 +75,7 @@ defmodule MishkaAutomationWeb.KnowledgeBuiltInDrawerTest do
     embed!(ctx.site)
     assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
 
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
 
     assert text(view, "[data-testid=knowledge-system-to-embed]") == ["0 pieces"]
     assert text(view, "[data-testid=knowledge-system-embedded]") == ["100% of the pieces"]

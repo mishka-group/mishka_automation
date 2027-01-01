@@ -33,6 +33,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.agents.job")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :task})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Coding, CodingTask, Topics}
@@ -40,10 +41,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
   alias MishkaAutomation.Coding.Tasks.JobForm
   alias MishkaAutomationWeb.Coding.{ChecksTab, ChecksWords, JobHead, JobPress, JobTabs, JobWords}
   alias MishkaAutomationWeb.Coding.{Pairing, Parts, TaskParts, TaskWords}
-  alias MishkaAutomationWeb.{Components, Leave, Live, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Live, RecordSite, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.job_page()
@@ -62,7 +64,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
       |> JobPress.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round, inline: [JobTabs.form()])
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> load()
       |> Parts.look_again()
@@ -81,13 +83,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
   defp load(socket), do: missing(socket)
 
   defp missing(socket),
-    do: assign(socket, task: nil, round: nil, job: nil, tabs: [], context: %{})
+    do: assign(socket, task: nil, may_run?: false, round: nil, job: nil, tabs: [], context: %{})
 
   defp found(%{assigns: %{current_user: user}} = socket, task) do
     context = %{actor: user, site_id: task.site_id, record: task}
 
     assign(socket,
       task: task,
+      may_run?: socket.assigns.may_write? and WorkflowParts.may?(task, user, :runner),
       round: Checks.last(task, user),
       page_title: task.title,
       context: context,
@@ -148,7 +151,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
       do:
         {:noreply, socket |> assign(:check, key) |> Windows.open(ChecksTab.drawer_id(), :drawer)}
 
-  def handle_event("job_checks_again", _params, %{assigns: %{task: %{} = task}} = socket) do
+  def handle_event(
+        "job_checks_again",
+        _params,
+        %{assigns: %{task: %{} = task, may_run?: true}} = socket
+      ) do
     new_socket =
       case Checks.run_again(task, socket.assigns.current_user) do
         {:ok, round} ->
@@ -195,7 +202,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
       <RecordPage.not_here
         :if={@on?}
         title={gettext("This task is not here")}
-        text={gettext("It may have been removed, or the address may be wrong.")}
+        text={
+          RecordSite.why(
+            @current_user,
+            gettext("It may have been removed, or the address may be wrong.")
+          )
+        }
         back={gettext("Back to Coding agents")}
         navigate={Routes.agents_path()}
         testid="agent-job-not-here"
@@ -219,7 +231,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
         :part_context,
         Map.merge(
           assigns.context,
-          Map.take(assigns, [:may_write?, :round, :diff, :file, :place?, :job, :say_round])
+          Map.take(assigns, [
+            :may_write?,
+            :may_run?,
+            :round,
+            :diff,
+            :file,
+            :place?,
+            :job,
+            :say_round
+          ])
         )
       )
 
@@ -257,7 +278,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
         </:sub>
         <:actions>
           <Parts.back testid="job-back" />
-          <JobHead.actions task={@task} ask={@job.ask} may_write?={@may_write?} />
+          <JobHead.actions task={@task} ask={@job.ask} may_write?={@may_write?} may_run?={@may_run?} />
         </:actions>
 
         <JobHead.banner
@@ -269,6 +290,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
           pusher={@job.pusher}
           held={@job.held}
           may_write?={@may_write?}
+          may_run?={@may_run?}
         />
         <section class="rounded-2xl border border-[#ecebe6] bg-white px-5 py-4">
           <TaskParts.stages task={@task} />
@@ -300,7 +322,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
         card_id={@asked && @job.cards[@asked.id]}
         task={@task}
       />
-      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

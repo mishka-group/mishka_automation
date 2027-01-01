@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Dev.SpendSamples do
   workflows: for each of the site's first six workflows, two model calls and one tool call on
   each of the last 30 days, written through `MishkaAutomation.Usage :record`
   (`MishkaAutomation.Dev.Generator.usage/1`), so their day lines (`MishkaAutomation.UsageDay`) are
-  kept the way a run keeps them; each counts against the workflow's owner. Then the site's
+  kept the way a run keeps them; each counts against the workflow's owner. The first three made one
+  long call this month too, so their budgets read the same on its first day as on its last. Then the site's
   budgets, set by the master: $600 a month and $20 a day, and $40 a month for each of those
   workflows' owners, so People shows a person's spend against their limit; and a budget for the
   first three workflows, set from what each spent this month so Trust and budgets shows a row On
@@ -31,6 +32,11 @@ defmodule MishkaAutomation.Dev.SpendSamples do
     {:model, "openai", "gpt-5-mini", "fast_cheap", 1_200, 300},
     {:tool, nil, nil, nil, 0, 0}
   ]
+  @long {:model, "anthropic", "claude-sonnet-4-5", "default", 500_000, 33_000}
+  @long_cost Decimal.new("2.00")
+  # Twice what it spent (On track), a little over it (Near limit) and under it (Held).
+  @shares [Decimal.new("2"), Decimal.new("1.15"), Decimal.new("0.9")]
+  @project_cap 50
   @budgets [{:month, 600}, {:day, 20}]
   @person_cap 40
 
@@ -52,10 +58,15 @@ defmodule MishkaAutomation.Dev.SpendSamples do
         count -> count + write(site_id, workflow, Date.add(today, -back), call, place)
       end
 
+    long =
+      for {workflow, _share} <- Enum.zip(workflows, @shares), reduce: 0 do
+        count -> count + write_long(site_id, workflow, today)
+      end
+
     budgets(site_id, master)
     person_budgets(site_id, master, workflows)
     row_budgets(site_id, master, workflows)
-    written
+    written + long
   end
 
   defp workflows(site_id) do
@@ -66,11 +77,20 @@ defmodule MishkaAutomation.Dev.SpendSamples do
     |> Ash.read!(tenant: site_id, authorize?: false)
   end
 
-  defp write(site_id, workflow, day, {kind, provider, model, job, tokens_in, tokens_out}, place) do
+  defp write(site_id, workflow, day, call, place) do
     weight = rem(:erlang.phash2({workflow.id, day, place}), 5) + 1
+    cost = Decimal.mult(Decimal.new("0.0125"), weight)
+    keep(site_id, workflow, "#{day}:#{place}", call, day: day, weight: weight, cost: cost)
+  end
 
+  defp write_long(site_id, workflow, today) do
+    month = Calendar.strftime(today, "%Y-%m")
+    keep(site_id, workflow, "#{month}:long", @long, day: today, weight: 1, cost: @long_cost)
+  end
+
+  defp keep(site_id, workflow, key, {kind, provider, model, job, tokens_in, tokens_out}, spent) do
     [
-      key: "sample:#{workflow.id}:#{day}:#{place}",
+      key: "sample:#{workflow.id}:#{key}",
       workflow_id: workflow.id,
       project_id: workflow.project_id,
       started_by_id: workflow.owner_id,
@@ -81,10 +101,10 @@ defmodule MishkaAutomation.Dev.SpendSamples do
       model: model,
       job: job,
       tool: if(kind == :tool, do: "web.fetch"),
-      day: day,
-      tokens_in: tokens_in * weight,
-      tokens_out: tokens_out * weight,
-      cost: Decimal.mult(Decimal.new("0.0125"), weight),
+      day: spent[:day],
+      tokens_in: tokens_in * spent[:weight],
+      tokens_out: tokens_out * spent[:weight],
+      cost: spent[:cost],
       cost_from: if(kind == :tool, do: :provider, else: :price_list),
       tenant: site_id
     ]
@@ -133,10 +153,6 @@ defmodule MishkaAutomation.Dev.SpendSamples do
       |> Generator.generate()
     end
   end
-
-  # Twice what it spent (On track), a little over it (Near limit) and under it (Held).
-  @shares [Decimal.new("2"), Decimal.new("1.15"), Decimal.new("0.9")]
-  @project_cap 50
 
   defp row_budgets(site_id, master, workflows) do
     there =

@@ -16,7 +16,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   the agent stand apart from them, as what follows only if the agent finishes, and when the turn was
   the last one a cap of the step allows the card says that the agent then stops (`then`).
 
-  Who answers it is the step's `answered_by`, else the person who started the run. A rejection does
+  Who answers it is the step's `answered_by` (the workflow's people when it names nobody,
+  `MishkaAutomation.Workflow.Answerers`), else the person who started the run. A rejection does
   not stop the run: the agent is told no, with the reason, and goes on without the tool
   (`on_reject: "told"`); a card nobody answered in time tells it the same, and so does one whose
   tools' server was removed (`outside`, `MishkaAutomation.Hub.AskedCard.server_removed/1`).

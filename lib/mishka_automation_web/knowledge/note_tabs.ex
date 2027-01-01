@@ -37,9 +37,11 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
   alias MishkaAutomation.Knowledge.{Embedder, NoteForm, Share, Spaces}
   alias MishkaAutomation.Spend.Words, as: CostWords
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, PersonLink, Routes}
   alias MishkaAutomationWeb.Knowledge.{Sections, Words}
+  alias MishkaAutomationWeb.Run.Words, as: RunWords
   alias MishkaAutomationWeb.Trust.When
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.{AsyncResult, JS}
 
   @h2 "m-0 text-[15px] font-semibold tracking-[-0.01em] text-[#17161a]"
@@ -305,7 +307,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
       %{
         key: "pieces",
         label: gettext("Pieces"),
-        value: Sections.number(numbers && numbers.pieces),
+        value: Localized.number((numbers && numbers.pieces) || 0),
         note: numbers && pieces_note(numbers),
         ready?: false
       },
@@ -392,7 +394,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         rest: rest_text(note),
         written: (ok(assigns.context.numbers) || %{})[:written],
         pieces: assigns.context.blocks[:pieces],
-        space: Spaces.live(note.site_id)
+        space: Spaces.live(note.site_id),
+        viewer: assigns.context.actor
       )
 
     ~H"""
@@ -434,7 +437,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
           <.fact
             label={gettext("Added by")}
             value={Words.kept_by(@note)}
-            navigate={added_by_path(@note)}
+            navigate={added_by_path(@note, @viewer)}
           />
           <.fact label={gettext("Added")} value={day(@note.inserted_at)} />
         </div>
@@ -581,14 +584,17 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   defp source_path(_note), do: nil
 
   # A note that a run kept, by a step or by its agent, opens the run; anyone else's the person.
-  defp added_by_path(%{added_through: :person, added_by_id: id}) when is_binary(id),
-    do: Routes.person_path(id)
+  defp added_by_path(%{added_through: :person, added_by_id: id} = note, viewer)
+       when is_binary(id),
+       do: PersonLink.path(id, note.added_by_text, viewer)
 
-  defp added_by_path(%{added_in_run: %{id: run_id}}), do: Routes.run_path(run_id)
-  defp added_by_path(%{added_in_run_id: run_id}) when is_binary(run_id), do: nil
+  defp added_by_path(%{added_in_run: %{id: run_id}}, _viewer), do: Routes.run_path(run_id)
+  defp added_by_path(%{added_in_run_id: run_id}, _viewer) when is_binary(run_id), do: nil
 
-  defp added_by_path(%{added_by_id: id}) when is_binary(id), do: Routes.person_path(id)
-  defp added_by_path(_note), do: nil
+  defp added_by_path(%{added_by_id: id} = note, viewer),
+    do: PersonLink.path(id, note.added_by_text, viewer)
+
+  defp added_by_path(_note, _viewer), do: nil
 
   defp pieces_empty(%{state: :archived}), do: gettext("An archived note keeps no pieces.")
 
@@ -790,7 +796,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         <span class="min-w-0">
           <span class="block truncate font-bold text-[#17161a]">{workflow_name(read)}</span>
           <span class={["block truncate text-[11.5px]", sub()]}>
-            {gettext("run {$id}", id: String.slice(read.run_id, 0, 8))}
+            {run_number(read)}
           </span>
         </span>
         <span class="truncate text-[#3a382f]">{read.step_id || "–"}</span>
@@ -849,6 +855,11 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   defp workflow_name(%{run: %{workflow: %{name: name}}}) when is_binary(name), do: name
   defp workflow_name(_read), do: gettext("A run")
 
+  defp run_number(%{run: %{number: number} = run}) when is_integer(number),
+    do: gettext("run {$number}", number: RunWords.number(run))
+
+  defp run_number(_read), do: nil
+
   defp runs_empty_title(%{state: :archived}), do: gettext("Archived")
   defp runs_empty_title(_note), do: gettext("No run read it yet")
 
@@ -878,7 +889,13 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         note: note,
         block: block,
         rows: who_rows(note, (read && read.who) || []),
-        history: history(note, (read && read.requests) || [], actor, assigns.context[:decides?]),
+        history:
+          history(
+            %{note | history: (read && read.history) || note.history},
+            (read && read.requests) || [],
+            actor,
+            assigns.context[:decides?]
+          ),
         ask?: assigns.context[:may_ask?] == true
       )
 
@@ -1183,6 +1200,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   defp by(name) when is_binary(name) and name != "", do: name
   defp by(_nobody), do: gettext("a person")
 
+  defp answered(nil, why), do: why
   defp answered(line, why) when is_binary(why) and why != "", do: line <> ": \"" <> why <> "\""
   defp answered(line, _why), do: line
 
@@ -1191,19 +1209,36 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
     %{
       kind: line["what"],
-      title: history_title(line["what"]),
-      note: line["why"],
+      title: history_title(line),
+      note: line |> history_by() |> answered(line["why"]),
       at: at,
       dot: "bg-[#cfcdc6]"
     }
   end
 
-  defp history_title("old"), do: gettext("Marked old")
-  defp history_title("fresh"), do: gettext("Marked fresh again")
-  defp history_title("archived"), do: gettext("Archived")
-  defp history_title("back"), do: gettext("Brought back")
-  defp history_title("moved"), do: gettext("Moved to another memory")
-  defp history_title(_what), do: gettext("Changed")
+  defp history_title(%{"what" => "old"}), do: gettext("Marked old")
+  defp history_title(%{"what" => "fresh"}), do: gettext("Marked fresh again")
+  defp history_title(%{"what" => "archived"}), do: gettext("Archived")
+  defp history_title(%{"what" => "back"}), do: gettext("Brought back")
+  defp history_title(%{"what" => "mine"}), do: gettext("Kept for its owner alone")
+
+  defp history_title(%{"what" => what, "from_name" => "" <> from, "to_name" => "" <> to})
+       when what in ["moved", "placed"],
+       do: gettext("Moved from {$from} to {$to}", from: from, to: to)
+
+  defp history_title(%{"what" => what, "to_name" => "" <> to}) when what in ["moved", "placed"],
+    do: gettext("Moved to {$memory}", memory: to)
+
+  defp history_title(%{"what" => what}) when what in ["moved", "placed"],
+    do: gettext("Moved to another memory")
+
+  defp history_title(_line), do: gettext("Changed")
+
+  defp history_by(%{"what" => "mine", "by" => "" <> name}),
+    do: gettext("“Only me” by {$person}", person: name)
+
+  defp history_by(%{"by" => "" <> name}), do: gettext("By {$person}", person: name)
+  defp history_by(_nobody_named), do: nil
 
   defp at(text) when is_binary(text) do
     case DateTime.from_iso8601(text) do
@@ -1298,7 +1333,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   defp first_words(text) when is_binary(text), do: String.slice(text, 0, 140)
   defp first_words(_text), do: ""
 
-  defp day(%DateTime{} = at), do: Calendar.strftime(at, "%-d %b %Y")
+  defp day(%DateTime{} = at), do: Localized.date(at, :yMMMd)
   defp day(_at), do: "–"
 
   defp pill(tone),

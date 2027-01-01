@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
   alias MishkaAutomation.HubServer
   alias MishkaAutomation.Test.OutsideServer
   alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Localized
 
   setup ctx do
     outside =
@@ -206,7 +207,7 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
     assert has_element?(
              view,
              "[data-testid=hub-down-banner]",
-             words("since 13 Dec 2026, 13:52 UTC")
+             words("since Dec 13, 2026, 13:52")
            )
 
     assert has_element?(
@@ -226,8 +227,7 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
            )
 
     view |> element("[data-testid=hub-down-retry]") |> render_click()
-    render_async(view)
-    render_async(view)
+    settled(view)
 
     refute has_element?(view, "[data-testid=hub-down-banner]")
     assert has_element?(view, "[data-testid=hub-outside-row][data-health=healthy]")
@@ -400,7 +400,7 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
         assert has_element?(
                  view,
                  "[data-testid=tool-claim-by]",
-                 Calendar.strftime(DateTime.utc_now(), "%-d %b %Y")
+                 Localized.date(DateTime.utc_now(), :yMMMd)
                )
 
         view |> element("[data-testid=tool-claim-withdraw]") |> render_click()
@@ -448,7 +448,7 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
         # The page heard every change once it answers, and has read them once it answers again.
         render(view)
         assert has_element?(view, "[data-testid=tool-state]", "Server unreachable")
-        since = Calendar.strftime(server.down_since, "%-d %b %Y, %H:%M UTC")
+        since = Localized.datetime(server.down_since, :yMMMdHm)
 
         assert has_element?(
                  view,

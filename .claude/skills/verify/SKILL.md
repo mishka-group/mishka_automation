@@ -84,7 +84,26 @@ is **Run now** but no **Edit in the builder**, and its `/edit` address opened by
 see this workflow but not change it." As the viewer the list is empty and the same address says "This workflow is
 not one you may open here." When your change has a rule of its own, also try the one person who may not.
 
-## 6. Show
+## 6. Read what really happened
+
+For a change that writes something: "ok" says the action returned. A receipt says what the CMS found afterwards, stage by stage: the row
+read back, the others told, the page that showed it.
+
+- **The MCP hub of a CMS on your own machine is among your tools** (`find_tools`, `call_tool`): do your change once through it, on
+  test data, never on a live site. The answer names a receipt when one was kept; read it with `receipts.read` and its id. Done is
+  `verified`. `stopped_at` names the stage to look at first; `pending_stages` still wait and have not failed. To save tokens, search
+  with two or three words, and ask `receipts.recent` for one operation with `limit` 1.
+- **The answer is `asked`**: a person has to say yes in Decisions first. Tell them, and read `decision_status`. Never press yes yourself.
+- **No receipt in the answer**: receipts are off, or the operation declares none (`agent:operations`). Read the record back through the hub.
+- **The hub is not among your tools**: go on without it, and suggest it to the person once. The site is set up (step 2), so what is left is:
+
+  1. As a master: Settings, General, Agents, "Keep agent receipts".
+  2. `claude mcp add --transport http mishka-verify http://localhost:4057/mcp/all`
+  3. In `claude`: `/mcp`, `mishka-verify`, sign in with a test account, and pick "Also change things".
+
+More: `docs/receipts.md`, `docs/mcp-hub.md`.
+
+## 7. Show
 
 Done means you can show all of this, from this run:
 

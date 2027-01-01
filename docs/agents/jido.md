@@ -149,18 +149,21 @@ Hard rule 21: use a Jido ecosystem package before writing our own. Refresh this 
 <https://jido.run/ecosystem>. New repos appear every month, so sort them by last push. "Fits" means it runs on Jido 3, keeps data in Ash rows or behind an
 Ash boundary, and can isolate sites.
 
+Which package to look at first, and which ones Jido 3 made needless: [ecosystem.md](../ecosystem.md). This table says what we
+found when we tried to use one.
+
 | Package | What it is | Where it would serve us | Fits now? |
 |---|---|---|---|
 | `jido` (main) | Agents, Actions, Flows, Signals, Durable, AI, Statechart and Ecto persistence plugins | Every step is a Jido Action; AI agents; signals | Yes (pinned) |
-| `ash_jido` (`release/v3`) | Ash actions as Jido Actions; Ash-row agent state | CMS steps and AI tools from our resources | Yes (pinned) |
+| `ash_jido` (`release/v3`) | Ash actions as Jido Actions; Ash-row agent state | CMS steps and AI tools from our resources | Yes (pinned). Its `main` is on Jido 3 too (checked 2026-12-28) |
 | `jido_mcp` | MCP clients and servers as Jido Actions | MCP hub (#19, plan #169) | **Retired** (checked 2026-12-12): it was built on `ex_mcp` 1.x and Jido 2.3, and is not kept up for Jido 3. The hub is Ash AI (ADR 0021); see "The MCP hub's library" below |
-| `jido_chat` + `jido_chat_*` (Slack, Telegram, Discord, WhatsApp, Teams, GitHub, X, Signal) | One chat core with channel adapters | "Post to the channels", bots and chat triggers (#22, Stage 6) | Check for Jido 3 before #22 |
-| `jido_connect` | Spark DSL for connectors, credential leases, webhooks | Outside-service steps and triggers | `release/3.0` is maintainer-only, not on Hex: not yet |
-| `jido_memory` | Memory runtime for agents | Knowledge and memory (#23, Stage 7) | **No** (checked 2026-12-19, 1.0.2): it needs `jido ~> 2.4`, keeps records by namespace with no site and no policy, and its README says its Postgres store "is not pgvector" and it is not a semantic memory. Knowledge is our own on Ash (ADR 0037, `docs/knowledge.md`); a `Jido.Memory.Provider` that reads Knowledge can come with the AI step (#247). Look again when it runs on Jido 3. Re-checked 2026-12-20: its newest commits (to `1ca747eb`, 2026-12-04) are dependency bumps |
-| `jido_browser` | Browser actions for agents | A "read a page" step | Check before use |
+| `jido_chat` + `jido_chat_*` (Slack, Telegram, Discord, WhatsApp, Teams, GitHub, X, Signal) | One chat core with channel adapters | "Post to the channels", bots and chat triggers (#22, Stage 6) | On Jido 3 on its `main` (3.0.0-dev, checked 2026-12-28), with the adapters inside; the single `jido_chat_*` packages are the old line. Read it before the next step of #22 |
+| `jido_connect` | Spark DSL for connectors, credential leases, webhooks | Outside-service steps and triggers | Its `main` is the Jido 3 line (checked 2026-12-28), not on Hex: not yet |
+| `jido_memory` | Memory runtime for agents | Knowledge and memory (#23, Stage 7) | **No** (checked 2026-12-19, 1.0.2): it needs `jido ~> 2.4`, keeps records by namespace with no site and no policy, and its README says its Postgres store "is not pgvector" and it is not a semantic memory. Knowledge is our own on Ash (ADR 0037, `docs/knowledge.md`); a `Jido.Memory.Provider` that reads Knowledge can come with the AI step (#247). Look again when it runs on Jido 3. Re-checked 2026-12-20: its newest commits (to `1ca747eb`, 2026-12-04) are dependency bumps. Checked 2026-12-28: `main` is 2.0.0 and asks for exactly Jido 3.0.0-beta.3; its fit with sites and permissions was not read again |
+| `jido_browser` | Browser actions for agents | A "read a page" step | No: planned for deprecation, `Jido.AI.Browser` is inside Jido 3 (checked 2026-12-28) |
 | `jido_eval` | Agent and LLM evaluation | Checks and evals (#25, Stage 9) | **Not for Knowledge** (checked 2026-12-19): its README says it is planned for deprecation in favour of `tune`; the Knowledge suite's measures (recall, mean reciprocal rank) are rank arithmetic and need no judge (#242). Check `tune` before #25. Re-checked 2026-12-20: newest commits (to `c6859e9a`, 2026-12-18) refresh dependencies only |
 | `plumbline` 0.9.0 | Quality checks of an Elixir package, for developers and coding agents: a five-step ladder, a lock CI holds, mutation challenges. A dev tool: it runs beside the code and needs no Jido | The report a coding agent works against (#24); ideas for checks (#25) | **Borrow ideas, not a dependency** (checked 2026-12-23): the shared CI already runs what its ladder measures, and it broke its own file format between 0.7 and 0.9 within two days. Why, in #214 |
-| `jido_otel`, `jido_live_dashboard` | OpenTelemetry bridge, LiveDashboard pages | Operations | Check before use |
+| `jido_otel`, `jido_live_dashboard` | OpenTelemetry bridge, LiveDashboard pages | Operations | No: both planned for deprecation; Jido 3 has its own telemetry and OpenTelemetry (checked 2026-12-28) |
 | `jizoku` + `kansoku` | Durable workflow runtime and its dashboard | — | **Deprecated** (its author, 2026-11-30): its work moved into Jido core as `Jido.Durable`. Do not use it; use `Jido.Durable` (ADR 0004). |
 | `jido_ecto`, `jido_statechart` | Being deprecated | None: Jido 3 has both inside | No |
 

@@ -58,13 +58,6 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
   defp opened({:ok, view, _html}), do: settled(view)
   defp opened(other), do: other
 
-  # Each read may start the next: the numbers, which make the suites, then what the page heard of
-  # that, then the table.
-  defp settled(view) do
-    for _read <- 1..4, do: render_async(view)
-    view
-  end
-
   defp texts(view, selector) do
     view
     |> render()
@@ -211,7 +204,8 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       view = open(admin(ctx))
       assert has_element?(view, "[data-testid=evals-later][data-part=builder]")
 
-      assert text(view, "[data-testid=evals-not-built]") =~ "Coding agents get theirs once"
+      assert text(view, "[data-testid=evals-not-built]") =~
+               "Bots get their suite the day they are here"
 
       view = open(admin(ctx), Routes.evals_path(filter: "workflows"))
       refute has_element?(view, "[data-testid=evals-later]")
@@ -304,6 +298,19 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       send(view.pid, {:evals_q, "knowledge"})
       assert_patch(view, Routes.evals_path(q: "knowledge"))
       assert names(settled(view)) == ["Knowledge search"]
+    end
+
+    test "Show every suite empties the search box the words were typed in", ctx do
+      view = open(admin(ctx))
+      search = "[data-testid=evals-search]"
+
+      view |> form(search <> " form") |> render_change(%{"form" => %{"q" => "no suite has this"}})
+      settled(view)
+      assert has_element?(view, search <> " input[name='form[q]'][value='no suite has this']")
+
+      view |> element("[data-testid=evals-clear]") |> render_click()
+      assert_patch(view, Routes.evals_path())
+      refute has_element?(view, search <> " input[name='form[q]'][value^=no]")
     end
 
     test "the strip says how the latest run ended, whatever it was", ctx do

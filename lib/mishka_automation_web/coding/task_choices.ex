@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
   alias MishkaAutomation.Coding.{Checks, Tasks}
   alias MishkaAutomation.Coding.Machines.Open
   alias MishkaAutomation.Coding.Template.IssueToPr
-  alias MishkaAutomation.{CodingMachine, CodingTask, Plugins}
+  alias MishkaAutomation.{CodingMachine, CodingTask, Connection, Plugins}
   alias MishkaAutomation.Resources.Actions.Sign
   alias MishkaAutomationWeb.Coding.MachineWords
   alias MishkaAutomationWeb.{Design, FormState, Pickers}
@@ -259,9 +259,13 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
   (`MishkaAutomation.Coding.Machines.Open.projects/1`), for `project_label/2`. One read more.
   """
   @spec projects(Ash.Query.t(), map()) :: Ash.Query.t()
-  def projects(query, state) do
-    offered = Pickers.site_projects(query, state)
+  def projects(query, state), do: query |> Pickers.site_projects(state) |> with_taken(state)
 
+  @doc "Those of `projects/2` this person may start work in (`MishkaAutomationWeb.Pickers.run_projects/2`)."
+  @spec own_projects(Ash.Query.t(), map()) :: Ash.Query.t()
+  def own_projects(query, state), do: query |> Pickers.run_projects(state) |> with_taken(state)
+
+  defp with_taken(offered, state) do
     case Pickers.site_id(state) do
       nil ->
         offered
@@ -308,15 +312,92 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
 
   defp sent_to, do: gettext("Only machines this project may send work to take it.")
 
+  @doc """
+  The connections of `site_id` to a place code is kept, each with who may use it, for what a form says of
+  them (`unconnected?/1`, `connection_text/1`, `repository_text/1`): its defaults keep them as `connected`. One
+  query.
+  """
+  @spec connected(String.t()) :: [Connection.t()]
+  def connected(site_id) do
+    Connection
+    |> Ash.Query.filter(kind in ^kinds() and who in [:site, :projects])
+    |> Ash.Query.select([:id, :who, :project_ids])
+    |> Ash.read!(tenant: site_id, authorize?: false)
+  end
+
+  defp kinds, do: for(host <- Plugins.all(:coding_hosts), do: host.info().connection_kind)
+
+  @doc "Whether the form asks for a repository and its site, or the picked project, has no connection to read it with."
+  @spec unconnected?(map()) :: boolean()
+  def unconnected?(state), do: placed?(state) and usable(state) == []
+
+  # Those the picked project may use, every one while none is picked, and nil while the site is not known.
+  defp usable(%{defaults: %{connected: connected}} = state) do
+    case FormState.value(state, :project_id, nil) do
+      project_id when project_id in [nil, ""] -> connected
+      project_id -> Enum.filter(connected, &(&1.who == :site or project_id in &1.project_ids))
+    end
+  end
+
+  defp usable(_state), do: nil
+
+  @doc "What the notice of a form with no connection says (`MishkaAutomationWeb.Coding.Parts.unconnected/2`)."
+  @spec unconnected_text(map()) :: String.t()
+  def unconnected_text(%{defaults: %{connected: []}}),
+    do:
+      gettext(
+        "This site has no connection to {$host} yet, so its repositories and issues can't be read here.",
+        host: hosts()
+      )
+
+  def unconnected_text(_state),
+    do:
+      gettext(
+        "No connection to {$host} is for this project, so its repositories and issues can't be read here.",
+        host: hosts()
+      )
+
+  defp hosts do
+    case Plugins.infos(:coding_hosts) do
+      [%{label: label}] -> label
+      _several -> gettext("a place code is kept")
+    end
+  end
+
+  @doc "The line under Connection: which one a task uses while none is picked."
+  @spec connection_text(map()) :: String.t()
+  def connection_text(state) do
+    case usable(state) do
+      [] ->
+        gettext("There is none to pick yet.")
+
+      [_only] ->
+        gettext("There is one for this project. It is used when you pick none.")
+
+      _several_or_not_known ->
+        gettext("Pick one when there is more than one for this project.")
+    end
+  end
+
+  @doc "The line under Repository."
+  @spec repository_text(map()) :: String.t()
+  def repository_text(state) do
+    case usable(state) do
+      [] ->
+        gettext("Write the whole owner/name. The machine must be able to reach it.")
+
+      _some_or_not_known ->
+        gettext("Those the connection reaches. The machine must be able to reach it too.")
+    end
+  end
+
   @doc "The connections a task of the picked project may use to a place code is kept, by name."
   @spec connections(Ash.Query.t(), map()) :: Ash.Query.t()
   def connections(query, state) do
-    kinds = for host <- Plugins.all(:coding_hosts), do: host.info().connection_kind
-
     case {Pickers.site_id(state), state |> FormState.value(:project_id, "") |> Ecto.UUID.cast()} do
       {site_id, {:ok, project_id}} when is_binary(site_id) ->
         query
-        |> Ash.Query.filter(site_id == ^site_id and kind in ^kinds)
+        |> Ash.Query.filter(site_id == ^site_id and kind in ^kinds())
         |> Ash.Query.filter(who == :site or (who == :projects and ^project_id in project_ids))
 
       _not_picked ->

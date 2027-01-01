@@ -6,6 +6,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
   # Req.Test's stub is shared with the engine's job process.
   use MishkaAutomation.Test.Case, async: false
 
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.Dev.Generator
@@ -13,6 +14,8 @@ defmodule MishkaAutomation.CoreTemplatesTest do
   alias MishkaAutomation.{Run, StepRun}
   alias MishkaAutomation.Template.{CallAfterApproval, NightlyCveCheck, ShareMastodon}
   alias MishkaAutomation.Template.Page.AnswersForm
+  alias MishkaAutomation.Template.Questions
+  alias MishkaAutomation.TriggerType.Schedule
 
   require Ash.Query
 
@@ -108,6 +111,22 @@ defmodule MishkaAutomation.CoreTemplatesTest do
 
       assert {:ok, %{state: :active}} =
                MishkaAutomation.publish_workflow(workflow, %{}, ctx.opts)
+    end
+  end
+
+  test "a card says when its template starts in the words its sentence and its trigger have" do
+    for module <- Plugins.all(:templates),
+        info = module.info(),
+        info.settings && is_map_key(struct(info.settings), :how_often) do
+      {:ok, answers} = info.settings.builder(%{})
+      starts = answers |> Questions.schedule_words() |> unmarked()
+      trigger = Schedule.title(Questions.schedule(answers))
+
+      assert unmarked(trigger) == starts
+      assert answers |> module.describe() |> unmarked() |> String.starts_with?(starts), info.key
+
+      with [_all, said] <- Regex.run(~r/^(Every \S+)/, info.summary),
+           do: assert(String.starts_with?(starts <> " ", said <> " "), "#{info.key}: #{said}")
     end
   end
 
@@ -440,7 +459,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
                "on_timeout" => "fail"
              }
 
-      assert unmarked(workflow.draft["meta"]["description"]) =~ "On the cron line 0 9 * * 1"
+      assert unmarked(workflow.draft["meta"]["description"]) =~ "Every Monday at 09:00 it"
       assert workflow.draft_problems == []
     end
 
@@ -448,7 +467,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
          ctx do
       workflow = make(ctx, "watch_site", %{"address" => @public, "how_often" => "hour"})
 
-      assert [%{"settings" => %{"cron" => "0 * * * *", "timezone" => "Etc/UTC"}}] =
+      assert [%{"settings" => %{"cron" => "0 * * * *", "timezone" => "site"}}] =
                workflow.draft["triggers"]
 
       assert [_check, %{"settings" => %{"prompt" => prompt} = card}] = workflow.draft["steps"]

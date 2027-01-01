@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `tool_stopped`: a "Use a CMS tool" step's tool no run may use as the site stands (`MishkaAutomation.StepType.ToolCall.stands/3`): turned off in the Library, set to Never, a person's only, or nothing installed has it, so the run fails there every time: a publish is held and refused (`MishkaAutomation.Tools.Stopped`). One a rule under Never allowed stops is `never_allowed`'s | warning | Steps | — |
   | `tool_values`: a rule about what a "Use a CMS tool" step hands its tool asks a person first, or stops it (`MishkaAutomation.StepType.ToolCall.by_input/4`): named when the value is written in the step, "may" when the run gives it or the tool's own rule holds for the record the step changes. One that stops the written value holds the publish (`MishkaAutomation.Tools.Stopped`). One the tool meets whatever it is handed is `tool_stopped`'s | note when it asks, warning when it stops | Steps | — |
   | `inside_address`: a step calls `localhost` or an IP address inside this network, which every real run refuses, so neither a publish nor a try starts with it (`MishkaAutomation.StepType.Net.Inside`) | error | Steps | — |
-  | `no_connection`: a step names a connection the site does not have, so it would fail in every real run: a publish is held and refused, a try is not (`MishkaAutomation.Connection.Missing`) | warning | Steps | — |
+  | `no_connection`: a step names a connection the site does not have, so it would fail in every real run: a publish is held and refused, a try is not (`MishkaAutomation.Connection.Missing`) | warning | Steps | "Connect it": a window with the connection form, its name and kind filled in (`MishkaAutomationWeb.Builder.ConnectWindow`) |
   | `called_stopped`: a "Run another workflow" step runs one that starts nothing (`MishkaAutomation.Workflow.Called`): archived, never published or gone, where a publish is held and refused, or paused, where what starts waits for it | warning | Steps | — |
   | `machine_off`: the machine a step names (`MishkaAutomation.Coding.Machines.Named`) takes no work of this project any more, where a publish is held unless an API model may do the step, or is off, paused, closed, busy or not ready now | warning | Steps | — |
   | `called_circle`: a "Run another workflow" step runs this workflow itself, or one whose live version leads back to it (`MishkaAutomation.Workflow.Circle`), so it starts itself until a condition or the site's limit ends it | warning | Steps | — |
@@ -43,14 +43,14 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_join`: a Fan out or a For each has no Join in its own group, so every run fails there (`MishkaAutomation.Engine.Branches`) | error | Steps | — |
   | `no_role`: a step tells or asks a role no project has, which is read as publisher | warning | People | — |
   | `start_input`: a schedule, or an event whose fields are known, hands no value for an input every run needs, so it starts nothing | warning | Before you publish | — |
-  | `trigger_loop`: a step may change what the workflow's own CMS event start listens on (its step type `writes` the event's resource), or sends a signal its own start listens on; not once the start chose "Starts it again" on purpose (`MishkaAutomation.Engine.Origin`) | warning | Before you publish | — |
+  | `trigger_loop`: a step may change what the workflow's own CMS event start listens on (its step type `writes` the event's resource), or sends a signal its own start listens on with no person's yes before it; not once the start chose "Starts it again" on purpose (`MishkaAutomation.Engine.Origin`) | warning | Before you publish | — |
   | `no_answer`: a webhook answers its caller with what the step "Answer the caller" hands out, and the workflow has no such step | warning | Before you publish | — |
   | `gather_unread`: a start gathers its events (`MishkaAutomation.Triggers.Gather`), and no For each goes through `input.items`, so the steps run once for all of them | warning | Before you publish | — |
   | `gather_less`: a start gathers more than twice the events one run can go through: its For each has an items limit, and each of its steps counts towards the run's step runs once for each event (`MishkaAutomation.Triggers.Gather.most/3`) | warning | Before you publish | — |
   | `list_less`: a For each takes a longer list than the workflow's own limit of step runs lets through | warning | Before you publish | — |
   | `own_address`: a "Call a web address" step calls the site's own host (`MishkaAutomation.Engine.Origin.own_address?/2`) at an address that does not keep the run's chain: not its webhooks, its hub or its API (`keeps_chain?/1`) | warning | Steps | — |
   | `input_field`: a step a CMS event's start reaches reads a field under `input.` the event does not hand | error | Steps | — |
-  | `not_handed`: a step reads a value under `input.` that its start, such as a schedule, does not hand (`MishkaAutomation.Workflow.Handed`), so each of its runs would fail there: a publish is held and refused; or a start whose values nobody knows before they come, such as a webhook, and the workflow's inputs do not name what the steps read, which holds nothing | warning | Steps; Before you publish | — |
+  | `not_handed`: a step reads a value under `input.` that its start, such as a schedule, does not hand (`MishkaAutomation.Workflow.Handed`), so each of its runs would fail there: a publish is held and refused; or a start whose values nobody knows before they come, such as a webhook, and the workflow's inputs do not name what the steps read (beside other starts, only what a step they reach too reads), which holds nothing | warning | Steps; Before you publish | — |
   | `inputs`: the workflow's inputs are a shape `MishkaAutomation.Schema.builder/1` refuses (a name that is not small letters, a choice with no options…) | error | Before you publish | — |
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
@@ -132,7 +132,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Triggers.{Answering, Events, OnlyWhen}
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.{Called, Circle, Draft, Handed, StarterPermission}
-  alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{ConnectWindow, Document, Helpers, TriggerPart}
   alias MishkaAutomationWeb.Evals.PublishCheck
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Localized
@@ -187,7 +187,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         scripts(draft, ctx) ++
         script_loops(document, ctx) ++
         paths(document) ++
-        memory(draft, ctx, run_mode(workflow)) ++
+        memory(draft, ctx, workflow) ++
         answers ++
         starter_permission(workflow) ++
         before_publish(document, draft, to_do, ctx, workflow)
@@ -1121,7 +1121,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   # Run mode (#142, ADR 0017): a workflow that runs in memory, every step that may not, with the
   # sentence `MishkaAutomation.Memory.Plan.findings/3` gives, and the site's switch. A publish
   # refuses the same. A draft that does not build has its own findings already.
-  defp memory(draft, ctx, :memory) do
+  defp memory(draft, ctx, %{run_mode: :memory, level: level}) do
     site_id = Document.site_of(ctx)
 
     found =
@@ -1130,7 +1130,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           definition
           |> MishkaAutomation.Workflow.Definition.dump()
           |> MishkaAutomation.Memory.Plan.findings(site_id,
-            level: get_in(draft, ["limits", "level"]),
+            level: level,
             retry: own_retries(draft)
           )
 
@@ -1141,7 +1141,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     memory_off(site_id) ++ memory_pipeline(site_id) ++ Enum.map(found, &memory_row/1)
   end
 
-  defp memory(_draft, _ctx, _durable), do: []
+  defp memory(_draft, _ctx, _workflow), do: []
 
   # How it runs is the workflow's own, set on its Settings tab: the draft never says it.
   defp run_mode(%{run_mode: mode}), do: mode
@@ -1579,9 +1579,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             " " <> held_back(workflow),
         suggestion:
           gettext(
-            "Pick a connection of this site in the step's Setup, or add one with this name in Settings, Connections."
+            "Add a connection with this name, or pick another one of this site in the step's Setup."
           ),
-        fixes: []
+        fixes: [%{fix: "connect", label: gettext("Connect it")}]
       }
     end
   end
@@ -2504,7 +2504,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   `MishkaCmsCore.Builder.Kind.Document`): the ops that clear it, as one History row, for every
   target whose finding still stands and still offers that fix; a sentence when none does, or when
   the fix is not one this Audit offers. "Try it now" opens the Preview window, "Run it in memory" the
-  one that sets how the workflow runs.
+  one that sets how the workflow runs, and "Connect it" the one that makes the connection.
   """
   @spec fix(String.t(), String.t(), [MishkaCmsCore.Builder.Kind.Document.target()], map(), map()) ::
           {:ops, [map()], String.t()} | {:window, module()} | {:error, String.t()}
@@ -2695,6 +2695,20 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       end)
 
     {:ops, ops, gettext("Fixed: starts once it is done")}
+  end
+
+  defp fixed("no_connection", "connect", [%{node: step} | _same], _document, %{actor: actor}) do
+    case ConnectWindow.may?(actor) do
+      true ->
+        ConnectWindow.start_with(step)
+        {:window, ConnectWindow}
+
+      false ->
+        {:error,
+         gettext(
+           "Only a person who may change this site's settings can add a connection. Ask one."
+         )}
+    end
   end
 
   defp fixed("answer_durable", "memory", _found, _document, _ctx),

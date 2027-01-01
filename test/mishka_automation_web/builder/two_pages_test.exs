@@ -92,23 +92,16 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
   defp two_tabs(conn, workflow, opts \\ [step: "tell"]) do
     watcher = open(conn, workflow, opts)
     editor = open(conn, workflow, opts)
-    settle(watcher)
+    settled(watcher)
     assert has_element?(watcher, "#pb-kind-watching")
     refute has_element?(editor, "#pb-kind-watching")
     {watcher, editor}
   end
 
-  # What one page announces is in the other's mailbox once its own event is answered, and the
-  # second render answers after what the first one sent itself.
-  defp settle(view) do
-    render(view)
-    render(view)
-  end
-
   defp edit_here(view, other) do
     view |> element("[phx-click=claim_hold]") |> render_click()
-    settle(other)
-    settle(view)
+    settled(other)
+    settled(view)
     refute has_element?(view, "#pb-kind-watching")
     assert has_element?(other, "#pb-kind-watching")
     view
@@ -121,7 +114,7 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
     |> form(@setup, %{"form" => %{"settings" => %{"url" => url}}})
     |> render_change(%{"_target" => ["form", "settings", "url"]})
 
-    settle(view)
+    settled(view)
   end
 
   defp url?(view, url),
@@ -156,14 +149,14 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
         {first, second} = two_tabs(ctx.conns[unquote(who)], ctx.workflow)
 
         type_url(second, "https://a.example/two")
-        settle(first)
+        settled(first)
         assert url?(first, "https://a.example/two")
 
         edit_here(first, second)
         assert url?(first, "https://a.example/two")
 
         type_url(first, "https://a.example/two/three")
-        settle(second)
+        settled(second)
         assert saved_url(ctx.workflow) == "https://a.example/two/three"
         assert url?(second, "https://a.example/two/three")
       end
@@ -179,7 +172,7 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
         render_change(form, %{"_base" => sent, "form" => %{"settings" => %{"url" => url}}})
       end
 
-      settle(second)
+      settled(second)
       assert saved_url(ctx.workflow) == "https://a.example/ab"
       assert has_element?(second, "#step-setup-tell-form")
       refute base(second) == sent
@@ -203,7 +196,7 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
 
       # The second tab drops; the first takes the draft and types.
       GenServer.stop(second.pid)
-      settle(first)
+      settled(first)
 
       if has_element?(first, "[phx-click=claim_hold]"),
         do: first |> element("[phx-click=claim_hold]") |> render_click()
@@ -213,7 +206,7 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
 
       # It comes back and the browser sends what its form held before.
       back = open(ctx.conns.master, ctx.workflow)
-      settle(back)
+      settled(back)
 
       back
       |> element(@setup)
@@ -222,7 +215,7 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
         "form" => %{"settings" => %{"url" => "https://a.example/lost"}}
       })
 
-      settle(back)
+      settled(back)
       assert saved_url(ctx.workflow) == "https://a.example/newer"
       assert unmarked(flashes(back)) =~ "This part was changed in another place"
       assert url?(back, "https://a.example/newer")
@@ -248,7 +241,7 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       |> form("form[id^=step-guard-tell]", %{"form" => %{"timeout_seconds" => "77"}})
       |> render_change()
 
-      settle(first)
+      settled(first)
 
       assert has_element?(
                first,
@@ -262,7 +255,7 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       |> form("form[id^=group-setup-main]", %{"form" => %{"note" => "Looked at"}})
       |> render_change()
 
-      settle(first)
+      settled(first)
 
       assert first
              |> element("form[id^=group-setup-main] [name='form[note]']")
@@ -279,7 +272,7 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       })
       |> render_change()
 
-      settle(first)
+      settled(first)
 
       assert first
              |> element("form[id^=pipe-rule-] [name='form[rule]']")
@@ -291,7 +284,7 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
     test "the one who watches follows, and starts from the newest state when they edit", ctx do
       editor = open(ctx.conns.master, ctx.workflow)
       watcher = open(ctx.conns.admin, ctx.workflow)
-      settle(watcher)
+      settled(watcher)
       assert has_element?(watcher, "#pb-kind-watching")
       Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, "automation:workflow:#{ctx.workflow.id}")
 
@@ -300,8 +293,8 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       # The draft is saved in a task; the watching page adopts it once it is.
       render_async(editor)
       assert_receive %Phoenix.Socket.Broadcast{event: "master_save_draft"}
-      settle(editor)
-      settle(watcher)
+      settled(editor)
+      settled(watcher)
       assert url?(watcher, "https://a.example/two")
 
       type_url(watcher, "https://a.example/theirs")
@@ -312,7 +305,7 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       down = Process.monitor(editor.pid)
       GenServer.stop(editor.pid)
       assert_receive {:DOWN, ^down, :process, _pid, _reason}
-      settle(watcher)
+      settled(watcher)
       refute has_element?(watcher, "#pb-kind-watching")
       assert url?(watcher, "https://a.example/two")
 
@@ -332,7 +325,7 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       |> form("#pb-kind-window-body-rename-form", %{"form" => %{"name" => "Run"}})
       |> render_submit()
 
-      settle(first)
+      settled(first)
       assert unmarked(render(first)) =~ "Run"
       assert has_element?(first, "#pb-kind-title", "Run")
 
@@ -340,7 +333,7 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       |> form("#workflow-tell-owner-form", %{"form" => %{"tell_owner" => "email"}})
       |> render_submit()
 
-      settle(first)
+      settled(first)
 
       assert has_element?(
                first,
@@ -355,7 +348,7 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       |> form("[data-testid=builder-level-lower-form] form")
       |> render_submit(%{"form" => %{"level" => "1", "reason" => "It failed twice"}})
 
-      settle(first)
+      settled(first)
       assert unmarked(render(first)) =~ "L1 · asks every time"
     end
 
@@ -685,13 +678,15 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
     end
   end
 
+  defp moved(ctx, :archive, args),
+    do: {:ok, _done} = MishkaAutomation.Scope.archive(stored(ctx), args, ctx.master)
+
   defp moved(ctx, action, args),
     do: {:ok, _done} = MishkaAutomation.Scope.update(stored(ctx), action, args, ctx.master)
 
   # The stage once the page has answered the message and its own read came back.
   defp followed(view) do
-    settle(view)
-    render_async(view)
+    settled(view)
     stage(view)
   end
 

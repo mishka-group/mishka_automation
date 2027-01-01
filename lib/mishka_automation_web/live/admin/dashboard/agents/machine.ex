@@ -35,18 +35,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       MishkaAutomationWeb.SidebarMenu.permissions("automation.agents.machine")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :machine})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Coding, CodingMachine, Topics}
   alias MishkaAutomation.Coding.Dispatch.Ready
   alias MishkaAutomation.Coding.Machines
-  alias MishkaAutomation.Coding.Machines.{Download, EditForm, Steps, UnpairForm, Work}
+  alias MishkaAutomation.Coding.Machines.{Download, EditForm, Price, Steps, UnpairForm, Work}
   alias MishkaAutomationWeb.Coding.{MachineTabs, MachineWords, Pairing, Parts}
-  alias MishkaAutomationWeb.{Components, Leave, Live, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Live, RecordSite, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.Calls
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.machine_page()
@@ -68,7 +69,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       |> Pairing.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round, inline: [MachineTabs.form()])
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> load()
       |> with_steps()
@@ -120,7 +121,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       assign(socket,
         tab: RecordPage.tab(socket.assigns.tabs, params),
         log: Helpers.pick(params["log"], ~w(all refused), "all"),
-        kind: Helpers.pick(params["kind"], ~w(all factory step), "all"),
+        kind: Helpers.pick(params["kind"], ~w(all factory step eval), "all"),
         dirty?: false
       )
 
@@ -149,6 +150,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
        )
        when part in ~w(name limits),
        do: socket |> assign(:part, part) |> Windows.open(@window)
+
+  defp press("machine_price", _params, machine, %{assigns: %{may_write?: true}} = socket),
+    do: push_patch(socket, to: Routes.machine_path(machine.id, "settings"))
 
   defp press("machine_code", _params, machine, %{assigns: %{may_write?: true}} = socket) do
     case CodingMachine.change(machine, :new_code, %{}, socket.assigns.current_user) do
@@ -400,10 +404,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       |> assign(:unpairing, nil)
       |> update(:form_round, &(&1 + 1))
       |> load()
-      |> Toast.push(:ok, unpaired(form, machine),
-        undo: "machine_undo",
-        navigate: Routes.agents_path(),
-        link_label: gettext("Back to Coding agents")
+      |> Toast.push(
+        :ok,
+        unpaired(form, machine),
+        undo(machine) ++
+          [navigate: Routes.agents_path(), link_label: gettext("Back to Coding agents")]
       )
 
     {:noreply, new_socket}
@@ -416,6 +421,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     do: {:noreply, socket |> Windows.close(@window) |> assign(:part, nil)}
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # The place of the server runner is free at once (`MishkaAutomation.CodingMachine`, `:unpair`).
+  defp undo(%{kind: :server}), do: []
+  defp undo(_machine), do: [undo: "machine_undo"]
 
   defp unpaired(%{keep_key: true}, machine),
     do: gettext("\"{$name}\" was unpaired. Its key goes on.", name: machine.name)
@@ -440,7 +449,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       <RecordPage.not_here
         :if={@on?}
         title={gettext("This machine is not here")}
-        text={gettext("It may have been removed, or the address may be wrong.")}
+        text={
+          RecordSite.why(
+            @current_user,
+            gettext("It may have been removed, or the address may be wrong.")
+          )
+        }
         back={gettext("Back to Coding agents")}
         navigate={Routes.agents_path()}
         testid="agent-machine-not-here"
@@ -543,7 +557,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
           gettext("The hub refused this call. The tool policy of the site decides, not the machine.")
         }
       />
-      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -611,7 +625,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     </Components.action_button>
     <Components.action_button
       :if={
-        @may_unpair? and @machine.kind != :server and @machine.state not in [:not_paired, :unpaired]
+        @may_unpair? and @machine.state != :unpaired and
+          (@machine.kind == :server or @machine.state != :not_paired)
       }
       variant={:danger_outline}
       icon="x"
@@ -800,7 +815,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
         nil
 
       {:error, why} ->
-        if checks_only?(machine), do: only_checks(why), else: lacks(machine, why)
+        if checks_only?(machine), do: only_checks(machine, why), else: lacks(machine, why)
     end
   end
 
@@ -812,23 +827,33 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
 
   defp checks_only?(_machine), do: false
 
-  defp only_checks(why),
-    do: %{
-      tone: :mute,
-      icon: "shield",
-      title: gettext("It runs the checks and starts no agent"),
-      text:
-        gettext("{$why} Only a step that an agent does here needs that. The checks do not.",
-          why: why
-        )
-    }
+  defp only_checks(machine, why),
+    do:
+      Map.merge(
+        way_out(machine, why),
+        %{
+          tone: :mute,
+          icon: "shield",
+          title: gettext("It runs the checks and starts no agent"),
+          text:
+            gettext("{$why} Only a step that an agent does here needs that. The checks do not.",
+              why: why
+            )
+        }
+      )
 
   defp lacks(machine, why),
     do:
       Map.merge(
         %{tone: :warn, icon: "warn", title: gettext("It gets no tasks yet"), text: why},
-        newer(machine)
+        way_out(machine, why)
       )
+
+  defp way_out(machine, why) do
+    if why == Ready.no_price(Price.model(machine)),
+      do: %{act: gettext("Say what it costs"), event: "machine_price"},
+      else: newer(machine)
+  end
 
   # Only a released runner can be put over an old one.
   defp newer(machine) do
@@ -950,9 +975,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       />
       <:footer>
         <span class="min-w-0 flex-1 basis-[220px] text-[11.5px] font-medium text-[#6f6d68]">
-          {gettext("Its open tasks go back to the list. You can undo this for {$minutes} minutes.",
-            minutes: CodingMachine.undo_minutes()
-          )}
+          {gettext("Its open tasks go back to the list.")} {undo_line(@machine)}
         </span>
         <Components.action_button phx-click={Windows.ask_close("machine-unpair-window")}>
           {gettext("Cancel")}
@@ -970,6 +993,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     </UIAdapter.window>
     """
   end
+
+  defp undo_line(%{kind: :server}), do: gettext("This cannot be taken back.")
+
+  defp undo_line(_machine),
+    do:
+      gettext("You can undo this for {$minutes} minutes.", minutes: CodingMachine.undo_minutes())
 
   defp unpair_sub(%{here: 0}),
     do: gettext("It leaves the list. To use the machine again, pair it with a new code.")

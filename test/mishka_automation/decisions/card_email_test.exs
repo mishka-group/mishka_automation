@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Decisions.CardEmailTest do
 
   setup :automation_site
 
-  defp card!(ctx) do
+  defp card!(ctx, more \\ %{}) do
     draft = %{
       "meta" => %{"name" => "Emails"},
       "triggers" => [%{"type" => "manual"}],
@@ -30,7 +30,8 @@ defmodule MishkaAutomation.Decisions.CardEmailTest do
           "group" => "main",
           "type" => "approval",
           "name" => "Ask",
-          "settings" => %{"prompt" => "Go?", "answered_by" => ["user:" <> ctx.admin.id]}
+          "settings" =>
+            Map.merge(%{"prompt" => "Go?", "answered_by" => ["user:" <> ctx.admin.id]}, more)
         }
       ]
     }
@@ -75,6 +76,15 @@ defmodule MishkaAutomation.Decisions.CardEmailTest do
 
     remind!(ctx, card)
     assert [_reminder] = emails(ctx, "automation_card_reminder")
+  end
+
+  test "the subject of an urgent card's email says so", ctx do
+    MishkaCmsCore.Settings.put(Settings.keys().channels, ["admin", "email"], site_id: ctx.site.id)
+    card!(ctx)
+    card!(ctx, %{"urgent" => true})
+
+    assert ctx |> emails("automation_card_new") |> Enum.map(& &1.subject) |> Enum.sort() ==
+             ["A decision waits for you", "Urgent: a decision waits for you"]
   end
 
   test "a card that is given to a person emails that person, and so does one that is passed on when its time is over",

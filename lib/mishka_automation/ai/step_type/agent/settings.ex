@@ -19,7 +19,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Settings do
       counted, 1 to 120 (10);
     * `max_cost`: the most US dollars its model calls may cost together (0.01 or more; none unless set);
     * `answered_by`: who answers its tool cards, as a human step names them (`user:<id>`,
-      `role:<name>`, `permission:<name>`); the run's person when empty;
+      `role:<name>`, `permission:<name>`); when empty the people the workflow names, else the
+      run's person;
     * `timeout_hours`: how long a tool card waits, the site's own unless set;
     * `fields`: when set, the shape of its answer, as Extract takes it
       (`MishkaAutomation.AI.StepType.Extract`): the model ends by calling `give_answer` with
@@ -70,7 +71,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Settings do
       default: [],
       derives:
         "sanitize(uniq) validate(list, max_len=20, each=[string, regex=^(user|role|permission):[A-Za-z0-9_:*.-]{1,120}$])",
-      doc: "Who answers its tool cards; the run's person when empty."
+      doc:
+        "Who answers its tool cards; when empty the people the workflow names, else the run's person."
 
     field :timeout_hours, integer(),
       derives: "validate(optional=[integer, min_len=1, max_len=720])",

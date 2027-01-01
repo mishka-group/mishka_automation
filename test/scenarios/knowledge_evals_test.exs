@@ -48,9 +48,7 @@ defmodule MishkaAutomation.Scenarios.KnowledgeEvalsTest do
 
   defp open(conn, path) do
     {:ok, view, _html} = live(conn, path)
-    _first = render_async(view)
-    render_async(view)
-    view
+    settled(view)
   end
 
   defp text(view, selector) do

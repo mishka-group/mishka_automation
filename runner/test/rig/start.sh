@@ -13,7 +13,8 @@ if [ -f /sys/fs/cgroup/cgroup.controllers ]; then
   sed -e 's/ / +/g' -e 's/^/+/' </sys/fs/cgroup/cgroup.controllers >/sys/fs/cgroup/cgroup.subtree_control
 fi
 
-rm -f /var/run/docker.pid
+# A container that was stopped leaves both behind, and with either the next Docker does not come up.
+rm -f /var/run/docker.pid /run/docker/containerd/containerd.pid
 dockerd >/var/log/dockerd.log 2>&1 &
 
 if [ -n "${SITE_PORT:-}" ]; then

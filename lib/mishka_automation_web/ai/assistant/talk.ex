@@ -4,47 +4,24 @@
 
 defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   @moduledoc """
-  What the Assistant tab draws (`MishkaAutomationWeb.AI.AssistantTab`), as the board Editor draws it:
-  the head, a message of each kind, and the sentences of a site or a page where nobody can ask.
+  What the Assistant tab draws of the talk (`MishkaAutomationWeb.AI.AssistantTab`), the same in the
+  page editor and on the board Editor: a message of each kind, and the sentences of a site or a page
+  where nobody can ask. What stands over the talk is `MishkaAutomationWeb.AI.Assistant.Head`.
+
+  A person's message is a violet bubble with their name and round initials beside it; an answer is a card
+  with the round "AI", which says under a line what it changed: its revision, how many changes, Restore, and
+  each change in a sentence.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.AnswerFix
+  alias MishkaAutomation.People
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Scope
   alias MishkaAutomation.Spend.Words
-  alias MishkaAutomationWeb.Builder.Parts
   alias MishkaAutomationWeb.{Components, Routes}
-
-  attr(:model, :string, default: nil, doc: "the name of the model that answers, once it is read")
-
-  attr(:page?, :boolean,
-    required: true,
-    doc: "whether it is in the page editor, not on a workflow"
-  )
-
-  @doc "The head: who answers, and what it works on."
-  def head(assigns) do
-    ~H"""
-    <div class="flex items-center gap-[11px]" data-testid="assistant-head">
-      <span class="flex size-9 flex-none items-center justify-center rounded-[10px] bg-(--pb-focus) text-(--pb-on-signal)">
-        <Components.glyph name="bolt" size={17} />
-      </span>
-      <div class="min-w-0">
-        <h3 class="m-0 text-[14px] font-extrabold text-(--pb-ink)">{gettext("AI Assistant")}</h3>
-        <p class="truncate text-[11.5px] font-medium text-(--pb-text-hint)">
-          {works_on(@model, @page?)}
-        </p>
-      </div>
-    </div>
-    """
-  end
-
-  defp works_on(nil, true), do: gettext("Works on what is open here")
-  defp works_on(nil, false), do: gettext("Works on this workflow")
-  defp works_on(model, true), do: gettext("{$model} · works on what is open here", model: model)
-  defp works_on(model, false), do: gettext("{$model} · works on this workflow", model: model)
+  alias MishkaCmsBuilderWeb.Live.Panels
 
   attr(:testid, :string, required: true)
   slot(:inner_block, required: true)
@@ -101,7 +78,9 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
 
   defp may_set?(_why, _person, _site_id), do: false
 
-  defp link_class,
+  @doc "The look of a link that is a small button."
+  @spec link_class() :: String.t()
+  def link_class,
     do:
       "inline-flex h-7 items-center rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11px] font-bold text-(--pb-focus) no-underline hover:bg-(--pb-subtle) max-md:h-11"
 
@@ -151,6 +130,13 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
 
   attr(:message, :map, required: true)
   attr(:writer, :string, required: true)
+  attr(:about, :map, default: nil, doc: "the step or the element it is about")
+
+  attr(:revision, :integer,
+    default: nil,
+    doc: "which of the answers that changed something it is"
+  )
+
   attr(:newest?, :boolean, required: true, doc: "whether it is the newest answer")
   attr(:undo, :atom, required: true, doc: "`:there`, `:undone`, `:gone` or nil")
   attr(:may_undo?, :boolean, required: true)
@@ -172,19 +158,25 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       id={"assistant-message-#{@message.id}"}
       data-testid="assistant-message"
       data-role="person"
-      class="max-w-[88%] self-end rounded-[12px] border border-(--pb-focus-line) bg-(--pb-focus-soft) px-3 py-2.5"
+      class="flex flex-row-reverse items-start gap-2"
     >
-      <p class="text-[11px] font-bold text-(--pb-focus)">{@writer}</p>
-      <p
-        :if={is_map(@message.about)}
-        class="mt-0.5 text-[11px] font-semibold text-(--pb-text-hint)"
+      <span
+        aria-hidden="true"
+        class="grid size-[26px] flex-none place-items-center rounded-full bg-(--pb-inverse) text-[10px] font-bold text-(--pb-on-inverse)"
       >
-        {gettext("About \"{$step}\"", step: @message.about["name"])}
-      </p>
-      <p
-        class="mt-1 whitespace-pre-wrap break-words text-[12.5px] font-medium text-(--pb-ink)"
-        phx-no-format
-      >{@message.text}</p>
+        {People.initials(@writer)}
+      </span>
+      <div class="min-w-0 max-w-[84%] rounded-[12px] bg-[linear-gradient(140deg,var(--pb-focus-from),var(--pb-focus))] px-3 py-2.5 text-(--pb-on-signal)">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span class="text-[11px] font-bold">{@writer}</span>
+          <.tag :if={@about} about={@about} class="opacity-90" />
+        </div>
+        <p
+          dir="auto"
+          class="mt-1 whitespace-pre-wrap break-words text-[12.5px] font-medium leading-[1.55]"
+          phx-no-format
+        >{@message.text}</p>
+      </div>
     </li>
     """
   end
@@ -196,68 +188,90 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       data-testid="assistant-message"
       data-role="assistant"
       data-state={@message.state}
-      class={[
-        "max-w-[94%] rounded-[12px] border px-3 py-2.5",
-        look(@message.state)
-      ]}
+      class="flex items-start gap-2"
     >
-      <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span class="text-[11px] font-bold text-(--pb-focus)">{@writer}</span>
-        <span
-          :if={mark(@message)}
-          class={["rounded-[20px] px-2 py-0.5 text-[10.5px] font-bold", mark_look(@message.state)]}
-        >
-          {mark(@message)}
-        </span>
-      </div>
-
-      <.work
-        :if={@message.state == :working}
-        turns={@turns}
-        writes={@writes}
-        slow?={@slow?}
-        may_stop?={@may_stop?}
-        target={@target}
-      />
-
-      <p
-        :if={@message.text not in [nil, ""]}
-        data-testid="assistant-text"
-        class="mt-1 whitespace-pre-wrap break-words text-[12.5px] font-medium text-(--pb-ink)"
-        phx-no-format
-      >{bare(@message.text)}</p>
-
-      <.changed :if={@message.changed != []} {assigns} />
-      <.trial :if={is_map(@message.trial)} trial={@message.trial} target={@target} />
-      <.tried :if={@message.note || @message.tried != []} message={@message} />
-      <.apart
-        :if={set_apart(@message) != []}
-        lines={set_apart(@message)}
-        yes?={@newest? and @may_ask?}
-        id={@message.id}
-        target={@target}
-      />
-      <.next :if={@message.state != :working} {assigns} />
-
-      <div :if={@answer != []} class="mt-2.5">{render_slot(@answer)}</div>
-
-      <p
-        :if={paid?(@message.cost)}
-        data-testid="assistant-cost"
-        class="mt-2 text-[10.5px] font-semibold text-(--pb-text-hint)"
+      <span
+        aria-hidden="true"
+        class="grid size-[26px] flex-none place-items-center rounded-full bg-(--pb-focus-soft-2) text-[10px] font-bold text-(--pb-focus)"
       >
-        {gettext("This answer cost {$cost}", cost: Words.cost(@message.cost, 0, 3))}
-      </p>
+        AI
+      </span>
+      <div class={[
+        "min-w-0 max-w-[calc(100%-34px)] flex-auto rounded-[12px] border px-3 py-2.5",
+        look(@message.state)
+      ]}>
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span class="text-[11px] font-bold text-(--pb-focus)">{@writer}</span>
+          <.tag :if={@about} about={@about} class="text-(--pb-text-muted)" />
+          <span
+            :if={mark(@message)}
+            class={["rounded-[20px] px-2 py-0.5 text-[10.5px] font-bold", mark_look(@message.state)]}
+          >
+            {mark(@message)}
+          </span>
+        </div>
+
+        <.work
+          :if={@message.state == :working}
+          turns={@turns}
+          writes={@writes}
+          slow?={@slow?}
+          may_stop?={@may_stop?}
+          target={@target}
+        />
+
+        <p
+          :if={@message.text not in [nil, ""]}
+          data-testid="assistant-text"
+          dir="auto"
+          class="mt-1 whitespace-pre-wrap break-words text-[12.5px] font-medium text-(--pb-ink)"
+          phx-no-format
+        >{bare(@message.text)}</p>
+
+        <.changed :if={@message.changed != []} {assigns} />
+        <.trial :if={is_map(@message.trial)} trial={@message.trial} target={@target} />
+        <.tried :if={@message.note || @message.tried != []} message={@message} />
+        <.apart
+          :if={set_apart(@message) != []}
+          lines={set_apart(@message)}
+          yes?={@newest? and @may_ask?}
+          id={@message.id}
+          target={@target}
+        />
+        <.next :if={@message.state != :working} {assigns} />
+
+        <div :if={@answer != []} class="mt-2.5">{render_slot(@answer)}</div>
+
+        <p :if={@message.changed == [] and paid?(@message.cost)} class="mt-1.5 text-end">
+          <.cost cost={@message.cost} />
+        </p>
+      </div>
     </li>
+    """
+  end
+
+  attr(:about, :map, required: true)
+  attr(:class, :any, default: nil)
+
+  @doc """
+  The step or the element a message is about, in one short word: an element's tag, as the canvas names
+  it, else the name the person knows it by. A screen reader reads the name.
+  """
+  def tag(assigns) do
+    ~H"""
+    <span class={["min-w-0 truncate font-mono text-[10.5px] font-semibold", @class]}>
+      <span class="sr-only">{gettext("About \"{$step}\"", step: @about["name"])}</span>
+      <span aria-hidden="true" title={@about["name"]}>{@about["tag"] || @about["name"]}</span>
+    </span>
     """
   end
 
   defp look(:asks), do: "border-(--pb-focus-line-3) bg-(--pb-focus-soft-4)"
 
   defp look(state) when state in [:stopped, :failed],
-    do: "border-(--pb-warning-line) bg-(--pb-float)"
+    do: "border-(--pb-warning-line) bg-(--pb-subtle)"
 
-  defp look(_state), do: "border-(--pb-border) bg-(--pb-float)"
+  defp look(_state), do: "border-(--pb-border) bg-(--pb-subtle)"
 
   defp mark(%{state: :asks}), do: gettext("It asks you")
   defp mark(%{state: :stopped}), do: gettext("Stopped before it was done")
@@ -266,6 +280,28 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
 
   defp mark_look(:asks), do: "bg-(--pb-focus-soft-2) text-(--pb-focus)"
   defp mark_look(_state), do: "bg-(--pb-warning-soft) text-(--pb-warning)"
+
+  attr(:cost, :any, required: true)
+
+  # The sum alone is seen; what it is, is read aloud and stands on hover.
+  defp cost(assigns) do
+    assigns =
+      assign_new(assigns, :sum, fn ->
+        if paid?(assigns.cost), do: Words.cost(assigns.cost, 0, 3)
+      end)
+
+    ~H"""
+    <span
+      :if={@sum}
+      data-testid="assistant-cost"
+      title={gettext("This answer cost {$cost}", cost: @sum)}
+      class="whitespace-nowrap text-[10px] font-medium text-(--pb-text-hint)"
+    >
+      <span class="sr-only">{gettext("This answer cost {$cost}", cost: @sum)}</span>
+      <span aria-hidden="true">{@sum}</span>
+    </span>
+    """
+  end
 
   defp paid?(%Decimal{} = cost), do: Decimal.positive?(cost)
   defp paid?(_none), do: false
@@ -365,32 +401,41 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
 
   defp changed(assigns) do
     lines = Enum.zip_with(assigns.message.changed, parts(assigns.message), &{&1, place(&2)})
-    assigns = assign(assigns, lines: lines, asks?: match?({:undo, _id, _more}, assigns.sure))
+    assigns = assign(assigns, :lines, lines)
 
     ~H"""
     <section
-      class="mt-2.5 rounded-[10px] border border-(--pb-border) bg-(--pb-subtle) px-[11px] py-[9px]"
+      class="mt-2.5 border-t border-(--pb-border) pt-2.5"
       data-testid="assistant-changed"
+      aria-label={gettext("What changed in the draft")}
     >
-      <h4 class="m-0 text-[10.5px] font-bold text-(--pb-text-hint)">
-        {gettext("What changed in the draft")}
-      </h4>
-      <.lines lines={@lines} target={@target} />
-      <div class="mt-2 flex flex-wrap items-center gap-2">
+      <div class="flex items-center gap-2">
         <span
-          :if={@undo != :undone}
-          class="rounded-[20px] bg-(--pb-success-soft-3) px-2.5 py-0.5 text-[10.5px] font-bold text-(--pb-success)"
+          :if={@revision}
+          data-testid="assistant-revision"
+          class={[
+            "flex-none rounded-[6px] bg-(--pb-focus-soft-2) px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-(--pb-focus)",
+            @undo == :undone && "line-through opacity-70"
+          ]}
         >
-          {gettext("Applied to the draft")}
+          r{@revision}
+        </span>
+        <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 text-[11px] font-medium text-(--pb-text-muted)">
+          <span class="whitespace-nowrap">
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{{$count} change}}\n* {{{$count} changes}}",
+              count: length(@lines)
+            )}
+          </span>
+          <.cost cost={@message.cost} />
         </span>
         <span
           :if={@undo == :undone}
           data-testid="assistant-undone"
-          class="rounded-[20px] border border-(--pb-border) px-2.5 py-0.5 text-[10.5px] font-bold text-(--pb-text-3)"
+          class="flex-none rounded-[20px] border border-(--pb-border) px-2.5 py-0.5 text-[10.5px] font-bold text-(--pb-text-3)"
         >
           {gettext("Taken back")}
         </span>
-        <span class="flex-auto"></span>
         <button
           :if={
             @undo == :there and @may_undo? and @message.state != :working and
@@ -401,11 +446,13 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
           phx-value-id={@message.id}
           phx-target={@target}
           data-testid="assistant-undo"
-          class={quiet()}
+          title={gettext("Take back what this answer changed")}
+          class="inline-flex h-[26px] flex-none items-center gap-[5px] rounded-[7px] border border-(--pb-border) bg-(--pb-float) px-2 text-[11px] font-bold text-(--pb-text-2) hover:border-(--pb-focus-line-3) hover:text-(--pb-focus) max-md:h-11 max-md:px-3"
         >
-          {gettext("Undo")}
+          <Panels.icon name={:undo} size={11} /> {gettext("Restore")}
         </button>
       </div>
+      <.lines lines={@lines} target={@target} />
       <div
         :if={sure?(@sure, @message)}
         data-testid="assistant-undo-sure"
@@ -466,11 +513,14 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
           phx-value-id={elem(place, 1)}
           phx-target={@target}
           title={gettext("Show it on the canvas")}
-          class="-mx-1.5 w-[calc(100%+12px)] rounded-[7px] border-none bg-transparent px-1.5 py-1 text-start text-[12px] font-semibold text-(--pb-text-2) underline decoration-(--pb-border-hover) underline-offset-2 hover:bg-(--pb-focus-soft) hover:text-(--pb-focus) max-md:min-h-11"
+          class="-mx-1.5 w-[calc(100%+12px)] rounded-[7px] border-none bg-transparent px-1.5 py-1 text-start text-[11.5px] font-medium leading-[1.5] text-(--pb-text-3) underline-offset-[3px] hover:underline hover:bg-(--pb-focus-soft) hover:text-(--pb-focus) max-md:min-h-11"
         >
           {sentence}
         </button>
-        <span :if={is_nil(place)} class="block py-1 text-[12px] font-medium text-(--pb-text-2)">
+        <span
+          :if={is_nil(place)}
+          class="block py-1 text-[11.5px] font-medium leading-[1.5] text-(--pb-text-3)"
+        >
           {sentence}
         </span>
       </li>
@@ -755,29 +805,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
 
   defp said_next(_message, _page?), do: nil
 
-  ## Around the box
-
-  attr(:about, :map, required: true)
-  attr(:page?, :boolean, required: true)
-  attr(:target, :any, required: true)
-
-  @doc "The step or the element the next message is about, and the way to mean all of it."
-  def about(assigns) do
-    ~H"""
-    <div
-      data-testid="assistant-about"
-      class="flex items-center gap-2 text-[11.5px] font-semibold text-(--pb-text-3)"
-    >
-      <span class="min-w-0 truncate">{gettext("About \"{$step}\"", step: @about["name"])}</span>
-      <Parts.small
-        id="assistant-whole"
-        click={Phoenix.LiveView.JS.push("whole", value: %{step: @about["step"]}, target: @target)}
-      >
-        {if @page?, do: gettext("All of it"), else: gettext("The whole workflow")}
-      </Parts.small>
-    </div>
-    """
-  end
+  ## Clearing it
 
   attr(:sure?, :boolean, required: true)
   attr(:page?, :boolean, required: true)

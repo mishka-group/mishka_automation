@@ -13,8 +13,7 @@ What only some tasks need; `AGENTS.md` has the rules every task needs. Current (
 
 **A new or changed route**: the core's `extension_routes/1` calls each extension's `Routes`
 module in the router's body (mishka_cms_core#228, `65bb81ca`), a compile-time dependency, so a
-plain `mix compile` in the host follows a new route. The test router also names `routes.ex` as its
-`@external_resource`, for a core from Hex older than that fix; drop it once the core is released.
+plain `mix compile` in the host follows a new route, and so does the test router's.
 
 **Dev data for a hand check**: a new permission in `MishkaAutomation.Provision.permissions/0` is on
 the local site only after `MishkaCmsCore.Install.Bootstrap.ensure_permissions(MishkaAutomation.Provision.permissions())`

@@ -58,6 +58,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       MishkaAutomationWeb.SidebarMenu.permissions("automation.workflows.show")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :workflow})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   # What only the open tab reads: an area a person set, and its eval suite.
@@ -71,17 +72,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomation.{Project, Run, Scope, Signal, Topics}
   alias MishkaAutomation.Settings.{StandIns, Switch}
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
-  alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, SettingsForm}
-  alias MishkaAutomation.Workflow.Readable
+  alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, RaiseForm, SettingsForm}
+  alias MishkaAutomation.Workflow.{Readable, Trust}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Memory, as: ControlMemory
-  alias MishkaAutomationWeb.Leave
   alias MishkaAutomationWeb.Meanwhile
+  alias MishkaAutomationWeb.Pickers
+  alias MishkaAutomationWeb.RecordSite
   alias MishkaAutomationWeb.Template.Origin
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Decide
-  alias MishkaAutomationWeb.Workflow.{Actions, MemoryPanel, Page, Parts}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
+  alias MishkaAutomationWeb.Workflow.{Actions, LevelNote, MemoryPanel, Page, Parts, RaiseWindow}
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.JS
 
@@ -112,10 +115,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         step_numbers: nil,
         version: nil,
         moving: nil,
-        ask: nil
+        ask: nil,
+        raising: nil
       )
-      |> Windows.attach(start_over: :form_round, inline: ["workflow-settings"])
-      |> Leave.attach()
+      |> Windows.attach(
+        start_over: :form_round,
+        inline: ["workflow-settings", "memory-cap", "memory-limits"]
+      )
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> Decide.attach(after: &__MODULE__.refresh/1)
       |> MishkaAutomationWeb.Live.tables(
@@ -421,6 +428,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     {:noreply, open_ask(socket, workflow, Page.evidence(workflow))}
   end
 
+  def handle_event("raise_anyway", _params, %{assigns: %{workflow: workflow}} = socket)
+      when workflow != nil do
+    {:noreply,
+     open_raise(socket, workflow, RaiseWindow.offer(workflow, socket.assigns.current_user))}
+  end
+
   def handle_event("archive", _params, socket),
     do: {:noreply, Actions.ask_archive(socket, socket.assigns.workflow)}
 
@@ -452,11 +465,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       {:ok, project} ->
         confirm = [
           title:
-            gettext("Move \"{$name}\" to {$project}?", name: workflow.name, project: project.name),
+            gettext("Move \"{$name}\" to {$project}?",
+              name: workflow.name,
+              project: Pickers.project_name(project)
+            ),
           body:
             gettext(
               "People who have a role only in {$old} lose access to it. Its runs and versions stay.",
-              old: workflow.project.name
+              old: Pickers.project_name(workflow.project)
             ),
           tone: :warn,
           confirm_label: gettext("Move and save")
@@ -477,10 +493,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
     with {:ok, moved} <-
            Scope.update(workflow, :move, %{project_id: values["project_id"]}, actor),
-         {:ok, _changed?} <- SettingsForm.save(moved, values, opts) do
+         {:ok, changed} <- SettingsForm.save(moved, values, opts) do
       socket
       |> assign(:moving, nil)
-      |> settings_saved()
+      |> settings_saved(changed)
+      |> settings_anew()
     else
       {:error, error} -> socket |> assign(:moving, nil) |> Actions.refused(error)
     end
@@ -489,20 +506,45 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   defp move(socket), do: socket
 
   # The toast names the workflow as the save left it, read back by the reload, so a rename shows
-  # the new name.
-  defp settings_saved(socket) do
+  # the new name. On a live workflow it says that who answers its cards waits for a publish.
+  defp settings_saved(socket, changed) do
     new_socket = reload(socket)
-    name = new_socket.assigns.workflow && new_socket.assigns.workflow.name
 
     new_socket
-    |> Toast.push(:ok, gettext("The settings of \"{$name}\" are saved.", name: name))
+    |> Toast.push(:ok, saved_words(new_socket.assigns.workflow, changed))
     |> settings_clean()
+  end
+
+  defp saved_words(nil, _changed), do: gettext("The settings are saved.")
+
+  defp saved_words(%{name: name} = workflow, changed) do
+    case SettingsForm.next_publish?(workflow, changed) do
+      true ->
+        gettext(
+          "The settings of \"{$name}\" are saved. Who answers its cards changes with the next publish.",
+          name: name
+        )
+
+      false ->
+        gettext("The settings of \"{$name}\" are saved.", name: name)
+    end
   end
 
   defp settings_clean(socket) do
     send_update(MishkaAutomationWeb.Workflow.Tabs.Settings,
       id: "workflow-tab-settings",
       dirty: false
+    )
+
+    socket
+  end
+
+  # A move saves what the form holds after the form stopped its own save (`SettingsForm.before_save/2`),
+  # so it does not know that it is saved.
+  defp settings_anew(socket) do
+    send_update(MishkaAutomationWeb.Workflow.Tabs.Settings,
+      id: "workflow-tab-settings",
+      anew: true
     )
 
     socket
@@ -604,11 +646,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   def handle_info({:publish_choice, choice}, socket),
     do: {:noreply, assign(socket, :publish, choice)}
 
-  def handle_info({:form_saved, :create, %SettingsForm{changed?: false}}, socket),
+  def handle_info({:form_saved, :create, %SettingsForm{changed: []}}, socket),
     do: {:noreply, Toast.push(socket, :info, gettext("Nothing changed."))}
 
-  def handle_info({:form_saved, :create, %SettingsForm{}}, socket),
-    do: {:noreply, settings_saved(socket)}
+  def handle_info({:form_saved, :create, %SettingsForm{changed: changed}}, socket),
+    do: {:noreply, settings_saved(socket, changed)}
 
   def handle_info({:form_saved, :create, %LowerForm{level: level}}, socket) do
     new_socket =
@@ -644,6 +686,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   def handle_info({:form_cancelled, AskForm}, socket),
     do: {:noreply, Windows.close(socket, Parts.ask_window_id())}
+
+  def handle_info({:form_saved, :create, %RaiseForm{} = raised}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(RaiseWindow.id())
+      |> assign(:raising, nil)
+      |> Toast.push(
+        :ok,
+        gettext("\"{$name}\" is at level {$n} now, until the end of {$day}.",
+          name: socket.assigns.workflow.name,
+          n: raised.to,
+          day: Localized.date(raised.until, :yMMMd)
+        ),
+        undo: {:raise_undo, raised.workflow_id},
+        ms: Trust.undo_toast_ms()
+      )
+      |> reload()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, RaiseForm}, socket),
+    do: {:noreply, Windows.close(socket, RaiseWindow.id())}
+
+  def handle_info({:toast_undo, {:raise_undo, id}}, socket),
+    do: {:noreply, socket |> RaiseWindow.take_back(id) |> reload()}
 
   def handle_info({:workflow_settings_move, values}, socket),
     do: {:noreply, ask_move(socket, values)}
@@ -750,7 +818,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       />
       <RecordPage.not_here
         title={gettext("This workflow is not here")}
-        text={gettext("It was deleted, or you may not see it.")}
+        text={RecordSite.why(@current_user, gettext("It was deleted, or you may not see it."))}
         back={gettext("Back to Workflows")}
         navigate="/admin/dashboard/automation/workflows"
       />
@@ -844,6 +912,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       <Parts.phone_status workflow={@workflow} user={@current_user} />
       <Components.phone_builder_note :if={@may.edit} />
       <Origin.line origin={@origin} />
+      <LevelNote.line workflow={@workflow} />
       <Parts.start_refusal
         :if={@may.run and @workflow.state == :active}
         refusal={@start_refusal}
@@ -896,6 +965,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         user={@current_user}
         ready?={@publish.missing == nil}
         tell?={@tell?}
+        round={@form_round}
       />
       <Parts.lower_window
         :if={@may.publish}
@@ -911,6 +981,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         form_id={"workflow-ask-form-#{@form_round}"}
         user={@current_user}
       />
+      <RaiseWindow.window
+        :if={@raising}
+        workflow={@workflow}
+        raising={@raising}
+        form_id={"workflow-raise-form-#{@form_round}"}
+        user={@current_user}
+      />
       <Parts.step_drawer workflow={@workflow} step={@step} numbers={@step_numbers} />
       <Parts.version_drawer workflow={@workflow} open={@version} />
       <Decide.windows
@@ -919,7 +996,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         round={@trust_round}
         user={@current_user}
       />
-      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={MishkaAutomationWeb.UIAdapter} />
     </div>
@@ -936,6 +1013,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   defp open_ask(socket, _workflow, evidence),
     do: Toast.push(socket, :warn, Page.why_not(evidence), ms: 8000)
+
+  # "Raise anyway": the window for who may, else why not. The page may have changed since it was drawn.
+  defp open_raise(socket, workflow, :open) do
+    socket
+    |> update(:form_round, &(&1 + 1))
+    |> assign(:raising, RaiseWindow.opened(workflow, socket.assigns.current_user))
+    |> Windows.open(RaiseWindow.id())
+  end
+
+  defp open_raise(socket, _workflow, :failing),
+    do: Toast.push(socket, :warn, Trust.failing_text())
+
+  defp open_raise(socket, _workflow, _not_offered), do: socket
 
   defp label(part), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)
 

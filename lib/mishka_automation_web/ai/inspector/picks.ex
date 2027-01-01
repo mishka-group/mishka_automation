@@ -33,7 +33,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   @behaviour MishkaGervaz.Form.Behaviours.FieldType
 
   alias MishkaAutomation.AI.Builder.Shelf
-  alias MishkaAutomationWeb.Library.Parts
+  alias MishkaCmsCore.Localized
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Messages
 
@@ -504,9 +504,11 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   defp size(assigns) do
     ~H"""
     <span class="block text-[11px] font-semibold text-(--pb-text-3)" data-testid="ai-pick-tokens">
-      {gettext("+ {$n} tokens in every call", n: Parts.num(@entry.tokens))}
+      {gettext("+ {$n} tokens in every call", n: Localized.number(@entry.tokens))}
       <span :if={@entry.more > 0} class="font-medium text-(--pb-text-hint)">
-        {gettext("up to {$n} more when the model asks for its files", n: Parts.num(@entry.more))}
+        {gettext("up to {$n} more when the model asks for its files",
+          n: Localized.number(@entry.more)
+        )}
       </span>
     </span>
     """

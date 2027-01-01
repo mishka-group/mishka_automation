@@ -16,11 +16,13 @@ defmodule MishkaAutomationWeb.Template.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Need
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Run.Costs
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.RecordPage
   alias Phoenix.LiveView.JS
@@ -69,8 +71,9 @@ defmodule MishkaAutomationWeb.Template.Parts do
   @doc """
   What a workflow made from the template begins with, two soft boxes side by side, each its label
   over its value: "Usual cost" ("About $0.02 a run"), left out when the template declares none, and
-  "Starts at" (its level).
+  "Starts at" (its level, `MishkaAutomation.Template.start_level/3`).
   """
+  attr(:level, :integer, default: 1)
   attr(:cost, :string, default: nil)
   attr(:class, :string, default: nil)
 
@@ -87,12 +90,17 @@ defmodule MishkaAutomationWeb.Template.Parts do
       <Components.soft class="px-[11px] py-[9px]" testid="template-level">
         <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Starts at")}</div>
         <div class="mt-0.5 text-[12.5px] font-bold text-[#17161a]">
-          {gettext("Level 1, asks every time")}
+          {starts_at(@level)}
         </div>
       </Components.soft>
     </div>
     """
   end
+
+  defp starts_at(1), do: gettext("Level 1, asks every time")
+
+  defp starts_at(_level),
+    do: gettext("Level 2: its own approval step asks you before anything is saved or sent")
 
   @doc """
   What a run of a template costs, as the panel and the Use window say it: what the last runs of the
@@ -191,7 +199,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
       ]}
     >
       {@chip.label}
-      <span class={["text-[10.5px]", Components.mono_font()]}>{@chip.count}</span>
+      <span class={["text-[10.5px]", Components.mono_font()]}>{Localized.number(@chip.count)}</span>
     </button>
     """
   end
@@ -533,7 +541,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
       <Components.dot tone={(@open && :warn) || :ok} />
       <div class="min-w-0 flex-auto">
         <div class="text-[12.5px] font-bold text-[#17161a]">{@need.name}</div>
-        <div class="text-[11.5px] font-medium text-[#6f6d68]">{need_help(@need, @open)}</div>
+        <div class="text-[11.5px] font-medium text-[#6f6d68]">{need_help(@need, @open, @picked)}</div>
       </div>
       <span
         :if={@need.connected?}
@@ -575,11 +583,14 @@ defmodule MishkaAutomationWeb.Template.Parts do
   end
 
   # A need no model answers says why, until another job is picked for it.
-  defp need_help(%{why: _why}, false),
-    do: gettext("Another job does its work, as you picked at Fill in.")
+  defp need_help(%{why: _why} = need, false, picked),
+    do:
+      gettext("Another job does its work: {$job}. You can change that at Fill in.",
+        job: Need.stand_ins(need, picked)
+      )
 
-  defp need_help(%{why: why} = need, true), do: why(why, need.instead)
-  defp need_help(need, _open), do: need.help
+  defp need_help(%{why: why} = need, true, _picked), do: why(why, need.instead)
+  defp need_help(need, _open, _picked), do: need.help
 
   @doc "What the site lacks (`why`), what follows, and that another job may be picked when one can."
   @spec why(String.t(), [keyword()]) :: String.t()
@@ -600,7 +611,11 @@ defmodule MishkaAutomationWeb.Template.Parts do
   attr(:next, :any, required: true)
 
   def next_start(%{next: {at, zone}} = assigns) do
-    assigns = assign(assigns, at: Calendar.strftime(at, "%Y-%m-%d %H:%M"), zone: zone)
+    assigns =
+      assign(assigns,
+        at: Calendar.strftime(at, "%Y-%m-%d %H:%M"),
+        zone: SiteClock.zone_name(zone)
+      )
 
     ~H"""
     <p class="m-0 mt-2.5 text-[11.5px] font-semibold text-[#3a382f]" data-testid="template-next-start">
@@ -691,10 +706,20 @@ defmodule MishkaAutomationWeb.Template.Parts do
   def word(:skipped), do: gettext("not needed this time")
   def word(_waits), do: gettext("waits")
 
-  @doc "What a template needs, in a few words for its card: \"Needs nothing more\" when it needs nothing."
+  @doc """
+  What a template needs, in a few words for its card: "Needs a model key, the connection "GitHub"",
+  and "Needs nothing more" when it needs nothing. A need with no `:in_sentence` of its own is said by its name.
+  """
   @spec needs_words([map()]) :: String.t()
   def needs_words([]), do: gettext("Needs nothing more")
 
   def needs_words(needs),
-    do: gettext("Needs {$things}", things: Enum.map_join(needs, ", ", & &1.name))
+    do: gettext("Needs {$things}", things: Enum.map_join(needs, ", ", &in_sentence/1))
+
+  defp in_sentence(%{in_sentence: words}), do: words
+
+  defp in_sentence(%{kind: :connection, name: name}),
+    do: gettext("the connection \"{$name}\"", name: name)
+
+  defp in_sentence(%{name: name}), do: name
 end

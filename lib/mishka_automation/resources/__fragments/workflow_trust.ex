@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
   level (the runs that finished or failed; a cancelled run and a sandbox run never count),
   `clean` (the runs in a row that finished well: those newer than its newest run that failed or
   finished with a warning, which a cancelled run never breaks), the run that broke that row
-  (`bad_number`, `bad_state`, `bad_at`, none when it has none), `days` (the calendar days, in UTC, the runs
+  (`bad_number`, `bad_state`, `bad_at`, none when it has none), `days` (the calendar days of its site the runs
   started on), `people` and `sources` (the kinds of start) they came from, `failed_week` (failed
   runs of the last 7 days), and the cards of its runs of the last 30 days: `approved`,
   `changes`, `rejected`, and `streak`, the approvals in a row since the last card sent back or
@@ -37,13 +37,17 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       (`MishkaAutomation.Resources.Changes.RaiseLevel`), and a publisher of its project up to the
       level their role allows (`raise_to`, `MishkaAutomation.Workflow.Trust.ceiling/2`), with
       the lines its move needs on record; a master or the site's owner may raise it anyway with
-      a reason (`anyway`). Approving a level card does it, as the person who approved.
-    * `:undo_raise` (`:master_undo_raise`): a raise taken back a moment after it, as the undo of
-      its request's answer (`MishkaAutomation.Wait :undo_level_answer`): back one level, with the
+      a reason (`anyway`). A workflow that is failing now is raised by nobody. Approving a level card
+      does it, as the person who approved, and so does "Raise anyway" on its Trust tab
+      (`MishkaAutomation.Workflow.Page.RaiseForm`).
+    * `:undo_raise` (`:master_undo_raise`): a raise taken back a moment after it
+      (`MishkaAutomation.Workflow.RaiseBack`), as the undo of its request's answer
+      (`MishkaAutomation.Wait :undo_level_answer`) or of "Raise anyway": back one level, with the
       end of the raise that ran before it (`MishkaAutomation.Resources.Changes.UndoRaise`). The
       same people as `:raise_level` run it.
     * `:drop_level`: the engine drops it one level once its raise ended (`level_until`), every
-      ten minutes (the `:level_ended` trigger), by itself. Only AshOban runs it and its read
+      ten minutes (the `:level_ended` trigger), by itself. Every way down gives the level it arrives
+      at the end that level had (`MishkaAutomation.Workflow.RaiseBack.put_end/2`). Only AshOban runs it and its read
       (the bypass sits first among the resource's own policies, so no other policy hides a row).
     * `:drop_after_checks`: a check held one of its live steps (`:check_held`, after commit); when they held
       its last runs at this level in a row as often as its site says (`drop_checks`), it drops one level by

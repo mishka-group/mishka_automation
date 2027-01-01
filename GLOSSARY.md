@@ -58,6 +58,12 @@ that fires the event. Automation's own live in `lib/mishka_automation/hooks/`; t
 in `MishkaAutomation.Events`.
 _Avoid_: plugin (for a hook), callback, listener (unless it is a trigger's)
 
+**Site clock**:
+The time zone of a site, one for its schedules, its days and the times on its pages
+(`MishkaAutomation.SiteClock`); the Global one for a master on All sites. A schedule on "Same as
+the site" follows it, one that names a zone does not.
+_Avoid_: server time, UTC day, trigger time zone
+
 ## Building
 
 **Workflow**:
@@ -667,6 +673,24 @@ _Avoid_: approval step, manual step
 What a person sees and answers for a human step; it survives restarts and can expire.
 _Avoid_: task card, approval request, ticket
 
+**Urgent card**:
+A decision card whose step has the setting "Urgent" (`MishkaAutomation.StepType.Human`). In the deck it stands after what
+is yours to answer already and before the others you may answer, and the card, the list, the bell and the email's
+subject say "Urgent". Only who builds the workflow sets it, never what a run or a model says.
+_Avoid_: high priority, important, emergency
+
+**Arrival**:
+One thing somebody outside sent to a door of a workflow, such as an issue on GitHub, as the day's limits count it: the
+door, the place, the writer's name there, the number and the day, and no word of it (`MishkaAutomation.Arrivals`). It is
+checked, held over a limit for a person's one answer, let go, or left alone.
+_Avoid_: request, submission, ticket
+
+**Covered write**:
+A change an approval's card says under "This yes also lets through": its yes counts for the tool's own
+"Ask first" too, for those values, that record and that run (`MishkaAutomation.Engine.CoveredWrites`,
+ADR 0061 point 6). Another word than the level gate's `:covered`, which lets a step past its level only.
+_Avoid_: pre-approved, auto-approved
+
 **Audience**:
 The people a decision card waits for, by the one rule of who may answer
 (`MishkaAutomation.Decisions.Audience`): a sandbox card its tester alone; a level card the readers
@@ -802,7 +826,10 @@ out as one message after it (`MishkaAutomation.Alert.Watch`).
 _Avoid_: quiet hours setting, do-not-disturb
 
 **Autonomy level**:
-A level from 1 to 4 on a workflow or bot that decides which steps wait for a person.
+A level from 1 to 4 on a workflow or bot that decides which steps wait for a person. A run keeps the
+level it began at (`level_at_start`; a held run, the level of the moment it is let go) and goes by its
+workflow's level of now when that is lower: a lowered level holds for runs already started, a raised one
+only for the next ones.
 _Avoid_: trust level, mode
 
 **Look at a step**:
@@ -811,6 +838,49 @@ runs, its `result` before the run goes on, or on `error` after its tries; each a
 of its own wait purpose (`:review`, a **look's card**), whatever the workflow's level. Refusing
 Before or After stops the run; refusing If it fails lets the failure go on.
 _Avoid_: review step, manual check, checkpoint (a checkpoint is a step's own `continue`)
+
+**Words from outside**:
+Text that nobody of the site wrote: a form, a comment, a chat message, an e-mail, an issue, a fetched
+page. Reading them lowers what a run may do (ADR 0100), whatever they say.
+_Avoid_: untrusted input, tainted data, malicious text
+
+**Door**:
+Where words from outside come in: a start or a step whose type says so, such as "webhook" or "Call a
+web address".
+_Avoid_: source (a source is a plugin's start), channel, entry point
+
+**Writer**:
+Who wrote words from outside, as their door names them: a login, an address, a chat's name. A door
+may know none.
+_Avoid_: sender, author (an author is a workflow's or a post's), user
+
+**Mark**:
+What the engine keeps beside words from outside: their door, their writer and the step that brought
+them. It follows the words into all that is made of them.
+_Avoid_: taint, flag, label (a label is a typed answer)
+
+**Typed answer**:
+A value the engine checked against what its step says it may be: a label out of a list, a yes or no, a
+number, a date. The one thing that carries no mark on.
+_Avoid_: structured output, safe value
+
+**Reader**:
+A step that reads words from outside with no tool at all and answers in typed answers. A short text
+beside them keeps the mark.
+_Avoid_: sanitizer, classifier, guard model
+
+**Floor**:
+The least a person is asked once a step holds words from outside: nothing lifts it but a vouch, and a
+rule or a level can only add to it.
+_Avoid_: outside level, block
+
+**Known writer**:
+A writer somebody of the site said they know. It raises their limits and leaves the mark.
+_Avoid_: trusted user, allow list
+
+**Vouch**:
+A person's "I read it, go on" on a card: the words read so far lower nothing more in that one run.
+_Avoid_: trust, approve (approving a card lets one step run), whitelist
 
 **Group level**:
 A group's own autonomy level ("Level for this group"), the workflow's or lower; its steps and the
@@ -843,8 +913,10 @@ site's `request_days`.
 _Avoid_: promotion request, trust request
 
 **Raise anyway**:
-A raise of a level request with checks not on record, with a reason the History keeps beside the
-missing lines; only a master or the site's owner may (`MishkaAutomation.Workflow.Trust.may_raise_anyway?/1`).
+A raise of one level without its full evidence, with a reason the History keeps beside the missing
+lines and a day it ends: of a level request, or straight from the workflow's Trust tab while no request is
+open. Only a master or the site's owner may (`MishkaAutomation.Workflow.Trust.raiser?/1`, `raise_check/3`),
+and nobody while the workflow is failing.
 _Avoid_: force raise, override
 
 **Level history**:
@@ -1848,6 +1920,11 @@ _Avoid_: copilot, chatbot, AI agent
 What was asked of the assistant about one workflow and what it answered
 (`MishkaAutomation.AssistantMessage`). Whoever may edit the workflow reads it and may clear it.
 _Avoid_: chat, thread, conversation history
+
+**Revision** (of a talk):
+An answer of the assistant that changed the document, numbered from the talk's first (`r14`). Restore takes it back; it
+keeps its number.
+_Avoid_: version (that is a published workflow), step of History
 
 **Turn** (of an agent step):
 One model call and the tools it asked for, kept as a `MishkaAutomation.AgentTurn` row; drawn on

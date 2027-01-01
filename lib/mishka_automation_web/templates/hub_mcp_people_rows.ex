@@ -5,7 +5,8 @@
 defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
   @moduledoc """
   The rows of One MCP's People tab (#188, design board MCP, People), the template of
-  `MishkaAutomation.HubMcpPerson`'s `:hub_mcp_people` table: each person on the MCP's list, with
+  `MishkaAutomation.HubMcpPerson`'s `:hub_mcp_people` table: each person on the MCP's list, named as
+  the reader may see them (`MishkaAutomation.Resources.Calculations.PersonShown`), with
   their live keys and sign-ins on it ("no key yet" with none), when one was last used, their
   calls on it today (`MishkaAutomation.Resources.Calculations.HubMcpPersonNumbers`), when they
   were added, and Take off the list (the page's `hub_mcp_person_off`, for the hub's manage area).
@@ -15,7 +16,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
   ## Test ids
 
   `hub-mcp-people-table`, `hub-mcp-person` (with `data-user`), `hub-mcp-person-name` (a link to
-  the person's Agent access tab),
+  the person's Agent access tab), `hub-mcp-person-address` (none for a master a site admin may not name),
   `hub-mcp-person-keys`, `hub-mcp-person-used`, `hub-mcp-person-calls` (`data-calls`),
   `hub-mcp-person-off`, `hub-mcp-people-empty`.
   """
@@ -26,11 +27,11 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
     features [:paginate]
   end
 
-  alias MishkaAutomation.People
   alias MishkaAutomationWeb.Hub.McpWindow
-  alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.PersonLink
   alias MishkaAutomationWeb.Settings.ConnectionCells
   alias MishkaAutomationWeb.Templates.Helpers
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -66,7 +67,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
         <span>{gettext("Person")}</span>
         <span>{gettext("Keys and sign-ins")}</span>
         <span>{gettext("Last used")}</span>
-        <span>{gettext("Calls today (UTC)")}</span>
+        <span>{gettext("Calls today")}</span>
         <span>{gettext("Added")}</span>
         <span></span>
       </div>
@@ -136,14 +137,22 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
       data-user={@record.user_id}
     >
       <span class="min-w-0 max-[980px]:col-span-2">
-        <.link
-          navigate={Routes.person_path(@record.user_id, "automation.person.agent_access")}
-          class="block truncate text-[13px] font-bold text-[#17161a] no-underline hover:underline"
+        <PersonLink.name
+          id={@record.person && @record.user_id}
+          name={@who.name}
+          viewer={@state.current_user}
+          tab="automation.person.agent_access"
+          class="block truncate text-[13px] font-bold text-[#17161a]"
+          link_class="no-underline hover:underline"
           data-testid="hub-mcp-person-name"
+        />
+        <span
+          :if={@who.address}
+          class="block truncate text-[11.5px] font-medium text-[#6f6d68]"
+          data-testid="hub-mcp-person-address"
         >
-          {@who.name}
-        </.link>
-        <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">{@who.email}</span>
+          {@who.address}
+        </span>
       </span>
       <span data-testid="hub-mcp-person-keys" data-keys={@numbers.keys}>
         <span
@@ -153,7 +162,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
           {gettext("no key yet")}
         </span>
         <span :if={@numbers.keys > 0} class="text-[13px] font-semibold text-[#17161a]">
-          {@numbers.keys}
+          {Localized.number(@numbers.keys)}
         </span>
       </span>
       <span class="text-xs font-medium text-[#3a382f]" data-testid="hub-mcp-person-used">
@@ -165,10 +174,10 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
         data-testid="hub-mcp-person-calls"
         data-calls={@numbers.calls}
       >
-        {@numbers.calls}
+        {Localized.number(@numbers.calls)}
       </span>
       <span class="text-xs font-medium text-[#6f6d68]">
-        {Calendar.strftime(@record.inserted_at, "%-d %b")}
+        {Localized.date(@record.inserted_at, :MMMd)}
       </span>
       <span class="flex justify-end max-[980px]:col-span-2 max-[980px]:justify-start">
         <button
@@ -186,10 +195,9 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
     """
   end
 
-  defp who(%{user: %{email: _read} = user}),
-    do: %{name: People.display(user), email: People.address(user)}
-
-  defp who(_person), do: %{name: gettext("A person no longer here"), email: ""}
+  # The person as the read's `person` names them for the reader; none for an account that is gone.
+  defp who(%{person: %{name: _name} = person}), do: person
+  defp who(_row), do: %{name: gettext("A person no longer here"), address: nil}
 
   @impl true
   def render_loading(assigns) do

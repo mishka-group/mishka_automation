@@ -11,7 +11,10 @@ defmodule MishkaAutomation.AI.OnProvider do
 
     * `offers/2` answers the providers of the site that can embed (`:embeds`), rerank
       (`:reranks`) or write out speech (`:transcribes`), each with its models (`MishkaAutomation.AI.Provider.offers/3`). One turned off,
-      not connected, or with no key for work that starts by itself is left out.
+      not connected, or with no key for work that starts by itself is left out. One that takes any
+      model for speech, as a server of the site's own, also offers the models the site has added to
+      it, but those that are off or passed the test of a chat: whether one hears is not known, so
+      the person decides.
     * `without/2` names the connected ones that cannot.
     * `listed/2` asks a provider that names no embedding model here for its own list.
     * `find/4` finds a model of the provider a space or a reranker names by its slug, with the keys
@@ -121,26 +124,49 @@ defmodule MishkaAutomation.AI.OnProvider do
   """
   @type who :: map()
 
-  @doc "Lists who can do `what` on `site_id`, oldest first (see the moduledoc). Two queries."
+  @doc """
+  Lists who can do `what` on `site_id`, oldest first (see the moduledoc). Two queries, and one more
+  for `:transcribes`.
+  """
   @spec offers(String.t(), what()) :: [offer()]
   def offers(site_id, what) when is_binary(site_id) do
     ModelProvider
     |> Ash.Query.sort(inserted_at: :asc)
-    |> Ash.Query.load([:key_count, keys: [:connection_name]])
+    |> Ash.Query.load([:key_count, keys: [:connection_name]] ++ added(what))
     |> Ash.read!(authorize?: false, tenant: site_id, page: false)
     |> Enum.flat_map(&offer(&1, what))
   end
+
+  # The site's own models that may hear: on, and none that is known to chat.
+  defp added(:transcribes),
+    do: [
+      models:
+        Model
+        |> Ash.Query.filter(is_nil(off_at) and is_nil(conformance_at))
+        |> Ash.Query.sort(inserted_at: :asc)
+    ]
+
+  defp added(_listed), do: []
 
   defp offer(provider, what) do
     with {:ok, _keys} <- Models.keys(provider, :itself),
          {:ok, plugin} <- Provider.fetch(provider.kind),
          %{models: models, any?: any?} when models != [] or any? <-
            Provider.offers(plugin, ModelProvider.as_map(provider), what) do
+      models = models ++ own(any? && what, provider, models)
       [%{key: provider.slug, label: provider.name, models: models, any?: any?}]
     else
       _cannot -> []
     end
   end
+
+  defp own(:transcribes, %{models: rows}, listed) do
+    for %{model_id: id, name: name} <- rows,
+        not Enum.any?(listed, &(&1.id == id)),
+        do: %{id: id, name: name, spec: unlisted(id, :transcribes)}
+  end
+
+  defp own(_what, _provider, _listed), do: []
 
   @doc """
   The connected providers of `site_id` with no model that can do `what`, oldest first:

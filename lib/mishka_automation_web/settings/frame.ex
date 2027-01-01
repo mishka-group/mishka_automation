@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Settings.Frame do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Components
+  alias MishkaCmsCore.Localized
 
   @given [:id, :part, :record, :context]
 
@@ -275,7 +276,7 @@ defmodule MishkaAutomationWeb.Settings.Frame do
         Components.space_font(),
         (@tone == :bad && "text-[#a23a52]") || "text-[#17161a]"
       ]}>
-        {@value}
+        {(is_integer(@value) && Localized.number(@value)) || @value}
       </div>
       <div :if={@note} class="mt-0.5 text-[11.5px] font-medium text-[#6f6d68]">{@note}</div>
     </div>
@@ -308,18 +309,4 @@ defmodule MishkaAutomationWeb.Settings.Frame do
     do: gettext("Switched off by {$by}.", by: by)
 
   def why_line(_why), do: nil
-
-  @doc "A number with a comma between its thousands, as the design writes them (14,194)."
-  @spec number(integer()) :: String.t()
-  def number(value) when is_integer(value) and value < 0, do: "-" <> number(-value)
-
-  def number(value) when is_integer(value) do
-    value
-    |> Integer.to_string()
-    |> String.graphemes()
-    |> Enum.reverse()
-    |> Enum.chunk_every(3)
-    |> Enum.map_join(",", &Enum.join/1)
-    |> String.reverse()
-  end
 end

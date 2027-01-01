@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Knowledge.ParsersTest do
 
   import MishkaAutomation.Test.Case, only: [watch_telemetry: 1]
 
-  alias MishkaAutomation.Knowledge.Parser
+  alias MishkaAutomation.Knowledge.{Capture, Parser}
 
   defp blocks(parser, binary) do
     {:ok, parsed} = Parser.parse(parser, binary)
@@ -71,6 +71,57 @@ defmodule MishkaAutomation.Knowledge.ParsersTest do
              ]
     end
 
+    # Each row as it is written, and its cells.
+    @rows [
+      {~S(| a \| b | pipes a into b |), ["a | b", "pipes a into b"]},
+      {~S(| `ps \| wc` | counts |), ["`ps | wc`", "counts"]},
+      {~S(first | last \|), ["first", "last |"]},
+      {~S(| \| | the pipe |), ["|", "the pipe"]},
+      {~S(| a \\\| b | an escaped backslash, then a pipe |),
+       [~S(a \| b), "an escaped backslash, then a pipe"]},
+      {~S(| C:\\| a drive |), [~S(C:\\), "a drive"]},
+      {~S(| \d+ | C:\dir |), [~S(\d+), ~S(C:\dir)]},
+      {"|| none before |", ["", "none before"]},
+      {"| none after ||", ["none after", ""]}
+    ]
+
+    for {row, cells} <- @rows do
+      test "the table row #{row} has the cells #{inspect(cells)}" do
+        text = "| A | B |\n| --- | --- |\n" <> unquote(row)
+
+        assert [%{type: :table, header: ["A", "B"], rows: [unquote(cells)]}] =
+                 blocks(Parser.Markdown, text).blocks
+      end
+    end
+
+    test "a table written by Capture comes back with every cell whole" do
+      table = %{
+        type: :table,
+        header: ["Command", ~S(\|)],
+        rows: [
+          ["a | b", "`ps aux | wc -l`"],
+          [~S(a\|b), ~S(a\\|b)],
+          ["ends in \\", "ends in |"],
+          ["|", ""],
+          ["", ~S(\d+ and C:\dir)]
+        ]
+      }
+
+      assert blocks(Parser.Markdown, Capture.markdown([table])).blocks == [table]
+    end
+
+    test "a cell of several lines stays one cell of the table that Capture writes" do
+      sheet = blocks(Parser.Csv, ~s(Name,Address\nMona,"Harbour 5\nDubai"\nSara,Riyadh))
+
+      assert blocks(Parser.Markdown, Capture.markdown(sheet.blocks)).blocks == [
+               %{
+                 type: :table,
+                 header: ["Name", "Address"],
+                 rows: [["Mona", "Harbour 5 Dubai"], ["Sara", "Riyadh"]]
+               }
+             ]
+    end
+
     test "a hash with no space is a paragraph, and a list after a paragraph starts its own block" do
       assert blocks(Parser.Markdown, "#hashtag here\n- one\n- two").blocks == [
                %{type: :paragraph, text: "#hashtag here"},
@@ -85,6 +136,23 @@ defmodule MishkaAutomation.Knowledge.ParsersTest do
   end
 
   describe "html" do
+    test "keeps the header of an article or of the main part, and drops the page's own" do
+      site = "<header><h1>Bloom Shop</h1><p>Open today</p></header>"
+      own = "<header><nav>Menu</nav><h1>Tulips</h1><p>By Sara</p></header><p>20% off</p>"
+
+      for tag <- ["article", "main"] do
+        parsed = blocks(Parser.Html, "<body>#{site}<#{tag}>#{own}</#{tag}></body>")
+
+        assert parsed.title == "Tulips"
+
+        assert parsed.blocks == [
+                 %{type: :heading, level: 1, text: "Tulips"},
+                 %{type: :paragraph, text: "By Sara"},
+                 %{type: :paragraph, text: "20% off"}
+               ]
+      end
+    end
+
     test "reads the page's words without its menus, scripts and styles" do
       parsed =
         blocks(Parser.Html, """

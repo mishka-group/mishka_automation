@@ -11,7 +11,7 @@ defmodule MishkaAutomation.HubMcpPerson do
 
   Being listed never gives more than the person holds: a listed person who is not staff stays
   under the site user rules (`MishkaAutomation.Hub.Auth.may_use?/2`). Taken off the list, their key
-  on it stops on its next call; the hub reads this list once a request, for such an MCP only.
+  on it stops on its next call, and with `revoke_keys` it is revoked; the hub reads this list once a request, for such an MCP only.
 
   A holder of the hub's manage area adds (`:add`) and removes the people of their site's MCPs; a
   master those of any site (`:master_add` with its `site_id`, the record's site as the tenant). Anyone with the hub area reads them. A
@@ -31,6 +31,7 @@ defmodule MishkaAutomation.HubMcpPerson do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [MishkaAutomation.Resources.Fragments.HubMcpPersonAdmin]
 
+  alias MishkaAutomation.Resources.Changes.HubPersonKeys
   alias MishkaAutomation.Resources.Validations.HubMcpPersonOnSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -84,8 +85,15 @@ defmodule MishkaAutomation.HubMcpPerson do
     end
 
     destroy :remove do
-      description "Takes a person off an MCP's list: their key on it stops on its next call."
+      description "Takes a person off an MCP's list: their key on it stops on its next call. With revoke_keys their live keys and sign-ins on it end for good."
+      require_atomic? false
+
+      argument :revoke_keys, :boolean,
+        default: false,
+        description: "Whether their live keys and agent sign-ins on this MCP are revoked too."
+
       validate {TenantContext, require_master: false}
+      change HubPersonKeys
     end
   end
 

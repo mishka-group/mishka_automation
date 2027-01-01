@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
 
   alias MishkaAutomation.{Memory, MemoryAction, Workflow}
   alias MishkaAutomation.Memory.{Level, Plan, Stats}
+  alias MishkaAutomation.Test.Leaving
   alias MishkaCmsCore.Settings
 
   setup :serve_localhost!
@@ -102,8 +103,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
        }}
     )
 
-    render(view)
-    render(view)
+    settled(view)
     assert unmarked(text(view, "[data-testid=memory-minute-#{id}]")) =~ "6 ended"
     assert unmarked(text(view, "[data-testid=memory-time-#{id}]")) == "p50 ≤ 10 ms · p99 ≤ 1 s"
     assert unmarked(text(view, "[data-testid=memory-minute-#{id}]")) =~ "In the last minute"
@@ -117,6 +117,23 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     view |> element("[data-role=gervaz-toast-undo]") |> render_click()
     render(view)
     assert reread(ctx).memory_state == :on
+  end
+
+  test "a typed cap or limit is not left without asking", ctx do
+    path = MishkaAutomationWeb.Routes.workflow_path(ctx.workflow.id)
+
+    for {form, field} <- [
+          {"[data-testid=memory-cap] form", "memory_at_once"},
+          {"[id^=memory-limits-] form", "keep_failures"}
+        ] do
+      view = open(ctx.admin, ctx.workflow)
+      refute Leaving.armed?(view)
+
+      view |> form(form, %{"form" => %{field => "3"}}) |> render_change()
+      assert Leaving.armed?(view)
+      Leaving.leave(view, path <> "?tab=overview", step: true, patch: true)
+      assert Leaving.asks?(view)
+    end
   end
 
   test "its cap is saved with a kept press, and Undo puts the old one back", ctx do
@@ -271,8 +288,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     assert text(view, "[data-testid=memory-state-#{id}]") == "In memory"
 
     {:ok, _off} = MishkaAutomation.Settings.Store.put(master, nil, Memory.sites_key(), [])
-    render(view)
-    render(view)
+    settled(view)
 
     assert has_element?(view, "[data-testid=memory-panel-off]", "it runs durable until")
 
@@ -282,8 +298,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     {:ok, _on} =
       MishkaAutomation.Settings.Store.put(master, nil, Memory.sites_key(), [ctx.site.id])
 
-    render(view)
-    render(view)
+    settled(view)
     refute has_element?(view, "[data-testid=memory-panel-off]")
     assert text(view, "[data-testid=memory-state-#{id}]") == "In memory"
   end
@@ -310,8 +325,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
            }}
         )
 
-        render(view)
-        render(view)
+        settled(view)
       end)
 
     refute log =~ "send_update failed"
@@ -354,10 +368,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     })
 
     send(view.pid, {:memory_numbers, [workflow_id: id, in_flight: 0, counts: Stats.counts(id)]})
-    # the first render hands the numbers to the tab, the second the table's read it asked for
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
 
     assert has_element?(view, "[data-testid=memory-failures]", "The bank said no.")
   end

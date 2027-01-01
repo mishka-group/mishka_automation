@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Settings.Memory do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Settings
+  alias MishkaCmsCoreWeb.Live.Admin.Leave
   alias MishkaGervaz.Toast
 
   @form "memory-sites"
@@ -58,7 +59,7 @@ defmodule MishkaAutomationWeb.Settings.Memory do
 
   defp heard(socket, {:form_saved, _mode, %NodeCapForm{} = saved}) do
     Toast.send_toast(:ok, cap_done(saved.node_at_once), undo: {:memory_node_cap, saved.before})
-    assign(socket, :cap_round, socket.assigns.cap_round + 1)
+    new_cap(socket)
   end
 
   defp heard(socket, {:toast_undo, {:memory_node_cap, before}}) do
@@ -69,11 +70,11 @@ defmodule MishkaAutomationWeb.Settings.Memory do
       _refused -> Toast.send_toast(:error, gettext("The cap could not be put back."))
     end
 
-    assign(socket, :cap_round, socket.assigns.cap_round + 1)
+    new_cap(socket)
   end
 
   defp heard(socket, {:settings_changed, "automation.memory.node_at_once"}),
-    do: assign(socket, :cap_round, socket.assigns.cap_round + 1)
+    do: new_cap(socket)
 
   defp heard(socket, {:settings_changed, "automation.memory.sites"}) do
     case socket.assigns.dirty? do
@@ -83,6 +84,13 @@ defmodule MishkaAutomationWeb.Settings.Memory do
   end
 
   defp heard(socket, _message), do: socket
+
+  defp new_cap(socket) do
+    Leave.forget(cap_form(socket.assigns))
+    update(socket, :cap_round, &(&1 + 1))
+  end
+
+  defp cap_form(assigns), do: "memory-node-cap-#{assigns.cap_round}"
 
   @doc "Whether memory runs are on for the site in `record` (1 or 0); on All sites, how many sites may."
   @spec count(map()) :: non_neg_integer()
@@ -114,7 +122,7 @@ defmodule MishkaAutomationWeb.Settings.Memory do
         site_id: site_id,
         master: SitesForm.master(assigns.context[:actor]),
         form_id: "#{@form}-#{assigns.round}",
-        cap_form: "memory-node-cap-#{assigns.cap_round}",
+        cap_form: cap_form(assigns),
         node_cap: Settings.get(NodeCap.key(), nil)
       )
 
@@ -225,6 +233,7 @@ defmodule MishkaAutomationWeb.Settings.Memory do
               resource={NodeCapForm}
               current_user={@master}
               submit={:external}
+              notify_dirty
               defaults={%{node_at_once: @node_cap}}
             />
             <p class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]">

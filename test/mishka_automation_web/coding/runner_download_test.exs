@@ -68,6 +68,8 @@ defmodule MishkaAutomationWeb.Coding.RunnerDownloadTest do
     do: drawer |> LazyHTML.query("##{id}") |> LazyHTML.attribute("data-copy") |> List.first()
 
   test "without a release the window says so and shows only how to pair", ctx do
+    released!(nil)
+
     for {conn, kind} <- Enum.zip(ctx.people, [:runner, :server]) do
       view = open(conn, waiting!(ctx, kind))
       press(view, "machine-pair")
@@ -106,12 +108,13 @@ defmodule MishkaAutomationWeb.Coding.RunnerDownloadTest do
   end
 
   defp hello do
-    {:ok, hello} = Hello.builder(%{"version" => "0.3.0", "boxes" => ["container"]})
+    {:ok, hello} = Hello.builder(%{"version" => "0.0.1", "boxes" => ["container"]})
     hello
   end
 
   test "an old runner has the way to the new one once there is a release", ctx do
-    machine = ctx |> ready_machine!(name: "Rack") |> Ash.Seed.update!(%{version: "0.0.1"})
+    released!(nil)
+    machine = ctx |> ready_machine!(name: "Rack") |> Ash.Seed.update!(%{version: "0.0.1-dev"})
 
     for conn <- ctx.people do
       view = open(conn, machine)
@@ -126,7 +129,7 @@ defmodule MishkaAutomationWeb.Coding.RunnerDownloadTest do
       press(view, "machine-banner-act")
       drawer = drawer(view, "machine-runner-drawer")
 
-      assert drawer |> LazyHTML.text() |> Text.unmarked() =~ "It has the runner 0.0.1 now."
+      assert drawer |> LazyHTML.text() |> Text.unmarked() =~ "It has the runner 0.0.1-dev now."
       assert steps(drawer) == ~w(download unpack again)
       assert copied(drawer, "new-coding-start") == "mishka-runner run"
     end

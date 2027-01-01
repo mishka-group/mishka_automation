@@ -24,7 +24,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullNews do
       failure starts the next one.
 
   The webhook sends the events "Issue comments", "Pull request review comments" and "Workflow runs". The
-  token may read Metadata, Pull requests, Issues and Actions.
+  token may read Metadata, Pull requests, Issues and Actions. A try in the sandbox takes a sample while
+  the connection is not there or the repository has nothing of what the call names.
   """
 
   use MishkaAutomation.StepType,
@@ -167,13 +168,19 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullNews do
         nothing(gettext("The call tells of no comment on a pull request and of no workflow."))
 
       context[:sandbox] == true and Missing.missing?(settings.connection, context[:site_id]) ->
-        {:ok, sampled(settings, event)}
+        {:ok, sampled(event, not_connected(settings.connection))}
 
       true ->
-        with {:ok, news} <- Signed.ask(settings, context, &news(event, &1, settings.repository)),
-             do: said(news)
+        case Signed.ask(settings, context, &asked(event, &1, settings.repository, context)) do
+          {:ok, :not_there} -> {:ok, sampled(event, not_there(settings.repository))}
+          {:ok, news} -> said(news)
+          {:error, failure} -> {:error, failure}
+        end
     end
   end
+
+  defp asked(event, client, repository, context),
+    do: event |> news(client, repository) |> Signed.in_a_try(client, repository, context)
 
   # What a call names. Its words are not taken.
   defp named(%{"action" => "created", "comment" => %{"id" => id}, "pull_request" => %{}})
@@ -198,12 +205,21 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullNews do
 
   defp nothing(why), do: {:ok, %{outcome: "none", output: %{"why" => why}}}
 
-  defp sampled(%{connection: name}, {kind, _id}) do
-    said =
+  defp not_connected(name),
+    do:
       plain("default", gettext_noop("A sample answer: \"{$name}\" is not connected yet."),
         name: name
       )
 
+  defp not_there(repository),
+    do:
+      plain(
+        "default",
+        gettext_noop("A sample answer: {$repository} has nothing of what this call names."),
+        repository: repository
+      )
+
+  defp sampled({kind, _id}, said) do
     %{
       outcome: if(kind == :run, do: "failed", else: "comment"),
       output: %{

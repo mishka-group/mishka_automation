@@ -21,9 +21,10 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   alias MishkaAutomation.Skills
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Decisions.Parts, as: Ago
   alias MishkaAutomationWeb.Evals.Words, as: Evals
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
   @lately_cols "grid-cols-[72px_minmax(0,1fr)_100px]"
@@ -74,8 +75,11 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
       <span class="block font-bold">
         {if @skill.off.by,
           do:
-            gettext("Turned off by {$name}, {$ago}", name: @skill.off.by, ago: Ago.ago(@skill.off.at)),
-          else: gettext("Turned off {$ago}", ago: Ago.ago(@skill.off.at))}
+            gettext("Turned off by {$name}, {$ago}",
+              name: @skill.off.by,
+              ago: WorkflowParts.ago(@skill.off.at)
+            ),
+          else: gettext("Turned off {$ago}", ago: WorkflowParts.ago(@skill.off.at))}
       </span>
       <span :if={@skill.off.why} class="block" data-testid="skill-off-why">{@skill.off.why}</span>
       {gettext("No step loads it. The steps that name it run without its rules.")}
@@ -156,8 +160,8 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
         compact
         testid="skill-stat-size"
         label={gettext("It adds to a call")}
-        value={Frame.number(@skill.call_tokens)}
-        note={gettext("tokens, {$n} with all its files", n: Frame.number(@skill.tokens))}
+        value={Localized.number(@skill.call_tokens)}
+        note={gettext("tokens, {$n} with all its files", n: Localized.number(@skill.tokens))}
       />
       <Frame.stat
         compact
@@ -309,7 +313,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
         title: gettext("With every call of a step that names it: SKILL.md"),
         note:
           gettext("{$n} tokens of rules, with its name and description",
-            n: Frame.number(skill.call_tokens)
+            n: Localized.number(skill.call_tokens)
           ),
         tone: :ok
       },
@@ -333,7 +337,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
       gettext(
         ".input {$count :number}\n.match $count\none {{1 more file, {$tokens} tokens. A call reads at most 3}}\n* {{{$count} more files, {$tokens} tokens. A call reads at most 3}}",
         count: skill.files - 1,
-        tokens: Frame.number(skill.tokens - skill.call_tokens)
+        tokens: Localized.number(skill.tokens - skill.call_tokens)
       )
 
   defp standing do
@@ -395,7 +399,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
         data-testid="skill-use"
       >
         <span class={["text-[11px] text-[#5c5a54]", Components.mono_font()]}>
-          {Ago.ago(use.inserted_at)}
+          {WorkflowParts.ago(use.inserted_at)}
         </span>
         <span class="min-w-0">
           <span class="block truncate text-[12.5px] font-bold text-[#17161a]">
@@ -499,7 +503,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
             Components.card_mode(:cell)
           ]}>
             <Components.card_label>{gettext("Size")}</Components.card_label>
-            {gettext("{$n} tokens", n: Frame.number(file.tokens))}
+            {gettext("{$n} tokens", n: Localized.number(file.tokens))}
           </span>
           <span class={Components.card_mode(:cell)}>
             <Components.card_label>{gettext("Loads")}</Components.card_label>
@@ -810,10 +814,13 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   end
 
   defp when_live(%{state: :live, live_at: %DateTime{} = at}),
-    do: gettext("live since {$ago}", ago: Ago.ago(at))
+    do: gettext("live since {$ago}", ago: WorkflowParts.ago(at))
 
   defp when_live(%{state: :replaced}), do: gettext("replaced, kept so you can go back")
-  defp when_live(%{state: :draft, updated_at: at}), do: gettext("saved {$ago}", ago: Ago.ago(at))
+
+  defp when_live(%{state: :draft, updated_at: at}),
+    do: gettext("saved {$ago}", ago: WorkflowParts.ago(at))
+
   defp when_live(_version), do: nil
 
   attr(:shown, :integer, required: true)
@@ -931,7 +938,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
     <div class="flex flex-col gap-[18px]" data-testid="skill-file-open">
       <Components.drawer_rows rows={[
         {gettext("Kind"), kind(@file.kind)},
-        {gettext("Size"), gettext("{$n} tokens", n: Frame.number(@file.tokens))},
+        {gettext("Size"), gettext("{$n} tokens", n: Localized.number(@file.tokens))},
         {gettext("Loads"), loads(@file.loads)}
       ]} />
       <Components.drawer_section title={gettext("The file")}>
@@ -1044,7 +1051,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
 
     [
       side.model,
-      gettext("{$n} tokens", n: Frame.number(side.tokens)),
+      gettext("{$n} tokens", n: Localized.number(side.tokens)),
       Words.cost(dollars(side.cost), side.unpriced, 4),
       files
     ]

@@ -10,7 +10,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
   Every word and step is the platform's own guide (`MishkaAutomation.Channels.Platform.Guide`), and
   how far it is, is the account's row (`MishkaAutomation.ChannelAccount`): a page left half way goes
   on where it was. The page opens the account being connected, else the one connected last, else it
-  begins one. `?account=<id>` opens one and `?new` begins another beside those connected.
+  begins one. `?account=<id>` opens one and `?new` begins another beside those connected. Another
+  of these addresses asks before it takes what was typed away. One account of a platform is being
+  connected at a time, so `?new` may draw the form that is there already: what is typed counts until
+  another account or step is drawn.
 
   What is typed goes from its gervaz form (`MishkaAutomation.Channels.Page.KeysForm`) to the platform
   and then into the sealed row, in this page's own process, which keeps it out of the log
@@ -45,7 +48,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
   alias MishkaAutomation.Resources.Changes.ChannelAccountStep
   alias MishkaAutomationWeb.Channels.{ConnectParts, Parts, SocketState}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.Socket.Broadcast
 
@@ -61,7 +64,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
       |> stream_configure(:rooms, dom_id: &"connect-room-#{&1.id}")
       |> stream(:rooms, [])
       |> assign(room: nil, round: 0)
-      |> Windows.attach()
+      |> Windows.attach(inline: ["connect-keys"])
+      |> Leave.attach(params: ["account", "new"], changed?: &Windows.inline_dirty?/1)
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&Topics.bots/1)
 
@@ -132,9 +136,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
     guide = Accounts.guide(account, module, host)
 
     socket
+    |> keep_typed(account)
     |> assign(account: account, guide: guide, way: Guide.way(guide, account.way))
     |> listing()
   end
+
+  # Another account or step draws another form: what was typed in the one before is gone.
+  defp keep_typed(%{assigns: %{account: %{id: id, step: step}}} = socket, %{id: id, step: step}),
+    do: socket
+
+  defp keep_typed(socket, _moved), do: assign(socket, :dirty_inline, MapSet.new())
 
   # The rooms are read when their step opens: a stream keeps no row while its list is not drawn.
   defp listing(%{assigns: %{account: account, guide: guide} = assigns} = socket) do
@@ -452,6 +463,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
         user={@current_user}
         round={@round}
       />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -530,6 +542,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
                 resource={KeysForm}
                 current_user={@current_user}
                 submit={:external}
+                notify_dirty
                 defaults={%{account_id: @account.id, keys: keys(step, @info)}}
               />
             </:form>

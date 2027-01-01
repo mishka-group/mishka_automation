@@ -41,13 +41,6 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
     settled(view)
   end
 
-  # The sections' reads, then the table's inside one.
-  defp settled(view) do
-    _first = render_async(view)
-    _then = render_async(view)
-    view
-  end
-
   defp press(view, testid) do
     view |> element("[data-testid='#{testid}']") |> render_click()
     settled(view)

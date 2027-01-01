@@ -57,10 +57,16 @@ defmodule MishkaAutomation.Template do
   `MishkaAutomation.Connection` of that name), `%{kind: :extension, app:, name:, help:}`
   (connected when that OTP application is loaded) or `%{kind: :setup, check:, name:, help:}`, a
   thing set up on one of Automation's pages (connected when the module `check` says so,
-  `MishkaAutomation.Template.Need`). A model key, a mail provider and a channel are set ups that nobody
+  `MishkaAutomation.Template.Need`; with `in_sentence:`, its name inside a sentence, "a model key" for
+  "A model key"). A model key, a mail provider and a channel are set ups that nobody
   lists: the step types that need them say so (`c:MishkaAutomation.StepType.need/0`). A template that
   needs an extension the CMS does not have is shown with that sentence and cannot be used
   (`MishkaAutomation.Template.Page.Entry` `refused`): its steps could never run. A connection can be made later, and so can a set up, so they only warn.
+
+  The sandbox tries the workflow with `sample_input/0`. A template whose steps look at the call and at
+  an answer together, such as whose repository it is about, says `sample_input/1` instead, which gets
+  the built answers, so the try is of what the person typed. The workflow keeps the sample it was made
+  with in its draft's `metadata` (`sample`), for a later try (`sample_of/1`).
 
   An optional `budgets/1` gives the workflow made from it its own caps, a month's and a day's
   (`MishkaAutomation.Budget`), from the answers.
@@ -181,9 +187,19 @@ defmodule MishkaAutomation.Template do
         "The input of its one sandbox try, its words in the caller's locale; `%{}` when left out.",
       optional: true
 
+    callback :sample_input, [answers :: struct() | nil], map(),
+      doc:
+        "`sample_input/0` made from the built answers, for a template whose try depends on them.",
+      optional: true
+
     callback :setup_keys, [context :: map()], [keyword()],
       doc:
         "The keys of its questions form, given `%{site_id:, actor:}`; a key with `more: true` sits under \"More options\".",
+      optional: true
+
+    callback :first_answers, [context :: map()], map(),
+      doc:
+        "Answers its questions start with on the site, by their names as text, given `%{site_id:, actor:}`: what only the site knows, such as a workflow it has. The defaults of the questions stay for the others.",
       optional: true
 
     callback :budgets, [answers :: struct() | nil], [map()],
@@ -217,10 +233,11 @@ defmodule MishkaAutomation.Template do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Coding.Repositories
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{Plugins, SavedTemplate}
   alias MishkaAutomation.Template.Page.Entry
-  alias MishkaAutomation.Template.Questions
+  alias MishkaAutomation.Template.{Questions, StartLevel}
   alias MishkaAutomation.Tools.Rights
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
@@ -446,6 +463,40 @@ defmodule MishkaAutomation.Template do
     end
   end
 
+  @doc """
+  `default_answers/1` on the site and for the person of `context`: a template that works with a code
+  host starts with the site's own connection to it, whatever its name (`Questions.first_connection/2`).
+  One query for such a template. A template's own `c:first_answers/1` comes last.
+  """
+  @spec default_answers(Entry.t(), map()) :: map()
+  def default_answers(entry, context) do
+    entry
+    |> default_answers()
+    |> with_connection(entry, context)
+    |> Map.merge(first_answers(entry, context))
+  end
+
+  defp first_answers(%Entry{origin: {:module, module}}, context) do
+    if Code.ensure_loaded?(module) and function_exported?(module, :first_answers, 1),
+      do: module.first_answers(context),
+      else: %{}
+  end
+
+  defp first_answers(_saved, _context), do: %{}
+
+  defp with_connection(answers, entry, context) do
+    with %{"connection" => default} <- answers,
+         %{connection_kind: kind} <- Enum.find(entry.needs, &to_host?/1) do
+      names = for {name, _value} <- Repositories.connections(context, [kind]), do: name
+      %{answers | "connection" => Questions.first_connection(default, names)}
+    else
+      _no_host -> answers
+    end
+  end
+
+  defp to_host?(%{kind: :connection, connection_kind: kind}), do: Repositories.host_kind?(kind)
+  defp to_host?(_need), do: false
+
   defp example?(value),
     do: is_binary(value) and value =~ ~r/[@\/]example\.com(\/|$)|^example[\/-]/
 
@@ -474,6 +525,69 @@ defmodule MishkaAutomation.Template do
     do: Questions.saved_draft(row.draft, asks, answers)
 
   def draft(%Entry{origin: {:step_type, module}}, _answers), do: Entry.one_step(module)
+
+  @doc """
+  The input of `entry`'s sandbox try with the built `answers`: its module's `sample_input/1`, else the
+  one sample it has.
+  """
+  @spec sample_input(Entry.t(), struct() | nil) :: map()
+  def sample_input(%Entry{origin: {:module, module}} = entry, answers) do
+    if function_exported?(module, :sample_input, 1),
+      do: module.sample_input(answers),
+      else: entry.sample_input
+  end
+
+  def sample_input(entry, _answers), do: entry.sample_input
+
+  @doc "`draft`, made by `entry` from the built `answers`, with the sample input of its tries (`sample_of/1`)."
+  @spec put_sample(map(), Entry.t(), struct() | nil) :: map()
+  def put_sample(draft, entry, answers) do
+    case sample_input(entry, answers) do
+      sample when sample == %{} ->
+        draft
+
+      sample ->
+        Map.put(draft, "metadata", Map.put(draft["metadata"] || %{}, "sample", sample))
+    end
+  end
+
+  @doc """
+  The sample input of a workflow's stored `draft`: the one it was made with (`put_sample/3`), else its
+  template's own; `%{}` for a draft of no template.
+  """
+  @spec sample_of(map()) :: map()
+  def sample_of(%{"metadata" => %{"sample" => %{} = sample}}), do: sample
+
+  def sample_of(draft) do
+    case fetch(get_in(draft, ["metadata", "template"]), %{}) do
+      {:ok, entry} -> entry.sample_input
+      :error -> %{}
+    end
+  end
+
+  @doc """
+  The level a workflow made from `entry` starts at on `site_id`, from the `draft` it makes
+  (`MishkaAutomation.Template.StartLevel`). Only a template an extension ships may start above level
+  1, where every step asks; one a person saved, and a try of one step, start there.
+  """
+  @spec level(Entry.t(), map(), String.t() | nil) :: 1 | 2
+  def level(%Entry{origin: {:module, _module}}, draft, site_id), do: StartLevel.of(draft, site_id)
+  def level(_entry, _draft, _site_id), do: 1
+
+  @doc """
+  `level/3` for the answers so far (`params`, as a form posts them); of the questions' own defaults
+  while the answers do not build yet.
+  """
+  @spec start_level(Entry.t(), map(), String.t() | nil) :: 1 | 2
+  def start_level(%Entry{origin: {:module, _module}} = entry, params, site_id) do
+    with {:error, _refused} <- answers(entry, params), {:error, _none} <- answers(entry, %{}) do
+      1
+    else
+      {:ok, built} -> level(entry, draft(entry, built), site_id)
+    end
+  end
+
+  def start_level(_entry, _params, _site_id), do: 1
 
   @doc """
   `draft`, one `entry` made, with what a person `picked` in the set-up in place of what the site
@@ -520,7 +634,8 @@ defmodule MishkaAutomation.Template do
 
   `answers` are the answers to its questions so far (text or atom keys, or nil). A saved template
   that asks which connection its steps use needs the one answered instead of the one named in its
-  saved draft (`wanted/2`); an empty answer keeps the saved one.
+  saved draft (`wanted/2`); an empty answer keeps the saved one. A template that works with a code host and has
+  the person pick one of several connections to it is connected.
   """
   @spec needs(Entry.t(), String.t() | nil, map() | nil, map() | nil) :: [map()]
   def needs(entry, site_id, actor, answers \\ nil) do
@@ -571,6 +686,9 @@ defmodule MishkaAutomation.Template do
           need -> need
         end)
 
+      "" ->
+        Enum.map(needs, &if(to_host?(&1), do: Map.put(&1, :any_of_kind?, true), else: &1))
+
       _unanswered ->
         needs
     end
@@ -583,55 +701,60 @@ defmodule MishkaAutomation.Template do
   defp connected([], _site_id, _actor), do: []
 
   defp connected(needs, site_id, actor) do
-    names = connection_names(needs, site_id, actor)
-    Enum.map(needs, &looked(&1, names, site_id))
+    found = connections_found(needs, site_id, actor)
+    Enum.map(needs, &looked(&1, found, site_id))
   end
 
-  defp connection_names(needs, site_id, actor) when is_binary(site_id) do
+  # What the site has of them, by name and, for a need any of its kind answers, by kind.
+  defp connections_found(needs, site_id, actor) when is_binary(site_id) do
     wanted = for %{kind: :connection, name: name} <- needs, do: String.downcase(name)
+    kinds = for %{any_of_kind?: true, connection_kind: kind} <- needs, do: kind
 
     case wanted do
       [] -> []
-      names -> site_connections(site_id, actor, names)
+      names -> site_connections(site_id, actor, names, kinds)
     end
   end
 
-  defp connection_names(_needs, _site_id, _actor), do: []
+  defp connections_found(_needs, _site_id, _actor), do: []
 
-  defp site_connections(site_id, actor, names) do
+  defp site_connections(site_id, actor, names, kinds) do
     MishkaAutomation.Connection
-    |> Ash.Query.filter(fragment("lower(?::text)", name) in ^names)
-    |> Ash.Query.select([:name])
+    |> Ash.Query.filter(fragment("lower(?::text)", name) in ^names or kind in ^kinds)
+    |> Ash.Query.select([:name, :kind])
     |> Ash.read(tenant: site_id, actor: actor)
     |> case do
-      {:ok, rows} -> Enum.map(rows, &String.downcase(to_string(&1.name)))
+      {:ok, rows} -> Enum.map(rows, &{String.downcase(to_string(&1.name)), &1.kind})
       {:error, _error} -> []
     end
   end
 
-  defp looked(%{kind: :setup, check: check, steps: [_one | _more] = steps} = need, names, site_id)
+  defp looked(%{kind: :setup, check: check, steps: [_one | _more] = steps} = need, found, site_id)
        when is_binary(site_id) do
     case function_exported?(check, :missing, 2) do
       true -> missing(need, check.missing(site_id, steps))
-      false -> Map.put(need, :connected?, connected?(need, names, site_id))
+      false -> Map.put(need, :connected?, connected?(need, found, site_id))
     end
   end
 
-  defp looked(need, names, site_id),
-    do: Map.put(need, :connected?, connected?(need, names, site_id))
+  defp looked(need, found, site_id),
+    do: Map.put(need, :connected?, connected?(need, found, site_id))
 
   defp missing(need, nil), do: Map.put(need, :connected?, true)
   defp missing(need, missing), do: need |> Map.merge(missing) |> Map.put(:connected?, false)
 
-  defp connected?(%{kind: :connection, name: name}, names, _site_id),
-    do: String.downcase(name) in names
+  defp connected?(%{any_of_kind?: true, connection_kind: kind}, found, _site_id),
+    do: List.keymember?(found, kind, 1)
 
-  defp connected?(%{kind: :extension, app: app}, _names, _site_id), do: installed?(app)
+  defp connected?(%{kind: :connection, name: name}, found, _site_id),
+    do: List.keymember?(found, String.downcase(name), 0)
 
-  defp connected?(%{kind: :setup, check: check}, _names, site_id) when is_binary(site_id),
+  defp connected?(%{kind: :extension, app: app}, _found, _site_id), do: installed?(app)
+
+  defp connected?(%{kind: :setup, check: check}, _found, site_id) when is_binary(site_id),
     do: check.connected?(site_id)
 
-  defp connected?(_need, _names, _site_id), do: false
+  defp connected?(_need, _found, _site_id), do: false
 
   @doc "Whether the extension whose OTP application is `app` is installed."
   @spec installed?(atom()) :: boolean()

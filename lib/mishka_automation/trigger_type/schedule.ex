@@ -4,7 +4,8 @@
 
 defmodule MishkaAutomation.TriggerType.Schedule do
   @moduledoc """
-  The core trigger type `schedule`: a cron line in a time zone (`MishkaAutomation.Workflow.Trigger.Schedule`),
+  The core trigger type `schedule`: a cron line in the site's time zone, or in one of its own
+  (`MishkaAutomation.Workflow.Trigger.Schedule`, `MishkaAutomation.SiteClock.schedule_zone/2`),
   fired by `MishkaAutomation.Trigger`'s `:tick` (`MishkaAutomation.Triggers.Clock`), with what to
   do about the times the server missed (`missed`: `once`, `skip`, `each`).
   """
@@ -19,6 +20,8 @@ defmodule MishkaAutomation.TriggerType.Schedule do
     example: "0 2 * * *"
 
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.SiteClock
 
   @weekdays ~w(0 1 2 3 4 5 6 7)
 
@@ -40,36 +43,41 @@ defmodule MishkaAutomation.TriggerType.Schedule do
 
   @impl true
   def title(%{"cron" => cron}) when is_binary(cron),
-    do: cron |> String.split(" ", trim: true) |> words(cron)
+    do: words(cron) || gettext("On a schedule: {$cron}", cron: cron)
 
   def title(_settings), do: gettext("On a schedule")
 
-  defp words(["*", "*", "*", "*", "*"], _cron), do: gettext("Every minute")
-  defp words(["0", "*", "*", "*", "*"], _cron), do: gettext("Every hour")
+  @doc """
+  When a cron line starts, as every page says it ("Every night at 02:00", "Every Monday at 09:00"); nil
+  for one no such words say.
+  """
+  @spec words(String.t()) :: String.t() | nil
+  def words(cron), do: cron |> String.split(" ", trim: true) |> said()
 
-  defp words(["*/" <> step, "*", "*", "*", "*"], cron) do
+  defp said(["*", "*", "*", "*", "*"]), do: gettext("Every minute")
+  defp said(["0", "*", "*", "*", "*"]), do: gettext("Every hour")
+
+  defp said(["*/" <> step, "*", "*", "*", "*"]) do
     case Integer.parse(step) do
       {minutes, ""} when minutes in 2..59 -> gettext("Every {$n} minutes", n: minutes)
-      _other -> words(:cron, cron)
+      _other -> nil
     end
   end
 
-  defp words([minute, hour, "*", "*", "*"], cron) do
+  defp said([minute, hour, "*", "*", "*"]) do
     case {clock(hour, minute), Integer.parse(hour)} do
-      {nil, _hour} -> words(:cron, cron)
+      {nil, _hour} -> nil
       {at, {h, ""}} when h < 5 -> gettext("Every night at {$at}", at: at)
       {at, _hour} -> gettext("Every day at {$at}", at: at)
     end
   end
 
-  defp words([minute, hour, "*", "*", day], cron) when day in @weekdays do
-    case clock(hour, minute) do
-      nil -> words(:cron, cron)
-      at -> gettext("Every {$day} at {$at}", day: day_name(day), at: at)
-    end
+  defp said([minute, hour, "*", "*", day]) when day in @weekdays do
+    with at when is_binary(at) <- clock(hour, minute),
+         do: gettext("Every {$day} at {$at}", day: day_name(day), at: at)
   end
 
-  defp words(_fields, cron), do: gettext("On a schedule: {$cron}", cron: cron)
+  defp said(_fields), do: nil
 
   @doc "The time a cron line's hour and minute name, `09:30`; nil when they name more than one."
   @spec clock(String.t() | integer(), String.t() | integer()) :: String.t() | nil
@@ -93,10 +101,13 @@ defmodule MishkaAutomation.TriggerType.Schedule do
   def day_name(_sunday), do: gettext("Sunday")
 
   @impl true
-  def code(%{"cron" => cron} = settings, _context),
-    do: "#{cron} · #{Map.get(settings, "timezone") || "Etc/UTC"}"
+  def code(%{"cron" => cron} = settings, context),
+    do: "#{cron} · #{settings |> SiteClock.schedule_zone(site(context)) |> SiteClock.zone_name()}"
 
   def code(_settings, _context), do: ""
+
+  defp site(%{trigger: %{site_id: site_id}}), do: site_id
+  defp site(_context), do: nil
 
   @impl true
   def next_at(%{"cron" => cron} = settings, from),

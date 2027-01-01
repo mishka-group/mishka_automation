@@ -16,13 +16,14 @@ defmodule MishkaAutomation.Resources.Calculations.Evidence do
   the last" setting of the Autonomy levels plugin (`MishkaAutomation.Workflow.Trust.rule/1`,
   `days`). The site is the read's tenant, so every caller that reads one site's workflows gets that
   site's window with no argument to pass; a read with no tenant (a master across sites) gets
-  All sites' value.
+  All sites' value. `days` are the days of the site's clock, by its difference to UTC now.
   """
 
   use Ash.Resource.Calculation
 
   import Ash.Expr
 
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Workflow.Trust
 
   @impl true
@@ -30,7 +31,9 @@ defmodule MishkaAutomation.Resources.Calculations.Evidence do
 
   @impl true
   def expression(_opts, context) do
-    days = context |> Map.get(:tenant) |> Trust.rule() |> Map.fetch!(:days)
+    site_id = Map.get(context, :tenant)
+    days = site_id |> Trust.rule() |> Map.fetch!(:days)
+    ahead = SiteClock.ahead(site_id)
 
     expr(
       fragment(
@@ -39,7 +42,7 @@ defmodule MishkaAutomation.Resources.Calculations.Evidence do
            'runs', count(r.id),
            'clean', count(r.id) FILTER (WHERE r.state = 'succeeded' AND NOT r.warned
                                              AND r.inserted_at > l.bad_at),
-           'days', count(DISTINCT r.inserted_at::date),
+           'days', count(DISTINCT (r.inserted_at + interval '1 second' * ?)::date),
            'people', count(DISTINCT r.started_by_id),
            'sources', count(DISTINCT r.started_by_kind),
            'failed_week', (SELECT count(*) FROM mishka_automation_runs AS f
@@ -78,6 +81,7 @@ defmodule MishkaAutomation.Resources.Calculations.Evidence do
            ON r.workflow_id = ? AND NOT r.sandbox AND r.inserted_at >= l.since
               AND r.state IN ('succeeded', 'failed'))
         """,
+        ^ahead,
         ^ref(:id),
         ^days,
         ^ref(:level_since),

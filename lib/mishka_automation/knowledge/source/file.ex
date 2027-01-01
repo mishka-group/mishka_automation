@@ -27,8 +27,8 @@ defmodule MishkaAutomation.Knowledge.Source.File do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaCmsCore.Runtime.Media
-  alias MishkaCmsCore.Runtime.Media.Storage
+  alias MishkaAutomation.Knowledge.{Capture, Parser}
+  alias MishkaAutomation.MediaFile
 
   @max_bytes 20_000_000
   @types %{
@@ -54,6 +54,30 @@ defmodule MishkaAutomation.Knowledge.Source.File do
   @spec max_bytes() :: pos_integer()
   def max_bytes, do: @max_bytes
 
+  @doc """
+  Whether a new file named `name`, of `size` bytes, can be kept for `site_id` now, or the sentence
+  its capture would end with. Asked before the file is stored, so a refused one leaves nothing in
+  the media library.
+  """
+  @spec takes(String.t(), non_neg_integer(), String.t()) :: :ok | {:error, String.t()}
+  def takes(name, size, site_id) do
+    with {:ok, type} <- named(name),
+         :ok <- size(%{size: size}),
+         do: Parser.takes(type, size, site_id)
+  end
+
+  @doc """
+  Whether the `bytes` of a new file named `name` can be read, or the sentence its capture would end
+  with (`MishkaAutomation.Knowledge.Capture.readable/2`). Asked after `takes/3`, before the file is
+  stored.
+  """
+  @spec readable(String.t(), binary()) :: :ok | {:error, String.t()}
+  def readable(name, bytes) do
+    with {:ok, type} <- named(name), do: Capture.readable(type, bytes)
+  end
+
+  defp named(name), do: type(%{format: name |> Path.extname() |> String.trim_leading(".")})
+
   @doc "The formats (a media row's `format`) a file may have to be read."
   @spec formats() :: [String.t()]
   def formats, do: Map.keys(@types) ++ recordings()
@@ -76,10 +100,10 @@ defmodule MishkaAutomation.Knowledge.Source.File do
 
   @impl true
   def fetch(%{media_id: id}, %{actor: actor, site_id: site_id}) do
-    with {:ok, media} <- media(id, actor, site_id),
+    with {:ok, media} <- MediaFile.get(id, actor, site_id),
          {:ok, type} <- type(media),
          :ok <- size(media),
-         {:ok, bytes} <- bytes(media, site_id) do
+         {:ok, bytes} <- MediaFile.bytes(media, site_id) do
       {:ok,
        %{
          title: media.name |> Path.rootname() |> String.slice(0, 90),
@@ -90,15 +114,6 @@ defmodule MishkaAutomation.Knowledge.Source.File do
        }}
     end
   end
-
-  defp media(id, actor, site_id) do
-    case Ash.get(Media, id, actor: actor, tenant: site_id) do
-      {:ok, media} -> {:ok, media}
-      {:error, _gone_or_refused} -> missing()
-    end
-  end
-
-  defp missing, do: {:error, gettext("This file is not in the media library of this site.")}
 
   defp type(%{format: format}) do
     case @types |> Map.merge(@recordings) |> Map.fetch(String.downcase(to_string(format))) do
@@ -113,29 +128,4 @@ defmodule MishkaAutomation.Knowledge.Source.File do
 
   defp size(%{size: size}) when size <= @max_bytes, do: :ok
   defp size(_media), do: {:error, gettext("A file can be at most 20 MB.")}
-
-  # sobelow_skip ["Traversal.FileModule"]
-  defp bytes(media, site_id) do
-    case Storage.find(site_id, media.relative_path) do
-      :local ->
-        with {:ok, %{active: path}} <- Media.storage_paths(media.relative_path, site_id),
-             {:ok, bytes} <- File.read(path),
-             do: {:ok, bytes},
-             else: (_missing -> unread())
-
-      {:ok, provider, file} ->
-        with {:ok, path} <- Storage.download(provider, file),
-             {:ok, bytes} <- File.read(path) do
-          File.rm(path)
-          {:ok, bytes}
-        else
-          _missing -> unread()
-        end
-
-      {:error, _reason} ->
-        unread()
-    end
-  end
-
-  defp unread, do: {:error, gettext("The file could not be read from where the site keeps it.")}
 end

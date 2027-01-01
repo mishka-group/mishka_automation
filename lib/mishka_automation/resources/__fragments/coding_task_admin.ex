@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Resources.Fragments.CodingTaskAdmin do
 
   The page fixes the filter `machine` to one machine: the tasks its agent has or had last and, for the
   server runner, the ones it checked, the last touched first. `kind` keeps the factory's tasks
-  (`factory`) or the ones a workflow's step made (`step`).
+  (`factory`), the ones a workflow's step made (`step`) or the tries of a case on Evals (`eval`).
 
   Live: a task that changes is read again (`MishkaAutomation.Topics.coding/1`).
   """
@@ -95,6 +95,7 @@ defmodule MishkaAutomation.Resources.Fragments.CodingTaskAdmin do
             :number,
             :source,
             :state,
+            :run_stopped?,
             :stage,
             :fix_round,
             :last_call_at,
@@ -120,6 +121,7 @@ defmodule MishkaAutomation.Resources.Fragments.CodingTaskAdmin do
           apply fn
             query, "factory", _assigns -> Ash.Query.filter(query, kind == :factory)
             query, "step", _assigns -> Ash.Query.filter(query, kind == :step)
+            query, "eval", _assigns -> Ash.Query.filter(query, kind == :eval)
             query, _all, _assigns -> query
           end
         end

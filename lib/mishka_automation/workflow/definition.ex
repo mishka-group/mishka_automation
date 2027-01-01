@@ -89,6 +89,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.Page.Fields
+  alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.{Draft, Edge, Handed, Parts, Step, Trigger}
   alias MishkaCmsCore.Localized
 
@@ -373,7 +374,7 @@ defmodule MishkaAutomation.Workflow.Definition do
         graph
         |> Kernel.++(line_reads(graph, %{parts | triggers: triggers}, by_id))
         |> Kernel.++(input_reads(graph, %{parts | triggers: triggers}))
-        |> Kernel.++(entry_errors(triggers, by_id))
+        |> Kernel.++(entry_errors(triggers, parts.groups, by_id))
         |> Kernel.++(paths)
         |> checked(Map.merge(attrs, %{parts | triggers: triggers}))
 
@@ -458,24 +459,32 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp entered([main | others], [first | _steps]),
     do: [%{main | key: Trigger.main_key(), entry: main.entry || first.id} | others]
 
-  defp entry_errors(triggers, by_id) do
+  # A start is called by its group's name, as the canvas calls it.
+  defp entry_errors(triggers, groups, by_id) do
     triggers
+    |> Draft.start_names(groups)
+    |> Enum.zip_with(triggers, fn {_key, name}, trigger -> {name, trigger} end)
     |> Enum.with_index(1)
-    |> Enum.flat_map(fn {trigger, n} -> found(entry_error(trigger, n, by_id)) end)
+    |> Enum.flat_map(fn {{name, trigger}, n} -> found(entry_error(trigger, {name, n}, by_id)) end)
   end
 
-  defp entry_error(%{entry: nil}, n, _by_id),
-    do: error(:triggers, gettext("Trigger {$n} has no step to start at.", n: n), trigger: n)
-
-  defp entry_error(%{entry: id}, n, by_id) when not is_map_key(by_id, id),
+  defp entry_error(%{entry: nil}, {name, n}, _by_id),
     do:
       error(
         :triggers,
-        gettext("Trigger {$n} starts at {$id}, which is not a step.", n: n, id: id),
+        gettext("\"{$start}\" has no step to start at.", start: name),
         trigger: n
       )
 
-  defp entry_error(_trigger, _n, _by_id), do: nil
+  defp entry_error(%{entry: id}, {name, n}, by_id) when not is_map_key(by_id, id),
+    do:
+      error(
+        :triggers,
+        gettext("\"{$start}\" starts at {$id}, which is not a step.", start: name, id: id),
+        trigger: n
+      )
+
+  defp entry_error(_trigger, _start, _by_id), do: nil
 
   @doc """
   Builds one part of a shape with its own module: the built part as it is, or a map (or nothing,
@@ -579,7 +588,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   @doc """
   Whether `settings` are all a step of `type` needs: they build with its settings module and pass
   its own check, as `build_step/1` asks. A type that is not installed answers `true`; the draft's
-  problems say the rest. The step's card (`MishkaAutomationWeb.Builder.Library.line/1`) reads it,
+  problems say the rest. The step's card (`MishkaAutomationWeb.Builder.Library.line/2`) reads it,
   so the card and the Audit never disagree.
   """
   @spec settings_ok?(String.t(), map() | nil) :: boolean()
@@ -1193,7 +1202,7 @@ defmodule MishkaAutomation.Workflow.Definition do
       own triggers listens on; shown on the trigger. A run's own change does not start its
       workflow again (`MishkaAutomation.Engine.Origin`), so the sentence says so; a trigger that
       chose `own_changes: "start"` on purpose is not warned about. A signal still starts it
-      again, up to the site's signals in a row.
+      again, up to the site's signals in a row, unless a person's yes stands before the step.
     * `rule: "no_answer"`: a webhook start answers its caller with the workflow's answer, and no
       step is an "Answer the caller" (`MishkaAutomation.StepType.Answer`); shown on the start.
     * `rule: "own_address"`: a "Call a web address" step whose address is the site's own host
@@ -1529,18 +1538,31 @@ defmodule MishkaAutomation.Workflow.Definition do
     end
   end
 
-  defp trigger_loops(%{triggers: triggers, steps: steps}, site_id) do
+  defp trigger_loops(%{triggers: triggers, steps: steps} = definition, site_id) do
     writes = step_writes(steps)
 
     loops =
       for {trigger, n} <- Enum.with_index(triggers, 1),
           step <- looping_steps(trigger, steps, writes),
+          alone?(trigger, step, definition),
           uniq: true do
         %{trigger: n, rule: "trigger_loop", message: loop_message(trigger, step)}
       end
 
     loops ++ own_calls(steps, site_id)
   end
+
+  # A signal behind a person's yes starts no run by itself, so its circle is none.
+  defp alone?(%{type: "signal", entry: entry}, step, %{steps: steps} = definition),
+    do:
+      step.id in Gate.before_yes(
+        List.wrap(entry),
+        Map.new(steps, &{&1.id, &1}),
+        Gate.ways(definition),
+        &Gate.waits_for_yes?/1
+      )
+
+  defp alone?(_event, _step, _definition), do: true
 
   # A call to the site's own address goes round through the site: a loop the guard sees only when
   # it reaches a webhook (`MishkaAutomation.Engine.Origin`). One the step refuses goes nowhere.

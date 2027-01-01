@@ -53,15 +53,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
       MishkaAutomationWeb.SidebarMenu.permissions("automation.knowledge.note")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :note})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Knowledge.{NoteForm, NotePage, Share}
   alias MishkaAutomation.Knowledge.Page.{NoteEditForm, NoteMoveForm}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, RecordSite, Routes, UIAdapter}
   alias MishkaAutomationWeb.Knowledge.{NoteActions, NoteTabs, ShareActions, Words}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
 
@@ -88,6 +91,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
       |> assign(Map.new(Map.values(@blocks), &{&1, AsyncResult.loading()}))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> load()
       |> MishkaAutomationWeb.Live.tables(&topics/1, &reload/1, halt: false)
@@ -333,7 +337,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
       <RecordPage.not_here
         :if={@missing == :not_here}
         title={gettext("This note is not here")}
-        text={gettext("It may belong to another site, or the address may be wrong.")}
+        text={
+          RecordSite.why(
+            @current_user,
+            gettext("It may belong to another site, or the address may be wrong.")
+          )
+        }
         back={gettext("Back to Knowledge")}
         navigate={Routes.knowledge_path()}
         testid="knowledge-note-not-here"
@@ -398,7 +407,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
         <:sub>
           {gettext("{$source} · kept {$day} by {$person}",
             source: Words.source(@note),
-            day: Calendar.strftime(@note.inserted_at, "%-d %b"),
+            day: Localized.date(@note.inserted_at, :MMMd, time_zone: SiteClock.zone(@note)),
             person: Words.kept_by(@note)
           )}
         </:sub>
@@ -451,6 +460,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
         user={@reader}
       />
 
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

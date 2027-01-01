@@ -18,8 +18,12 @@ defmodule MishkaAutomation.Coding.Repositories do
 
   require Ash.Query
 
-  alias MishkaAutomation.Coding.Tasks
+  alias MishkaAutomation.Coding.{Host, Tasks}
   alias MishkaAutomation.{CodingTask, Connection, Plugins}
+  alias MishkaAutomation.Engine.Lines
+
+  # The letters of a text and of its comments that go on.
+  @most 20_000
 
   @typedoc "A place work can start from. `url` holds no credential: a machine signs in with its own."
   @type place :: %{url: String.t(), base: String.t(), host: module(), connection: Connection.t()}
@@ -43,6 +47,45 @@ defmodule MishkaAutomation.Coding.Repositories do
          do: Tasks.act(task, :start_from, %{base: sha})
   end
 
+  @typedoc "The words of an issue as they go on: what reads like a key taken out, cut to what an agent is given."
+  @type words :: %{
+          title: String.t(),
+          body: String.t(),
+          comments: String.t(),
+          url: String.t(),
+          outside?: boolean()
+        }
+
+  @doc """
+  What `reference`, an issue's number or its address, asks for in the repository of `task`, which may be
+  one that is not made yet, read with the site's connection; `:unread` when the site has no connection to
+  ask with. One query and the host's answer.
+  """
+  @spec work(map(), String.t()) :: {:ok, words()} | {:error, String.t()} | :unread
+  def work(%{repository: repository} = task, reference) do
+    case host(task) do
+      {:ok, host, connection} ->
+        with {:ok, work} <- host.work(connection, repository, reference), do: {:ok, words(work)}
+
+      {:error, _no_connection} ->
+        :unread
+    end
+  end
+
+  @doc "The words of `work`, what a code host said an issue asks for. Of many comments the newest stay."
+  @spec words(Host.work()) :: words()
+  def words(work) do
+    comments = Enum.map_join(work.comments, "\n\n", &"#{&1.by}:\n#{&1.text}")
+
+    %{
+      title: work.title |> Lines.received_text() |> String.slice(0, 300),
+      body: work.body |> Lines.received_text() |> String.slice(0, @most),
+      comments: comments |> Lines.received_text() |> String.slice(-@most..-1//1),
+      url: work.url,
+      outside?: work.outside?
+    }
+  end
+
   @doc "The code host `connection` signs in to, or that it signs in to none."
   @spec host_of(Connection.t()) :: {:ok, module()} | {:error, String.t()}
   def host_of(%{kind: kind, name: name}) do
@@ -57,6 +100,10 @@ defmodule MishkaAutomation.Coding.Repositories do
   end
 
   defp hosts, do: Map.new(Plugins.all(:coding_hosts), &{&1.info().connection_kind, &1})
+
+  @doc "Whether connections of `kind` lead to a code host."
+  @spec host_kind?(String.t()) :: boolean()
+  def host_kind?(kind), do: Map.has_key?(hosts(), kind)
 
   @doc """
   The connections to a code host that a person may pick, `{name, name}`. The person is the `:actor` of

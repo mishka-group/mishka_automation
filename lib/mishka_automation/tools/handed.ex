@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Tools.Handed do
     * `lines/3`: the values in words, one line each: "Title: Autumn news". A person says yes or no
       on them, so each value stands on one line (none can pass for another line of the card), with
       no letter nobody sees, and whatever does not fit says so and names `place`, the card's button
-      that opens the whole.
+      that opens the whole. A text with HTML is said without its tags, a link with its address
+      (`MishkaAutomation.Tools.PageText`), and a line says which ones are.
     * `listed/2`: the whole, behind that button, as a list of names and values, a long text with its
       line breaks. A card shows it as text and never runs it.
     * `look/2`: the whole as JSON, for an agent's calls, which are data and no list of values.
@@ -34,6 +35,7 @@ defmodule MishkaAutomation.Tools.Handed do
 
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Shapes
+  alias MishkaAutomation.Tools.PageText
 
   @most_look 20_000
   @most_lines 8
@@ -63,8 +65,43 @@ defmodule MishkaAutomation.Tools.Handed do
     end)
     |> Kernel.++(nothing(shown))
     |> Kernel.++(more(length(rest), place))
+    |> Kernel.++(untagged(shown, place))
     |> Kernel.++(unshown(pairs))
   end
+
+  # Which values the card says without their HTML tags.
+  defp untagged(shown, place) do
+    case for pair <- shown, read?(pair), do: pair |> elem(0) |> said_name() do
+      [] ->
+        []
+
+      names ->
+        [
+          plain(
+            "default",
+            gettext_noop(
+              "Said without HTML tags: {$names}. A link's address stands behind its words. The text as it is written is in \"{$place}\"."
+            ),
+            names: names |> Enum.uniq() |> Enum.map_join(", ", &~s("#{&1}")),
+            place: place
+          )
+        ]
+    end
+  end
+
+  defp read?({_name, value}), do: tagged?(value)
+  defp read?({_name, value, other}), do: tagged?(value) and not only_tags_differ?(value, other)
+
+  defp tagged?(value) when is_binary(value), do: PageText.words(value) != :as_written
+  defp tagged?(value) when is_list(value), do: Enum.any?(value, &tagged?/1)
+
+  defp tagged?(value) when is_map(value) and not is_struct(value),
+    do: Enum.any?(value, fn {_name, held} -> tagged?(held) end)
+
+  defp tagged?(_value), do: false
+
+  # Two values that say the same in other tags: both are said as they are written.
+  defp only_tags_differ?(value, other), do: value != other and words(value) == words(other)
 
   # Which values the card hides, and why: a yes hands them on whole all the same.
   defp unshown(pairs) do
@@ -382,13 +419,21 @@ defmodule MishkaAutomation.Tools.Handed do
   defp words(true), do: plain("default", gettext_noop("yes"), [])
   defp words(false), do: plain("default", gettext_noop("no"), [])
   defp words(""), do: plain("default", gettext_noop("an empty text"), [])
-  defp words(value) when is_binary(value), do: value |> Lines.received_text() |> clean()
+  defp words(value) when is_binary(value), do: value |> Lines.received_text() |> read() |> clean()
   defp words(value) when is_number(value), do: to_string(value)
   defp words(value) when value == [] or value == %{}, do: words(nil)
   defp words(value) when is_list(value), do: Enum.map_join(value, ", ", &inner/1)
 
   defp words(%{} = value),
     do: Enum.map_join(value, ", ", fn {name, held} -> "#{clean(name)}: #{inner(held)}" end)
+
+  # Without its tags a text may show a secret they stood in.
+  defp read(text) do
+    case PageText.words(text) do
+      {:read, words} -> Lines.received_text(words)
+      :as_written -> text
+    end
+  end
 
   defp inner(value) when is_map(value) and value != %{}, do: "(" <> words(value) <> ")"
   defp inner([_one | _more] = value), do: "(" <> words(value) <> ")"
@@ -397,7 +442,7 @@ defmodule MishkaAutomation.Tools.Handed do
   # Of two long texts that begin alike, the part where they differ, with a little around it: cut at
   # the same place both would read the same.
   defp differing(value, other, place, most) do
-    {text, other} = {words(value), words(other)}
+    {text, other} = said_apart(value, other)
     alike = :binary.longest_common_prefix([text, other])
     before = whole_letters(text, alike)
 
@@ -417,6 +462,17 @@ defmodule MishkaAutomation.Tools.Handed do
         cut(text, place, most)
     end
   end
+
+  defp said_apart(value, other) when is_binary(value) and is_binary(other) do
+    case only_tags_differ?(value, other) do
+      true -> {written(value), written(other)}
+      false -> {words(value), words(other)}
+    end
+  end
+
+  defp said_apart(value, other), do: {words(value), words(other)}
+
+  defp written(text), do: text |> Lines.received_text() |> clean()
 
   # What follows the part they share, up to where they are alike again.
   defp until_alike(left, other, before, most) do

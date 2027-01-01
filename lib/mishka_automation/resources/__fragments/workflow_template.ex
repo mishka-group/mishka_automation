@@ -7,10 +7,11 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
   A `MishkaAutomation.Workflow` made from a template (#34, `MishkaAutomation.Template`):
 
     * `:create_from_template` (a site's) and `:master_create_from_template` (a master's, on the
-      site `site_id`) make the draft at level 1 from a template's key and the answers to
-      its questions (`MishkaAutomation.Resources.Changes.FromTemplate`), named as given or as the
+      site `site_id`) make the draft from a template's key and the answers to its questions, at level 1,
+      or 2 when its own approval asks before anything changes
+      (`MishkaAutomation.Resources.Changes.FromTemplate`), named as given or as the
       template, in the project given, else
-      the project named like the template's group, else the person's first project they may edit.
+      the project named like the template's group, else the one the person's new workflows start in.
       `template_key` keeps which template it came from, and the budgets the template gives it are
       set once it is made, or kept (`MishkaAutomation.Resources.Changes.TemplateBudgets`).
     * The Templates page tries the draft once in the sandbox before the person creates it, and a
@@ -83,7 +84,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
     end
 
     create :create_from_template do
-      description "Makes a draft at level 1 on the person's own site from a template and the answers to its questions."
+      description "Makes a draft on the person's own site from a template and the answers to its questions, at level 1, or 2 when its own approval asks before anything changes."
       accept [:project_id]
 
       argument :template, :string do
@@ -133,7 +134,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
     end
 
     create :master_create_from_template do
-      description "Makes a draft at level 1 from a template on the site `site_id` a master picks."
+      description "Makes a draft from a template on the site `site_id` a master picks, at level 1, or 2 when its own approval asks before anything changes."
       accept [:project_id, :site_id]
 
       argument :template, :string do

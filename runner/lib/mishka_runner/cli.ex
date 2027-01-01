@@ -15,7 +15,7 @@ defmodule MishkaRunner.CLI do
   `main/2` answers the exit code: 0, 1 when it did not work, 2 for a command it does not know.
   """
 
-  alias MishkaRunner.{Agent, Box, Home, Loop, Pairing, Push, Session, Site, Try}
+  alias MishkaRunner.{Agent, Box, Git, Home, Loop, Pairing, Push, Session, Site, Try}
 
   @usage """
   mishka-runner pair --site <address> --code <code>   ties this machine to a site
@@ -79,6 +79,7 @@ defmodule MishkaRunner.CLI do
   defp pair(site, code, opts) when is_binary(site) and is_binary(code) do
     with {:known, :none} <- {:known, Pairing.read(Home.path())},
          {:site, {:ok, site}} <- {:site, Pairing.site(site)},
+         :ok <- https_only(),
          {:ok, answer} <- Site.pair(site, asks(code), opts[:http] || []),
          {:ok, pairing} <- Pairing.of_answer(site, answer) do
       Pairing.keep(pairing, Home.path())
@@ -116,6 +117,15 @@ defmodule MishkaRunner.CLI do
   end
 
   defp run({:ok, pairing}, opts) do
+    case https_only() do
+      :ok -> work(pairing, opts)
+      {:error, why} -> say(why, 1)
+    end
+  end
+
+  defp run(none, _opts), do: not_paired(none)
+
+  defp work(pairing, opts) do
     say("Taking work from #{pairing.site} as \"#{pairing.name}\".")
     pushes()
     Process.flag(:trap_exit, true)
@@ -130,7 +140,23 @@ defmodule MishkaRunner.CLI do
     end
   end
 
-  defp run(none, _opts), do: not_paired(none)
+  # The repositories its owner names are reached over https, or this machine takes no work: a task would
+  # fail in the middle, when the agent has done its part.
+  defp https_only do
+    {places, wrong} = Push.Places.read()
+
+    cond do
+      other = Enum.find(wrong, &(not String.starts_with?(String.downcase(&1), "https://"))) ->
+        {:error,
+         "MISHKA_RUNNER_PUSHES_TO names #{other}. Write its address with https://, like https://github.com/acme/shop. This runner takes no ssh address yet."}
+
+      place = Enum.find(places, &Git.leaves_https?/1) ->
+        {:error, "#{place}: #{Git.https_only()}"}
+
+      true ->
+        :ok
+    end
+  end
 
   defp status({:ok, pairing}) do
     say("\"#{pairing.name}\" on #{pairing.site}, version #{MishkaRunner.version()}")

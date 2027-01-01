@@ -83,7 +83,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   alias MishkaAutomationWeb.StepType.{Actions, Parts}
   alias MishkaAutomationWeb.StepType.Tabs.Hooks
   alias MishkaAutomationWeb.Template.Parts, as: TemplateParts
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
 
@@ -114,6 +114,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         try_topics: []
       )
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.tables(&topics/1, &read_numbers/1, halt: false)
 
@@ -497,6 +498,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         error={@try_error}
       />
       <.hook_drawer hook={@hook} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -525,6 +527,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
           "This is the form the builder shows for a step of this type. It is built from the schema of the step."
         )
       }
+      request_close={Windows.ask_close(@id)}
     >
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
@@ -532,6 +535,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         resource={TryForm}
         current_user={@user}
         submit={:external}
+        notify_dirty
         defaults={
           Map.merge(
             %{

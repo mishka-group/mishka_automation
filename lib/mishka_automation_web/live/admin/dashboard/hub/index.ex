@@ -89,12 +89,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   `MishkaAutomationWeb.Hub.Tryout`.
   """
 
-  use MishkaCmsCore.ExtensionLiveView
-
   # A key or a secret is typed on this page, so no event of it is logged, whatever the host's
-  # `:filter_parameters`: Phoenix's `use Phoenix.LiveView, log: false`, which the core's `use`
-  # does not pass on.
-  @phoenix_live_opts Keyword.put(@phoenix_live_opts, :log, false)
+  # `:filter_parameters`.
+  use MishkaCmsCore.ExtensionLiveView, log: false
 
   on_mount(MishkaAutomationWeb.SecretPage)
 
@@ -127,7 +124,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, Windows}
   alias MishkaGervaz.Toast
   alias MishkaInstaller.Event.Hook
   alias Phoenix.LiveView.AsyncResult
@@ -166,6 +164,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> assign(sections: sections(context))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach(params: ["add"])
       |> Toast.attach()
       |> assign(rule_form?: false, rule_edit: nil, agent_source: "all", agent_shown: %{})
       |> MishkaAutomationWeb.Live.tables(&hub_topics/1, &read_soon/1, halt: false)
@@ -554,7 +553,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   end
 
   def handle_info({:form_failed, "hub-tryout-args-" <> _tool = form_id, _failure}, socket),
-    do: {:noreply, Tryout.refused(socket, form_id)}
+    do: {:noreply, MishkaAutomationWeb.Helpers.to_refused(socket, form_id)}
 
   def handle_info({:form_saved, :create, %RuleForm{}}, socket) do
     said =
@@ -867,6 +866,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         </:actions>
       </Windows.drawer>
 
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -1152,7 +1152,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     <Components.drawer_rows rows={[
       {gettext("Agents may register themselves"),
        (@ways.registration && gettext("On")) || gettext("Off")},
-      {gettext("Agents registered on this site"), to_string(@ways.registered)}
+      {gettext("Agents registered on this site"), Localized.number(@ways.registered)}
     ]} />
     <Components.drawer_section title={gettext("Signed in")}>
       <.live_component

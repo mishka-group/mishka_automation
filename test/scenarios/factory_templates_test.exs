@@ -12,7 +12,9 @@ defmodule MishkaAutomation.Scenarios.FactoryTemplatesTest do
       nothing is;
     * "Post-deploy check" waits, checks the live site, and a failure starts the workflow that listens
       for its signal;
-    * "CVE watch" gives an agent the open advisories, once while a task about them is open.
+    * "CVE watch" gives an agent the open advisories, once while a task about them is open;
+    * "Find flaky tests" tells a person which tests failed and passed on the same code, or opens an
+      issue after a yes, once while one is open.
 
   "Issue to pull request" has its own test, `MishkaAutomation.Coding.Scenarios.IssueToPrTest`.
   """
@@ -58,13 +60,26 @@ defmodule MishkaAutomation.Scenarios.FactoryTemplatesTest do
     read = %{site_id: ctx.site.id, actor: ctx.admin}
     refused = Map.new(Template.list(read), &{&1.key, &1.refused})
 
-    for key <- ~w(issue_to_pr pr_babysitter cve_watch post_deploy dedupe) do
+    for key <- ~w(issue_to_pr pr_babysitter cve_watch post_deploy dedupe check_issues flaky_tests) do
       assert {key, Map.fetch!(refused, key)} == {key, nil}
       workflow = MishkaAutomation.create_from_template!(key, %{}, opts(ctx))
       assert {key, workflow.draft_problems} == {key, []}
 
       ids = Enum.map(workflow.draft["steps"], & &1["id"])
       refute Enum.any?(workflow.draft["groups"], &(&1["key"] in ids))
+    end
+  end
+
+  test "each that opens a pull request tells its agent that the answer is its text", ctx do
+    for {key, step} <- [{"issue_to_pr", "fix"}, {"pr_babysitter", "fix"}, {"cve_watch", "task"}] do
+      workflow = MishkaAutomation.create_from_template!(key, %{}, opts(ctx))
+      steps = Map.new(workflow.draft["steps"], &{&1["id"], &1["settings"]})
+
+      assert steps[step]["task"] =~ MishkaAutomation.Template.GitHub.pull_request_text()
+
+      assert steps
+             |> Map.values()
+             |> Enum.any?(&(to_string(&1["body"]) =~ "steps.#{step}.output.answer"))
     end
   end
 
@@ -234,6 +249,99 @@ defmodule MishkaAutomation.Scenarios.FactoryTemplatesTest do
       stand!(%{@alerts => []})
       run = run!(ctx, ctx.workflow)
       assert {output(run, "task"), line(run, "say_well") =~ "No advisory"} == {nil, true}
+    end
+  end
+
+  describe "find flaky tests" do
+    @runs "GET /repos/octo-org/site/actions/runs"
+    @open "POST /repos/octo-org/site/issues"
+    @flaky "adds two (ShopTest)"
+
+    defp flaky(more \\ %{}) do
+      build = %{
+        "id" => 1,
+        "workflow_id" => 1,
+        "name" => "CI",
+        "head_sha" => String.duplicate("c", 40),
+        "conclusion" => "success",
+        "run_attempt" => 2,
+        "head_repository" => %{"full_name" => "octo-org/site"}
+      }
+
+      jobs =
+        for {id, conclusion} <- [{11, "failure"}, {12, "success"}],
+            do: %{
+              "id" => id,
+              "name" => "test",
+              "conclusion" => conclusion,
+              "completed_at" => "2026-12-26T10:#{id}:00Z",
+              "html_url" => "https://github.com/octo-org/site/actions/runs/1/job/#{id}",
+              "steps" => []
+            }
+
+      Map.merge(
+        %{
+          @runs => %{"workflow_runs" => [build]},
+          "GET /repos/octo-org/site/actions/runs/1/jobs" => %{"jobs" => jobs},
+          "GET /repos/octo-org/site/actions/jobs/11/logs" => {:text, "  1) test #{@flaky}"}
+        },
+        more
+      )
+    end
+
+    defp finder!(ctx, answers \\ %{}),
+      do: made!(ctx, "flaky_tests", Map.put(answers, "repo", "octo-org/site"), 2)
+
+    test "a person is told which failed and passed, with what the model says of them", ctx do
+      stand!(flaky())
+      answers!(ctx, "Look at **the shop** first.")
+      run = run!(ctx, finder!(ctx))
+      assert run.state == :succeeded
+
+      assert [%{title: title, body: body}] = told(ctx)
+      assert title =~ "octo-org/site"
+      assert body =~ "the shop"
+      assert body =~ "#{@flaky} (CI, test): failed 1 of 2 builds of the same code"
+      assert {asked, _system} = UrlToDraft.asked(ctx)
+      assert asked =~ ~r/<<<tests-[0-9a-f]{24}\n- adds two \(ShopTest\) /
+    end
+
+    test "a model that refuses does not keep the list from the person", ctx do
+      stand!(flaky())
+      refuses!(ctx)
+      assert run!(ctx, finder!(ctx)).state == :succeeded
+      assert [%{body: body}] = told(ctx)
+      assert body =~ @flaky
+    end
+
+    test "a night with none asks no model and tells nobody", ctx do
+      stand!(%{@runs => %{"workflow_runs" => []}})
+      run = run!(ctx, finder!(ctx))
+      assert line(run, "say_well") =~ "Builds read: 0"
+      assert told(ctx) == []
+    end
+
+    test "opens an issue only after a yes, and none while one is open", ctx do
+      workflow = finder!(ctx, %{"report" => "issue"})
+      stand!(flaky(%{@issues => [], @open => {201, %{"number" => 9}}}))
+      answers!(ctx, "Look at the shop first.")
+      run = run!(ctx, workflow)
+      assert run.state == :waiting
+      refute_received {:asked, @open, _request}
+
+      run = UrlToDraft.answer!(ctx, run, %{"answer" => "approved"})
+      assert run.state == :succeeded
+      assert_received {:asked, @open, %{body: %{"title" => title, "body" => body}}}
+      assert title =~ "Flaky tests"
+      assert body =~ "Look at the shop first."
+      assert body =~ @flaky
+
+      stand!(flaky(%{@issues => [issue(9, title)]}))
+      answers!(ctx, "Look at the shop first.")
+      assert run!(ctx, workflow).state == :succeeded
+      refute_received {:asked, @open, _request}
+      assert [%{body: body}] = told(ctx)
+      assert body =~ "https://github.com/octo-org/site/issues/9"
     end
   end
 end

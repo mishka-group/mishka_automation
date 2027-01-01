@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
 
   alias Ash.Changeset
   alias MishkaAutomation.Helpers.Value
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{Plugins, SiteClock}
   alias MishkaAutomation.Triggers.{Defaults, Secret}
 
   @people [:add, :master_add, :edit, :master_edit]
@@ -143,7 +143,7 @@ defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
         Changeset.force_change_attribute(
           changeset,
           :next_at,
-          module.next_at(settings, DateTime.utc_now())
+          settings |> SiteClock.settled(changeset.tenant) |> module.next_at(DateTime.utc_now())
         )
 
       false ->

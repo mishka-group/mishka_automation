@@ -312,7 +312,11 @@ defmodule MishkaAutomation.Wait do
       description "A person answers a decision; its run goes on."
       require_atomic? false
       validate {TenantContext, require_master: false}
-      argument :answer, :map, allow_nil?: false
+
+      argument :answer, :map,
+        allow_nil?: false,
+        description:
+          "An approval takes `answer`: approved, or rejected with a `note`. A question takes its filled-in form as `answer`. The card of a failed group takes `answer`: again, carry_on or stop, each with a `note` if there is one."
 
       argument :anyway, :string,
         constraints: [max_length: 500],
@@ -344,7 +348,11 @@ defmodule MishkaAutomation.Wait do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
-      argument :answer, :map, allow_nil?: false
+
+      argument :answer, :map,
+        allow_nil?: false,
+        description:
+          "An approval takes `answer`: approved, or rejected with a `note`. A question takes its filled-in form as `answer`. The card of a failed group takes `answer`: again, carry_on or stop, each with a `note` if there is one."
 
       argument :anyway, :string,
         constraints: [max_length: 500],
@@ -618,6 +626,7 @@ defmodule MishkaAutomation.Wait do
              :close,
              :remind,
              :say_then,
+             :count_waiting,
              :count_cards
            ]) do
       forbid_if always()

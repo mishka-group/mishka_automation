@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Connection.Missing do
 
   require Ash.Query
 
-  alias MishkaAutomation.Connection
+  alias MishkaAutomation.{Connection, Plugins, Template}
   alias MishkaAutomation.Resources.Changes.{Draft, PutStepTypes}
 
   @typedoc "One step: its `id`, its `name` when it has one, and the sentence about its connection."
@@ -29,17 +29,68 @@ defmodule MishkaAutomation.Connection.Missing do
 
   @doc "The steps of `draft` whose connection is not on `site_id`, in their order."
   @spec steps(map() | nil, String.t() | nil) :: [found()]
-  def steps(_draft, nil), do: []
-
   def steps(draft, site_id) do
+    for {step, name} <- without(draft, site_id) do
+      %{id: Draft.get(step, ["id"]), name: Draft.get(step, ["name"]), message: message(name)}
+    end
+  end
+
+  @typedoc "One connection to make: its `name`, the `kind` it signs in with, nil when nothing says it, and the ids of the `steps` that name it."
+  @type wanted :: %{name: String.t(), kind: String.t() | nil, steps: [String.t() | nil]}
+
+  @doc """
+  The connections the steps of `draft` name and `site_id` does not have, each once, in the order of the
+  steps. Its kind is what the draft's template says it needs, else that of the code host whose step
+  names it (`MishkaAutomation.Coding.Host`).
+  """
+  @spec wanted(map() | nil, String.t() | nil) :: [wanted()]
+  def wanted(draft, site_id) do
+    case without(draft, site_id) do
+      [] -> []
+      steps -> draft |> template_kinds(site_id) |> each_once(steps)
+    end
+  end
+
+  defp each_once(kinds, steps) do
+    by_name = Enum.group_by(steps, fn {_step, name} -> key(name) end, &elem(&1, 0))
+
+    for {_step, name} <- Enum.uniq_by(steps, fn {_step, name} -> key(name) end) do
+      same = by_name[key(name)]
+      kind = kinds[key(name)] || Enum.find_value(same, &host_kind(Draft.get(&1, ["type"])))
+      %{name: String.trim(name), kind: kind, steps: Enum.map(same, &Draft.get(&1, ["id"]))}
+    end
+  end
+
+  # Each step that names a connection the site does not have, with that name.
+  defp without(_draft, nil), do: []
+
+  defp without(draft, site_id) do
     missing = draft |> PutStepTypes.connections() |> missing(site_id)
 
     for %{} = step <- in_order(draft, missing),
         name = Draft.get(step, ["settings", "connection"]),
-        is_binary(name) and key(name) in missing do
-      %{id: Draft.get(step, ["id"]), name: Draft.get(step, ["name"]), message: message(name)}
+        is_binary(name) and key(name) in missing,
+        do: {step, name}
+  end
+
+  defp template_kinds(draft, site_id) do
+    with key when is_binary(key) <- Draft.get(draft, ["metadata", "template"]),
+         {:ok, entry} <- Template.fetch(key, %{site_id: site_id}) do
+      for %{name: "" <> name, connection_kind: "" <> kind} <- entry.needs,
+          into: %{},
+          do: {key(name), kind}
+    else
+      _no_template -> %{}
     end
   end
+
+  defp host_kind("" <> type) do
+    Enum.find_value(Plugins.all(:coding_hosts), fn host ->
+      if String.starts_with?(type, Plugins.key(host) <> "."), do: host.info().connection_kind
+    end)
+  end
+
+  defp host_kind(_no_type), do: nil
 
   @doc "Whether `site_id` has no connection `name`, in any case; false for a step that names none."
   @spec missing?(String.t() | nil, String.t() | nil) :: boolean()

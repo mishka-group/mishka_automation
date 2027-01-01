@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Run.Costs do
   alias MishkaAutomation.Spend.Gate
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
-  alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCore.Localized
 
   @cent Decimal.new("0.01")
 
@@ -126,6 +126,25 @@ defmodule MishkaAutomationWeb.Run.Costs do
 
   def cut_call?(_step), do: false
 
+  @doc """
+  Whether a coding agent worked for the step (a step of the lane) and none of its calls says what it cost:
+  that is not known, so it is never shown as nothing.
+  """
+  @spec told_none?(map()) :: boolean()
+  def told_none?(%{attempts: tries}) do
+    Enum.any?(tries, &Map.get(&1, :agent_told_no_cost?, false)) and
+      Enum.all?(tries, &(Decimal.eq?(&1.cost, 0) and &1.unpriced_calls == 0 and &1.tokens == 0))
+  end
+
+  @doc "What a try of a step cost, once it ended, in the table of the run's steps."
+  @spec row_text(spent(), map()) :: String.t()
+  def row_text(row, step), do: if(told_none?(step), do: gettext("not told"), else: text(row))
+
+  @doc "What `row_text/2` says on hover, or nil."
+  @spec row_title(spent(), map()) :: String.t() | nil
+  def row_title(row, step),
+    do: if(told_none?(step), do: gettext("Its agent told no cost."), else: title(row))
+
   # A step that has not ended and spent nothing yet may still call its model: nothing is said of it.
   defp so_far(step, spent, places) do
     case cut_call?(step) and unknown?(spent) do
@@ -134,10 +153,13 @@ defmodule MishkaAutomationWeb.Run.Costs do
     end
   end
 
-  defp counted(%{state: state}, %{cost: cost, unpriced_calls: unpriced} = spent, places) do
-    case state in [:todo, :run, :wait] and unpriced == 0 and Decimal.eq?(cost, 0) do
-      true -> gettext("no cost yet")
-      false -> text(spent, places)
+  defp counted(%{state: state} = step, %{cost: cost, unpriced_calls: unpriced} = spent, places) do
+    nothing? = unpriced == 0 and Decimal.eq?(cost, 0)
+
+    cond do
+      nothing? and state in [:todo, :run, :wait] -> gettext("no cost yet")
+      told_none?(step) -> gettext("cost not told")
+      true -> text(spent, places)
     end
   end
 
@@ -150,12 +172,18 @@ defmodule MishkaAutomationWeb.Run.Costs do
     end
   end
 
-  defp counted_note(%{state: state}, %{model_calls: 0}, _run) when state in [:todo, :run, :wait],
-    do: gettext("no model was called yet")
+  defp counted_note(step, %{model_calls: 0, unpriced_calls: 0} = sums, run) do
+    cond do
+      Decimal.gt?(sums.cost, 0) -> of_run(sums, run)
+      step.state in [:todo, :run, :wait] -> gettext("no model was called yet")
+      told_none?(step) -> gettext("its agent told no cost")
+      true -> gettext("no model was called")
+    end
+  end
 
-  defp counted_note(_step, %{model_calls: 0}, _run), do: gettext("no model was called")
+  defp counted_note(_step, sums, run), do: of_run(sums, run)
 
-  defp counted_note(_step, sums, run) do
+  defp of_run(sums, run) do
     case {unknown?(sums), unknown?(run)} do
       {true, _run} -> gettext("its model has no known price")
       {false, true} -> gettext("another step's model has no known price")
@@ -188,21 +216,21 @@ defmodule MishkaAutomationWeb.Run.Costs do
       %{
         key: "model",
         label: gettext("Model calls"),
-        value: to_string(sums.model_calls),
+        value: Localized.number(sums.model_calls),
         note: call_tokens(step, sums),
         title: nil
       },
       %{
         key: "tools",
         label: gettext("Tool calls"),
-        value: to_string(sums.tool_calls + tool_tries(step)),
+        value: Localized.number(sums.tool_calls + tool_tries(step)),
         note: gettext("through the hub"),
         title: nil
       },
       %{
         key: "tries",
         label: gettext("Attempts"),
-        value: to_string(length(tries)),
+        value: Localized.number(length(tries)),
         note: retries(tries),
         title: nil
       },
@@ -219,9 +247,16 @@ defmodule MishkaAutomationWeb.Run.Costs do
   defp call_tokens(step, sums) do
     case cut_call?(step) do
       true -> gettext("a call was cut, its tokens are not all known")
-      false -> tokens(sums)
+      false -> called_tokens(sums)
     end
   end
+
+  # A coding agent tells its tokens and how often it called, but only the site's own calls are counted.
+  defp called_tokens(%{model_calls: 0, tokens_in: read, tokens_out: written} = sums)
+       when read + written > 0,
+       do: gettext("by its agent: {$tokens}", tokens: tokens(%{sums | model_calls: 1}))
+
+  defp called_tokens(sums), do: tokens(sums)
 
   # A step that waited and went on (a person's answer, a pause of its provider) has a row for each
   # part of the same try; only a retry is another one.
@@ -238,15 +273,15 @@ defmodule MishkaAutomationWeb.Run.Costs do
   def tokens(%{cache_read: 0} = sums),
     do:
       gettext("{$in} in · {$out} out",
-        in: Frame.number(sums.tokens_in),
-        out: Frame.number(sums.tokens_out)
+        in: Localized.number(sums.tokens_in),
+        out: Localized.number(sums.tokens_out)
       )
 
   def tokens(sums),
     do:
       gettext("{$in} in · {$out} out · cache {$share}%",
-        in: Frame.number(sums.tokens_in),
-        out: Frame.number(sums.tokens_out),
+        in: Localized.number(sums.tokens_in),
+        out: Localized.number(sums.tokens_out),
         share: round(sums.cache_read / max(sums.tokens_in, 1) * 100)
       )
 

@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Test.{AI, AIStandIn}
+  alias MishkaAutomation.Test.Helpers.Http
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -53,12 +54,6 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
     view
   end
 
-  # Each render waits for the messages sent to the page before it.
-  defp settled(view) do
-    render(view)
-    render(view)
-  end
-
   defp text(view, selector),
     do:
       view
@@ -68,6 +63,39 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       |> unmarked()
       |> String.split()
       |> Enum.join(" ")
+
+  # A server of the site's own is added in the window with the model base.en, and answers every chat
+  # with `status` and `body`. Answers the page after its test and its words.
+  defp own_server!(ctx, status, body, type \\ "application/json") do
+    port = Http.listen!(fn _asked -> {status, [{"content-type", type}], body} end)
+    view = open(ctx.site_conn, "local")
+    view |> element("[data-testid=provider-add]") |> render_click()
+    typed = %{"address" => "http://localhost:#{port}/v1", "model" => "base.en"}
+    view |> form("#provider-key-form-1-form") |> render_submit(%{"form" => typed})
+    settled(view)
+    Oban.drain_queue(queue: :automation)
+    {view, view |> settled() |> render() |> unmarked()}
+  end
+
+  # A field typed key by key as a browser sends it: `_target` names it, `more` is what the others hold.
+  defp type(view, field, text, more) do
+    for size <- 1..String.length(text),
+        do: change(view, field, Map.put(more, field, String.slice(text, 0, size)))
+  end
+
+  defp change(view, field, typed) do
+    view
+    |> form("#provider-key-form-1-form")
+    |> render_change(%{"_target" => ["form", field], "form" => typed})
+  end
+
+  defp named?(view, ""),
+    do: not has_element?(view, ~S|input[name="form[name]"][value]:not([value=""])|)
+
+  defp named?(view, name), do: has_element?(view, ~s|input[name="form[name]"][value="#{name}"]|)
+
+  defp own_servers(ctx),
+    do: ctx.site.id |> Providers.list() |> Enum.filter(&(&1.kind == "local" and &1.on?))
 
   defp stat(view, key), do: text(view, "[data-testid=provider-stat-#{key}]")
 
@@ -105,11 +133,12 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
 
       ids = Enum.map(Providers.find(ctx.site.id, "anthropic").models, & &1.id)
 
-      assert SpendPage.counted_models(ctx.site.id, "anthropic", ids) == ids
+      own = SpendPage.own(ctx.site.id, ctx.anthropic.provider, ids)
+      assert own.models == ids
 
       {numbers, sources} =
         MishkaAutomation.Test.Case.queries(fn ->
-          SpendPage.provider(ctx.site.id, "anthropic", ids, ctx.admin)
+          SpendPage.provider(ctx.site.id, own, ctx.admin)
         end)
 
       assert Enum.count(
@@ -153,7 +182,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
 
       usage!(ctx.site, provider: "anthropic", model: "claude-opus-5-5", cost: "2.00")
 
-      assert SpendPage.counted_models(ctx.site.id, "openai", ["gpt-5.5"]) == :every
+      assert SpendPage.own(ctx.site.id, openai, ["gpt-5.5"]).models == :every
 
       by_model =
         ctx.site.id
@@ -187,9 +216,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       assert stat(view, "cache") =~ "0%"
 
       usage!(ctx.site, provider: "anthropic", model: "claude-opus-5-5", cost: "1.25")
-      render_async(view)
       settled(view)
-      render_async(view)
 
       assert stat(view, "spend") =~ "$1.25"
       assert stat(view, "calls") =~ "most of the AI steps"
@@ -209,7 +236,6 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
 
       for page <- [view, other] do
         settled(page)
-        render_async(page)
         refute text(page, "[data-testid=provider-state]") == "Not connected"
         assert stat(page, "spend") =~ "$0.00"
         assert stat(page, "spend") =~ "of $1.25 for all models"
@@ -315,7 +341,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       assert text(view, "[data-testid=provider-jobs-empty]") =~ "It is turned off"
       refute text(view, "[data-testid=provider-jobs-empty]") =~ "Connect it first"
       view |> element("[data-testid=provider-jobs-on]") |> render_click()
-      assert unmarked(settled(view)) =~ "Anthropic is on again."
+      assert unmarked(render(settled(view))) =~ "Anthropic is on again."
     end
   end
 
@@ -377,7 +403,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
           |> form("#provider-key-form-1-form")
           |> render_submit(%{"form" => %{"key" => key}})
 
-          settled(view)
+          view |> settled() |> render()
         end)
 
       refute html =~ key
@@ -445,6 +471,48 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
                |> Ash.read!(authorize?: false, tenant: ctx.site.id)
     end
 
+    test "Add an address offers the key the site has for that host, and asks for none then",
+         ctx do
+      typed = %{
+        provider: "local",
+        face: "address",
+        address: "http://localhost:4998/v1",
+        model: "our-model-1",
+        address_key: "lk-test-not-a-real-key-07",
+        unattended: true
+      }
+
+      {:ok, %{connection_name: name}} =
+        MishkaAutomation.Settings.ProviderKeys.save(ctx.opts[:actor], ctx.site.id, typed)
+
+      %{id: id} =
+        MishkaAutomation.Connection
+        |> Ash.Query.filter(name == ^name)
+        |> Ash.read_one!(authorize?: false, tenant: ctx.site.id)
+
+      view = open(ctx.site_conn, "openai_compatible")
+      view |> element("[data-testid=provider-add]") |> render_click()
+      form = form(view, "#provider-key-form-1-form")
+      refute render(view) =~ ~s(name="form[held_key]")
+
+      typed = %{
+        "address" => "http://localhost:4998/gateway",
+        "model" => "our-model-2",
+        "name" => "Our gateway"
+      }
+
+      html = render_change(form, %{"form" => typed})
+      assert html =~ ~s(name="form[held_key]")
+      assert html =~ ~s(name="form[key]")
+      assert unmarked(html) =~ name
+
+      typed = Map.put(typed, "held_key", id)
+      refute render_change(form, %{"form" => typed}) =~ ~s(name="form[key]")
+      render_submit(form, %{"form" => typed})
+      settled(view)
+      assert %{keys: [%{connection: %{id: ^id}}]} = Providers.find(ctx.site.id, "our-gateway")
+    end
+
     test "an error of a field under More opens it", ctx do
       view = open(ctx.site_conn, "local")
       view |> element("[data-testid=provider-add]") |> render_click()
@@ -474,7 +542,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
 
       typed = %{"address" => "http://127.0.0.1:9999/v1", "model" => "our-model-1"}
       view |> form("#provider-key-form-1-form") |> render_submit(%{"form" => typed})
-      html = settled(view)
+      html = view |> settled() |> render()
 
       assert text(view, "[data-testid=provider-key-refused]") =~
                "allows it by adding &quot;127.0.0.1&quot; to private_hosts of MishkaAutomation.AI.Auth"
@@ -510,7 +578,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
         "form" => %{"key" => "sk-ant-test-not-real-0099", "why" => "Rotated each quarter"}
       })
 
-      refute settled(view) =~ "sk-ant-test-not-real-0099"
+      refute render(settled(view)) =~ "sk-ant-test-not-real-0099"
       assert [%{connection: %{id: id}}] = Providers.find(ctx.site.id, "anthropic").keys
       assert id == connection.id
     end
@@ -545,7 +613,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
         "form" => %{"name" => "Spare key", "use" => "spare", "key" => "sk-ant-test-not-real-0100"}
       })
 
-      assert unmarked(settled(view)) =~ "&quot;Spare key&quot; was sealed."
+      assert unmarked(render(settled(view))) =~ "&quot;Spare key&quot; was sealed."
       assert text(view, "#provider-key-rows") =~ "Spare key Used for A spare"
     end
 
@@ -587,6 +655,56 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
              |> unmarked() =~ "Did not pass its test"
     end
 
+    test "a server with no list of models and no chat, as one of Whisper, is added and says what to do",
+         ctx do
+      AI.key_check(404)
+      {view, said} = own_server!(ctx, 404, ~s({"detail":"Not Found"}))
+
+      refute has_element?(view, "[data-testid=provider-key-refused]")
+      assert said =~ "is added. It gives no list of its models"
+      assert said =~ "type the id of each one you add under Models"
+      assert said =~ "It answers no chat at this address (The provider answered 404: Not Found)."
+      assert said =~ "pick it in Settings, Knowledge"
+
+      assert [%{models: [%{name: "base.en"}]}] = own_servers(ctx)
+    end
+
+    test "a server with a list of models says nothing of one", ctx do
+      {_view, said} = own_server!(ctx, 404, "Not here", "text/plain")
+      assert said =~ "is connected. Testing its models now."
+      refute said =~ "no list of its models"
+      assert said =~ "(The provider answered 404: no reason given)."
+    end
+
+    test "a key replaced on a server with no chat is replaced, not added", ctx do
+      AI.key_check(404)
+      {_view, _said} = own_server!(ctx, 404, ~s({"detail":"Not Found"}))
+      [%{id: slug}] = own_servers(ctx)
+
+      view = open(ctx.site_conn, slug)
+      view |> element("[data-testid=provider-key]") |> render_click()
+      typed = %{"address_key" => "lk-test-not-a-real-key-08", "why" => "It asks for one now"}
+      view |> form("#provider-key-form-1-form") |> render_submit(%{"form" => typed})
+      settled(view)
+      Oban.drain_queue(queue: :automation)
+
+      said = view |> settled() |> render() |> unmarked()
+      refute has_element?(view, "[data-testid=provider-key-refused]")
+      assert said =~ "The key was replaced. Testing it now."
+      refute said =~ "is added"
+      assert said =~ "It answers no chat at this address"
+    end
+
+    for {status, said} <- [
+          {401, "The provider refused the key."},
+          {400, "The provider answered 400: No."}
+        ] do
+      test "a server whose first call answers #{status} still keeps the window open", ctx do
+        {view, _said} = own_server!(ctx, unquote(status), ~s({"error":{"message":"No."}}))
+        assert text(view, "[data-testid=provider-key-refused]") =~ unquote(said)
+      end
+    end
+
     test "a key is checked first with one listing call on its wire, signed with that key", ctx do
       view = open(ctx.site_conn, "google")
       view |> element("[data-testid=provider-add]") |> render_click()
@@ -612,7 +730,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       |> form("#provider-key-form-1-form")
       |> render_submit(%{"form" => %{"key" => key, "unattended" => "false"}})
 
-      html = settled(view)
+      html = view |> settled() |> render()
       assert text(view, "[data-testid=provider-key-refused]") == "The provider refused the key."
       assert has_element?(view, "#provider-key-form-2-form")
       refute html =~ key
@@ -654,7 +772,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       view = open(ctx.site_conn, row.slug)
       view |> element("[data-testid=provider-test]") |> render_click()
 
-      assert unmarked(settled(view)) =~ "There is nothing to test yet."
+      assert unmarked(render(settled(view))) =~ "There is nothing to test yet."
       refute text(view, "[data-testid=provider-facts]") =~ "Did not pass"
       assert %ModelProvider{testing_at: nil, last_test: nil} = reread(row, ctx.site)
     end
@@ -664,18 +782,18 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
     test "asks why, and Undo turns it on again", ctx do
       view = open(ctx.site_conn, "anthropic")
       view |> element("[data-testid=provider-off]") |> render_click()
-      assert unmarked(settled(view)) =~ "The contract ended"
+      assert unmarked(render(settled(view))) =~ "The contract ended"
 
       render_submit(view, "question_confirm", %{"reason" => " "})
-      assert unmarked(settled(view)) =~ "Please say"
+      assert unmarked(render(settled(view))) =~ "Please say"
       assert reread(ctx.anthropic.provider, ctx.site).turned_off_at == nil
 
       render_submit(view, "question_confirm", %{"reason" => "The contract ended"})
-      assert unmarked(settled(view)) =~ "Anthropic is off."
+      assert unmarked(render(settled(view))) =~ "Anthropic is off."
       assert reread(ctx.anthropic.provider, ctx.site).turned_off_at
 
       send(view.pid, {:toast_undo, :provider_on})
-      assert unmarked(settled(view)) =~ "Anthropic is on again."
+      assert unmarked(render(settled(view))) =~ "Anthropic is on again."
       assert reread(ctx.anthropic.provider, ctx.site).turned_off_at == nil
     end
   end
@@ -739,6 +857,131 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
         assert {sealed(ctx.site, connection), sealed(ctx.site, spare)} == {replaced, second}
       end
 
+      test "a second server is added beside the first, named after its address, and removed again",
+           ctx do
+        seal(ctx.conn, "local", nil, "provider-add", %{
+          "address" => "http://localhost:4998/v1",
+          "model" => "our-model-1"
+        })
+
+        [%{id: first}] = own_servers(ctx)
+        {:ok, settings, _html} = live(ctx.conn, Routes.settings_path("models"))
+        settings |> element("[data-testid=settings-models-add]") |> render_click()
+
+        assert has_element?(
+                 settings,
+                 ~s([data-testid=settings-provider-drawer] a[href$="/local"])
+               )
+
+        # The first server's page leads there too, and the page says that this is one more.
+        one = open(ctx.conn, first)
+        one |> element("a[data-testid=provider-another]") |> render_click()
+        assert_redirect(one, Routes.provider_path("local"))
+
+        view = open(ctx.conn, "local")
+        assert text(view, "[data-testid=provider-state]") == "Not connected"
+        assert text(view, "[data-testid=provider-band-title]") == "Another server of your own"
+        refute text(view, "[data-testid=provider-band-text]") =~ "a model you host"
+        refute has_element?(view, "[data-testid=provider-remove]")
+        refute has_element?(view, "[data-testid=provider-another]")
+        view |> element("[data-testid=provider-add]") |> render_click()
+
+        # The name follows the address, until the person types one.
+        for {address, name} <- [
+              {"http://localhost", "localhost"},
+              {"http://localhost:", "localhost"},
+              {"http://localhost:49", "localhost:49"},
+              {"http://localhost:4997/v1", "localhost:4997"}
+            ] do
+          view
+          |> form("#provider-key-form-1-form")
+          |> render_change(%{"form" => %{"address" => address}})
+
+          assert has_element?(view, ~s(input[name="form[name]"][value="#{name}"]))
+        end
+
+        view
+        |> form("#provider-key-form-1-form")
+        |> render_change(%{"form" => %{"name" => "Speech"}})
+
+        view
+        |> form("#provider-key-form-1-form")
+        |> render_change(%{"form" => %{"address" => "http://localhost:4996/v1"}})
+
+        view
+        |> form("#provider-key-form-1-form")
+        |> render_submit(%{"form" => %{"model" => "our-model-1"}})
+
+        settled(view)
+        assert_patch(view, Routes.provider_path("speech"))
+        assert own_servers(ctx) |> Enum.map(& &1.id) == [first, "speech"]
+
+        view = open(ctx.conn, "speech")
+        view |> element("[data-testid=provider-remove]") |> render_click()
+        question = text(view, "[data-role=gervaz-question]")
+        assert question =~ "Remove &quot;Speech&quot;?"
+        assert question =~ "This cannot be taken back."
+        render_submit(view, "question_confirm", %{})
+        assert_redirect(view, Routes.settings_path("models"))
+        assert [%{id: ^first}] = own_servers(ctx)
+      end
+
+      test "the name follows an address typed faster than the page answers, and one typed by hand stays",
+           ctx do
+        seal(ctx.conn, "local", nil, "provider-add", %{
+          "address" => "http://localhost:4998/v1",
+          "model" => "our-model-1"
+        })
+
+        view = open(ctx.conn, "local")
+        view |> element("[data-testid=provider-add]") |> render_click()
+
+        # Every key is sent before the first answer: the name goes along empty each time.
+        type(view, "address", "http://localhost:4997/v1", %{"name" => ""})
+        assert named?(view, "localhost:4997")
+
+        # The next field too.
+        type(view, "model", "our-model-1", %{
+          "address" => "http://localhost:4997/v1",
+          "name" => ""
+        })
+
+        assert named?(view, "localhost:4997")
+
+        # An address on another host, with a name some keys old.
+        type(view, "address", "https://models.example.com/v1", %{"name" => "localhost:4997"})
+        assert named?(view, "models.example.com")
+
+        # Emptied by hand it may be typed anew, and then it stays.
+        address = %{"address" => "https://models.example.com/v1"}
+        change(view, "name", Map.put(address, "name", ""))
+        assert named?(view, "")
+        type(view, "name", "Speech", address)
+        type(view, "address", "http://localhost:4996/v1", %{"name" => "Spee"})
+        assert named?(view, "Speech")
+      end
+
+      test "a server a job uses is not removed, and the page says which job", ctx do
+        seal(ctx.conn, "local", nil, "provider-add", %{
+          "address" => "http://localhost:4998/v1",
+          "model" => "our-model-1"
+        })
+
+        [%{row: server, models: [%{row: model}]}] = own_servers(ctx)
+        MishkaAutomation.Dev.Generator.conformed(model)
+        {:ok, 1} = Providers.use_for_job(ctx.admin, ctx.site.id, "default", model.id, nil)
+        view = open(ctx.conn, server.slug)
+        view |> element("[data-testid=provider-remove]") |> render_click()
+        render_submit(view, "question_confirm", %{})
+
+        assert unmarked(render(settled(view))) =~
+                 "The job &quot;Default&quot; uses a model of this provider. Give it another model first."
+
+        assert %{row: %{}} = Providers.find(ctx.site.id, server.slug)
+        hosted = open(ctx.conn, "anthropic")
+        refute has_element?(hosted, "[data-testid=provider-remove]")
+      end
+
       test "a model at an address is named by the id typed for it", ctx do
         seal(ctx.conn, "local", nil, "provider-add", %{
           "address" => "http://localhost:4998/v1",
@@ -765,7 +1008,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
     view = open(conn, slug, tab)
     view |> element("[data-testid=#{button}]") |> render_click()
     view |> form("#provider-key-form-1-form") |> render_submit(%{"form" => typed})
-    refute unmarked(settled(view)) =~ "This was not saved."
+    refute unmarked(render(settled(view))) =~ "This was not saved."
   end
 
   defp sealed(site, connection) do

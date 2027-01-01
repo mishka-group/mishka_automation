@@ -61,7 +61,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Follows
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.People.{Heard, Page, Parts}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, UrlNames, Windows}
   alias MishkaGervaz.Table.Web.Live, as: Table
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -82,6 +82,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
       |> assign(heard: Heard.none(), none_heard: Heard.none())
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach(params: [])
       |> Toast.attach()
       |> LivePage.follow(&Follows.topics/1)
       |> share_tiles()
@@ -221,8 +222,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     {:noreply, socket}
   end
 
-  def handle_event("clear", _params, socket),
-    do: {:noreply, push_patch(socket, to: Routes.people_path())}
+  # What was typed or picked stays in a gervaz form when its defaults change, so the search box and
+  # the project are put back (`MishkaGervaz.Form.Web.Live.put_values/2`).
+  def handle_event("clear", _params, socket) do
+    MishkaGervaz.Form.Web.Live.put_values("people-search-form", %{q: nil})
+    MishkaGervaz.Form.Web.Live.put_values("people-project-form", %{project: "all"})
+    {:noreply, push_patch(socket, to: Routes.people_path())}
+  end
 
   def handle_event("give", _params, %{assigns: %{top: top}} = socket) when not is_nil(top) do
     new_socket =
@@ -449,6 +455,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
       <.access_window round={@form_round} user={@current_user} all_sites={@all_sites} />
 
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

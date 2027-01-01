@@ -313,7 +313,7 @@ defmodule MishkaAutomation do
       define :restore_workflow, action: :restore, args: [:version_id]
       define :pause_workflow, action: :pause
       define :resume_workflow, action: :resume
-      define :archive_workflow, action: :archive
+      define :archive_workflow, action: :archive, default_options: [return_destroyed?: true]
       define :unarchive_workflow, action: :unarchive
       define :move_workflow, action: :move, args: [:project_id]
       define :lower_workflow_level, action: :lower_level, args: [:level, :reason]
@@ -518,6 +518,7 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.RefusedStreak
     resource MishkaAutomation.StartCount
+    resource MishkaAutomation.Arrival
     resource MishkaAutomation.AnswerChange
 
     resource MishkaAutomation.PromptShadow do
@@ -614,6 +615,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Settings.NodeCapForm
     resource MishkaAutomation.Settings.OpenLimitsForm
     resource MishkaAutomation.Workflow.Page.AskForm
+    resource MishkaAutomation.Workflow.Page.RaiseForm
     resource MishkaAutomation.Trust.RecordForm
     resource MishkaAutomation.Trust.ExpiryForm
     resource MishkaAutomation.Trust.BudgetForm
@@ -695,12 +697,14 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Hub.Page.ServerKeyForm
     resource MishkaAutomation.Hub.Page.ServerLimitsForm
     resource MishkaAutomation.Hub.Page.LongResultsForm
+    resource MishkaAutomation.Hub.Page.TakeOffForm
     resource MishkaAutomation.Hub.Page.ToolArgs
     resource MishkaAutomation.Hub.Page.ToolSiteForm
     resource MishkaAutomation.Knowledge.Page.NoteEditForm
     resource MishkaAutomation.Knowledge.Page.NoteMoveForm
     resource MishkaAutomation.Knowledge.Page.CaptureForm
     resource MishkaAutomation.Knowledge.Page.CapturePlaceForm
+    resource MishkaAutomation.Coding.Eval.TaskCaseForm
     resource MishkaAutomation.Knowledge.Eval.CaseForm
     resource MishkaAutomation.Evals.Page.SettingsForm
     resource MishkaAutomation.Evals.Page.SuiteForm

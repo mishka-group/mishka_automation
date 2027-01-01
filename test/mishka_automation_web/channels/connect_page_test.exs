@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.Channels.ConnectPageTest do
 
   alias MishkaAutomation.{ChannelAccount, Settings}
   alias MishkaAutomation.Channels.Practice.World
-  alias MishkaAutomation.Test.BotDesk
+  alias MishkaAutomation.Test.{BotDesk, Leaving}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -105,6 +105,56 @@ defmodule MishkaAutomationWeb.Channels.ConnectPageTest do
     assert at(view) =~ "Make a bot"
     assert [%{step: 0, hints: hints, found: found}] = accounts(ctx)
     assert {hints, found} == {%{}, %{}}
+  end
+
+  test "a pasted token is not left without asking, and nothing is asked once its step is done",
+       ctx do
+    view = ctx |> admin() |> open(@page)
+    press(view, "connect-next")
+    token = World.make_bot("Shop helper")
+
+    view |> form("#connect-keys-1-form", form: %{values: %{token: token}}) |> render_change()
+    Leaving.leave(view, "/admin/dashboard/automation")
+    assert Leaving.asks?(view)
+    render_click(view, "question_cancel", %{})
+    assert Leaving.armed?(view)
+
+    paste(view, token)
+    assert has_element?(view, "[data-testid=connect-found]", "It is Shop helper")
+    refute Leaving.armed?(view)
+  end
+
+  test "Back to another address of the page asks, and a token still on the page keeps its guard",
+       ctx do
+    %{account: connected} = connect_chat!(ctx, by: user(ctx))
+    first = @page <> "?account=" <> connected.id
+    view = ctx |> admin() |> open(first)
+
+    press(view, "connect-start-over")
+    render_click(view, "question_confirm", %{})
+    assert_patch(view, @page <> "?new=1")
+    press(view, "connect-next")
+
+    token = World.make_bot("Second helper")
+    view |> form("#connect-keys-1-form", form: %{values: %{token: token}}) |> render_change()
+
+    Leaving.leave(view, @page, step: true, patch: true)
+    assert Leaving.asks?(view)
+    render_click(view, "question_confirm", %{})
+    assert_push_event(view, "pb:leave-step", %{})
+
+    # The account that is being connected is the one both addresses open.
+    render_patch(view, @page)
+    assert has_element?(view, "#connect-keys-1-form")
+    assert Leaving.armed?(view)
+
+    Leaving.leave(view, first, step: true, patch: true)
+    assert Leaving.asks?(view)
+    render_click(view, "question_confirm", %{})
+    assert_push_event(view, "pb:leave-step", %{})
+    render_patch(view, first)
+    refute has_element?(view, "#connect-keys-1-form")
+    refute Leaving.armed?(view)
   end
 
   test "how much it hears is chosen on the page", ctx do

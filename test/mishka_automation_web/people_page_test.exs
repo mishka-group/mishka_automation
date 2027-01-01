@@ -18,11 +18,13 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.{People, ProjectMember, Removal, Wait}
-  alias MishkaAutomation.People.AccessForm
+  alias MishkaAutomation.People.{AccessForm, Roster}
+  alias MishkaAutomation.Scope
   alias MishkaAutomation.Test.{HubPageCase, Knowledge}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Show
-  alias MishkaAutomationWeb.People.Page
+  alias MishkaAutomationWeb.People.{Page, Parts}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -46,9 +48,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
   # A person's page reads the person first and their panels after, so it waits for both.
   defp open(conn, path \\ @path) do
     {:ok, view, _html} = live(conn, path)
-    render_async(view)
-    render_async(view)
-    view
+    settled(view)
   end
 
   # Opens People while a table its three reads need is gone: the page's own and the two of its list.
@@ -77,9 +77,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert_receive {:DOWN, ^ref, :process, ^reader, _reason}
     end
 
-    render_async(view)
-    render_async(view)
-    view
+    settled(view)
   end
 
   @doc false
@@ -206,9 +204,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     _ = :trace.process(session, :new_processes, true, [:call])
 
     {:ok, view, _html} = live(conn, path)
-    render_async(view)
-    render_async(view)
-    _ = render(view)
+    settled(view)
 
     ref = :trace.delivered(session, view.pid)
     assert_receive {:trace_delivered, _pid, ^ref}
@@ -239,8 +235,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
     result = fun.()
     assert_receive {_event, ^settled, _measurements, _metadata}
-    render_async(view)
-    render_async(view)
+    settled(view)
     :telemetry.detach(handler)
 
     {result, sources([])}
@@ -374,8 +369,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       rename!("mishka_automation_projects_gone", "mishka_automation_projects")
       view |> element("[data-testid=people-retry]") |> render_click()
-      render_async(view)
-      render_async(view)
+      settled(view)
 
       refute has_element?(view, "[data-testid=people-error]")
       assert has_element?(view, "[data-testid=people-foot]", "people")
@@ -398,6 +392,26 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert has_element?(view, "[data-testid=people-empty]", "nobody-like-this")
       view |> element("[data-testid=people-clear]") |> render_click()
       assert_patch(view, @path)
+    end
+
+    test "Show everyone empties the search box and the project that were picked", ctx do
+      view = open(as(ctx.admin))
+      search = "[data-testid=people-search]"
+      project = "[data-testid=people-project] input[name='form[project]']"
+
+      view
+      |> form("[data-testid=people-project] form")
+      |> render_change(%{"form" => %{"project" => ctx.project_id}})
+
+      view |> form(search <> " form") |> render_change(%{"form" => %{"q" => "nobody-like-this"}})
+      settled(view)
+      assert has_element?(view, search <> " input[name='form[q]'][value='nobody-like-this']")
+      assert has_element?(view, project <> "[value='#{ctx.project_id}']")
+
+      view |> element("[data-testid=people-clear]") |> render_click()
+      assert_patch(view, @path)
+      refute has_element?(view, search <> " input[name='form[q]'][value^=nobody]")
+      assert has_element?(view, project <> "[value=all]")
     end
 
     test "is read a page at a time", ctx do
@@ -607,6 +621,67 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert has_element?(view, "[data-testid=person-stat-answered]", "1 names them")
       refute has_element?(view, "[data-testid=person-stat-answered]", "cannot answer")
       assert has_element?(view, "[data-testid=person-card]", "Send the newsletter")
+    end
+
+    test "a person's number and their Has to answer leave out what they can only read, and say how many",
+         ctx do
+      runner = person!(ctx, :runner, true)
+      master = create_user_with_permissions!(["*"])
+      card = card!(ctx, ["role:runner"])
+
+      # What a master did on the site puts them among its people.
+      {:ok, _run} =
+        MishkaAutomation.Scope.create(
+          MishkaAutomation.Run,
+          :start,
+          %{workflow_id: ctx.workflow.id},
+          master,
+          ctx.site.id
+        )
+
+      agents = %{"tool" => "blog:post:update", "acts_as" => master.id}
+      own_ask = Map.put(card.decision, "not_by", ctx.admin.id)
+
+      for changes <- [
+            %{purpose: :hub, decision: agents, acts_with: ["*"]},
+            %{decision: own_ask}
+          ] do
+        fresh = %{id: Ash.UUIDv7.generate(), key: Ash.UUIDv7.generate()}
+
+        card
+        |> Map.merge(Map.put(fresh, :asked, ["user:" <> ctx.admin.id]))
+        |> Generator.past_card(changes)
+        |> List.wrap()
+        |> Generator.seed_all()
+      end
+
+      seen = fn person, reader ->
+        AdminSite.keep(reader, ctx.site.id)
+        view = open(as(reader), @path <> "/" <> person.id)
+
+        {texts(view, "[data-testid=person-card]"), texts(view, "[data-testid=person-only-read]"),
+         Page.person(reader, person.id)}
+      end
+
+      # A site's admin: two of the three they can only read.
+      assert {[answers], ["2 more you can only read"], %{waiting: 1, only_read: 2}} =
+               seen.(ctx.admin, ctx.admin)
+
+      assert answers =~ "Send the newsletter"
+
+      assert {[_one], ["2 more they can only read"], %{waiting: 1}} = seen.(ctx.admin, master)
+
+      # A master answers what is theirs and what the admin asked; one a role reaches has their one card.
+      assert {[_, _, _], [], %{waiting: 3, only_read: 0}} = seen.(master, master)
+      assert {[_one], [], %{waiting: 1, only_read: 0}} = seen.(runner, ctx.admin)
+
+      view = open(as(ctx.admin))
+      row = view |> texts("[data-testid=people-row]") |> Enum.find(&(&1 =~ "You"))
+      assert row =~ "1 waiting"
+
+      # The tile counts the site's, and says so.
+      tile = "[data-testid=people-stat-waiting]"
+      assert has_element?(view, tile <> "[title*='card of the site'] [data-role=value]", "3")
     end
 
     test "the access tile's note counts the removed people the table lists", ctx do
@@ -1028,8 +1103,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       {:ok, view, html} = live(as(ctx.admin), path)
       assert html =~ ~s(data-testid="person-head-loading")
-      render_async(view)
-      render_async(view)
+      settled(view)
       assert has_element?(view, "[data-testid=person-head]", name(runner))
 
       rename!("mishka_automation_level_changes", "mishka_automation_level_changes_gone")
@@ -1042,8 +1116,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       rename!("mishka_automation_level_changes_gone", "mishka_automation_level_changes")
       view |> element("[data-testid=person-head-retry]") |> render_click()
-      render_async(view)
-      render_async(view)
+      settled(view)
       assert has_element?(view, "[data-testid=person-head]", name(runner))
 
       # Activity reads its entries once its tab opens.
@@ -1120,6 +1193,46 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       view |> element("[data-testid=person-tabs-made]") |> render_click()
       render_async(view)
       assert has_element?(view, "[data-testid=person-made-row]", ctx.workflow.name)
+    end
+
+    test "Workflows made, their tab and the Makers count the workflows not archived", ctx do
+      writer = person!(ctx, :editor)
+      scope = [actor: writer, tenant: ctx.site.id]
+      kept = MishkaAutomation.create_workflow!(%{name: "Kept", project_id: ctx.project_id}, scope)
+      gone = MishkaAutomation.create_workflow!(%{name: "Gone", project_id: ctx.project_id}, scope)
+      made = fn -> Roster.one(ctx.site.id, writer.id).made end
+      assert made.() == 2
+
+      assert {:ok, _archived} = Scope.archive(gone, %{reason: "Done"}, ctx.admin)
+      assert made.() == 1
+
+      view = open(as(ctx.admin), @path <> "/" <> writer.id <> "?tab=made")
+      assert texts(view, "[data-testid=person-stat-made] [data-role=value]") == ["1"]
+      assert [tab] = texts(view, "[data-testid=person-tabs-made]")
+      assert tab =~ ~r/Made by them\s+1$/
+      assert has_element?(view, "[data-testid=person-made-row]", "Kept")
+      refute has_element?(view, "[data-testid=person-made-row]", "Gone")
+
+      assert has_element?(
+               view,
+               "[data-testid=person-made-foot]",
+               "Everything they made is shown."
+             )
+
+      assert {:ok, _archived} = Scope.archive(kept, %{reason: "Done"}, ctx.admin)
+      makers = open(as(ctx.admin), @path <> "?filter=makers")
+      refute has_element?(makers, "[data-testid=people-row][data-person=\"#{writer.id}\"]")
+    end
+
+    test "a thousand and more of a person's numbers has its separator", ctx do
+      person = %{runs: 2046, own_steps: 1310, answered: 12}
+
+      assert Enum.map(Page.usage(person, nil, ctx.admin).tiles, & &1.value) ==
+               ["2,046", "1,310", "12"]
+
+      tile = %{key: "runs", label: "Runs started", value: 2046, note: "this month", class: nil}
+      html = render_component(&Parts.person_stats/1, tiles: [tile])
+      assert html =~ ~r/data-role="value">\s*2,046/
     end
 
     test "the notes chip counts the notes they added, live, and opens Knowledge on them", ctx do

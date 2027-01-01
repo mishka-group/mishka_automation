@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Words do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Coding.Hosts.GitHub.Api
+  alias MishkaAutomation.SiteClock
 
   @gap "\u200B"
   @body 20_000
@@ -79,10 +80,11 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Words do
 
   @doc """
   What a person reads when GitHub answered `response` to a question about `what` (a repository, a
-  branch, an issue), and whether another try may pass. Nothing of the request is in it.
+  branch, an issue), and whether another try may pass. Nothing of the request is in it; a
+  time in it is on the clock of `site_id`.
   """
-  @spec failure(Req.Response.t(), String.t()) :: Api.failure()
-  def failure(%{status: 401}, _what) do
+  @spec failure(Req.Response.t(), String.t(), SiteClock.site_id()) :: Api.failure()
+  def failure(%{status: 401}, _what, _site_id) do
     said(
       gettext(
         "GitHub does not take this token: it has ended or was taken back. Put a new one in the connection."
@@ -91,12 +93,12 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Words do
     )
   end
 
-  def failure(%{status: status} = response, what) when status in [403, 429] do
+  def failure(%{status: status} = response, what, site_id) when status in [403, 429] do
     case waits(response) do
       %DateTime{} = until ->
         "default"
-        |> plain(gettext_noop("GitHub takes no more calls of this token until {$time} UTC."),
-          time: Calendar.strftime(until, "%H:%M")
+        |> plain(gettext_noop("GitHub takes no more calls of this token until {$time}."),
+          time: SiteClock.text(until, "%-d %b %Y, %H:%M", site_id)
         )
         |> said(429)
 
@@ -105,7 +107,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Words do
     end
   end
 
-  def failure(%{status: status}, what) when status in [404, 410] do
+  def failure(%{status: status}, what, _site_id) when status in [404, 410] do
     "default"
     |> plain(
       gettext_noop(
@@ -116,17 +118,17 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Words do
     |> said(status)
   end
 
-  def failure(%{status: 422, body: body}, _what) do
+  def failure(%{status: 422, body: body}, _what, _site_id) do
     "default"
     |> plain(gettext_noop("GitHub does not take it: {$why}"), why: reason(body))
     |> said(422)
   end
 
-  def failure(%{status: status}, _what) when status in 200..299 do
+  def failure(%{status: status}, _what, _site_id) when status in 200..299 do
     said(gettext("What answered does not speak as GitHub does. Look at the address."), status)
   end
 
-  def failure(%{status: status}, _what) do
+  def failure(%{status: status}, _what, _site_id) do
     "default"
     |> plain(gettext_noop("GitHub could not answer now ({$status})."), status: status)
     |> said(status)

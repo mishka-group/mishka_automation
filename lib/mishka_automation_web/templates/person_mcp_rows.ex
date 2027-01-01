@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.Templates.PersonMcpRows do
   alias MishkaAutomationWeb.Hub.PersonAccess
   alias MishkaAutomationWeb.Settings.ConnectionCells
   alias MishkaAutomationWeb.Templates.Helpers
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -71,7 +72,7 @@ defmodule MishkaAutomationWeb.Templates.PersonMcpRows do
         <span>{gettext("How")}</span>
         <span class="text-right">{gettext("Keys")}</span>
         <span class="text-right">{gettext("Agents")}</span>
-        <span class="text-right" title={gettext("Calls since midnight, UTC")}>
+        <span class="text-right" title={gettext("Calls since midnight, on the site's clock")}>
           {gettext("Calls today")}
         </span>
         <span>{gettext("Last used")}</span>
@@ -197,7 +198,7 @@ defmodule MishkaAutomationWeb.Templates.PersonMcpRows do
         <span class="hidden text-[11px] font-medium text-[#6f6d68] max-[1180px]:inline">
           {gettext("Keys")}
         </span>
-        {@on.keys}
+        {Localized.number(@on.keys)}
       </span>
       <span
         class="text-right text-[13px] font-semibold text-[#17161a] max-[1180px]:text-left"
@@ -206,7 +207,7 @@ defmodule MishkaAutomationWeb.Templates.PersonMcpRows do
         <span class="hidden text-[11px] font-medium text-[#6f6d68] max-[1180px]:inline">
           {gettext("Agents")}
         </span>
-        {@on.agents}
+        {Localized.number(@on.agents)}
       </span>
       <span
         class="text-right text-[13px] font-semibold text-[#17161a] max-[1180px]:text-left"
@@ -215,7 +216,7 @@ defmodule MishkaAutomationWeb.Templates.PersonMcpRows do
         <span class="hidden text-[11px] font-medium text-[#6f6d68] max-[1180px]:inline">
           {gettext("Calls today")}
         </span>
-        {@on.calls}
+        {Localized.number(@on.calls)}
       </span>
       <span class="text-xs font-medium text-[#3a382f]" data-testid="person-mcp-last-used">
         {(@on.last_used_at && ConnectionCells.last_used_text(@on.last_used_at)) ||

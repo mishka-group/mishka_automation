@@ -68,6 +68,9 @@ defmodule MishkaAutomation.Knowledge.Embedder do
   budget gate and keeps its usage row as the core's does. One that asks a service of its own is
   not stopped by a budget and keeps no usage row; the `cost` it answers shows on its space.
 
+  A small space's first question on a node is followed by a `:document` call with eight short sentences
+  (`MishkaAutomation.Knowledge.Spaces.keep_plain/2`).
+
   `embed/6` here is how Knowledge calls it, inside the span below, and checks the answer: a
   vector count or size that does not match, or a number that is not one, is refused and told on
   `[:mishka_cms, :automation_knowledge, :plugin, :dropped]`. The test kit is

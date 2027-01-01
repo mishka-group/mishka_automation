@@ -197,6 +197,7 @@ defmodule MishkaAutomation.Test.AudienceGen do
           kind: :decision,
           state: :open,
           asked: asked,
+          given_to_id: given(attrs, here),
           decision: Map.put(decision, "answered_by", asked)
         })
       )
@@ -208,6 +209,11 @@ defmodule MishkaAutomation.Test.AudienceGen do
       request: attrs[:note] && request!(wait, attrs[:note])
     })
   end
+
+  # Every third card was given to somebody of the site, one a sandbox try opened to nobody.
+  defp given(%{sandbox: _tryer}, _here), do: nil
+  defp given(_attrs, []), do: nil
+  defp given(_attrs, here), do: if(between(1, 3) == 1, do: Enum.random(here).id)
 
   # What a card of the kind is about: its row's own fields, and its `decision`.
   defp about(kind, project, _here, _people) when kind in [:step, :review],

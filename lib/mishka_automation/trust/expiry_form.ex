@@ -16,6 +16,8 @@ defmodule MishkaAutomation.Trust.ExpiryForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsCore.Localized
+
   mishka_gervaz do
     form do
       identity do
@@ -42,10 +44,7 @@ defmodule MishkaAutomation.Trust.ExpiryForm do
             label fn -> dgettext("mishka_gervaz", "The raise ends on") end
 
             note fn ->
-              dgettext(
-                "mishka_gervaz",
-                "After this day it drops back until someone looks at it again."
-              )
+              dgettext("mishka_gervaz", "After this day it goes back to the level it has now.")
             end
           end
         end
@@ -78,13 +77,13 @@ defmodule MishkaAutomation.Trust.ExpiryForm do
 
   @doc """
   The days a raise made at `now` may end on, one to three months ahead, as the select's choices
-  (`{"12 Feb · 3 months, the longest", "2027-02-12T…"}`), the longest last.
+  (`{"Feb 12 · 3 months, the longest", "2027-02-12T…"}`), the longest last.
   """
   @spec days(DateTime.t()) :: [{String.t(), String.t()}]
   def days(now \\ DateTime.utc_now()) do
     for months <- 1..3 do
       day = DateTime.shift(now, month: months)
-      {label(Calendar.strftime(day, "%-d %b"), months), DateTime.to_iso8601(day)}
+      {label(Localized.date(day, :MMMd), months), DateTime.to_iso8601(day)}
     end
   end
 

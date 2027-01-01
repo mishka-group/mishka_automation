@@ -40,6 +40,7 @@ defmodule MishkaAutomationWeb.Control.Map do
   alias MishkaAutomationWeb.Control.{Box, Helpers, Machines}
   alias MishkaAutomationWeb.{Design, Routes}
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
+  alias MishkaCmsCore.Localized
 
   @height 660
   @rows 21
@@ -374,7 +375,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         grp: gettext("Library"),
         kind: gettext("Knowledge"),
         name: gettext("Knowledge"),
-        n: data[:knowledge] && Integer.to_string(data.knowledge),
+        n: data[:knowledge] && Localized.number(data.knowledge),
         slim: true,
         state: :ok,
         note: gettext("What the site's runs read."),
@@ -454,7 +455,7 @@ defmodule MishkaAutomationWeb.Control.Map do
   end
 
   defp knowledge_rows(nil), do: []
-  defp knowledge_rows(read), do: [{gettext("Read by runs today"), Integer.to_string(read)}]
+  defp knowledge_rows(read), do: [{gettext("Read by runs today"), Localized.number(read)}]
 
   defp server_box(%{id: nil} = server) do
     %Box{
@@ -463,11 +464,11 @@ defmodule MishkaAutomationWeb.Control.Map do
       grp: gettext("MCP hub"),
       kind: gettext("Tools in the CMS"),
       name: server.name,
-      n: to_string(server.tools),
+      n: Localized.number(server.tools),
       slim: true,
       state: server_state(server.health),
       note: gettext("Tools agents and workflow steps call through the hub."),
-      rows: [{gettext("Tools"), to_string(server.tools)}],
+      rows: [{gettext("Tools"), Localized.number(server.tools)}],
       href: Routes.hub_path(),
       opens: gettext("the MCP hub")
     }
@@ -480,12 +481,12 @@ defmodule MishkaAutomationWeb.Control.Map do
       grp: gettext("MCP hub"),
       kind: gettext("Outside server"),
       name: server.name,
-      n: to_string(server.tools),
+      n: Localized.number(server.tools),
       slim: true,
       state: server_state(server.health),
       note: gettext("An outside server whose tools the hub hands on."),
       rows: [
-        {gettext("Tools"), to_string(server.tools)},
+        {gettext("Tools"), Localized.number(server.tools)},
         {gettext("Health"), health_text(server.health)}
       ],
       href: Routes.hub_server_path(server.id),
@@ -516,16 +517,16 @@ defmodule MishkaAutomationWeb.Control.Map do
         grp: gettext("Library"),
         kind: gettext("Connections"),
         name: gettext("Connections"),
-        n: to_string(counts.total),
+        n: Localized.number(counts.total),
         slim: true,
         state: if(counts.look > 0, do: :warn, else: :ok),
         note: gettext("Keys and sign-ins to outside services, sealed."),
         rows: [
-          {gettext("Connections"), to_string(counts.total)},
-          {gettext("Healthy"), to_string(counts.ok)},
-          {gettext("Not tested yet"), to_string(counts.untested)},
-          {gettext("Needs a look"), to_string(counts.look)},
-          {gettext("Paused"), to_string(counts.paused)}
+          {gettext("Connections"), Localized.number(counts.total)},
+          {gettext("Healthy"), Localized.number(counts.ok)},
+          {gettext("Not tested yet"), Localized.number(counts.untested)},
+          {gettext("Needs a look"), Localized.number(counts.look)},
+          {gettext("Paused"), Localized.number(counts.paused)}
         ],
         href: Routes.settings_path("connections"),
         opens: gettext("the connections")

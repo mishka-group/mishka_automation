@@ -131,8 +131,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
         refute html =~ "library-skills"
         refute html =~ "No skills yet"
 
-        render_async(view)
-        html = render(view)
+        html = view |> settled() |> render()
         refute html =~ ~r/library-count-\w+-loading/
         for key <- ~w(steps tools skills), do: assert(counted(html, key) =~ ~r/[1-9]/)
         assert has_element?(view, "[data-testid=library-skill]")
@@ -354,8 +353,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       MishkaAutomation.turn_step_type_off!("delay", "Not here", ctx.opts)
       # The change is a broadcast to the page; the read it asks for is a message to itself.
-      render(view)
-      render(view)
+      settled(view)
 
       assert view |> element(delay) |> render() =~ "opacity-45"
     end

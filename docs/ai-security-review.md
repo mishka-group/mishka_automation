@@ -90,6 +90,12 @@ permissions. So an agent that reads a text from outside should have every tool t
 says it, names the tools, and "Ask before them" adds them (7). It is a warning: the level stays the
 owner's choice.
 
+## Words from outside
+
+Reading words from outside lowers what a run may do, whatever the words say
+([ADR 0100](adr/0100-words-from-outside-lower-rights.md)): the engine marks them and the mark follows
+them, a typed answer alone ends it, and a person is asked before a step sends marked text out.
+
 ## Money
 
 | Question | Answer | Held by |

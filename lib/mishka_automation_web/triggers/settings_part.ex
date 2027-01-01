@@ -34,10 +34,12 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   require Ash.Query
 
   alias MishkaAutomation.{Plugins, Signal, Topics, Trigger}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Triggers.DefaultsForm
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Triggers.Words
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
 
@@ -177,7 +179,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   end
 
   defp today(site_id, actor) do
-    since = DateTime.utc_now() |> DateTime.to_date() |> DateTime.new!(~T[00:00:00], "Etc/UTC")
+    since = SiteClock.day_start(site_id)
 
     Signal
     |> Ash.Query.filter(inserted_at >= ^since)
@@ -315,7 +317,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
         count: count
       )
 
-  defp time(%DateTime{} = at), do: Calendar.strftime(at, "%H:%M:%S")
+  defp time(%DateTime{} = at), do: SiteClock.text(at, "%H:%M:%S")
 
   defp line_text(signal) do
     [signal.source, title(signal) || what(signal.payload), name(signal.workflow)]
@@ -385,7 +387,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
                   "text-lg font-semibold tracking-[-0.02em] text-[#17161a]",
                   Components.space_font()
                 ]}>
-                  {kind.count}
+                  {Localized.number(kind.count)}
                 </span>
               </span>
               <span class="mt-[9px] block text-[13px] font-bold text-[#17161a]">{kind.label}</span>

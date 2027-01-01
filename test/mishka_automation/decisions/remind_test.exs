@@ -83,9 +83,7 @@ defmodule MishkaAutomation.Decisions.RemindTest do
   end
 
   test "the quiet hours are the night of the site's time zone", ctx do
-    MishkaCmsCore.Settings.put(MishkaAutomation.Triggers.Defaults.key("timezone"), "Asia/Tokyo",
-      site_id: ctx.site.id
-    )
+    site_zone!(ctx, "Asia/Tokyo")
 
     morning_there = remind!(ctx, ctx.card, ~U[2026-12-02 23:30:00Z])
     assert morning_there.reminders_sent == 1

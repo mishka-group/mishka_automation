@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Schema.Field
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.StepType.Condition
   alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.Components
@@ -36,8 +37,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomationWeb.Needs
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.{Costs, Page, ReceiptLine, StepWords, Words}
-  alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel, Stepper}
 
   @outside_shown 5
@@ -52,10 +54,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
   attr(:lane, :list, required: true)
   attr(:user, :map, required: true)
   attr(:may, :map, required: true)
-  attr(:answer, :map, default: %{may?: false, approval?: false, who: nil})
+  attr(:answer, :map, default: %{may?: false, approval?: false, recover?: false, who: nil})
   attr(:held_by, :map, default: nil)
   attr(:outside, :list, default: [], doc: "of `MishkaAutomationWeb.Run.Page.outside/1`")
-  attr(:stopped_by, :string, default: nil, doc: "of `MishkaAutomationWeb.Run.Page.stopped_by/2`")
+  attr(:stopped_by, :any, default: nil, doc: "of `MishkaAutomationWeb.Run.Page.stopped_by/2`")
   attr(:needs, :list, default: [], doc: "why it waits (`MishkaAutomationWeb.Needs.of_run/2`)")
 
   attr(:guarded, :string,
@@ -123,7 +125,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
               class={["ml-1 font-bold text-[#17161a]", Components.mono_font()]}
               data-testid="run-tokens-so-far"
             >
-              {Frame.number(@run.tokens)}
+              {Localized.number(@run.tokens)}
             </span>
           </span>
         </div>
@@ -159,6 +161,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
             />
           </div>
         </div>
+        <MishkaAutomationWeb.Decisions.Parts.asked_changes :if={@card} card={@card} class="mt-2.5" />
         <MishkaAutomationWeb.Decisions.Parts.handed_on :if={@card} card={@card} class="mt-2.5">
           <:all>
             <.link
@@ -169,6 +172,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
             </.link>
           </:all>
         </MishkaAutomationWeb.Decisions.Parts.handed_on>
+        <MishkaAutomationWeb.Decisions.Parts.lets_through :if={@card} card={@card} class="mt-2.5" />
         <p :if={!@card} class="m-0 mt-1 text-[12.5px] font-medium">
           {gettext(
             "The run is parked and costs nothing while it waits. It goes on when one of the people who may answer says yes."
@@ -210,6 +214,12 @@ defmodule MishkaAutomationWeb.Run.Parts do
           >
             {approve_label(@card)}
           </Components.action_button>
+          <MishkaAutomationWeb.Decisions.Parts.recover_ways
+            :if={@answer.may? and @answer.recover?}
+            card={@card}
+            guarded={Press.guarded?(@guarded, @card)}
+            testid="run-way"
+          />
         </:actions>
       </.panel_box>
 
@@ -445,7 +455,11 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <.panel_box :if={@kind == :stopped} tone={:mute} icon="pause">
         <:title>{stopped_title(@begun?, @at_name)}</:title>
         <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-stopped-text">
-          {stopped_text(@begun?, stopped_why(@run, @user, @stopped_by), Page.ago(@run.finished_at))}
+          {stopped_text(
+            @begun?,
+            stopped_why(@run, @user, @stopped_by),
+            WorkflowParts.ago(@run.finished_at)
+          )}
           <span :if={@run.error}>{gettext("Why: {$reason}", reason: Errors.readable(@run.error))}</span>
         </p>
         <p
@@ -552,7 +566,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   end
 
   defp finished_title(%{warned: true, finished_at: at}),
-    do: gettext("Finished with a warning {$ago}", ago: Page.ago(at))
+    do: gettext("Finished with a warning {$ago}", ago: WorkflowParts.ago(at))
 
   defp finished_title(%{newer_count: count}) when is_integer(count) and count > 0,
     do:
@@ -562,7 +576,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
       )
 
   defp finished_title(%{finished_at: at}),
-    do: gettext("Finished well {$ago}", ago: Page.ago(at))
+    do: gettext("Finished well {$ago}", ago: WorkflowParts.ago(at))
 
   defp finished_text(run) do
     [took_text(Page.waited_all(run), run), Page.asked_text(run)]
@@ -713,10 +727,22 @@ defmodule MishkaAutomationWeb.Run.Parts do
         "The step that is running now is stopped. What is done stays done: a post that was published stays public. The run is marked as stopped by you, and this cannot be taken back."
       )
 
-  @doc "Who stopped a stopped run, `name` or the reader themselves, as the panel says it."
-  @spec stopped_why(map(), map(), String.t() | nil) :: String.t()
+  @doc """
+  Who stopped a stopped run, or stopped it by rejecting its card, `name` or the reader themselves, as
+  the panel says it. `by` is what `MishkaAutomationWeb.Run.Page.stopped_by/2` answers.
+  """
+  @spec stopped_why(
+          map(),
+          map(),
+          String.t() | {:rejected, String.t(), String.t() | nil} | nil
+        ) :: String.t()
   def stopped_why(%{stopped_by_id: id}, %{id: id}, _name) when is_binary(id),
     do: gettext("You stopped it")
+
+  def stopped_why(_run, %{id: id}, {:rejected, id, _name}), do: gettext("You rejected its card")
+
+  def stopped_why(_run, _user, {:rejected, _id, name}) when is_binary(name),
+    do: gettext("{$name} rejected its card", name: name)
 
   def stopped_why(_run, _user, name) when is_binary(name),
     do: gettext("Stopped by {$name}", name: name)
@@ -1318,10 +1344,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
             </span>
             <span
               class={["text-right text-[11.5px] text-[#3a382f]", Components.mono_font()]}
-              title={Costs.title(row)}
+              title={Costs.row_title(row, @names[row.step_id])}
               data-testid="run-step-cost"
             >
-              {row_cost(row)}
+              {row_cost(row, @names[row.step_id])}
             </span>
             <span
               class={[
@@ -1358,9 +1384,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
   end
 
   # What a try that ended cost; one that still works or waits, once it called a model.
-  defp row_cost(%{state: state} = row) when state in [:succeeded, :failed], do: Costs.text(row)
+  defp row_cost(%{state: state} = row, step) when state in [:succeeded, :failed],
+    do: Costs.row_text(row, step)
 
-  defp row_cost(row) do
+  defp row_cost(row, _step) do
     case {Decimal.gt?(row.cost, 0), row.unpriced_calls} do
       {false, 0} -> ""
       _spent -> Costs.text(row)
@@ -1590,7 +1617,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
           {gettext("Journal")}
         </h2>
         <span class="text-[11px] font-medium text-[#a9a6c9]" data-testid="run-journal-zone">
-          {gettext("Times in {$zone}", zone: @zone)}
+          {gettext("Times in {$zone}", zone: SiteClock.zone_name(@zone))}
         </span>
         <button
           type="button"

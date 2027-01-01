@@ -46,9 +46,11 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.SignIns
   alias MishkaAutomation.{HubCall, People}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Decisions.Parts
-  alias MishkaAutomationWeb.Hub.{CallsBlock, Cells, ServerTabs}
+  alias MishkaAutomationWeb.Hub.{CallsBlock, Cells, RowRules, ServerTabs}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.JS
 
   @doc """
@@ -147,7 +149,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     ~H"""
     <div class="grid grid-cols-4 gap-3.5 max-[980px]:grid-cols-2" data-testid="hub-client-numbers">
       <Components.stat_tile
-        label={gettext("Calls today (UTC)")}
+        label={gettext("Calls today")}
         value={(@numbers && @numbers.calls) || "—"}
         note={Cells.used_text(@record)}
         testid="hub-client-number-calls"
@@ -155,7 +157,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       <Components.stat_tile
         label={gettext("Asked a person")}
         value={(@numbers && @numbers.asked) || "—"}
-        note={gettext("today (UTC), before an outside action")}
+        note={gettext("today, before an outside action")}
         testid="hub-client-number-asked"
       />
       <Components.stat_tile
@@ -175,9 +177,9 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   end
 
   defp refused_note(%{refused: refused}) when refused > 0,
-    do: gettext("turned away by the hub today (UTC)")
+    do: gettext("turned away by the hub today")
 
-  defp refused_note(_numbers), do: gettext("nothing today (UTC)")
+  defp refused_note(_numbers), do: gettext("nothing today")
 
   defp sees(%{sees: sees}) when is_integer(sees), do: sees
   defp sees(%{sees: nil}), do: gettext("none")
@@ -239,7 +241,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
         >
           <Components.spark
             bars={@numbers.bars}
-            from={Calendar.strftime(@numbers.first_hour, "%H:00")}
+            from={SiteClock.text(@numbers.first_hour, "%H:00")}
             to={gettext("now")}
           />
         </Components.block>
@@ -369,7 +371,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
           {Cells.outcome_text(call)}
         </span>
         <span class="w-[74px] flex-none text-right text-[11px] font-medium text-[#8a877f]">
-          {Parts.ago(call.inserted_at)}
+          {WorkflowParts.ago(call.inserted_at)}
         </span>
       </button>
     </div>
@@ -409,7 +411,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       {gettext("Made"), day(client.inserted_at)},
       {gettext("Ends"), day(client.ends_at)},
       {gettext("Last seen"), Cells.used_text(client)},
-      {gettext("Calls a minute, at most"), to_string(client.calls_a_minute)},
+      {gettext("Calls a minute, at most"), Localized.number(client.calls_a_minute)},
       {gettext("Key starts"), (client.prefix && client.prefix <> "…") || "—"}
     ]
   end
@@ -421,7 +423,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
 
   defp made_by(_client), do: "—"
 
-  defp day(%DateTime{} = at), do: Calendar.strftime(at, "%-d %b %Y")
+  defp day(%DateTime{} = at), do: Localized.date(at, :yMMMd)
   defp day(_none), do: "—"
 
   @doc "The Calls tab: the call log kept to this client, with its filter."
@@ -709,10 +711,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   defp changes(%{live_alone: true}, false),
     do: %{
       title: gettext("May change what is live without asking"),
-      note:
-        gettext(
-          "A change that makes something live, and every other ask of this site, still waits for a person."
-        ),
+      note: RowRules.still_asks(),
       tone: :warn
     }
 

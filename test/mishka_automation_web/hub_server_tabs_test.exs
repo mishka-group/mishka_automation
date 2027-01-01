@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.HubServerTabsTest do
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Localized
 
   defp server!(ctx, attrs \\ %{}) do
     Ash.Seed.seed!(
@@ -106,10 +107,7 @@ defmodule MishkaAutomationWeb.HubServerTabsTest do
     end
 
     test "says a call's time in the site's zone, with the day of an earlier one", ctx do
-      {:ok, _saved} =
-        MishkaCmsCore.Settings.put("automation.triggers.timezone", "Asia/Tokyo",
-          site_id: ctx.site.id
-        )
+      site_zone!(ctx, "Asia/Tokyo")
 
       server = server!(ctx)
       tool = "outside:" <> server.prefix <> ":list"
@@ -120,12 +118,12 @@ defmodule MishkaAutomationWeb.HubServerTabsTest do
 
       for conn <- [ctx.site_admin_conn, ctx.master_conn] do
         {:ok, view, _html} = open_hub(conn, :server, server, tab: "calls")
-        said = Calendar.strftime(earlier, "%-d %b 00:30")
+        said = Localized.datetime(earlier, :MMMdHm)
         assert has_element?(view, "[data-testid=hub-call-time]", said)
-        assert has_element?(view, "[data-testid=hub-server-calls-zone]", "Asia/Tokyo")
+        assert has_element?(view, "[data-testid=hub-server-calls-zone]", "Tokyo")
 
         render_click(view, "hub_call_open", %{"id" => old.id})
-        said = Calendar.strftime(earlier, "%-d %b %Y, 00:30:00")
+        said = Localized.datetime(earlier, :yMMMdHms)
         assert has_element?(view, "[data-testid=hub-drawer-call]", said)
       end
 

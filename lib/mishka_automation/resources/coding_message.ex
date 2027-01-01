@@ -9,6 +9,7 @@ defmodule MishkaAutomation.CodingMessage do
 
     * `from: :person`: words for the agent. It has no open line to the site, so it reads them with
       the answer of its next call (`MishkaAutomation.Coding.Tasks.unread/1`), once.
+    * `from: :workflow`: why a later step of its workflow sent the work back, read the same way.
     * `from: :agent`: a request, what it wants to do in `text` and the reason in `why`. A card in
       Decisions asks for it (`MishkaAutomation.Coding.Tasks.Ask`); `answer`, `note` and `person`
       are what came back. The same request that still waits is one row and one card.
@@ -32,7 +33,7 @@ defmodule MishkaAutomation.CodingMessage do
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
-  @system [:hint, :ask, :answer, :close, :told]
+  @system [:hint, :sent_back, :ask, :answer, :close, :told]
 
   postgres do
     table "mishka_automation_coding_messages"
@@ -89,6 +90,12 @@ defmodule MishkaAutomation.CodingMessage do
       description "What the next agent of a task that starts again should know (`CodingTask :again`)."
       accept [:task_id, :person_id, :text]
       change set_attribute(:from, :person)
+    end
+
+    create :sent_back do
+      description "Why the workflow asks for the next round of its task (`CodingTask :next_round`)."
+      accept [:task_id, :text]
+      change set_attribute(:from, :workflow)
     end
 
     create :ask do
@@ -160,7 +167,7 @@ defmodule MishkaAutomation.CodingMessage do
     attribute :from, :atom,
       allow_nil?: false,
       public?: true,
-      constraints: [one_of: [:person, :agent]]
+      constraints: [one_of: [:person, :workflow, :agent]]
 
     attribute :text, :string, allow_nil?: false, public?: true, constraints: [max_length: 2000]
     attribute :why, :string, public?: true, constraints: [max_length: 1000]

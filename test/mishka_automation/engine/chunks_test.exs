@@ -162,6 +162,38 @@ defmodule MishkaAutomation.Engine.ChunksTest do
 
   def block_after_get(_event, _items, _meta, _opts), do: :ok
 
+  test "a level lowered while a chunk runs stops its next step for every item, with why", ctx do
+    handler = "lowers-#{inspect(self())}"
+
+    :ok =
+      :telemetry.attach(
+        handler,
+        [:mishka_cms, :automation_chunk, :step],
+        &__MODULE__.lower_after_get/4,
+        ctx.site.id
+      )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
+    run = run!(ctx, %{"on_failure" => "continue"}, [work("get", 1), work("save", 1)], [1, 2, 3])
+
+    assert run.state == :succeeded
+    assert Enum.map(merged(ctx, run), & &1["status"]) == ["failed", "failed", "failed"]
+    assert Enum.all?(merged(ctx, run), &(&1["error"] =~ "level of its workflow was lowered"))
+    assert Work.effects() |> Map.keys() |> Enum.all?(&(&1 =~ ":get:"))
+    assert map_size(Work.effects()) == 3
+  end
+
+  @doc false
+  def lower_after_get(_event, _items, %{step_id: "get", run_id: run_id}, site_id) do
+    MishkaAutomation.Run
+    |> Ash.get!(run_id, tenant: site_id, authorize?: false)
+    |> Ash.load!(:workflow, tenant: site_id, authorize?: false)
+    |> Map.fetch!(:workflow)
+    |> at_level!(1)
+  end
+
+  def lower_after_get(_event, _items, _meta, _site_id), do: :ok
+
   test "under stop a failed item fails the group", ctx do
     run = run!(ctx, %{}, [work("get", 1)], [1, %{"fail" => true}])
     assert run.state == :failed

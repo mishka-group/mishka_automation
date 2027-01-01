@@ -54,7 +54,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     failures: ["refused", "invalid"],
     settings: MishkaAutomation.AI.StepType.Extract.Settings
 
-  alias MishkaAutomation.AI.{Call, Prompt, Step}
+  alias MishkaAutomation.AI.{Call, Picture, Prompt, Step}
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.{Plugins, Shapes}
   alias MishkaAutomation.StepType.Helpers
@@ -85,6 +85,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
       fragments: [
         MishkaAutomation.AI.StepType.CallFields,
         MishkaAutomation.AI.StepType.OwnAgentFields,
+        MishkaAutomation.AI.StepType.PictureFields,
         MishkaAutomation.AI.StepType.PromptFields
       ]
 
@@ -272,10 +273,10 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   end
 
   defp shape_check(%{shape: name} = settings) when is_binary(name) do
-    with {:ok, _shape} <- shaped(settings), do: :ok
+    with {:ok, _shape} <- shaped(settings), do: Picture.check(settings)
   end
 
-  defp shape_check(_fields), do: :ok
+  defp shape_check(settings), do: Picture.check(settings)
 
   @doc """
   The shapes an extract step may name: the guarded_struct modules plugins on
@@ -566,10 +567,10 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     with :call <- Step.sandbox(__MODULE__, settings, data, context, "ok"),
-         {:ok, {_how, _shape, json} = shape} <- settings |> schema() |> shape() do
-      request =
-        Step.request(settings, data, context, Prompt.system(settings, task(shape)), schema: json)
-
+         {:ok, {_how, _shape, json} = shape} <- settings |> schema() |> shape(),
+         system = Prompt.system(settings, task(shape)),
+         request = Step.request(settings, data, context, system, schema: json),
+         {:ok, request} <- Picture.put(request, settings, data, context) do
       kept = Step.kept(context)
 
       judged = fn object ->

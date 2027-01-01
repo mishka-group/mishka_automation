@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Builder.ScheduleSetup do
   @behaviour MishkaAutomation.Builder.SetupForm
 
   alias MishkaAutomation.Builder.{AskSetup, ScheduleSetup, SetupForm, Typed}
-  alias MishkaAutomation.Shapes
+  alias MishkaAutomation.{Shapes, SiteClock}
   alias MishkaAutomation.Triggers.{HowOften, TriggerForm}
   alias MishkaAutomationWeb.FormState
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -84,7 +84,7 @@ defmodule MishkaAutomation.Builder.ScheduleSetup do
         field :timezone, :select do
           mode :search
           readonly &AskSetup.looking?/1
-          options &WorkflowParts.timezone_options/0
+          options &SiteClock.options(FormState.site_id(&1))
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Time zone") end
@@ -128,7 +128,7 @@ defmodule MishkaAutomation.Builder.ScheduleSetup do
       weekday: asked["weekday"] || "1",
       at: asked["at"] || "02:00",
       cron: asked["cron"],
-      timezone: asked["timezone"] || "Etc/UTC",
+      timezone: asked["timezone"] || SiteClock.same(),
       missed: asked["missed"] || "once"
     }
   end
@@ -159,9 +159,9 @@ defmodule MishkaAutomation.Builder.ScheduleSetup do
   @spec often(map()) :: String.t() | nil
   def often(state), do: FormState.value(state, :how_often, nil)
 
-  @doc "The line under the fields (`MishkaAutomation.Triggers.HowOften.note/1`)."
+  @doc "The line under the fields (`MishkaAutomation.Triggers.HowOften.note/2`)."
   @spec note(map()) :: String.t()
-  def note(state), do: state |> HowOften.chosen() |> HowOften.note()
+  def note(state), do: state |> HowOften.chosen() |> HowOften.note(FormState.site_id(state))
 
   actions do
     defaults [:read]

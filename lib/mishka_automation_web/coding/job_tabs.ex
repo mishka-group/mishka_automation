@@ -23,8 +23,8 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
   alias MishkaAutomation.Coding.Tasks.JobForm
   alias MishkaAutomation.Coding.Workspace
   alias MishkaAutomationWeb.Coding.{JobHead, JobPress, JobWords, Parts, TaskParts, TaskWords}
-  alias MishkaAutomationWeb.{Components, Design, Routes}
-  alias MishkaAutomationWeb.Templates.RunRows
+  alias MishkaAutomationWeb.{Components, Design, PersonLink, Routes}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @form "job-say-"
@@ -56,7 +56,7 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
         <.work task={@record} />
       </div>
       <div class="flex min-w-0 flex-col gap-4">
-        <.facts task={@record} />
+        <.facts task={@record} viewer={@context.actor} />
         <.workspace :if={@record.repository} task={@record} />
       </div>
     </div>
@@ -148,6 +148,7 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
   defp web_source(%{source: source}), do: if(JobHead.web?(source), do: source)
 
   attr(:task, :map, required: true)
+  attr(:viewer, :map, required: true)
 
   defp facts(assigns) do
     ~H"""
@@ -169,14 +170,14 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
           <span :if={is_nil(@task.machine)}>{gettext("No machine yet")}</span>
         </.fact>
         <.fact name={gettext("Created by")}>
-          <.link
+          <PersonLink.name
             :if={@task.made_by_id && @task.made_by_text}
-            navigate={Routes.person_path(@task.made_by_id)}
-            class="text-[#4f4bcc] no-underline"
+            id={@task.made_by_id}
+            name={@task.made_by_text}
+            viewer={@viewer}
+            link_class="text-[#4f4bcc] no-underline"
             data-testid="job-maker"
-          >
-            {@task.made_by_text}
-          </.link>
+          />
           <span :if={!(@task.made_by_id && @task.made_by_text)}>{maker(@task)}</span>
         </.fact>
         <.fact :if={@task.vouched_at} name={gettext("Work from outside")}>
@@ -462,7 +463,7 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
           {JobWords.answered_by(request)}
         </span>
         <span class={["text-right text-[11px] text-[#6f6d68]", Components.mono_font()]}>
-          {RunRows.ago(request.inserted_at)}
+          {WorkflowParts.ago(request.inserted_at)}
         </span>
       </button>
       <div :if={@job.more?} class="flex border-t border-[#f0efea] p-3"><.earlier /></div>

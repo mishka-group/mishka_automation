@@ -17,14 +17,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   The page is thin. The list is `MishkaAutomation.Workflow`'s gervaz table (its templates draw
   the design); the page owns the address, in #28's own parameters (`q`, `project`, `owner`,
-  `level`, `trigger`, `version`, `state`, `view`, `scope`, `page`, `per`), which every control of the list
+  `level`, `trigger`, `version`, `state`, `sort`, `view`, `scope`, `page`, `per`), which every control of the list
   changes and the table reads back (`MishkaCmsCoreWeb.Live.Admin.UrlNames`). `view` is the
   table's template: the table's own switcher hands its press to the page
   (`{:view_picked, name}`, `MishkaAutomationWeb.Templates.WorkflowParts.view_picked/2`), and a
   filter, a search, a state chip or Clear keep it. A Board column's "<n> more" is the table's own
-  (`"load_more_group"`): it adds the column's next cards in place and leaves the address as it is. It asks before it
-  acts (`MishkaCmsCoreWeb.Live.Admin.Ask`, with a reason where #28 asks why), opens the forms in
-  windows (`MishkaCmsCoreWeb.Live.Admin.Windows`; the bulk "Lower the level" and "Move" are the
+  (`"load_more_group"`): it adds the column's next cards in place and leaves the address as it is.
+  `scope=archived` is the table's archived view (`url_state` `archive_status`), always drawn as lanes.
+
+  `sort` is what the lanes are sorted by and which way (`changed`, `changed:asc`;
+  `MishkaAutomation.Workflow.Page.Lanes.order/2`), the newest first when it is left out or names no
+  order. It is no filter, so Clear keeps it, and so does the Board, whose columns are the states and
+  show no order.
+
+  The page asks before it acts (`MishkaCmsCoreWeb.Live.Admin.Ask`, with a reason where #28 asks why),
+  opens the forms in windows (`MishkaCmsCoreWeb.Live.Admin.Windows`; the bulk "Lower the level" and "Move" are the
   gervaz forms `MishkaAutomation.Workflow.Page.LowerManyForm` and `MoveForm`, whose answer the page
   acts on) and says what happened in toasts with Undo
   (`MishkaGervaz.Toast`). The rows follow their workflows and runs live through the table's own
@@ -81,7 +88,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   }
 
   alias MishkaAutomation.Project.Own
-  alias MishkaAutomation.Workflow.Page.{LowerManyForm, MoveForm}
+  alias MishkaAutomation.Workflow.Page.{Lanes, LowerManyForm, MoveForm}
   alias MishkaAutomation.Workflow.StarterPermission
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.{Design, Helpers, PageFilters, Pickers, Routes}
@@ -89,8 +96,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.{Actions, BulkBand}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, UrlNames, Windows}
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -102,16 +110,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   @new_window "new-workflow-window"
   @run_window "run-window"
   @bulk_window "bulk-window"
-  @params ~w(q project owner level trigger version state view scope page per)
+  @params ~w(q project owner level trigger version state sort view scope page per)
   @filters ~w(q project owner level trigger version state)
   @form_filters ~w(q level trigger version)
   @names [
     prefix: "wf",
-    filters: [:q, :project, :owner, :level, :trigger, :version, :state, :scope],
+    filters: [:q, :project, :owner, :level, :trigger, :version, :state],
     template: {"view", %{"lanes" => :workflow_lanes, "board" => :workflow_board}},
     page: "page",
     page_size: "per",
-    defaults: %{"scope" => "active", "view" => "lanes"}
+    others: [archive_status: {"scope", %{"archived" => :archived}}],
+    defaults: %{"view" => "lanes"}
   ]
   @views %{workflow_lanes: "lanes", workflow_board: "board"}
 
@@ -130,6 +139,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:site_count, length(SiteState.get_active_sites()))
       |> assign(:new_defaults, new_defaults(user, user.site_id))
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach(params: ["new"])
       |> Toast.attach()
       |> BulkBand.attach()
       |> MishkaAutomationWeb.Live.tables(
@@ -147,7 +157,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   @impl true
   def handle_params(params, uri, socket) do
     own = Params.address(params, @params, ~w(project owner))
-    url_state = UrlNames.decode(own, uri, Workflow, @names)
+    # Written each time: a table that is given no order keeps the one it has.
+    drawn = drawn(own)
+    url_state = drawn |> UrlNames.decode(uri, Workflow, @names) |> Map.put(:sort, sort(drawn))
 
     new_socket =
       socket
@@ -181,6 +193,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp open_new(socket, _params), do: socket
 
+  # The archived ones are lanes whatever view the address names: the Board has no column for them.
+  defp drawn(%{"scope" => "archived"} = params), do: Map.put(params, "view", "lanes")
+  defp drawn(params), do: params
+
+  # The Board's columns are the states, the newest first in each.
+  defp sort(%{"view" => "board"}), do: nil |> Lanes.order(true) |> Lanes.sort()
+  defp sort(params), do: params |> order(params["sort"]) |> Lanes.sort()
+
+  defp order(params, words), do: Lanes.order(words, params["scope"] != "archived")
+
   defp start_with(defaults, new) when new in ["empty", "describe"],
     do: Map.put(defaults, :start_with, new)
 
@@ -194,8 +216,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   def handle_event("filter", params, socket),
     do: {:noreply, patch(socket, PageFilters.changes(params, @form_filters))}
 
-  def handle_event("scope", %{"scope" => scope}, socket) when scope in ["active", "archived"],
-    do: {:noreply, patch(socket, %{"scope" => scope})}
+  def handle_event("sort", %{"sort" => words}, socket) do
+    order = order(socket.assigns.params, words)
+    {:noreply, patch(socket, %{"sort" => Lanes.order_word(order)})}
+  end
+
+  def handle_event("scope", %{"scope" => "active"}, socket),
+    do: {:noreply, patch(socket, %{"scope" => "active"})}
+
+  # An archived workflow has no shown state, so a picked chip would hide them all.
+  def handle_event("scope", %{"scope" => "archived"}, socket),
+    do: {:noreply, patch(socket, %{"scope" => "archived", "state" => nil})}
 
   def handle_event("chip", %{"state" => state}, socket) do
     picked = if socket.assigns.params["state"] == state, do: nil, else: state
@@ -205,7 +236,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   def handle_event("clear", _params, socket),
     do: {:noreply, patch(socket, Map.new(@filters, &{&1, nil}))}
 
-  def handle_event("per", %{"per" => per}, socket) when per in ["20", "50"],
+  def handle_event("per", %{"per" => per}, socket) when is_binary(per),
     do: {:noreply, patch(socket, %{"per" => per})}
 
   def handle_event("page", %{"page" => page}, socket),
@@ -252,13 +283,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
         {:noreply, socket}
     end
   end
-
-  # Escape reaches every window of the page, the hidden ones too: with nothing picked it is not this one's.
-  def handle_event("bulk_cancel", _params, %{assigns: %{picked: nil}} = socket),
-    do: {:noreply, socket}
-
-  def handle_event("bulk_cancel", _params, socket),
-    do: {:noreply, socket |> Windows.close(@bulk_window) |> assign(:picked, nil)}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
@@ -310,7 +334,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   def handle_info({:site_picked, Workflow, site_id}, socket) do
     defaults =
       socket.assigns.new_defaults
-      |> Map.merge(site_defaults(socket.assigns.current_user, site_id))
+      |> Map.merge(site_defaults(socket.assigns.current_user, site_id, filtered(socket)))
       |> Map.put(:drafter, Drafter.ready(site_id))
 
     if defaults.project_id,
@@ -493,9 +517,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           count: length(workflows)
         ),
       body:
-        gettext(
-          "They leave this list and start nothing. Their runs are kept, and you can restore them."
-        ) <>
+        archive_body(Enum.any?(workflows, &((&1.run_count || 0) > 0))) <>
           Actions.ended_with(workflows) <>
           Actions.run_by(socket, workflows) <> in_background_sentence(workflows),
       tone: :danger,
@@ -536,6 +558,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     |> update(:form_round, &(&1 + 1))
     |> Windows.open(@bulk_window)
   end
+
+  defp archive_body(true),
+    do:
+      gettext(
+        "They leave this list and start nothing. Their runs are kept, and you can restore them."
+      )
+
+  defp archive_body(false),
+    do: gettext("They leave this list and start nothing. You can restore them.")
 
   defp bulk_answered(socket, kind, answer) do
     case socket.assigns.picked do
@@ -818,7 +849,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
         class="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f2f1fc] px-1.5 text-[11px] font-extrabold text-[#4f4bcc]"
         data-testid="workflows-more-filters-on"
       >
-        {@on}
+        {Localized.number(@on)}
       </span>
     </button>
     <div id="workflows-more-filters" class="contents max-[640px]:hidden [&>div>div]:min-w-0">
@@ -862,7 +893,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           &%{
             id: &1.id,
             label: Pickers.seen_project(&1, %{current_user: user}),
-            name: &1.name,
+            name: Pickers.project_name(&1),
             site_id: &1.site_id
           }
         ),
@@ -874,7 +905,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   # What the New workflow form offers on the site it works in: whether the site has a project the
   # person may make a workflow in (else it names a new one), and whether they may make one. A site
   # admin's form knows its site at once; a master's once a site is picked in it.
-  defp new_defaults(user, site_id) do
+  defp new_defaults(user, site_id, filtered \\ nil) do
     base = %{
       new_project: Project.default_name(),
       owner_id: user.id,
@@ -883,14 +914,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
     case site_id do
       nil -> Map.put(base, :gallery, Pickers.gallery(user, nil))
-      site_id -> Map.merge(base, site_defaults(user, site_id))
+      site_id -> Map.merge(base, site_defaults(user, site_id, filtered))
     end
   end
 
   # Read each time the form opens and each time a master picks a site, so a project made since
   # (by the first workflow, or on the Projects page) is picked, never named again as a new one.
-  defp site_defaults(user, site_id) do
-    project = Pickers.default_project(user, site_id)
+  # A list that shows one project offers that one first.
+  defp site_defaults(user, site_id, filtered) do
+    project =
+      (filtered && Pickers.default_project(user, site_id, [filtered])) ||
+        Pickers.default_project(user, site_id)
+
     first? = project == nil and not Project.any?(site_id)
 
     %{
@@ -904,6 +939,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     }
   end
 
+  defp filtered(%{assigns: %{params: params}}), do: Params.uuid(params["project"])
+  defp filtered(_before_the_address), do: nil
+
   # The site has projects, and none is theirs: one more "General" could not be told from the first.
   defp new_project(_user, true), do: Project.default_name()
 
@@ -911,7 +949,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     do: "#{Project.default_name()} (#{user |> People.display() |> String.slice(0, 40)})"
 
   defp fresh_defaults(%{assigns: %{current_user: user, new_defaults: was}} = socket) do
-    defaults = new_defaults(user, was[:site_id] || user.site_id)
+    defaults = new_defaults(user, was[:site_id] || user.site_id, filtered(socket))
     assign(socket, :new_defaults, Map.put(defaults, :drafter, Drafter.ready(was[:site_id])))
   end
 

@@ -27,7 +27,7 @@ The Automation checkout builds against the siblings as path dependencies (`mishk
 2. **Library pager and Used by**: the Tools and Workflows pagers show a window of pages on one
    line; a tool's default is one control with the rule's lock inside; Used by lists workflows and
    agents (`-hubfix3.md`, item 8; ADR 0030).
-3. **The MCP hub guide** (`docs/artifacts/mcp-hub-guide`, slug `mcp-hub-guide`): an illustrated
+3. **The MCP hub guide** (`docs/artifacts/archive/mcp-hub-guide`, slug `mcp-hub-guide`): an illustrated
    first-day guide, published privately to the owner as an artifact. The folder is the source;
    pictures are `.webp` under `images/`.
 4. **Open to agents**: the hub section the builder adds on `"dashboard:page_parts"` and the one

@@ -38,6 +38,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.team")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :team})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Bot, BotHold, BotItem, BotTeam, ChannelRoom, Scope, Topics}
@@ -56,10 +57,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
     Words
   }
 
-  alias MishkaAutomationWeb.{Components, Leave, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, RecordSite, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, UrlNames, Windows}
+
+  alias MishkaCmsCoreWeb.Live.Admin.{
+    Ask,
+    Leave,
+    LivePage,
+    PageParts,
+    RecordPage,
+    UrlNames,
+    Windows
+  }
+
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.bot_team_page()
@@ -84,7 +95,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
       |> assign(may_write?: Page.may_write?(user))
       |> Ask.attach()
       |> Windows.attach(inline: [TeamTabs.settings_form()], start_over: :form_round)
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> Holds.attach(&load/1)
       |> ItemActs.attach("team-mail-table", &load/1)
@@ -416,7 +427,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
     <div class="flex flex-col gap-4" data-testid="automation-team-page">
       <RecordPage.not_here
         title={gettext("This team is not here")}
-        text={gettext("It may belong to another site, or the address may be wrong.")}
+        text={
+          RecordSite.why(
+            @current_user,
+            gettext("It may belong to another site, or the address may be wrong.")
+          )
+        }
         back={gettext("Back to Bots")}
         navigate={Routes.bots_path()}
         testid="team-not-here"
@@ -596,7 +612,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
       />
       <ItemActs.window act={@item_act} user={@reader} />
       <Levels.window act={@level_act} user={@reader} />
-      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

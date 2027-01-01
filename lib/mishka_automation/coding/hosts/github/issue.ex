@@ -11,7 +11,12 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
   | Outcome | When |
   |---|---|
   | `ok` | it was read |
+  | `changed` | it is closed, or its words are not those of `seen` any more; `why` says which |
   | `none` | the run names no issue, so GitHub is not asked |
+
+  `seen` is the seal an earlier step read its title and text under
+  (`MishkaAutomation.Coding.Hosts.GitHub.NewIssue`). With it, a step after a person's yes acts only on the
+  words the person saw. It costs one call more.
 
   What it hands on is what anyone may have written. `outside` says whether somebody who does not belong to
   the repository wrote the issue or a comment of it: a Coding agent step takes that as its "words from
@@ -20,7 +25,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
 
   It signs in with a connection of the kind `github`
   (`MishkaAutomation.Coding.Hosts.GitHub.Token`), and each call is kept on the connection's page. A try in
-  the sandbox reads for real, and takes a sample while the connection is not there.
+  the sandbox reads for real, and takes a sample while the connection is not there or the repository
+  has no such issue.
   """
 
   use MishkaAutomation.StepType,
@@ -36,13 +42,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Coding.Hosts.GitHub.{Repository, Signed}
+  alias MishkaAutomation.Coding.Repositories
   alias MishkaAutomation.Connection.Missing
-  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.Helpers
-
-  # The letters that go on: a value of a Coding agent step holds 20 000.
-  @most 20_000
 
   defmodule Settings do
     @moduledoc "The connection, the repository and the issue."
@@ -64,6 +67,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
         enforce: true,
         derives: "sanitize(trim) validate(string, not_empty, max_len=300)",
         doc: "Its number, such as `12`, or its address on GitHub."
+
+      field :seen, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=300])",
+        doc: "The seal its words had when they were looked at. Empty reads it as it is."
     end
   end
 
@@ -88,12 +95,22 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
       field :outside, boolean(),
         derives: "validate(optional=[boolean])",
         doc: "Whether somebody who does not belong to the repository wrote some of it."
+
+      field :why, String.t(),
+        derives: "validate(optional=[string])",
+        doc: "On `changed`: what changed."
     end
   end
 
   @impl StepType
   @doc "The issue."
   def output, do: Output
+
+  @impl StepType
+  @doc "`changed` is an outcome only of a step that names the words it saw (`seen`)."
+  def outcomes_of(%{seen: seen}) when seen not in [nil, ""], do: ["ok", "changed", "none"]
+  def outcomes_of(%{"seen" => seen}) when seen not in [nil, ""], do: ["ok", "changed", "none"]
+  def outcomes_of(_settings), do: ["ok", "none"]
 
   @impl StepType
   def asked_by, do: "GitHub, issue, ticket, bug report, comments, pull request text"
@@ -104,7 +121,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
     do: %{
       connection: gettext("Connection"),
       repository: gettext("Repository"),
-      issue: gettext("Issue")
+      issue: gettext("Issue"),
+      seen: gettext("Only while its words are")
     }
 
   @impl StepType
@@ -121,26 +139,33 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
 
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do
-    issue = settings.issue |> Helpers.written(Map.get(params, :input) || %{}) |> String.trim()
+    data = Map.get(params, :input) || %{}
+    issue = settings.issue |> Helpers.written(data) |> String.trim()
+    seen = seen(settings.seen, data)
 
     cond do
       issue == "" ->
         {:ok, %{outcome: "none", output: %{}}}
 
       context[:sandbox] == true and Missing.missing?(settings.connection, context[:site_id]) ->
-        {:ok, sampled(settings)}
+        {:ok, sampled(settings, not_connected(settings.connection))}
 
       true ->
-        read(settings, issue, context)
+        read(settings, issue, seen, context)
     end
   end
 
-  defp sampled(%{connection: name, repository: repository}) do
-    said =
+  # A seal the run does not hold is none that fits, so nothing is done on it.
+  defp seen(seen, _data) when seen in [nil, ""], do: nil
+  defp seen(seen, data), do: seen |> Helpers.written(data) |> String.trim()
+
+  defp not_connected(name),
+    do:
       plain("default", gettext_noop("A sample answer: \"{$name}\" is not connected yet."),
         name: name
       )
 
+  defp sampled(%{repository: repository}, said) do
     %{
       outcome: "ok",
       output: %{
@@ -156,36 +181,65 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
     }
   end
 
-  defp read(settings, issue, context) do
-    with {:ok, {number, work}} <- Signed.ask(settings, context, &asked(&1, settings, issue)) do
-      {:ok,
-       %{
-         outcome: "ok",
-         output: %{
-           "number" => String.to_integer(number),
-           "title" => work.title |> Lines.received_text() |> String.slice(0, 300),
-           "body" => cut(work.body),
-           "comments" => comments(work.comments),
-           "url" => work.url,
-           "outside" => work.outside?
-         }
-       }}
+  defp read(settings, issue, seen, context) do
+    case Signed.ask(settings, context, &asked(&1, settings, issue, seen, context)) do
+      {:ok, {:not_there, number}} ->
+        {:ok, sampled(settings, Signed.no_such(settings.repository, number))}
+
+      {:ok, answer} ->
+        {:ok, said(answer)}
+
+      {:error, failure} ->
+        {:error, failure}
     end
   end
 
-  defp asked(client, %{repository: repository}, issue) do
+  defp said({:changed, why}), do: %{outcome: "changed", output: %{"why" => why}}
+
+  defp said({number, work}) do
+    words = Repositories.words(work)
+
+    %{
+      outcome: "ok",
+      output: %{
+        "number" => String.to_integer(number),
+        "title" => words.title,
+        "body" => words.body,
+        "comments" => words.comments,
+        "url" => words.url,
+        "outside" => words.outside?
+      }
+    }
+  end
+
+  defp asked(client, %{repository: repository}, issue, seen, context) do
     with {:ok, number} <- Repository.number(client.connection, repository, issue),
-         {:ok, work} <- Repository.work(client, repository, number),
-         do: {:ok, {number, work}}
+         {:ok, read} <-
+           client
+           |> work(repository, number, seen)
+           |> Signed.in_a_try(client, repository, context) do
+      {:ok, if(read == :not_there, do: {:not_there, number}, else: read)}
+    end
   end
 
-  # The newest ones stay when there are more letters than go on.
-  defp comments(comments) do
-    comments
-    |> Enum.map_join("\n\n", &"#{&1.by}:\n#{&1.text}")
-    |> Lines.received_text()
-    |> String.slice(-@most..-1//1)
+  defp work(client, repository, number, seen) do
+    with :same <- same(client, repository, number, seen),
+         {:ok, work} <- Repository.work(client, repository, number) do
+      {:ok, {number, work}}
+    else
+      {:changed, _why} = changed -> {:ok, changed}
+      {:error, failure} -> {:error, failure}
+    end
   end
 
-  defp cut(text), do: text |> Lines.received_text() |> String.slice(0, @most)
+  defp same(_client, _repository, _number, nil), do: :same
+
+  defp same(client, repository, number, seen) do
+    case Repository.opened(client, repository, String.to_integer(number)) do
+      {:ok, %{open?: false}} -> {:changed, gettext("It is closed already.")}
+      {:ok, %{seal: ^seen}} -> :same
+      {:ok, _other_words} -> {:changed, gettext("Its words changed since they were looked at.")}
+      {:error, failure} -> {:error, failure}
+    end
+  end
 end

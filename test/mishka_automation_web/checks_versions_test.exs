@@ -45,12 +45,6 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
     settled(view)
   end
 
-  defp settled(view) do
-    _first = render_async(view)
-    _then = render_async(view)
-    view
-  end
-
   defp loop(view, key), do: element(view, "[data-testid=checks-loop-#{key}]")
 
   defp count(view, key),

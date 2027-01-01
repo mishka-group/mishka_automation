@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.People.Parts do
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.People.Page
+  alias MishkaCmsCore.Localized
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
   @title "m-0 text-base font-semibold tracking-[-0.01em] text-[#17161a]"
@@ -107,6 +108,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           label: gettext("Cards waiting"),
           value: assigns.stats.waiting,
           note: waiting_note(assigns.stats),
+          help: gettext("Every open card of the site, whoever may answer it."),
           icon: "user",
           tone: :a
         },
@@ -132,6 +134,7 @@ defmodule MishkaAutomationWeb.People.Parts do
       <div
         :for={tile <- @tiles}
         class={[card(), "flex items-center gap-3 px-4 py-3.5"]}
+        title={tile[:help]}
         data-testid={"people-stat-#{tile.key}"}
       >
         <span class={[
@@ -147,7 +150,7 @@ defmodule MishkaAutomationWeb.People.Parts do
             Components.space_font()
           ]}>
             <span class="mk-tick" id={"people-tick-#{tile.key}-#{tile.value}"} data-role="value">
-              {tile.value}
+              {(is_integer(tile.value) && Localized.number(tile.value)) || tile.value}
             </span>
             <Components.sample_chip :if={tile[:sample]} title={tile.sample} />
           </div>
@@ -632,7 +635,9 @@ defmodule MishkaAutomationWeb.People.Parts do
           "mt-[3px] text-xl font-semibold tracking-[-0.02em] text-[#17161a]",
           Components.space_font()
         ]}>
-          <span data-role="value">{tile.value}</span>
+          <span data-role="value">
+            {(is_integer(tile.value) && Localized.number(tile.value)) || tile.value}
+          </span>
         </div>
         <div class="text-[11px] font-medium text-[#6f6d68]">{tile.note}</div>
       </div>
@@ -908,6 +913,11 @@ defmodule MishkaAutomationWeb.People.Parts do
   attr(:person, :map, required: true)
   attr(:answer_time, :any, default: nil)
 
+  attr(:only_read, :integer,
+    default: 0,
+    doc: "the cards that reach them too, which they can neither answer nor end"
+  )
+
   def has_to_answer(assigns) do
     assigns = assign(assigns, :first, first(assigns.person))
 
@@ -982,9 +992,30 @@ defmodule MishkaAutomationWeb.People.Parts do
       >
         {gettext("Show more")}
       </button>
+      <p
+        :if={@only_read > 0}
+        class="mt-2.5 text-[11.5px] font-medium text-[#6f6d68]"
+        data-testid="person-only-read"
+      >
+        {only_read_text(@person, @only_read)}
+      </p>
     </section>
     """
   end
+
+  defp only_read_text(%{me?: true}, count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 more you can only read}}\n* {{{$count} more you can only read}}",
+        count: count
+      )
+
+  defp only_read_text(_person, count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 more they can only read}}\n* {{{$count} more they can only read}}",
+        count: count
+      )
 
   # The reader's own cards are their deck (`mine`); another person's deck is theirs alone to open,
   # so the link opens the decisions and each card above opens itself.
@@ -1255,7 +1286,7 @@ defmodule MishkaAutomationWeb.People.Parts do
               Components.card_mode(:cell)
             ]}>
               <Components.card_label>{gettext("Runs")}</Components.card_label>
-              {workflow.runs}
+              {Localized.number(workflow.runs)}
             </span>
           </.link>
         </div>

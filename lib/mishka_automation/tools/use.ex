@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Tools.Use do
 
   A call is one step's visit: a call that waited for a person or was tried again goes on in a new
   row of the same piece (`MishkaAutomation.StepRun` `superseded?`), and only its last row counts.
-  The day is UTC. `numbers/3` counts every site at once for a master on All sites; the others
+  The day is the site's (`MishkaAutomation.SiteClock`). `numbers/3` counts every site at once for a master on All sites; the others
   read one site, and a site of nil has nothing to count there.
 
   ## Telemetry
@@ -50,6 +50,7 @@ defmodule MishkaAutomation.Tools.Use do
 
   alias MishkaAutomation.{Bot, Bots, HubCall, HubClient, People, StepRun, Workflow}
   alias MishkaAutomation.Helpers.Reads
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.StepType.Page.Numbers.Median
   alias MishkaAutomation.Workflow.Readable
 
@@ -140,7 +141,7 @@ defmodule MishkaAutomation.Tools.Use do
   def library([], _site_id, _now), do: %{}
 
   def library(names, site_id, now) do
-    today = day(now)
+    today = SiteClock.day_start(site_id, now)
 
     steps =
       StepRun
@@ -217,7 +218,7 @@ defmodule MishkaAutomation.Tools.Use do
     week = DateTime.add(now, -7, :day)
 
     from = min_time(first, week)
-    today = day(now)
+    today = SiteClock.day_start(scope, now)
 
     steps =
       StepRun
@@ -344,7 +345,7 @@ defmodule MishkaAutomation.Tools.Use do
     do: {:ok, %{workflows: [], count: 0, tool_steps: 0, ai_steps: 0}}
 
   def used_by(name, site_id, limit, now) do
-    today = day(now)
+    today = SiteClock.day_start(site_id, now)
     opts = [tenant: site_id, authorize?: false]
     of_today = Ash.Expr.expr(tool == ^name and inserted_at >= ^today)
     query = holding(name, site_id)
@@ -558,7 +559,7 @@ defmodule MishkaAutomation.Tools.Use do
     |> Ash.Query.limit(@per)
     |> Ash.read(tenant: site_id, authorize?: false)
     |> case do
-      {:ok, step_runs} -> {:ok, step_runs |> Enum.map(&call/1) |> with_masters(viewer)}
+      {:ok, step_runs} -> {:ok, step_runs |> Enum.map(&call/1) |> with_names(viewer)}
       {:error, error} -> {:error, error}
     end
   end
@@ -601,7 +602,7 @@ defmodule MishkaAutomation.Tools.Use do
     |> Ash.Query.limit(@per)
     |> Ash.read(tenant: site_id, authorize?: false)
     |> case do
-      {:ok, hub_calls} -> {:ok, hub_calls |> Enum.map(&hub_call/1) |> with_masters(viewer)}
+      {:ok, hub_calls} -> {:ok, hub_calls |> Enum.map(&hub_call/1) |> with_names(viewer)}
       {:error, error} -> {:error, error}
     end
   end
@@ -635,12 +636,12 @@ defmodule MishkaAutomation.Tools.Use do
   defp account(id, %{email: email} = person) when not is_nil(email), do: {:account, id, person}
   defp account(id, _unread), do: {:account, id, nil}
 
-  defp with_masters(calls, viewer) do
-    masters = People.masters(for %{acts_as: {:account, id, nil}} <- calls, uniq: true, do: id)
+  defp with_names(calls, viewer) do
+    accounts = People.accounts(for %{acts_as: {:account, id, nil}} <- calls, do: id)
 
     Enum.map(calls, fn
       %{acts_as: {:account, id, person}} = call ->
-        %{call | acts_as: {:person, People.name(person, id, viewer, masters)}}
+        %{call | acts_as: {:person, People.name(person, id, viewer, accounts)}}
 
       call ->
         call
@@ -691,8 +692,6 @@ defmodule MishkaAutomation.Tools.Use do
       {:error, _error} -> inspect(data, pretty: true, limit: 50)
     end
   end
-
-  defp day(now), do: DateTime.new!(DateTime.to_date(now), ~T[00:00:00])
 
   defp hour_start(now), do: %{now | minute: 0, second: 0, microsecond: {0, 6}}
 end

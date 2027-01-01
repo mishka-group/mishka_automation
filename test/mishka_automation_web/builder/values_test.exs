@@ -87,6 +87,31 @@ defmodule MishkaAutomationWeb.Builder.ValuesTest do
              graph |> Values.earlier("first_note") |> Enum.find(&(&1.path =~ ".status"))
   end
 
+  test "each input the workflow declares is offered by its name, before the whole of it" do
+    inputs = [
+      %{"name" => "title", "label" => "Title", "type" => "string"},
+      %{"name" => "count", "type" => "integer", "help" => "How many"},
+      %{"name" => "tags", "type" => "list"},
+      %{"name" => ""}
+    ]
+
+    values =
+      @draft
+      |> Map.put("inputs", %{"fields" => inputs})
+      |> graph()
+      |> Values.earlier("first_note")
+
+    assert [
+             %{path: "input.title", kind: "text", doc: "Title"},
+             %{path: "input.count", kind: "number", doc: "How many"},
+             %{path: "input.tags", kind: "[…]"},
+             %{path: "input"},
+             %{path: "run.number"} | _steps
+           ] = values
+
+    assert Values.words(hd(values)) == "input.title"
+  end
+
   test "Gives to later steps names each field of the step type's output under the step's id" do
     node = Graph.get(graph(@draft), "fetch")
 

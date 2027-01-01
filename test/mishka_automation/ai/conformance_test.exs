@@ -100,6 +100,18 @@ defmodule MishkaAutomation.AI.ConformanceTest do
   defp states(%Outcome{results: results}), do: Map.new(results, &{&1.key, &1.state})
 
   describe "on the stand-in" do
+    test "no chat at the address is read from the status, not from the provider's words", ctx do
+      for {status, chat?} <- [{404, false}, {405, false}, {501, false}, {400, true}] do
+        %{provider: provider, stand_in: stand_in} = provider!(ctx, [])
+        said = {:status, status, [], "The provider answered 404: Not here."}
+        AIStandIn.add!(stand_in, List.duplicate(said, 20))
+
+        %Outcome{outcome: :failed, results: [text | _others]} = run(ctx, provider)
+        assert %{key: "text", state: :failed, chat?: ^chat?} = text
+        assert text.sentence =~ "It answers no chat at this address" != chat?
+      end
+    end
+
     test "every check passes, the marks land and each call keeps its usage row", ctx do
       %{provider: provider, models: %{"stand-in-small" => model}, stand_in: stand_in} =
         provider!(ctx, session_header: "x-session")

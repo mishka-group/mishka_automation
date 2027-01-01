@@ -77,9 +77,9 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
       assert unmarked(note.title) =~ "OpenAI and Google did not pass"
 
       said = said(note)
-      assert said[ctx.anthropic.name] =~ "22 Dec, 2 of 2 models passed"
-      assert said[ctx.openai.name] =~ "21 Dec, 1 of 2 models passed"
-      assert said[ctx.google.name] =~ "20 Dec: The provider refused the key."
+      assert said[ctx.anthropic.name] =~ "Dec 22, 2 of 2 models passed"
+      assert said[ctx.openai.name] =~ "Dec 21, 1 of 2 models passed"
+      assert said[ctx.google.name] =~ "Dec 20: The provider refused the key."
     end
 
     test "it is green once each one that is on passed; one turned off is not asked", ctx do
@@ -96,7 +96,7 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
       ended!(ctx, ctx.openai, "passed", "2026-12-21T09:00:00.000000Z")
       passed = note(ctx)
       assert passed.ok?
-      assert unmarked(passed.title) =~ "The provider test passed 22 Dec"
+      assert unmarked(passed.title) =~ "The provider test passed Dec 22"
       refute Map.has_key?(said(passed), ctx.google.name)
     end
   end
@@ -397,6 +397,73 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     assert %{row: row, keys: [%{connection: connection}]} = Providers.find(ctx.site.id, slug)
     assert {row.base_url, connection.base_url} == {moved.address, moved.address}
     assert sealed(ctx.site, connection) == second
+  end
+
+  for person <- [:site_admin, :master] do
+    test "as a #{person}: a key the site holds for the same host serves a second provider there",
+         ctx do
+      MishkaAutomation.Test.AI.key_check()
+      actor = person(unquote(person), ctx)
+      save = &ProviderKeys.save(actor, ctx.site.id, &1)
+      key = "lk-test-not-a-real-key-07"
+      typed = %{provider: "local", face: "address", model: "our-model-1", unattended: true}
+      address = "http://localhost:4998/v1"
+
+      assert {:ok, %{slug: first}} =
+               save.(Map.merge(typed, %{address: address, address_key: key}))
+
+      assert [%{connection: connection}] = Providers.find(ctx.site.id, first).keys
+
+      # Offered for its own host alone.
+      held = ProviderKeys.held(actor, ctx.site.id)
+      ids = &(held |> ProviderKeys.held_for(&1) |> Enum.map(fn one -> one.id end))
+      assert ids.("http://localhost:4998/other") == [connection.id]
+      assert {ids.("http://localhost:4997/v1"), ids.(""), ids.(nil)} == {[], [], []}
+
+      second = %{
+        provider: "openai_compatible",
+        face: "address",
+        name: "Our gateway",
+        model: "our-model-2",
+        unattended: true,
+        held_key: connection.id
+      }
+
+      assert {:error, [{:held_key, sentence}]} =
+               save.(Map.put(second, :address, "http://localhost:4997/v1"))
+
+      assert unmarked(sentence) =~ "can't be used for this address"
+      sent = "Bearer " <> key
+      assert_received {:key_checked, "/v1/models", %{"authorization" => ^sent}}
+
+      assert {:ok, %{slug: slug, connection_name: name}} =
+               save.(Map.put(second, :address, "http://localhost:4998/gateway"))
+
+      assert_received {:key_checked, "/gateway/models", %{"authorization" => ^sent}}
+      assert name == to_string(connection.name)
+      assert [%{connection: %{id: same}}] = Providers.find(ctx.site.id, slug).keys
+      assert same == connection.id
+
+      # The second one moves to another host: the first keeps its address and its key.
+      moved = %{
+        provider: slug,
+        face: "replace",
+        why: "Moved",
+        unattended: true,
+        address: "http://localhost:4997/v1",
+        key: "gw-test-not-a-real-key-08"
+      }
+
+      assert {:ok, _saved} = save.(moved)
+      assert [%{connection: own}] = Providers.find(ctx.site.id, slug).keys
+      assert {own.id == connection.id, own.base_url} == {false, moved.address}
+      assert sealed(ctx.site, own) == moved.key
+
+      assert [%{connection: %{base_url: ^address} = kept}] =
+               Providers.find(ctx.site.id, first).keys
+
+      assert sealed(ctx.site, kept) == key
+    end
   end
 
   defp person(:site_admin, ctx), do: ctx.admin

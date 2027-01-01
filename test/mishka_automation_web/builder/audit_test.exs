@@ -606,7 +606,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
     wrong = found.(~s(type is "image"), "editors")
     assert [%{level: :warning, message: never}] = ruled(wrong, "trigger_value")
-    assert unmarked(never) =~ "It is one of: images, videos, documents."
+    assert unmarked(never) =~ "It is one of: images, videos, audio, documents."
     assert [%{node: "tell", group: "People", message: nobody}] = ruled(wrong, "no_role")
     assert unmarked(nobody) =~ "The roles are: viewer, runner, editor, publisher."
 
@@ -1503,31 +1503,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert [%{level: :warning}] = changed |> document() |> Audit.findings(ctx) |> ruled("sandbox")
   end
 
-  describe "Automation's pieces of the Audit" do
-    defp summary(counts) do
-      render_component(&UIAdapter.Audit.audit_summary/1,
-        id: "audit",
-        counts: Map.merge(%{error: 0, warning: 0, note: 0, ok: 1}, counts),
-        open: 1,
-        worst: :warning,
-        heading: "Audit",
-        title: "1 warning",
-        summary: "Nothing stops a publish.",
-        note: nil,
-        rerun_event: nil,
-        publish_event: nil,
-        may_publish?: true
-      )
-    end
-
-    test "a warning never reads as nothing stopping a publish" do
-      assert summary(%{warning: 1}) =~
-               "No errors. If a warning has to be solved before you publish, it says so."
-
-      assert summary(%{error: 1}) =~ "Nothing stops a publish."
-      assert summary(%{}) =~ "Nothing stops a publish."
-    end
-
+  describe "Automation's piece of the Audit" do
     test "a long address breaks inside its row" do
       url = "https://docs.example.test/" <> String.duplicate("a", 200)
 

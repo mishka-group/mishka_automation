@@ -41,6 +41,7 @@ defmodule MishkaAutomation.Channels.Cards do
   alias MishkaAutomation.Channels.{Accounts, CardButtons, CardWords, People, Rules}
   alias MishkaAutomation.Decisions.{Audience, Card, Notices, Settings}
   alias MishkaAutomation.Resources.Preparations.Veiled
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaCmsCore.{Localized, Notify}
 
@@ -380,10 +381,7 @@ defmodule MishkaAutomation.Channels.Cards do
   end
 
   defp at(%{answered_at: at, site_id: site_id}),
-    do:
-      at
-      |> DateTime.shift_zone!(MishkaAutomation.Run.List.zone(site_id))
-      |> Localized.datetime(:yMMMdjm)
+    do: Localized.datetime(at, :yMMMdjm, time_zone: SiteClock.zone(site_id))
 
   @doc "The ids the platform gave the message of `card`, none before it arrived."
   @spec message_ids(ChannelCard.t()) :: [String.t()]

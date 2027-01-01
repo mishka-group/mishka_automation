@@ -52,6 +52,7 @@ defmodule MishkaAutomation.Spend do
   require Ash.Query
 
   alias MishkaAutomation.{Budget, Events, Usage, UsageDay}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Spend.{Prices, Projection, State}
   alias MishkaCmsCore.Accounts.Helper
   alias MishkaInstaller.Event.Hook
@@ -161,7 +162,8 @@ defmodule MishkaAutomation.Spend do
   costs 0 (`:none`). `cut: true` says the call was ended before it answered: its tokens are only those
   the provider had reported, so their cost is the least it was (`:partial`), and with none reported
   its cost is not known (`:none`). `:day` defaults to the site's today (`today/2`); `:at` names another
-  moment. `:cache_write_hour` says how many of the `:cache_write` tokens are kept for an hour, which some makers
+  moment. `:prices`, by `:input`, `:output` and the others, are taken in place of the list's, when a person named them.
+  `:cache_write_hour` says how many of the `:cache_write` tokens are kept for an hour, which some makers
   take more for.
 
   Answers `{:ok, usage}` for a row kept now, `{:ok, :duplicate}` for a key already kept (nothing
@@ -188,7 +190,7 @@ defmodule MishkaAutomation.Spend do
     {cost, cost_from} = attrs |> cost() |> cut(attrs[:cut])
 
     attrs
-    |> Map.drop([:site_id, :at, :cost, :cost_from, :cut, :cache_write_hour])
+    |> Map.drop([:site_id, :at, :cost, :cost_from, :cut, :cache_write_hour, :prices])
     |> Map.put_new_lazy(:day, fn -> today(site_id, Map.get(attrs, :at, DateTime.utc_now())) end)
     |> Map.put_new_lazy(:person_id, fn -> starter(attrs) end)
     |> Map.merge(%{cost: cost, cost_from: cost_from})
@@ -237,7 +239,7 @@ defmodule MishkaAutomation.Spend do
     end
   end
 
-  @doc "What the tokens of `attrs` cost by the price list, as `record/1` prices them; zero for a model it does not know. No query."
+  @doc "What the tokens of `attrs` cost by the price list, as `record/1` prices them; zero for a model it does not know. `:prices` stand in place of the list's. No query."
   @spec price(map()) :: Decimal.t()
   def price(attrs), do: attrs |> Map.drop([:cost]) |> cost() |> elem(0)
 
@@ -266,6 +268,8 @@ defmodule MishkaAutomation.Spend do
 
   defp cut({cost, _from}, true),
     do: {cost, if(is_struct(cost, Decimal) and Decimal.gt?(cost, 0), do: :partial, else: :none)}
+
+  defp prices(%{prices: %{} = prices}), do: {:ok, prices}
 
   defp prices(%{provider: provider, model: model}) when is_binary(provider) and is_binary(model),
     do: listed(LLMDB.model({provider, model}))
@@ -361,17 +365,12 @@ defmodule MishkaAutomation.Spend do
   ## The day
 
   @doc """
-  The site's day at `at` (now by default), in the site's time zone (its triggers' zone,
-  `MishkaAutomation.Run.List.zone/1`): the day a call's spend is counted on and a day's budget
+  The site's day at `at` (now by default), in the site's time zone
+  (`MishkaAutomation.SiteClock`): the day a call's spend is counted on and a day's budget
   ends at its midnight. No query: the zone is read from memory.
   """
   @spec today(String.t() | nil, DateTime.t()) :: Date.t()
-  def today(site_id, at \\ DateTime.utc_now()) do
-    case DateTime.shift_zone(at, MishkaAutomation.Run.List.zone(site_id)) do
-      {:ok, local} -> DateTime.to_date(local)
-      {:error, _unknown_zone} -> DateTime.to_date(at)
-    end
-  end
+  def today(site_id, at \\ DateTime.utc_now()), do: SiteClock.today(site_id, at)
 
   ## The reads
 
@@ -530,6 +529,13 @@ defmodule MishkaAutomation.Spend do
 
   def days(site_id, period) when period in [:day, :month],
     do: days(site_id, {period, today(site_id)})
+
+  @doc "The first moment after `period` on the clock of `site_id`, in UTC: when what it holds goes on."
+  @spec ends_at(String.t() | nil, period()) :: DateTime.t()
+  def ends_at(site_id, period) do
+    %Date.Range{last: last} = days(site_id, period)
+    last |> Date.add(1) |> SiteClock.starts_at(SiteClock.zone(site_id))
+  end
 
   @doc """
   Where `budget` stands once `spent` is spent: `:on_track`, `:near_limit` or `:held`

@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Hub.McpUsers do
   alias MishkaAutomation.People
   alias MishkaAutomationWeb.Hub.McpTabs
   alias MishkaAutomationWeb.Settings.ConnectionCells
+  alias MishkaCmsCore.Localized
 
   @impl true
   def update(assigns, socket) do
@@ -28,7 +29,7 @@ defmodule MishkaAutomationWeb.Hub.McpUsers do
 
     new_socket =
       socket
-      |> assign(:record, view)
+      |> assign(record: view, viewer: assigns.context[:actor])
       |> MishkaGervaz.Messages.assign_async(:users, fn -> {:ok, %{users: McpPage.users(view)}} end)
 
     {:ok, new_socket}
@@ -59,13 +60,13 @@ defmodule MishkaAutomationWeb.Hub.McpUsers do
       >
         <span class="min-w-0 max-[640px]:col-span-2">
           <span class="block truncate text-[13px] font-bold text-[#17161a]">
-            {People.display(row.user)}
+            {People.shown(row.user, @viewer)}
           </span>
           <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
-            {People.address(row.user)}
+            {People.shown_address(row.user, @viewer)}
           </span>
         </span>
-        <span class="text-[13px] font-semibold text-[#17161a]">{row.keys}</span>
+        <span class="text-[13px] font-semibold text-[#17161a]">{Localized.number(row.keys)}</span>
         <span class="text-xs font-medium text-[#3a382f]">
           {(row.last_used_at && ConnectionCells.last_used_text(row.last_used_at)) ||
             gettext("never")}

@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
 
   alias MishkaAutomation.Memory.Stats
   alias MishkaAutomationWeb.Components
+  alias MishkaCmsCore.Localized
 
   @impl true
   def update(assigns, socket) do
@@ -59,7 +60,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
           {gettext("In flight now / cap")}
         </span>
         <span class={["font-bold text-[#17161a]", Components.mono_font()]}>
-          {@in_flight || 0}<span class="font-medium text-[#8a8780]"> / {@cap || gettext("site's")}</span>
+          {Localized.number(@in_flight || 0)}<span class="font-medium text-[#8a8780]"> / {cap(@cap)}</span>
         </span>
         <span
           :if={@share}
@@ -121,6 +122,9 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
 
   defp seconds(ms) when rem(ms, 1000) == 0, do: div(ms, 1000)
   defp seconds(ms), do: ms / 1000
+
+  defp cap(nil), do: gettext("site's")
+  defp cap(cap), do: Localized.number(cap)
 
   defp share(_in_flight, nil), do: nil
   defp share(in_flight, cap) when cap > 0, do: min(round((in_flight || 0) * 100 / cap), 100)

@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Receipts.FarJobs do
   @moduledoc """
-  Hears the jobs of receipts another node keeps (#85).
+  Hears the jobs, and the pages that saw a change, of receipts another node keeps (#85, #350).
 
   The core keeps a receipt on the node that ran the operation. When its job runs on another node, the
   core there does not know the receipt, so its "Job done" stage would wait for ever. The job carries
@@ -15,15 +15,20 @@ defmodule MishkaAutomation.Receipts.FarJobs do
   A job of a receipt this node keeps is the core's own, and is left to it. An attempt that failed and
   is tried again says nothing: only a job that passed, was discarded or was cancelled has an answer.
 
-  The handler runs in the job's process and only reads a map, a memory table and a mailbox's length.
-  A page of another node that saw the change has no such way (`TODO.md`, #350).
+  A page that saw the change on another node is the core's own news there: it sends
+  `[:mishka_cms, :agent, :receipt, :late_elsewhere]` with the receipt's id and the stage, which is
+  handed on the same way. The core sends it for a job too, which this handler has told already.
+
+  The handler runs in the job's or the page's process and only reads a map, a memory table and a
+  mailbox's length.
   """
 
   alias MishkaAutomation.Receipts.Writer
   alias MishkaCmsCore.Agent.Receipt.Stage
   alias MishkaCmsCore.Agent.{Receipts, Stages}
 
-  @events [[:oban, :job, :stop], [:oban, :job, :exception]]
+  @elsewhere [:mishka_cms, :agent, :receipt, :late_elsewhere]
+  @events [[:oban, :job, :stop], [:oban, :job, :exception], @elsewhere]
 
   @doc "Starts hearing for the writer `name`; again does nothing more."
   @spec attach(atom()) :: :ok
@@ -37,6 +42,12 @@ defmodule MishkaAutomation.Receipts.FarJobs do
   def detach(name), do: :telemetry.detach({__MODULE__, name})
 
   @doc false
+  def heard(@elsewhere, _measurements, %{id: id, stage: %{"kind" => kind} = stage}, name)
+      when is_binary(id) and kind != "job_done" do
+    Writer.report(id, stage, name)
+    :ok
+  end
+
   def heard(_event, _measurements, %{job: %{meta: %{"receipt_id" => id}} = job} = meta, name)
       when is_binary(id) do
     with answer when not is_nil(answer) <- answer(meta[:state]),

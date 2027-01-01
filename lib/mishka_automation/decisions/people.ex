@@ -24,6 +24,8 @@ defmodule MishkaAutomation.Decisions.People do
   alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Knowledge.OwnCall
   alias MishkaAutomation.PlainWords
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Accounts.UserPermission
 
   @areas ["admin:dashboard:automation:decision", "admin:dashboard:automation:workflow"]
 
@@ -60,7 +62,7 @@ defmodule MishkaAutomation.Decisions.People do
     |> Ash.Query.calculate(
       :candidate,
       :boolean,
-      expr(id in ^named or ^area_holder() or ^reached(wait_id))
+      expr(id in ^named or ^opens_decisions() or ^reached(wait_id))
     )
     |> Ash.Query.sort(email: :asc, id: :asc)
     |> Ash.read!(authorize?: false, tenant: nil)
@@ -70,14 +72,21 @@ defmodule MishkaAutomation.Decisions.People do
   defp but(query, nil), do: query
   defp but(query, except), do: Ash.Query.filter(query, id != ^except)
 
-  # Who holds the decision or the workflow area, as the CMS's checks match a held name.
-  defp area_holder do
+  @doc """
+  Whether the account of a row of `MishkaCmsCore.Accounts.User` holds the decision or the workflow area
+  of Automation, a master's too, as the CMS's checks match a held name: who may open the page Decisions and
+  so answer a card that names them, as the policies of `MishkaAutomation.Wait`'s `:answer` ask first. It
+  reads the grants themselves, as `MishkaAutomation.Decisions.Audience.holds/2` does: the account's own
+  `permissions` leave out a master's when the reader acts in a site.
+  """
+  @spec opens_decisions() :: Ash.Expr.t()
+  def opens_decisions do
     covering =
       @areas
-      |> Enum.map(&Audience.covers(expr(name), &1))
+      |> Enum.map(&AccessPermissions.covers_expr(expr(permission.name), &1))
       |> Enum.reduce(&expr(^&2 or ^&1))
 
-    expr(exists(permissions, ^covering))
+    expr(exists(UserPermission, user_id == parent(id) and ^covering))
   end
 
   # The members the project of the card's run sends its cards to; a level card has no run.

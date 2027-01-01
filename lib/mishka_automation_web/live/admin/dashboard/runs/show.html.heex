@@ -10,8 +10,11 @@
     :if={is_nil(@run)}
     title={gettext("This run is not here")}
     text={
-      gettext(
-        "It may have been deleted, it belongs to a project you cannot see, or it was a try, which is not kept once its page is closed."
+      RecordSite.why(
+        @current_user,
+        gettext(
+          "It may have been deleted, it belongs to a project you cannot see, or it was a try, which is not kept once its page is closed."
+        )
       )
     }
     back={gettext("Back to Runs")}
@@ -310,6 +313,7 @@
     title={reject_title(@rejecting)}
   />
 
+  <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
   <Ask.window question={@question} />
   <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
 </div>

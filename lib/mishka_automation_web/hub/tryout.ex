@@ -53,6 +53,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   alias MishkaAutomation.Hub.{Rules, ToolVectors}
   alias MishkaAutomationWeb.{Components, Helpers, Routes}
   alias MishkaAutomationWeb.Hub.{Cells, Tried}
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.JS
 
   @shown 3
@@ -217,18 +218,6 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
           Phoenix.LiveView.Socket.t()
   def to_result(socket, target, result),
     do: Helpers.after_submit(socket, target, JS.focus(to: "#" <> result))
-
-  @doc """
-  The page's answer to a refused form (`{:form_failed, id, failure}`): brings the person to its first
-  refused field, which the browser scrolls to. The form's own move ends at the first field, since all
-  of them are the keys of one map.
-  """
-  @spec refused(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
-  def refused(socket, form_id) do
-    target = form_id <> "-form-wrapper"
-    first = "##{target} :not(:has(> [data-invalid]) ~ *) > [data-invalid]"
-    Helpers.after_submit(socket, target, JS.focus_first(to: first))
-  end
 
   defp standing(socket, name) do
     case caller(socket) do
@@ -638,7 +627,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
           data-testid={"hub-more-" <> key}
         >
           {label}
-          <span :if={is_integer(count)} class="ml-0.5 text-[#8a877f]">{count}</span>
+          <span :if={is_integer(count)} class="ml-0.5 text-[#8a877f]">{Localized.number(count)}</span>
         </button>
       </div>
     </section>
@@ -656,6 +645,11 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   attr(:typed, :map, default: %{})
   attr(:key, :string, default: nil, doc: "The kind of key to call with, when the page asks.")
 
+  attr(:notify_dirty, :boolean,
+    default: false,
+    doc: "In a window: typed fields are asked about before it closes."
+  )
+
   @doc """
   The fields of what `tool` takes (`MishkaAutomation.Hub.Page.ToolArgs`). Its buttons stand
   outside it, as `<id>-form`'s submits.
@@ -669,6 +663,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
       current_user={@user}
       submit={:external}
       notify_failed
+      notify_dirty={@notify_dirty}
       defaults={
         %{tool: @tool, site_id: @site_id, keys: @keys, args: @typed}
         |> Map.merge((@key && %{key: @key}) || %{})

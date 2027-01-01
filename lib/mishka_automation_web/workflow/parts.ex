@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.Builder.{Publishing, WhatChanged}
   alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.Spend.Words
@@ -26,7 +26,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   alias MishkaAutomationWeb.StepType.Parts, as: StepTypeParts
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.UIAdapter
-  alias MishkaAutomationWeb.Workflow.{Actions, Page, Sample, StepChecks}
+  alias MishkaAutomationWeb.Workflow.{Actions, Page, StepChecks, Uses}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{RecordPage, Windows}
   alias MishkaGervaz.UIAdapters.Tailwind
   alias Phoenix.LiveView.JS
@@ -71,7 +72,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   @doc """
   The buttons right of the title (#56): Run now and Pause for a workflow that runs, Turn on again
   for a paused one, Open the builder and Publish for a draft, else Edit in the builder, with Publish
-  while it has changes that are not live; an archived one has only Restore. `may` says what the person's role lets them do (`:run`, `:edit`,
+  while it has changes that are not live; an archived one has only Restore, which on a phone is in its
+  banner alone (`banner/1`), as Turn on again is. `may` says what the person's role lets them do (`:run`, `:edit`,
   `:publish`); with a `refusal` (`MishkaAutomationWeb.Workflow.Actions.start_refusal/2`) Run now
   cannot be pressed and says why.
   """
@@ -86,6 +88,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       variant={:primary}
       icon="refresh"
       phx-click="restore"
+      class={Components.wide_only()}
       data-testid="workflow-restore"
     >
       {gettext("Restore")}
@@ -215,7 +218,9 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             data-testid={"phone-tab-#{tab.key}"}
           >
             {tab.label}
-            <span :if={tab.count not in [nil, 0]} class="ml-1 text-[#6f6d68]">{tab.count}</span>
+            <span :if={tab.count not in [nil, 0]} class="ml-1 text-[#6f6d68]">
+              {Localized.number(tab.count)}
+            </span>
           </button>
         </RecordPage.more>
       </div>
@@ -545,17 +550,18 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     """
   end
 
-  def banner(%{banner: %{kind: :paused}} = assigns) do
-    assigns = styled(assigns)
+  def banner(%{banner: %{kind: kind}} = assigns) when kind in [:paused, :archived] do
+    {icon, event, verb} = rests(kind)
+    assigns = assigns |> styled() |> assign(icon: icon, event: event, verb: verb)
 
     ~H"""
     <section
       class="flex flex-wrap items-center gap-3 rounded-2xl border border-[#e4e2dc] bg-[#f7f6f3] px-[18px] py-3.5"
       data-testid="workflow-banner"
-      data-kind="paused"
+      data-kind={@banner.kind}
     >
       <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-[#eceae4] text-[#5c5a54]">
-        <Components.glyph name="pause" size={17} />
+        <Components.glyph name={@icon} size={17} />
       </span>
       <div class="min-w-0 flex-[1_1_380px]">
         <div class={[@title_class, Components.space_font()]}>{@banner.title}</div>
@@ -564,11 +570,11 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       <button
         :if={@may.publish}
         type="button"
-        phx-click="resume"
+        phx-click={@event}
         class={[@b2, "border-[#cfe9dc] bg-[#edf7f1] text-[#177a53]"]}
-        data-testid="workflow-banner-resume"
+        data-testid={"workflow-banner-#{@event}"}
       >
-        {gettext("Turn on again")}
+        {@verb}
       </button>
     </section>
     """
@@ -661,6 +667,10 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   defp calm_class(:warned), do: "border-[#f0e1b8] bg-[#fffdf6]"
   defp calm_class(kind) when kind in [:last_run, :stopped], do: "border-[#e4e2dc] bg-[#f7f6f3]"
   defp calm_class(:healthy), do: "border-[#cfe9dc] bg-[#f3f8f4]"
+
+  # The mark of a workflow that rests, and the event and the words of the button that brings it back.
+  defp rests(:paused), do: {"pause", "resume", gettext("Turn on again")}
+  defp rests(:archived), do: {"inbox", "restore", gettext("Restore")}
 
   defp calm_tone(:warned), do: :warn
   defp calm_tone(kind) when kind in [:last_run, :stopped], do: :mute
@@ -1044,6 +1054,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   attr(:may, :map, required: true)
   attr(:ready?, :boolean, default: true)
   attr(:tell?, :boolean, default: true)
+  attr(:round, :integer, default: 0)
 
   def publish_drawer(assigns) do
     items = assigns.workflow.to_do || []
@@ -1146,7 +1157,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       <div :if={@open == 0} class="mt-3">
         <.live_component
           module={MishkaAutomationWeb.Evals.PublishCheck}
-          id="workflow-publish-check"
+          id={"workflow-publish-check-#{@round}"}
           workflow_id={@workflow.id}
           current_user={@user}
           on_choice={fn choice -> send(self(), {:publish_choice, choice}) end}
@@ -1244,11 +1255,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       title={(@it && @it.name) || gettext("A step")}
       sub={
         @it &&
-          gettext("Step {$i} of {$n} · {$kind}",
-            i: @it.index,
-            n: length(@lane),
-            kind: Design.step_kind(@it.kind).label
-          )
+          step_place(@it, @lane)
       }
       icon={(@it && Design.step_kind(@it.kind).icon) || "flow"}
       ui={UIAdapter}
@@ -1263,17 +1270,17 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         <section>
           <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">{gettext("What it does")}</h3>
           <p class="mt-1 mb-0 text-[13px] font-medium text-[#3a382f]" data-testid="step-drawer-does">
-            {Sample.does(@it)}
+            {Page.step_summary(@it.type)}
           </p>
           <pre
-            :if={Sample.prompt(@workflow, @it)}
+            :if={Uses.prompt(@it)}
             class={[
               Components.dark_block_class(),
               "mt-2 mb-0 whitespace-pre-wrap rounded-xl px-3 py-2.5 text-[11.5px] leading-[1.6] text-[#e8e6f0]",
               Components.mono_font()
             ]}
             data-testid="step-drawer-prompt"
-          >{Sample.prompt(@workflow, @it)}</pre>
+          >{Uses.prompt(@it)}</pre>
           <StepTypeParts.type_link
             :if={@it.type}
             key={@it.type}
@@ -1323,7 +1330,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             <div class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2">
               <dt class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Tried again")}</dt>
               <dd class="m-0 mt-0.5 text-[14px] font-semibold">
-                {(@numbers && @numbers["again"]) || 0}
+                {Localized.number((@numbers && @numbers["again"]) || 0)}
               </dd>
             </div>
           </dl>
@@ -1357,6 +1364,17 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       </:actions>
     </Windows.drawer>
     """
+  end
+
+  # The check of a loop is drawn in the lane and is no step a person made, so it has no number.
+  defp step_place(%{number: nil, kind: kind}, _lane), do: Design.step_kind(kind).label
+
+  defp step_place(%{number: number, kind: kind}, lane) do
+    gettext("Step {$i} of {$n} · {$kind}",
+      i: number,
+      n: Page.step_count(lane),
+      kind: Design.step_kind(kind).label
+    )
   end
 
   ## A version
@@ -1492,7 +1510,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         data-kind={change.kind}
       >
         <p class="m-0 text-[13px] font-bold text-[var(--pb-ink,#17161a)] [overflow-wrap:anywhere]">
-          {change_title(change)}
+          {WhatChanged.title(change)}
         </p>
         <div
           :for={field <- change.fields}
@@ -1539,36 +1557,6 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
 
   defp version_word(%{version: %{number: number}}), do: "v#{number}"
   defp version_word(_draft), do: gettext("Draft")
-
-  defp change_title(%{kind: :settings_changed}),
-    do: gettext("Its limits and what it is started with")
-
-  defp change_title(%{kind: :about_changed}), do: gettext("Its name and description")
-
-  defp change_title(%{kind: :ways_changed, name: name}),
-    do: gettext("Where the run goes after {$step}", step: name)
-
-  defp change_title(%{how: :order, kind: :pipes_changed}),
-    do: gettext("The order its pipes are tried in")
-
-  defp change_title(%{how: :order}), do: gettext("The order of its starts")
-
-  defp change_title(%{how: how, name: name, kind: kind}),
-    do: change_title(how, part_word(kind), name)
-
-  defp change_title(:added, part, name),
-    do: gettext("{$part} added: {$name}", part: part, name: name)
-
-  defp change_title(:removed, part, name),
-    do: gettext("{$part} removed: {$name}", part: part, name: name)
-
-  defp change_title(:changed, part, name),
-    do: gettext("{$part} changed: {$name}", part: part, name: name)
-
-  defp part_word(:groups_changed), do: gettext("Group")
-  defp part_word(:trigger_changed), do: gettext("Start")
-  defp part_word(:pipes_changed), do: gettext("Pipe")
-  defp part_word(_steps), do: gettext("Step")
 
   # What its examples said before it was published; nil for the draft and for one nothing was asked of.
   defp kept(%{version: %{evals: %{} = kept}}), do: kept

@@ -57,6 +57,7 @@ defmodule MishkaAutomation.Triggers.Waiting do
   alias MishkaAutomation.Engine.{Journal, Lines, Needs}
   alias MishkaAutomation.Helpers.OwnerNotice
   alias MishkaAutomation.{Run, Signal, StartCount, Trigger, Workflow}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Triggers.{Defaults, Gather}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Localized
@@ -390,7 +391,7 @@ defmodule MishkaAutomation.Triggers.Waiting do
   end
 
   defp needed_told(workflow, limits, count, short) do
-    case mark?(workflow, :too_old_told, %{on: Date.utc_today()}) do
+    case mark?(workflow, :too_old_told, %{on: SiteClock.today(workflow.site_id)}) do
       true ->
         body =
           plain(
@@ -412,7 +413,7 @@ defmodule MishkaAutomation.Triggers.Waiting do
   end
 
   defp too_old_told(workflow, limits, count) do
-    case mark?(workflow, :too_old_told, %{on: Date.utc_today()}) do
+    case mark?(workflow, :too_old_told, %{on: SiteClock.today(workflow.site_id)}) do
       true ->
         body =
           plain(
@@ -435,13 +436,16 @@ defmodule MishkaAutomation.Triggers.Waiting do
   ## Turned away
 
   @doc """
-  Something was turned away from the workflow: its owner is told once, as the spell begins
-  (`MishkaAutomation.Triggers.TurnedAway.flush/0`). One read while the spell goes on.
+  Something was turned away from these workflows of `site_id`: the owner of each is told once, as its
+  spell begins (`MishkaAutomation.Triggers.TurnedAway.flush/0`). One read for all of them while the
+  spells go on.
   """
-  @spec turning_away(String.t(), String.t()) :: :ok
-  def turning_away(workflow_id, site_id) do
+  @spec turning_away([String.t()], String.t()) :: :ok
+  def turning_away([], _site_id), do: :ok
+
+  def turning_away(workflow_ids, site_id) do
     Workflow
-    |> Ash.Query.filter(id == ^workflow_id and is_nil(turning_away_since))
+    |> Ash.Query.filter(id in ^workflow_ids and is_nil(turning_away_since))
     |> read(site_id)
     |> Enum.each(fn workflow ->
       if mark?(workflow, :turning_away, %{}), do: began(workflow)

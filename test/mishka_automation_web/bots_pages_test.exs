@@ -236,6 +236,22 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
            |> has_element?("[data-testid=channel-connect]")
   end
 
+  test "Clear empties the search box the words were typed in", ctx do
+    view = ctx |> as([@bots]) |> open(Routes.bots_path())
+    search = "[data-testid=bots-search]"
+
+    view
+    |> form(search <> " form")
+    |> render_change(%{"form" => %{"q" => "no bot is called this"}})
+
+    render_async(view)
+    assert has_element?(view, search <> " input[name='form[q]'][value='no bot is called this']")
+
+    view |> element("[data-testid=bots-clear]") |> render_click()
+    assert_patch(view, Routes.bots_path())
+    refute has_element?(view, search <> " input[name='form[q]'][value^=no]")
+  end
+
   test "a master picks a site before an account is spoken of", ctx do
     :ok = plug_in(:platforms, ChatPlatform.Hook)
     master = create_user_with_permissions!(["*"])

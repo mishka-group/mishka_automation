@@ -122,11 +122,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.RuntimePreview
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, UrlNames, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, UrlNames, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
   alias MishkaInstaller.Event.Hook
-  alias Phoenix.LiveView.AsyncResult
+  alias Phoenix.LiveView.{AsyncResult, JS}
 
   @page MishkaAutomation.Events.knowledge_page()
   @params ~w(mem scope kind by run q per)
@@ -135,6 +135,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   @note_window "knowledge-note-window"
   @drawer "knowledge-system-drawer"
   @place_window "knowledge-capture-place-window"
+  @capture "knowledge-capture"
   @source_window "knowledge-source-window"
   @notes [
     prefix: "kn",
@@ -173,7 +174,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       |> assign(may: may(user), header_parts: PageParts.all(@page, :header_action, context))
       |> assign(sections: sections(context))
       |> Ask.attach()
-      |> Windows.attach(start_over: :form_round)
+      |> Windows.attach(start_over: :form_round, inline: ["knowledge-capture-form"])
+      |> Leave.attach(params: [])
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.tables(&topics/1, &read_soon/1, halt: false)
 
@@ -447,6 +449,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   def handle_event("knowledge_do_remove_source", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, SourceActions.remove(socket, id)}
 
+  # "Upload it with Capture" in Add a note: what was typed there is asked about first.
+  def handle_event(
+        "knowledge_note_capture",
+        _params,
+        %{assigns: %{may: %{write?: true}}} = socket
+      ) do
+    case Windows.dirty?(socket.assigns) do
+      false ->
+        {:noreply, socket |> Windows.close(@note_window) |> capture_file()}
+
+      true ->
+        body = gettext("What you typed in this window is lost.")
+
+        {:noreply,
+         Ask.discard(socket, body, &(&1 |> Windows.discard(@note_window) |> capture_file()))}
+    end
+  end
+
   def handle_event("knowledge_capture_busy", _params, socket),
     do: {:noreply, busy(socket, under_way(socket))}
 
@@ -576,7 +596,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   defp answered(socket) do
     socket
     |> assign(capture: AsyncResult.ok(nil), capture_error: nil, place_defaults: nil)
-    |> update(:capture_round, &(&1 + 1))
+    |> new_capture_form()
     |> read_capture()
   end
 
@@ -817,9 +837,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     do:
       socket
       |> assign(capture: AsyncResult.ok(nil), capture_error: nil)
-      |> update(:capture_round, &(&1 + 1))
+      |> new_capture_form()
 
   defp captured(socket, _capture, _shown), do: socket
+
+  # Capture on File, in view. A Capture that holds something, or runs, stays as it is.
+  defp capture_file(socket) do
+    new_socket =
+      case Windows.inline_dirty?(socket.assigns) or under_way(socket) != nil do
+        true -> socket
+        false -> socket |> assign(capture_source: "file", capture_kept: nil) |> new_capture_form()
+      end
+
+    MishkaAutomationWeb.Helpers.exec_js(new_socket, @capture, JS.focus(to: "#" <> @capture))
+  end
+
+  defp new_capture_form(%{assigns: %{capture_round: round}} = socket) do
+    Leave.forget("knowledge-capture-form-#{round}")
+    assign(socket, :capture_round, round + 1)
+  end
 
   ## Drawing
 
@@ -978,7 +1014,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         title={gettext("Add a note")}
         sub={gettext("It is cut into pieces and indexed. Then runs can find it by its words.")}
         request_close={Windows.ask_close(note_window())}
-        class="sm:w-[min(760px,calc(100vw-48px))]"
+        class="group/note sm:w-[min(760px,calc(100vw-48px))]"
       >
         <.live_component
           :if={@current_user.site_id && @may.write?}
@@ -991,6 +1027,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           submit={:external}
           notify_dirty
         />
+        <p
+          :if={@current_user.site_id && @may.write? && CaptureForm.uploads?(@reader)}
+          class="mt-3 hidden text-[12.5px] font-medium text-[#6f6d68] group-has-[[data-step=what]:not([hidden])_input[value=file]:checked]/note:block"
+          data-testid="knowledge-note-upload"
+        >
+          {gettext("Is the file not in the media library yet?")}
+          <button
+            type="button"
+            phx-click="knowledge_note_capture"
+            class="cursor-pointer border-0 bg-transparent p-0 font-bold text-[#4f4bcc] hover:underline phx-click-loading:cursor-wait phx-click-loading:opacity-60"
+            data-testid="knowledge-note-capture"
+          >
+            {gettext("Upload it with Capture")}
+          </button>
+        </p>
         <:footer>
           <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68] max-[640px]:basis-full">
             {gettext("Sharing wider than the project asks a person first.")} {Words.share_reads()}
@@ -1022,6 +1073,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           defaults={@place_defaults}
           navigation={:free}
           submit={:external}
+          notify_dirty
         />
         <:footer>
           <span class="flex-auto"></span>
@@ -1126,6 +1178,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         </:footer>
       </Windows.drawer>
 
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

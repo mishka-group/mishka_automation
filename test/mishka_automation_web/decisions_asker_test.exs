@@ -191,7 +191,7 @@ defmodule MishkaAutomationWeb.DecisionsAskerTest do
 
     view = open(ctx.admin, @path <> "?card=" <> id)
     html = view |> render() |> unmarked()
-    assert html =~ "Claude Code key zz-other wants to use"
+    assert html =~ "“Claude Code key zz-other” wants to use"
     refute html =~ "· key zz-other"
     assert words(view, "#row-#{id} " <> @asker) =~ "Claude Code key zz-other · key zz-w60"
   end
@@ -259,7 +259,7 @@ defmodule MishkaAutomationWeb.DecisionsAskerTest do
 
     # One each: the person the card names holds the asked permission too.
     assert [mine] = bells(ctx.lena)
-    assert mine =~ ~r/^Claude Code \(access key zz-w60\) wants to use/
+    assert mine =~ ~r/^Key zz-w60 \(“Claude Code”\) wants to use/
     assert mine |> String.split("Claude Code") |> length() == 2
     assert [other] = bells(ctx.colleague)
     assert other =~ "An agent wants to"
@@ -267,7 +267,7 @@ defmodule MishkaAutomationWeb.DecisionsAskerTest do
 
     emails = for %{to: [{_name, to}], text_body: text} <- mailbox(), do: {to, unmarked(text)}
     assert [mine] = for({to, text} <- emails, to == to_string(ctx.lena.email), do: text)
-    assert mine =~ "Claude Code (access key zz-w60) wants to use"
+    assert mine =~ "Key zz-w60 (“Claude Code”) wants to use"
     assert [other] = for({to, text} <- emails, to == to_string(ctx.colleague.email), do: text)
     assert other =~ "An agent wants to"
     refute other =~ "Claude Code"
@@ -276,7 +276,7 @@ defmodule MishkaAutomationWeb.DecisionsAskerTest do
     [{%{body: body}, _people} | _more] =
       Notices.reminder(card!(ctx, said(ctx)), 30, DateTime.utc_now())
 
-    assert unmarked(body) =~ ~r/^Claude Code \(access key zz-w60\) wants to use .* and others$/
+    assert unmarked(body) =~ ~r/^Key zz-w60 \(“Claude Code”\) wants to use .* and others$/
   end
 
   # The emails sent to this process so far.

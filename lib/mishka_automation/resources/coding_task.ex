@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.CodingTask do
   @moduledoc """
   One piece of work for a coding agent of a site (#40, #70, ADR 0059): an issue to solve on its own
-  branch, or a workflow's step that waits for an agent (`kind`). Agents take tasks through the
+  branch, a workflow's step that waits for an agent, or one try of a case on Evals (`kind`). Agents take tasks through the
   hub's `tasks.*` tools (`MishkaAutomation.Coding.Tasks.Agent`); a person makes, gives, stops and
   restarts them.
 
@@ -37,15 +37,18 @@ defmodule MishkaAutomation.CodingTask do
 
   A task may have no repository: something to write, to look up or to turn into a file. It has no branch
   and nothing to check, so it is done when its agent hands it in. The task of a workflow's step that has a
-  repository is done when its checks passed: the steps after it go on. Any task may carry `input`, the named
+  repository is done when its checks passed: the steps after it go on. The try of a case on Evals ends there
+  too, and its branch is pushed nowhere (`MishkaAutomation.Coding.Eval.Work`). Any task may carry `input`, the named
   values it works with, and `output_shape`, a `MishkaAutomation.Schema` its answer must fit. What an
   agent hands in is always `MishkaAutomation.Coding.HandIn`: its `answer`, its `output` and, with no
   repository, its `files` (`MishkaAutomation.CodingFile`).
 
   ## Who
 
-  `automation:agents` reads the tasks of a site, `automation:agents:write` makes and changes them. A
-  master works on any site. What an agent does goes through `MishkaAutomation.Coding.Tasks` alone:
+  `automation:agents` reads the tasks of a site, `automation:agents:write` makes and changes them. What
+  has an agent or a machine work or sends its work out (`:add`, `:give`, `:again`, `:check_again`, `:push_again`)
+  also asks for a role in its project that holds `run`, as a run of a workflow there does; a holder of all of
+  Automation needs none. A master works on any site. What an agent does goes through `MishkaAutomation.Coding.Tasks` alone:
   no person runs those actions.
 
   ## Keeping
@@ -70,10 +73,12 @@ defmodule MishkaAutomation.CodingTask do
   alias MishkaAutomation.CodingMachine
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaAutomation.Resources.Changes.TellLog
+  alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
 
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
   @working [:claimed, :planning, :writing]
   @held @working ++ [:checking, :waiting, :opening]
   @ended [:done, :failed, :stopped]
@@ -103,7 +108,17 @@ defmodule MishkaAutomation.CodingTask do
   @agents_own [:claim, :progress, :ask, :answered, :hear, :hand_in, :wrong, :let_go, :give_back]
   @runners_own [:sent, :told, :push_told]
   @checks_own [:start_from, :warn, :check, :judge]
-  @steps_own [:for_step, :next_round, :drop, :given, :tell_step, :look_again]
+  @steps_own [
+    :for_step,
+    :for_eval,
+    :next_round,
+    :drop,
+    :given,
+    :tell_step,
+    :look_again,
+    :done_of_run,
+    :run_stopped
+  ]
   @openings_own [:open, :opened, :not_opened, :refuse]
   @system @agents_own ++
             @runners_own ++
@@ -524,6 +539,15 @@ defmodule MishkaAutomation.CodingTask do
       change Branch
     end
 
+    create :for_eval do
+      description "Makes the task of one try of a case on Evals: the suite \"Coding agents\" own (`MishkaAutomation.Coding.Eval.Work`)."
+      accept @given ++ [:only_machine_id, :step_key, :made_by_id]
+      change set_attribute(:kind, :eval)
+      validate present([:project_id, :repository, :machine_id, :step_key])
+      validate ForMachine
+      change Branch
+    end
+
     update :next_round do
       description "Its step is run once more, in a later round of a loop: the same task is ready again on the same branch, with what is wanted now."
       require_atomic? false
@@ -535,7 +559,7 @@ defmodule MishkaAutomation.CodingTask do
       change Branch
       change LetGo
       change {Log, tag: :ready, say: :next_round}
-      change MishkaAutomation.Coding.Tasks.Hint
+      change {MishkaAutomation.Coding.Tasks.Hint, from: :workflow}
     end
 
     update :drop do
@@ -547,6 +571,21 @@ defmodule MishkaAutomation.CodingTask do
       change set_attribute(:stopped_why, arg(:why))
       change {LetGo, to: :stopped}
       change {Log, tag: :stopped, say: :dropped}
+      change {TellLog, line: :session}
+    end
+
+    read :done_of_run do
+      description "The tasks of a run that are done and have no pull request, the ones `:run_cancelled` cuts off."
+      argument :run_id, :uuid, allow_nil?: false
+      filter expr(run_id == ^arg(:run_id) and state == :done and is_nil(pull_request))
+      pagination keyset?: true, required?: false
+    end
+
+    update :run_stopped do
+      description "Its run was stopped after the task was done (`:run_cancelled`): its log says so, and the pages read it as stopped (`run_stopped?`)."
+      require_atomic? false
+      accept []
+      change {Log, tag: :stopped, say: :run_stopped}
       change {TellLog, line: :session}
     end
 
@@ -704,6 +743,13 @@ defmodule MishkaAutomation.CodingTask do
 
   policies do
     bypass [
+      action([:done_of_run, :run_stopped]),
+      signal_in(MishkaAutomation.Engine.Signals, :run_cancelled)
+    ] do
+      authorize_if always()
+    end
+
+    bypass [
       action([:quiet, :tell_step, :look_again, :trim, :trimmed, :engine_read]),
       AshOban.Checks.AshObanInteraction
     ] do
@@ -731,6 +777,14 @@ defmodule MishkaAutomation.CodingTask do
              :check_again
            ]) do
       authorize_if {AccessPermissions, permissions: CodingMachine.writers()}
+    end
+
+    # As a run of a workflow of that project asks (`MishkaAutomation.Run`): what has an agent or a machine work, or
+    # sends its work out. Stopping asks for no role, so it is never harder than starting.
+    policy action([:add, :master_add, :again, :give, :push_again, :check_again]) do
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :runner}
     end
 
     policy action_type([:read, :create, :update]) do
@@ -771,7 +825,7 @@ defmodule MishkaAutomation.CodingTask do
       allow_nil? false
       public? true
       default :factory
-      constraints one_of: [:factory, :step]
+      constraints one_of: [:factory, :step, :eval]
 
       description "A task of its own (factory), or a workflow's step an agent of a person does (step)."
     end
@@ -1076,7 +1130,24 @@ defmodule MishkaAutomation.CodingTask do
     end
   end
 
+  signals_in do
+    from MishkaAutomation.Engine.Signals do
+      on :run_cancelled, :run_stopped, read_action: :done_of_run, args: [:run_id]
+    end
+  end
+
   calculations do
+    calculate :run_stopped?,
+              :boolean,
+              expr(
+                state == :done and is_nil(pull_request) and not is_nil(run_id) and
+                  run.state == :cancelled
+              ) do
+      public? true
+
+      description "It was done, and its run was stopped before a pull request was open: nothing goes on with it. The state stays, since a run started again from a later step goes on with the same task."
+    end
+
     calculate :workflow_id, :uuid, expr(run.workflow_id),
       public?: true,
       description: "The workflow whose step this task is, or nil."
@@ -1087,10 +1158,17 @@ defmodule MishkaAutomation.CodingTask do
   end
 
   aggregates do
+    first :actor_role, [:project, :members], :role do
+      multitenancy :bypass
+      authorize? false
+      filter expr(user_id == ^actor(:id))
+      description "The role the reader holds in its project, `nil` for none."
+    end
+
     count :said_count, :messages do
       multitenancy :bypass
       public? true
-      filter expr(from == :person)
+      filter expr(from != :agent)
     end
 
     count :asked_count, :messages do

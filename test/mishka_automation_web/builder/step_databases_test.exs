@@ -200,8 +200,7 @@ defmodule MishkaAutomationWeb.Builder.StepDatabasesTest do
              )
 
       {:ok, view, _html} = live(conn, Routes.knowledge_path(run: run.id))
-      render_async(view)
-      render_async(view)
+      settled(view)
 
       assert Enum.sort(text(view, "[data-testid=knowledge-note-title]")) == [
                "Refund desk",

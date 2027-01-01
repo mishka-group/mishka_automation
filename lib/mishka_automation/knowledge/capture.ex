@@ -272,12 +272,28 @@ defmodule MishkaAutomation.Knowledge.Capture do
     end
   end
 
+  @doc """
+  Whether `bytes` of `media_type` read to a text that can be kept, or the sentence its capture would
+  end with. Asked of a new file before it is stored. A recording is not tried: that is a paid call.
+  """
+  @spec readable(String.t(), binary()) :: :ok | {:error, String.t()}
+  def readable("audio/" <> _format, _bytes), do: :ok
+
+  def readable(media_type, bytes) do
+    with {:ok, parsed} <- parsed(%{text: bytes, media_type: media_type}, %{}),
+         {:ok, _text} <- kept_text(parsed),
+         do: :ok
+  end
+
   defp parsed(%{text: bytes} = fetched, context) when is_binary(bytes) do
     type = fetched[:media_type] || Map.get(@types, fetched[:format] || :markdown, "text/markdown")
 
     case type do
       plain when plain in ["text/markdown", "text/plain"] ->
-        {:ok, %{title: nil, language: nil, blocks: nil, text: bytes}}
+        case String.valid?(bytes) do
+          true -> {:ok, %{title: nil, language: nil, blocks: nil, text: bytes}}
+          false -> {:error, gettext("The text is not UTF-8, so it cannot be read.")}
+        end
 
       "audio/" <> _format ->
         written_out(type, fetched, context)
@@ -289,11 +305,10 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   defp parsed(_fetched, _context), do: {:error, gettext("The source found no text to keep.")}
 
-  # Never read as a text: with no parser that names its type a recording is refused.
   defp written_out(type, %{text: bytes} = fetched, context) do
     case {Parser.naming(type), context[:write_out]} do
       {nil, _who} ->
-        {:error, gettext("A recording cannot be kept yet. Paste what is said in it as a text.")}
+        Parser.no_recordings()
 
       {_parser, nil} ->
         {:error, gettext("Keep a recording with Capture, where it is written out.")}
@@ -355,7 +370,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
     head = header || List.duplicate("", width)
 
     Enum.map_join([head, List.duplicate("---", width) | rows], "\n", fn cells ->
-      "| " <> Enum.map_join(cells, " | ", &String.replace(&1, "|", "\\|")) <> " |"
+      "| " <> Enum.map_join(cells, " | ", &cell/1) <> " |"
     end)
   end
 
@@ -363,6 +378,13 @@ defmodule MishkaAutomation.Knowledge.Capture do
     do: "```" <> (code[:language] || "") <> "\n" <> text <> "\n```"
 
   defp block(%{text: text}), do: text
+
+  # A pipe is escaped, and each backslash right before it, so `Parser.Markdown` reads the cell as it was.
+  # A row is one line, so the lines of a cell become one.
+  defp cell(text) do
+    line = text |> String.split(~r/\R+/u) |> Enum.map_join(" ", &String.trim/1)
+    Regex.replace(~r/(?<!\\)(\\*)\|/, line, "\\1\\1\\|")
+  end
 
   ## The job
 

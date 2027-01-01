@@ -211,8 +211,7 @@ defmodule MishkaAutomationWeb.ConnectionSkipsPageTest do
     assert has_element?(view, "[data-testid=run-again-panel]", "Run again")
 
     {:ok, runs, _html} = live(ctx.conn, "/admin/dashboard/automation/runs?state=skipped")
-    render_async(runs)
-    render_async(runs)
+    settled(runs)
     assert has_element?(runs, "[data-testid=run-row][data-state=skipped]")
     refute has_element?(runs, "[data-testid=run-row][data-state=fail]")
   end

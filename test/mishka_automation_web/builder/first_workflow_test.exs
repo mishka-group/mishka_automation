@@ -98,11 +98,9 @@ defmodule MishkaAutomationWeb.Builder.FirstWorkflowTest do
     saved
   end
 
-  # The Audit keeps one newer read waiting behind the running one, so the second wait is for that.
   defp audit(view) do
     render_hook(view, "set_rail_tab", %{"tab" => "audit"})
-    render_async(view)
-    view |> render_async() |> unmarked()
+    view |> settled() |> render() |> unmarked()
   end
 
   for who <- [:admin, :master] do

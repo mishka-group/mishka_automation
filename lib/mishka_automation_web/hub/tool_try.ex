@@ -271,6 +271,7 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
           keys={@keys}
           typed={@typed}
           key={@key}
+          notify_dirty
         />
         <p :if={@site_id} class="m-0 mt-3 text-[12px] font-medium text-[#6f6d68]">
           {gettext(

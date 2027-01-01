@@ -18,7 +18,8 @@ defmodule MishkaAutomation.Settings.JobsForm do
   one whose model was turned off since does not stop another from being saved.
 
   Under the jobs it asks what a publish does when a job's second model did not pass Safety
-  (`MishkaAutomation.Settings.SecondModel`), saved with them; the form's `defaults` give what is kept as `second`.
+  (`MishkaAutomation.Settings.SecondModel`), saved with them, and whether the job "What changed" keeps to its model
+  (`MishkaAutomation.Settings.NoteModel`); the form's `defaults` give what is kept as `second` and `always`.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -42,7 +43,7 @@ defmodule MishkaAutomation.Settings.JobsForm do
 
       groups do
         group :jobs do
-          fields [:opened, :jobs, :second]
+          fields [:opened, :jobs, :second, :always]
         end
       end
 
@@ -73,6 +74,16 @@ defmodule MishkaAutomation.Settings.JobsForm do
             end
           end
         end
+
+        field :always, :toggle do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Always this model for \"What changed\"") end
+
+            note fn ->
+              dgettext("mishka_gervaz", "People cannot pick another one when they publish.")
+            end
+          end
+        end
       end
 
       hooks do
@@ -89,8 +100,8 @@ defmodule MishkaAutomation.Settings.JobsForm do
     defaults [:read]
 
     create :save do
-      description "Saves which model does each job of the site, with its effort and what it falls back to; a job that falls back to its own model saves nothing. `second` says what a publish does when a job's second model did not pass Safety: `leave_out` or `stop`."
-      accept [:opened, :jobs, :second]
+      description "Saves which model does each job of the site, with its effort and what it falls back to; a job that falls back to its own model saves nothing. `second` says what a publish does when a job's second model did not pass Safety: `leave_out` or `stop`. `always` says whether the job `what_changed` keeps to its model, so nobody picks another one when they publish."
+      accept [:opened, :jobs, :second, :always]
       manual MishkaAutomation.Settings.JobsForm.Save
     end
   end
@@ -115,6 +126,8 @@ defmodule MishkaAutomation.Settings.JobsForm do
       public? true
       constraints match: ~r/^(leave_out|stop)$/
     end
+
+    attribute :always, :boolean, public?: true
   end
 
   @doc "The `jobs` of a site (`MishkaAutomation.Settings.Providers.jobs/2`) as the form holds each."
@@ -130,10 +143,14 @@ defmodule MishkaAutomation.Settings.JobsForm do
     end)
   end
 
-  @doc "What the form keeps in `opened`: each of `jobs`, and `second`."
-  @spec opened([map()], String.t()) :: String.t()
-  def opened(jobs, second),
-    do: :jobs |> Meanwhile.rows(kept(jobs)) |> Map.put(:second, second) |> Meanwhile.opened()
+  @doc "What the form keeps in `opened`: each of `jobs`, `second` and `always`."
+  @spec opened([map()], String.t(), boolean()) :: String.t()
+  def opened(jobs, second, always) do
+    :jobs
+    |> Meanwhile.rows(kept(jobs))
+    |> Map.merge(%{second: second, always: always})
+    |> Meanwhile.opened()
+  end
 end
 
 defmodule MishkaAutomation.Settings.JobsForm.Save do
@@ -142,21 +159,31 @@ defmodule MishkaAutomation.Settings.JobsForm.Save do
 
   alias MishkaAutomation.Helpers.FormSite
   alias MishkaAutomation.Meanwhile
-  alias MishkaAutomation.Settings.{JobsForm, Providers, SecondModel}
+  alias MishkaAutomation.Settings.{JobsForm, NoteModel, Providers, SecondModel}
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
     typed = Ash.Changeset.get_attribute(changeset, :jobs) || %{}
-    second = Ash.Changeset.get_attribute(changeset, :second)
     opened = Ash.Changeset.get_attribute(changeset, :opened)
 
+    asked = %{
+      second: Ash.Changeset.get_attribute(changeset, :second),
+      always: Ash.Changeset.get_attribute(changeset, :always)
+    }
+
     with {:ok, site_id} <- FormSite.of(changeset.tenant, actor),
-         {:ok, mine} <- mine(opened, typed, second, site_id),
+         {:ok, mine} <- mine(opened, typed, asked, site_id),
          jobs = mine |> Meanwhile.of_rows(:jobs) |> Map.take(Map.keys(typed)),
          {:ok, _count} <- Providers.save_jobs(actor, site_id, jobs),
-         {:ok, _kept} <- SecondModel.put(actor, site_id, mine[:second]) do
+         {:ok, _kept} <- SecondModel.put(actor, site_id, mine[:second]),
+         {:ok, _kept} <- NoteModel.put(actor, site_id, mine[:always]) do
       {:ok,
-       struct(changeset.resource, %{id: Ash.UUID.generate(), jobs: jobs, second: mine[:second]})}
+       struct(changeset.resource, %{
+         id: Ash.UUID.generate(),
+         jobs: jobs,
+         second: mine[:second],
+         always: mine[:always]
+       })}
     else
       {:error, [_crossed | _more] = errors} ->
         {:error, errors}
@@ -181,7 +208,7 @@ defmodule MishkaAutomation.Settings.JobsForm.Save do
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
 
   # A job the form does not post, and what is not said of one it does, stays as it is.
-  defp mine(opened, typed, second, site_id) do
+  defp mine(opened, typed, asked, site_id) do
     jobs = site_id |> Providers.jobs([]) |> JobsForm.kept()
 
     given =
@@ -189,12 +216,13 @@ defmodule MishkaAutomation.Settings.JobsForm.Save do
         {job, Map.merge(jobs[job] || %{}, Map.reject(values, &is_nil(elem(&1, 1))))}
       end)
 
-    kept_second = SecondModel.of(site_id)
+    kept = %{second: SecondModel.of(site_id), always: NoteModel.always?(site_id)}
+    asked = Map.reject(asked, &is_nil(elem(&1, 1)))
 
     Meanwhile.mine(
       opened,
-      :jobs |> Meanwhile.rows(Map.merge(jobs, given)) |> Map.put(:second, second || kept_second),
-      :jobs |> Meanwhile.rows(Map.merge(given, jobs)) |> Map.put(:second, kept_second)
+      :jobs |> Meanwhile.rows(Map.merge(jobs, given)) |> Map.merge(kept) |> Map.merge(asked),
+      :jobs |> Meanwhile.rows(Map.merge(given, jobs)) |> Map.merge(kept)
     )
   end
 end

@@ -233,6 +233,29 @@ defmodule MishkaAutomation.AI.CallPartsTest do
       assert {:snooze, _seconds} = Limits.take(site_id, other, 2)
     end
 
+    test "a minute's first call drops the minutes before it, and only the first looks for them" do
+      provider = %{id: Ecto.UUID.generate(), limits: %{"rpm" => 10}}
+      site_id = Ecto.UUID.generate()
+      minute = div(System.system_time(:second), 60)
+      old = {site_id, provider.id, :tokens, minute - 5}
+
+      assert :ok = Limits.take(site_id, provider)
+      :ets.insert(Limits, {old, 7})
+
+      # Both the minute that goes on and the next one had a call, should the clock turn now.
+      for now <- [minute, minute + 1],
+          do: :ets.insert(Limits, {{site_id, provider.id, :requests, now}, 1})
+
+      assert :ok = Limits.take(site_id, provider)
+      assert :ets.member(Limits, old)
+
+      for now <- [minute, minute + 1],
+          do: :ets.delete(Limits, {site_id, provider.id, :requests, now})
+
+      assert :ok = Limits.take(site_id, provider)
+      refute :ets.member(Limits, old)
+    end
+
     test "tokens a minute: a call after the minute's tokens are spent snoozes" do
       provider = %{id: Ecto.UUID.generate(), limits: %{"tpm" => 100}}
       site_id = Ecto.UUID.generate()

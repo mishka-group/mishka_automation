@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
 
     * the card is open again, as it was before the answer, with its evidence on record;
     * a raise goes back down one level, with the end of the raise that ran before it
-      (`MishkaAutomation.Workflow :undo_raise`, which writes the ledger's `undone` line);
+      (`MishkaAutomation.Workflow.RaiseBack`, which writes the ledger's `undone` line);
     * a refusal leaves the level as it is and writes the ledger's `undone` line
       (`:level_changed`).
 
@@ -27,14 +27,12 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
 
   import Ash.Expr
 
-  require Ash.Query
-
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidArgument
   alias MishkaAutomation.Engine.Signals
-  alias MishkaAutomation.{LevelChange, Scope, Workflow}
   alias MishkaAutomation.Resources.Changes.Helpers
-  alias MishkaAutomation.Workflow.Trust
+  alias MishkaAutomation.Workflow
+  alias MishkaAutomation.Workflow.{RaiseBack, Trust}
 
   @reopened %{
     state: :open,
@@ -105,7 +103,7 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
   defp undo(changeset, answered, wait, actor) do
     with {:ok, workflow} <- workflow(wait),
          nil <- open_other(workflow, wait),
-         entry = taken_back(workflow, answered.answer_kind, actor),
+         entry = RaiseBack.entry(workflow, written(answered.answer_kind), actor),
          :ok <- back(answered.answer_kind, changeset, answered, workflow, entry, actor) do
       {:ok, wait}
     else
@@ -114,22 +112,20 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
     end
   end
 
+  # The kind of ledger entry the answer wrote.
+  defp written(:approved), do: :raised
+  defp written(:rejected), do: :refused
+
   defp open_other(%{open_request_id: id}, %{id: wait_id}) when id in [nil, wait_id], do: nil
   defp open_other(_workflow, _wait), do: gettext("A new request to go up is open already.")
 
   defp back(:approved, _changeset, answered, workflow, entry, actor) do
     case workflow.level == (answered.decision || %{})["to"] do
       true ->
-        params = %{
-          level: workflow.level - 1,
-          until: until_before(entry),
-          evidence: undoes(entry)
-        }
-
-        with {:ok, _back} <- Scope.update(workflow, :undo_raise, params, actor), do: :ok
+        with {:ok, _back} <- RaiseBack.take_back(workflow, entry, actor), do: :ok
 
       false ->
-        gettext("Its level changed since. Lower it from the workflow's page.")
+        RaiseBack.changed_text()
     end
   end
 
@@ -141,7 +137,7 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
       from: workflow.level,
       by_id: actor.id,
       kind: :undone,
-      evidence: undoes(entry)
+      evidence: RaiseBack.undoes(entry)
     }
 
     Ash.Signals.emit(changeset, Signals, :level_changed, fields)
@@ -155,33 +151,4 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
       load: [:open_request_id]
     )
   end
-
-  # The ledger entry the answer wrote: the newest raise or refusal of the workflow by `actor`.
-  defp taken_back(workflow, answer_kind, actor) do
-    kind = if answer_kind == :approved, do: :raised, else: :refused
-
-    LevelChange
-    |> Ash.Query.filter(workflow_id == ^workflow.id and kind == ^kind and by_id == ^actor.id)
-    |> Ash.Query.sort(inserted_at: :desc, id: :desc)
-    |> Ash.Query.limit(1)
-    |> Ash.read_one(tenant: workflow.site_id, authorize?: false)
-    |> case do
-      {:ok, entry} -> entry
-      _none -> nil
-    end
-  end
-
-  defp undoes(%{id: id, evidence: evidence}),
-    do: (evidence || %{}) |> Map.delete("until_before") |> Map.put("undoes", id)
-
-  defp undoes(_none), do: %{}
-
-  defp until_before(%{evidence: %{"until_before" => until}}) when is_binary(until) do
-    case DateTime.from_iso8601(until) do
-      {:ok, at, _offset} -> at
-      _bad -> nil
-    end
-  end
-
-  defp until_before(_entry), do: nil
 end

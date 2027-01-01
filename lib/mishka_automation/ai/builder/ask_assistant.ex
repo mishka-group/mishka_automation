@@ -12,7 +12,8 @@ defmodule MishkaAutomation.AI.Builder.AskAssistant do
   typed stays; once the message is kept, `after_save` tells the tab, which opens the box again, empty.
 
   The form's `defaults`: the `document` (its kind, id, site and the session's token), `about`, the step
-  the message is about, `answers?`, whether it answers a question of the assistant, and `notify`.
+  the message is about, `answers?`, whether it answers a question of the assistant, `tab`, the id of the
+  tab's component, and `notify`.
   """
   use Ash.Resource, domain: MishkaAutomation.AI.Builder, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -44,6 +45,7 @@ defmodule MishkaAutomation.AI.Builder.AskAssistant do
       end
 
       hooks do
+        on_validate &AskField.started_with/2
         after_save &Edits.saved/2
       end
 

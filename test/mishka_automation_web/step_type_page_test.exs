@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
   # test registers a page parts plugin, and Req.Test's stub is shared with the engine's job process.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaAutomation.Test.Leaving, only: [assert_close_asks: 2]
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
@@ -397,11 +398,34 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     refute has_element?(view, "[data-testid=fact-connection]")
   end
 
+  test "a default with braces is drawn as it is on its form, with no message warning", ctx do
+    # The host's backend reads every gervaz label as MessageFormat 2, as the CMS does.
+    Application.put_env(:mishka_gervaz, :gettext_backend, MishkaCmsCore.Gettext)
+    on_exit(fn -> Application.delete_env(:mishka_gervaz, :gettext_backend) end)
+
+    {html, log} =
+      ExUnit.CaptureLog.with_log([level: :warning], fn ->
+        {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=form")
+        render(view)
+      end)
+
+    assert log == ""
+
+    assert ["{}"] =
+             html
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("[name='form[settings][headers]']")
+             |> LazyHTML.attribute("placeholder")
+  end
+
   test "Try its form checks the output name and the settings, and saves nothing", ctx do
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")
     view |> element("[data-testid=step-type-header-try]") |> render_click()
 
     form = "#step-type-try-form-1-form"
+
+    view |> element(form) |> render_change(%{"form" => %{"name" => "Fetch the page"}})
+    assert_close_asks(view, "step-type-try-window")
 
     html =
       view
@@ -424,7 +448,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       }
     })
 
-    assert settled(view) =~
+    assert render(settled(view)) =~
              "The form is complete. In the builder this would be saved on the step."
 
     assert MishkaAutomation.get_workflow!(ctx.workflow.id, ctx.opts).draft == ctx.workflow.draft
@@ -484,7 +508,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       |> put_submitter("[data-testid=step-type-try-run]")
       |> render_submit()
 
-      settled(view)
+      view |> settled() |> render()
     end
 
     @ping %{"name" => "Ping", "output" => "ping", "settings" => %{"url" => @public}}
@@ -719,14 +743,11 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     refute has_element?(view, "[data-testid=step-type-off]")
 
     MishkaAutomation.turn_step_type_off!("delay", "Not this one", ctx.opts)
-    render(view)
-    render(view)
+    settled(view)
     refute has_element?(view, "[data-testid=step-type-off]")
 
     MishkaAutomation.turn_step_type_off!("http", "No outside calls", ctx.opts)
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
 
     assert has_element?(view, "[data-testid=step-type-off]", words("No outside calls"))
     assert has_element?(view, "[data-testid=step-type-state]", words("Turned off"))
@@ -745,9 +766,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       ctx.opts
     )
 
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
     assert length(used(view)) == 2
   end
 
@@ -762,9 +781,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       MishkaAutomation.Events.step_before_run()
     )
 
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
 
     assert has_element?(view, hook, "MishkaAutomation.Test.Hooks.Tools")
   end
@@ -818,12 +835,6 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
 
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/delay?tab=test_extension.examples")
     assert has_element?(view, "[data-testid=examples-tab]", "Examples of Wait")
-  end
-
-  # The form says it was saved in a message to the page, and the toast is drawn after it.
-  defp settled(view) do
-    render(view)
-    render(view)
   end
 
   defp count(html, needle), do: html |> String.split(needle) |> length() |> Kernel.-(1)

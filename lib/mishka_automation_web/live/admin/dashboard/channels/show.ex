@@ -62,7 +62,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter, Undo}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Localized
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, Windows}
   alias MishkaGervaz.Table.Web.Live, as: Table
   alias MishkaGervaz.Toast
 
@@ -99,6 +99,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
       |> assign(all: [], accounts: [], numbers: nil, view: "all", line: nil)
       |> assign(room: nil, round: 0, code?: false, made: nil, roles: nil)
       |> Windows.attach(start_over: :round)
+      |> Leave.attach(params: [])
       |> Toast.attach()
       |> stream_configure(:log, dom_id: &("channel-line-" <> Passed.id(&1)))
       |> stream(:log, [])
@@ -1021,6 +1022,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
         may_decide?={@may_decide?}
         may_bots?={@may_bots?}
       />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

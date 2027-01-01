@@ -13,18 +13,24 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
   import MishkaAutomation.Test.Knowledge,
     only: [
       decide_share: 4,
+      on_provider!: 2,
       reader: 2,
+      recording: 1,
       run_captures!: 0,
       serve_page: 1,
       serve_page: 2,
-      share_request: 1
+      share_request: 1,
+      voice_model!: 2
     ]
 
   require Ash.Query
 
   alias MishkaAutomation.Knowledge.Capture
   alias MishkaAutomation.Knowledge.Page.CaptureForm
+  alias MishkaAutomation.Knowledge.Parser.Pdf
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeNote}
+  alias MishkaAutomation.Test.Leaving
+  alias MishkaCmsCore.Runtime.Media
 
   @page """
   <html><head><title>Your app already has an MCP server</title></head>
@@ -33,6 +39,7 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
   <footer>© Ash</footer></body></html>
   """
   @url "https://ash-hq.org/blog/your-app-already-has-an-mcp-server"
+  @note_form "[id^=knowledge-note-form] form"
 
   defp steps(view) do
     view
@@ -56,7 +63,25 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     |> render_submit(%{"form" => params})
   end
 
-  test "a new file may be a recording the media library of the running core takes", ctx do
+  test "a typed capture is not left without asking, and nothing is asked once it is kept", ctx do
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+    refute Leaving.armed?(view)
+
+    view
+    |> form("[id^=knowledge-capture-form] form")
+    |> render_change(%{"form" => %{"url" => @url}})
+
+    Leaving.leave(view, "/admin/dashboard/automation")
+    assert Leaving.asks?(view)
+    render_click(view, "question_cancel", %{})
+    assert Leaving.armed?(view)
+
+    save(view, %{"url" => @url})
+    refute Leaving.armed?(view)
+  end
+
+  test "a new file may be a recording the media library takes", ctx do
     {:ok, view, _html} = open_knowledge(ctx.master_conn)
     render_async(view)
 
@@ -67,10 +92,9 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     says = unmarked(render(view))
     assert says =~ CaptureForm.upload_text()
 
-    taken = function_exported?(MishkaCmsCore.Runtime.Media, :extensions, 0)
-    assert "audio/*" in CaptureForm.uploads() == taken
-    assert CaptureForm.upload_text() =~ "mp3, m4a, wav, ogg" == taken
-    assert ".mp4" in CaptureForm.uploads()
+    assert CaptureForm.upload_text() =~ "mp3, m4a, wav, ogg"
+    assert Enum.all?([".mp3", ".wav", "audio/*", ".mp4"], &(&1 in CaptureForm.uploads()))
+    assert Media.extensions().audio == [".mp3", ".m4a", ".wav", ".ogg"]
   end
 
   test "a master and a site admin capture a link: five steps, then where it belongs", ctx do
@@ -490,6 +514,14 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
 
     assert has_element?(view, "[id^=knowledge-capture-place-form] form")
 
+    picked = %{"memory_id" => project_memory_id(ctx, project)}
+
+    view
+    |> form("[id^=knowledge-capture-place-form] form")
+    |> render_change(%{"form" => picked})
+
+    Leaving.assert_close_asks(view, "knowledge-capture-place-window")
+
     view
     |> form("[id^=knowledge-capture-place-form] form")
     |> render_submit(%{
@@ -787,6 +819,29 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
              MishkaCmsCore.Runtime.Media |> Ash.read!(tenant: ctx.site.id, authorize?: false)
   end
 
+  test "a recording no model writes out is refused before the media library stores it", ctx do
+    media_admin =
+      create_user_with_permissions!(
+        MishkaAutomation.Test.KnowledgePageCase.admin_permissions() ++
+          ["admin:dashboard:runtime:media"],
+        site_id: ctx.site.id
+      )
+
+    media_conn = log_in(build_conn_for_host(), media_admin)
+
+    for conn <- [media_conn, ctx.master_conn] do
+      says = kept_file(conn, "monday.mp4", "video/mp4", recording(1))
+      assert says =~ "Set a model for voice notes in Settings, Knowledge, to keep a recording."
+    end
+
+    voice_model!(ctx.site, %{slug: "left"})
+    says = kept_file(media_conn, "monday.mp4", "video/mp4", recording(1))
+    assert says =~ ~s(This site has no model provider &quot;left&quot; now.)
+
+    assert MishkaCmsCore.Runtime.Media |> Ash.read!(tenant: ctx.site.id, authorize?: false) == []
+    assert Ash.read!(KnowledgeCapture, tenant: ctx.site.id, authorize?: false) == []
+  end
+
   test "a file the library refuses says why, with the file's own values, for a site admin and a master",
        ctx do
     media_admin =
@@ -796,24 +851,191 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
         site_id: ctx.site.id
       )
 
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+    provider = on_provider!(ctx.site, actor: admin, kind: "openai", keys: ["sk-test-voices"])
+    voice_model!(ctx.site, provider)
+
     for conn <- [log_in(build_conn_for_host(), media_admin), ctx.master_conn] do
-      {:ok, view, _html} = open_knowledge(conn)
-      render_async(view)
-      pick_file(view)
-
-      view
-      |> file_input("#knowledge-capture-form-0-form", :upload_knowledge_capture_form_0, [
-        %{name: "talk.mp4", content: "Only a text, not a film.", type: "video/mp4"}
-      ])
-      |> render_upload("talk.mp4")
-
-      save(view, %{"source" => "file"})
-      says = view |> element("#knowledge-capture-form-0-form") |> render() |> unmarked()
+      says = kept_file(conn, "talk.mp4", "video/mp4", "Only a text, not a film.")
       assert says =~ "The content of this file is not a .mp4 file."
       refute says =~ "%{"
     end
 
     assert MishkaCmsCore.Runtime.Media |> Ash.read!(tenant: ctx.site.id, authorize?: false) == []
+  end
+
+  test "a file that Save refused is let go with its reason, so leaving asks nothing", ctx do
+    media_admin =
+      create_user_with_permissions!(
+        MishkaAutomation.Test.KnowledgePageCase.admin_permissions() ++
+          ["admin:dashboard:runtime:media"],
+        site_id: ctx.site.id
+      )
+
+    armed = "#admin-leave-guard[data-armed=true]"
+    form = "#knowledge-capture-form-0-form"
+    sentence = "There is no text to keep in it."
+
+    for {conn, next} <- [
+          {log_in(build_conn_for_host(), media_admin), "first.md"},
+          {ctx.master_conn, "second.md"}
+        ] do
+      {:ok, view, _html} = open_knowledge(conn)
+      render_async(view)
+      pick_file(view)
+
+      # A browser sends the form's change with the file.
+      upload!(view, "blank.md", "text/markdown", " \n ")
+      pick_file(view)
+      assert has_element?(view, armed)
+
+      save(view, %{"source" => "file"})
+      assert has_element?(view, form, sentence)
+      refute has_element?(view, armed)
+
+      # The next file is a change again, and it can be kept.
+      upload!(view, next, "text/markdown", "# Kept\n\nA text.")
+      pick_file(view)
+      html = view |> element(form) |> render()
+      assert html =~ next
+      refute html =~ "blank.md"
+      assert has_element?(view, armed)
+      save(view, %{"source" => "file"})
+      run_captures!()
+      render_async(view)
+      assert has_element?(view, "[data-testid=knowledge-capture-place]")
+    end
+  end
+
+  test "a file that cannot be read is refused before the media library stores it", ctx do
+    media_admin =
+      create_user_with_permissions!(
+        MishkaAutomation.Test.KnowledgePageCase.admin_permissions() ++
+          ["admin:dashboard:runtime:media"],
+        site_id: ctx.site.id
+      )
+
+    media_conn = log_in(build_conn_for_host(), media_admin)
+    not_utf8 = "Caf" <> <<0xE9>> <> " opens at nine."
+
+    for {name, type, content, sentence} <- [
+          {"scan.pdf", "application/pdf", " \n\f ",
+           "The PDF has no text to read. It may hold only pictures of pages."},
+          {"cafe.txt", "text/plain", not_utf8, "The text is not UTF-8, so it cannot be read."},
+          {"cafe.csv", "text/csv", not_utf8, "The file is not UTF-8, so it cannot be read."},
+          {"blank.md", "text/markdown", " \n ", "There is no text to keep in it."}
+        ],
+        conn <- [media_conn, ctx.master_conn] do
+      assert kept_file(conn, name, type, content) =~ sentence
+    end
+
+    pdf_reader!("pdftotext_broken")
+
+    assert kept_file(media_conn, "torn.pdf", "application/pdf", "%PDF-1.7 torn") =~
+             "The PDF could not be read."
+
+    assert MishkaCmsCore.Runtime.Media |> Ash.read!(tenant: ctx.site.id, authorize?: false) == []
+    assert Ash.read!(KnowledgeCapture, tenant: ctx.site.id, authorize?: false) == []
+  end
+
+  test "the upload says in words what a file may be, never as endings and MIME types", ctx do
+    {:ok, view, _html} = open_knowledge(ctx.master_conn)
+    render_async(view)
+    pick_file(view)
+    form = view |> element("#knowledge-capture-form-0-form") |> render() |> unmarked()
+
+    assert form =~ "PDF, text, Markdown, CSV, a web page or a recording"
+    refute form =~ "Accepted"
+  end
+
+  describe "Add a note, A file" do
+    setup ctx do
+      media_admin =
+        create_user_with_permissions!(
+          MishkaAutomation.Test.KnowledgePageCase.admin_permissions() ++
+            ["admin:dashboard:runtime:media"],
+          site_id: ctx.site.id
+        )
+
+      %{media_conn: log_in(build_conn_for_host(), media_admin)}
+    end
+
+    test "leads to Capture's upload for a person who may add files, and no other", ctx do
+      {:ok, plain, _html} = open_knowledge(ctx.site_admin_conn)
+      render_async(plain)
+      refute has_element?(plain, "[data-testid=knowledge-note-upload]")
+
+      for conn <- [ctx.media_conn, ctx.master_conn] do
+        view = noting(conn)
+        refute has_element?(view, "[id^=knowledge-capture-form] input[type=file]")
+
+        view |> element("[data-testid=knowledge-note-capture]") |> render_click()
+
+        assert has_element?(view, "#knowledge-capture-form-1-form input[type=file]")
+        assert_push_event(view, "gervaz:exec-js", %{target: "knowledge-capture"})
+      end
+    end
+
+    test "asks before what is typed in the note is lost", ctx do
+      view = noting(ctx.media_conn)
+      view |> form(@note_form, %{"form" => %{"title" => "Refunds"}}) |> render_change()
+      view |> element("[data-testid=knowledge-note-capture]") |> render_click()
+
+      assert render(view) =~ "Discard your changes?"
+      refute has_element?(view, "[id^=knowledge-capture-form] input[type=file]")
+      assert has_element?(view, @note_form <> " [name='form[title]'][value=Refunds]")
+    end
+
+    test "leaves what is typed in Capture as it is", ctx do
+      view = noting(ctx.media_conn)
+      link = %{"form" => %{"source" => "link", "url" => "https://docs.example.com/kept"}}
+      view |> form("[id^=knowledge-capture-form] form", link) |> render_change()
+      view |> element("[data-testid=knowledge-note-capture]") |> render_click()
+
+      assert has_element?(
+               view,
+               "#knowledge-capture-form-0-form [value='https://docs.example.com/kept']"
+             )
+    end
+  end
+
+  # A page with Add a note open on A file.
+  defp noting(conn) do
+    {:ok, view, _html} = open_knowledge(conn)
+    render_async(view)
+
+    view
+    |> element("[data-testid='knowledge-head-automation.knowledge.add_note']")
+    |> render_click()
+
+    view |> form(@note_form, %{"form" => %{"kind" => "file"}}) |> render_change()
+    view
+  end
+
+  defp pdf_reader!(command) do
+    was = Application.get_env(:mishka_automation, Pdf)
+    on_exit(fn -> Application.put_env(:mishka_automation, Pdf, was) end)
+    path = Path.expand("../support/fixtures/knowledge/#{command}", __DIR__)
+    Application.put_env(:mishka_automation, Pdf, Keyword.put(was, :command, path))
+  end
+
+  # What the form says once a person picks File, uploads one and presses Save.
+  defp kept_file(conn, name, type, content) do
+    {:ok, view, _html} = open_knowledge(conn)
+    render_async(view)
+    pick_file(view)
+
+    upload!(view, name, type, content)
+    save(view, %{"source" => "file"})
+    view |> element("#knowledge-capture-form-0-form") |> render() |> unmarked()
+  end
+
+  defp upload!(view, name, type, content) do
+    view
+    |> file_input("#knowledge-capture-form-0-form", :upload_knowledge_capture_form_0, [
+      %{name: name, content: content, type: type}
+    ])
+    |> render_upload(name)
   end
 
   defp pick_file(view) do

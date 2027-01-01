@@ -48,6 +48,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   alias MishkaAutomation.Resources.Validations.{HubGroup, HubWrites}
   alias MishkaAutomationWeb.{Components, FormState, Pickers, UIAdapter}
   alias MishkaCmsCore.Accounts.User
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
   @id "hub-key-window"
@@ -198,9 +199,10 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   The key form's `on_validate` hook: on a pick of "It acts as" (or on the first change of a form
   that came filled in), whether that person is a site user of the form's site, kept as
   `site_user`; while they are, `read_only` stays on. No pick, the maker, is staff: they hold the
-  keys area. On a pick of the person or the MCP before the first save, it also answers why that
-  person may not use that MCP, as the error under "It acts as", so the window says the cause
-  and the way out before Make the key is pressed.
+  keys area. When nobody is picked, a pick of the MCP before the first save also answers why the
+  maker may not use it, as the error under "It acts as", so the window says the cause and the way
+  out before Make the key is pressed; of a person who is picked the form's own validation says it
+  (`live_errors` speaks of a field that holds something).
   """
   @spec person_picked(map(), map()) :: map() | {map(), map()}
   def person_picked(%{"form" => %{} = form} = params, state) do
@@ -225,21 +227,17 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
 
   def person_picked(params, _state), do: params
 
-  # A pick of the person or the MCP, before the first save, asks at once whether that person may
-  # use that MCP (`MishkaAutomation.Resources.Validations.HubGroup.refusal_for/3`), so the cause
-  # and the way out show under "It acts as" before Make the key is pressed. After a save the
-  # form's own errors carry it.
+  # Nobody picked: the maker holds the key, and the form's own errors speak only of a field that
+  # holds something, so a pick of the MCP before the first save asks here
+  # (`MishkaAutomation.Resources.Validations.HubGroup.refusal_for/3`).
   defp refusal(["form", field], form, state) when field in ["user_id", "group"] do
-    case submitted?(state) do
+    case submitted?(state) or present(form["user_id"]) != nil do
       true ->
         nil
 
       false ->
         site_id = Pickers.site_id(state)
-
-        person =
-          present(form["user_id"]) || fixed_person(state) ||
-            state |> Map.get(:current_user) |> person_id()
+        person = fixed_person(state) || state |> Map.get(:current_user) |> person_id()
 
         site_id
         |> Catalog.group(form["group"])
@@ -557,7 +555,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
             {gettext("MCP"), Facts.group_label(@new_key.group)},
             {gettext("May"),
              (@new_key.read_only && gettext("read only")) || gettext("change things")},
-            {gettext("Ends"), Calendar.strftime(@new_key.ends_at, "%-d %b %Y")}
+            {gettext("Ends"), Localized.date(@new_key.ends_at, :yMMMd)}
           ]} />
         </Components.drawer_section>
       </div>

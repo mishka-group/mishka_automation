@@ -14,7 +14,8 @@ defmodule MishkaAutomationWeb.AI.Assistant.Open do
   alias MishkaAutomation.Builder.PageChanged
   alias MishkaAutomation.Topics
   alias MishkaCmsBuilder.{Assistant, DocumentSession, EditorSession, Graph}
-  alias MishkaCmsBuilderWeb.Live.KindHost
+  alias MishkaCmsBuilderWeb.Live.{KindHost, Panels}
+  alias MishkaCmsCore.Runtime.Authoring.Tree
 
   @type session :: DocumentSession.t() | EditorSession.t()
 
@@ -27,22 +28,49 @@ defmodule MishkaAutomationWeb.AI.Assistant.Open do
   @spec page?(session()) :: boolean()
   def page?(session), do: is_struct(session, EditorSession)
 
-  @doc "Why this page may not change what is open, or nil."
-  @spec locked(session()) :: String.t() | nil
-  def locked(%DocumentSession{token: token}), do: DocumentSession.locked(token)
-
-  def locked(%EditorSession{stage: :published}),
-    do: gettext("The editor stands on Published. Switch to Draft to ask.")
-
-  def locked(%EditorSession{}), do: nil
+  @doc "How the draft is saved: `:waits` for the next save, `:saved`, or `:none` while nothing was changed."
+  @spec saved(session()) :: :waits | :saved | :none
+  def saved(%{dirty?: true}), do: :waits
+  def saved(%{saved_at: nil}), do: :none
+  def saved(_session), do: :saved
 
   @doc """
-  The step or the element the person has chosen, `%{"step" => id, "name" => name}`, or nil when it is
-  none, or the one they said is not meant (`whole`).
+  Why this page may not change what is open, or nil, from what the page hands its tab: the `session`,
+  `editable?` and `locked`, the sentence that says why not. A page says to its session that it is locked
+  only once it is drawn (`MishkaCmsBuilder.DocumentSession.lock/2`), so the session is not asked.
+  """
+  @spec locked(%{
+          required(:session) => session(),
+          required(:editable?) => boolean(),
+          optional(atom()) => term()
+        }) :: String.t() | nil
+  def locked(%{session: %EditorSession{stage: :published}}),
+    do: gettext("The editor stands on Published. Switch to Draft to ask.")
+
+  def locked(%{session: %EditorSession{}}), do: nil
+  def locked(%{editable?: true}), do: nil
+  def locked(%{locked: "" <> sentence}), do: sentence
+
+  def locked(_unsaid),
+    do: gettext("Another page edits this draft now. Take it at the top to ask here.")
+
+  @doc """
+  The step or the element the person has chosen, `%{"step" => id, "name" => name}`, an element with its
+  `"tag"` too, as the canvas names it (`<header>`), or nil when it is none, or the one they said is not
+  meant (`whole`).
   """
   @spec about(session(), String.t() | nil) :: map() | nil
-  def about(%DocumentSession{selection: {:node, id}, document: document}, whole)
-      when id != whole do
+  def about(%DocumentSession{selection: {:node, id}} = session, whole) when id != whole,
+    do: part(session, id)
+
+  def about(%EditorSession{selection: "" <> id} = session, whole) when id != whole,
+    do: part(session, id)
+
+  def about(_session, _whole), do: nil
+
+  @doc "The same words for the part `id`, chosen or not; nil for none, and for one the draft has no more."
+  @spec part(session(), String.t() | nil) :: map() | nil
+  def part(%DocumentSession{document: document}, "" <> id) do
     case Graph.get(document, id) do
       %Graph.Node{type: "trigger"} -> nil
       %Graph.Node{label: label} -> %{"step" => id, "name" => label || id}
@@ -50,14 +78,22 @@ defmodule MishkaAutomationWeb.AI.Assistant.Open do
     end
   end
 
-  def about(%EditorSession{selection: "" <> id, tree: tree}, whole) when id != whole do
+  def part(%EditorSession{tree: tree}, "" <> id) do
     case PageChanged.name(tree, id) do
       nil -> nil
-      name -> %{"step" => id, "name" => name}
+      name -> %{"step" => id, "name" => name, "tag" => tag(tree, id)}
     end
   end
 
-  def about(_session, _whole), do: nil
+  def part(_session, _id), do: nil
+
+  # Words have no tag of their own: theirs is that of the element they stand in.
+  defp tag(tree, id) do
+    case Tree.get(tree, id) do
+      %{kind: :text, parent_id: "" <> parent} -> tag(tree, parent)
+      node -> Panels.selection_tag(node)
+    end
+  end
 
   @doc """
   Has the page hand the component `module` with the id `id` what is said in the talk. The workflow

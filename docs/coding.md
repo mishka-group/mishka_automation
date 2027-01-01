@@ -44,7 +44,8 @@ branch the repository keeps for itself, and answers the open one when the branch
 only read there: it tells nobody, closes no issue but the one it is handed for, and shows no HTML.
 
 The step "Open a pull request" (`github.pull_request`) does the same in a workflow. It is an outside action, so
-it asks a person below level 3. Its Repository list is read from GitHub, searched and paged.
+it asks a person at levels 1 to 3, at 3 unless a confidence source says that the step is sure
+(`MishkaAutomation.Trust.Gate`), and runs alone at level 4. Its Repository list is read from GitHub, searched and paged.
 
 **From the yes to the pull request** (`Coding.Opening`). With the setting "Coding task"
 (`{{steps.<id>.output.task_id}}`) the step looks after the push as well:
@@ -66,24 +67,60 @@ a repository, the 300 touched last, and with the site's own tasks for it that ar
 (`Coding.Alike`: two titles that share half of their words). With the number of an issue it finds what is
 for that issue whatever its title. It asks no model, so the words of a stranger are only compared.
 
-GitHub's answers in the tests (`MishkaAutomation.Test.CodeShelf`) are written from its docs, not recorded.
+The step "Look for flaky tests" (`github.flaky_tests`) reads the builds of the last `hours` (GitHub Actions) and
+lists the tests that failed and passed on the same commit, because somebody ran the build again or it ran for two
+events. The log of the failed job names its tests (ExUnit, pytest, Jest, Go, RSpec and others,
+`GitHub.FailedTests`); a job whose log names none counts only when it passed later. A build of a copy of the
+repository is left out: its names are a stranger's. It reads at most 300 builds, 20 commits and 20 logs, and
+says when there was more. The token needs Actions, read.
+
+GitHub's answers in the tests (`MishkaAutomation.Test.CodeShelf`) are written from its docs; the build of the flaky
+test is a real one of a public repository.
 
 ## The factory templates
 
-`MishkaAutomation.Hooks.CodingTemplates` adds them to the gallery, and `Coding.Factory` reads the five cards of
+`MishkaAutomation.Hooks.CodingTemplates` adds them to the gallery, and `Coding.Factory` reads the cards of
 the page Coding agents: a card counts the runs of the last seven days of the workflows made from it.
 
 | Template | Starts on | Ends in |
 |---|---|---|
 | De-duplicate first (`dedupe`) | GitHub's webhook, an issue that opens | a notice of the open work it is like, or a line |
+| Check new issues first (`check_issues`) | GitHub's webhook, an issue or a pull request that opens, or whose words are edited | the site's "Issue to pull request" after a yes, one that is closed after a yes, or a line |
 | Post-deploy check (`post_deploy`) | the address the deploy calls | the signal `deploy.failed` and a notice, or a line |
 | CVE watch (`cve_watch`) | a schedule | a draft pull request for GitHub's own Dependabot alerts, or a line |
+| Find flaky tests (`flaky_tests`) | a schedule | a notice with the list, or an issue after a yes, or a line |
 | Issue to pull request (`issue_to_pr`) | "New task", or by hand | a draft pull request, or a line |
 | Pull request babysitter (`pr_babysitter`) | GitHub's webhook: a comment on a pull request, a workflow that ended | a pull request into its branch, an answer, or a line |
 
 "Issue to pull request" is the whole road: read the issue (`github.issue`), look for open work, a Coding
 agent step, a model that reads the change (it may send it back once, and can be left out), a person's yes, the
 push and the draft pull request. "CVE watch" ends the same way.
+
+"Find flaky tests" asks a model only which of them to look at first; the list under its words is the step's own, so
+a model that refuses keeps nothing back. It opens no issue while one of its own is open. That needs a token that
+may write Issues.
+
+"Check new issues first" keeps spam and harmful issues from spending the site's model calls and from a coding
+agent, in this order:
+
+1. **What costs nothing** (`github.new_issue`). Only an issue or a pull request of the picked repository that opened,
+   or whose title or text was edited, is looked at. Its words are read again from GitHub. Who may write to the
+   repository needs no check. One person has so many checks a day, and the whole repository too, since many accounts
+   get around the first limit (`MishkaAutomation.Arrivals`). Over a limit no model is asked: one card for all that
+   waits, whose "Approve" checks them all the same and whose "Reject" leaves them alone. The repository's card is
+   urgent, and while it is open no card for one person opens.
+2. **One small model call** (`ai.classify`), the words between fences, with a cap on its cost: fine, spam, harmful or
+   unsure. A refusal, no answer, or more letters than the model read counts as unsure, never as fine.
+3. **A person.** Nothing goes to an agent or to GitHub without one. A fine issue asks "Give this issue to a coding
+   agent?", and a yes starts the workflow picked in the setup, whose task counts as work from outside. Spam and
+   harmful ones ask with an urgent card, and a yes puts the admin's own sentence under it, as the card shows it, and
+   closes it. No model writes a word there. An unsure one asks what it is.
+4. **After the yes** the issue is read once more (`github.issue` with `seen`). When its words changed or it was closed
+   meanwhile, nothing is done and the run says so. The edit has its own check.
+
+A fine pull request ends on a line: a person reads it, and no agent gets it. The webhook sends the events "Issues" and
+"Pull requests", and the token may write Issues and Pull requests. A card shows a stranger's words as plain text, and its
+title, which goes to the bell and into emails, holds none of them.
 
 "Pull request babysitter" looks at what a webhook tells of (`github.pull_news`): GitHub is asked again for every
 word, and only a comment of somebody who may write to the repository, and a failed workflow of the last commit,
@@ -94,10 +131,26 @@ pull request into that branch after a person's yes.
 **"New task" starts it.** The window offers the live workflows made from "Issue to pull request" and starts a
 run of the one that is picked, with `issue`, or `title` and `text`, and `how`: the agent, the machine, the rounds
 and the budget (`Coding.Step.Choices`), which the step reads through its setting `choices`. Without a workflow it
-makes one task, and nothing follows its checks.
+makes one task, and nothing follows its checks. The site reads the issue, with its comments, for that task too
+(`Coding.Repositories.work/2`), or the issue or pull request its link leads to. One it cannot read makes no task.
+A site with no connection to the code host leaves the reading to the agent, as it does with any other link.
+The window says so, with the way to Settings, Connections, and it says when no connection is for the picked project.
+
+Both ways ask the same of a person: beside `automation:agents:write`, a role in the project that holds `run`, or all
+of Automation. The window offers only those projects (`Pickers.run_projects/2`). Everybody who may open Coding
+agents still reads every task of the site.
+
+**Who may do what with a task.** Whatever has an agent or a machine work, or sends its work out (make, give, run
+again, check again, push again), asks for that role in the task's project. What stops it (stop, free, take over)
+asks only for `automation:agents:write`, so stopping is never harder than starting.
+
+**A project with a task at work is not deleted**, by a site's admin or a master: the task would go with it, under its
+agent's hands. The refusal names the task (`Validations.NoTaskAtWork`), and a person stops it first. A task nobody took,
+or one that is over, goes with its project, and the window counts it (`Project.Losses`).
 
 **Whose words.** `github.issue` says with `outside` whether a stranger wrote the issue or a comment of it. The
-step's setting `outside` takes that, and the task then waits for a machine with a strict sandbox. So does the
+step's setting `outside` takes that, and the task then waits for a machine with a strict sandbox. So does a
+task "New task" made from such an issue, and the
 task of every run a webhook started: who may write to a repository may push to it, which is no leave to start an
 agent on somebody's computer.
 
@@ -120,13 +173,13 @@ one container of `runner/test/rig/Dockerfile`.
 **The site** has Automation set up: until then its Overview offers "Set up", and the page of a machine says so. It
 also needs a project, made on the page Projects, since a machine works for the projects it is given.
 
-**1. Get the runner.** Once a release `runner-v…` is on the
-[releases page](https://github.com/mishka-group/mishka_automation/releases), download it; the window "Pair a machine" then
-shows the same commands. There is none yet, so build it, as below. The download brings its own Erlang and needs no
-Elixir. It is for a system as new as Ubuntu 22.04 or Debian 12, with glibc, so not for Alpine:
+**1. Get the runner.** Download it from the
+[releases page](https://github.com/mishka-group/mishka_automation/releases), where it is called `runner-v…`; the window
+"Pair a machine" shows the same commands. It brings its own Erlang and needs no Elixir. It is for a system as new as
+Ubuntu 22.04 or Debian 12, with glibc, so not for Alpine:
 
 ```sh
-VERSION=0.3.0
+VERSION=0.0.1
 FILES=https://github.com/mishka-group/mishka_automation/releases/download/runner-v$VERSION
 cd ~
 curl -fLO $FILES/mishka-runner-$VERSION-linux-$(uname -m).tar.gz
@@ -152,9 +205,9 @@ git clone https://github.com/mishka-group/mishka_automation
 cd mishka_automation/runner
 mix local.hex --force && mix local.rebar --force
 MIX_ENV=prod mix deps.get --only prod
-MIX_ENV=prod mix release --path ~/mishka-runner-0.3.0
+MIX_ENV=prod mix release --path ~/mishka-runner-0.0.1
 mkdir -p ~/.local/bin
-ln -sfn ~/mishka-runner-0.3.0/bin/mishka-runner ~/.local/bin/mishka-runner
+ln -sfn ~/mishka-runner-0.0.1/bin/mishka-runner ~/.local/bin/mishka-runner
 export PATH="$HOME/.local/bin:$PATH"
 mishka-runner status
 ```
@@ -165,8 +218,8 @@ Either way it says "This machine is not paired yet."
 adds Elixir; for another language write one like it. Both together take about 2 GB of the disk:
 
 ```sh
-docker build --tag my-runner ~/mishka-runner-0.3.0/image
-docker build --tag my-elixir --file ~/mishka-runner-0.3.0/image/elixir.Dockerfile ~/mishka-runner-0.3.0/image
+docker build --tag my-runner ~/mishka-runner-0.0.1/image
+docker build --tag my-elixir --file ~/mishka-runner-0.0.1/image/elixir.Dockerfile ~/mishka-runner-0.0.1/image
 ```
 
 **3. Write the settings into a file** only you can read, with the image, the model and its key. The key is one made
@@ -237,7 +290,9 @@ Three more things are needed, and the page says which one is missing:
   fine-grained token for the repository that reads Contents, Issues and Commit statuses and writes Pull requests.
   Test it there.
 - **A server runner,** which runs the checks on what an agent hands in. It is a second machine for the site: on
-  the page Coding agents, "Where agents run" has the row "Server runner" with "Pair it", until there is one. It needs
+  the page Coding agents, "Where agents run" has the row "Server runner" with "Pair it", until there is one. A site has one server runner:
+  "Pair a machine" names the row that holds the place, and "Unpair" on that machine's page frees it, also for one
+  that never paired. It needs
   the image, and no model and no key. It may be on the same computer, with a folder of its own:
 
   ```sh
@@ -254,7 +309,10 @@ Three more things are needed, and the page says which one is missing:
   ```
 
 - **The leave to push,** in the settings of the first machine, and a git login of its user that may push there. The
-  command `git ls-remote` with the address must answer without a question:
+  command `git ls-remote` with the address must answer without a question. The login must be one for https, such as
+  a token in git's credential helper: this version of the runner takes no ssh address, and no setting of git that turns
+  an https address into one (`insteadOf`). A runner that finds one for a repository named here says so when it is
+  paired or started, and takes no work:
 
   ```sh
   MISHKA_RUNNER_PUSHES_TO=https://github.com/acme/shop
@@ -286,6 +344,9 @@ a shell and the agents, named in `MISHKA_RUNNER_IMAGE`. `runner/priv/image/Docke
 `elixir.Dockerfile` beside it adds Elixir.
 Docker's usual seccomp profile is on. There is no user namespace of its own, and `/tmp` may hold programs,
 since builds need that; work from outside therefore waits for a strict sandbox.
+
+At each start of Claude Code its log says once `The box asked the site: 400`. That is no fault: the client first asks
+`server/discover` of the MCP revision 2026-07-28, which the hub refuses, and goes on with `initialize`.
 
 **The way out** (`MishkaRunner.Door`) is for the setup, the checks and the agents, to the hosts the signed work
 lists and to nothing else: whole names, port 443, no address of the machine's own network. A tunnel carries TLS
@@ -326,7 +387,7 @@ MISHKA_RUNNER_OPENCODE_KEY=MAKER_API_KEY
 ```
 
 `…_KEY` is the name of the variable that holds the key. Give the runner a key of its own, with a limit at the
-provider. The site needs a price for the model.
+provider. The site needs a price for the model: one it does not know is typed on the page of the machine.
 
 An address with `http://` is for a model on the machine's own network; one out in the world needs `https://`.
 
@@ -362,6 +423,10 @@ what is pushed.
 its own Erlang, so a computer needs neither Elixir nor Erlang for it; an escript would need Erlang. It is built in one
 fixed image on the oldest system it is for (`runner/rel/Dockerfile`), and the same commit gives the same bytes, so
 anybody can build it again and compare. Every file is started on plain systems before it is kept.
+
+Everything in the file has its licence in `licenses/`: a package brings its own text, and `runner/rel/licenses` holds those of
+Erlang, of what is built into it, of Elixir and of the runner. `rel/try.sh` fails when one is missing. With another version
+of Erlang, compare that folder with the `vendor.info` files in Erlang's source.
 
 1. Set the version in `runner/mix.exs`, commit it and wait until CI is green.
 2. Start the workflow by hand. It makes and tries the files, keeps them as an artifact and releases nothing.
@@ -425,7 +490,7 @@ itself: "Paired", with the way to the machine and the sentence that gives an age
 | `:connected`, `:idle` | it called in the last five minutes, or not. An agent that a person starts says nothing when it leaves, so its pill says "Connected" for a minute after a call, then when the last one was |
 | `:paused` | a person paused it: it takes no new work |
 | `:key_ended` | the hub key its agent signs in with was revoked or ended: it cannot call until it gets a new key |
-| `:unpaired` | its key does nothing; Undo gives it back for ten minutes, then the `close` trigger ends it for good |
+| `:unpaired` | its key does nothing; Undo gives it back for ten minutes, then the `close` trigger ends it for good. The server runner has no Undo: it ends for good at once, so its place is free |
 
 "New key" ends the old key at once and shows a new code. A machine whose code was never used goes after a day.
 A master changes any site's machine on that site; its owner may unpair it without the permission.
@@ -469,6 +534,10 @@ freed or given, and when a machine's limits or pause change.
   place and may take the task. It is claimed for it as `tasks.claim` does.
 - **What:** signed work with the model and its price (`Dispatch.Prices`), what is left of the limit of the task,
   the hosts the agent may reach, and words that name the task by its id (`Dispatch.Prompt`).
+- **A model without a known price** (`Machines.Price`): a person types it in the settings of the machine, in dollars for
+  a million tokens, or says that the model costs nothing, as a local one does. The price is for that model by its name:
+  once the machine runs another, it gets no work until someone says what that one costs. The limit is kept with the
+  typed price, and the page says who typed it and when. A typed price goes before the site's list.
 - **The token** (`Dispatch.Token`) stands beside the work. It opens the five `tasks.` tools of that one task and
   ends with the attempt. The machine has one hub client for it, of the kind `runner`, which a person can revoke.
 - **Again:** while the machine holds the task and nothing works on it, as the next attempt, in the same
@@ -479,6 +548,23 @@ freed or given, and when a machine's limits or pause change.
   the server runner, which runs the checks of any code. The site opens the pull request when the code host shows that
   tree on the branch, whatever the machine says. When it could not push, the page of the task says why, and a person pushes or presses "Let it push again".
 - **The report** (`Dispatch.Told`) adds the lines of the agent, its turns and its cost. It never finishes a task.
+
+### The suite on Evals
+
+`MishkaAutomation.Coding.Eval.Subject` (`automation.coding`) tries an agent on small tasks, by hand only:
+
+- **A case** is a task on a repository: its words, the commit it starts from, the checks that must pass, what the agent
+  may change, and the most one try may take in fix rounds, minutes and dollars. Without checks the usual ones run.
+- **A try** is a task like any other, of the kind `eval`: signed work for the machine, its sandbox, the server runner's
+  checks. Its branch is pushed nowhere, nobody is asked, and it stands on the page of its machine and not on the floor.
+- **The machine** is one whose runner starts its agent by itself (`Eval.Machine`): one that called lately before others,
+  then one that works for more of the projects, then by name. With none, the suite says so and leads to Coding agents.
+- **What it says:** `coding.solved`, the site's checks passed; `coding.only_in`, it changed only what it may. A task that
+  was cut off at its limit is not solved. Checks without a result, a machine that was away and a person who stopped it
+  say nothing of the agent, so such a case has no result.
+- **The money:** a try holds its most while it runs, so the cap of a run holds. A model that costs nothing holds nothing.
+
+A run on another agent, version or model is another version of the suite, so its numbers are never mixed.
 
 ## Tasks
 
@@ -635,7 +721,7 @@ outside the run ([ADR 0063](adr/0063-a-step-waits-for-work-done-outside.md)), an
   `failed` (it did not fit, or a check failed, after the last round), `stopped` (a person stopped it). A pipe may follow each,
   such as from `late` to a step with a model of the site.
 - **One task for a step of a run**, whatever runs the step twice. A later round of a loop is the same task,
-  ready again on the same branch, with what sent it back as a message. Each item of a For each has a task of
+  ready again on the same branch, with what sent it back as a message of the workflow: the `note` of the step that did, or its values by name. Each item of a For each has a task of
   its own, and so has each of two steps side by side: never two agents on one branch.
 - **With a repository** the step names the connection that reaches it and, when it wants fewer than all, its
   checks. The step fails at once when its run may not use the connection or the site has no server runner. The

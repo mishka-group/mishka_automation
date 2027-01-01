@@ -342,7 +342,8 @@ defmodule MishkaAutomation.Events do
   (`"automation:models:key_check"`), fired by the Provider page's key window with
   `%{kind:, wire:, base_url:, headers:, key:, checked: nil}`, `key` nil for an address that has
   none: the plugin that checks it answers `checked: :ok`, `{:refused, sentence}` (the provider
-  refused the key, or asks for one) or `{:error, sentence}`, and nothing is saved on either. With
+  refused the key, or asks for one) or `{:error, sentence}`, and nothing is saved on either.
+  `listed?: false` beside `:ok` says that the address gives no list of its models. With
   no plugin it stays nil and the key is sealed unchecked.
   """
   @spec model_key_check() :: String.t()

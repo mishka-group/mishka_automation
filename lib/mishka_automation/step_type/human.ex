@@ -10,12 +10,15 @@ defmodule MishkaAutomation.StepType.Human do
   `MishkaAutomation.Schema`.
 
   `answered_by` names who may answer, each as `user:<id>`, `role:<name>` or
-  `permission:<area>`; the Decisions page (#30) shows the card only to them. A step that sets no
+  `permission:<area>`; the Decisions page (#30) shows the card only to them. A step that names nobody
+  asks the people of its workflow (`MishkaAutomation.Workflow.Answerers`), and is not published when that
+  names nobody either. A step that sets no
   `timeout_hours` leaves `expires_at` empty, and the card takes the workflow's or the site's time
   when its wait opens (`MishkaAutomation.Resources.Changes.PutCard`).
 
   What the card shows of the run is the step's own words: `prompt`, and the optional `title`,
-  `subject` ("What it wants to do"), `body`, "Look at it" (`look_text`, `look_code`), `evidence`
+  `subject` ("What it wants to do"), `body`, a `picture` of the site's own media library, "Look at it"
+  (`look_text`, `look_code`), `evidence`
   (rows of a `label` and a `value`, the card's "Evidence") and `risk`, the sentence that says what a
   yes leads to, in place of the one the card reads from the steps after it. Each may hold
   `{{path}}` placeholders, filled from the run when the card opens
@@ -25,6 +28,11 @@ defmodule MishkaAutomation.StepType.Human do
   says so: the person who answers sees that what should back the request is not there. When no word names
   a value of the run, the card shows what the step before it handed on (`shows_run?/1`,
   `c:MishkaAutomation.StepType.card_values/1`), so nobody says yes to what they did not see.
+
+  `urgent` is for a card that should not wait behind the others: it carries a mark, stands first among
+  the cards that are the person's own, and among the others
+  (`MishkaAutomation.Resources.Calculations.DeckGroup`), and its notice and email say so. Only the step's author sets it: it is read from these settings alone, never from the
+  run, an input or what a model wrote.
   """
 
   use GuardedStruct
@@ -35,6 +43,7 @@ defmodule MishkaAutomation.StepType.Human do
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Schema
   alias MishkaAutomation.StepType.Helpers
+  alias MishkaCmsCore.Runtime.Media.Derivatives
 
   @words [title: 160, subject: 2000, body: 20_000, risk: 500]
 
@@ -63,6 +72,11 @@ defmodule MishkaAutomation.StepType.Human do
       derives: "sanitize(trim) validate(optional=[string, max_len=20000])",
       doc: "Code or data the person opens with \"Look at it\", shown as written, with Copy."
 
+    field :picture, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=1000])",
+      doc:
+        "A picture the card shows: the path of a file of the site's media library, as `{{input.relative_path}}`. Any other address is left out."
+
     sub_field :evidence, list(struct()),
       structs: true,
       authorized_fields: true,
@@ -85,7 +99,7 @@ defmodule MishkaAutomation.StepType.Human do
       derives:
         "sanitize(uniq) validate(list, not_empty, max_len=20, each=[string, regex=^(user|role|permission):[A-Za-z0-9_:*.-]{1,120}$])",
       doc:
-        "Who may answer: a list of `user:<id>`, `role:<name>` (viewer, runner, editor or publisher) or `permission:<name>`; one of them is enough."
+        "Who may answer: a list of `user:<id>`, `role:<name>` (viewer, runner, editor or publisher) or `permission:<name>`; one of them is enough. Empty asks the people the workflow names."
 
     field :timeout_hours, integer(),
       derives: "validate(optional=[integer, min_len=1, max_len=720])",
@@ -97,6 +111,12 @@ defmodule MishkaAutomation.StepType.Human do
       derives: "sanitize(trim, downcase) validate(enum=String[reject::approve::fail])",
       doc:
         "What an approval does when nobody answers in time. A question times out as `timed_out`, or fails with `fail`."
+
+    field :urgent, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc:
+        "Whether its card is marked Urgent and stands before the others a person may answer. It is what the step says, never what the run holds."
 
     field :form, struct(),
       struct: Schema,
@@ -118,8 +138,10 @@ defmodule MishkaAutomation.StepType.Human do
       body: gettext("More about it"),
       look_text: gettext("Look at it: a text"),
       look_code: gettext("Look at it: code or data"),
+      picture: gettext("A picture to show"),
       evidence: gettext("Evidence"),
-      risk: gettext("What a yes leads to")
+      risk: gettext("What a yes leads to"),
+      urgent: gettext("Urgent")
     }
 
   @doc """
@@ -143,6 +165,8 @@ defmodule MishkaAutomation.StepType.Human do
       expires_at: expires_at(now, settings.timeout_hours)
     }
     |> Map.merge(words(settings, data))
+    |> with_picture(filled(Map.get(settings, :picture), data, 1000), context[:site_id])
+    |> urgent(Map.get(settings, :urgent))
     |> asking(context)
   end
 
@@ -153,7 +177,7 @@ defmodule MishkaAutomation.StepType.Human do
   @spec shows_run?(t()) :: boolean()
   def shows_run?(%__MODULE__{} = settings) do
     evidence = settings.evidence |> List.wrap() |> Enum.map(& &1.value)
-    words = [settings.prompt, settings.look_text, settings.look_code | evidence]
+    words = [settings.prompt, settings.picture, settings.look_text, settings.look_code | evidence]
 
     (words ++ Enum.map(@words, fn {name, _max} -> Map.get(settings, name) end))
     |> Enum.flat_map(&Helpers.placeholders/1)
@@ -188,6 +212,20 @@ defmodule MishkaAutomation.StepType.Human do
       end
     end
   end
+
+  # Only a picture of the site's own library, so a card never makes a reader's browser ask a stranger's
+  # server for one.
+  defp with_picture(decision, "/uploads/" <> _file = path, site_id) when is_binary(site_id) do
+    case Derivatives.dir(site_id, path) do
+      {:ok, _folder} -> Map.put(decision, :picture, path)
+      :error -> decision
+    end
+  end
+
+  defp with_picture(decision, _none, _site_id), do: decision
+
+  defp urgent(decision, true), do: Map.put(decision, :urgent, true)
+  defp urgent(decision, _as_the_others), do: decision
 
   defp with_look(words, nil), do: words
   defp with_look(words, look), do: Map.put(words, :look, look)

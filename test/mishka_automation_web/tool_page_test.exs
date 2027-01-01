@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Install.Extensions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SettingsState
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -761,16 +762,11 @@ defmodule MishkaAutomationWeb.ToolPageTest do
         tenant: ctx.site.id
       )
 
-    # the first render follows the broadcast, the second the read it asked for
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
     assert has_element?(view, "[data-testid=tool-blocked]", "Blocked by a rule")
 
     :ok = Ash.destroy(rule, actor: ctx.admin, tenant: ctx.site.id)
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
     refute has_element?(view, "[data-testid=tool-blocked]")
   end
 
@@ -907,7 +903,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
              |> Enum.map(&String.trim(LazyHTML.text(&1)))
 
     assert {String.length(today), String.contains?(today, " ")} == {8, false}
-    assert older == Calendar.strftime(then, "%-d %b, %H:%M:%S")
+    assert older == Localized.datetime(then, :MMMdHms)
   end
 
   defp lines(view) do

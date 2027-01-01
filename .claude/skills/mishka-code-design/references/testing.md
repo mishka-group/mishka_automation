@@ -28,6 +28,25 @@ A test that waits on a process by time (a sleep, a `receive … after`, a `Task.
 - **Jobs:** Oban `testing: :manual`, then `perform_job`, `Oban.drain_queue`, or AshOban's `assert_triggered`.
 - **Plugins:** core's `Test.Installer.await/1` and the repo's `register_plugin!` helpers.
 
+**Match the event with a pattern, never count.** A step done N times "so that the messages pass" (`for _ <- 1..3, do: render(view)`, two `render(view)` in a row) is a guess about the code's inside: one more message in the chain, or a busy machine, and the test is red. Attach to the event and match the one you wait for:
+
+```elixir
+@updated [:phoenix, :live_component, :update, :stop]
+
+ref = :telemetry_test.attach_event_handlers(self(), [@updated])
+view |> form("#order", %{"kind" => "gift"}) |> render_change()
+
+assert_receive {@updated, ^ref, _measurements,
+                %{component: OrderForm, assigns_sockets: [{%{reset: true}, _socket}]}}
+
+assert has_element?(view, "#order [name=message]")
+:telemetry.detach(ref)
+```
+
+LiveView sends this event for every live component's update, so a chain of `send_update/2` needs no event of our own. Match what only the awaited step has (here `reset: true`), not only the event's name: an earlier update of the same component would pass otherwise.
+
+**An order nobody promised is a guess too.** Records made together may be read or worked in any order: sort them, compare them as a set, or finish each before the next is made, as when a recorded answer is matched to them by its place.
+
 A flaky test gets a deterministic fix, and sometimes the race is in the library code. Prove it with `mix test <file> --repeat-until-failure 300`. To flush out races, also run it under load (`ELIXIR_ERL_OPTIONS="+S 2:2"` plus CPU load).
 
 ## External systems
@@ -94,6 +113,8 @@ Only then report it as ready.
 - Wait for a page with a settle helper, never with `render_async/2` itself or a fixed number of rounds. A page's reads come in chains (a gervaz component drawn inside a finished read starts its own; a broadcast the test caused is read after a message the page sends itself, `send_update/2` or `LivePage.soon/3`), and `render_async/2` waits only for the tasks running when it is called: once or twice passes on a quiet machine and fails on a busy one. The helper looks from inside the LiveView's process, between two of its messages (`:sys.replace_state/2` runs a function there that reads `Process.info(self(), :message_queue_len)` and the `live_async` tasks of the socket and every component at the same instant; read from the test's process the two race, as the page takes its next message the moment it answers): tasks running → `render_async/2`; messages waiting → look again (the look queues behind them); settled when neither, with a round cap that raises. A repo without one adds it to `test/support` before its first LiveView test.
 - A change made through a second LiveView (another tab) is settled on that view first: its own work (a form save that comes back as a message, a history line it then writes) runs in its process, which settling the page that hears it does not wait for.
 - A page never starts a read under a name that may still be running (`start_async/3` cancels it, and a task killed mid-query drops its database connection: a reconnect in production, the whole shared sandbox in a test, which then fails with `DBConnection.OwnershipError` "using mode :manual"). Start it with `LivePage.start_read/3`, which keeps the second ask and runs it once the first has answered.
+- One known message is waited for with a pattern (above, "Waiting without timeouts"); the settle helper is for a page whose whole chain has to be done.
+- A flaky test is rarely alone: search the suite for the same pattern, and mend all of it in the same change. One red test costs a whole CI run.
 - Prove a flaky fix with the CPU loaded (`yes > /dev/null` on every core) and `mix test --repeat-until-failure 40 <file>`: a race that needs a busy machine never shows on a quiet one.
 
 ## A payment stage is done when the real sandbox says so

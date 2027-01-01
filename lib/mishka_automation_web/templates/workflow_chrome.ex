@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
   @moduledoc """
   The parts of the Workflows page (#28) both of its table templates draw around the rows, from
   the table's state: the view row (Lanes or Board, through the table's own template switcher, Active or Archived with its count, the six state
-  chips with their live counts, "Clear the filters", the result text and "All runs"), the dark
+  chips with their live counts, "Clear the filters", the result text, "Sort by" and "All runs"), the dark
   selection bar, the pages under the lanes, and the step segments and results bars a row and a
   card share.
 
@@ -23,8 +23,10 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
   alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Templates.WorkflowParts, as: Parts
+  alias MishkaAutomationWeb.UIAdapter
+  alias MishkaCmsCore.Localized
   alias MishkaGervaz.Table.Templates.Shared
-  alias Phoenix.LiveView.JS
 
   @doc "The value of the table's filter `name`, as the address gave it."
   @spec filter(map(), atom()) :: String.t() | nil
@@ -37,16 +39,20 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
 
   @doc "Whether the table shows the archived workflows."
   @spec archived?(map()) :: boolean()
-  def archived?(state), do: filter(state, :scope) == "archived"
+  def archived?(state), do: state.archive_status == :archived
 
   @doc "Whether any filter of #28 is on: search, project, owner, level, starts from or state."
   @spec any_filter?(map()) :: boolean()
   def any_filter?(state),
     do: Enum.any?([:q, :project, :owner, :level, :trigger, :state], &filter(state, &1))
 
-  @doc "The live count of the shown state `name`, nil before the counts are read."
+  @doc """
+  The live count of the shown state `name`, or of the `:archived` ones, nil before the counts are read
+  (`MishkaAutomation.Workflow.Page.Lanes.counts/2`).
+  """
   @spec count(map(), atom() | String.t()) :: non_neg_integer() | nil
-  def count(state, name), do: counted(state, :state, name)
+  def count(%{filter_counts: %{state: %{} = read}}, name), do: Map.get(read, to_string(name)) || 0
+  def count(_state, _name), do: nil
 
   @doc "The live count of the shown states `names` together, nil before the counts are read."
   @spec count_all(map(), [atom()]) :: non_neg_integer() | nil
@@ -55,30 +61,11 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
 
   def count_all(_state, _names), do: nil
 
-  defp counted(%{filter_counts: counts}, filter, name) do
-    case counts do
-      %{^filter => %{} = read} -> Map.get(read, to_string(name)) || 0
-      _not_read -> nil
-    end
-  end
-
-  @doc "A whole number with its thousands marked: 1,040."
-  @spec number(integer() | nil) :: String.t()
-  def number(nil), do: "0"
-
-  def number(n) when is_integer(n) do
-    n
-    |> Integer.to_string()
-    |> String.reverse()
-    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
-    |> String.reverse()
-  end
-
   @doc """
   The view row: the Lanes or Board switch (the table's own template switcher,
   `MishkaGervaz.Table.Templates.Shared.render_template_switcher/1`, drawn by
   `MishkaAutomationWeb.UIAdapter.template_switcher/1`), Active or Archived, the six chips, Clear,
-  the result text and All runs.
+  the result text, "Sort by" over the lanes and All runs.
   """
   attr(:state, :map, required: true)
   attr(:static, :map, required: true)
@@ -91,11 +78,12 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     assigns =
       assigns
       |> assign(:archived?, archived?(state))
-      |> assign(:archived_count, counted(state, :scope, :archived) || :loading)
+      |> assign(:archived_count, count(state, :archived) || :loading)
       |> assign(:chips, Enum.map(Lanes.states(), &{&1, count(state, &1)}))
       |> assign(:picked, filter(state, :state))
       |> assign(:any_filter?, any_filter?(state))
       |> assign(:result, result(state, assigns.view))
+      |> assign(:order, if(assigns.view == :lanes, do: Parts.order(state)))
 
     ~H"""
     <div class="flex flex-wrap items-center gap-2.5" data-testid="workflows-view-row">
@@ -135,7 +123,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
           <span class={["h-[7px] w-[7px] rounded-[2px]", Design.workflow_state(state).dot]}></span>
           {chip_label(state)}
           <Components.count_loading :if={is_nil(count)} />
-          <span :if={count} class={Components.mono_font()}>{number(count)}</span>
+          <span :if={count} class={Components.mono_font()}>{Localized.number(count)}</span>
         </button>
       </div>
       <button
@@ -147,19 +135,122 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
       >
         {gettext("Clear the filters")}
       </button>
-      <span class="flex-auto"></span>
-      <span class="text-xs font-medium text-[#6f6d68]" data-testid="workflows-result">{@result}</span>
-      <.link
-        navigate="/admin/dashboard/automation/runs"
-        class="mk-b2 inline-flex h-9 items-center gap-[7px] rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f] no-underline"
-      >
-        <span class={[Components.mono_font(), "text-[11px] text-[#5c5a54]"]}>&gt;_</span>
-        {gettext("All runs")}
-        <Components.glyph name="chevr" size={13} stroke="2" />
-      </.link>
+      <div class={[
+        "flex flex-auto flex-wrap items-center justify-end gap-2.5",
+        @order && "basis-full"
+      ]}>
+        <span
+          class={["text-xs font-medium text-[#6f6d68]", @order && "min-w-0 flex-1"]}
+          data-testid="workflows-result"
+        >
+          {@result}
+          <span :if={match?({:needs, _asc}, @order)} data-testid="workflows-needs-order">
+            · {gettext("failing, waiting, running, then the rest")}
+          </span>
+        </span>
+        <.sort_by :if={@order} order={@order} orders={Lanes.orders(!@archived?)} />
+        <.link
+          navigate="/admin/dashboard/automation/runs"
+          class="mk-b2 inline-flex h-9 items-center gap-[7px] rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f] no-underline"
+        >
+          <span class={[Components.mono_font(), "text-[11px] text-[#5c5a54]"]}>&gt;_</span>
+          {gettext("All runs")}
+          <Components.glyph name="chevr" size={13} stroke="2" />
+        </.link>
+      </div>
     </div>
     """
   end
+
+  attr(:order, :any, required: true)
+  attr(:orders, :list, required: true)
+
+  # What the rows are sorted by, and joined to it the button that turns the order round: one box, as
+  # high as "All runs" beside it. What needs a person first has one way only, so no button. Both send
+  # the page its `"sort"` event with an order's words (`Lanes.order_word/1`).
+  defp sort_by(assigns) do
+    {by, direction} = assigns.order
+
+    assigns =
+      assigns
+      |> assign(:by, by)
+      |> assign(:direction, direction)
+      |> assign(:words, direction_words(assigns.order))
+      |> assign(:turned, Lanes.turned(assigns.order))
+
+    ~H"""
+    <form
+      id="workflows-sort-form"
+      phx-change="sort"
+      phx-submit="sort"
+      class="m-0 flex items-center gap-2 max-[640px]:order-last max-[640px]:w-full"
+      data-testid="workflows-sort"
+    >
+      <label
+        for="workflows-sort"
+        class="flex-none whitespace-nowrap text-[10.5px] font-bold text-[#8a877f]"
+      >
+        {gettext("Sort by")}
+      </label>
+      <div class="flex h-9 items-stretch rounded-[10px] border border-[#ecebe6] bg-white transition-shadow focus-within:border-[#c3c1f0] focus-within:shadow-[0_0_0_3px_rgba(91,87,214,0.1)] max-[640px]:h-11 max-[640px]:flex-1 [&>div]:flex-1">
+        <UIAdapter.select
+          id="workflows-sort"
+          name="sort"
+          value={@by}
+          options={Enum.map(@orders, &{order_label(&1), &1})}
+          class="h-full w-full rounded-[9px] border-0 bg-transparent ps-[13px] text-xs font-bold text-[#3a382f] outline-none"
+        />
+        <button
+          :if={@by != :needs}
+          id="workflows-sort-turn"
+          type="button"
+          phx-click="sort"
+          phx-value-sort={"#{@by}:#{elem(@turned, 1)}"}
+          title={@words}
+          aria-label={
+            gettext("{$now}. Change to: {$other}", now: @words, other: direction_words(@turned))
+          }
+          class="inline-flex flex-none cursor-pointer items-center justify-center gap-1.5 rounded-e-[9px] border-0 border-s border-[#ecebe6] bg-transparent px-[11px] text-xs font-bold text-[#3a382f] outline-none transition-[background] duration-150 hover:bg-[#f7f6f3] focus-visible:bg-[#f2f1fc] focus-visible:text-[#4f4bcc] active:bg-[#f2f1ec] max-[640px]:min-w-11"
+          data-testid="workflows-sort-turn"
+          data-direction={@direction}
+        >
+          <Components.glyph
+            name="down"
+            size={13}
+            stroke="2"
+            class={["transition-transform duration-150", @direction == :asc && "rotate-180"]}
+          />
+          <span class="whitespace-nowrap">{@words}</span>
+        </button>
+      </div>
+      <span class="sr-only" role="status" data-testid="workflows-sorted">{sorted_text(@order)}</span>
+    </form>
+    """
+  end
+
+  defp order_label(:created), do: gettext("Created")
+  defp order_label(:changed), do: gettext("Last changed")
+  defp order_label(:name), do: gettext("Name")
+  defp order_label(:needs), do: gettext("Needs you first")
+
+  defp direction_words({:name, :asc}), do: gettext("A to Z")
+  defp direction_words({:name, :desc}), do: gettext("Z to A")
+  defp direction_words({_time, :desc}), do: gettext("Newest first")
+  defp direction_words({_time, :asc}), do: gettext("Oldest first")
+
+  # Read out by a screen reader when the order changed.
+  defp sorted_text({:created, :desc}), do: gettext("Sorted by created, newest first")
+  defp sorted_text({:created, :asc}), do: gettext("Sorted by created, oldest first")
+  defp sorted_text({:changed, :desc}), do: gettext("Sorted by last changed, newest first")
+  defp sorted_text({:changed, :asc}), do: gettext("Sorted by last changed, oldest first")
+  defp sorted_text({:name, :asc}), do: gettext("Sorted by name, A to Z")
+  defp sorted_text({:name, :desc}), do: gettext("Sorted by name, Z to A")
+
+  defp sorted_text({:needs, _asc}),
+    do:
+      gettext(
+        "Sorted by what needs you: failing first, then waiting for you, then running, then the rest"
+      )
 
   defp chip_label(:healthy), do: gettext("Healthy")
   defp chip_label(:failing), do: gettext("Failing")
@@ -184,7 +275,6 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
       total ->
         gettext(
           ".input {$count :number}\n.match $count\none {{{$count} workflow}}\n* {{{$count} workflows}}",
-          count: number(total),
           count: total
         )
     end
@@ -197,7 +287,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     shown = Shared.table_counts(state).shown
 
     cond do
-      archived?(state) -> gettext("{$count} archived", count: number(total))
+      archived?(state) -> gettext("{$count} archived", count: Localized.number(total))
       total == 0 -> gettext("Nothing to show")
       true -> showing(state, total, shown)
     end
@@ -210,15 +300,16 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     to = min(total, from + (shown |> max(1) |> min(per)) - 1)
 
     gettext("Showing {$from} to {$to} of {$total}",
-      from: number(from),
-      to: number(to),
-      total: number(total)
+      from: Localized.number(from),
+      to: Localized.number(to),
+      total: Localized.number(total)
     )
   end
 
   @doc """
-  The dark selection bar, while a row is ticked: how many, "Select all <total> that match", the
-  bulk actions, the rule of levels and the close button.
+  The dark selection bar, while a row is ticked: how many, and how many more the filters hide,
+  "Select all <total> that match", the bulk actions that fit the open view (their `visible`), the
+  rule of levels and the close button.
   """
   attr(:state, :map, required: true)
   attr(:static, :map, required: true)
@@ -233,6 +324,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     assigns =
       assigns
       |> assign(:count, count)
+      |> assign(:hidden, hidden(state, count))
+      |> assign(:actions, Enum.filter(assigns.static.bulk_actions, &fits?(&1, state)))
       |> assign(:show?, state.select_all? or count > 0)
       |> assign(:all_match?, state.select_all?)
       |> assign(:total, total)
@@ -248,9 +341,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
       data-testid="workflows-selection"
     >
       <span class="text-[12.5px] font-bold" data-testid="workflows-selection-count">
-        {if @all_match?,
-          do: gettext("All {$count} that match are selected", count: number(@count)),
-          else: gettext("{$count} selected", count: number(@count))}
+        {selected_text(@count, @hidden, @all_match?)}
       </span>
       <button
         :if={@offer_all?}
@@ -260,11 +351,11 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
         data-testid="workflows-select-all-match"
         class="cursor-pointer border-0 bg-transparent p-0 text-xs font-extrabold text-[#b9b6ff] underline"
       >
-        {gettext("Select all {$count} that match", count: number(@total))}
+        {gettext("Select all {$count} that match", count: Localized.number(@total))}
       </button>
       <span class="h-[18px] w-px bg-white/20"></span>
       <button
-        :for={action <- @static.bulk_actions}
+        :for={action <- @actions}
         type="button"
         phx-click="bulk_action"
         phx-value-action={action.name}
@@ -292,6 +383,26 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     """
   end
 
+  defp selected_text(count, _hidden, true),
+    do: gettext("All {$count} that match are selected", count: Localized.number(count))
+
+  defp selected_text(count, 0, false),
+    do: gettext("{$count} selected", count: Localized.number(count))
+
+  defp selected_text(count, hidden, false),
+    do:
+      gettext("{$count} selected, {$hidden} hidden by the filters",
+        count: Localized.number(count),
+        hidden: Localized.number(hidden)
+      )
+
+  # The ticked rows the list doesn't hold now: a bulk action leaves them out.
+  defp hidden(%{select_all?: true}, _count), do: 0
+  defp hidden(state, count), do: MapSet.size(state.selected_ids) - count
+
+  defp fits?(%{visible: visible}, state) when is_function(visible, 1), do: visible.(state)
+  defp fits?(%{visible: visible}, state), do: visible in [nil, state.archive_status]
+
   @doc "Whether every row on the page is ticked."
   @spec page_ticked?(map()) :: boolean()
   def page_ticked?(%{shown_ids: shown} = state) do
@@ -299,22 +410,11 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
   end
 
   @doc """
-  What the header tick box sends: a tick for each row of the page not yet ticked, or, when every
-  row of the page is ticked, a tick off for each of them.
+  The pages under the lanes: "Show 20 / 50 a page" (the table's `page_size_options`) and the page
+  buttons of #28.
   """
-  @spec tick_page(map(), any()) :: JS.t()
-  def tick_page(state, myself) do
-    ids =
-      case page_ticked?(state) do
-        true -> Enum.to_list(state.shown_ids)
-        false -> Enum.reject(state.shown_ids, &Shared.record_checked?(state, &1))
-      end
-
-    Enum.reduce(ids, %JS{}, &JS.push(&2, "toggle_select", value: %{id: &1}, target: myself))
-  end
-
-  @doc "The pages under the lanes: \"Show 20 / 50 a page\" and the page buttons of #28."
   attr(:state, :map, required: true)
+  attr(:static, :map, required: true)
 
   def pages(assigns) do
     state = assigns.state
@@ -344,7 +444,13 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
           data-testid="workflows-per"
           class="h-7 cursor-pointer rounded-lg border border-[#ecebe6] bg-[#faf9f6] px-1.5 text-[11.5px] font-bold text-[#3a382f] outline-none"
         >
-          <option :for={size <- [20, 50]} value={size} selected={size == @per}>{size}</option>
+          <option
+            :for={size <- @static.page_size_options}
+            value={size}
+            selected={size == @per}
+          >
+            {size}
+          </option>
         </select>
         {gettext("a page")}
       </form>

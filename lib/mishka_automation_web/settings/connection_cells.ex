@@ -14,11 +14,15 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.AsIs
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.Channels
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Words
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCore.Localized
 
   @look [:refused, :failed, :ends_soon, :ended]
 
@@ -86,7 +90,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
 
   @doc """
   When a connection was last used, as its row says it: minutes ago within the hour, the time of
-  day today, "yesterday", else days ago.
+  day today, "yesterday", else as `MishkaAutomationWeb.Templates.WorkflowParts.ago/2` says it.
   """
   @spec last_used_text(DateTime.t() | nil, DateTime.t()) :: String.t()
   def last_used_text(at, now \\ DateTime.utc_now())
@@ -94,35 +98,19 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
 
   def last_used_text(at, now) do
     minutes = DateTime.diff(now, at, :minute)
-    days = Date.diff(DateTime.to_date(now), DateTime.to_date(at))
+    days = Date.diff(SiteClock.page_today(now), at |> SiteClock.local() |> DateTime.to_date())
 
     cond do
-      minutes < 1 ->
-        gettext("just now")
-
-      minutes < 60 ->
-        gettext(
-          ".input {$count :number}\n.match $count\none {{1 min ago}}\n* {{{$count} min ago}}",
-          count: minutes
-        )
-
-      days == 0 ->
-        Calendar.strftime(at, "%H:%M")
-
-      days == 1 ->
-        gettext("yesterday")
-
-      true ->
-        gettext(
-          ".input {$count :number}\n.match $count\none {{1 day ago}}\n* {{{$count} days ago}}",
-          count: days
-        )
+      minutes < 60 -> WorkflowParts.ago(at, now)
+      days == 0 -> SiteClock.text(at, "%H:%M")
+      days == 1 -> gettext("yesterday")
+      true -> WorkflowParts.ago(at, now)
     end
   end
 
   @doc """
   A moment as a connection's page says it in the time zone of its site: the time of a call of today,
-  with its day before it when it was another day ("21 Oct 14:32").
+  with its day before it when it was another day ("Oct 21, 14:32").
   """
   @spec when_text(DateTime.t(), String.t() | nil) :: String.t()
   def when_text(at, zone) do
@@ -131,7 +119,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
 
     case Date.compare(DateTime.to_date(local), today) do
       :eq -> Calendar.strftime(local, "%H:%M")
-      _other -> Calendar.strftime(local, "%d %b %H:%M")
+      _other -> Localized.datetime(local, :MMMdHm, time_zone: zone)
     end
   end
 
@@ -203,7 +191,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
          settings when not is_nil(settings) <- module.info().settings do
       labels = said(module, :labels, %{})
 
-      for key <- MishkaCmsCoreWeb.Forms.GuardedKeys.keys(settings),
+      for key <- settings |> MishkaCmsCoreWeb.Forms.GuardedKeys.keys() |> AsIs.placeholders(),
           do: Keyword.update!(key, :label, &Map.get(labels, key[:name], &1))
     else
       _none -> []

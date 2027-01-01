@@ -37,11 +37,12 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{RunEvent, StepRun}
+  alias MishkaAutomation.{RunEvent, SiteClock, StepRun}
   alias MishkaAutomation.Test.{AtWork, StaleVersion, Work}
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -146,7 +147,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
             {"each__loop", "for_each"},
             {"both__join", "join"},
             {"route", "condition"},
-            {"tool_post", "condition"},
+            {"tool_post", "http"},
             {"sign", "approval"}
           ],
           do: %{"id" => id, "type" => type, "name" => id}
@@ -157,7 +158,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     seed.("each__loop", "for_each", %{})
     seed.("both__join", "join", %{})
     seed.("route", "condition", %{})
-    seed.("tool_post", "condition", %{})
+    seed.("tool_post", "http", %{})
     seed.("sign", "approval", %{recorded: true, outcome: "approved"})
 
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
@@ -642,6 +643,27 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, json, ~s("topic": "Garden"))
   end
 
+  test "what is empty is left out of what a step received, inside a value too; the JSON holds it",
+       ctx do
+    fields = [
+      %{"name" => "Colour", "help" => "", "choices" => nil, "most" => nil, "needed" => false},
+      %{"name" => "", "choices" => []}
+    ]
+
+    run = run!(ctx, %{"fields" => fields, "count" => 0, "note" => ""})
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=a&tab=io")
+    rows = "[data-testid=run-io-input] [data-testid=run-io-row]"
+
+    assert has_element?(view, rows, "Colour")
+    assert has_element?(view, rows, "needed")
+    assert has_element?(view, rows, "0")
+    for empty <- ~w(help choices most note), do: refute(has_element?(view, rows, empty))
+    for empty <- ["nothing", "an empty text"], do: refute(has_element?(view, rows, empty))
+
+    json = "[data-testid=run-io-input] details[data-testid=run-io-input-json]"
+    assert has_element?(view, json, ~s("help": ""))
+  end
+
   test "a long value is cut, and Show all brings the rest of it", ctx do
     run = run!(ctx, %{"text" => String.duplicate("a", 1_500) <> " the end"})
     {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=a&tab=io")
@@ -671,10 +693,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
   end
 
   test "the log and the journal say their times in the site's time zone, and name it", ctx do
-    {:ok, _values} =
-      MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
-        "timezone" => "Asia/Kolkata"
-      })
+    site_zone!(ctx, "Asia/Kolkata")
 
     run = run!(ctx)
     {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=a&tab=log")
@@ -685,7 +704,11 @@ defmodule MishkaAutomationWeb.RunPageTest do
     local = Trace.clock(line.at, "Asia/Kolkata")
     refute local == Calendar.strftime(line.at, "%H:%M:%S")
 
-    assert has_element?(view, "[data-testid=run-journal-zone]", words("Times in Asia/Kolkata"))
+    assert has_element?(
+             view,
+             "[data-testid=run-journal-zone]",
+             words("Times in #{SiteClock.zone_name("Asia/Kolkata")}")
+           )
 
     assert has_element?(
              view,
@@ -711,7 +734,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
     days = MishkaAutomation.Settings.SiteLimits.journal_days(ctx.site.id)
     {:ok, until} = DateTime.shift_zone(DateTime.add(run.inserted_at, days, :day), "Asia/Kolkata")
-    assert unmarked(render(view)) =~ Calendar.strftime(until, "%d %b") <> ", #{days} days"
+    assert unmarked(render(view)) =~ Localized.date(until, :MMMd) <> ", #{days} days"
   end
 
   defp step_run_id(ctx, run, step_id) do
@@ -887,6 +910,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
     {:ok, child_view, _html} = live(ctx.conn, @root <> started.id)
     assert has_element?(child_view, "[data-testid=run-fact-parent_run]", "Parent")
+    assert has_element?(child_view, "[data-testid=run-fact-trigger]", "Another workflow")
     assert has_element?(child_view, ~s(a[href="#{@root}#{run.id}"]))
     assert has_element?(child_view, "[data-testid=run-fact-started_by]", "Run #")
   end
@@ -1018,8 +1042,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
       assert_receive %Phoenix.Socket.Broadcast{payload: %{data: %{kind: "run_cancelled"}}}
 
       stopped = fn view ->
-        render(view)
-        render_async(view)
+        settled(view)
         assert has_element?(view, "[data-testid=run-panel][data-panel=stopped]")
         assert has_element?(view, "[data-testid=run-lane-step-send][data-state=stopped]")
         assert has_element?(view, "[data-testid=run-stopped-at-work]", "may still have got the")
@@ -1094,9 +1117,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     ref = watch_telemetry([MishkaCmsCoreWeb.Live.Admin.LivePage.settled_event()])
 
     MishkaAutomation.update_workflow_settings!(other, %{name: "Somebody else"}, ctx.opts)
-    # the first render follows the broadcast, the second any read it asked for
-    render(view)
-    render(view)
+    settled(view)
     refute_received {_event, ^ref, _measurements, %{page: Show}}
 
     run.workflow_id
@@ -1301,7 +1322,16 @@ defmodule MishkaAutomationWeb.RunPageTest do
       reject(view, %{"note" => "Not ours to send.", "reason_kind" => "should_not"})
       assert %{reason_kind: :should_not, answer: %{"note" => "Not ours to send."}} = card(ctx)
       drain()
-      refute MishkaAutomation.get_run!(ctx.run.id, ctx.opts).state == :waiting
+      assert MishkaAutomation.get_run!(ctx.run.id, ctx.opts).state == :cancelled
+
+      # The run it stopped says who did.
+      text = "[data-testid=run-stopped-text]"
+      {:ok, mine, _html} = live(ctx.conn, @root <> ctx.run.id)
+      assert has_element?(mine, text, "You rejected its card")
+
+      master = create_user_with_permissions!(["*"], site_id: nil)
+      {:ok, theirs, _html} = live(log_in(build_conn_for_host(), master), @root <> ctx.run.id)
+      assert theirs |> element(text) |> render() |> unmarked() =~ "Boss rejected its card"
     end
 
     test "a card that changed while its refusal was written is not answered", ctx do

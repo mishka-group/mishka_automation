@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Template.Questions do
   marked `more: true` is drawn under "More options", closed until the person opens it
   (`MishkaAutomation.Template.Page.AnswersForm`):
 
-    * the start of a scheduled template, `schedule_keys/0` and `schedule/1`: how often (the
+    * the start of a scheduled template, `schedule_keys/1` and `schedule/1`: how often (the
       choices of a new workflow's trigger, `WorkflowParts.how_often_options/0`),
       a cron line when it is "A cron line", the time zone and what a missed time does;
     * a person's card, `card_keys/0` and `card/3`: its text, how long it waits and what an
@@ -39,10 +39,11 @@ defmodule MishkaAutomation.Template.Questions do
 
   use Gettext, backend: MishkaCmsCore.Gettext
   alias MishkaAutomation.Coding.Repositories
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{Plugins, SiteClock}
   alias MishkaAutomation.StepType.Net
   alias MishkaAutomation.StepType.Page.Fields
   alias MishkaAutomation.Triggers.HowOften
+  alias MishkaAutomation.TriggerType.Schedule
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
   require Ash.Query
@@ -87,35 +88,33 @@ defmodule MishkaAutomation.Template.Questions do
     MishkaAutomation.ProjectMember
     |> Ash.Query.for_read(:read_any, %{}, actor: actor)
     |> Ash.Query.filter(site_id == ^site_id and role in [:editor, :publisher] and user_id != ^me)
-    |> Ash.Query.load(user: [:email])
+    |> Ash.Query.sort(inserted_at: :asc, id: :asc)
     |> Ash.read()
     |> case do
-      {:ok, members} ->
-        members
-        |> Enum.uniq_by(& &1.user_id)
-        |> Enum.flat_map(&person/1)
-
-      {:error, _error} ->
-        []
+      {:ok, members} -> members |> Enum.map(& &1.user_id) |> Enum.uniq() |> of_site(site_id)
+      {:error, _error} -> []
     end
   end
 
   defp people(_context), do: []
 
-  defp person(%{user: %{email: %Ash.CiString{} = email}, user_id: id}),
-    do: [{to_string(email), "user:" <> id}]
+  # A person who makes a template may not read the accounts themselves: they are read by id, and
+  # only the site's own people are offered.
+  defp of_site(ids, site_id) do
+    accounts = MishkaAutomation.People.accounts(ids)
 
-  defp person(%{user: %{email: email}, user_id: id}) when is_binary(email),
-    do: [{email, "user:" <> id}]
-
-  defp person(_member), do: []
+    for id <- ids,
+        %{site_id: ^site_id, email: email} <- [accounts[id]],
+        do: {to_string(email), "user:" <> id}
+  end
 
   @doc """
   The keys of a scheduled template's start: how often, the cron line (when "A cron line" is
-  picked), the time zone and what a missed time does, the last two under "More options".
+  picked), the time zone and what a missed time does, the last two under "More options". `context` is
+  `%{site_id:, actor:}`.
   """
-  @spec schedule_keys() :: [keyword()]
-  def schedule_keys do
+  @spec schedule_keys(map()) :: [keyword()]
+  def schedule_keys(context) do
     [
       [
         name: :how_often,
@@ -134,7 +133,7 @@ defmodule MishkaAutomation.Template.Questions do
         name: :timezone,
         type: :select,
         mode: :search,
-        options: WorkflowParts.timezone_options(),
+        options: SiteClock.options(context[:site_id]),
         label: gettext("Time zone"),
         more: true
       ],
@@ -148,30 +147,27 @@ defmodule MishkaAutomation.Template.Questions do
     ]
   end
 
-  @doc "The settings of a schedule trigger from the built answers (`schedule_keys/0`)."
+  @doc "The settings of a schedule trigger from the built answers (`schedule_keys/1`)."
   @spec schedule(map()) :: map()
   def schedule(answers) do
     %{
-      "cron" => HowOften.cron(%{how_often: answers.how_often, cron: answers.cron}),
+      "cron" => cron(answers),
       "timezone" => answers.timezone,
       "missed" => answers.missed
     }
   end
 
+  defp cron(answers), do: answers |> Map.take([:how_often, :cron]) |> HowOften.cron()
+
   @doc """
-  How often a scheduled template starts, in words: the label of its choice, or the cron line
-  given ("On the cron line 0 9 * * 1").
+  When a scheduled template starts, in the words its trigger has on every page
+  (`MishkaAutomation.TriggerType.Schedule.words/1`): "Every night at 02:00", or the cron line no such
+  words say ("On the cron line 0 9-17 * * *"). A template's card begins with the words of its usual answers.
   """
   @spec schedule_words(map()) :: String.t()
-  def schedule_words(%{how_often: "cron", cron: cron}) when is_binary(cron) and cron != "",
-    do: gettext("On the cron line {$cron}", cron: cron)
-
-  def schedule_words(%{how_often: how_often}) do
-    Enum.find_value(
-      WorkflowParts.how_often_options(),
-      gettext("Every day"),
-      fn {label, value} -> value == how_often && label end
-    )
+  def schedule_words(answers) do
+    cron = cron(answers)
+    Schedule.words(cron) || gettext("On the cron line {$cron}", cron: cron)
   end
 
   @doc """
@@ -188,7 +184,8 @@ defmodule MishkaAutomation.Template.Questions do
     with :ok <- cron_given(how_often, cron),
          line = HowOften.cron(%{how_often: how_often, cron: cron}),
          {:ok, _line} <- named(schedule.cron(:cron, line)),
-         {:ok, _zone} <- named(schedule.timezone(:timezone, given(attrs, :timezone) || "Etc/UTC")) do
+         {:ok, _zone} <-
+           named(schedule.timezone(:timezone, given(attrs, :timezone) || SiteClock.same())) do
       {:ok, attrs}
     end
   end
@@ -440,22 +437,54 @@ defmodule MishkaAutomation.Template.Questions do
   The `:key_map` key of "Which connection does it call with?" for `context`, under "More
   options": `default`, the connection the template names (connected now or not), then the site's
   other connections that may be sent (one read; none on All sites). `kinds` narrows them to some
-  kinds, for a template whose steps take no other.
+  kinds, for a template whose steps take no other. A site that has such a connection and none called
+  `default` is asked for it in the open, with `first_connection/2` picked.
   """
   @spec service_key(map(), String.t(), [String.t()] | nil) :: keyword()
   def service_key(context, default, kinds \\ nil) do
-    others =
-      context
-      |> site_connections(kinds)
-      |> Enum.reject(fn {name, _value} -> name == default end)
+    connections = site_connections(context, kinds)
+    others = Enum.reject(connections, fn {name, _value} -> name == default end)
+    first = if kinds, do: first_connection(default, Enum.map(connections, &elem(&1, 0)))
 
-    [
+    key = [
       name: :connection,
       type: :select,
-      options: [{default, default} | others],
-      label: gettext("Which connection does it call with?"),
-      more: true
+      label: gettext("Which connection does it call with?")
     ]
+
+    case first do
+      "" ->
+        key ++ [options: [{gettext("Pick a connection"), ""} | others], required: true]
+
+      name when name in [nil, default] ->
+        key ++ [options: [{default, default} | others], more: true]
+
+      _the_only_one ->
+        key ++ [options: others, required: true]
+    end
+  end
+
+  @doc """
+  The connection a template that names `default` starts with, of the `names` the site has: `default` when it
+  is one of them or there are none, else the only one, or `""` when a person must pick.
+
+      iex> alias MishkaAutomation.Template.Questions
+      iex> Questions.first_connection("GitHub", ["Our code", "github"])
+      "GitHub"
+      iex> Questions.first_connection("GitHub", ["Our code"])
+      "Our code"
+      iex> Questions.first_connection("GitHub", ["Our code", "Their code"])
+      ""
+  """
+  @spec first_connection(String.t(), [String.t()]) :: String.t()
+  def first_connection(default, names) do
+    named? = Enum.any?(names, &(String.downcase(&1) == String.downcase(default)))
+
+    case names do
+      names when named? or names == [] -> default
+      [only] -> only
+      _several -> ""
+    end
   end
 
   defp site_connections(context, kinds \\ nil)

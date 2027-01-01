@@ -10,11 +10,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   (`MishkaAutomationWeb.Template.Setup`).
 
   "Use" on a card opens a short window (`MishkaAutomationWeb.Template.UseWindow`): the name and
-  the template's questions, "Create and open in the builder" (a draft at level 1, no sandbox try)
-  and "Set up step by step", which closes it on the panel's first step. A saved template that asks
-  which connection to use warns in the window about the connection answered, not the one in its
-  saved draft (`MishkaAutomation.Template.needs/4`). The window is open while
+  the template's questions, "Create and open in the builder" (a draft at the level the window names, no sandbox try)
+  and "Set up step by step", which closes it on the panel's first step; the panel takes what was
+  typed along. A saved template that asks which connection to use warns in the window about the
+  connection answered, not the one in its saved draft (`MishkaAutomation.Template.needs/4`). The window is open while
   the address holds `use=1`, so a reload or Back shows what the address says.
+
+  While the window or the panel holds anything typed, a link off the page asks "Discard your
+  changes?" first (`MishkaCmsCoreWeb.Live.Admin.Leave`), and so does another card. Back and Forward
+  are held over the window alone: the panel's own steps are addresses, and what was typed in it is
+  there again when its address opens (`MishkaAutomation.Template.Page.Kept`).
 
   The page is thin. The templates are `MishkaAutomation.Template.list/1` (the plugins' with no
   query, the saved ones in one), read once in a block of its own (`Panel.read/3`) with card
@@ -68,12 +73,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   `%{actor:, site_id:}`.
   """
 
-  use MishkaCmsCore.ExtensionLiveView
-
   # A key or a secret is typed on this page, so no event of it is logged, whatever the host's
-  # `:filter_parameters`: Phoenix's `use Phoenix.LiveView, log: false`, which the core's `use`
-  # does not pass on.
-  @phoenix_live_opts Keyword.put(@phoenix_live_opts, :log, false)
+  # `:filter_parameters`.
+  use MishkaCmsCore.ExtensionLiveView, log: false
 
   on_mount(MishkaAutomationWeb.SecretPage)
 
@@ -85,13 +87,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Plugins, SavedTemplate, Scope, Template, TemplateFeature, Topics}
+  alias MishkaAutomation.Resources.Changes.FromTemplate
   alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Template.Need
   alias MishkaAutomation.Template.Page.{Kept, SiteForm, UseForm}
   alias MishkaAutomationWeb.{Components, Helpers, PageFilters, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Template.{Parts, RenameWindow, Setup, UseWindow}
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, Windows}
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.templates_page()
@@ -123,6 +127,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         use_featured: false,
         may_feature: false,
         use_answers: %{},
+        use_first: %{},
+        use_level: 1,
+        use_project: nil,
         use_instead: %{},
         use_typed: Kept.nothing(),
         renaming: nil,
@@ -131,7 +138,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         header_parts: PageParts.all(@page, :header_action, context),
         setup_parts: PageParts.all(@page, :setup_step, context)
       )
-      |> Windows.attach(start_over: :form_round)
+      |> Windows.attach(start_over: :form_round, inline: [Setup.panel()])
+      |> Leave.attach(
+        params: ~w(template step use),
+        changed?: &panel_typed?/1,
+        discarded: &forget/1
+      )
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&topics/1)
       |> read_gallery()
@@ -182,15 +194,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     case connected?(socket) and not Windows.open?(socket.assigns, UseWindow.window()) do
       true ->
         typed = Kept.get(context.actor.id, entry.key)
-        answers = Kept.answers(typed, entry)
+        answers = Kept.answers(typed, entry, Template.default_answers(entry, context))
+        needs = Template.needs(entry, context[:site_id], context.actor, answers)
 
         socket
+        |> opened_again()
         |> assign(
           used: true,
           use_typed: typed,
-          use_answers: answers || %{},
-          use_instead: typed.meta["instead"] || %{},
-          use_needs: Template.needs(entry, context[:site_id], context.actor, answers),
+          use_answers: answers,
+          use_first: answers,
+          use_level: Template.start_level(entry, answers, context[:site_id]),
+          use_project: use_project(entry, context),
+          use_instead: Need.picked(needs, typed.meta["instead"]),
+          use_needs: needs,
           use_lacking: Template.lacking(entry, context[:site_id], context.actor)
         )
         |> feature_state()
@@ -208,6 +225,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     end
   end
 
+  # The name of the project its draft is made in, nil with no site picked or no project to make it in.
+  defp use_project(entry, context) do
+    {projects, picked} = FromTemplate.projects(context[:site_id], entry.group, context.actor)
+    Enum.find_value(projects, fn {name, id} -> id == picked && name end)
+  end
+
+  # Its form of the last time would show what was typed then, not since then in the panel.
+  defp opened_again(%{assigns: %{used: true}} = socket),
+    do: update(socket, :form_round, &(&1 + 1))
+
+  defp opened_again(socket), do: socket
+
   # The site the template is set up on, see the moduledoc; the Use window's needs are read again
   # when it changes while the window is open.
   defp place(%{assigns: %{current_user: user, use_context: was, entry: entry}} = socket, picked) do
@@ -218,12 +247,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     case entry != nil and site_id != was.site_id and
            Windows.open?(socket.assigns, UseWindow.window()) do
       true ->
-        needs = Template.needs(entry, site_id, context.actor, socket.assigns.use_answers)
+        first = Template.default_answers(entry, context)
+        answers = Kept.moved(socket.assigns.use_answers, socket.assigns.use_first, first)
+        needs = Template.needs(entry, site_id, context.actor, answers)
+        instead = Need.picked(needs, %{})
+
+        # A form that holds changes keeps what it has, so what is picked already is put in it.
+        entry
+        |> UseWindow.form_id(socket.assigns.form_round)
+        |> MishkaGervaz.Form.Web.Live.put_values(%{instead: instead})
 
         new_socket
         |> assign(
-          use_instead: %{},
+          use_answers: answers,
+          use_first: answers,
+          use_instead: instead,
           use_needs: needs,
+          use_project: use_project(entry, context),
           use_lacking: Template.lacking(entry, site_id, context.actor)
         )
         |> feature_state()
@@ -233,9 +273,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     end
   end
 
-  # What was typed in the window is gone with the workflow made of it, or thrown away.
-  defp forget(%{assigns: %{entry: %{key: key}, current_user: user}} = socket) do
-    Kept.drop(user.id, key)
+  # The panel hears what is typed in the Use window, so while that is open the window answers for it.
+  defp panel_typed?(assigns),
+    do: Windows.inline_dirty?(assigns) and not Windows.open?(assigns, UseWindow.window())
+
+  # What was typed is thrown away, in the window and in the panel.
+  defp forget(socket) do
+    send_update(Setup, id: Setup.panel(), heard: :start_over)
+    forget_kept(socket)
+  end
+
+  # What was typed is gone with the workflow made of it.
+  defp forget_kept(%{assigns: %{entry: entry, current_user: user}} = socket) do
+    if entry, do: Kept.drop(user.id, entry.key)
     socket
   end
 
@@ -329,14 +379,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     end
   end
 
-  defp patch(socket, changes) do
-    query =
+  defp patch(socket, changes), do: push_patch(socket, to: socket |> query(changes) |> path())
+
+  defp query(socket, changes),
+    do:
       socket.assigns.params
       |> Map.merge(changes)
       |> Map.reject(fn {_key, value} -> value in [nil, ""] end)
-
-    push_patch(socket, to: path(query))
-  end
 
   defp path(query) when map_size(query) == 0, do: "/admin/dashboard/automation/templates"
   defp path(query), do: "/admin/dashboard/automation/templates?" <> URI.encode_query(query)
@@ -359,9 +408,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     new_socket =
       case Template.fetch(key, socket.assigns.context) do
         {:ok, %{refused: nil} = entry} ->
-          socket
-          |> assign(:entry, entry)
-          |> patch(%{"template" => key, "step" => nil, "use" => "1"})
+          use_card(socket, entry)
 
         {:ok, %{refused: sentence}} ->
           gone(socket, sentence)
@@ -486,6 +533,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
+  # What was typed for the template shown is asked about before another card takes its place.
+  defp use_card(%{assigns: %{entry: before} = assigns} = socket, entry) do
+    changes = %{"template" => entry.key, "step" => nil, "use" => "1"}
+
+    case before != nil and before.key != entry.key and Leave.changed?(assigns) do
+      true -> Leave.open(socket, socket |> query(changes) |> path())
+      false -> socket |> assign(:entry, entry) |> patch(changes)
+    end
+  end
+
   defp changeable(socket, key) do
     case Template.fetch(key, socket.assigns.context) do
       {:ok, %{saved?: true, manage?: true} = entry} -> {:ok, entry}
@@ -554,7 +611,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   def handle_info({:form_saved, :create, %UseForm{workflow_id: workflow_id, name: name}}, socket) do
     new_socket =
       socket
-      |> forget()
+      |> forget_kept()
       |> Windows.close(UseWindow.window())
       |> put_flash(
         :info,
@@ -612,20 +669,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     do: {:noreply, patch(socket, %{"site" => site_id})}
 
   def handle_info({:template_answers, @use_form <> _round, answers} = message, socket) do
-    send_update(Setup, id: "template-setup", heard: message)
-    {:noreply, use_needs(socket, answers)}
+    send_update(Setup, id: Setup.panel(), heard: message)
+    new_socket = socket |> use_level(answers) |> use_needs(answers)
+    {:noreply, new_socket}
   end
 
   def handle_info(
         {:template_meta, @use_form <> _round, %{"instead" => picked}} = message,
         socket
       ) do
-    send_update(Setup, id: "template-setup", heard: message)
+    send_update(Setup, id: Setup.panel(), heard: message)
     {:noreply, assign(socket, :use_instead, picked)}
   end
 
+  def handle_info({:form_failed, "template-" <> _form = form_id, _failure}, socket),
+    do: {:noreply, Helpers.to_refused(socket, form_id)}
+
   def handle_info(message, socket) do
-    send_update(Setup, id: "template-setup", heard: message)
+    send_update(Setup, id: Setup.panel(), heard: message)
     {:noreply, socket}
   end
 
@@ -636,6 +697,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   defp choose_again(%{assigns: %{entry: %{key: key}}} = socket), do: choose(socket, key)
   defp choose_again(socket), do: socket
+
+  defp use_level(%{assigns: %{entry: %{} = entry, use_context: context}} = socket, answers),
+    do: assign(socket, :use_level, Template.start_level(entry, answers, context[:site_id]))
+
+  defp use_level(socket, _answers), do: socket
 
   # What the Use window warns about follows the connection answered in it: the needs are read again
   # when the answers name another connection, once, and not on every keystroke.
@@ -738,9 +804,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         needs={@use_needs}
         instead={@use_instead}
         lacking={@use_lacking}
+        level={@use_level}
+        project={@use_project}
         usual={@usual}
         context={@use_context}
         typed={@use_typed}
+        answers={@use_first}
         featured={@use_featured}
         may_feature={@may_feature}
         round={@form_round}
@@ -753,6 +822,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         round={@form_round}
       />
 
+      <Leave.guard
+        changed?={Leave.changed?(assigns)}
+        question={@question}
+        back?={not panel_typed?(assigns)}
+      />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -856,7 +930,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       >
         <.live_component
           module={Setup}
-          id="template-setup"
+          id={Setup.panel()}
           entry={@entry}
           step={@step}
           context={@context}

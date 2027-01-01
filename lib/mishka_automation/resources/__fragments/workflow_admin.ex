@@ -9,8 +9,9 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
   ## The table
 
-  It reads with `:lanes` (one site) or `:master_list` (every site, a master on All sites), which
-  load what a row draws (`MishkaAutomation.Workflow.Page.Lanes.loads/0`). Its two templates are the
+  It reads with `:lanes` (one site) or `:master_list` (every site, a master on All sites), and the
+  archived ones, the table's own archived view, with `:archived` or `:master_archived`. All load what
+  a row draws (`MishkaAutomation.Workflow.Page.Lanes.loads/0`). Its two templates are the
   design's Lanes (`MishkaAutomationWeb.Templates.WorkflowLanes`) and Board
   (`MishkaAutomationWeb.Templates.WorkflowBoard`); the Board reads the newest four of each column
   (`per_state`), and a column's "<n> more" reads its next cards in place (`on_load_group`). The
@@ -18,14 +19,19 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   into its address.
 
   The page owns its address (`MishkaCmsCoreWeb.Live.Admin.UrlNames`): the filters are named as #28
-  names its parameters (`q`, `project`, `owner`, `level`, `trigger`, `state`, `scope`), and
-  `url_sync` only reads. `project` and `owner` are comboboxes that search the projects and people
-  the reader sees (`MishkaAutomationWeb.Pickers.seen_projects/2`, `seen_people/2`); a pick is
-  handed to the page, which writes it into the address (`MishkaAutomationWeb.PageFilters`).
-  `state` and `scope` are `:tabs` filters whose counts follow the search and the other filters
-  (`Lanes.state_counts/1`, `Lanes.scope_counts/1`, one aggregate read each), read again after
-  every load and every burst of changes; the Board's columns and their "<n> more" are the state
-  counts.
+  names its parameters (`q`, `project`, `owner`, `level`, `trigger`, `state`), its `scope` is the
+  table's `archive_status`, and `url_sync` only reads. `project` and `owner` are comboboxes that search
+  the projects and people the reader sees (`MishkaAutomationWeb.Pickers.seen_projects/2`,
+  `seen_people/2`); a pick is handed to the page, which writes it into the address
+  (`MishkaAutomationWeb.PageFilters`).
+  `state` is a `:tabs` filter whose counts follow the search and the other filters (`Lanes.counts/2`),
+  read again after every load and every burst of changes; they are the numbers on the chips, on
+  Archived, on the Board's columns and in their "<n> more".
+
+  The page hands the table its order the same way, from `sort` (`Lanes.order/2`): the sortable
+  columns are what the page offers, three of them only sorted by and never drawn, and the control is
+  `WorkflowChrome`'s. A row heard live is put in its place in the order
+  (`WorkflowParts.on_realtime/2`).
 
   Its rows follow the workflow's own broadcasts, its runs' (`realtime also MishkaAutomation.Run`)
   and a rename of their project (`also MishkaAutomation.Project`, `renamed_project_rows/1`).
@@ -57,6 +63,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   require Ash.Query
 
   alias MishkaAutomation.Helpers.SiteField
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Triggers.HowOften
   alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaAutomationWeb.Design
@@ -85,13 +92,24 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           get {:master_list, :lanes}
           destroy {:master_destroy, :destroy}
         end
+
+        # `WorkflowChrome.view_row/1` draws the switch, and the page keeps the view in its address.
+        archive do
+          visible false
+          read_action {:master_archived, :archived}
+          get_action {:master_archived, :archived}
+          restore_action {:master_unarchive, :unarchive}
+          destroy_action {:master_destroy, :destroy}
+        end
       end
 
       columns do
-        default_sort urgency: :asc, inserted_at: :desc
+        default_sort inserted_at: :desc, id: :desc
 
         column :name do
           static true
+          sortable true
+          sort_field [:name_in_order, :id]
           label fn -> dgettext("mishka_gervaz", "Workflow") end
 
           requires [
@@ -108,8 +126,26 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
             :paused_reason,
             :archived_at,
             :archived_reason,
-            :inserted_at
+            :inserted_at,
+            :updated_at
           ]
+        end
+
+        column :inserted_at do
+          sortable true
+          sort_field [:inserted_at, :id]
+          visible false
+        end
+
+        column :updated_at do
+          sortable true
+          sort_field [:updated_at, :id]
+          visible false
+        end
+
+        column :urgency do
+          sortable true
+          visible false
         end
       end
 
@@ -208,7 +244,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
         filter :state, :tabs do
           include_all false
-          counts &Lanes.state_counts/1
+          counts &Lanes.counts/2
           options Enum.map(Lanes.states(), &{to_string(&1), to_string(&1)})
 
           apply fn query, value, _assigns ->
@@ -216,17 +252,6 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
               nil -> query
               state -> Ash.Query.filter(query, shown_state == ^state)
             end
-          end
-        end
-
-        filter :scope, :tabs do
-          include_all false
-          counts &Lanes.scope_counts/1
-          options [{"active", "active"}, {"archived", "archived"}]
-
-          apply fn
-            query, "archived", _assigns -> Ash.Query.filter(query, state == :archived)
-            query, _active, _assigns -> Ash.Query.filter(query, state != :archived)
           end
         end
       end
@@ -240,7 +265,11 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         action :run_now do
           type :event
           event "run_now"
-          visible fn record, state -> WorkflowParts.may?(record, state.current_user, :runner) end
+
+          visible fn record, state ->
+            record.shown_state != :paused and
+              WorkflowParts.may?(record, state.current_user, :runner)
+          end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Run now") end
@@ -317,6 +346,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
       bulk_actions do
         action :run_now do
+          visible &WorkflowParts.fits_view?(:run_now, &1)
           handler &WorkflowParts.picked(:run_now, &1, &2)
 
           ui do
@@ -325,6 +355,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         end
 
         action :pause do
+          visible &WorkflowParts.fits_view?(:pause, &1)
           handler &WorkflowParts.picked(:pause, &1, &2)
 
           ui do
@@ -333,6 +364,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         end
 
         action :resume do
+          visible &WorkflowParts.fits_view?(:resume, &1)
           handler &WorkflowParts.picked(:resume, &1, &2)
 
           ui do
@@ -396,7 +428,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
         on_template_switch &WorkflowParts.view_picked/2
 
-        on_realtime &MishkaAutomationWeb.Live.on_realtime/2
+        on_realtime &WorkflowParts.on_realtime/2
       end
 
       realtime do
@@ -425,7 +457,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
       url_sync do
         mode :read_only
-        params [:filters, :page, :page_size, :template]
+        params [:filters, :page, :page_size, :template, :archive_status]
         prefix "wf"
       end
 
@@ -437,6 +469,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
       error_state message: dgettext_noop("mishka_gervaz", "The workflows could not be read."),
                   retry_label: dgettext_noop("mishka_gervaz", "Try again")
+
+      data_loader do
+        relation MishkaAutomationWeb.PersonFilterSearch
+      end
 
       presentation do
         template MishkaAutomationWeb.Templates.WorkflowLanes
@@ -574,7 +610,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         notice :next_starts do
           position {:after_group, :trigger}
           type :neutral
-          content fn state -> state |> HowOften.chosen("day") |> HowOften.note() end
+          content &HowOften.note(HowOften.chosen(&1, "day"), FormState.site_id(&1))
           show_when fn state -> FormState.value(state, :trigger_type, "manual") == "schedule" end
         end
 
@@ -637,6 +673,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           default "template"
 
           options &WorkflowParts.start_options/1
+          marks_dirty false
 
           ui do
             label fn -> dgettext("mishka_gervaz", "How do you want to start?") end
@@ -791,6 +828,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           virtual true
           default "manual"
           options &WorkflowParts.trigger_options/0
+          marks_dirty false
 
           ui do
             span 2
@@ -803,6 +841,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           default "day"
           options &WorkflowParts.how_often_options/0
           visible fn state -> FormState.value(state, :trigger_type, "manual") == "schedule" end
+          marks_dirty false
 
           ui do
             label fn -> dgettext("mishka_gervaz", "How often") end
@@ -835,8 +874,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         field :timezone, :select do
           virtual true
           mode :search
-          default "Etc/UTC"
-          options &WorkflowParts.timezone_options/0
+          default "site"
+          options &SiteClock.options(FormState.site_id(&1))
           visible fn state -> FormState.value(state, :trigger_type, "manual") == "schedule" end
 
           ui do
@@ -992,18 +1031,24 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         field :answered_by, :relation do
           virtual true
           resource MishkaCmsCore.Accounts.User
-          display_field &Pickers.person_label/2
+          display_field &Pickers.answerer_label/2
           search_field :email
           mode :search_multi
           load_action :picker_read
           depends_on :site_id
-          load &Pickers.people/2
+          load &Pickers.card_people/2
 
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Who answers its cards") end
             placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
-            empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
+
+            empty_text fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Nobody who can open Decisions matches. Give a person access on People first."
+              )
+            end
 
             description fn ->
               dgettext("mishka_gervaz", "Any one of them can answer. The first answer counts.")
@@ -1050,11 +1095,21 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         end
       end
 
+      data_loader do
+        relation MishkaAutomationWeb.PersonSearch
+      end
+
       # A tab of the window opens when the server answers, so a typed name is one change, not one a letter.
       presentation do
         debounce 300
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
+    end
+  end
+
+  calculations do
+    calculate :name_in_order, :string, expr(string_downcase(name)) do
+      description "Its name as the list's \"Name, A to Z\" sorts it: small and capital letters together, whatever the database's own order is."
     end
   end
 

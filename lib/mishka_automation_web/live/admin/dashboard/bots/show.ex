@@ -37,6 +37,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.bot")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :bot})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Bot, BotItem, BotRule, ChannelRoom, Scope, Topics}
@@ -44,10 +45,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
   alias MishkaAutomation.Bots.Page.BotMoveForm
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomationWeb.Bots.{ItemActs, Levels, Parts, Rules, Tabs, Uses, Words}
-  alias MishkaAutomationWeb.{Components, Leave, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, RecordSite, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, UrlNames, Windows}
+
+  alias MishkaCmsCoreWeb.Live.Admin.{
+    Ask,
+    Leave,
+    LivePage,
+    PageParts,
+    RecordPage,
+    UrlNames,
+    Windows
+  }
+
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.bot_page()
@@ -72,7 +83,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       |> assign(window: nil, form_round: 0, settings_round: 0, may_write?: Page.may_write?(user))
       |> Ask.attach()
       |> Windows.attach(inline: [Tabs.settings_form()], start_over: :form_round)
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> ItemActs.attach("bot-items-table", &load/1)
       |> Uses.attach(&load/1)
@@ -350,7 +361,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
     <div class="flex flex-col gap-4" data-testid="automation-bot-page">
       <RecordPage.not_here
         title={gettext("This bot is not here")}
-        text={gettext("It may belong to another site, or the address may be wrong.")}
+        text={
+          RecordSite.why(
+            @current_user,
+            gettext("It may belong to another site, or the address may be wrong.")
+          )
+        }
         back={gettext("Back to Bots")}
         navigate={Routes.bots_path()}
         testid="bot-not-here"
@@ -448,7 +464,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       <ItemActs.window act={@item_act} user={@reader} />
       <Levels.window act={@level_act} user={@reader} />
       <Uses.window gives={@gives} bot={@bot} user={@reader} />
-      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

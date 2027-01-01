@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Channels.Parts do
   alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.Channels.SocketState
   alias MishkaAutomationWeb.{Components, Design, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{RecordPage, Windows}
 
@@ -424,7 +425,7 @@ defmodule MishkaAutomationWeb.Channels.Parts do
   def moment(assigns) do
     ~H"""
     <time :if={@at} datetime={DateTime.to_iso8601(@at)} title={Localized.datetime(@at)}>
-      {Localized.ago(@at)}
+      {WorkflowParts.ago(@at)}
     </time>
     """
   end

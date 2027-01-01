@@ -16,6 +16,16 @@ defmodule MishkaAutomationWeb.Coding.TaskWordsTest do
     assert TaskWords.meta(task) == "A workflow"
   end
 
+  test "a task that was done when its run was stopped is said to be stopped" do
+    task = %CodingTask{state: :done, stage: :review, repository: "shop/site"}
+    assert {TaskWords.state(task).label, TaskWords.who(task)} == {"Done", "Done"}
+
+    stopped = %{task | run_stopped?: true}
+    assert {TaskWords.state(stopped).label, TaskWords.who(stopped)} == {"Stopped", "Stopped"}
+    assert TaskWords.mark(stopped) == {"dots", :mute}
+    assert TaskWords.column(stopped) == :ended
+  end
+
   test "the line of a task starts as a sentence, and spells a name as it is" do
     said =
       &TaskWords.meta(

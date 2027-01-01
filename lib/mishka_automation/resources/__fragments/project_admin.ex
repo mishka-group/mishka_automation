@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
   ## The reads
 
   `:list` reads the projects of one site, `:master_list` those of every site for a master on All
-  sites; both page, count and load what a row draws (`workflow_count`, `member_count`).
+  sites; both page, count and load what a row draws (`workflow_count`, `open_workflow_count`, `member_count`).
 
   ## The table
 
@@ -47,7 +47,11 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
     read :list do
       description "The projects of one site, by name, with their counts: the Projects page."
       pagination offset?: true, countable: true, default_limit: 20, required?: false
-      prepare build(load: [:workflow_count, :member_count], sort: [name: :asc])
+
+      prepare build(
+                load: [:workflow_count, :open_workflow_count, :member_count],
+                sort: [name: :asc]
+              )
     end
 
     read :master_list do
@@ -55,7 +59,11 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
       multitenancy :bypass
       pagination offset?: true, countable: true, default_limit: 20, required?: false
       validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
-      prepare build(load: [:workflow_count, :member_count, :site], sort: [name: :asc])
+
+      prepare build(
+                load: [:workflow_count, :open_workflow_count, :member_count, :site],
+                sort: [name: :asc]
+              )
     end
   end
 
@@ -88,7 +96,7 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
 
         column :workflow_count do
           static true
-          requires [:id, :workflow_count]
+          requires [:id, :workflow_count, :open_workflow_count]
           label fn -> dgettext("mishka_gervaz", "Workflows") end
           render &Cells.workflows/1
         end
@@ -104,7 +112,7 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
       filters do
         filter :q, :text do
           apply fn query, value, _assigns ->
-            Ash.Query.filter(query, contains(name, ^value))
+            Ash.Query.filter(query, contains(string_downcase(name), ^String.downcase(value)))
           end
 
           ui do
@@ -252,22 +260,24 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
 
   @doc """
   The projects whose Workflows count a workflow's notification changes: its project when it is
-  made or deleted, the one it left and the one it joined when it moves, and none for any other
-  update, so a rename or a pause reads no row.
+  made, archived, brought back or deleted, the one it left and the one it joined when it moves, and
+  none for any other update, so a rename or a pause reads no row.
   """
   @spec workflow_projects(Ash.Notifier.Notification.t()) :: String.t() | [String.t()] | nil
   def workflow_projects(%{
         action: %{type: :update},
         data: %{project_id: project_id},
-        changeset: %{data: %{project_id: project_id}}
-      }),
+        changeset: %{data: %{project_id: project_id, state: state}}
+      })
+      when state != :archived,
       do: nil
 
   def workflow_projects(%{
         action: %{type: :update},
         data: %{project_id: joined},
         changeset: %{data: %{project_id: left}}
-      }),
+      })
+      when left != joined,
       do: [left, joined]
 
   def workflow_projects(%{data: %{project_id: project_id}}), do: project_id

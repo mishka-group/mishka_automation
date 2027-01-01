@@ -43,6 +43,7 @@ defmodule MishkaAutomation.Settings.Roles do
 
   alias MishkaAutomation.Bots.Account
   alias MishkaAutomation.Settings.Store
+  alias MishkaCmsCore.Settings
 
   @key "automation.roles"
   @abilities ~w(see run answer edit publish raise settings)
@@ -110,8 +111,7 @@ defmodule MishkaAutomation.Settings.Roles do
     default = holding("answer", nil)
 
     sites =
-      for {{site_id, @key}, _value} <- MishkaCmsCore.Runtime.States.SettingsState.snapshot(),
-          is_binary(site_id),
+      for {site_id, _own} <- Settings.per_site(@key),
           roles = holding("answer", site_id),
           roles != default,
           into: %{},
@@ -152,13 +152,15 @@ defmodule MishkaAutomation.Settings.Roles do
   The people of `site_id` (every site's for nil) who hold the CMS permission `key`, or anything
   under the prefix of `{:under, prefix}` (such as `{:under, "admin:dashboard:automation"}`): it,
   anything under it, or a wildcard above it (`*`, `admin:*`, `admin:dashboard:*`). A bot's account is
-  nobody of them (`MishkaAutomation.Bots.Account.person_expr/0`). One query; `:count` is all of
+  nobody of them (`MishkaAutomation.Bots.Account.person_expr/0`). `:masters` in the site's place is the
+  people of no site. One query; `:count` is all of
   them, `:names` the first `limit`, by email.
   """
-  @spec holders(String.t() | {:under, String.t()}, String.t() | nil, pos_integer()) :: %{
-          count: non_neg_integer(),
-          names: [String.t()]
-        }
+  @spec holders(String.t() | {:under, String.t()}, String.t() | :masters | nil, pos_integer()) ::
+          %{
+            count: non_neg_integer(),
+            names: [String.t()]
+          }
   def holders(key, site_id, limit \\ 4)
 
   def holders({:under, prefix}, site_id, limit), do: holders(prefix, site_id, limit)
@@ -190,6 +192,7 @@ defmodule MishkaAutomation.Settings.Roles do
   end
 
   defp in_site(query, nil), do: query
+  defp in_site(query, :masters), do: Ash.Query.filter(query, is_nil(site_id))
   defp in_site(query, site_id), do: Ash.Query.filter(query, site_id == ^site_id)
 
   # The permission and every wildcard above it: "a:b:c" is covered by "*", "a:*", "a:b:*", "a:b:c".

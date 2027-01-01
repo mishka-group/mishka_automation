@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Hub.ReceiptToolsTest do
   defp change!(ctx, from) do
     ctx.admin
     |> caller(ctx.site.id, read_only: false)
-    |> call_tool(@create, %{"input" => %{"from_path" => from, "to" => "/new"}})
+    |> call_tool(@create, %{"input" => %{"from_path" => from, "to" => "/new", "active" => false}})
     |> assert_allowed()
   end
 

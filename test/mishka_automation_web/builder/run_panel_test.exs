@@ -10,8 +10,11 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaAutomation.Test.EditorSession, only: [session: 1]
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaAutomation.Workflow.RaiseBack
+  alias MishkaAutomationWeb.Builder.Code
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.States.EditorSessionState
@@ -228,20 +231,20 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
 
       assert has_element?(
                view,
-               "[data-testid=builder-level-way][data-way=alone]",
-               words("Read from the CMS")
+               "[data-testid=builder-level-way][data-way=run]",
+               words("Change it can undo")
              )
 
       assert has_element?(
                view,
-               "[data-testid=builder-level-way][data-way=asks]",
-               words("Publish on the site")
+               "[data-testid=builder-level-way][data-way=wait]",
+               words("Permanent change")
              )
 
       assert has_element?(
                view,
-               "[data-testid=builder-level-way][data-way=never]",
-               words("Delete something")
+               "[data-testid=builder-level-way][data-way=wait]",
+               words("A step of a risk class")
              )
 
       assert has_element?(
@@ -277,7 +280,7 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
       |> render_submit(%{"form" => %{"level" => "1", "reason" => "A check started to fail"}})
 
       assert MishkaAutomation.get_workflow!(ctx.workflow.id, ctx.opts).level == 1
-      html = render(view)
+      html = view |> settled() |> render()
       assert unmarked(html) =~ "The level is 1 now."
       assert unmarked(html) =~ "L1 · asks every time"
       assert has_element?(view, "[data-testid=builder-level][data-level='1']")
@@ -298,6 +301,39 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
 
       assert has_element?(view, "[data-testid=builder-level-lower]", words("already at level 1"))
       refute has_element?(view, "[data-testid=builder-level-lower-open]")
+    end
+
+    test "a builder opened again shows the level now, not the one its session began at", ctx do
+      shows = fn level, chip ->
+        {:ok, view, _html} =
+          live(ctx.conn, Routes.builder_path(ctx.workflow.id, view: "code"))
+
+        render_async(view)
+        assert unmarked(render(view)) =~ chip
+        code = ctx.workflow |> session() |> Map.fetch!(:document) |> Code.code(%{})
+        assert code =~ ~s("limits")
+        refute code =~ ~s("level")
+
+        {:ok, view, _html} =
+          live(ctx.conn, Routes.builder_path(ctx.workflow.id, group: "main"))
+
+        render_async(view)
+        assert unmarked(render(view)) =~ "Same as the workflow (#{level})"
+      end
+
+      shows.(2, "L2 · asks before outside actions")
+
+      raised =
+        MishkaAutomation.raise_workflow_level!(
+          ctx.workflow,
+          %{level: 3, until: DateTime.add(DateTime.utc_now(), 9, :day), anyway: "Launch week"},
+          ctx.opts
+        )
+
+      shows.(3, "L3 · asks only when unsure")
+
+      {:ok, _back} = RaiseBack.straight(raised.id, ctx.admin)
+      shows.(2, "L2 · asks before outside actions")
     end
   end
 

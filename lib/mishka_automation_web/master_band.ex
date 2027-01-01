@@ -26,8 +26,8 @@ defmodule MishkaAutomationWeb.MasterBand do
 
   alias MishkaAutomation.Resources.Notifiers.CountWorkflows
   alias MishkaAutomationWeb.{Components, SidebarMenu}
-  alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Layouts.SiteSwitcher
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.JS
 
   @shown 3
@@ -74,7 +74,7 @@ defmodule MishkaAutomationWeb.MasterBand do
       >
         <span class="max-w-[200px] truncate">{site.name}</span>
         <span :if={@counted} class={["text-[10.5px] text-[#a5a1ff]", Components.mono_font()]}>
-          {Frame.number(@counted.sites[site.id])}
+          {Localized.number(@counted.sites[site.id])}
         </span>
       </button>
       <button

@@ -257,7 +257,7 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Events
   alias MishkaAutomation.Helpers.Chain
-  alias MishkaAutomation.Knowledge.OwnCall
+  alias MishkaAutomation.Knowledge.{AgentWords, OwnCall}
   alias MishkaAutomation.Receipts.ToolReceipt
   alias MishkaAutomation.Run.Export
   alias MishkaAutomation.Tools.{AsksWhen, Handed}
@@ -1188,7 +1188,7 @@ defmodule MishkaAutomation.Hub.Call do
         {:refused, {:check, checks_cannot_run()}}
 
       _none ->
-        {:ok, writes.values |> Handed.lines(handed()) |> Enum.join("\n")}
+        {:ok, writes |> DryRun.on_card() |> Handed.lines(handed()) |> Enum.join("\n")}
     end
   end
 
@@ -1798,9 +1798,13 @@ defmodule MishkaAutomation.Hub.Call do
         })
       )
 
+    {answered, words?} =
+      answered
+      |> explained(tool, Map.take(sited, ["id", "input"]), context)
+      |> unsecreted(answered(action, tool.resource))
+      |> note_words(answered(action, tool.resource), paths)
+
     answered
-    |> explained(tool, Map.take(sited, ["id", "input"]), context)
-    |> unsecreted(answered(action, tool.resource))
     |> read_on(args["text_from"])
     |> shaped(action, tool, args)
     |> fitted(ran, %{
@@ -1812,6 +1816,7 @@ defmodule MishkaAutomation.Hub.Call do
       page: if(page < asked, do: page),
       first_only: first_only
     })
+    |> as_data(words?)
     |> told_receipt(receipt, caller)
   end
 
@@ -1827,6 +1832,24 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   defp explained(answered, _tool, _args, _context), do: answered
+
+  # A note's words on their way to an agent (`MishkaAutomation.Knowledge.AgentWords`).
+  defp note_words({:ok, answer, raw}, resource, paths) do
+    {shown, words?} = AgentWords.shown(answer, resource, paths != [])
+    {{:ok, shown, raw}, words?}
+  end
+
+  defp note_words(failed, _resource, _paths), do: {failed, false}
+
+  defp as_data({:ok, {:ok, %{"made" => made} = answer}, kept}, true),
+    do: {:ok, {:ok, %{answer | "made" => made ++ [AgentWords.data_note()]}}, kept}
+
+  defp as_data({:ok, {:ok, answer}, kept}, true) do
+    said = [answer["note"], AgentWords.data_note()] |> Enum.reject(&is_nil/1) |> Enum.join(" ")
+    {:ok, {:ok, Map.put(answer, "note", said)}, kept}
+  end
+
+  defp as_data(answered, _no_words), do: answered
 
   defp read_on({:ok, answer, raw}, from), do: {:ok, AnswerSize.from(answer, from), raw}
   defp read_on(failed, _from), do: failed

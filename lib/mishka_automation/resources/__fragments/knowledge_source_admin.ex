@@ -92,6 +92,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeSourceAdmin do
           default "feed"
           options &SourceForm.kind_options/0
           show_on :create
+          marks_dirty false
 
           ui do
             span 2

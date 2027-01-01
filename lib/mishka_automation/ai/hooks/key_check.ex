@@ -12,7 +12,8 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
   asked the same way, unsigned. It answers `checked:`
 
     * `:ok`: the provider did not refuse the key. A list of models (2xx), no list at that path
-      (404, 405) and a slow down (429) all say so;
+      (404, 405) and a slow down (429) all say so; with no list there it answers `listed?: false`
+      too;
     * `{:refused, sentence}`: the provider refused the key, or asks for one (401, 403);
     * `{:error, sentence}`: the address may not be reached, or the provider did not answer, or
       answered another error.
@@ -45,7 +46,7 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
 
   @event [:mishka_cms, :automation_ai, :key_check]
   @timeout 10_000
-  @not_refused [404, 405, 429]
+  @no_list [404, 405]
   @refused [401, 403]
 
   @doc "The span this hook emits around the listing call."
@@ -61,10 +62,13 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
         {checked, %{kind: kind, outcome: outcome(checked)}}
       end)
 
-    {:reply, %{data | checked: checked}}
+    {:reply, answered(data, checked)}
   end
 
   def call(data), do: {:reply, data}
+
+  defp answered(data, :unlisted), do: Map.merge(data, %{checked: :ok, listed?: false})
+  defp answered(data, checked), do: %{data | checked: checked}
 
   defp checked(%{kind: kind, key: key} = data) do
     with {:ok, module} <- Provider.fetch(kind),
@@ -137,7 +141,8 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
 
   defp heard(:unchecked, _key), do: :ok
   defp heard({:ok, %Req.Response{status: status}}, _key) when status in 200..299, do: :ok
-  defp heard({:ok, %Req.Response{status: status}}, _key) when status in @not_refused, do: :ok
+  defp heard({:ok, %Req.Response{status: status}}, _key) when status in @no_list, do: :unlisted
+  defp heard({:ok, %Req.Response{status: 429}}, _key), do: :ok
 
   defp heard({:ok, %Req.Response{status: status}}, nil) when status in @refused,
     do: {:refused, gettext("This address asks for a key. Paste its key, then save it again.")}
@@ -155,7 +160,7 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
     {:error, Said.without(sentence, key)}
   end
 
-  defp outcome(:ok), do: :ok
+  defp outcome(taken) when taken in [:ok, :unlisted], do: :ok
   defp outcome({:refused, _sentence}), do: :refused
   defp outcome({:error, _sentence}), do: :error
 end

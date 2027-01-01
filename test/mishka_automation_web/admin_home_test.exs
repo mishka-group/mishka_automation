@@ -9,8 +9,10 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Settings.Switch
-  alias MishkaAutomationWeb.SidebarMenu
+  alias MishkaAutomationWeb.{Routes, SidebarMenu}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Sidebar
+  alias MishkaCmsCore.Sidebar.Counts
 
   setup :serve_localhost!
 
@@ -69,8 +71,7 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
     assert view |> element("style[data-testid=automation-styles]") |> render() =~ "mk-stripes"
   end
 
-  # The number beside an entry is the whole site's. A core that knows `count_permissions` draws it for
-  # these people alone; one that does not reads the entry as it always did.
+  # The number beside an entry is the whole site's, so the CMS draws it for these people alone.
   test "the number of an entry is for who reads all it counts" do
     site = create_site!()
 
@@ -82,6 +83,8 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
 
     whole = held.(":*")
     master = create_user_with_permissions!(["admin:dashboard:automation:workflow"])
+    keys = ["automation.workflows", "automation.decisions", "automation.bots"]
+    on_exit(fn -> for key <- keys, do: Counts.put(key, 0, :plain, site.id) end)
     items = Map.new(SidebarMenu.items(), &{&1.key, &1})
 
     for {key, narrow, permissions} <- [
@@ -95,7 +98,12 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
       refute SidebarMenu.counts?(person, key), "#{key} of #{narrow}"
       assert SidebarMenu.counts?(whole, key)
       assert SidebarMenu.counts?(master, key)
-      assert Map.get(items[key], :count_permissions, permissions) == permissions
+      assert items[key].count_permissions == permissions
+
+      :ok = Counts.put(key, 3, :plain, site.id)
+      refute is_map_key(Sidebar.counts(person), key)
+      assert {3, _tone} = Sidebar.counts(whole)[key]
+      assert is_map_key(Sidebar.counts(master), key)
     end
 
     assert SidebarMenu.counts?(held.(":bots"), "automation.bots")
@@ -106,7 +114,7 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
 
   test "any Automation area opens the pages, and nothing else does" do
     site = create_site!()
-    gate = [permissions: MishkaAutomationWeb.SidebarMenu.permissions("automation")]
+    gate = [permissions: SidebarMenu.permissions("automation")]
 
     workflows =
       create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: site.id)
@@ -122,23 +130,21 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
              {:live, "/automation/workflows/:id/edit", MishkaCmsBuilderWeb.Live.BuilderLive,
               :"automation.workflow"}
            ] =
-             MishkaAutomationWeb.Routes.routes(:admin_standalone)
+             Routes.routes(:admin_standalone)
 
-    assert MishkaAutomationWeb.SidebarMenu.permissions("automation.workflows.builder") ==
+    assert SidebarMenu.permissions("automation.workflows.builder") ==
              MishkaCmsCore.Builder.Kind.Info.editor_permissions!(
                MishkaAutomationWeb.Builder.WorkflowKind
              )
 
-    assert MishkaAutomationWeb.Routes.builder_path("w1", step: "fetch") ==
+    assert Routes.builder_path("w1", step: "fetch") ==
              "/admin/dashboard/automation/workflows/w1/edit?step=fetch"
 
     assert %{href: _builder} =
-             MishkaAutomationWeb.Routes.link_to(
-               MishkaAutomationWeb.Routes.builder_path("w1", step: "fetch")
-             )
+             Routes.link_to(Routes.builder_path("w1", step: "fetch"))
 
     assert %{navigate: _page} =
-             MishkaAutomationWeb.Routes.link_to(MishkaAutomationWeb.Routes.workflow_path("w1"))
+             Routes.link_to(Routes.workflow_path("w1"))
 
     assert MishkaCmsCore.Builder.Kind.Info.editor_selection_params!(
              MishkaAutomationWeb.Builder.WorkflowKind
@@ -149,6 +155,21 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
              MishkaCmsCore.Builder.Kind.Info.chrome_narrow_notice(
                MishkaAutomationWeb.Builder.WorkflowKind
              )
+  end
+
+  test "on a phone the page of one thing leads back to its list, and a list has the menu" do
+    root = "/admin/dashboard/automation"
+
+    for {path, list} <- [
+          {Routes.workflow_path("w1"), Routes.workflows_path()},
+          {Routes.bot_path("b1"), Routes.bots_path()}
+        ],
+        do: assert(%{menu: "automation", back: %{path: ^list}} = Sidebar.section(path))
+
+    for path <- [root, Routes.workflows_path(), Routes.bots_path()] do
+      assert %{menu: "automation"} = section = Sidebar.section(path)
+      refute is_map_key(section, :back)
+    end
   end
 
   test "the Overview is the first entry under Automation, marked on the home page" do
@@ -304,7 +325,7 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
     # A page with a record in its address is declared by the part before it, which keeps its
     # entry marked while it is open. An address that only opens a part of a page, such as
     # /settings/connections, is gated by the entry of that page.
-    for {:live, path, module, _action} <- MishkaAutomationWeb.Routes.routes(:admin) do
+    for {:live, path, module, _action} <- Routes.routes(:admin) do
       static = "/admin/dashboard" <> (path |> String.split("/:") |> hd())
 
       assert Enum.any?(

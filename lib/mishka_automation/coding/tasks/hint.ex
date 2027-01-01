@@ -4,8 +4,9 @@
 
 defmodule MishkaAutomation.Coding.Tasks.Hint do
   @moduledoc """
-  Keeps the hint of a coding task that starts again as a message of the person who gave it, which
-  its next agent reads with its first call (`MishkaAutomation.CodingMessage :hint`).
+  Keeps the hint of a coding task that starts again as a message its next agent reads with its first
+  call: of the person who gave it (`MishkaAutomation.CodingMessage :hint`), or with
+  `from: :workflow` of the workflow whose later step sent the work back (`:sent_back`).
   """
 
   use Ash.Resource.Change
@@ -14,22 +15,25 @@ defmodule MishkaAutomation.Coding.Tasks.Hint do
   alias MishkaAutomation.CodingMessage
 
   @impl true
-  def change(changeset, _opts, context) do
+  def change(changeset, opts, context) do
     case Changeset.get_argument(changeset, :hint) do
       hint when is_binary(hint) and hint != "" ->
-        Changeset.after_action(changeset, &keep(&1, &2, hint, context.actor))
+        Changeset.after_action(changeset, &keep(&1, &2, said(opts[:from], hint, context.actor)))
 
       _none ->
         changeset
     end
   end
 
-  defp keep(_changeset, task, hint, actor) do
-    said = %{task_id: task.id, text: hint, person_id: actor && actor.id}
+  defp said(:workflow, hint, _actor), do: {:sent_back, %{text: hint}}
+  defp said(_person, hint, actor), do: {:hint, %{text: hint, person_id: actor && actor.id}}
+
+  defp keep(_changeset, task, {action, said}) do
+    given = Map.put(said, :task_id, task.id)
 
     with {:ok, _message} <-
            CodingMessage
-           |> Changeset.for_create(:hint, said, tenant: task.site_id, authorize?: false)
+           |> Changeset.for_create(action, given, tenant: task.site_id, authorize?: false)
            |> Ash.create(),
          do: {:ok, task}
   end

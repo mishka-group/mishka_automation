@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Connection.MissingTest do
   use MishkaAutomation.Test.Case, async: true
 
   alias MishkaAutomation.Connection.Missing
-  alias MishkaAutomationWeb.Builder.{Audit, Document}
+  alias MishkaAutomationWeb.Builder.{Audit, ConnectWindow, Document}
   alias MishkaCmsBuilder.Graph
 
   @sentence ~s(The connection "Help desk" is not connected yet.)
@@ -101,6 +101,57 @@ defmodule MishkaAutomation.Connection.MissingTest do
 
     connection!(ctx, "Help desk")
     assert findings(ctx) == []
+  end
+
+  test "the Audit's Connect it opens the connection window, for who may make one", ctx do
+    {:ok, graph} = draft() |> Document.to_graph() |> Graph.builder()
+    document = Graph.dump(graph)
+
+    press = fn actor ->
+      viewer = %{actor: actor, site_id: ctx.site.id, id: nil}
+      Audit.fix("no_connection", "connect", [{:node, "call"}], document, viewer)
+    end
+
+    assert [%{fixes: [%{fix: "connect", label: "Connect it"}]}] = findings(ctx)
+    assert {:window, ConnectWindow} = press.(ctx.admin)
+
+    editor =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
+
+    assert {:error, why} = press.(editor)
+    assert why =~ "Only a person who may change this site's settings"
+  end
+
+  test "what to connect is each name once, with the kind its template or its code host signs in with",
+       ctx do
+    assert [%{name: "Help desk", kind: nil, steps: ["call"]}] ==
+             Missing.wanted(draft(" Help desk"), ctx.site.id)
+
+    [call, log] = draft()["steps"]
+    again = %{call | "id" => "again", "settings" => %{"connection" => "help DESK"}}
+
+    issue = %{
+      "id" => "issue",
+      "type" => "github.new_issue",
+      "settings" => %{"connection" => "Our code"}
+    }
+
+    of = fn metadata, steps ->
+      Missing.wanted(%{"metadata" => metadata, "steps" => steps}, ctx.site.id)
+    end
+
+    assert of.(%{}, [call, again, log, issue]) ==
+             [
+               %{name: "Help desk", kind: nil, steps: ["call", "again"]},
+               %{name: "Our code", kind: "github", steps: ["issue"]}
+             ]
+
+    github = put_in(call, ["settings", "connection"], "GitHub")
+    assert [%{name: "GitHub", kind: "bearer"}] = of.(%{"template" => "review_pull"}, [github])
+
+    connection!(ctx, "Help desk")
+    assert Missing.wanted(draft(), ctx.site.id) == []
+    assert Missing.wanted(draft(), nil) == []
   end
 
   test "it asks the database once, and not at all when no step names a connection", ctx do

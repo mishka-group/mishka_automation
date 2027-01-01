@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Bots.Quiet do
   until they end. A person, a guest of a chat and a part another bot handed on still wake a bot.
   """
 
-  alias MishkaAutomation.Knowledge.Sources, as: Clock
+  alias MishkaAutomation.SiteClock
 
   @doc """
   When the quiet hours that hold at `now` end, in UTC, or nil when none do. `:night` is 22:00 to 07:00 and `:weekend`
@@ -28,14 +28,14 @@ defmodule MishkaAutomation.Bots.Quiet do
       nil
   """
   @spec until(atom(), DateTime.t(), String.t()) :: DateTime.t() | nil
-  def until(quiet, now, zone), do: ends(quiet, local(now, zone), zone)
+  def until(quiet, now, zone), do: ends(quiet, SiteClock.shift(now, zone), zone)
 
   defp ends(:night, %{hour: hour} = at, zone) when hour >= 22, do: morning(at, zone, 1)
   defp ends(:night, %{hour: hour} = at, zone) when hour < 7, do: morning(at, zone, 0)
 
   defp ends(:weekend, at, zone) do
     case Date.day_of_week(at) do
-      day when day >= 6 -> Clock.day_start(at, zone, 8 - day)
+      day when day >= 6 -> starts(at, zone, 8 - day)
       _workday -> nil
     end
   end
@@ -49,14 +49,10 @@ defmodule MishkaAutomation.Bots.Quiet do
     |> DateTime.new(~T[07:00:00], zone)
     |> case do
       {:ok, morning} -> DateTime.shift_zone!(morning, "Etc/UTC")
-      _no_such_hour -> at |> Clock.day_start(zone, days) |> DateTime.add(7, :hour)
+      _no_such_hour -> at |> starts(zone, days) |> DateTime.add(7, :hour)
     end
   end
 
-  defp local(now, zone) do
-    case DateTime.shift_zone(now, zone) do
-      {:ok, local} -> local
-      {:error, _unknown} -> now
-    end
-  end
+  defp starts(at, zone, days),
+    do: at |> DateTime.to_date() |> Date.add(days) |> SiteClock.starts_at(zone)
 end

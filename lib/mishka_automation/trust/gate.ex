@@ -88,6 +88,7 @@ defmodule MishkaAutomation.Trust.Gate do
   @order %{none: 0, undoable: 1, outside: 2, permanent: 3}
   @effects %{"undoable" => :undoable, "outside" => :outside, "permanent" => :permanent}
   @steering [:branch, :human, :auto]
+  @splits ["fan_out", "for_each", "join"]
 
   @typedoc "What a step does, as `facts/2` reads it."
   @type facts :: %{
@@ -202,6 +203,19 @@ defmodule MishkaAutomation.Trust.Gate do
   def at(level, _started_by, _facts), do: level
 
   @doc """
+  The level `step` (as stored) goes by in a workflow at `level`: its group's own when that is lower
+  (`level` on the step, `MishkaAutomation.Workflow.Draft`). A group is stricter than its workflow, never
+  looser.
+  """
+  @spec level_of(1..4, map()) :: 1..4
+  def level_of(level, step) do
+    case field(step, :level) do
+      own when is_integer(own) -> min(level, own)
+      _none -> level
+    end
+  end
+
+  @doc """
   What the engine does before a step of `facts` at `level`: nil when the gate has nothing to say
   (no kind, no risk class), `:alone`, `:covered` (it would wait, and `covered?` says a person
   approved the run on its way), or `:ask`. A cell that waits if unsure runs alone only when
@@ -236,6 +250,35 @@ defmodule MishkaAutomation.Trust.Gate do
   defp gated?(facts), do: is_binary(facts.risk_class) or kind(facts) != nil
 
   @doc """
+  The steps a yes to `id` lets through, in the order a run reaches them: those after it on a way a yes
+  may take, up to the next step that asks a person, splits the run or joins it. A step past a split
+  may run many times for one yes, so it is not among them. `[]` for a step that asks no yes or no.
+  """
+  @spec lets(String.t(), %{String.t() => map()}, [map()]) :: [String.t()]
+  def lets(id, steps, edges) do
+    step = Map.get(steps, id)
+
+    case asks_yes(step) do
+      nil ->
+        []
+
+      _info ->
+        edges = Enum.reject(edges, &(&1.from == id and not approved?(step, &1.on)))
+        after_of(id, steps, edges, &(human?(&1) or field(&1, :type) in @splits))
+    end
+  end
+
+  # The values of the type of a step that asks a person yes or no, nil for any other.
+  defp asks_yes(step) do
+    with {:ok, module} <- Plugins.fetch(:step_types, field(step, :type)),
+         %{kind: :human, key: key} = info when key != "question" <- Plugins.values(module) do
+      info
+    else
+      _asks_nobody -> nil
+    end
+  end
+
+  @doc """
   Whether a person approved the run on its way to step `id`: a step of `steps` (by id) that asks
   a person, not a question, ended in `done` (its outcome by id) with an answer that is neither a
   failure of its type nor a request for changes, and `id` is among the steps after it up to the
@@ -246,42 +289,88 @@ defmodule MishkaAutomation.Trust.Gate do
   def covered?(id, steps, edges, done) do
     Enum.any?(steps, fn {human, step} ->
       approved?(step, get_in(done, [human, "outcome"])) and
-        MapSet.member?(after_of(human, steps, edges), id)
+        id in after_of(human, steps, edges, &human?/1)
     end)
   end
 
-  defp approved?(_step, outcome) when outcome in [nil, "changes"], do: false
+  @doc """
+  Whether `step` asks a person yes or no and `outcome` is a yes: no failure of its type, no request for
+  changes and no card nobody answered.
+  """
+  @spec approved?(map(), String.t() | atom()) :: boolean()
+  def approved?(_step, outcome)
+      when not is_binary(outcome) or outcome in ["changes", "timed_out"],
+      do: false
 
-  defp approved?(step, outcome) do
-    case Plugins.fetch(:step_types, field(step, :type)) do
-      {:ok, module} ->
-        info = Plugins.values(module)
-
-        info.kind == :human and info.key != "question" and
-          outcome not in MishkaAutomation.StepType.failures(info)
-
-      :error ->
-        false
+  def approved?(step, outcome) do
+    case asks_yes(step) do
+      nil -> false
+      info -> outcome not in StepType.failures(info)
     end
   end
 
-  defp after_of(from, steps, edges),
-    do: reach(edges, steps, [from], MapSet.new([from]), MapSet.new())
+  @doc "Whether `step` waits for a person's yes or no and takes no silence for a yes."
+  @spec waits_for_yes?(map()) :: boolean()
+  def waits_for_yes?(step) do
+    with true <- approved?(step, "approved"),
+         {:ok, module} <- Plugins.fetch(:step_types, field(step, :type)),
+         true <- function_exported?(module, :timeout_outcome, 1),
+         {:ok, settings} <- built(module, field(step, :settings)) do
+      not approved?(step, module.timeout_outcome(settings))
+    else
+      _not_told -> false
+    end
+  end
 
-  defp reach(_edges, _steps, [], _seen, found), do: found
+  defp built(_module, %_struct{} = settings), do: {:ok, settings}
+  defp built(module, settings), do: Plugins.values(module).settings.builder(settings || %{})
 
-  defp reach(edges, steps, [id | queue], seen, found) do
+  # The steps after `from`, nearest first, none past one `stops?` names.
+  defp after_of(from, steps, edges, stops?) do
+    from = List.wrap(from)
+    reach({edges, steps, stops?}, from, MapSet.new(from), [])
+  end
+
+  defp reach(_ways, [], _seen, found), do: found
+
+  defp reach({edges, steps, stops?} = ways, [id | queue], seen, found) do
     next =
       for %{from: ^id, to: to} <- edges,
           not MapSet.member?(seen, to),
           step = Map.get(steps, to),
           step != nil,
-          not human?(step),
+          not stops?.(step),
           uniq: true,
           do: to
 
-    seen = Enum.into(next, seen)
-    reach(edges, steps, queue ++ next, seen, Enum.into(next, found))
+    reach(ways, queue ++ next, Enum.into(next, seen), found ++ next)
+  end
+
+  @doc """
+  The ways of a `definition`, built or as stored, as `lets/3`, `covered?/4` and `before_yes/4` read them: its edges,
+  with the way out of a loop that ran its rounds beside the way back.
+  """
+  @spec ways(map()) :: [map()]
+  def ways(definition) do
+    for edge <- field(definition, :edges) || [],
+        {to, on} <- [{field(edge, :to), field(edge, :on)}, {field(edge, :exhausted_to), nil}],
+        is_binary(to),
+        do: %{from: field(edge, :from), to: to, on: on}
+  end
+
+  @doc """
+  The ids of the steps a run may reach from the steps `from` along `edges` before any person said yes:
+  the yes of a step that `asks?` is a way it does not take.
+  """
+  @spec before_yes([String.t()], %{String.t() => map()}, [map()], (map() -> boolean())) ::
+          [String.t()]
+  def before_yes(from, steps, edges, asks?) do
+    asking = for {id, step} <- steps, asks?.(step), into: MapSet.new(), do: id
+
+    open =
+      Enum.reject(edges, &(&1.from in asking and approved?(Map.fetch!(steps, &1.from), &1.on)))
+
+    from ++ after_of(from, steps, open, fn _step -> false end)
   end
 
   defp human?(step) do

@@ -41,6 +41,7 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   alias MishkaAutomation.Resources.Changes.CountConnections
   alias MishkaAutomation.Settings.{Installed, Pipeline, SiteLimits}
   alias MishkaAutomationWeb.Settings
+  alias MishkaCmsCore.Localized
 
   @page MishkaAutomation.Events.settings_page()
 
@@ -171,7 +172,7 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   def plugin_count(record) do
     plugins = Installed.list(record[:site_id])
     on = Enum.count(plugins, &Installed.on?(&1, record[:site_id]))
-    "#{on}/#{length(plugins)}"
+    "#{Localized.number(on)}/#{Localized.number(length(plugins))}"
   end
 
   @doc "How many hooks a step passes through."

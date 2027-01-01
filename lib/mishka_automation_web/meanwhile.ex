@@ -32,6 +32,7 @@ defmodule MishkaAutomationWeb.Meanwhile do
   alias MishkaAutomationWeb.People.Page, as: People
   alias MishkaCmsCore.Localized
   alias MishkaGervaz.Form.Web.DataLoader.RecordLoader
+  alias MishkaGervaz.Form.Web.Events.RelationHandler
   alias MishkaGervaz.Form.Web.State
   alias MishkaGervaz.Helpers
 
@@ -195,12 +196,14 @@ defmodule MishkaAutomationWeb.Meanwhile do
 
     params = submitted |> AshPhoenix.Form.params() |> take_in.(theirs) |> reopened(now)
 
-    State.update(state,
+    state
+    |> State.update(
       form: AshPhoenix.Form.validate(form, params, errors: false),
       field_values: Map.merge(state.field_values, Map.take(theirs, Map.keys(state.field_values))),
       errors: Enum.group_by(errors, &elem(&1, 0), &elem(&1, 1)),
       form_errors: [line()]
     )
+    |> RelationHandler.name_picks(Enum.filter(Map.keys(theirs), &is_atom/1))
   end
 
   # A field, or each row of one that holds a value a row (`MishkaAutomation.Meanwhile.rows/2`).

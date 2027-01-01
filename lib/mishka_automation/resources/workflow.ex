@@ -19,11 +19,12 @@ defmodule MishkaAutomation.Workflow do
   still holding that stamp, so a save made from an older draft is refused
   (`Ash.Error.Changes.StaleRecord`) instead of writing over a newer one, with no read before the
   write to race. `:restore` and `:master_restore` bump it too, in their own `UPDATE`, since they
-  put another version's steps in the draft. The other actions that write the draft leave it, because no older save
+  put another version's steps in the draft, and so does `:update_settings` when it changes who answers
+  the cards (`MishkaAutomation.Resources.Changes.PutSettings`). The other actions that write the draft leave it, because no older save
   can undo what they write: a publish puts back the draft it was built from; a level change
   (`:raise_level`, `:lower_level`, `:undo_raise`, the drop when a raise ends) writes only the
   draft's `limits.level`, which every save takes from the workflow's level; a rename or a new
-  sentence (`:update_settings`) writes only the draft's `meta`, which the builder's save takes
+  sentence (`:update_settings` too) writes only the draft's `meta`, which the builder's save takes
   from the workflow (`MishkaAutomationWeb.Builder.Document.save/2`). Moving the stamp for them
   would only refuse the next save of a builder that is open.
   `:publish` builds the draft and makes the next `MishkaAutomation.Version` from it, which then
@@ -56,6 +57,11 @@ defmodule MishkaAutomation.Workflow do
   person made since the workflow was read is not made twice; a refused move reads as a sentence
   through `MishkaAutomation.Workflow.States.message/1`.
 
+  An archive is AshArchival's: `:archive` is a destroy that keeps the row and writes `archived_at`,
+  with the state, the reason and who, and holds itself to a row that is not archived. A read holds
+  no archived workflow unless the `archive` block names it; `:archived` and `:master_archived` hold
+  nothing else (ADR 0058).
+
   The pages show one of the state words of #75 (`shown_state`): `draft` and `paused` as they are,
   and an active workflow by its newest run: `running` (queued or running, or waiting for its own
   time or its branches: a delay, the pause before a step's next try, a group), `waiting` (an open
@@ -74,7 +80,15 @@ defmodule MishkaAutomation.Workflow do
   Every change is broadcast on the endpoint (`Ash.Notifier.PubSub`), so a page updates without a
   reload, in mishka_gervaz's realtime shape: `automation:workflow:created|updated|destroyed` for
   every site and `automation:workflow:<site_id>:created|updated|destroyed` for one, and
-  `automation:workflow:<id>` for one workflow's page.
+  `automation:workflow:<id>` for one workflow's page. An archive is `destroyed`, its row in the
+  message with its `archived_at`.
+
+  ## When it was last changed
+
+  `updated_at` is when a person or an agent last changed it: "changed 3 hr. ago" in the list. What the
+  engine writes on it by itself, such as a start that waits, runs skipped while a connection is refused or
+  a level that drops, leaves the time as it is. A new update action belongs to one of the two, and
+  `MishkaAutomation.WorkflowLanesTest` asks which.
 
   ## The menu count
 
@@ -93,7 +107,12 @@ defmodule MishkaAutomation.Workflow do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [GuardedStruct.AshResource, AshStateMachine, MishkaAutomation.Hub.AgentRules],
+    extensions: [
+      GuardedStruct.AshResource,
+      AshStateMachine,
+      AshArchival.Resource,
+      MishkaAutomation.Hub.AgentRules
+    ],
     notifiers: [
       Ash.Notifier.PubSub,
       MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook,
@@ -126,16 +145,40 @@ defmodule MishkaAutomation.Workflow do
   alias MishkaAutomation.Engine.LevelChanged
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
+  alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+  # What the engine writes on a workflow by itself: no change a person or an agent made.
+  @engine_writes [
+    :keep_unpublished,
+    :set_candidate,
+    :skip_runs,
+    :stop_skipping,
+    :start_waiting,
+    :end_archived,
+    :turning_away,
+    :turned_away_over,
+    :too_old_told,
+    :wait_for,
+    :needs_back,
+    :cannot_read,
+    :reads_again,
+    :drop_level,
+    :drop_for_checks,
+    :drop_for_failures
+  ]
   @archived dgettext_noop(
               "errors",
               "It is archived, so it can't be changed. Bring it back first."
             )
+  @archived_already dgettext_noop(
+                      "errors",
+                      "It is archived already. Nothing was changed."
+                    )
 
   postgres do
     table "mishka_automation_workflows"
@@ -152,6 +195,12 @@ defmodule MishkaAutomation.Workflow do
       reference :candidate_version, on_delete: :nilify
       reference :skipping_connection, on_delete: :nilify
       reference :bot, on_delete: :delete
+    end
+
+    check_constraints do
+      check_constraint :archived_at, "archived_at_with_its_state",
+        check: "(state = 'archived') = (archived_at IS NOT NULL)",
+        message: "must be set exactly while it is archived"
     end
 
     custom_indexes do
@@ -229,11 +278,23 @@ defmodule MishkaAutomation.Workflow do
       transition :master_pause, from: :active, to: :paused
       transition :resume, from: :paused, to: :active
       transition :master_resume, from: :paused, to: :active
-      transition :archive, from: [:draft, :active, :paused], to: :archived
-      transition :master_archive, from: [:draft, :active, :paused], to: :archived
       transition :unarchive, from: :archived, to: [:paused, :draft, :active]
       transition :master_unarchive, from: :archived, to: [:paused, :draft, :active]
     end
+  end
+
+  # An archive keeps the row; a delete is for good (`MayDelete`), and so is a template's try nobody kept.
+  # A read not named here holds no archived workflow.
+  archive do
+    exclude_read_actions([:read, :read_any, :engine_read, :pick, :archived, :master_archived])
+
+    exclude_destroy_actions([
+      :destroy,
+      :master_destroy,
+      :sweep_template_try,
+      :drop_template_try,
+      :master_drop_template_try
+    ])
   end
 
   # What an agent may do through the MCP hub (#193): a person publishes and raises a level.
@@ -253,7 +314,7 @@ defmodule MishkaAutomation.Workflow do
     end
 
     read :list do
-      description "Reads the workflows of the site's people, a page at a time: what an agent and a script list. A try of a template, a bot's own and a trial's copy are no such workflow."
+      description "Reads the workflows of the site's people, a page at a time: what an agent and a script list. An archived one, a try of a template, a bot's own and a trial's copy are no such workflow."
       pagination offset?: true, keyset?: true, countable: true, required?: false
       filter expr(listed)
     end
@@ -282,8 +343,6 @@ defmodule MishkaAutomation.Workflow do
       require_atomic? false
       # A save that said it meanwhile knows better.
       change filter(expr(is_nil(unpublished)))
-      # It is no change of the workflow, so "changed 3 h ago" stays.
-      change atomic_update(:updated_at, expr(updated_at))
     end
 
     read :lanes do
@@ -297,7 +356,7 @@ defmodule MishkaAutomation.Workflow do
 
       filter expr(listed)
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
-      prepare build(load: MishkaAutomation.Workflow.Page.Lanes.site_loads())
+      prepare build(load: Lanes.site_loads())
     end
 
     read :master_list do
@@ -313,7 +372,23 @@ defmodule MishkaAutomation.Workflow do
       validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
       filter expr(listed)
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
-      prepare build(load: MishkaAutomation.Workflow.Page.Lanes.loads())
+      prepare build(load: Lanes.loads())
+    end
+
+    read :archived do
+      description "Reads the archived workflows of one site, a page at a time: the Workflows list's Archived."
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      filter expr(listed and not is_nil(archived_at))
+      prepare build(load: Lanes.site_loads())
+    end
+
+    read :master_archived do
+      description "Reads the archived workflows of every site at once: a master on All sites."
+      multitenancy :bypass
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+      filter expr(listed and not is_nil(archived_at))
+      prepare build(load: Lanes.loads())
     end
 
     read :read_any do
@@ -374,7 +449,11 @@ defmodule MishkaAutomation.Workflow do
         description "Who owns it; the person who makes it when none is given."
       end
 
-      argument :answered_by, {:array, :uuid}
+      argument :answered_by, {:array, :uuid} do
+        description "Who answers the cards of its steps that name nobody themselves."
+        constraints max_length: 20
+      end
+
       argument :card_wait, :string, constraints: [match: ~r/^(1h|4h|24h|3d)$/]
       argument :card_then, :string, constraints: [match: ~r/^(stop|next|owner)$/]
 
@@ -403,7 +482,9 @@ defmodule MishkaAutomation.Workflow do
                 resource: MishkaAutomation.Project,
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
-      validate {MishkaAutomation.Resources.Validations.SitePeople, field: :answered_by}
+      validate {MishkaAutomation.Resources.Validations.SitePeople,
+                field: :answered_by, answer: true}
+
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       validate MishkaAutomation.Resources.Validations.MachinePicker
       change Changes.StartDraft
@@ -464,7 +545,11 @@ defmodule MishkaAutomation.Workflow do
         description "Who owns it; the person who makes it when none is given."
       end
 
-      argument :answered_by, {:array, :uuid}
+      argument :answered_by, {:array, :uuid} do
+        description "Who answers the cards of its steps that name nobody themselves."
+        constraints max_length: 20
+      end
+
       argument :card_wait, :string, constraints: [match: ~r/^(1h|4h|24h|3d)$/]
       argument :card_then, :string, constraints: [match: ~r/^(stop|next|owner)$/]
 
@@ -495,7 +580,9 @@ defmodule MishkaAutomation.Workflow do
                 resource: MishkaAutomation.Project,
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
-      validate {MishkaAutomation.Resources.Validations.SitePeople, field: :answered_by}
+      validate {MishkaAutomation.Resources.Validations.SitePeople,
+                field: :answered_by, answer: true}
+
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       validate MishkaAutomation.Resources.Validations.MachinePicker
       change Changes.StartDraft
@@ -678,15 +765,17 @@ defmodule MishkaAutomation.Workflow do
       change Changes.CallersGoOn
     end
 
-    update :archive do
+    destroy :archive do
       description "Hides it from the list; its runs that have not ended are stopped a minute later. Keeps why, when and who."
       require_atomic? false
       validate {TenantContext, require_master: false}
+      validate attribute_does_not_equal(:state, :archived), message: @archived_already
       argument :reason, :string, constraints: [max_length: 500]
-      change transition_state(:archived)
+      change filter(expr(is_nil(archived_at)))
+      change set_attribute(:state, :archived)
       change set_attribute(:archived_reason, arg(:reason))
+      change GuardedStruct.AshResource.Change
       change atomic_update(:archived_from, expr(state))
-      change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
       change {Changes.EndArchived, do: :queue}
 
@@ -695,17 +784,19 @@ defmodule MishkaAutomation.Workflow do
         where: [changing(:state)]
     end
 
-    update :master_archive do
+    destroy :master_archive do
       description "Hides it from the list; its runs that have not ended are stopped a minute later. Keeps why, when and who, on any site: a master."
       require_atomic? false
       multitenancy :bypass
       validate {TenantContext, require_master: true}
+      validate attribute_does_not_equal(:state, :archived), message: @archived_already
       change TenantFromSite
       argument :reason, :string, constraints: [max_length: 500]
-      change transition_state(:archived)
+      change filter(expr(is_nil(archived_at)))
+      change set_attribute(:state, :archived)
       change set_attribute(:archived_reason, arg(:reason))
+      change GuardedStruct.AshResource.Change
       change atomic_update(:archived_from, expr(state))
-      change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
       change {Changes.EndArchived, do: :queue}
 
@@ -948,6 +1039,10 @@ defmodule MishkaAutomation.Workflow do
   changes do
     change Changes.StillThere, on: [:update]
     change Changes.PutUnpublished, on: [:update]
+
+    change atomic_update(:updated_at, expr(updated_at)),
+      on: [:update],
+      where: action_is(@engine_writes)
   end
 
   multitenancy do
@@ -1154,6 +1249,11 @@ defmodule MishkaAutomation.Workflow do
   end
 
   calculations do
+    calculate :runs_today, :integer, {MishkaAutomation.Resources.Calculations.Today, of: :runs} do
+      public? true
+      description "Its runs outside the sandbox today, on its site's clock."
+    end
+
     calculate :shown_state,
               :atom,
               expr(
@@ -1186,7 +1286,7 @@ defmodule MishkaAutomation.Workflow do
               ) do
       public? true
 
-      description "Where it sits in the Workflows list's order (#28): failing, waiting for a person, running, then the rest."
+      description "What needs a person first, on the Overview, in the Control room and as the Workflows list's \"Needs you first\": failing, waiting for a person, running, then the rest."
     end
 
     calculate :trigger,
@@ -1333,13 +1433,6 @@ defmodule MishkaAutomation.Workflow do
     count :well_run_count, :live_runs do
       public? true
       filter expr(state == :succeeded and not warned)
-      multitenancy :bypass
-      authorize? false
-    end
-
-    count :runs_today, :live_runs do
-      public? true
-      filter expr(inserted_at >= fragment("date_trunc('day', timezone('UTC', now()))"))
       multitenancy :bypass
       authorize? false
     end

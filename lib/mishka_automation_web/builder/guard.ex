@@ -61,7 +61,11 @@ defmodule MishkaAutomationWeb.Builder.Guard do
     do: {:asks, gettext("It cannot be taken back, so it asks first at this level.")}
 
   defp way(_level, :unsure, _facts),
-    do: {:alone, gettext("It runs alone, and asks first only when it is unsure.")}
+    do:
+      {:asks,
+       gettext(
+         "It asks first at this level, until a confidence plugin can say how sure a step is."
+       )}
 
   defp way(_level, _runs, _facts), do: alone()
 

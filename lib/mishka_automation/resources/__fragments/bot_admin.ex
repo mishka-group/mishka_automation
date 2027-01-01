@@ -500,6 +500,10 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
         on_error &MishkaAutomationWeb.Meanwhile.on_error/2
       end
 
+      data_loader do
+        relation MishkaAutomationWeb.PersonSearch
+      end
+
       presentation do
         debounce 300
         ui_adapter MishkaAutomationWeb.UIAdapter

@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Meanwhile
+  alias MishkaAutomation.{Meanwhile, SiteClock}
   alias MishkaAutomation.Triggers.{Events, HowOften, TriggerForm}
   alias MishkaAutomationWeb.{FormState, Pickers}
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -134,7 +134,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
 
         field :timezone, :select do
           mode :search
-          options &WorkflowParts.timezone_options/0
+          options &SiteClock.options(FormState.site_id(&1))
           visible &TriggerForm.schedule?/1
 
           ui do
@@ -417,7 +417,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
         notice :next_starts do
           position {:after_group, :settings}
           type :neutral
-          content fn state -> state |> HowOften.chosen("day") |> HowOften.note() end
+          content &HowOften.note(HowOften.chosen(&1, "day"), FormState.site_id(&1))
           show_when &TriggerForm.schedule?/1
         end
 
@@ -754,7 +754,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
       weekday: asked["weekday"],
       at: asked["at"],
       cron: settings["cron"],
-      timezone: settings["timezone"],
+      timezone: settings["cron"] && (settings["timezone"] || SiteClock.same()),
       missed: settings["missed"],
       event: settings["event"],
       only_when: settings["only_when"],

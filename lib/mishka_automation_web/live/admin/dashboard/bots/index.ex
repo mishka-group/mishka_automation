@@ -44,7 +44,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
   alias MishkaAutomationWeb.Evals.Pill
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, UrlNames, Windows}
   alias MishkaGervaz.Table.Web.Live, as: Table
   alias MishkaGervaz.Toast
 
@@ -64,6 +64,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
       |> assign(reads?: Page.may_read?(user), may_write?: Page.may_write?(user))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach(params: [])
       |> Toast.attach()
       |> Holds.attach(&read_numbers/1)
       |> MishkaAutomationWeb.Live.tables(&Topics.bots/1, &read_numbers/1, halt: false)
@@ -146,8 +147,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
   def handle_event("state", %{"state" => state}, socket) when state in @states,
     do: {:noreply, go(socket, %{"state" => state})}
 
-  def handle_event("clear", _params, socket),
-    do: {:noreply, push_patch(socket, to: Routes.bots_path())}
+  # Words that were typed stay in a gervaz form when its defaults change, so the empty value is put
+  # into the box (`MishkaGervaz.Form.Web.Live.put_values/2`).
+  def handle_event("clear", _params, socket) do
+    MishkaGervaz.Form.Web.Live.put_values("bots-search-form", %{q: nil})
+    {:noreply, push_patch(socket, to: Routes.bots_path())}
+  end
 
   def handle_event("retry", _params, socket) do
     send_update(Table, id: "bots-table", gervaz_refresh: true)
@@ -302,6 +307,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
         round={@form_round}
         start={@start}
       />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

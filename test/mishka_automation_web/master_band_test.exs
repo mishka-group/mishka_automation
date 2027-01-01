@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.MasterBandTest do
   alias MishkaAutomation.Resources.Notifiers.CountWorkflows
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCore.Sidebar.Counts
   alias MishkaCmsCore.Test.Installer
@@ -64,7 +65,7 @@ defmodule MishkaAutomationWeb.MasterBandTest do
     view = open(ctx.master)
 
     assert words(view, @text) =~
-             "All 2 sites: #{MishkaAutomationWeb.Settings.Frame.number(all())} workflows. " <>
+             "All 2 sites: #{Localized.number(all())} workflows. " <>
                "Tables gain a Site column. To change something, open its site."
 
     assert words(view, site(ctx.site.id)) =~ "1,040"
@@ -72,6 +73,19 @@ defmodule MishkaAutomationWeb.MasterBandTest do
     refute has_element?(view, "[data-testid=master-band-more]")
 
     assert words(view, row(ctx.second.id)) =~ "318"
+    assert words(view, "[data-testid=site-switcher-all-count]") =~ "#{all()}"
+  end
+
+  test "the numbers of the band and of the switcher move on an open page", ctx do
+    view = open(ctx.master)
+    Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, Counts.topic())
+    {key, second} = {CountWorkflows.key(), ctx.second.id}
+
+    :ok = Counts.put(key, 319, :plain, second)
+    assert_receive {:sidebar_count, ^key, 319, :plain, ^second}
+
+    assert words(view, site(second)) =~ "319"
+    assert words(view, row(second)) =~ "319"
     assert words(view, "[data-testid=site-switcher-all-count]") =~ "#{all()}"
   end
 

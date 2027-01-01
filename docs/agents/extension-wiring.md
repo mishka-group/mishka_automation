@@ -217,11 +217,14 @@ end
 |---|---|
 | `settings:register` | the Automation settings tab |
 | `dashboard:widgets` | cards on the CMS dashboard (runs today, waiting decisions) |
-| `topbar:needs` / `topbar:search` | waiting decision cards in the bell; finding a workflow or run |
+| `topbar:search` | finding a page, a workflow or a run |
 | `sidebar:status` | what is wrong (failed runs, budget reached) |
 | `doctor:checks` | the "check and repair" window |
 | `activity:sources` | important events on the Activity page |
 | `agent:operations` | the writes an agent receipt can be kept for |
+
+A waiting decision card is on none of these: the core's notifications (`MishkaCmsCore.Notify`) bring it to
+the bell of the people who may answer it (`MishkaAutomation.Decisions.Notices`).
 
 ## Rules
 

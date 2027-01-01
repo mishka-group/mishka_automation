@@ -35,15 +35,13 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.{GroupRules, RunsOn}
-  alias MishkaAutomationWeb.Builder.{Document, FormWindow, PipeRail, Snapshot}
+  alias MishkaAutomationWeb.Builder.{Document, FormWindow, Live, PipeRail, Snapshot}
   alias MishkaCmsBuilder.Graph
 
   @impl true
-  def mount(socket), do: {:ok, assign(socket, form: nil, removing?: false, kept: nil)}
+  def mount(socket), do: {:ok, assign(socket, removing?: false, kept: nil)}
 
   @impl true
-  def update(%{form: nil}, socket), do: {:ok, assign(socket, :form, nil)}
-
   def update(%{reopen: true}, socket),
     do: {:ok, Parts.reopened(socket, &keep_defaults/2)}
 
@@ -53,7 +51,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
       |> assign(assigns)
       |> assign(:group, chosen(assigns.session))
       |> keep_defaults()
-      |> Parts.close_when_watching(form: nil, removing?: false)
+      |> Parts.close_when_watching(removing?: false)
 
     {:ok, new_socket}
   end
@@ -75,7 +73,8 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
        ) do
     placed? =
       kept.parent == group.parent and kept.parents == parents(session.document, group) and
-        kept.looked == Snapshot.looked(session) and kept.around == around(session, group)
+        kept.looked == Snapshot.looked(session) and kept.around == around(session, group) and
+        kept.workflow_level == Live.level(socket.assigns)
 
     case {placed?, Typed.edited(session, kept.mark, group.data)} do
       {true, :same} ->
@@ -140,7 +139,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         note: data["note"],
         level: data["level"],
         budget: data["budget"],
-        workflow_level: (session.meta || %{})[:level]
+        workflow_level: Live.level(socket.assigns)
       }
 
     assign(socket, :kept, Map.merge(defaults, runs_on(session, group, data["runs_on"])))
@@ -203,13 +202,13 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
   @impl true
   def handle_event("open", %{"form" => form}, socket)
-      when form in ~w(add_pipe add_loop),
-      do: {:noreply, if_editing(socket, &assign(&1, :form, Map.fetch!(@forms, form)))}
+      when form in ~w(add_pipe add_loop) do
+    FormWindow.open(@forms[form], socket.assigns.group.id)
+    {:noreply, socket}
+  end
 
   def handle_event("rename", _params, socket),
     do: {:noreply, if_editing(socket, &Function.identity/1)}
-
-  def handle_event("close_form", _params, socket), do: {:noreply, assign(socket, :form, nil)}
 
   def handle_event("ask_remove", _params, socket),
     do: {:noreply, if_editing(socket, &assign(&1, :removing?, true))}
@@ -373,17 +372,6 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
           </Parts.small>
         </div>
       </div>
-
-      <.live_component
-        :if={@form}
-        module={FormWindow}
-        id={"#{@id}-form"}
-        form={@form}
-        subject={@group.id}
-        session={@session}
-        current_user={@current_user}
-        close={{__MODULE__, @id}}
-      />
     </div>
     """
   end

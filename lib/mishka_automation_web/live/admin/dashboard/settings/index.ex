@@ -53,12 +53,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   sends the person here, to the Connections part.
   """
 
-  use MishkaCmsCore.ExtensionLiveView
-
   # A key or a secret is typed on this page, so no event of it is logged, whatever the host's
-  # `:filter_parameters`: Phoenix's `use Phoenix.LiveView, log: false`, which the core's `use`
-  # does not pass on.
-  @phoenix_live_opts Keyword.put(@phoenix_live_opts, :log, false)
+  # `:filter_parameters`.
+  use MishkaCmsCore.ExtensionLiveView, log: false
 
   on_mount(MishkaAutomationWeb.SecretPage)
 
@@ -75,11 +72,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Leave, PageRead, Routes, UIAdapter, Undo}
+  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Windows}
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.settings_page()
@@ -129,10 +127,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
           "script-sites",
           "memory-sites",
           "hub-open-sites",
-          "settings-pipeline"
+          "settings-pipeline",
+          "memory-node-cap",
+          "hub-open-limits",
+          "knowledge-embedding",
+          "knowledge-reranker",
+          "knowledge-voice"
         ]
       )
-      |> Leave.attach()
+      |> Leave.attach(params: ["section"])
       |> Toast.attach()
       |> assign(moved: MapSet.new())
       |> MishkaAutomationWeb.Live.tables(&topics/1, &Function.identity/1, halt: false)
@@ -246,7 +249,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       title: gettext("Switch Automation off on {$site}?", site: name),
       body:
         gettext(
-          ".input {$count :number}\n.match $count\none {{No trigger starts a run on this site and nobody can start one by hand. The 1 run that is going now finishes. Nothing is deleted, and the other sites are not touched.}}\n* {{No trigger starts a run on this site and nobody can start one by hand. The {$count} runs that are going now finish. Nothing is deleted, and the other sites are not touched.}}",
+          ".input {$count :number}\n.match $count\none {{No trigger starts a run on this site and nobody can start one by hand. The 1 run that has begun goes on to its end, and runs that wait their turn start once it is on again. Nothing is deleted, and the other sites are not touched.}}\n* {{No trigger starts a run on this site and nobody can start one by hand. The {$count} runs that have begun go on to their end, and runs that wait their turn start once it is on again. Nothing is deleted, and the other sites are not touched.}}",
           count: going(site_id)
         ),
       tone: :danger,
@@ -504,7 +507,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
           </div>
           <div class="mt-[3px] text-[12.5px] font-medium text-[#5c5a54]">
             {gettext(
-              "No trigger starts a run and no bot wakes. Runs that were going have finished. Nothing was deleted, and the other sites are not touched."
+              "No trigger starts a run and no bot wakes. Runs that had begun go on to their end, also those that wait for a person or a time. Runs that wait their turn start once it is on again. Nothing was deleted, and the other sites are not touched."
             )}
           </div>
           <div
@@ -577,7 +580,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
                 ]}
                 data-testid={"settings-menu-" <> part.key <> "-count"}
               >
-                {@counts[part.key]}
+                {(is_integer(@counts[part.key]) && Localized.number(@counts[part.key])) ||
+                  @counts[part.key]}
               </span>
             </button>
             <div
@@ -685,7 +689,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
         </div>
       </div>
 
-      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

@@ -12,6 +12,7 @@ defmodule MishkaAutomation.Coding.Step.SessionTest do
   use MishkaAutomation.Test.Case, async: false
 
   import MishkaAutomation.Test.StandInAgent
+  import MishkaCmsCore.Localized, only: [unmark: 1]
 
   require Ash.Query
 
@@ -364,6 +365,42 @@ defmodule MishkaAutomation.Coding.Step.SessionTest do
       assert reload(ctx, run).state == :cancelled
     end
 
+    test "of the run after the task was done says that nothing goes on with it", ctx do
+      card = %{
+        "id" => "card",
+        "type" => "approval",
+        "name" => "May it go out?",
+        "group" => "main",
+        "settings" => %{"prompt" => "Send it?", "answered_by" => ["role:publisher"]}
+      }
+
+      run = start!(ctx, [ask(), card])
+      hand_in!(ctx.agent, take!(ctx.agent).task_id)
+      drain()
+      assert %{state: :waiting, current_step_id: "card"} = reload(ctx, run)
+      assert [%{run_stopped?: false}] = ctx |> tasks() |> Ash.load!(:run_stopped?, opts(ctx))
+
+      run
+      |> reload_plain(ctx)
+      |> Ash.Changeset.for_update(:cancel, %{}, opts(ctx))
+      |> Ash.update!()
+
+      drain()
+
+      # The state stays: a run started again from a later step goes on with the same task.
+      assert [%{state: :done, run_stopped?: true} = task] =
+               ctx |> tasks() |> Ash.load!(:run_stopped?, opts(ctx))
+
+      assert %{tag: :stopped, text: "Its run was stopped, so nothing goes on with it"} =
+               MishkaAutomation.CodingLine
+               |> Ash.Query.filter(task_id == ^task.id)
+               |> Ash.Query.sort(number: :desc)
+               |> Ash.Query.limit(1)
+               |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    end
+
+    defp reload_plain(run, ctx), do: MishkaAutomation.get_run!(run.id, opts(ctx))
+
     @tag :capture_log
     test "of the task ends the step with the reason, and is not undone", ctx do
       run = start!(ctx, [ask()])
@@ -466,6 +503,63 @@ defmodule MishkaAutomation.Coding.Step.SessionTest do
     assert run.state == :succeeded
     assert output(run)["answer"] == "Second"
     assert [%{visit: 2}] = tasks(ctx)
+  end
+
+  test "what a script found is said to the agent in words, by the workflow", ctx do
+    check = """
+    if input().steps.ask.output.answer == "Second" then return { verdict = "good" } end
+    return { verdict = "wrong", note = "Begin with the week." }
+    """
+
+    again = %{
+      "from" => "look",
+      "to" => "main",
+      "kind" => "loop",
+      "max_visits" => 2,
+      "at_cap" => "pipe",
+      "condition" => %{
+        "value" => "steps.look.output.result.verdict",
+        "is" => "eq",
+        "compared_with" => "wrong"
+      }
+    }
+
+    script = %{
+      "id" => "look",
+      "group" => "look",
+      "type" => "script.lua",
+      "name" => "Look at it",
+      "settings" => %{"code" => check}
+    }
+
+    attrs = %{
+      "groups" =>
+        @main ++ [%{"key" => "look", "name" => "Look"}, %{"key" => "end", "name" => "End"}],
+      "pipes" => [%{"from" => "main", "to" => "look"}, again, %{"from" => "look", "to" => "end"}]
+    }
+
+    run = start!(ctx, [ask(), script, after_it("end")], %{}, attrs)
+    %{task_id: id} = take!(ctx.agent)
+    hand_in!(ctx.agent, id, %{"answer" => "First"})
+    drain()
+
+    assert [%{from: :workflow, text: said, read_at: nil}] =
+             Ash.read!(MishkaAutomation.CodingMessage, tenant: ctx.site.id, authorize?: false)
+
+    assert unmark(said) == ~s("Look at it" sent it back: Begin with the week.)
+
+    [task] = tasks(ctx)
+    assert [^said] = MishkaAutomation.Coding.Tasks.unread(task)
+
+    shown = Ash.load!(task, Coding.Job.loads(), actor: ctx.admin, tenant: ctx.site.id)
+    assert shown.said_count == 1
+    %{talk: talk} = Coding.Job.read(shown, "talk", ctx.admin, 50)
+    assert said in Enum.map(talk, & &1.text)
+
+    take!(ctx.agent)
+    hand_in!(ctx.agent, id, %{"answer" => "Second"})
+    drain()
+    assert reload(ctx, run).state == :succeeded
   end
 
   test "a For each gives a task for each item, and each answer goes to its own", ctx do

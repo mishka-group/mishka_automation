@@ -53,6 +53,7 @@ defmodule MishkaAutomation.Run.List do
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{Run, Wait, Workflow}
   alias MishkaAutomation.Run.Helpers
+  alias MishkaAutomation.SiteClock
 
   @states %{
     "running" => [:run, :timer, :budget],
@@ -142,12 +143,7 @@ defmodule MishkaAutomation.Run.List do
   def since(range, now \\ DateTime.utc_now(), zone \\ "Etc/UTC")
 
   def since("24h", now, zone) do
-    local =
-      case DateTime.shift_zone(now, zone) do
-        {:ok, local} -> local
-        {:error, _unknown_zone} -> now
-      end
-
+    local = SiteClock.shift(now, zone)
     hour = DateTime.add(now, -(local.minute * 60 + local.second), :second)
     DateTime.add(%{hour | microsecond: {0, 6}}, -23, :hour)
   end
@@ -155,43 +151,20 @@ defmodule MishkaAutomation.Run.List do
   def since("week", now, _zone), do: DateTime.add(now, -7, :day)
   def since("month", now, _zone), do: DateTime.add(now, -30, :day)
 
-  def since("this_month", now, zone) do
-    with {:ok, local} <- DateTime.shift_zone(now, zone),
-         {:ok, midnight} <- midnight(Date.beginning_of_month(DateTime.to_date(local)), zone),
-         {:ok, start} <- DateTime.shift_zone(midnight, "Etc/UTC") do
-      %{start | microsecond: {0, 6}}
-    else
-      _unknown_zone ->
-        DateTime.new!(Date.beginning_of_month(DateTime.to_date(now)), ~T[00:00:00.000000])
-    end
-  end
+  def since("this_month", now, zone),
+    do: now |> day(zone) |> Date.beginning_of_month() |> SiteClock.starts_at(zone)
 
-  def since(_today, now, zone) do
-    with {:ok, local} <- DateTime.shift_zone(now, zone),
-         {:ok, midnight} <- midnight(DateTime.to_date(local), zone),
-         {:ok, start} <- DateTime.shift_zone(midnight, "Etc/UTC") do
-      %{start | microsecond: {0, 6}}
-    else
-      _unknown_zone -> %{now | hour: 0, minute: 0, second: 0, microsecond: {0, 6}}
-    end
-  end
+  def since(_today, now, zone), do: now |> day(zone) |> SiteClock.starts_at(zone)
 
-  defp midnight(date, zone) do
-    case DateTime.new(date, ~T[00:00:00], zone) do
-      {:ok, at} -> {:ok, at}
-      {:ambiguous, first, _second} -> {:ok, first}
-      {:gap, _before, just_after} -> {:ok, just_after}
-      {:error, reason} -> {:error, reason}
-    end
-  end
+  defp day(now, zone), do: now |> SiteClock.shift(zone) |> DateTime.to_date()
 
   @doc """
-  The time zone a site's day is read in: its triggers' zone (`automation.triggers.timezone`,
-  `MishkaAutomation.Triggers.Defaults`), the global one for `nil` (every site, on All sites).
+  The time zone a site's day is read in (`MishkaAutomation.SiteClock.zone/1`), the Global one for `nil`
+  (every site, on All sites).
   """
   @spec zone(String.t() | map() | nil) :: String.t()
   def zone(%{id: site_id}), do: zone(site_id)
-  def zone(site_id), do: MishkaAutomation.Triggers.Defaults.get("timezone", site_id)
+  def zone(site_id), do: SiteClock.zone(site_id)
 
   @doc "The mishka_installer event another extension filters the list on, see `extra/2`."
   @spec filters_event() :: String.t()

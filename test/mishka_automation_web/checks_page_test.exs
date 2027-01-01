@@ -47,11 +47,6 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
     end
   end
 
-  defp settled(view) do
-    _html = render_async(view)
-    view
-  end
-
   defp value(view, key),
     do:
       view

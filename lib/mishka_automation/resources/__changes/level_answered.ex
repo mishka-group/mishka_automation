@@ -72,7 +72,7 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
           level: to_level,
           until: Trust.raise_until(decision["evidence"]),
           reason: decision["prompt"],
-          evidence: Map.put(snapshot, "until_before", until_text(workflow.level_until)),
+          evidence: snapshot,
           request_id: wait.id,
           anyway: anyway
         }
@@ -101,9 +101,6 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
       {:ok, wait}
     end
   end
-
-  defp until_text(nil), do: nil
-  defp until_text(until), do: DateTime.to_iso8601(until)
 
   defp workflow(wait) do
     Ash.get(MishkaAutomation.Workflow, wait.workflow_id,

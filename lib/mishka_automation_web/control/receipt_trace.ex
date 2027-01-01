@@ -28,6 +28,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptTrace do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Receipts.Log, as: ReceiptLog
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.Run.Page, as: RunPage
 
@@ -191,12 +192,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptTrace do
     if day == day(DateTime.utc_now(), zone), do: clock, else: "#{day} #{clock}"
   end
 
-  defp day(at, zone) do
-    case DateTime.shift_zone(at, zone) do
-      {:ok, local} -> DateTime.to_date(local)
-      {:error, _zone} -> DateTime.to_date(at)
-    end
-  end
+  defp day(at, zone), do: at |> SiteClock.shift(zone) |> DateTime.to_date()
 
   defp chips(receipt, stages, zone, site) do
     verified = Enum.count(stages, &(field(&1, "status") == "verified"))

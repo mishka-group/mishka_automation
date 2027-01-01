@@ -78,7 +78,11 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "github.pull_request" => {"title", "Another title"},
     "github.open_work" => {"settings", {"title", "Another title"}},
     "github.issue" => {"settings", {"issue", "14"}},
+    "github.flaky_tests" => {"settings", {"hours", "48"}},
     "github.pull_news" => {"settings", {"event", "{{input.call}}"}},
+    "github.new_issue" => {"settings", {"each_day", "12"}},
+    # Its one setting stands both ways in the template.
+    "github.held_issues" => :nothing,
     "for_each" => {"settings", {"items", "input.others"}},
     "join" => {"settings", {"max_items", "70"}},
     "data.transform" => :nothing
@@ -100,6 +104,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "url_to_draft" => %{"voice" => "Warm and plain."},
     "moderate_comments" => %{"voice" => "We sell mugs."},
     "translate_docs" => %{"language" => "fr"},
+    "describe_images" => %{"language" => "de", "voice" => "Name the color."},
     "newsletter_draft" => %{},
     "refresh_post" => %{},
     "site_audit" => %{},
@@ -108,8 +113,10 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "review_pull" => %{},
     "post_deploy" => %{"expect_status" => "200, 204", "contains" => "fine"},
     "dedupe" => %{},
+    "check_issues" => %{},
     "issue_to_pr" => %{"budget" => 7, "day_limit" => 3, "voice" => "Tests matter most."},
     "cve_watch" => %{},
+    "flaky_tests" => %{"report" => "issue", "voice" => "Short."},
     "pr_babysitter" => %{"budget" => 7, "day_limit" => 3, "voice" => "Short."}
   }
 
@@ -281,9 +288,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
 
   # The page takes the change, saves it in a task, and saves again what came meanwhile.
   defp saved(view, workflow) do
-    render(view)
-    render_async(view)
-    render_async(view)
+    settled(view)
 
     {:ok, saved} =
       Ash.get(MishkaAutomation.Workflow, workflow.id, action: :read_any, authorize?: false)

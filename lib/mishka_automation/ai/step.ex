@@ -35,9 +35,9 @@ defmodule MishkaAutomation.AI.Step do
         watching (`MishkaAutomation.ask/1` runs one too), it fails at once with the hold's sentence;
       * a wait for a person's own agent, when the step gives it the work (`{:outside, wait}`,
         `MishkaAutomation.AI.OwnAgent`);
-      * a call refused before it was sent (`MishkaAutomation.Spend.Gate.refusal?/1`: "Held: …", such
-        as a provider whose cap stops its steps, or "Stopped: …", such as what one run may spend):
-        the step's failure at once, with no retry (`retryable: false`);
+      * a call refused before it was sent ("Held: …", such as a provider whose cap stops its steps,
+        or "Stopped: …", such as what one run may spend): the step's failure at once, with no retry
+        (`t:MishkaAutomation.AI.Call.final/0`);
       * a request the provider turned down (`MishkaAutomation.AI.Said.turned_down?/1`, a 400 say):
         the same, since the same request is turned down again;
       * anything else: the step's failure, tried again by its policy.
@@ -57,13 +57,14 @@ defmodule MishkaAutomation.AI.Step do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Jido.Durable
-  alias MishkaAutomation.AI.{Call, OwnAgent, Prompt, Said, Skills}
+  alias MishkaAutomation.AI.{Call, OwnAgent, Picture, Prompt, Skills}
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.Engine
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hooks.AddNotesAndLessons
   alias MishkaAutomation.Settings.Pipeline
-  alias MishkaAutomation.Spend.{Gate, Subject, Words}
+  alias MishkaAutomation.Spend.{Subject, Words}
+  alias MishkaAutomation.StepType.Helpers
 
   @efforts %{"low" => :low, "medium" => :medium, "high" => :high, "max" => :max}
   @nothing %{answers: [], so_far: nil}
@@ -106,7 +107,8 @@ defmodule MishkaAutomation.AI.Step do
   `extra` adds to it (a `schema`, a `turn`), and its `messages` take the place of the step's `prompt`
   for a step that has none. A trial of an eval suite is asked for the site and its project, never
   against its workflow's own budget. The step's skills end the system prompt
-  (`MishkaAutomation.AI.Skills.put/2`); a private question hands its own in the context's `:skills`.
+  (`MishkaAutomation.AI.Skills.put/2`); a private question hands its own in the context's `:skills`, and
+  in `:asked_for` the job its usage row names.
   """
   @spec request(struct(), map(), map(), String.t(), keyword()) :: map()
   def request(settings, data, context, system, extra \\ []) do
@@ -122,6 +124,7 @@ defmodule MishkaAutomation.AI.Step do
       messages: extra[:messages] || Prompt.messages(settings, data, context),
       max_tokens: settings.max_tokens,
       effort: Map.get(@efforts, settings.effort),
+      asked_for: context[:asked_for],
       run_id: context[:run_id],
       step_id: context[:step_id],
       step_run_id: context[:step_run_id],
@@ -133,7 +136,8 @@ defmodule MishkaAutomation.AI.Step do
       started_by_kind: started_by,
       attended?: started_by == :person,
       group_budgets: group_budgets(context, trial?),
-      trial?: trial?
+      trial?: trial?,
+      final_errors?: true
     })
     |> Map.merge(counts_against(context[:site_id], workflow_id, trial?))
     |> Map.merge(Map.new(extra))
@@ -273,6 +277,7 @@ defmodule MishkaAutomation.AI.Step do
       effort: gettext("How hard it thinks"),
       instructions: gettext("Instructions"),
       prompt: gettext("What it asks"),
+      picture: gettext("A picture it looks at"),
       max_tokens: gettext("Longest answer (tokens)"),
       skills: gettext("Skills"),
       work: gettext("Who does the work"),
@@ -327,6 +332,17 @@ defmodule MishkaAutomation.AI.Step do
       "skills" => settings.skills,
       "max_tokens" => settings.max_tokens
     }
+    |> with_picture(settings, context)
+  end
+
+  defp with_picture(preview, settings, context) do
+    case Picture.looks?(settings) do
+      true ->
+        Map.put(preview, "picture", Helpers.written(settings.picture, context[:data] || %{}))
+
+      false ->
+        preview
+    end
   end
 
   @doc """
@@ -476,20 +492,17 @@ defmodule MishkaAutomation.AI.Step do
 
   def finish({:held, hold}, context), do: finish({:held, hold, @nothing}, context)
 
-  def finish({:held, %{said: sentence}, _kept}, %{sandbox: true}),
-    do: {:error, %{message: sentence, retryable: false}}
+  def finish({:held, %{id: id, said: sentence}, _kept}, %{sandbox: true}),
+    do:
+      {:error,
+       %{message: sentence, retryable: false, why: :stopped, call_stopped_by: %{"id" => id}}}
 
   def finish({:held, hold, kept}, _context), do: {:ok, %{wait: %{budget: hold}, kept: kept}}
 
   def finish({:outside, wait}, _context), do: {:ok, %{wait: %{outside: wait}}}
 
-  def finish({:error, %{message: _said} = error}, _context), do: {:error, error}
-
-  def finish({:error, sentence}, _context) do
-    if Gate.refusal?(sentence) or Said.turned_down?(sentence),
-      do: {:error, %{message: sentence, retryable: false}},
-      else: {:error, sentence}
-  end
+  # A call says itself which of its errors the same call would meet again.
+  def finish({:error, _sentence_or_final} = failed, _context), do: failed
 
   defp meta(answers, card) do
     %{

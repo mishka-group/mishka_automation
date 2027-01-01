@@ -94,8 +94,15 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
     for name <- ~w(run:advance run:keep_memory trigger:fire trigger:signal trigger:hear
                    hub_client:sign_in hub_client:sign_in_with_api_key hub_client:get_by_subject
                    hub_client:note_prefix hub_key:issue hub_key:read hub_server:call_tool
-                   workflow:read_any run:read_any wait:open workflow:save_draft
+                   workflow:holding_model workflow:holding_channel workflow:holding_step_type
+                   workflow:holding_plugin workflow:holding_machine workflow:read_any run:read_any wait:open workflow:save_draft
                    workflow:master_save_draft agent:draft agent:apply),
         do: refute(Map.has_key?(served(), "automation:" <> name), name)
+  end
+
+  test "an agent asks which workflows use a connection, a tool, a skill or a step type" do
+    for name <- ~w(workflow:holding_connection workflow:holding_tool workflow:holding_skill
+                   step_type_workflow:read),
+        do: assert(Map.has_key?(served(), "automation:" <> name), name)
   end
 end

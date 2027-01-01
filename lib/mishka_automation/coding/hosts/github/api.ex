@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
 
   An answer that is not a 2xx is a `t:failure/0`: one sentence, the status the call stands for
   (429 for every "wait", also when GitHub says it with a 403), and whether another try may pass
-  (`MishkaAutomation.Coding.Hosts.GitHub.Words.failure/2`).
+  (`MishkaAutomation.Coding.Hosts.GitHub.Words.failure/3`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -26,12 +26,18 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
 
   @version "2026-03-10"
   @timeout_ms 10_000
+  @text_timeout_ms 30_000
 
   @typedoc "Why a call has no answer to use."
   @type failure :: %{message: String.t(), status: pos_integer() | nil, retryable: boolean()}
 
-  @typedoc "A call that was made, for `heard`."
-  @type call :: %{method: String.t(), url: String.t(), ms: non_neg_integer()}
+  @typedoc "A call that was made, for `heard`: `may_miss?` says that a 404 is one of its good answers (`may_miss/1`)."
+  @type call :: %{
+          method: String.t(),
+          url: String.t(),
+          ms: non_neg_integer(),
+          may_miss?: boolean()
+        }
 
   @typedoc "What `heard` is told a call was answered with."
   @type answer :: {:ok, Req.Response.t()} | {:refused | :error, String.t()}
@@ -40,7 +46,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
   @type client :: %{
           connection: Connection.t(),
           attach: (Req.Request.t() -> Req.Request.t()),
-          heard: (call(), answer() -> any())
+          heard: (call(), answer() -> any()),
+          may_miss?: boolean()
         }
 
   @doc "The client of `connection`, or why it may not be used now."
@@ -66,7 +73,14 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
   @doc "The client of a connection already opened; `heard` is told of every call."
   @spec client(Connection.t(), function(), (call(), answer() -> any())) :: client()
   def client(connection, attach, heard \\ fn _call, _answer -> :ok end),
-    do: %{connection: connection, attach: attach, heard: heard}
+    do: %{connection: connection, attach: attach, heard: heard, may_miss?: false}
+
+  @doc """
+  The client for a question whose answer may be "not there", such as whether a branch was pushed yet:
+  its 404 is still a failure to who asks, and `heard` learns that it is no fault of the connection.
+  """
+  @spec may_miss(client()) :: client()
+  def may_miss(client), do: %{client | may_miss?: true}
 
   @doc "Asks for `path` with `params`; `what` names the thing in the sentence of a failure."
   @spec get(client(), String.t(), String.t(), keyword()) ::
@@ -76,6 +90,18 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
 
   def get(client, path, what, params),
     do: ask(client, "GET", path <> "?" <> URI.encode_query(params), nil, what)
+
+  @doc """
+  The text at `path`, such as the log of a job, at most `most` bytes of it. GitHub sends such a
+  question on to a store of its own, which gets no sign-in.
+  """
+  @spec text(client(), String.t(), String.t(), pos_integer()) ::
+          {:ok, String.t()} | {:error, failure()}
+  def text(client, path, what, most) do
+    more = %{raw: true, most: most, timeout_ms: @text_timeout_ms}
+
+    with {:ok, %{body: body}} <- ask(client, "GET", path, nil, what, more), do: {:ok, body}
+  end
 
   @doc "Sends `body` as JSON to `path`."
   @spec post(client(), String.t(), String.t(), map()) ::
@@ -87,13 +113,13 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
   @spec final(String.t()) :: failure()
   def final(message), do: %{message: message, status: nil, retryable: false}
 
-  defp ask(%{connection: connection} = client, method, path, body, what) do
+  defp ask(%{connection: connection} = client, method, path, body, what, more \\ %{}) do
     case Sign.address_of(connection, path) do
       {:ok, url} ->
         started = System.monotonic_time(:millisecond)
 
         answer =
-          Net.request(%{
+          %{
             method: method,
             url: url,
             headers: headers(body),
@@ -101,11 +127,14 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
             attach: client.attach,
             timeout_ms: @timeout_ms,
             site_id: connection.site_id
-          })
+          }
+          |> Map.merge(more)
+          |> Net.request()
 
         ms = System.monotonic_time(:millisecond) - started
-        client.heard.(%{method: method, url: url, ms: ms}, answer)
-        read(answer, what)
+        call = %{method: method, url: url, ms: ms, may_miss?: client.may_miss?}
+        client.heard.(call, answer)
+        read(answer, what, connection.site_id, more[:raw] == true)
 
       {:error, _why, sentence} ->
         {:error, final(sentence)}
@@ -122,13 +151,19 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Api do
 
   defp headers(_body), do: nil |> headers() |> Map.put("content-type", "application/json")
 
-  defp read({:ok, %{status: status, body: body} = response}, _what)
+  defp read({:ok, %{status: status, body: body} = response}, _what, _site_id, false)
        when status in 200..299 and (is_map(body) or is_list(body)),
        do: {:ok, response}
 
-  defp read({:ok, response}, what), do: {:error, Words.failure(response, what)}
-  defp read({:refused, sentence}, _what), do: {:error, final(sentence)}
+  defp read({:ok, %{status: status, body: body} = response}, _what, _site_id, true)
+       when status in 200..299 and is_binary(body),
+       do: {:ok, response}
 
-  defp read({:error, sentence}, _what),
+  defp read({:ok, response}, what, site_id, _text?),
+    do: {:error, Words.failure(response, what, site_id)}
+
+  defp read({:refused, sentence}, _what, _site_id, _text?), do: {:error, final(sentence)}
+
+  defp read({:error, sentence}, _what, _site_id, _text?),
     do: {:error, %{message: sentence, status: nil, retryable: true}}
 end

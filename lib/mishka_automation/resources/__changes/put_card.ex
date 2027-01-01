@@ -6,8 +6,10 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
   @moduledoc """
   Makes a decision wait a card when it opens (#30, ADR 0007): reads its run and the definition
   the run follows (`MishkaAutomation.Engine.Advance.definition/2`), its branch too when it is in one, and puts what the deck filters
-  and counts on (`card_class`, `risk_class`, `title`, `asked`), the card's own map
-  (`MishkaAutomation.Decisions.Card`), its end time and its first reminder.
+  and counts on (`card_class`, `risk_class`, `title`, `asked`, `urgent`), the card's own map
+  (`MishkaAutomation.Decisions.Card`), its end time and its first reminder. A step that asks again after
+  "Ask for changes" carries that note and who wrote it on its new card (`changes`), one read more
+  for a step that is not visited the first time.
 
   The end time is the step's own when it set one; else the workflow's `card_wait_hours`, else the
   site's `automation.cards.ends_after`, never later than the limit the engine already put on the
@@ -25,6 +27,7 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
 
   use Ash.Resource.Change
 
+  require Ash.Query
   require Logger
 
   alias MishkaAutomation.CardClass
@@ -32,6 +35,7 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
   alias MishkaAutomation.Engine.Advance
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hub.Error.Raised
+  alias MishkaAutomation.People
   alias MishkaAutomation.Resources.Changes.Helpers
 
   @impl true
@@ -55,6 +59,31 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
 
   defp branch(_changeset, _opts), do: {:ok, nil}
 
+  # What the last answer of the step asked to change, when it asks again because of it.
+  defp changes(%{attributes: %{visit: visit} = attributes}, opts) when visit > 1 do
+    MishkaAutomation.Wait
+    |> Ash.Query.filter(run_id == ^attributes.run_id and step_id == ^attributes.step_id)
+    |> Ash.Query.filter(kind == :decision and state == :answered and visit < ^visit)
+    |> of_branch(Map.get(attributes, :branch_id))
+    |> Ash.Query.sort(visit: :desc, answered_at: :desc)
+    |> Ash.Query.select([:answer, :answered_by_id])
+    |> Ash.Query.limit(1)
+    |> Ash.read_one(opts)
+    |> asked_for()
+  end
+
+  defp changes(_first_time, _opts), do: nil
+
+  defp of_branch(query, nil), do: Ash.Query.filter(query, is_nil(branch_id))
+  defp of_branch(query, id), do: Ash.Query.filter(query, branch_id == ^id)
+
+  defp asked_for({:ok, %{answer: %{"answer" => "changes", "note" => "" <> note}} = last}) do
+    by = [last.answered_by_id] |> People.by_id(nil) |> Map.get(last.answered_by_id)
+    %{"note" => String.slice(note, 0, 2_000), "by" => by && by.name}
+  end
+
+  defp asked_for(_no_changes), do: nil
+
   defp put(changeset) do
     decision = Ash.Changeset.get_attribute(changeset, :decision) || %{}
     opts = [tenant: changeset.tenant, authorize?: false]
@@ -70,7 +99,8 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
            {:ok, definition} <- Advance.definition(run, opts),
            step_id = Ash.Changeset.get_attribute(changeset, :step_id),
            {:ok, branch} <- branch(changeset, opts),
-           {:ok, card, class} <- Card.build(decision, definition, step_id, run, branch) do
+           asked = Map.put(Value.string_keys(decision), "changes", changes(changeset, opts)),
+           {:ok, card, class} <- Card.build(asked, definition, step_id, run, branch) do
         {card, class, run.workflow, run.site_id}
       else
         unread ->
@@ -90,6 +120,7 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
       risk_class: card["risk_class"],
       title: card["title"],
       asked: card["answered_by"] || [],
+      urgent: card["urgent"] == true,
       until: until,
       remind_at: Helpers.remind_at(now, defaults)
     })

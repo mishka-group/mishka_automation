@@ -48,6 +48,23 @@ defmodule MishkaAutomationWeb.WorkflowLaneTest do
     |> Map.new(&{&1.id, &1})
   end
 
+  test "the check of a loop is in the lane and is no step of the count" do
+    steps =
+      List.insert_at(@steps, 1, %{"id" => "pipe__1", "type" => "condition", "name" => "Again"})
+
+    lane =
+      Page.lane(%{
+        shown_state: :draft,
+        live_version: %{definition: %{"steps" => steps}},
+        latest_run: nil
+      })
+
+    assert Enum.map(lane, &{&1.id, &1.number}) ==
+             [{"read", 1}, {"pipe__1", nil}, {"each", 2}, {"wait", 3}, {"post", 4}]
+
+    assert Page.step_count(lane) == 4
+  end
+
   test "a step that waits says for what: its time, a person, a budget" do
     runs = [step_run("read", :succeeded), step_run("wait", :waiting)]
 

@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Test.FilledSteps do
     "body" => "Written today",
     "look_text" => "{{input.text}}",
     "look_code" => "{}",
+    "picture" => "{{input.relative_path}}",
     "answered_by" => ["role:editor", "permission:admin:dashboard:automation:*"],
     "timeout_hours" => 12,
     "on_timeout" => "fail"
@@ -58,6 +59,7 @@ defmodule MishkaAutomation.Test.FilledSteps do
       }),
     "ai.classify" =>
       Map.merge(@call, %{
+        "picture" => "{{input.id}}",
         "labels" => [
           %{"key" => "refund", "means" => "Money back"},
           %{"key" => "question", "means" => "Something else"}
@@ -199,6 +201,7 @@ defmodule MishkaAutomation.Test.FilledSteps do
       "answered_by" => ["role:editor"],
       "about" => "The new {{input.title}}",
       "since" => "{{input.since}}",
+      "leave_refused" => "ask",
       "by" => "published_at",
       "older_than_days" => 30,
       "order" => "oldest",
@@ -239,6 +242,20 @@ defmodule MishkaAutomation.Test.FilledSteps do
       "title" => "{{input.title}}",
       "issue" => "12"
     },
+    "github.flaky_tests" => %{
+      "connection" => "Gone service",
+      "repository" => "octo-org/site",
+      "hours" => 24
+    },
+    "github.new_issue" => %{
+      "connection" => "Gone service",
+      "repository" => "octo-org/site",
+      "event" => "{{input}}",
+      "each_writer" => 5,
+      "each_day" => 30,
+      "letters" => 4000
+    },
+    "github.held_issues" => %{"answer" => "check"},
     "github.pull_news" => %{
       "connection" => "Gone service",
       "repository" => "octo-org/site",

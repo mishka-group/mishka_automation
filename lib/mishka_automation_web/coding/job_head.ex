@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   alias MishkaAutomation.{CodingMachine, CodingTask}
   alias MishkaAutomationWeb.Coding.{ChecksWords, MachineWords, TaskWords}
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Templates.RunRows
+  alias MishkaAutomationWeb.Templates.WorkflowParts
 
   @moving [:planning, :writing, :checking]
   @working [:claimed, :planning, :writing]
@@ -29,6 +29,11 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   attr(:task, :map, required: true)
   attr(:ask, :map, default: nil, doc: "`MishkaAutomation.Coding.Job`'s")
   attr(:may_write?, :boolean, required: true)
+
+  attr(:may_run?, :boolean,
+    required: true,
+    doc: "whether their role in its project may start work"
+  )
 
   @doc "The buttons of the page's head."
   def actions(assigns) do
@@ -64,7 +69,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       {gettext("Approve once")}
     </Components.action_button>
     <Components.action_button
-      :if={@may_write? and @task.state == :ready}
+      :if={@may_run? and @task.state == :ready}
       variant={:primary}
       icon="bot"
       phx-click="job_open"
@@ -83,7 +88,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       {gettext("Take it over")}
     </Components.action_button>
     <Components.action_button
-      :if={@may_write? and @task.state == :stopped and @task.kind == :factory}
+      :if={@may_run? and @task.state == :stopped and @task.kind == :factory}
       icon="refresh"
       class="h-10!"
       phx-click="job_open"
@@ -153,6 +158,11 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   attr(:push, :any, default: nil, doc: "`MishkaAutomation.Coding.Job`'s")
   attr(:pusher, :atom, default: nil, doc: "`MishkaAutomation.Coding.Job`'s")
   attr(:may_write?, :boolean, required: true)
+
+  attr(:may_run?, :boolean,
+    required: true,
+    doc: "whether their role in its project may start work"
+  )
 
   @doc "What happens now, in a strip under the head."
   def banner(%{task: %{state: state}} = assigns) when state in @moving do
@@ -231,7 +241,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
           <div class={text()} data-testid="job-pusher">{to_push(@task, @pusher)}</div>
         </div>
         <Components.action_button
-          :if={@may_write? and @pusher == :runner and @task.push != nil}
+          :if={@may_run? and @pusher == :runner and @task.push != nil}
           phx-click="job_push_again"
           data-testid="job-push-again"
         >
@@ -283,7 +293,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
           Components.mono_font()
         ]}
       >
-        {gettext("asked {$when}", when: RunRows.ago(@ask.request.inserted_at))}
+        {gettext("asked {$when}", when: WorkflowParts.ago(@ask.request.inserted_at))}
       </span>
     </section>
     """
@@ -312,7 +322,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
           </div>
         </div>
         <Components.action_button
-          :if={@may_write? and @task.kind == :factory}
+          :if={@may_run? and @task.kind == :factory}
           class="border-[#f0d5dc]!"
           phx-click="job_open"
           phx-value-part="hint"
@@ -369,7 +379,10 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
         </div>
       </div>
       <Components.action_button
-        :if={@may_write? && @says[:act]}
+        :if={
+          @says[:act] &&
+            ((@says.event == "job_open" && @may_run?) || (@says.event != "job_open" && @may_write?))
+        }
         phx-click={@says.event}
         phx-value-part={@says[:part]}
         data-testid="job-banner-act"
@@ -391,7 +404,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       "mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54] [overflow-wrap:anywhere]"
 
   defp side(%{turn: turn}) when turn > 0, do: gettext("turn {$number}", number: turn)
-  defp side(%{last_call_at: at}), do: gettext("heard {$when}", when: RunRows.ago(at))
+  defp side(%{last_call_at: at}), do: gettext("heard {$when}", when: WorkflowParts.ago(at))
 
   defp to_push(%{outside: false}, :person),
     do:
@@ -513,13 +526,21 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       icon: "clock",
       title:
         gettext("Claimed {$when} by {$who}",
-          when: RunRows.ago(task.claimed_at),
+          when: WorkflowParts.ago(task.claimed_at),
           who: TaskWords.worker(task)
         ),
       text: claimed(task),
       act: gettext("Free it"),
       event: "job_free"
     }
+
+  defp says(%{state: :done, run_stopped?: true} = task),
+    do:
+      Map.merge(stopped(task), %{
+        title: gettext("Stopped by its workflow"),
+        text:
+          gettext("Its agent was done, and then the run was stopped, so nothing goes on with it.")
+      })
 
   defp says(%{state: :done} = task),
     do: %{
@@ -554,6 +575,10 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
             why: task.stopped_why
           )
       })
+
+  defp says(%{state: :stopped, kind: :eval, stopped_by_id: nil} = task),
+    do:
+      Map.merge(stopped(task), %{title: gettext("Stopped by its suite"), text: task.stopped_why})
 
   defp says(%{state: :stopped} = task),
     do:
@@ -620,7 +645,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   defp silence(task) do
     gettext(
       "Its agent last spoke {$when}, so nothing moves. A claim ends by itself after {$minutes} minutes of silence. You can free the task for another agent, or take it over.",
-      when: RunRows.ago(task.last_call_at),
+      when: WorkflowParts.ago(task.last_call_at),
       minutes: CodingTask.quiet_minutes()
     )
   end
@@ -640,6 +665,12 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
     do:
       gettext(
         "The checks of the server passed, and its workflow goes on with the branch. Nothing is pushed yet."
+      )
+
+  defp done_text(%{kind: :eval}),
+    do:
+      gettext(
+        "The checks of the server passed. It was a try for Evals, so its branch goes nowhere."
       )
 
   defp done_text(_task),

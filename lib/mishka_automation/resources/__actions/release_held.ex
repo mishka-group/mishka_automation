@@ -8,7 +8,11 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   (every five minutes, for each site), and the `:start_waiting` job of a workflow whose starts wait
   for their minute: the held runs of the site that may begin now begin, oldest first, under the
   start lock every fire takes (`Fire.locked/2`). Each starts with `:release`: queued, its time
-  limit counted from now, its job run as the person who started it.
+  limit counted from now, at the level its workflow has now, higher or lower than when it began to
+  wait, its job run as the person who started it.
+
+  While Automation is off for the site (`MishkaAutomation.Settings.Switch`) none begins: they wait on,
+  and the next pass after it is on again starts them.
 
   A held run begins while
 
@@ -59,7 +63,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   alias MishkaAutomation.Engine.Needs.Notice
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.{Run, Workflow}
-  alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Settings.{Defaults, Switch}
   alias MishkaAutomation.Triggers.{Gather, TurnedAway, Waiting}
 
   @released [:mishka_cms, :automation_run, :released]
@@ -89,7 +93,10 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   for a pass that also makes a lost `:start_waiting` job again.
   """
   @spec release(String.t(), keyword()) :: :ok | {:error, term()}
-  def release(site_id, opts \\ []) do
+  def release(site_id, opts \\ []),
+    do: if(Switch.on?(site_id), do: release_on(site_id, opts), else: :ok)
+
+  defp release_on(site_id, opts) do
     case Fire.locked(%{site_id: site_id}, fn -> pass(site_id, opts) end) do
       {:error, _error} = error ->
         error
@@ -234,6 +241,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
       :id,
       :site_id,
       :state,
+      :level,
       :max_parallel_runs,
       :max_run_seconds,
       :skipping_connection_id,
@@ -355,7 +363,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
       run
       |> Ash.Changeset.for_update(
         :release,
-        %{deadline_at: deadline(workflow)},
+        %{deadline_at: deadline(workflow), level_at_start: workflow.level},
         engine(run, actor)
       )
       |> Ash.update!()

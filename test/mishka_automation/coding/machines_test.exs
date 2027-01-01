@@ -29,7 +29,7 @@ defmodule MishkaAutomation.Coding.MachinesTest do
   alias MishkaAutomation.Hub.{Catalog, Tool}
   alias MishkaAutomation.Settings.Installed
 
-  @hello %{"version" => "0.3.0", "agents" => ["claude_code"], "boxes" => ["container"]}
+  @hello %{"version" => "0.0.1", "agents" => ["claude_code"], "boxes" => ["container"]}
 
   setup do
     people = people!(["admin:dashboard:automation:*"])
@@ -414,13 +414,25 @@ defmodule MishkaAutomation.Coding.MachinesTest do
       {:ok, _gone} = CodingMachine.change(first, :unpair, %{why: "Sold"}, ctx.admin)
       assert machine!(ctx, name: "desk")
 
-      server = machine!(ctx, kind: :server, at_once: 20)
+      machine!(ctx, kind: :server, at_once: 20)
 
       assert_raise Ash.Error.Invalid, ~r/has its server runner/, fn ->
         machine!(ctx, kind: :server)
       end
+    end
 
-      assert {:error, _stays} = CodingMachine.change(server, :unpair, %{why: "No"}, ctx.admin)
+    test "the place of the server runner is free at once when it is unpaired, for good", ctx do
+      never_paired = %{}
+      paired = %{paired_at: DateTime.utc_now(), key_hash: "a hash"}
+
+      for fields <- [never_paired, paired] do
+        server = ctx |> machine!(kind: :server) |> aged!(fields)
+        {:ok, gone} = CodingMachine.change(server, :unpair, %{why: "Moved"}, ctx.admin)
+        assert %{closed_at: %DateTime{}, key_hash: nil, unpaired_why: "Moved"} = gone
+        assert {:error, _over} = CodingMachine.change(gone, :undo_unpair, %{}, ctx.admin)
+      end
+
+      assert machine!(ctx, kind: :server)
     end
   end
 

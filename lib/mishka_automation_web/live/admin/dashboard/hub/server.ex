@@ -42,12 +42,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   `MishkaAutomationWeb.Hub.ServerTabs`.
   """
 
-  use MishkaCmsCore.ExtensionLiveView
-
   # A key or a secret is typed on this page, so no event of it is logged, whatever the host's
-  # `:filter_parameters`: Phoenix's `use Phoenix.LiveView, log: false`, which the core's `use`
-  # does not pass on.
-  @phoenix_live_opts Keyword.put(@phoenix_live_opts, :log, false)
+  # `:filter_parameters`.
+  use MishkaCmsCore.ExtensionLiveView, log: false
 
   on_mount(MishkaAutomationWeb.SecretPage)
 
@@ -58,19 +55,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.hub.server")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :server})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Hub.{Numbers, Servers}
   alias MishkaAutomation.Hub.Page.{Facts, ServerKeyForm, ServerLimitsForm}
   alias MishkaAutomation.{HubServer, HubSignIn, Topics}
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, RecordSite, Routes, UIAdapter}
 
   alias MishkaAutomationWeb.Hub.{Actions, Calls, PickWindow, ServerCells, ServerTabs}
 
   alias MishkaAutomationWeb.Library.ToolChanges
   alias MishkaCmsCore.Runtime.Idna
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
 
@@ -90,6 +88,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
       |> assign(numbers: AsyncResult.loading(), confirming: nil, call: nil)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> load()
       |> MishkaAutomationWeb.Live.tables(&topics/1, &reload/1, halt: false)
@@ -447,7 +446,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
     <div class="flex flex-col gap-4" data-testid="automation-hub-server-page">
       <RecordPage.not_here
         title={gettext("This server is not here")}
-        text={gettext("It may belong to another site, or the address may be wrong.")}
+        text={
+          RecordSite.why(
+            @current_user,
+            gettext("It may belong to another site, or the address may be wrong.")
+          )
+        }
         back={gettext("Back to the MCP hub")}
         navigate={Routes.hub_path()}
         testid="hub-server-not-here"
@@ -552,6 +556,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
       <PickWindow.window :if={@picking?} round={@form_round} user={@current_user} server={@server} />
       <Calls.drawer call={@call} />
 
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

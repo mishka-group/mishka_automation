@@ -72,7 +72,10 @@ defmodule MishkaAutomationWeb.RunReceiptTest do
   defp tool_step(from),
     do: %{
       "type" => "cms.tool_call",
-      "settings" => %{"tool" => @create, "args" => %{"from_path" => from, "to" => "/new"}}
+      "settings" => %{
+        "tool" => @create,
+        "args" => %{"from_path" => from, "to" => "/new", "active" => false}
+      }
     }
 
   defp saved!(ref) do
@@ -375,7 +378,7 @@ defmodule MishkaAutomationWeb.RunReceiptTest do
     AI.expect_call(
       stand_in,
       {:tool_call, "runtime-redirect-create",
-       %{"input" => %{"from_path" => "/old", "to" => "/new"}}}
+       %{"input" => %{"from_path" => "/old", "to" => "/new", "active" => false}}}
     )
 
     AI.expect_call(stand_in, {:text, says})

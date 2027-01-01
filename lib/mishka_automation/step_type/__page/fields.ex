@@ -17,6 +17,7 @@ defmodule MishkaAutomation.StepType.Page.Fields do
 
   alias MishkaAutomation.Builder.Typed
   alias MishkaAutomation.Resources.Changes.Draft
+  alias MishkaGervaz.Messages
 
   @kinds [:integer, :float, :number, :boolean, :string, :list]
 
@@ -311,9 +312,16 @@ defmodule MishkaAutomation.StepType.Page.Fields do
   defp option({label, _value}), do: to_string(label)
   defp option(value), do: to_string(value)
 
-  defp shown_default(value) when value in [nil, "", "%{}", "[]"], do: nil
-  defp shown_default(value), do: to_string(value)
+  # A key's placeholder as its form draws it; an empty map or list is no default.
+  defp shown_default(placeholder) do
+    case Messages.translate_text(placeholder) do
+      empty when empty in [nil, "", "{}", "%{}", "[]"] -> nil
+      value -> to_string(value)
+    end
+  end
 
-  defp default(value) when value in [nil, "", "%{}", "[]"], do: nil
-  defp default(value), do: gettext("By default {$value}", value: value)
+  defp default(placeholder) do
+    if value = shown_default(placeholder),
+      do: gettext("By default {$value}", value: value)
+  end
 end

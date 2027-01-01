@@ -8,13 +8,17 @@ defmodule MishkaRunner.Test.Upstream do
   `{:asked, line, headers, body}` for each request, and the function answers on the raw socket.
   """
 
-  @doc "Starts one that answers each request with `answer.(send)`. With `:tls`, options of `:ssl`, it speaks TLS."
+  @doc """
+  Starts one that answers each request with `answer.(send)`. With `:tls`, options of `:ssl`, it speaks TLS. With
+  `:kept` it leaves a connection open after its answer, and closes it once something more comes on it: the site
+  whose time for a quiet connection ends just then.
+  """
   def start(answer, opts \\ []) do
     owner = self()
     {transport, given} = if tls = opts[:tls], do: {:ssl, tls}, else: {:gen_tcp, []}
     options = [:binary, ip: {127, 0, 0, 1}, active: false, packet: :raw] ++ given
     {:ok, listen} = transport.listen(0, options)
-    accept = {Task, fn -> accept(transport, listen, answer, owner) end}
+    accept = {Task, fn -> accept({transport, opts[:kept] == true}, listen, answer, owner) end}
     ExUnit.Callbacks.start_supervised!(accept, id: opts[:id] || __MODULE__)
     port(transport, listen)
   end
@@ -22,12 +26,12 @@ defmodule MishkaRunner.Test.Upstream do
   defp port(:ssl, listen), do: listen |> :ssl.sockname() |> elem(1) |> elem(1)
   defp port(:gen_tcp, listen), do: listen |> :inet.port() |> elem(1)
 
-  defp accept(transport, listen, answer, owner) do
+  defp accept({transport, _kept?} = how, listen, answer, owner) do
     with {:ok, socket} <- taken(transport, listen) do
       pid =
         spawn(fn ->
           receive do
-            :yours -> serve(transport, socket, answer, owner)
+            :yours -> serve(how, socket, answer, owner)
           end
         end)
 
@@ -35,7 +39,7 @@ defmodule MishkaRunner.Test.Upstream do
       send(pid, :yours)
     end
 
-    accept(transport, listen, answer, owner)
+    accept(how, listen, answer, owner)
   end
 
   defp taken(:gen_tcp, listen), do: :gen_tcp.accept(listen)
@@ -44,12 +48,13 @@ defmodule MishkaRunner.Test.Upstream do
     with {:ok, socket} <- :ssl.transport_accept(listen), do: :ssl.handshake(socket)
   end
 
-  defp serve(transport, socket, answer, owner) do
+  defp serve({transport, kept?}, socket, answer, owner) do
     {head, body} = read(transport, socket, "")
     [line | headers] = String.split(head, "\r\n")
     headers = Map.new(headers, &(&1 |> String.split(": ", parts: 2) |> List.to_tuple()))
     send(owner, {:asked, line, headers, body})
     answer.(&transport.send(socket, &1))
+    if kept?, do: transport.recv(socket, 0)
     transport.close(socket)
   end
 

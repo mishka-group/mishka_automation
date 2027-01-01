@@ -54,6 +54,8 @@ defmodule MishkaAutomationWeb.Projects.People do
   def update(%{reload: true}, socket) do
     new_socket =
       socket
+      |> forget_role()
+      |> forget_people()
       |> update(:round, &(&1 + 1))
       |> assign(:editing, nil)
       |> read()
@@ -84,7 +86,7 @@ defmodule MishkaAutomationWeb.Projects.People do
   @impl true
   def handle_event("change_role", %{"member" => id}, socket) do
     editing = if socket.assigns.editing == id, do: nil, else: id
-    {:noreply, assign(socket, :editing, editing)}
+    {:noreply, socket |> forget_role() |> assign(:editing, editing)}
   end
 
   def handle_event("remove", %{"member" => id}, socket) do
@@ -92,6 +94,20 @@ defmodule MishkaAutomationWeb.Projects.People do
       %ProjectMember{} = member -> {:noreply, ask_remove(socket, member)}
       nil -> {:noreply, socket}
     end
+  end
+
+  # A form that is taken off the drawer, not saved, counts no more when the drawer closes.
+  defp forget_role(%{assigns: %{editing: nil}} = socket), do: socket
+
+  defp forget_role(%{assigns: %{editing: id, round: round}} = socket),
+    do: forget(socket, role_form_id(%{id: id}, round))
+
+  defp forget_people(%{assigns: %{project: project, round: round}} = socket),
+    do: forget(socket, form_id(project, round))
+
+  defp forget(socket, form_id) do
+    send(self(), {:form_dirty, form_id, false})
+    socket
   end
 
   defp ask_remove(socket, member) do
@@ -203,6 +219,7 @@ defmodule MishkaAutomationWeb.Projects.People do
               resource={ProjectMember}
               current_user={@actor}
               record_id={member.id}
+              notify_dirty
             />
           </div>
         </li>
@@ -218,6 +235,7 @@ defmodule MishkaAutomationWeb.Projects.People do
           id={form_id(@project, @round)}
           resource={PeopleForm}
           current_user={@actor}
+          notify_dirty
           defaults={%{project_id: @project.id, site_id: @project.site_id, role: "runner"}}
         />
       </section>

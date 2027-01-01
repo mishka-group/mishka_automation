@@ -170,10 +170,7 @@ defmodule MishkaAutomation.RunListTest do
 
     assert RunList.zone(ctx.site.id) == "Etc/UTC"
 
-    {:ok, _values} =
-      MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
-        "timezone" => "Asia/Kolkata"
-      })
+    site_zone!(ctx, "Asia/Kolkata")
 
     assert RunList.zone(ctx.site.id) == "Asia/Kolkata"
 

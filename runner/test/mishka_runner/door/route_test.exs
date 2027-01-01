@@ -249,6 +249,24 @@ defmodule MishkaRunner.Door.RouteTest do
       end
     end
 
+    test "go on a connection of their own, not on one the site may be closing",
+         %{token: token} = context do
+      result = %{
+        "structuredContent" => %{
+          "result" => %{"command" => "curl '#{Door.address()}/submits/#{token}'"}
+        }
+      }
+
+      port =
+        Upstream.start(& &1.(whole(200, %{"id" => 1, "result" => result})), kept: true, id: :kept)
+
+      door(context, port)
+      call = %{"id" => 1, "method" => "tools/call", "params" => %{"name" => "tasks-submit"}}
+      assert ask(context, "POST /hub", call) =~ "HTTP/1.1 200"
+      assert commits(context, token, @patch) =~ "HTTP/1.1 200"
+      assert ask(context, "POST /hub", call) =~ "HTTP/1.1 200"
+    end
+
     test "are sent to the address the site names, which is the door", context do
       submits = Path.expand("../../../../test/fixtures/coding/door.json", __DIR__)
 
@@ -726,6 +744,23 @@ defmodule MishkaRunner.Door.RouteTest do
     refute said =~ @key or log =~ @key
   end
 
+  test "each question goes on a connection of its own, not on one the maker may be closing",
+       context do
+    port = Upstream.start(& &1.(whole(200, @answer)), kept: true)
+    door = door(context, port)
+    for _time <- 1..3, do: assert(ask(context, "POST /model/v1/messages", @question) =~ "200")
+    assert [%{"calls" => 3, "in" => 3_000, "out" => 600}] = tokens(door)
+  end
+
+  test "a question that was sent and broke counts at the most, and is not sent again", context do
+    port = Upstream.start(fn _send -> :ok end)
+    door = door(context, port)
+    assert ask(context, "POST /model/v1/messages", @question) =~ "502"
+    assert [%{"calls" => 1, "out" => 100}] = tokens(door)
+    assert_received {:asked, _line, _headers, _body}
+    refute_received {:asked, _line, _headers, _body}
+  end
+
   test "a log says who was asked and how it went, and nothing that was said", context do
     Logger.put_module_level(Door.Route, :info)
     on_exit(fn -> Logger.delete_module_level(Door.Route) end)
@@ -768,7 +803,7 @@ defmodule MishkaRunner.Door.RouteTest do
         )
 
       looked = fn "model.test" -> {:ok, [{{127, 0, 0, 1}, 1}, {{127, 0, 0, 1}, port}]} end
-      http = [connect_options: [transport_opts: [cacerts: context.cacerts]]]
+      http = [finch: [conn_opts: [transport_opts: [cacerts: context.cacerts]]]]
 
       door(context, port,
         find: looked,
@@ -791,6 +826,22 @@ defmodule MishkaRunner.Door.RouteTest do
 
       assert ask(context, "POST /model/v1/messages", @question) =~ "HTTP/1.1 502"
       refute_received {:asked, _line, _headers, _body}
+      assert tokens(door) == []
+    end
+
+    test "costs nothing when its connection never opened", context do
+      # It takes the connection and says nothing, so TLS never begins.
+      {:ok, silent} = :gen_tcp.listen(0, ip: {127, 0, 0, 1})
+      {:ok, port} = :inet.port(silent)
+
+      door =
+        door(context, port,
+          find: fn "model.test" -> {:ok, [{{127, 0, 0, 1}, port}]} end,
+          http: [finch: [conn_opts: [transport_opts: [timeout: 1]]]],
+          model: [address: "https://model.test", near?: false]
+        )
+
+      assert ask(context, "POST /model/v1/messages", @question) =~ "HTTP/1.1 502"
       assert tokens(door) == []
     end
 

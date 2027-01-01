@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Show, as: PeopleShow
   alias MishkaAutomationWeb.People.Page, as: PeoplePage
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @people "/admin/dashboard/automation/people"
@@ -52,9 +53,7 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
 
   defp open(user, path) do
     {:ok, view, _html} = live(as(user), path)
-    render_async(view)
-    render_async(view)
-    view
+    settled(view)
   end
 
   defp texts(view, selector) do
@@ -222,17 +221,19 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
       )
 
       budget!(ctx.site, scope: :person, scope_id: person.id, cap: 40)
+      # The day 13 days ago is among the 14 bars, and in the sum only from the 14th of a month on.
+      spent = if(ctx.today.day > 13, do: "$9.00", else: "$7.00")
 
       view = open(ctx.admin, @people <> "/" <> person.id)
 
-      assert text(view, "[data-testid=person-usage]") =~ "$9.00"
+      assert text(view, "[data-testid=person-usage]") =~ spent
 
       assert text(view, "[data-testid=person-usage-of]") == "of $40.00 this month"
 
       assert text(view, "[data-testid=person-usage-limit]") ==
                "When it is reached: their runs wait and the owner is asked."
 
-      assert text(view, "[data-testid=person-stat-spend]") =~ "$9.00"
+      assert text(view, "[data-testid=person-stat-spend]") =~ spent
       assert text(view, "[data-testid=person-stat-spend]") =~ "of $40.00"
 
       tiles = texts(view, "[data-testid=person-usage-tile]")
@@ -245,7 +246,7 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
       assert Enum.slice(days, 1..12) |> Enum.all?(&(&1 == 2))
 
       assert text(view, "[data-testid=person-usage-first]") ==
-               Calendar.strftime(Date.add(ctx.today, -13), "%-d %b")
+               Localized.date(Date.add(ctx.today, -13), :MMMd)
     end
 
     test "a person with no usage and no budget says zero and no limit", ctx do
@@ -264,8 +265,7 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
 
       usage!(ctx.site, person_id: ctx.admin.id, cost: "2.50")
       assert_spend(ctx.site)
-      render_async(view)
-      render_async(view)
+      settled(view)
 
       assert text(view, "[data-testid=person-stat-spend]") =~ "$2.50"
     end

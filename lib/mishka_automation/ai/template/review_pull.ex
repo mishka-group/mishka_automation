@@ -13,6 +13,8 @@ defmodule MishkaAutomation.AI.Template.ReviewPull do
     * The diff and the author's words are what anyone may have written: they reach the model between
       fences (`MishkaAutomation.AI.Fence`), and the model has no tool.
     * A diff longer than the letters given is cut, and the comment says so.
+    * A try reads a small sample diff and asks GitHub nothing; a real run reads the pull request of
+      its event.
     * The comment is seen outside the site, so the workflow's level asks a person before it until it
       is raised to one where an outside action runs alone.
   """
@@ -87,9 +89,22 @@ defmodule MishkaAutomation.AI.Template.ReviewPull do
   you read only its beginning; else say nothing of its size.
   """
 
+  @sample_diff """
+  diff --git a/lib/shop/price.ex b/lib/shop/price.ex
+  --- a/lib/shop/price.ex
+  +++ b/lib/shop/price.ex
+  @@ -10,5 +10,5 @@ defmodule Shop.Price do
+     @doc "The price with two decimals."
+     def round_up(price) do
+  -    Float.floor(price, 2)
+  +    Float.ceil(price, 2)
+     end
+   end
+  """
+
   @impl true
-  def sample_input do
-    %{
+  def sample_input(answers) do
+    GitHub.sample(answers, %{
       "action" => "opened",
       "number" => 12,
       "pull_request" => %{
@@ -97,7 +112,7 @@ defmodule MishkaAutomation.AI.Template.ReviewPull do
         "body" => "Prices with a third decimal were cut.",
         "draft" => false
       }
-    }
+    })
   end
 
   @impl true
@@ -186,7 +201,8 @@ defmodule MishkaAutomation.AI.Template.ReviewPull do
         "settings" =>
           GitHub.call(answers, "GET", "/pulls/{{input.number}}", %{
             "headers" => %{"accept" => "application/vnd.github.diff"}
-          })
+          }),
+        "sandbox" => Parts.sample_answer(@sample_diff)
       },
       %{
         "id" => "cut",

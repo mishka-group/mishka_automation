@@ -184,7 +184,8 @@ defmodule MishkaAutomation.StepTypesTest do
                Enum.sort(
                  ~w(flow.log flow.answer condition script.lua delay health_check caught recover
                             approval question join fan_out for_each data.transform
-                            github.issue github.open_work github.pull_news)
+                            github.issue github.open_work github.pull_news
+                            github.flaky_tests github.new_issue github.held_issues)
                )
 
       for module <- Plugins.core(:step_types),
@@ -515,6 +516,11 @@ defmodule MishkaAutomation.StepTypesTest do
 
       assert {:ok, %{outcome: "healthy", output: %{"status" => 200, "latency_ms" => _}}} =
                exec(HealthCheck, check)
+    end
+
+    test "an address with a value in braces is sent to the field that takes one" do
+      assert {:error, refused} = HealthCheck.info().settings.builder(%{"url" => "{{input.page}}"})
+      assert inspect(refused) =~ "Address from an earlier step"
     end
 
     test "a site that moved is as well as the page it moved to, unless the redirect is expected" do

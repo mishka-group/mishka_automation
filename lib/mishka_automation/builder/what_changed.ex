@@ -55,6 +55,38 @@ defmodule MishkaAutomation.Builder.WhatChanged do
         do: change
   end
 
+  @doc """
+  What `change` is, as a heading: "Step changed: Write the draft", "Its settings".
+
+      iex> MishkaAutomation.Builder.WhatChanged.title(%{kind: :settings_changed, how: :changed, name: nil, fields: []})
+      "Its settings"
+  """
+  @spec title(change()) :: String.t()
+  def title(%{kind: :settings_changed}), do: gettext("Its settings")
+  def title(%{kind: :about_changed}), do: gettext("Its name and description")
+
+  def title(%{kind: :ways_changed, name: name}),
+    do: gettext("Where the run goes after {$step}", step: name)
+
+  def title(%{how: :order, kind: :pipes_changed}),
+    do: gettext("The order its pipes are tried in")
+
+  def title(%{how: :order}), do: gettext("The order of its starts")
+
+  def title(%{how: :added, kind: kind, name: name}),
+    do: gettext("{$part} added: {$name}", part: part_word(kind), name: name)
+
+  def title(%{how: :removed, kind: kind, name: name}),
+    do: gettext("{$part} removed: {$name}", part: part_word(kind), name: name)
+
+  def title(%{how: :changed, kind: kind, name: name}),
+    do: gettext("{$part} changed: {$name}", part: part_word(kind), name: name)
+
+  defp part_word(:groups_changed), do: gettext("Group")
+  defp part_word(:trigger_changed), do: gettext("Start")
+  defp part_word(:pipes_changed), do: gettext("Pipe")
+  defp part_word(_steps), do: gettext("Step")
+
   # The values that differ and may be an id, each with what its field points at.
   defp pointed_at(apart) do
     for %{kind: kind, items: items} <- apart,
@@ -115,7 +147,9 @@ defmodule MishkaAutomation.Builder.WhatChanged do
   defp name(kind, _all) when kind in [:settings_changed, :about_changed], do: nil
   defp name(_step_or_group, item), do: item["name"] || item["id"] || item["key"]
 
-  defp start(trigger) do
+  @doc "What starts a workflow, in the words of its trigger type: \"Every day at 09:00\"."
+  @spec start(map()) :: String.t() | nil
+  def start(trigger) do
     with type when is_binary(type) <- trigger["type"],
          {:ok, module} <- Plugins.fetch(:trigger_types, type) do
       module.title(trigger["settings"] || %{})

@@ -20,6 +20,8 @@ defmodule MishkaAutomationWeb.Routes do
 
   @behaviour MishkaCmsCore.ExtensionRouter
 
+  alias MishkaCmsCoreWeb.Live.Admin.Leave
+
   @impl true
   @hub MishkaAutomationWeb.Hub.HubController
   @oauth MishkaAutomationWeb.Hub.OAuthController
@@ -284,6 +286,17 @@ defmodule MishkaAutomationWeb.Routes do
   """
   @spec cms_users_path() :: String.t()
   def cms_users_path, do: "/admin/dashboard/account/users"
+
+  @doc """
+  The address of the CMS's Users page with only the people of `site_id` who hold the permission of
+  `permission_id` or a wildcard above it; with no site, the masters who do.
+  """
+  @spec cms_users_path(String.t() | nil, String.t() | nil) :: String.t()
+  def cms_users_path(site_id, permission_id) do
+    query = %{"users_filter_site_id" => site_id || "__nil__"}
+    query = if permission_id, do: Map.put(query, "users_filter_holds", permission_id), else: query
+    cms_users_path() <> "?" <> URI.encode_query(query)
+  end
 
   @doc "The address of Automation's Settings page, on its part `section` when one is given."
   @spec settings_path(String.t() | nil) :: String.t()
@@ -658,7 +671,7 @@ defmodule MishkaAutomationWeb.Routes do
   @spec open_editor(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
   def open_editor(socket, workflow_id) do
     case link_to(editor_path(workflow_id)) do
-      %{href: path} -> Phoenix.LiveView.redirect(socket, to: path)
+      %{href: path} -> socket |> Leave.let_go() |> Phoenix.LiveView.redirect(to: path)
       %{navigate: path} -> Phoenix.LiveView.push_navigate(socket, to: path)
     end
   end

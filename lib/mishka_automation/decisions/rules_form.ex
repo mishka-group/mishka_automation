@@ -10,11 +10,13 @@ defmodule MishkaAutomation.Decisions.RulesForm do
   The page opens it with the site's values (`MishkaAutomation.Decisions.Settings.get/1`) in its
   `defaults`. Saving writes each one that changed as the person (`MishkaCmsCore.Settings.put_as/4`), for their
   own site, or for every site when a master saves; a form that names no place to send cards to is
-  refused under that field and nothing is saved.
+  refused under that field and nothing is saved. Each field says whether its value is the site's own,
+  every site's or built in (`source_text/2`).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Decisions.RulesForm
   alias MishkaAutomation.Meanwhile
 
   mishka_gervaz do
@@ -65,6 +67,7 @@ defmodule MishkaAutomation.Decisions.RulesForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Remind the people after") end
+            description &RulesForm.source_text(&1, :remind_after)
           end
         end
 
@@ -80,11 +83,13 @@ defmodule MishkaAutomation.Decisions.RulesForm do
           ui do
             label fn -> dgettext("mishka_gervaz", "Remind at most") end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Each reminder comes later than the one before. One person gets one reminder in this time, however many cards wait. After the last one a card is quiet until it ends."
-              )
+            description fn state ->
+              RulesForm.source_text(state, :remind_most) <>
+                " " <>
+                dgettext(
+                  "mishka_gervaz",
+                  "Each reminder comes later than the one before. One person gets one reminder in this time, however many cards wait. After the last one a card is quiet until it ends."
+                )
             end
           end
         end
@@ -101,6 +106,7 @@ defmodule MishkaAutomation.Decisions.RulesForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "A card ends after") end
+            description &RulesForm.source_text(&1, :ends_after)
           end
         end
 
@@ -119,6 +125,7 @@ defmodule MishkaAutomation.Decisions.RulesForm do
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "When it ends") end
+            description &RulesForm.source_text(&1, :on_end)
           end
         end
 
@@ -137,11 +144,11 @@ defmodule MishkaAutomation.Decisions.RulesForm do
             span 2
             label fn -> dgettext("mishka_gervaz", "Send cards to") end
 
-            description fn ->
+            description fn state ->
               dgettext(
                 "mishka_gervaz",
                 "A card can be answered from a chat by a person who linked their account. A risky one is answered in the admin only."
-              )
+              ) <> " " <> RulesForm.source_text(state, :channels)
             end
           end
         end
@@ -150,6 +157,7 @@ defmodule MishkaAutomation.Decisions.RulesForm do
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Quiet hours") end
+            description &RulesForm.source_text(&1, :quiet_hours)
 
             note fn ->
               dgettext(
@@ -208,6 +216,19 @@ defmodule MishkaAutomation.Decisions.RulesForm do
   def defaults(rules) do
     kept = kept(rules)
     Map.put(kept, :opened, Meanwhile.opened(kept))
+  end
+
+  @doc """
+  What stands under the field `name`: whether its value is the site's own, every site's or built in, as
+  the form's `defaults` say it under `:sources` (`MishkaAutomation.Decisions.Settings.sources/1`).
+  """
+  @spec source_text(map(), atom()) :: String.t()
+  def source_text(state, name) do
+    case state.defaults[:sources][name] do
+      :site -> gettext("Set for this site.")
+      :every_site -> gettext("Set for every site.")
+      _built_in -> gettext("Built in, nobody changed it.")
+    end
   end
 
   @doc "The site's `rules` by the fields of the form."

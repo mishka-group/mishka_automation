@@ -529,7 +529,7 @@ defmodule MishkaAutomation.HubClient do
       public? true
       default false
 
-      description "Whether it may change what is live on its site without asking a person first; a call that makes something live still asks."
+      description "Whether it may change what is live on its site without asking a person first; to publish something, to take it off the site or to delete it still asks."
     end
 
     attribute :app, :string do

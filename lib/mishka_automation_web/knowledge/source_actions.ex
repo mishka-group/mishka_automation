@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
   require Logger
 
   alias MishkaAutomation.Hub.Error.Raised
+  alias MishkaAutomation.SiteClock
 
   alias MishkaAutomation.Knowledge.{SourceForm, Sources}
   alias MishkaAutomation.KnowledgeSource
@@ -236,7 +237,7 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
           </dd>
           <dt class="font-medium text-[#6f6d68]">{gettext("Last one")}</dt>
           <dd class="m-0 font-semibold text-[#17161a]">
-            {at(@week.last_at, gettext("nothing yet"))}
+            {(@week.last_at && SiteClock.full(@week.last_at, @source)) || gettext("nothing yet")}
           </dd>
           <dt class="font-medium text-[#6f6d68]">{gettext("Next run")}</dt>
           <dd class="m-0 font-semibold text-[#17161a]">{next(@source)}</dd>
@@ -342,7 +343,7 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
     since =
       case source.told_at do
         nil -> gettext("The room is not told yet, so nothing is kept.")
-        at -> gettext("The room was told on {$at}.", at: at(at, ""))
+        at -> gettext("The room was told on {$at}.", at: SiteClock.full(at, source))
       end
 
     Enum.join([kept_of_room(source), from_whom(source), since], " ")
@@ -378,10 +379,8 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
   defp reaches(_source), do: gettext("Only the person who added it")
 
   defp next(%{on: false}), do: gettext("Off, it runs again once it is on")
-  defp next(%{next_run_at: at}), do: at(at, gettext("not planned"))
-
-  defp at(nil, none), do: none
-  defp at(%DateTime{} = at, _none), do: Calendar.strftime(at, "%d %b %Y, %H:%M UTC")
+  defp next(%{next_run_at: nil}), do: gettext("not planned")
+  defp next(%{next_run_at: at} = source), do: SiteClock.full(at, source)
 
   defp last_run(%{last_run_at: nil}),
     do: [
@@ -390,7 +389,10 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
     ]
 
   defp last_run(%{last_run: %{"sentence" => sentence}} = source),
-    do: [{gettext("It could not run"), sentence <> " · " <> at(source.last_run_at, ""), :bad}]
+    do: [
+      {gettext("It could not run"),
+       sentence <> " · " <> SiteClock.full(source.last_run_at, source), :bad}
+    ]
 
   defp last_run(%{last_run: run} = source) do
     found = Map.get(run, "found", 0)
@@ -398,7 +400,7 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
 
     [
       {gettext("{$found} found, {$kept} new kept", found: found, kept: kept),
-       at(source.last_run_at, ""), :ok},
+       SiteClock.full(source.last_run_at, source), :ok},
       line(run, "changed", :ok, &gettext("{$count} changed, kept as a new version", count: &1)),
       line(
         run,

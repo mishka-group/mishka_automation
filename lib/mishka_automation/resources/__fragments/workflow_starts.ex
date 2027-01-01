@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
       "A start waits at most", `MishkaAutomation.Triggers.Defaults`), and never more than the site's;
     * what its pages say: `waiting_starts` and `oldest_waiting_at`, `turned_away_now` (this
       minute), `turned_away_before` (the minute before), `turned_away_today` and `too_old_today`
-      (UTC), and `gathering_events` and `oldest_gathering_at`, the events that wait to be gathered
+      on the site's clock, and `gathering_events` and `oldest_gathering_at`, the events that wait to be gathered
       into a run (#344), all read in the row's own query (`shown/0`);
     * what a release asks of each workflow with waiting runs, in one read
       (`MishkaAutomation.Resources.Actions.ReleaseHeld`): `oldest_held_at`, `held_by_hand`,
@@ -150,13 +150,37 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
 
     attribute :too_old_told_on, :date do
       public? true
-      description "The UTC day its owner last heard of starts that waited too long."
+      description "The day of its site its owner last heard of starts that waited too long."
     end
   end
 
   relationships do
     has_many :start_counts, MishkaAutomation.StartCount
     has_many :gathered_events, MishkaAutomation.GatheredEvent
+  end
+
+  calculations do
+    calculate :turned_away_today,
+              :integer,
+              {MishkaAutomation.Resources.Calculations.Today, of: :turned_away} do
+      public? true
+      description "Events and calls turned away today."
+    end
+
+    calculate :too_old_today,
+              :integer,
+              {MishkaAutomation.Resources.Calculations.Today, of: :too_old} do
+      public? true
+      description "Starts that waited too long and were not started, today."
+    end
+
+    calculate :unlogged_today,
+              :integer,
+              {MishkaAutomation.Resources.Calculations.Today, of: :unlogged} do
+      public? true
+
+      description "Events and calls that start nothing anyway and were counted, not kept as signals, today."
+    end
   end
 
   aggregates do
@@ -190,31 +214,6 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
       multitenancy :bypass
       authorize? false
       description "Events and calls turned away in the whole minute before."
-    end
-
-    sum :turned_away_today, :start_counts, :turned_away do
-      public? true
-      filter expr(minute >= fragment("date_trunc('day', timezone('UTC', now()))"))
-      multitenancy :bypass
-      authorize? false
-      description "Events and calls turned away today (UTC)."
-    end
-
-    sum :too_old_today, :start_counts, :too_old do
-      public? true
-      filter expr(minute >= fragment("date_trunc('day', timezone('UTC', now()))"))
-      multitenancy :bypass
-      authorize? false
-      description "Starts that waited too long and were not started, today (UTC)."
-    end
-
-    sum :unlogged_today, :start_counts, :unlogged do
-      public? true
-      filter expr(minute >= fragment("date_trunc('day', timezone('UTC', now()))"))
-      multitenancy :bypass
-      authorize? false
-
-      description "Events and calls that start nothing anyway and were counted, not kept as signals, today (UTC)."
     end
 
     count :gathering_events, :gathered_events do

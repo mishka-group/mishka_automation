@@ -268,7 +268,7 @@ A team is one with `kind: :team`, the key of its `lead`, the keys of its `member
 
 Whoever makes a bot answers for it unless they pick another: they hear when it fails or used its wakes of the day,
 and lend it no right, as it acts under its own account. A master may answer for one, picked by a master alone
-(`MasterNamed`). A site's people read "A master" for a master who answers or wrote. An item goes 90 days after it
+(`shared?: :master` of the core's `SameSiteReference`). A site's people read "A master" for a master who answers or wrote. An item goes 90 days after it
 ended, and with the account of the person who wrote it.
 
 Two people may have one bot, one team or one room of a chat open at once. What each changed stays, and a field both changed

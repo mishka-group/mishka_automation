@@ -90,6 +90,6 @@ jobs:
       - run: >-
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false
           --title "Runner ${GITHUB_REF_NAME#runner-v}"
-          --notes "The runner of the coding agents, for Linux on x86_64 and arm64. How to set it up: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/coding.md#a-machine-from-nothing"
+          --notes "The runner of the coding agents, for Linux on x86_64 and arm64. How to set it up: https://github.com/$GITHUB_REPOSITORY/blob/master/docs/coding.md#a-machine-from-nothing"
         env:
           GH_TOKEN: ${{ github.token }}

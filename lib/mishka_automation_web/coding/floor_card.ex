@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Coding.FloorCard do
   alias MishkaAutomation.Coding.Floor
   alias MishkaAutomationWeb.Coding.TaskWords
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaCmsCore.Localized
 
   @first 3
   @step 20
@@ -221,7 +222,7 @@ defmodule MishkaAutomationWeb.Coding.FloorCard do
           class={["text-[11px] font-semibold text-[#6f6d68]", Components.mono_font()]}
           data-testid="coding-floor-count"
         >
-          {@count}
+          {Localized.number(@count)}
         </span>
       </div>
       <div

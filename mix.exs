@@ -170,7 +170,7 @@ defmodule MishkaAutomation.MixProject do
           knowledge_eval: 2
         ],
         postgres_extensions: [MishkaAutomation.Knowledge.Pgvector],
-        runner_release: nil
+        runner_release: "0.0.1"
       ]
     ]
   end
@@ -203,11 +203,11 @@ defmodule MishkaAutomation.MixProject do
       {:toml, "~> 0.7.0"},
       {:jsv, "~> 0.29.1"},
       {:igniter_js, "~> 0.5"},
-      mishka_dep(:mishka_cms_core, "~> 0.0.11-alpha.2"),
+      mishka_dep(:mishka_cms_core, "~> 0.0.11-alpha.5"),
       mishka_dep(:mishka_installer, "~> 0.1.19"),
-      mishka_dep(:mishka_gervaz, "~> 0.0.16"),
+      mishka_dep(:mishka_gervaz, "~> 0.0.18-alpha.1"),
       mishka_dep(:mishka_slug, "~> 0.0.5"),
-      mishka_dep(:mishka_cms_builder, "~> 0.0.6-alpha.2", optional: true),
+      mishka_dep(:mishka_cms_builder, "~> 0.0.6-alpha.4", optional: true),
       {:igniter, "~> 0.9", only: [:dev, :test]},
       # TODO: drop override after ash_authentication allows bcrypt_elixir ~> 4.0
       {:bcrypt_elixir, "~> 4.0", override: true},

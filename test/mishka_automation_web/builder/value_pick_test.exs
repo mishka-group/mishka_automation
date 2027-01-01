@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
 
   import MishkaAutomation.Test.EditorSession
   import MishkaCmsCore.Test.Admin
+  import MishkaCmsCore.Test.Text
 
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
@@ -22,6 +23,7 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
 
   @draft %{
     "triggers" => [%{"type" => "manual"}],
+    "inputs" => %{"fields" => [%{"name" => "sku", "type" => "string", "label" => "Its SKU"}]},
     "groups" => [
       %{"key" => "collect", "name" => "Collect", "x" => 40, "y" => 40},
       %{"key" => "tell", "name" => "Tell", "x" => 400, "y" => 40}
@@ -73,16 +75,8 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
     %{workflow: workflow}
   end
 
-  defp live_step(workflow, id) do
-    id_of = workflow.id
-
-    {:ok, %{document: document}} =
-      EditorSessionState.tokens()
-      |> Enum.map(&DocumentSession.fetch/1)
-      |> Enum.find(&match?({:ok, %{resource_id: ^id_of}}, &1))
-
-    MishkaCmsBuilder.Graph.get(document, id).data
-  end
+  defp live_step(workflow, id),
+    do: MishkaCmsBuilder.Graph.get(session(workflow).document, id).data
 
   @picker ~s|[data-testid=builder-form-value_pick] [id^="search-select-"][id$="-path"]|
 
@@ -129,6 +123,10 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
     view = opened(view)
 
     window = "[data-testid=builder-form-value_pick]"
+
+    assert has_element?(view, "#pb-kind-window[data-pb-modal] " <> window),
+           "no key reaches the canvas behind it"
+
     assert has_element?(view, @picker, "Fetch the price · steps.fetch.output.status · number")
     assert has_element?(view, @picker, "By hand · input · {…}")
     refute has_element?(view, @picker, "steps.note.output")
@@ -144,6 +142,9 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
 
     refute has_element?(view, window)
     assert has_element?(view, "#step-flow-uses-list", "steps.fetch.output.body")
+
+    assert [%{label: label} | _older] = workflow |> session() |> DocumentSession.entries()
+    assert unmarked(label) == ~s({{steps.fetch.output.body}} was added to "Text it writes")
   end
 
   test "the open list stays in the window's body, and the foot with the button stays in view",
@@ -167,6 +168,16 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
              view,
              "#{window} [data-testid=builder-form-foot] [data-testid=builder-form-save]"
            )
+  end
+
+  test "an input the workflow declares is offered by its name, in the window and as a chip", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "fetch"))
+    assert has_element?(view, "[data-testid=step-value]", "input.sku")
+
+    assert view |> opened() |> element(@picker) |> render() =~ "input.sku"
   end
 
   test "a path that starts nowhere a run holds is refused in words", %{

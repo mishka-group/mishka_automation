@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.Builder.AnswerShapePart do
   alias MishkaAutomation.Evals.AnswerShape
   alias MishkaAutomation.Evals.Check.AnswerShape, as: Rule
   alias MishkaAutomation.{Plugins, Shapes, StepRun}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.Builder.Parts
   alias MishkaAutomationWeb.Run.Words
@@ -187,7 +188,7 @@ defmodule MishkaAutomationWeb.Builder.AnswerShapePart do
 
   def handle_event("remember", _params, %{assigns: %{found: %{answer: answer}}} = socket) do
     %{step: step} = socket.assigns
-    shape = AnswerShape.remember(shape(step), answer, Date.utc_today())
+    shape = AnswerShape.remember(shape(step), answer, SiteClock.page_today())
 
     label =
       plain("default", gettext_noop("Remembered a good answer of {$step}"), step: step.label)
@@ -272,7 +273,7 @@ defmodule MishkaAutomationWeb.Builder.AnswerShapePart do
   defp compared(shape, answer) do
     case AnswerShape.any?(shape) do
       false ->
-        first = AnswerShape.remember(nil, answer, Date.utc_today())
+        first = AnswerShape.remember(nil, answer, SiteClock.page_today())
 
         lines =
           for %{"path" => path} = field <- Enum.take(first["paths"], @shown),

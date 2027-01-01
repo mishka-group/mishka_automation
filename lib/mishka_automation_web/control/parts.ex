@@ -24,11 +24,14 @@ defmodule MishkaAutomationWeb.Control.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Run.LogSources
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Helpers
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
   alias MishkaAutomationWeb.Control.MapZoom
   alias MishkaAutomationWeb.Control.Trace
+  alias MishkaAutomationWeb.RecordSite
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
 
@@ -618,7 +621,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
         style={"background: #{@dot}"}
       ></span>
       {@label}
-      <span class="text-[10.5px] font-medium opacity-75" data-role="count">{@count}</span>
+      <span class="text-[10.5px] font-medium opacity-75" data-role="count">{Localized.number(@count)}</span>
     </button>
     """
   end
@@ -1156,7 +1159,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           {option.label}
           <Components.count_loading :if={option.count == :loading} />
           <span :if={option.count not in [nil, :loading]} class="text-[10.5px] opacity-75">
-            {option.count}
+            {Localized.number(option.count)}
           </span>
         </button>
       </div>
@@ -1199,7 +1202,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           class={["text-[10px] font-medium opacity-75", Components.mono_font()]}
           data-role="count"
         >
-          {source.count}
+          {Localized.number(source.count)}
         </span>
       </button>
       <button
@@ -1305,7 +1308,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
       <span class="grid flex-auto gap-3" style={"grid-template-columns: #{@grid}"}>
         <span
           :if={@zone}
-          title={gettext("Times in {$zone}", zone: @zone)}
+          title={gettext("Times in {$zone}", zone: SiteClock.zone_name(@zone))}
           class="cursor-help"
           data-testid="control-log-zone"
         >
@@ -1697,6 +1700,8 @@ defmodule MishkaAutomationWeb.Control.Parts do
 
   ## The trace
 
+  attr(:user, :map, required: true)
+
   @doc """
   The short note in the trace's place when the address names a run the reader cannot see: gone,
   or in a site or a project not theirs, in the words of One run's page.
@@ -1710,8 +1715,11 @@ defmodule MishkaAutomationWeb.Control.Parts do
     >
       <span class="text-[13px] font-semibold text-[#17161a]">{gettext("This run is not here")}</span>
       <span class="text-xs font-medium text-[#6f6d68]">
-        {gettext(
-          "It may have been deleted, it belongs to a project you cannot see, or it was a try, which is not kept once its page is closed."
+        {RecordSite.why(
+          @user,
+          gettext(
+            "It may have been deleted, it belongs to a project you cannot see, or it was a try, which is not kept once its page is closed."
+          )
         )}
       </span>
       <span class="flex-auto"></span>

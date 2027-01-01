@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Decisions.AnswerForm do
   what was typed with the card's own form (`MishkaAutomation.Schema.cast/2`): a refused field is
   one sentence under the field and nothing is answered; else the saved record carries the card's
   id and the checked answer, and the page answers the card with it. The step checks the answer
-  again when the run wakes, as it does for an answer sent by the API.
+  again when the run wakes, as it does for an answer sent by the API. A date more than a year past
+  (`long_past/2`) is asked about first, as the year may be a slip.
 
   A field's type picks its control: `string` a text box, `text` a text area, `select` a select,
   `integer` and `float` a number, `boolean` a switch, `date` and `datetime` a text box that takes
@@ -22,6 +23,8 @@ defmodule MishkaAutomation.Decisions.AnswerForm do
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Helpers.AsIs
 
   mishka_gervaz do
     form do
@@ -81,11 +84,27 @@ defmodule MishkaAutomation.Decisions.AnswerForm do
       [
         name: name,
         type: control(field["type"]),
-        label: field["label"] || name,
-        placeholder: field["help"],
+        label: AsIs.message(field["label"] || name),
+        placeholder: AsIs.message(field["help"]),
         required: field["required"] == true
       ] ++ choices(field)
     end
+  end
+
+  @doc """
+  The dates of `answer` (the checked answer to the question `card`) that are more than a year past, each
+  with its field's label: the page asks whether they are meant before it sends them.
+  """
+  @spec long_past(map(), map()) :: [{String.t(), String.t()}]
+  def long_past(%{decision: decision}, answer) do
+    a_year_ago = Date.add(Date.utc_today(), -365)
+
+    for %{"name" => name, "type" => type} = field <- get_in(decision, ["form", "fields"]) || [],
+        type in ["date", "datetime"],
+        <<day::binary-size(10), _time::binary>> <- [answer[name]],
+        {:ok, date} <- [Date.from_iso8601(day)],
+        Date.before?(date, a_year_ago),
+        do: {field["label"] || name, day}
   end
 
   defp control("text"), do: :textarea

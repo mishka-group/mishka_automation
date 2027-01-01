@@ -41,6 +41,7 @@ defmodule MishkaAutomation.Alert.Watch do
 
   alias MishkaAutomation.Alert.OnReceipts
   alias MishkaAutomation.Run.Log
+  alias MishkaCmsCore.Localized
 
   @quiet_from ~T[22:00:00]
   @quiet_to ~T[07:00:00]
@@ -176,7 +177,7 @@ defmodule MishkaAutomation.Alert.Watch do
   @doc """
   The alert's quiet window in words, as its form's toggle and its drawer say it: "Quiet between
   22:00 and 07:00", with its days when they are not every day ("on weekdays", "on Mon, Wed") and
-  its last day when it has one ("until 31 Dec 2026"); "Quiet all day" when it starts as it ends.
+  its last day when it has one ("until Dec 31, 2026"); "Quiet all day" when it starts as it ends.
   An alert with `quiet: false` has no window to read: it says it tells at any hour.
   """
   @spec quiet_words(map()) :: String.t()
@@ -227,7 +228,7 @@ defmodule MishkaAutomation.Alert.Watch do
   defp until_words(nil), do: nil
 
   defp until_words(until),
-    do: plain("default", gettext_noop("until {$day}"), day: Calendar.strftime(until, "%d %b %Y"))
+    do: plain("default", gettext_noop("until {$day}"), day: Localized.date(until, :yMMMd))
 
   @doc "A day of `days/0` in words, as the form's day picks and `quiet_words/1` say it."
   @spec day_label(String.t()) :: String.t()

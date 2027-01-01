@@ -46,8 +46,10 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   alias MishkaAutomation.Hub.Page.{Agent, Facts}
   alias MishkaAutomation.{HubCall, HubClient, HubServer, HubSiteRule}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.{McpWindow, ServerCells}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
 
@@ -183,7 +185,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         />
         <.number
           key="calls"
-          label={gettext("Calls today (UTC)")}
+          label={gettext("Calls today")}
           value={@facts && @facts.numbers.calls}
           note={@facts && calls_note(@facts)}
           tone="text-[#4fd39f]"
@@ -199,7 +201,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           key="asked"
           label={gettext("Asked a person")}
           value={@facts && @facts.numbers.asked}
-          note={gettext("today (UTC), before a tool ran")}
+          note={gettext("today, before a tool ran")}
           tone="text-[#f0b453]"
         />
       </div>
@@ -221,7 +223,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         "mt-[5px] h-[27px] overflow-hidden text-2xl font-semibold text-white",
         Components.space_font()
       ]}>
-        <span :if={is_integer(@value)} class="mk-tick inline-block">{@value}</span>
+        <span :if={is_integer(@value)} class="mk-tick inline-block">{Localized.number(@value)}</span>
         <span :if={!is_integer(@value)} class="text-[#6f6d68]">—</span>
       </div>
       <div :if={@note} class={["mt-[3px] text-[11px] font-semibold", @tone]}>{@note}</div>
@@ -665,7 +667,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         ".input {$count :number}\n.match $count\none {{1 person}}\n* {{{$count} people}}",
         count: @one.people
       )} · {gettext(
-        ".input {$count :number}\n.match $count\none {{1 call today (UTC)}}\n* {{{$count} calls today (UTC)}}",
+        ".input {$count :number}\n.match $count\none {{1 call today}}\n* {{{$count} calls today}}",
         count: @one.calls
       )}
     </span>
@@ -760,7 +762,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
     gettext(
       ".input {$count :number}\n.match $count\none {{Unreachable since {$time}. Its 1 tool is off the hub. The hub tries again by itself, and you can try now.}}\n* {{Unreachable since {$time}. Its {$count} tools are off the hub. The hub tries again by itself, and you can try now.}}",
       count: server.tools,
-      time: Calendar.strftime(since, "%-d %b %Y, %H:%M UTC")
+      time: SiteClock.full(since)
     )
   end
 
@@ -1046,7 +1048,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             phx-click={sources_more()}
             data-testid="hub-agent-sources-more"
           >
-            +{length(@more_sources)}
+            +{Localized.number(length(@more_sources))}
           </button>
         </div>
       </div>
@@ -1073,7 +1075,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             <span class="text-[12.5px] font-bold text-[#17161a]">
               {(key == "see" && gettext("See")) || gettext("Change and run")}
             </span>
-            <span class="text-[11px] font-bold text-[#8a877f]">{length(tools)}</span>
+            <span class="text-[11px] font-bold text-[#8a877f]">{Localized.number(length(tools))}</span>
           </div>
           <div class="mt-2 flex flex-col gap-0.5">
             <.link
@@ -1124,7 +1126,9 @@ defmodule MishkaAutomationWeb.Hub.Sections do
               <Components.glyph name="user" size={14} />
             </span>
             <span class="text-[12.5px] font-bold text-[#17161a]">{gettext("Only a person")}</span>
-            <span class="text-[11px] font-bold text-[#8a877f]">{length(@agent.person)}</span>
+            <span class="text-[11px] font-bold text-[#8a877f]">
+              {Localized.number(length(@agent.person))}
+            </span>
           </div>
           <div class="mt-2.5 flex flex-col gap-[7px] text-xs font-semibold text-[#3a382f]">
             <span
@@ -1225,7 +1229,9 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       data-source={@key}
     >
       {@label}
-      <span :if={@count} class={(@on? && "text-[#6d69e6]") || "text-[#8a877f]"}>{@count}</span>
+      <span :if={@count} class={(@on? && "text-[#6d69e6]") || "text-[#8a877f]"}>
+        {Localized.number(@count)}
+      </span>
     </button>
     """
   end

@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Decisions.Notices do
   anyone, which names no agent (`MishkaAutomation.Hub.Asked.title_for_anyone/1`), in the bell and by
   email.
 
-  Each waits for the person it tells, so each is a `:warn` notice, amber in the bell.
+  Each waits for the person it tells, so each is a `:warn` notice, amber in the bell. One about a
+  card marked Urgent begins with that word, in the bell and in the email's subject.
 
   Each is a switch on the CMS's Settings page, for the site and for each person
   (`MishkaAutomation.Hooks.NoticeSettings`). Each links to the card on the Decisions page. The audience is read with no actor: who may
@@ -35,9 +36,16 @@ defmodule MishkaAutomation.Decisions.Notices do
   ring one after the other, each holding a Postgres advisory lock while it reads who was told and
   hands the bell over, until the card's change commits; the emails go after that.
 
-  Somebody more than one open card waits for reads "Decisions still wait for you" with the title of
+  Somebody more than one open card waits for reads how many ("12 decisions wait for you") with the title of
   the oldest they may read whole, and it opens the deck; the others read of the card, which it opens. One read finds
   this for all the people of a reminder.
+
+  A person has one unread reminder of a site: the next takes its place, and after any change of a
+  card `settle_reminders/1` says the new number in it, or takes it back once no card waits for them.
+  A reminder that was read stays as it was.
+
+  The unread notices of a new card and of a card given to somebody are of that card
+  (`replace_key`, its id): `take_back/1` takes them away once it waits for nobody any more.
 
   ## By email
 
@@ -70,23 +78,29 @@ defmodule MishkaAutomation.Decisions.Notices do
 
   require Ash.Expr
   require Ash.Query
+  require Logger
 
   alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Decisions.Settings
   alias MishkaAutomation.Helpers.Email
   alias MishkaAutomation.Hub.Asked
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Knowledge.OwnCall
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Wait
   alias MishkaCmsCore.Accounts.User
-  alias MishkaCmsCore.{Mail, Notify}
+  alias MishkaCmsCore.{Localized, Mail, Notify}
   alias MishkaCmsCore.Notify.{Delivery, Notification}
   alias MishkaCmsCore.Notify.Workers.FanoutWorker
   alias MishkaCmsCore.Runtime.States.SiteState
 
   @source "mishka_automation"
   @emailed [:mishka_cms, :automation_card, :emailed]
+  @new "automation:card:new"
+  @given "automation:card:given"
   @reminder "automation:card:reminder"
+  # The one unread reminder a person has of a site.
+  @reminder_key "decisions"
   @deck "/admin/dashboard/automation/decisions"
 
   @typedoc "The words of a notice, where it leads and what its email's button says."
@@ -105,12 +119,17 @@ defmodule MishkaAutomation.Decisions.Notices do
   def given(%{given_to_id: nil}, _giver), do: :ok
 
   def given(wait, giver) do
+    title =
+      if urgent?(wait),
+        do: gettext_noop("Urgent: a card was given to you"),
+        else: gettext_noop("A card was given to you")
+
     deliver(
       wait,
-      "automation:card:given",
+      @given,
       of_card(
         wait,
-        gettext_noop("A card was given to you"),
+        title,
         title_for(wait, {:users, [wait.given_to_id]})
       ),
       [users: [wait.given_to_id]],
@@ -121,7 +140,10 @@ defmodule MishkaAutomation.Decisions.Notices do
   @doc "Tells the people who may answer `wait` that it waits for them."
   @spec new_card(map()) :: :ok
   def new_card(wait) do
-    title = gettext_noop("A decision waits for you")
+    title =
+      if urgent?(wait),
+        do: gettext_noop("Urgent: a decision waits for you"),
+        else: gettext_noop("A decision waits for you")
 
     audience = card_audience(wait)
     named = Keyword.get(audience, :users, [])
@@ -131,7 +153,7 @@ defmodule MishkaAutomation.Decisions.Notices do
     |> Enum.each(fn {body, part} ->
       # Whom the card names reads its words for them, never those for whoever a permission reaches too.
       except = if Keyword.has_key?(part, :users), do: [], else: named
-      deliver(wait, "automation:card:new", of_card(wait, title, body), part, nil, except)
+      deliver(wait, @new, of_card(wait, title, body), part, nil, except)
     end)
   end
 
@@ -168,7 +190,8 @@ defmodule MishkaAutomation.Decisions.Notices do
     told = groups |> Enum.flat_map(&elem(&1, 1)) |> told_since(site_id, since)
 
     for {said, people} <- groups, [_ | _] = people <- [but(people, told)] do
-      bell(wait, @reminder, said, [users: Enum.map(people, & &1.id)], nil)
+      audience = [users: Enum.map(people, & &1.id), replace_key: @reminder_key]
+      bell(wait, @reminder, said, audience, nil)
       {said, people}
     end
   end
@@ -239,40 +262,159 @@ defmodule MishkaAutomation.Decisions.Notices do
     |> Enum.group_by(fn %{id: id} ->
       own = title_for(wait, {:users, [id]})
 
-      if is_map_key(oldest, id),
-        do: {:more, (oldest[id] && whole_title(oldest[id])) || own},
-        else: {:one, own}
+      case oldest do
+        %{^id => cards} -> {:more, cards.waiting, whole(cards) || own}
+        _only_this -> {:one, own}
+      end
     end)
     |> Enum.map(fn
-      {{:one, title}, people} ->
-        {of_card(wait, gettext_noop("A decision still waits for you"), title), people}
-
-      {{:more, title}, people} ->
-        {%{
-           title: gettext_noop("Decisions still wait for you"),
-           body: gettext("{$title} and others", title: title),
-           link: @deck,
-           open: gettext_noop("Open Decisions")
-         }, people}
+      {{:one, title}, people} -> {of_the_one(wait, title), people}
+      {{:more, waiting, title}, people} -> {of_many(waiting, title), people}
     end)
   end
 
-  # Of `people`, those more than `wait` waits for, by their id, with the title of the oldest open
-  # card they may read whole, nil when they may read none so.
-  defp oldest_of_more(people, %{id: wait_id, site_id: site_id}) do
-    ids = Enum.map(people, & &1.id)
+  defp of_the_one(card, title) do
+    still =
+      if urgent?(card),
+        do: gettext_noop("Urgent: a decision still waits for you"),
+        else: gettext_noop("A decision still waits for you")
+
+    of_card(card, still, title)
+  end
+
+  defp urgent?(%{decision: %{"urgent" => true}}), do: true
+  defp urgent?(_card), do: false
+
+  defp of_many(waiting, title) do
+    %{
+      title:
+        Localized.unmark(
+          gettext(
+            ".input {$count :number}\n.match $count\none {{A decision still waits for you}}\n* {{{$count} decisions wait for you}}",
+            count: waiting
+          )
+        ),
+      body: title && gettext("{$title} and others", title: title),
+      link: @deck,
+      open: gettext_noop("Open Decisions")
+    }
+  end
+
+  @doc """
+  Takes back the unread notices of `wait`, a card that is no longer open: that it was made, and
+  that it was given to somebody. One that was read stays.
+  """
+  @spec take_back(map()) :: :ok
+  def take_back(%{id: id, site_id: site_id}) do
+    for type <- [@new, @given] do
+      case Notify.withdraw(type: type, replace_key: id, site_id: site_id) do
+        :ok ->
+          :ok
+
+        {:error, reason} ->
+          Logger.warning("The notices of a card could not be taken back: #{Raised.kinds(reason)}")
+      end
+    end
+
+    :ok
+  end
+
+  @doc """
+  Makes the unread reminders of `site_id` true again after a card changed: a person some cards
+  still wait for reads the new number, or of the one that is left, and one nothing waits for has
+  the reminder taken back. One read when nobody has one, and no email.
+  """
+  @spec settle_reminders(String.t()) :: :ok
+  def settle_reminders(site_id), do: site_id |> unread_reminders() |> settle(site_id)
+
+  defp settle([], _site_id), do: :ok
+
+  # In the turn of the site's reminders, so of two cards answered at once the later count stands.
+  defp settle([_ | _], site_id) do
+    Ash.transact([Wait, Notification], fn ->
+      :ok = one_at_a_time(site_id)
+      rows = unread_reminders(site_id)
+      cards = rows |> Enum.map(& &1.user_id) |> cards_of(site_id)
+
+      rows
+      |> Enum.group_by(&still(cards[&1.user_id]))
+      |> Enum.find_value(:ok, fn {said, rows} -> refused(say(said, rows, site_id)) end)
+    end)
+    |> case do
+      {:ok, :ok} ->
+        :ok
+
+      {:error, reason} ->
+        Logger.warning("The unread reminders could not be settled: #{Raised.kinds(reason)}")
+    end
+  end
+
+  defp refused(:ok), do: nil
+  defp refused({:error, reason}), do: {:error, reason}
+
+  defp unread_reminders(site_id) do
+    Notification
+    |> Ash.Query.filter(type == ^@reminder and replace_key == ^@reminder_key)
+    |> Ash.Query.select([:user_id, :title, :body, :link])
+    |> Ash.read!(tenant: site_id, authorize?: false)
+  end
+
+  defp still(nil), do: :nothing
+  defp still(%{waiting: 1, title: "" <> _title} = card), do: of_the_one(card, whole(card))
+  defp still(%{waiting: waiting} = cards), do: of_many(waiting, whole(cards))
+
+  defp say(:nothing, rows, site_id), do: Notify.withdraw(of_rows(rows, site_id))
+
+  defp say(said, rows, site_id) do
+    said = Map.take(said, [:title, :body, :link])
+
+    case Enum.reject(rows, &says?(&1, said)) do
+      [] -> :ok
+      stale -> Notify.restate(said, of_rows(stale, site_id))
+    end
+  end
+
+  # With no title the reader may see, the number alone is told, and a row that says it keeps its words.
+  defp says?(row, %{body: nil, title: title}), do: row.title == title
+  defp says?(row, said), do: Map.take(row, [:title, :body, :link]) == said
+
+  defp of_rows(rows, site_id) do
+    [
+      type: @reminder,
+      replace_key: @reminder_key,
+      site_id: site_id,
+      users: Enum.map(rows, & &1.user_id)
+    ]
+  end
+
+  # Of `people`, those more than `wait` waits for, by their id, as `cards_of/3` reads them.
+  defp oldest_of_more(people, %{id: wait_id, site_id: site_id}),
+    do: people |> Enum.map(& &1.id) |> cards_of(site_id, Ash.Expr.expr(id != ^wait_id))
+
+  # Of the people `ids`, those an open card of the site waits for (one that is `such`), by their id:
+  # how many wait, and the oldest they may read whole, its fields nil when they may read none so.
+  defp cards_of(ids, site_id, such \\ true) do
     open = Ash.Expr.expr(site_id == ^site_id and state == :open and kind == :decision)
     site = {:site, site_id}
 
     User
-    |> Ash.Query.filter(
-      id in ^ids and ^Audience.waited_by(Ash.Expr.expr(^open and id != ^wait_id), site)
-    )
+    |> Ash.Query.filter(id in ^ids and ^Audience.waited_by(Ash.Expr.expr(^open and ^such), site))
     |> Ash.Query.select([:id])
+    |> Ash.Query.calculate(:waiting, :integer, waiting(open, site))
+    |> Ash.Query.calculate(:card_id, :uuid, oldest(:id, open, site))
     |> Ash.Query.calculate(:title, :string, oldest(:title, open, site))
     |> Ash.Query.calculate(:decision, :map, oldest(:decision, open, site))
     |> Ash.read!(tenant: nil, authorize?: false)
-    |> Map.new(&{&1.id, &1.calculations.title && &1.calculations})
+    |> Map.new(fn %{id: id, calculations: cards} -> {id, Map.put(cards, :id, cards.card_id)} end)
+  end
+
+  defp waiting(open, {:site, site_id} = site) do
+    Ash.Expr.expr(
+      count(Wait,
+        tenant: ^site_id,
+        query: [filter: ^open and ^Audience.waits_for(Audience.parent_person(), false, site)]
+      )
+    )
   end
 
   defp oldest(field, open, {:site, site_id} = site) do
@@ -289,6 +431,9 @@ defmodule MishkaAutomation.Decisions.Notices do
       )
     )
   end
+
+  defp whole(%{title: nil}), do: nil
+  defp whole(cards), do: whole_title(cards)
 
   defp of_card(wait, title, body),
     do: %{
@@ -338,7 +483,7 @@ defmodule MishkaAutomation.Decisions.Notices do
   defp deliver(_wait, _type, _said, [], _actor, _except), do: :ok
 
   defp deliver(wait, type, said, audience, actor, except) do
-    bell(wait, type, said, audience, actor, except)
+    bell(wait, type, said, audience ++ [replace_key: wait.id], actor, except)
 
     if email?(wait),
       do: email(wait, type, said, wait |> recipients(type, audience) |> but(except))

@@ -35,6 +35,8 @@ defmodule MishkaAutomation.Resources.Validations.MayDelete do
 
   alias MishkaAutomation.Scope
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.SiteClock
+  alias MishkaCmsCore.Localized
 
   @doc "How many days an archived workflow of `site_id` with runs waits before it may be deleted."
   @spec days(String.t() | nil) :: non_neg_integer()
@@ -84,7 +86,7 @@ defmodule MishkaAutomation.Resources.Validations.MayDelete do
   """
   @spec from(map()) :: Date.t() | nil
   def from(%{archived_at: %DateTime{} = at, site_id: site_id}),
-    do: at |> DateTime.add(days(site_id), :day) |> DateTime.to_date()
+    do: at |> DateTime.add(days(site_id), :day) |> SiteClock.local(site_id) |> DateTime.to_date()
 
   def from(_workflow), do: nil
 
@@ -117,7 +119,7 @@ defmodule MishkaAutomation.Resources.Validations.MayDelete do
     ) <>
       " " <>
       plain("default", gettext_noop("It can be deleted on {$date}."),
-        date: Calendar.strftime(date, "%-d %b")
+        date: Localized.date(date, :MMMd)
       )
   end
 

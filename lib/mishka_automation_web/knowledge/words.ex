@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.Share
+  alias MishkaAutomation.SiteClock
   alias MishkaCmsCore.Runtime.States.SiteState
 
   @kinds %{
@@ -312,7 +313,7 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
     do:
       gettext("Kept by {$who} at {$time}, for them alone until a person decides",
         who: through(request),
-        time: Calendar.strftime(request.inserted_at, "%H:%M")
+        time: SiteClock.text(request.inserted_at, "%H:%M")
       )
 
   @doc "Who decides a request: the person picked, or anyone who may share notes."

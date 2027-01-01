@@ -66,7 +66,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.IssueTest do
           "settings" => %{
             "connection" => "Code",
             "repository" => key(),
-            "issue" => "{{input.issue}}"
+            "issue" => "{{input.issue}}",
+            "seen" => if(is_map_key(input, "seen"), do: "{{input.seen}}")
           }
         }
       ]
@@ -134,6 +135,31 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.IssueTest do
       assert step.state == :failed
     end
 
+    test "with the seal its words had, hands it on only while they are the same and it is open",
+         ctx do
+      open = issue(%{"state" => "open"})
+      stand!(%{@issue => open})
+
+      seal =
+        :sha256 |> :crypto.hash([open["title"], 0, open["body"]]) |> Base.encode16(case: :lower)
+
+      assert %{outcome: "ok", output: %{"title" => "The cart loses its lines"}} =
+               read!(ctx, %{"issue" => "12", "seen" => seal})
+
+      for {now, seen, why} <- [
+            {%{"body" => "Other words."}, seal, "Its words changed"},
+            {%{"title" => "Another title"}, seal, "Its words changed"},
+            {%{"state" => "closed"}, seal, "closed already"},
+            # A run that holds no seal does nothing on it.
+            {%{}, "", "Its words changed"}
+          ] do
+        stand!(%{@issue => Map.merge(open, now)})
+        step = read!(ctx, %{"issue" => "12", "seen" => seen})
+        assert {step.outcome, step.output["why"] =~ why} == {"changed", true}
+        refute step.output["body"]
+      end
+    end
+
     test "keeps the newest comments of a long talk", ctx do
       long = for n <- 1..30, do: comment("ada", "#{n} " <> String.duplicate("x", 1000), "OWNER")
 
@@ -142,6 +168,17 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.IssueTest do
       assert String.length(comments) == 20_000
       assert comments =~ "30 x" and not (comments =~ "ada:\n1 x")
     end
+  end
+
+  test "a try takes a sample of an issue the repository has not, a real run fails on it", ctx do
+    connection!(opts(ctx))
+    stand!(%{"GET /repos/octo-org/site" => repository()})
+
+    step = read!(ctx, %{"issue" => "12"}, true)
+    assert {step.outcome, step.output["sample"]} == {"ok", true}
+
+    step = read!(ctx, %{"issue" => "12"})
+    assert {step.state, step.outcome} == {:failed, nil}
   end
 
   test "a try takes a sample while GitHub is not connected", ctx do

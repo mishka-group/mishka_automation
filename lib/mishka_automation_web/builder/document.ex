@@ -19,7 +19,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   session read them, which is refused the same way. The run limit is the workflow's too, on its
   Settings tab and beside the trigger here: a new one saved there comes into the open session as one
   undo step (`overlay/3`), and a save writes it only when the session changed it. How the workflow runs
-  (`run_mode`) is never in the document: the Audit reads it from the workflow. A restore moves the stamp; a rename, a level change or a publish leaves
+  (`run_mode`) and its level are never in the document, which outlives a page: the Audit reads them
+  from the workflow, and the Level chip shows the live one (`MishkaAutomationWeb.Builder.Live.level/1`). A restore moves the stamp, and so do
+  new people who answer its cards on the Settings tab, which the open session takes with it; a rename, a level change or a publish leaves
   it, so none of them makes a save stale, and a save writes the workflow's own `meta` (its name
   and what it does), so it never puts back the name a rename replaced.
 
@@ -134,6 +136,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Coding.Machines.Named
+  alias MishkaAutomation.Connection
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hooks.SaveTemplate
   alias MishkaAutomation.{PipeColour, PipeKind, Plugins, Shapes, StepType, Topics, Workflow}
@@ -141,12 +144,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.Defaults
-  alias MishkaAutomation.Workflow.{Draft, OwnWords, Readable, RunsOn, TypedKeys}
+  alias MishkaAutomation.Workflow.{Answerers, Draft, OwnWords, Readable, RunsOn, TypedKeys}
   alias MishkaAutomationWeb.Builder.Helpers
 
   alias MishkaAutomationWeb.Builder.Audit
   alias MishkaAutomationWeb.Builder.{Library, Live, StepRail, TriggerPart}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
+  alias MishkaCmsBuilder.EditorSession.Keeper
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Scene
   alias MishkaCmsBuilderWeb.Live.KindHost
@@ -315,13 +319,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     %{
       containers: Enum.map(groups, &container(&1, keys, leads(triggers))),
-      nodes: triggers ++ Enum.map(steps, &step_node/1),
+      nodes: triggers ++ Enum.map(steps, &step_node(&1, Answerers.of(plain_draft))),
       edges: edges(pipes, get_in(plain_draft, ["metadata", "pipe_ids"]), taken, places),
       meta: %{
         "draft" =>
           plain_draft
           |> Map.take(~w(meta inputs knowledge limits metadata unread))
-          |> without_run_mode()
+          |> without_own()
       }
     }
   end
@@ -354,12 +358,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
     Map.put(draft, list, items)
   end
 
-  # How it runs is the workflow's own, never its draft's: a version's definition carries it, and so
-  # may a draft written by hand or by an agent.
-  defp without_run_mode(%{"limits" => %{} = limits} = draft),
-    do: Map.put(draft, "limits", Map.delete(limits, "run_mode"))
+  # How it runs and its level are the workflow's own, never its draft's: a version's definition
+  # carries them, and so may a draft written by hand or by an agent.
+  defp without_own(%{"limits" => %{} = limits} = draft),
+    do: Map.put(draft, "limits", Map.drop(limits, ["run_mode", "level"]))
 
-  defp without_run_mode(draft), do: draft
+  defp without_own(draft), do: draft
 
   # One node per start (`MishkaAutomation.Workflow.Draft.starts/1`), in its start group, the main
   # one with the workflow's run limit. A start whose group is not among `groups` gets one.
@@ -592,13 +596,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
     }
   end
 
-  defp step_node(step) do
+  defp step_node(step, people) do
     %{
       id: step["id"],
       container: step["group"],
       type: step["type"],
       label: step["name"] || step["id"],
-      line: Library.line(step),
+      line: Library.line(step, people),
       icon: Library.icon(step["type"]),
       tone: Library.tone(step["type"]),
       data:
@@ -1398,15 +1402,25 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @doc """
   The words on a pipe: its name, and for a loop its cap, the runs of its group with the first
-  ("At most 3 runs", or the name with ", at most 3 runs", the pipe kind's badge words).
+  ("At most 3 runs", or the name with ", at most 3 runs", the pipe kind's badge words) and
+  ", then fails" when its `at_cap` fails the run in place of taking the other pipe.
   """
   @spec pipe_label(map()) :: String.t() | nil
   def pipe_label(%{"max_visits" => cap} = pipe) when is_integer(cap) do
-    case pipe["label"] do
-      name when name in [nil, ""] ->
+    case {pipe["label"], pipe["at_cap"]} do
+      {name, "fail"} when name in [nil, ""] ->
+        plain("default", gettext_noop("At most {$cap} runs, then fails"), cap: cap)
+
+      {name, _other_pipe} when name in [nil, ""] ->
         plain("default", gettext_noop("At most {$cap} runs"), cap: cap)
 
-      name ->
+      {name, "fail"} ->
+        plain("default", gettext_noop("{$name}, at most {$cap} runs, then fails"),
+          name: name,
+          cap: cap
+        )
+
+      {name, _other_pipe} ->
         plain("default", gettext_noop("{$name}, at most {$cap} runs"), name: name, cap: cap)
     end
   end
@@ -1715,6 +1729,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
     do: not MapSet.member?(Audit.start_groups(document), Helpers.field(container, :id))
 
   @doc """
+  The people the workflow of `document` names to answer its cards, whom a step that names nobody asks
+  (`MishkaAutomation.Workflow.Answerers.of/1`).
+  """
+  @spec answerers(map()) :: [String.t()]
+  def answerers(document),
+    do: Answerers.of(get_in(plain(Helpers.field(document, :meta) || %{}), ["draft"]) || %{})
+
+  @doc """
   What the group `id` of `document`, or the nearest one around it, says under "Runs on", with that group's name
   (`MishkaAutomation.Workflow.RunsOn.of/2`); nil for none, and for no group.
   """
@@ -1984,7 +2006,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # The settings an agent writes on a step or a trigger build with its type's settings, as a
   # publish asks; a new step that keeps the library's seed is set up later.
   defp built_rule(%{kind: :set_data, id: id, path: ["settings" | _rest]}, next),
-    do: next |> node_of(id) |> step_built()
+    do: next |> node_of(id) |> step_built(next)
 
   defp built_rule(%{kind: :set_data, id: id, path: ["trigger", "settings" | _rest]}, next),
     do: next |> node_of(id) |> trigger_built()
@@ -1995,7 +2017,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     case {node, type && Plugins.fetch(:step_types, type)} do
       {nil, _type} -> :ok
-      {_node, {:ok, module}} -> if seeded?(node, module), do: :ok, else: step_built(node)
+      {_node, {:ok, module}} -> if seeded?(node, module), do: :ok, else: step_built(node, next)
       _other -> :ok
     end
   end
@@ -2012,15 +2034,17 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp node_of(graph, id), do: Enum.find(graph.nodes, &(Helpers.field(&1, :id) == id))
 
-  defp step_built(nil), do: :ok
+  defp step_built(nil, _document), do: :ok
 
-  defp step_built(node) do
+  defp step_built(node, document) do
     case TriggerPart.trigger?(plain(node)) do
       true ->
         trigger_built(node)
 
       false ->
-        case MishkaAutomation.Workflow.Definition.build_step(step(node)) do
+        step = node |> step() |> Answerers.fill(answerers(document))
+
+        case MishkaAutomation.Workflow.Definition.build_step(step) do
           {:ok, _built} -> :ok
           {:error, [%{} = error | _rest]} -> {:error, setting_words(error)}
           {:error, _errors} -> {:error, gettext("These settings are not valid.")}
@@ -2773,13 +2797,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
       {:ok, module} ->
         settings = MishkaAutomation.StepType.seed(module)
         label = free_label(entry[:label] || type, document)
+        step = %{"type" => type, "name" => label, "settings" => settings}
 
         {:ok,
          %{
            "id" => step_id(type, document),
            "type" => type,
            "label" => label,
-           "line" => Library.line(%{"type" => type, "name" => label, "settings" => settings}),
+           "line" => Library.line(step, answerers(document)),
            "icon" => Library.icon(type),
            "tone" => Library.tone(type),
            "data" => %{"settings" => settings, "retry" => %{}}
@@ -2895,7 +2920,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
         overlay,
         %{id: id} = ctx
       ) do
-    weigh(revision, ctx)
+    if not take_answerers(workflow, change, ctx), do: weigh(revision, ctx)
     take_run_limit(workflow, change, ctx)
     _forwarded = Live.overlay(message, overlay, ctx)
 
@@ -2909,6 +2934,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   def overlay({:automation_newer_draft, revision}, overlay, _ctx),
     do: {:ok, overlay |> outside(revision) |> Map.put(:newer_draft, revision)}
+
+  # The window the Audit's "Connect it" opened made its connection, so the finding is gone.
+  def overlay({:form_saved, :create, %Connection{name: name}}, overlay, _ctx) do
+    KindHost.close_window()
+    KindHost.flash(:info, gettext("{$name} is connected.", name: to_string(name)))
+    {:ok, overlay, :audit}
+  end
 
   def overlay(message, overlay, ctx),
     do: Live.overlay(message, overlay, ctx)
@@ -3008,12 +3040,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   # What is written to the workflow at once, by another page of the builder or anywhere else, shows
-  # here too: its name in the top bar, its level on the chip and who hears of failures in the
-  # Workflow tab (the overlay's `name`, `level` and `tell_owner`). The message carries the row, so
-  # nothing is read.
+  # here too: its name in the top bar, its level on the chip, who hears of failures in the
+  # Workflow tab and who answers the cards of the steps that name nobody (the overlay's `name`, `level`,
+  # `tell_owner` and `answerers`). The message carries the row, so nothing is read.
   defp settings_of(overlay, workflow) do
     if overlay[:name] != workflow.name, do: KindHost.retitle(workflow.name)
-    Map.merge(overlay, Map.take(workflow, [:name, :level, :tell_owner]))
+
+    overlay
+    |> Map.merge(Map.take(workflow, [:name, :level, :tell_owner]))
+    |> Map.put(:answerers, Answerers.of(workflow.draft || %{}))
   end
 
   defp followed(same, same), do: :ignore
@@ -3028,7 +3063,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     page = self()
 
     Task.Supervisor.start_child(MishkaCmsCore.Runtime.TaskSupervisor, fn ->
-      case MishkaCmsBuilder.EditorSession.Keeper.fetch(token, DocumentSession) do
+      case Keeper.fetch(token, DocumentSession) do
         {:ok, %{stamp: {held, _mark}}} when is_integer(held) and revision > held ->
           send(page, {:automation_newer_draft, revision})
 
@@ -3039,6 +3074,85 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp weigh(_revision, _ctx), do: :ok
+
+  # WHO ANSWERS ITS CARDS, changed on the Settings tab, is a change of the draft the session of the page that
+  # edits takes, as one undo step, with the draft's new stamp, so its next save goes on. It can only
+  # when it stood at the draft that change began from and holds the people that one named; else its page
+  # hears of a newer draft, as of any other. A page that only watches follows the one that edits.
+  defp take_answerers(
+         %{draft: %{} = draft, draft_revision: revision} = workflow,
+         %{
+           action: %{name: name},
+           changeset: %{data: %Workflow{draft: %{} = was, draft_revision: read} = before}
+         },
+         %{token: token, id: id, actor: actor}
+       )
+       when name in [:update_settings, :master_update_settings] and revision > read and
+              is_binary(token) do
+    page = self()
+    seconds = if workflow.max_run_seconds != before.max_run_seconds, do: workflow.max_run_seconds
+
+    change = %{
+      draft: draft,
+      was: was,
+      read: read,
+      revision: revision,
+      at: workflow.updated_at,
+      problems: workflow.draft_problems,
+      seconds: seconds
+    }
+
+    Task.Supervisor.start_child(MishkaCmsCore.Runtime.TaskSupervisor, fn ->
+      with nil <- DocumentSession.locked(token, page),
+           {:ok, %{stamp: {held, _marks}} = session} when held < revision <-
+             Keeper.fetch(token, DocumentSession),
+           :error <- answered(session, change, actor: actor, params: %{"id" => id}, page: page) do
+        send(page, {:automation_newer_draft, revision})
+      end
+    end)
+
+    true
+  end
+
+  defp take_answerers(_workflow, _change, _ctx), do: false
+
+  defp answered(%{stamp: {read, marks}, token: token} = session, %{read: read} = change, opts) do
+    label = gettext("Who answers its cards, set in Settings")
+
+    with %{} = op <- answerers_op(session.document, change),
+         ops = [op | List.wrap(change.seconds && run_limit_op(session, change.seconds))],
+         {:ok, next} <- DocumentSession.apply_ops(token, ops, label, [catch_up: true] ++ opts),
+         {:ok, next} <- followed_on(session, next, opts[:page]) do
+      # Nothing is left to save when the session held only what was saved.
+      as_of = if session.dirty? or tl(ops) != [], do: -1, else: next.revision
+      problems = Audit.pinned(change.problems, next.document)
+      stamped = %{stamp: {change.revision, marks}, saved_at: change.at, problems: problems}
+      DocumentSession.mark_saved(token, as_of: as_of, saved: stamped)
+    else
+      _not_taken -> :error
+    end
+  end
+
+  defp answered(_behind, _change, _opts), do: :error
+
+  # The op puts the whole graph in place, so a change that landed since the session was read is brought
+  # back, and the page is told of the newer draft instead.
+  defp followed_on(%{revision: read}, %{revision: next} = session, _page) when next == read + 1,
+    do: {:ok, session}
+
+  defp followed_on(_read, %{token: token}, page) do
+    DocumentSession.undo(token, page: page)
+    :error
+  end
+
+  defp answerers_op(document, %{draft: draft, was: was}) do
+    if Enum.sort(answerers(document)) == Enum.sort(Answerers.of(was)) do
+      graph = Graph.dump(document)
+      meta = graph.meta || %{}
+      held = Answerers.put_people(meta["draft"] || %{}, Answerers.people(draft))
+      %{"kind" => "replace", "graph" => %{graph | meta: Map.put(meta, "draft", held)}}
+    end
+  end
 
   # A run limit saved on the Settings tab is the one beside the trigger, so the session of the page
   # that edits takes it, as one undo step, unless the person has another one there not written yet. A
@@ -3055,7 +3169,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     Task.Supervisor.start_child(MishkaCmsCore.Runtime.TaskSupervisor, fn ->
       with nil <- DocumentSession.locked(token, page),
            {:ok, session} <-
-             MishkaCmsBuilder.EditorSession.Keeper.fetch(token, DocumentSession),
+             Keeper.fetch(token, DocumentSession),
            %{} = op <- run_limit_op(session, seconds) do
         DocumentSession.apply_ops(token, [op], gettext("Time limit for a run, set in Settings"),
           actor: actor,

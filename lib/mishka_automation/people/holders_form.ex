@@ -56,6 +56,10 @@ defmodule MishkaAutomation.People.HoldersForm do
         end
       end
 
+      data_loader do
+        relation MishkaAutomationWeb.PersonSearch
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end

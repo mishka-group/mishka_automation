@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
   alias MishkaAutomation.Memory.Nodes
   alias MishkaAutomation.Settings.SitesForm
   alias MishkaAutomationWeb.{Components, Undo}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Ask
 
   @table "control-memory-nodes"
@@ -201,7 +202,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
 
     ~H"""
     <span class="flex flex-col text-[12px] font-medium text-[#3a382f]">
-      <span>{@record.per_second}</span>
+      <span>{Localized.number(@record.per_second)}</span>
       <span :if={@record.refused > 0} class="text-[11px] text-[#be123c]">
         {gettext("{$count} refused", count: @record.refused)}
       </span>

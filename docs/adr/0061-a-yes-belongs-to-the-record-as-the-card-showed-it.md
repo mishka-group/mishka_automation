@@ -36,6 +36,22 @@ query on the id, with no way to add a condition), and `after_transaction` hooks 
    (1, 4, 24 or 72 on the Settings page), counted from the answer. The first look claims the call.
 6. **A card of a workflow keeps what it had** (ADR 0045): its step holds the values themselves, says
    them, and asks again when they are no longer the same.
+   **One yes for one write** (2026-12-27). A workflow that asks before it saves met its tool's own "Ask
+   first" right after, and asked the same person twice about the same values. So the card of an approval
+   says each write after it under "This yes also lets through", in the words and with the mark of the
+   write's own card, and its yes answers that card too (`Engine.CoveredWrites`). It holds for the next
+   round of that step in that run, for the values and the record the card showed, and for a yes of a
+   person who could answer the tool's own card. When any of it is not so, the step asks on its own card,
+   which says what changed. As point 7 has it, the write is read whole only by somebody who could answer
+   the write's own card and may open the record; every other read of the approval's card names the tool
+   alone, and the yes of such a reader does not count for the write. The site's rule is met, not lifted:
+   what the site keeps for a person or never allows, a risk class, a step's Guard and a line of the
+   blocklist are never covered. Neither is a write the card did not list: one of a value made after the
+   card, one behind a split, the sixth one, or one of a card older than this.
+   At level 1 every step still asks, so a shipped template that asks a person before anything changes
+   starts at level 2 and says so (`Template.StartLevel`). Its steps decide that, not a list of names: one
+   that changes something first, asks nobody or takes silence for a yes starts at level 1, and so does a
+   template a person saved.
 
 7. **A card says to each reader what they may open** (2026-12-26). Its words are the record's, so
    whoever could answer it (`Decisions.Audience.hub_lock/1` is `:none`) reads all of it. Everyone
@@ -76,6 +92,12 @@ query on the id, with no way to add a condition), and `after_transaction` hooks 
    While only the tool's own default would ask, a new note of their own is not asked about at all
    (`Hub.AloneWhen`, #381), and when a rule asks a person who cannot open Decisions, no card opens
    that nobody could answer: the agent is told so.
+10. **A text with HTML is said in words, and nothing of it is hidden** (2026-12-27). The card says it
+   without its tags, each link's and picture's address behind its words, and names the values it did
+   that to; the text as it is written stays in the details (`Tools.PageText`). A text that holds
+   anything words would not tell, such as a script, a style, a comment, a tag it does not know or one
+   that never closes, is said as it is written, and so are two values that differ in their tags only.
+   The record is named by its title. Its id stands in the details.
 
 A call that makes a new record, and an action of its own, name no record of theirs, so they are held
 to their arguments, their hours and the checks of the door, which all run again.

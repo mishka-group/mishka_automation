@@ -28,12 +28,8 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
   @sources ~w(link text file chat_message)
   @media ~w(admin:dashboard:runtime:media admin:api:runtime:media)
 
-  # A core whose media library takes recordings names them (`Media.extensions/0`). `:mime` knows no
-  # `.m4a` and no `.ogg`, so those two go in as `audio/*`; the library checks the file.
-  @audio match?({:module, _media}, Code.ensure_compiled(Media)) and
-           function_exported?(Media, :extensions, 0)
-  @uploads ~w(.pdf .md .markdown .txt .csv .html .htm .mp4 .webm) ++
-             if(@audio, do: ~w(.mp3 .wav audio/*), else: [])
+  # `:mime` knows no `.m4a` and no `.ogg`, so those two go in as `audio/*`; the library checks the file.
+  @uploads ~w(.pdf .md .markdown .txt .csv .html .htm .mp4 .webm .mp3 .wav audio/*)
 
   mishka_gervaz do
     form do
@@ -48,6 +44,10 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
         end
 
         access :update, false
+      end
+
+      events do
+        submit MishkaAutomation.Knowledge.Page.CaptureSubmit
       end
 
       groups do
@@ -75,6 +75,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
         field :source, :segmented do
           default "link"
           options &CaptureForm.source_options/0
+          marks_dirty false
 
           ui do
             label fn -> dgettext("mishka_gervaz", "What do you have?") end
@@ -213,22 +214,13 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
   @spec uploads() :: [String.t()]
   def uploads, do: @uploads
 
-  @doc "What the upload says a new file may be, with the recordings the core's media library takes."
+  @doc "What the upload says a new file may be."
   @spec upload_text() :: String.t()
   def upload_text do
-    case "audio/*" in uploads() do
-      true ->
-        dgettext(
-          "mishka_gervaz",
-          "It is added to the media library of the site, then kept. PDF, text, Markdown, CSV, a web page or a recording (mp3, m4a, wav, ogg, mp4 or webm), up to 20 MB."
-        )
-
-      false ->
-        dgettext(
-          "mishka_gervaz",
-          "It is added to the media library of the site, then kept. PDF, text, Markdown, CSV, a web page or a recording (mp4 or webm), up to 20 MB."
-        )
-    end
+    dgettext(
+      "mishka_gervaz",
+      "It is added to the media library of the site, then kept. PDF, text, Markdown, CSV, a web page or a recording (mp3, m4a, wav, ogg, mp4 or webm), up to 20 MB."
+    )
   end
 
   @doc "The capture sources the segments name, in their order."
@@ -257,10 +249,14 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
   rule), so nobody is shown an upload the library would refuse.
   """
   @spec upload?(map()) :: boolean()
-  def upload?(%{current_user: user} = state) when is_map(user),
-    do: file?(state) and AccessPermissions.match?(user, %{}, permissions: @media)
+  def upload?(state), do: file?(state) and uploads?(Map.get(state, :current_user))
 
-  def upload?(_state), do: false
+  @doc "Whether `user` may add files to the media library, so Capture offers them an upload."
+  @spec uploads?(map() | nil) :: boolean()
+  def uploads?(user) when is_map(user),
+    do: AccessPermissions.match?(user, %{}, permissions: @media)
+
+  def uploads?(_nobody), do: false
 
   defp picked(state), do: FormState.value(state, :source, "link")
 
@@ -293,8 +289,12 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
   A file uploaded on the form (`upload`, as gervaz hands it over: a staged copy and its name) is
   added to the site's media library first, through the library's own `upload` action and its
   checks (its kinds and sizes), the staged path checked as the library checks a form's upload
-  (`MishkaCmsCore.Runtime.Media.staged_upload/2`); the capture then reads that file. An upload
-  wins over a file picked from the library.
+  (`MishkaCmsCore.Runtime.Media.staged_upload/2`); the capture then reads that file. A file whose
+  name and size say already that it cannot be kept (a recording on a site with no model for voice
+  notes, a PDF on a server that reads none) is refused before the library stores it
+  (`MishkaAutomation.Knowledge.Source.File.takes/3`), and so is one that cannot be read or holds no
+  text (`MishkaAutomation.Knowledge.Source.File.readable/2`): the file is read once here and once by
+  its capture. An upload wins over a file picked from the library.
   """
 
   use Ash.Resource.ManualCreate
@@ -302,7 +302,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
 
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
-  alias MishkaAutomation.Knowledge.Capture
+  alias MishkaAutomation.Knowledge.{Capture, Source}
   alias MishkaCmsCore.Runtime.Media
 
   @impl true
@@ -353,6 +353,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
     site_id = actor.site_id
 
     with {:ok, staged} <- staged(path, site_id),
+         :ok <- taken(staged, file[:client_name], site_id),
          {:ok, media} <- uploaded(staged, file[:client_name], actor, site_id) do
       started(changeset, "file", %{media_id: media.id}, actor)
     else
@@ -394,6 +395,21 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
 
   defp staged(_path, _site_id),
     do: {:error, gettext("The file could not be added to the media library.")}
+
+  # What its name, its size and its text say already is said before the library stores the file.
+  # sobelow_skip ["Traversal.FileModule"]
+  defp taken(path, name, site_id) do
+    name = name || Path.basename(path)
+
+    with {:ok, %{size: size}} <- File.stat(path),
+         :ok <- Source.File.takes(name, size, site_id),
+         {:ok, bytes} <- File.read(path) do
+      Source.File.readable(name, bytes)
+    else
+      {:error, sentence} when is_binary(sentence) -> {:error, sentence}
+      {:error, _gone} -> {:error, gettext("The file could not be added to the media library.")}
+    end
+  end
 
   defp uploaded(path, name, actor, site_id) do
     Media

@@ -15,7 +15,10 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   and to a look's card (`purpose: :review`) as `%{"review" => answer}`, so the engine tells them
   from the step's own (`MishkaAutomation.Engine.Walk`). A card that kept a mark of what it showed
   (`handed`, `MishkaAutomation.Decisions.Card`) hands it back beside the answer, or beside the
-  timeout, with no read of the card. A card whose tools' server was removed
+  timeout, with no read of the card. A yes to a card that listed what the steps after it change
+  (`lets`) carries their marks too, of those the person could let run on the step's own card
+  (`MishkaAutomation.Engine.CoveredWrites.let_by/2`), and none when it was given in a chat, whose card does
+  not say them. A card whose tools' server was removed
   (`MishkaAutomation.Wait :server_removed`) is handed as `%{"gone" => server}`. `MishkaAutomation.Run` (or `MishkaAutomation.Branch`) wakes on it, in this
   transaction. A budget wait that found room is handed as `%{"budget" => "room"}`, a wait for
   something missing (`purpose: :needs`) as `%{"need" => "met"}`, or `"late"` when its time came, and
@@ -39,30 +42,32 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
 
   require Ash.Query
 
-  alias MishkaAutomation.Engine.Signals
+  alias MishkaAutomation.Engine.{CoveredWrites, Signals}
 
   @impl true
-  def change(changeset, _opts, _context) do
-    Ash.Changeset.after_action(changeset, fn changeset, wait -> emit(changeset, wait) end)
+  def change(changeset, _opts, context) do
+    Ash.Changeset.after_action(changeset, fn changeset, wait ->
+      emit(changeset, wait, context.actor)
+    end)
   end
 
   # A level card, an alert's card, a hub call's, a share request's or a cap's card has no run to wake
   # (`MishkaAutomation.Resources.Changes.LevelAnswered`); a wait
   # `:expire` left open or closed (`MishkaAutomation.Resources.Changes.Expire`) wakes nothing.
-  defp emit(_changeset, %{purpose: purpose} = wait)
+  defp emit(_changeset, %{purpose: purpose} = wait, _person)
        when purpose in [:level, :alert, :hub, :share, :cap, :extension],
        do: {:ok, wait}
 
-  defp emit(changeset, %{state: state} = wait) when state in [:answered, :expired],
-    do: wake(changeset, wait)
+  defp emit(changeset, %{state: state} = wait, person) when state in [:answered, :expired],
+    do: wake(changeset, wait, person)
 
-  defp emit(changeset, %{state: :cancelled, decision: %{"gone" => _server}} = wait),
-    do: wake(changeset, wait)
+  defp emit(changeset, %{state: :cancelled, decision: %{"gone" => _server}} = wait, person),
+    do: wake(changeset, wait, person)
 
-  defp emit(_changeset, wait), do: {:ok, wait}
+  defp emit(_changeset, wait, _person), do: {:ok, wait}
 
-  defp wake(changeset, wait) do
-    {signal, fields} = ended(wait)
+  defp wake(changeset, wait, person) do
+    {signal, fields} = ended(wait, wait |> payload() |> with_lets(wait, person))
 
     with :ok <- Ash.Signals.emit(changeset, Signals, signal, fields),
          :ok <- spare(wait) do
@@ -71,19 +76,33 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
     end
   end
 
-  defp ended(%{branch_id: nil} = wait),
+  # The marks are the card's, never what an answer says of itself.
+  defp with_lets(%{} = payload, %{kind: :decision, purpose: :step} = wait, person) do
+    case payload do
+      %{"answer" => "approved"} -> Map.put(payload, "lets", lets(wait, person))
+      _no_yes -> Map.delete(payload, "lets")
+    end
+  end
+
+  defp with_lets(payload, _wait, _person), do: payload
+
+  # The card in a chat does not say these writes, so a yes given there lets none of them through.
+  defp lets(%{answered_where: :chat}, _person), do: %{}
+  defp lets(wait, person), do: CoveredWrites.let_by(wait, person)
+
+  defp ended(%{branch_id: nil} = wait, payload),
     do:
       {:wait_ended,
-       %{run_id: wait.run_id, step_id: wait.step_id, visit: wait.visit, payload: payload(wait)}}
+       %{run_id: wait.run_id, step_id: wait.step_id, visit: wait.visit, payload: payload}}
 
-  defp ended(wait),
+  defp ended(wait, payload),
     do:
       {:branch_wait_ended,
        %{
          branch_id: wait.branch_id,
          step_id: wait.step_id,
          visit: wait.visit,
-         payload: payload(wait)
+         payload: payload
        }}
 
   # A person's card that ended gives its run back the time it waited, when the run does not count

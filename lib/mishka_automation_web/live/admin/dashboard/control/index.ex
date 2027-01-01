@@ -103,14 +103,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, Windows}
 
   on_mount(
     {MishkaCmsCore.LiveUserAuth,
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.control_room")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :trace})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   @read_event [:mishka_cms, :automation_control, :read]
@@ -171,6 +173,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       |> MishkaGervaz.Toast.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :alert_round)
+      |> Leave.attach(params: [])
       |> Memory.attach()
 
     {:ok, new_socket}
@@ -1257,7 +1260,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         key: "models",
         label: gettext("Model calls a minute"),
         short: gettext("Model calls a min"),
-        value: (calls && to_string(calls.count)) || "—",
+        value: (calls && Localized.number(calls.count)) || "—",
         note: calls_note(calls),
         ink: "#6d69e6",
         fill: "rgba(109,105,230,0.12)",
@@ -1271,7 +1274,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         key: "tools",
         label: gettext("Tool calls a minute"),
         short: gettext("Tool calls a min"),
-        value: to_string(tools.count),
+        value: Localized.number(tools.count),
         note: gettext("{$count} refused or failed", count: tools.bad),
         ink: "#3d55b8",
         fill: "rgba(61,85,184,0.12)",
@@ -1449,7 +1452,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         value: to_string(source),
         label: Parts.source_label(source),
         icon: Parts.source_icon(source),
-        count: (is_integer(count) && OverviewParts.number(count)) || count,
+        count: count,
         on?: source in picked
       }
     end
@@ -1536,7 +1539,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       site: row_site(line.site_id, assigns.sites),
       trace: Log.trace_id(line.run_id),
       attrs: attrs(line, assigns),
-      links: links(line),
+      links: links(line, assigns.current_user),
       json: json(line)
     }
   end
@@ -1596,7 +1599,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   defp started_by(:workflow), do: gettext("Another workflow")
   defp started_by(_source), do: gettext("A trigger")
 
-  defp links(line) do
+  defp links(line, user) do
     number = line.run_number && OverviewParts.number(line.run_number)
 
     run =
@@ -1609,7 +1612,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         {line.workflow_name || gettext("Its workflow"), Routes.workflow_path(line.workflow_id),
          "flow"}
 
-    Enum.reject([run, workflow | LineFacts.links(line)], &is_nil/1)
+    Enum.reject([run, workflow | LineFacts.links(line, user)], &is_nil/1)
   end
 
   defp run_link_label(nil, _step), do: gettext("Open the run")

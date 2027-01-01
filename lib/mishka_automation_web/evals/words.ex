@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.Evals.Words do
 
   alias MishkaAutomation.Evals.{Numbers, Runner, Sentences, Verdict}
   alias MishkaAutomationWeb.Design
+  alias MishkaCmsCore.Localized
 
   @first ["range", "comparison"]
 
@@ -186,7 +187,7 @@ defmodule MishkaAutomationWeb.Evals.Words do
       }),
       do:
         gettext("Nothing changed since {$day}. The last result is kept.",
-          day: Calendar.strftime(from, "%A")
+          day: Localized.date(from, :EEEE)
         )
 
   def kept(_run), do: nil

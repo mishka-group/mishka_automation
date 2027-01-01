@@ -68,7 +68,9 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
 
     ~H"""
     <section
-      class="group/capture h-full rounded-2xl border border-[#dcdbf5] bg-[#faf9ff] p-5"
+      id="knowledge-capture"
+      tabindex="-1"
+      class="group/capture h-full scroll-mt-4 outline-none rounded-2xl border border-[#dcdbf5] bg-[#faf9ff] p-5"
       data-testid="knowledge-capture"
     >
       <div class="flex items-center justify-between gap-2.5">
@@ -86,6 +88,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
             defaults={%{source: @source}}
             navigation={:free}
             submit={:external}
+            notify_dirty
             notify_failed={true}
           />
         </div>

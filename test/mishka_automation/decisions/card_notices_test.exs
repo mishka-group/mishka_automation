@@ -9,8 +9,8 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
   person the card names (by id, by role in the run's project, by permission) and nobody else; a
   card given to someone reaches that person only. A type the site turned off tells nobody, and a
   person who turned it off for themselves is skipped while the others are told. However many cards
-  wait, a person gets one reminder of a site in the time of "Remind after". The emails of the same
-  notices are `card_email_test.exs`.
+  wait, a person gets one reminder of a site in the time of "Remind after"; it says how many wait, and goes
+  once none does. The emails of the same notices are `card_email_test.exs`.
   """
 
   # The engine runs: its Jido processes share the sandbox.
@@ -59,7 +59,7 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
         "permission:admin:dashboard:automation:decision"
       ])
 
-  defp card!(ctx, asked, name \\ "Ask") do
+  defp card!(ctx, asked, name \\ "Ask", more \\ %{}) do
     draft = %{
       "meta" => %{"name" => "Notices"},
       "triggers" => [%{"type" => "manual"}],
@@ -70,7 +70,7 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
           "group" => "main",
           "type" => "approval",
           "name" => name,
-          "settings" => %{"prompt" => "Go?", "answered_by" => asked}
+          "settings" => Map.merge(%{"prompt" => "Go?", "answered_by" => asked}, more)
         }
       ]
     }
@@ -109,6 +109,22 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
   end
 
   defp ids(people), do: MapSet.new(people, & &1.id)
+
+  test "each notice of an urgent card begins with that word", ctx do
+    card = card!(ctx, ["user:" <> ctx.named.id], "Ask", %{"urgent" => true})
+    :ok = Notices.given(%{card | given_to_id: ctx.named.id}, ctx.admin)
+    remind!(ctx, card)
+
+    assert Notification
+           |> Ash.Query.filter(user_id == ^ctx.named.id)
+           |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+           |> Enum.map(& &1.title)
+           |> Enum.sort() == [
+             "Urgent: a card was given to you",
+             "Urgent: a decision still waits for you",
+             "Urgent: a decision waits for you"
+           ]
+  end
 
   test "a new card and its reminder tell every person it names, and nobody else, in amber",
        ctx do
@@ -151,6 +167,28 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
 
     assert told(ctx, card, "automation:card:given") == ids([ctx.publisher])
     assert tones(ctx, card, "automation:card:given") == MapSet.new([:warn])
+  end
+
+  test "once a card is answered its unread notices go, and a read one stays", ctx do
+    other = card!(ctx)
+    card = card!(ctx)
+
+    {:ok, _given} =
+      MishkaAutomation.Scope.update(card, :give, %{to_id: ctx.publisher.id}, ctx.admin)
+
+    :ok = Notify.mark_all_read(ctx.named)
+
+    {:ok, _answered} =
+      MishkaAutomation.Scope.update(
+        card,
+        :answer,
+        %{answer: %{"answer" => "approved"}},
+        ctx.admin
+      )
+
+    assert told(ctx, card, "automation:card:new") == ids([ctx.named])
+    assert told(ctx, card, "automation:card:given") == ids([])
+    assert ctx.publisher.id in told(ctx, other, "automation:card:new")
   end
 
   test "a type the site turned off tells nobody; a person who turned it off is skipped", ctx do
@@ -209,7 +247,7 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
       assert remind!(ctx, ctx.second, ctx.now).reminders_sent == 1
 
       assert [many] = reminder(ctx, ctx.named)
-      assert many.title == "Decisions still wait for you"
+      assert many.title == "2 decisions wait for you"
       assert unmarked(many.body) == ctx.first.title <> " and others"
       assert many.link == "/admin/dashboard/automation/decisions"
 
@@ -279,8 +317,95 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
 
     test "once the time is over the next card's reminder reaches the person", ctx do
       remind!(ctx, ctx.first, ctx.now)
+      Notify.mark_all_read(ctx.named)
       remind!(ctx, ctx.second, DateTime.add(ctx.now, 31, :minute))
       assert [_first, _second] = reminder(ctx, ctx.named)
+    end
+
+    defp said(ctx, person),
+      do: for(row <- reminder(ctx, person), do: {row.title, unmarked(row.body), row.link})
+
+    # The database refuses each change of a row, and quotes the row's words and its person.
+    defp quoting_refusal! do
+      repo = Application.fetch_env!(:mishka_cms_core, :repo)
+
+      for sql <- [
+            """
+            CREATE FUNCTION refuse_notice() RETURNS trigger LANGUAGE plpgsql AS
+            $$ BEGIN RAISE EXCEPTION 'no % for %', NEW.body, NEW.user_id; END $$
+            """,
+            "CREATE TRIGGER refuse_notice BEFORE UPDATE ON cms_notifications FOR EACH ROW EXECUTE FUNCTION refuse_notice()"
+          ],
+          do: Ecto.Adapters.SQL.query!(repo, sql)
+    end
+
+    defp answer!(ctx, card) do
+      {:ok, _answered} =
+        MishkaAutomation.Scope.update(
+          card,
+          :answer,
+          %{answer: %{"answer" => "approved"}},
+          ctx.named
+        )
+    end
+
+    test "the next reminder takes the place of an unread one", ctx do
+      remind!(ctx, ctx.first, ctx.now)
+      remind!(ctx, ctx.second, DateTime.add(ctx.now, 31, :minute))
+      assert [_one] = reminder(ctx, ctx.named)
+    end
+
+    test "a reminder says how many wait after each answer, then goes", ctx do
+      third = card!(ctx, ["user:" <> ctx.named.id], "Third")
+      remind!(ctx, ctx.first, ctx.now)
+      remind!(ctx, ctx.second, ctx.now)
+
+      deck = "/admin/dashboard/automation/decisions"
+      assert said(ctx, ctx.named) == [{"3 decisions wait for you", "First and others", deck}]
+
+      one = {"A decision still waits for you", "Second", Notices.card_path(ctx.second)}
+      assert said(ctx, ctx.publisher) == [one]
+
+      answer!(ctx, ctx.first)
+      assert said(ctx, ctx.named) == [{"2 decisions wait for you", "Second and others", deck}]
+
+      answer!(ctx, third)
+      assert said(ctx, ctx.named) == [one]
+      assert said(ctx, ctx.publisher) == [one]
+
+      answer!(ctx, ctx.second)
+      assert {said(ctx, ctx.named), said(ctx, ctx.publisher)} == {[], []}
+    end
+
+    test "a reminder that was read stays as it is once its card is answered", ctx do
+      remind!(ctx, ctx.second, ctx.now)
+      :ok = Notify.mark_all_read(ctx.publisher)
+      answer!(ctx, ctx.second)
+      assert [%{title: "A decision still waits for you"}] = reminder(ctx, ctx.publisher)
+
+      assert [%{title: "A decision still waits for you", body: "First"}] =
+               reminder(ctx, ctx.named)
+    end
+
+    test "a refusal is one line in the log, without a card's title", ctx do
+      remind!(ctx, ctx.first, ctx.now)
+      quoting_refusal!()
+      log = ExUnit.CaptureLog.capture_log(fn -> answer!(ctx, ctx.first) end)
+
+      assert [_before, line] = String.split(log, "The unread reminders could not be settled: ")
+      assert line =~ "Postgrex.Error raise_exception"
+      refute log =~ "Second"
+      refute log =~ ctx.named.id
+      assert [{"2 decisions wait for you", "First and others", _deck}] = said(ctx, ctx.named)
+    end
+
+    test "with nobody reminded an answer costs one read more", ctx do
+      {_done, sources} =
+        MishkaAutomation.Test.Memory.queries_anywhere(fn ->
+          Notices.settle_reminders(ctx.site.id)
+        end)
+
+      assert [_one] = sources
     end
 
     test "a reminder the bell has yet to write counts too", ctx do

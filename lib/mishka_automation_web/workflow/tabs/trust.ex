@@ -21,7 +21,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
 
   "Lower it" is the page's (`lower`): a window with the new level and why; at level 1 it only
   says so. "Ask to go up" is the page's too (`raise`): the window that asks a person who may
-  raise it, when the rule holds, else what is missing in a toast. The evidence is measured from
+  raise it, when the rule holds, else what is missing in a toast. "Raise anyway" beside it is the
+  page's window too (`raise_anyway`, `MishkaAutomationWeb.Workflow.RaiseWindow`): for a master and the
+  site's owner, while the rule does not hold and no request is open, and it rests while the workflow is
+  failing. A publisher who is neither reads who may. The evidence is measured from
   its runs (`MishkaAutomationWeb.Workflow.Page.evidence/1`). Under it, read after the tab opened,
   how many of the changes its tools made the CMS verified (`MishkaAutomation.Receipts.counts/2`, one
   query, #84), only for a workflow that left a receipt, and how the checks on its steps went
@@ -30,11 +33,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
 
   The words of a level history entry (`entry_title/1`, `entry_note/2`, `entry_dot/1`) are
   `MishkaAutomationWeb.Trust.History`'s, shared with the builder's Level drawer
-  (`MishkaAutomationWeb.Builder.RunLog.Level`), which also reads `rows/0` and `cell_word/1`.
+  (`MishkaAutomationWeb.Builder.RunLog.Level`).
 
   ## Test ids
 
-  `workflow-trust`, `trust-level`, `trust-lower`, `trust-raise`, `trust-ladder-<n>`,
+  `workflow-trust`, `trust-level`, `trust-level-until` (while a raise runs), `trust-lower`, `trust-raise`, `trust-raise-anyway`,
+  `trust-raise-anyway-who` (who may, for a person who may not), `trust-ladder-<n>`,
   `trust-evidence`, `trust-checks`, `trust-check`, `trust-receipts`, `trust-step-checks`, `trust-group-levels`, `workflow-trust-requests`
   (the request table), `workflow-trust-matrix` (with `trust-cell` each, `data-current` on the
   workflow's level), `workflow-trust-budget` (`trust-change-budget`, `trust-budget-used`,
@@ -48,12 +52,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
-  alias MishkaAutomation.Workflow.Readable
+  alias MishkaAutomation.Workflow.{Readable, Trust}
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Budgets.{Cells, Form}
-  alias MishkaAutomationWeb.Trust.{History, Parts, Rules}
-  alias MishkaAutomationWeb.Workflow.{Page, StepChecks}
+  alias MishkaAutomationWeb.Trust.{History, Parts, Rules, When}
+  alias MishkaAutomationWeb.Workflow.{Page, RaiseWindow, StepChecks}
   alias MishkaCmsCoreWeb.Live.Admin.Panel
 
   @impl true
@@ -124,6 +128,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
       assign(assigns,
         may?: MishkaAutomation.Hooks.WorkflowPage.publisher?(assigns.context),
         evidence: Page.evidence(assigns.workflow),
+        anyway: RaiseWindow.offer(assigns.workflow, assigns.context.actor),
         group_levels: group_levels(assigns.workflow)
       )
 
@@ -145,6 +150,15 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
                   rule: Design.level(@workflow.level).rule
                 )}
               </h2>
+              <div
+                :if={@workflow.level_until}
+                class="mt-[3px] text-[12.5px] font-semibold text-[#3a382f]"
+                data-testid="trust-level-until"
+              >
+                {gettext("It has this level {$until}. Then it drops one level by itself.",
+                  until: When.until(@workflow.level_until, @workflow.site_id)
+                )}
+              </div>
               <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
                 {gettext(
                   "Freedom is earned from evidence. Going up needs a person, going down is instant."
@@ -171,8 +185,24 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
               >
                 {gettext("Ask to go up")}
               </Components.action_button>
+              <Components.action_button
+                :if={@anyway in [:open, :failing]}
+                variant={:danger_outline}
+                why={@anyway == :failing && Trust.failing_text()}
+                phx-click="raise_anyway"
+                data-testid="trust-raise-anyway"
+              >
+                {gettext("Raise anyway")}
+              </Components.action_button>
             </div>
           </div>
+          <p
+            :if={@may? and @anyway == :others}
+            class="m-0 mt-2 text-xs font-medium text-[#6f6d68]"
+            data-testid="trust-raise-anyway-who"
+          >
+            {gettext("Only a master or the site's owner may raise it without full evidence.")}
+          </p>
           <div class="mt-3.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div
               :for={level <- Design.levels()}
@@ -488,30 +518,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   defp matrix_class(:run), do: "bg-[#e9f6ef] text-[#177a53]"
   defp matrix_class(:after), do: "bg-[#17161a] text-white"
   defp matrix_class(_wait), do: "bg-[#fdf3dc] text-[#8a5a00]"
-
-  @doc """
-  What a run may do alone: each action with what it does at each level, from 1 to 4: `:alone`,
-  `:asks`, `:unsure` or `:never`.
-  """
-  @spec rows() :: [{String.t(), [:alone | :asks | :unsure | :never]}]
-  def rows do
-    [
-      {gettext("Read from the CMS"), [:alone, :alone, :alone, :alone]},
-      {gettext("Call a model"), [:alone, :alone, :alone, :alone]},
-      {gettext("Write a draft in the CMS"), [:asks, :alone, :alone, :alone]},
-      {gettext("Publish on the site"), [:asks, :asks, :unsure, :alone]},
-      {gettext("Send a message outside"), [:asks, :asks, :unsure, :alone]},
-      {gettext("Spend money or refund"), [:asks, :asks, :asks, :unsure]},
-      {gettext("Delete something"), [:never, :never, :never, :asks]}
-    ]
-  end
-
-  @doc "The words of one cell of `rows/0`."
-  @spec cell_word(:alone | :asks | :unsure | :never) :: String.t()
-  def cell_word(:alone), do: gettext("Runs alone")
-  def cell_word(:asks), do: gettext("Asks first")
-  def cell_word(:unsure), do: gettext("Asks when unsure")
-  def cell_word(:never), do: gettext("Never")
 
   @doc "The dot of a level history entry (`MishkaAutomationWeb.Trust.History.dot/1`)."
   @spec entry_dot(map()) :: String.t()

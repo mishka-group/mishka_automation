@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
   alias MishkaAutomation.Alert.{OnReceipts, Watch}
   alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaAutomationWeb.Helpers
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
 
@@ -386,8 +387,8 @@ defmodule MishkaAutomationWeb.Control.Alerts do
 
   defp maker_chip(%{user_id: id}, %{id: id}), do: {:mute, gettext("Made by you")}
 
-  defp maker_chip(%{user: %{} = maker}, _user),
-    do: {:mute, gettext("Made by {$name}", name: MishkaAutomation.People.display(maker))}
+  defp maker_chip(%{made_by_text: maker}, _user) when is_binary(maker),
+    do: {:mute, gettext("Made by {$name}", name: maker)}
 
   defp maker_chip(_alert, _user), do: {:mute, gettext("Made by someone who left")}
 
@@ -527,13 +528,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
   end
 
   defp clock(at, zone) do
-    local =
-      case DateTime.shift_zone(at, zone) do
-        {:ok, local} -> local
-        {:error, _zone} -> at
-      end
-
-    Calendar.strftime(local, "%d %b, %H:%M")
+    Localized.datetime(at, :MMMdHm, time_zone: zone)
   end
 
   @doc """

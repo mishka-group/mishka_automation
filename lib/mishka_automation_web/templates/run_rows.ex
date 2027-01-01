@@ -52,6 +52,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   alias MishkaAutomationWeb.Run.Table
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.Helpers
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaCmsCoreWeb.Templates.SiteCell
@@ -232,7 +233,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       </span>
       <span class={["text-xs font-medium text-[#6f6d68]", Components.card_mode(:cell)]}>
         <Components.card_label>{gettext("When")}</Components.card_label>
-        {ago(@record.inserted_at)}
+        {WorkflowParts.ago(@record.inserted_at)}
       </span>
       <span class={[
         "text-right text-[11px] whitespace-nowrap text-[#5c5a54]",
@@ -573,7 +574,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       </span>
       <span class={["text-xs font-medium text-[#6f6d68]", Components.card_mode(:cell)]}>
         <Components.card_label>{gettext("Started")}</Components.card_label>
-        {ago(@record.inserted_at)}
+        {WorkflowParts.ago(@record.inserted_at)}
       </span>
       <span class={[
         "text-right text-[11px] whitespace-nowrap text-[#5c5a54]",
@@ -743,26 +744,6 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   defp line_class(state) when state in [:wait, :budget, :needs], do: "text-[#a5691a]"
   defp line_class(state) when state in [:run, :timer], do: "text-[#4f4bcc]"
   defp line_class(_ended), do: "text-[#6f6d68]"
-
-  @doc false
-  def ago(%DateTime{} = at, now \\ DateTime.utc_now()) do
-    case DateTime.diff(now, at) do
-      seconds when seconds < 60 ->
-        gettext("now")
-
-      seconds when seconds < 3600 ->
-        gettext("{$count} min ago", count: div(seconds, 60))
-
-      seconds when seconds < 86_400 ->
-        gettext("{$count} h ago", count: div(seconds, 3600))
-
-      seconds ->
-        gettext(
-          ".input {$count :number}\n.match $count\none {{1 day ago}}\n* {{{$count} days ago}}",
-          count: div(seconds, 86_400)
-        )
-    end
-  end
 
   @doc false
   def started_by(%{started_by_text: text}, _me) when is_binary(text), do: text

@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
   alias MishkaAutomation.Hub.{Asked, Call, Caller, Catalog, Error, Servers, Tool}
   alias MishkaAutomation.Hub.Servers.{Definition, OAuthSignIn}
   alias MishkaAutomation.{HubCall, HubServer, Scope, Wait}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Test.OutsideServer
   alias MishkaCmsCore.Install.Extensions
 
@@ -954,9 +955,9 @@ defmodule MishkaAutomation.Hub.ServersTest do
       assert %{health: :unreachable, failures: 41, checks: [%{"outcome" => "missed"}, _]} = now
       assert_in_delta DateTime.diff(now.retry_at, DateTime.utc_now()), 3_600, 5
 
-      time = now.checked_at |> DateTime.add(60) |> Calendar.strftime("%H:%M:%S")
+      time = now.checked_at |> DateTime.add(60) |> SiteClock.text("%-d %b %Y, %H:%M", ctx.site.id)
       assert {:failed, off} = list(ctx)
-      assert off =~ "until #{time} UTC"
+      assert off =~ "until #{time}"
       again = Ash.get!(HubServer, server.id, authorize?: false, tenant: ctx.site.id)
       assert again.failures == 41
     end
@@ -964,8 +965,11 @@ defmodule MishkaAutomation.Hub.ServersTest do
     test "is refused at once within the server's own time to try again", ctx do
       server = away(ctx, %{try_again_after: 300})
       assert {:failed, off} = list(ctx)
-      time = server.checked_at |> DateTime.add(300) |> Calendar.strftime("%H:%M:%S")
-      assert off =~ "until #{time} UTC"
+
+      time =
+        server.checked_at |> DateTime.add(300) |> SiteClock.text("%-d %b %Y, %H:%M", ctx.site.id)
+
+      assert off =~ "until #{time}"
       assert requests() == []
     end
 

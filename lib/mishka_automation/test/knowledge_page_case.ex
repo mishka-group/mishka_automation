@@ -47,8 +47,9 @@ defmodule MishkaAutomation.Test.KnowledgePageCase do
 
   ## Opening a page
 
-  `open_knowledge/2,3,4` opens a page and waits for what it reads off its first paint
-  (`render_async/1` twice: the page's own reads, then the gervaz tables inside them):
+  `open_knowledge/2,3,4` opens a page and waits until it is done with what it reads off its first
+  paint, its own reads and those of the gervaz tables inside them
+  (`MishkaAutomation.Test.Case.settled/1`, which a test calls after a press too):
 
     * `open_knowledge(conn)` or `open_knowledge(conn, :knowledge, nil, scope: "project")`;
     * `open_knowledge(conn, :note, note)`: one note (a `MishkaAutomation.KnowledgeNote` or its id),
@@ -102,8 +103,7 @@ defmodule MishkaAutomation.Test.KnowledgePageCase do
         {:ok, view, _html} =
           live(conn, MishkaAutomation.Test.KnowledgePageCase.path(page, subject, opts))
 
-        _first = render_async(view)
-        {:ok, view, render_async(view)}
+        {:ok, view, view |> settled() |> render()}
       end
     end
   end

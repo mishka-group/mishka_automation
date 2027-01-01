@@ -277,7 +277,7 @@ defmodule MishkaAutomation.Spend.Page do
   those its price list prices only in part or not at all, the tool calls its agent made, the
   tokens it was asked (`tokens_in`, the cached ones too) and those of them read from a cache, the
   tokens it wrote, its cost, and its first calls (`calls`, oldest first, `more?` when there are
-  others).
+  others) without those of a coding agent, whose rows each stand for several.
   """
   @type step :: %{
           model_calls: non_neg_integer(),
@@ -308,7 +308,7 @@ defmodule MishkaAutomation.Spend.Page do
       )
 
     with {:ok, sums} <- Ash.aggregate(query, step_sums(), Spend.as_system(site_id, actor)),
-         {:ok, calls} <- first_calls(query, limit),
+         {:ok, calls} <- query |> Ash.Query.filter(kind != :agent) |> first_calls(limit),
          {:ok, tool_calls} <- agent_calls(type, run_id, step_id, site_id, actor) do
       {:ok,
        sums
@@ -623,42 +623,49 @@ defmodule MishkaAutomation.Spend.Page do
           refused: non_neg_integer()
         }
 
-  @doc """
-  Which calls of the kind `of_kind` are a provider's own on `site_id` (`provider/5`,
-  `job_calls/6`): `:every` call of the kind when it is the site's only provider of that kind, so
-  its numbers are the ones By model shows for the kind; else the calls to its models `model_ids`,
-  which tell two providers of one kind apart (a usage row names the kind, not the provider).
-  One count.
+  @typedoc """
+  A model provider whose calls are counted: its row's `id`, its `kind` and what of the calls that name
+  no provider are its own (`own/3`).
   """
-  @spec counted_models(String.t() | nil, String.t(), [String.t()]) :: :every | [String.t()]
-  def counted_models(nil, _of_kind, model_ids), do: model_ids
+  @type own :: %{id: String.t(), kind: String.t(), models: :every | [String.t()]}
 
-  def counted_models(site_id, of_kind, model_ids) do
+  @doc """
+  The provider `row_id` of the kind `of_kind` on `site_id` as its calls are counted (`provider/4`,
+  `job_calls/5`, `model_calls/5`). A usage row names its provider by the row's id, so two servers with
+  the same model never share a number. A sample or an older row names only the kind: `:every` such call
+  is the provider's when it is the site's only one of that kind, else the calls to its models
+  `model_ids`. One count.
+  """
+  @spec own(
+          String.t() | nil,
+          %{
+            required(:id) => String.t(),
+            required(:kind) => String.t(),
+            optional(atom()) => term()
+          },
+          [String.t()]
+        ) :: own()
+  def own(nil, %{id: id, kind: of_kind}, model_ids),
+    do: %{id: id, kind: of_kind, models: model_ids}
+
+  def own(site_id, %{id: id, kind: of_kind}, model_ids) do
     ModelProvider
     |> Ash.Query.filter(kind == ^of_kind)
     |> Ash.count!(authorize?: false, tenant: site_id)
     |> case do
-      1 -> :every
-      _none_or_many -> model_ids
+      1 -> %{id: id, kind: of_kind, models: :every}
+      _many -> %{id: id, kind: of_kind, models: model_ids}
     end
   end
 
   @doc """
-  The numbers of one model provider of `site_id` (`t:provider/0`): the calls of its kind `kind`
-  (a usage row names the provider's kind, `MishkaAutomation.Usage`), every one of them
-  (`:every`) or those to the models `model_ids` (`counted_models/3`). Two queries: the month's
+  The numbers of one model provider of `site_id` (`t:provider/0`), its `own` calls (`own/3`). Two
+  queries: the month's
   day lines (the spend, today's calls and the cache, with every model's beside them) and the
   usage rows of the last 7 days (the refusals, on the `(site_id, inserted_at)` index).
   """
-  @spec provider(
-          String.t() | nil,
-          String.t(),
-          :every | [String.t()],
-          map() | nil,
-          DateTime.t()
-        ) ::
-          provider()
-  def provider(site_id, of_kind, model_ids, actor, now \\ DateTime.utc_now()) do
+  @spec provider(String.t() | nil, own(), map() | nil, DateTime.t()) :: provider()
+  def provider(site_id, own, actor, now \\ DateTime.utc_now()) do
     today = Spend.today(site_id, now)
     %Date.Range{first: first, last: last} = Spend.days(site_id, {:month, today})
 
@@ -666,7 +673,7 @@ defmodule MishkaAutomation.Spend.Page do
       UsageDay
       |> reader(site_id, actor)
       |> Ash.Query.filter(kind in [:model, :knowledge, :eval] and day >= ^first and day <= ^last)
-      |> Ash.aggregate(provider_sums(of_kind, model_ids, today), Spend.as_system(site_id, actor))
+      |> Ash.aggregate(provider_sums(own, today), Spend.as_system(site_id, actor))
       |> Reads.counted()
 
     week =
@@ -675,7 +682,7 @@ defmodule MishkaAutomation.Spend.Page do
       |> Ash.Query.filter(
         inserted_at >= ^DateTime.add(now, -7, :day) and kind == :model and refused
       )
-      |> of_provider(of_kind, model_ids)
+      |> of_provider(own)
       |> Ash.aggregate([{:refused, :count}], Spend.as_system(site_id, actor))
       |> Reads.counted()
 
@@ -694,8 +701,8 @@ defmodule MishkaAutomation.Spend.Page do
     }
   end
 
-  defp provider_sums(of_kind, model_ids, today) do
-    mine = of_provider(UsageDay, of_kind, model_ids)
+  defp provider_sums(own, today) do
+    mine = of_provider(UsageDay, own)
     mine_today = Ash.Query.filter(mine, day == ^today)
     answers = Ash.Query.filter(mine, kind == :model)
 
@@ -712,31 +719,32 @@ defmodule MishkaAutomation.Spend.Page do
     ]
   end
 
-  # A provider's own calls, as `counted_models/3` answers them.
-  defp of_provider(query, of_kind, :every), do: Ash.Query.filter(query, provider == ^of_kind)
+  defp of_provider(query, %{id: id, kind: of_kind, models: :every}),
+    do:
+      Ash.Query.filter(
+        query,
+        provider_id == ^id or (is_nil(provider_id) and provider == ^of_kind)
+      )
 
-  defp of_provider(query, of_kind, model_ids),
-    do: Ash.Query.filter(query, provider == ^of_kind and model in ^model_ids)
+  defp of_provider(query, %{id: id, kind: of_kind, models: model_ids}),
+    do:
+      Ash.Query.filter(
+        query,
+        provider_id == ^id or
+          (is_nil(provider_id) and provider == ^of_kind and model in ^model_ids)
+      )
 
   @doc """
-  The calls of today on `site_id` of each job of `jobs` (their keys) to a provider of the kind
-  `kind`, every call of the kind or those to its models `model_ids` (`counted_models/3`), by job
-  key: one query of the usage rows of the last day (a day line does not keep the job), on the
+  The calls of today on `site_id` of each job of `jobs` (their keys) to a provider, its `own` calls
+  (`own/3`), by job key: one query of the usage rows of the last day (a day line does not keep the job), on the
   `(site_id, inserted_at)` index.
   """
-  @spec job_calls(
-          String.t() | nil,
-          String.t(),
-          :every | [String.t()],
-          [String.t()],
-          map() | nil,
-          DateTime.t()
-        ) ::
+  @spec job_calls(String.t() | nil, own(), [String.t()], map() | nil, DateTime.t()) ::
           %{String.t() => non_neg_integer()}
-  def job_calls(site_id, kind, model_ids, jobs, actor, now \\ DateTime.utc_now())
-  def job_calls(_site_id, _kind, _model_ids, [], _actor, _now), do: %{}
+  def job_calls(site_id, own, jobs, actor, now \\ DateTime.utc_now())
+  def job_calls(_site_id, _own, [], _actor, _now), do: %{}
 
-  def job_calls(site_id, of_kind, model_ids, jobs, actor, now) do
+  def job_calls(site_id, own, jobs, actor, now) do
     today = Spend.today(site_id, now)
 
     sums =
@@ -745,7 +753,7 @@ defmodule MishkaAutomation.Spend.Page do
       |> Ash.Query.filter(
         inserted_at >= ^DateTime.add(now, -26, :hour) and day == ^today and kind == :model
       )
-      |> of_provider(of_kind, model_ids)
+      |> of_provider(own)
       |> Ash.aggregate(
         jobs
         |> Enum.with_index()
@@ -762,22 +770,23 @@ defmodule MishkaAutomation.Spend.Page do
   end
 
   @doc """
-  The calls of today on `site_id` of each model of `model_ids` of a provider of the kind `kind`,
+  The calls of today on `site_id` of each model of `model_ids` of a provider, its `own` calls (`own/3`),
   by model id (the Provider page's Models tab): one query of today's day lines.
   """
-  @spec model_calls(String.t() | nil, String.t(), [String.t()], map() | nil, DateTime.t()) ::
+  @spec model_calls(String.t() | nil, own(), [String.t()], map() | nil, DateTime.t()) ::
           %{String.t() => non_neg_integer()}
-  def model_calls(site_id, kind, model_ids, actor, now \\ DateTime.utc_now())
-  def model_calls(_site_id, _kind, [], _actor, _now), do: %{}
+  def model_calls(site_id, own, model_ids, actor, now \\ DateTime.utc_now())
+  def model_calls(_site_id, _own, [], _actor, _now), do: %{}
 
-  def model_calls(site_id, of_kind, model_ids, actor, now) do
+  def model_calls(site_id, own, model_ids, actor, now) do
     today = Spend.today(site_id, now)
     ids = Enum.with_index(model_ids)
 
     sums =
       UsageDay
       |> reader(site_id, actor)
-      |> Ash.Query.filter(kind == :model and day == ^today and provider == ^of_kind)
+      |> Ash.Query.filter(kind == :model and day == ^today)
+      |> of_provider(own)
       |> Ash.aggregate(
         Enum.map(ids, fn {id, index} ->
           {Reads.key(:model, index), :sum,
@@ -791,9 +800,8 @@ defmodule MishkaAutomation.Spend.Page do
   end
 
   @doc """
-  The model calls of today (the site's day) of each of `providers` (`%{id:, kind:, models:}`, all of
-  `site_id`'s, their models by the provider's own id), by `id`: every call of the kind for the only
-  provider of it, else the calls to its models, as `counted_models/3` tells them apart. One query on
+  The model calls of today (the site's day) of each of `providers` (`t:own/0`, all of
+  `site_id`'s, their models by the provider's own id), by `id`, told apart as `own/3` does. One query on
   the day lines, none for no provider.
   """
   @spec provider_calls(String.t() | nil, [map()], map() | nil, DateTime.t()) :: %{
@@ -812,13 +820,9 @@ defmodule MishkaAutomation.Spend.Page do
       |> reader(site_id, actor)
       |> Ash.Query.filter(kind == :model and day == ^today)
       |> Ash.aggregate(
-        Enum.map(indexed, fn {%{kind: kind, models: models}, index} ->
-          every = Ash.Query.filter(UsageDay, provider == ^kind)
-
-          own =
-            if of_kind[kind] == 1, do: every, else: Ash.Query.filter(every, model in ^models)
-
-          {Reads.key(:provider, index), :sum, field: :calls, query: own}
+        Enum.map(indexed, fn {%{kind: kind} = provider, index} ->
+          own = if of_kind[kind] == 1, do: %{provider | models: :every}, else: provider
+          {Reads.key(:provider, index), :sum, field: :calls, query: of_provider(UsageDay, own)}
         end),
         Spend.as_system(site_id, actor)
       )

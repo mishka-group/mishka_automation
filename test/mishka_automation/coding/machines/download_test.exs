@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Coding.Machines.DownloadTest do
   end
 
   test "the release the pages offer is one this site takes work with" do
-    offered = Application.get_env(:mishka_automation, :runner_release) || "1000.0.0"
+    assert %{version: offered} = Download.released()
     refute Ready.old_runner?(%{version: offered})
   end
 end

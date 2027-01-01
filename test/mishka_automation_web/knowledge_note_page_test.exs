@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     ]
 
   alias MishkaAutomation.Knowledge.Reader
+  alias MishkaAutomation.Test.Leaving
   alias MishkaAutomationWeb.Knowledge.NoteTabs
 
   @draft %{
@@ -196,9 +197,7 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     embed!(ctx.site)
     assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
 
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
 
     assert piece_states(view) == ["embedded"]
     assert has_element?(view, "[data-testid=knowledge-note-number-pieces]", "all embedded")
@@ -236,6 +235,21 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     :ok = MishkaCmsCore.Accounts.AdminSite.keep(ctx.master, "all")
     {:ok, view, _html} = open_knowledge(ctx.master_conn, :note, note)
     assert has_element?(view, "[data-testid=knowledge-note-pick-site]")
+  end
+
+  test "Back to another tab asks over a typed edit", ctx do
+    note = note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn, :note, note, tab: "versions")
+    view |> element("[data-testid=knowledge-note-head-edit]") |> render_click()
+    form = "#knowledge-note-edit-window form"
+    view |> form(form) |> render_change(%{"form" => %{"title" => "Refunds"}})
+
+    Leaving.assert_window_held(
+      view,
+      "/admin/dashboard/automation/knowledge/notes/#{note.id}",
+      form <> " input[value=Refunds]",
+      patch: true
+    )
   end
 
   test "Edit validates its fields, keeps a new version and marks the old one old", ctx do
@@ -387,11 +401,16 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
   test "Mark it old asks, takes the note out of search, and Undo brings it back", ctx do
     note = note!(ctx, title: "Winter prices", text: "Ten off every plan in winter.")
     index!(ctx.site)
-    {_result, _run} = read_in_run(ctx, "winter prices")
+    {_result, run} = read_in_run(ctx, "winter prices")
 
     {:ok, view, _html} = open_knowledge(ctx.master_conn, :note, note, tab: "runs")
     render_async(view)
-    assert has_element?(view, "[data-testid=knowledge-note-read][data-outcome=read]")
+
+    assert view
+           |> element("[data-testid=knowledge-note-read][data-outcome=read]")
+           |> render()
+           |> unmarked() =~
+             "run #{MishkaAutomationWeb.Run.Words.number(run)}"
 
     view |> element("[data-testid=knowledge-note-head-old]") |> render_click()
     assert render(view) =~ "Mark this note old?"
@@ -486,10 +505,10 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     note = note!(ctx, title: "Site rule", text: "Every page has a title.")
     index!(ctx.site)
     {:ok, view, _html} = open_knowledge(ctx.site_admin_conn, :note, note, tab: "sharing")
-    render_async(view)
 
     answers =
       view
+      |> settled()
       |> render()
       |> LazyHTML.from_fragment()
       |> LazyHTML.query("[data-testid=knowledge-note-who]")

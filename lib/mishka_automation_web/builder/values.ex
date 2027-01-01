@@ -23,11 +23,22 @@ defmodule MishkaAutomationWeb.Builder.Values do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Builder.WorkflowInputs
   alias MishkaAutomation.{PipeKind, Plugins, Shapes}
   alias MishkaAutomation.StepType.Output
   alias MishkaAutomation.Workflow.Definition
   alias MishkaAutomationWeb.Builder.TriggerPart
   alias MishkaCmsBuilder.Graph
+
+  # An input's type in the words the values of a step are given in (`MishkaAutomation.StepType.Output`).
+  @input_kinds %{
+    "integer" => "number",
+    "float" => "number",
+    "boolean" => "true | false",
+    "multi_select" => "[…]",
+    "list" => "[…]",
+    "group" => "{…}"
+  }
 
   @typedoc "A value a step may read: who gives it, its path and the kind of its value."
   @type value :: %{
@@ -51,8 +62,9 @@ defmodule MishkaAutomationWeb.Builder.Values do
   end
 
   @doc """
-  The values the steps before the step `id` give, what the trigger started the run with first
-  (`input`) and the run's own number (`run.number`), then each earlier step's output values (its whole `output` when its type does not
+  The values the steps before the step `id` give: what the trigger started the run with first, each
+  input the workflow declares (`input.<name>`), all of it (`input`) and the run's own number
+  (`run.number`), then each earlier step's output values (its whole `output` when its type does not
   say what it holds).
   """
   @spec earlier(Graph.t(), String.t()) :: [value()]
@@ -69,7 +81,7 @@ defmodule MishkaAutomationWeb.Builder.Values do
         |> Enum.filter(fn {other, at} ->
           before?(other, at, {node, place, together?(graph, node)}, homes, before)
         end)
-        |> Enum.flat_map(fn {other, _at} -> given(other) end)
+        |> Enum.flat_map(fn {other, _at} -> declared(other, graph) ++ given(other) end)
         |> Enum.uniq_by(& &1.path)
 
       _none ->
@@ -93,6 +105,21 @@ defmodule MishkaAutomationWeb.Builder.Values do
   @doc "What the step `node` hands on: one value per field of its type's output, or its whole output."
   @spec gives(Graph.Node.t()) :: [value()]
   def gives(%Graph.Node{} = node), do: node |> given() |> Enum.map(&Map.put(&1, :from, nil))
+
+  # The inputs the workflow declares on its Workflow tab, as a run hands them on.
+  defp declared(node, graph) do
+    fields = graph |> WorkflowInputs.of() |> WorkflowInputs.fields()
+
+    for %{"name" => name} = field <- fields, name not in [nil, ""], TriggerPart.trigger?(node) do
+      %{
+        from: node.label,
+        from_id: nil,
+        path: "input." <> name,
+        kind: Map.get(@input_kinds, field["type"], "text"),
+        doc: field["help"] || field["label"]
+      }
+    end
+  end
 
   defp given(node) do
     case TriggerPart.trigger?(node) do

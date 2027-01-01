@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Settings.Providers do
   A provider is drawn as a map (`t:provider/0`): its slug as `id` (its page's address), or the
   kind's key for a kind the site has no row of yet (`row: nil`), whose page adds the row with its
   first key or address. A provider's spend, calls, refusals and cache hits are the usage rows'
-  (`MishkaAutomation.Spend.Page.provider/5`, #264).
+  (`MishkaAutomation.Spend.Page.provider/4`, #264).
 
   Every write goes through the rows' own actions as the person (`MishkaAutomation.Scope`): a site
   admin's on their site, a master's twin on the site they picked, so the rows' policies and
@@ -51,7 +51,7 @@ defmodule MishkaAutomation.Settings.Providers do
   `failed?` (its last test did not pass and leaves no model of it proved to work), `needs`,
   `address` (the host), `base_url`, `connection` (its first key's name), `keys` (its key rows,
   each with its connection) and `models` (`t:model/0`). Its numbers are the usage
-  rows' (`MishkaAutomation.Spend.Page.provider/5`), read by its page.
+  rows' (`MishkaAutomation.Spend.Page.provider/4`), read by its page.
   """
   @type provider :: map()
 
@@ -149,8 +149,9 @@ defmodule MishkaAutomation.Settings.Providers do
   end
 
   @doc """
-  What "Add a provider" offers on `site_id` beside `providers` (`list/1`'s): its providers that are
-  not connected yet, then each installed kind it has no row of.
+  What "Add a provider" offers beside `providers` (`list/1`'s): the ones that are not connected yet,
+  then each installed kind there is no row of. A kind at an address of its own is offered again and
+  again: a site may run one server for chat and another for speech.
   """
   @spec addable([provider()]) :: [provider()]
   def addable(providers) do
@@ -158,9 +159,29 @@ defmodule MishkaAutomation.Settings.Providers do
 
     Enum.reject(providers, & &1.on?) ++
       for module <- Plugins.all(:model_providers),
-          not MapSet.member?(kinds, Plugins.key(module)),
+          own_address?(module) or not MapSet.member?(kinds, Plugins.key(module)),
           do: kind(Plugins.key(module))
   end
+
+  defp own_address?(module), do: Plugins.values(module).needs in [:address, :both]
+
+  @doc "Whether `site_id` has a provider of `kind`, so the next one of it needs a name of its own. One query."
+  @spec any_of?(String.t() | nil, String.t()) :: boolean()
+  def any_of?(nil, _kind), do: false
+
+  def any_of?(site_id, of_kind) do
+    ModelProvider
+    |> Ash.Query.filter(kind == ^of_kind)
+    |> Ash.exists?(authorize?: false, tenant: site_id)
+  end
+
+  @doc """
+  Whether `provider` is one a person added at an address of its own, so it may be removed again
+  (`remove/2`). A hosted provider is turned off instead.
+  """
+  @spec removable?(provider()) :: boolean()
+  def removable?(%{row: %ModelProvider{}, needs: needs}), do: needs in [:address, :both]
+  def removable?(_provider), do: false
 
   defp loads,
     do: [
@@ -279,9 +300,18 @@ defmodule MishkaAutomation.Settings.Providers do
   defp first_key([%{connection_name: name} | _rest]) when not is_nil(name), do: to_string(name)
   defp first_key(_keys), do: nil
 
-  defp host(nil), do: nil
+  @doc """
+  The host of `url`, with its port when that is not the scheme's own: how a page names an address.
 
-  defp host(url) do
+      iex> MishkaAutomation.Settings.Providers.host("http://localhost:11434/v1")
+      "localhost:11434"
+      iex> MishkaAutomation.Settings.Providers.host("https://models.example.com/v1")
+      "models.example.com"
+  """
+  @spec host(String.t() | nil) :: String.t() | nil
+  def host(nil), do: nil
+
+  def host(url) do
     case URI.parse(url) do
       %URI{host: host, port: port, scheme: scheme} when is_binary(host) ->
         if URI.default_port(scheme) == port, do: host, else: "#{host}:#{port}"
@@ -661,6 +691,28 @@ defmodule MishkaAutomation.Settings.Providers do
   end
 
   @doc """
+  Removes `provider`, one at an address of its own (`removable?/1`), with its models as `actor`; its
+  usage rows and the connection of its key stay. `{:error, sentence}` says everything that uses it: the
+  jobs, the workflows whose steps name a model of it, and Knowledge.
+  """
+  @spec remove(map(), provider()) :: :ok | {:error, term()}
+  def remove(actor, %{row: row} = provider) do
+    with true <- removable?(provider) || {:error, :refused},
+         {:error, %{errors: [_ | _] = errors} = error} <- Scope.destroy(row, :destroy, actor) do
+      {:error, in_use(error, errors)}
+    end
+  end
+
+  defp in_use(%Ash.Error.Forbidden{} = error, _errors), do: error
+
+  defp in_use(error, errors) do
+    case for(%{field: :id} = each <- errors, uniq: true, do: said(each)) do
+      [] -> sentence(error)
+      uses -> Enum.join(uses, " ")
+    end
+  end
+
+  @doc """
   The words of each check of the conformance test (the `:ai_conformance` plugins), by key, as the
   Provider page names each check while the test runs.
   """
@@ -942,8 +994,8 @@ defmodule MishkaAutomation.Settings.Providers do
   end
 
   @doc """
-  Removes the model `model_id` of `provider` as `actor`; refused with the jobs' names while a job
-  uses it or falls back to it, `{:error, :refused}` when the provider has none of that id.
+  Removes the model `model_id` of `provider` as `actor`; refused with the names of the jobs that
+  use it or fall back to it and of the workflows with a step that names it, `{:error, :refused}` when the provider has none of that id.
   """
   @spec remove_model(map(), provider(), String.t()) :: :ok | {:error, term()}
   def remove_model(actor, provider, model_id) do
@@ -1200,7 +1252,7 @@ defmodule MishkaAutomation.Settings.Providers do
       )
 
   defp day(at),
-    do: at |> String.slice(0, 10) |> Date.from_iso8601!() |> Calendar.strftime("%-d %b")
+    do: at |> String.slice(0, 10) |> Date.from_iso8601!() |> Localized.date(:MMMd)
 
   defp conformance_words,
     do:

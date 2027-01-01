@@ -14,6 +14,7 @@ defmodule MishkaAutomation.WorkflowPageTest do
 
   alias MishkaAutomation.{Repo, Scope}
   alias MishkaAutomation.Resources.Validations.MayDelete
+  alias MishkaCmsCore.Localized
 
   @area "admin:dashboard:automation:workflow"
 
@@ -374,7 +375,7 @@ defmodule MishkaAutomation.WorkflowPageTest do
 
     test "inside the wait it says how many runs and the day it can be deleted", ctx do
       archived = archived_with_runs!(ctx, 2, 3)
-      until = archived.archived_at |> DateTime.add(90, :day) |> Calendar.strftime("%-d %b")
+      until = archived.archived_at |> DateTime.add(90, :day) |> Localized.date(:MMMd)
 
       assert {:error, error} =
                MishkaAutomation.destroy_workflow(archived, opts(ctx, ctx.publisher))

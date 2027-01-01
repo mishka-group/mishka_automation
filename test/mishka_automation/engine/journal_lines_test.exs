@@ -192,6 +192,10 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
 
     assert Lines.received(counts) == counts
 
+    # a count nobody filled in hides nothing
+    empty = %{"max_tokens" => nil, "judge_max_tokens" => ""}
+    assert Lines.received(empty) == empty
+
     # a text under a count's name may be anything, and a number under another name a PIN or a key
     for secret <- [
           %{"max_tokens" => "sk-live-1"},
@@ -206,6 +210,15 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
       [{name, _value}] = Map.to_list(secret)
       assert Lines.received(secret) == %{name => "[hidden]"}
       assert Lines.received([%{"deep" => secret}]) == [%{"deep" => %{name => "[hidden]"}}]
+    end
+  end
+
+  test "a passage is shown, and every name of a password is hidden" do
+    shown = %{"passage" => "Refunds take 14 days.", "passages" => ["One."], "passed" => 3}
+    assert Lines.received(shown) == shown
+
+    for name <- ~w(pass user_pass smtpPass passwd passcode passphrase password passage_token) do
+      assert Lines.received(%{name => "s3cret"}) == %{name => "[hidden]"}
     end
   end
 

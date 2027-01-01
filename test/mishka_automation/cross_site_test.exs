@@ -125,6 +125,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     MishkaAutomation.AnswerChange,
     MishkaAutomation.StartCount,
     MishkaAutomation.GatheredEvent,
+    MishkaAutomation.Arrival,
     MishkaAutomation.HubClaim,
     MishkaAutomation.SpendHold
   ]
@@ -323,6 +324,13 @@ defmodule MishkaAutomation.CrossSiteTest do
       tenant: site.id,
       authorize?: false
     )
+
+    {:ok, _counted} =
+      MishkaAutomation.Arrivals.count(
+        %{site_id: site.id, workflow_id: workflow.id, run_id: run.id, step_id: "look"},
+        %{door: "github", place: "octo-org/site", writer: "ada", thing: "12"},
+        %{writer: 5, place: 30}
+      )
 
     Ash.create!(
       MishkaAutomation.StartCount,
@@ -768,6 +776,15 @@ defmodule MishkaAutomation.CrossSiteTest do
         site.id
       )
 
+    # A note that waits for a person, so no read of the waiting ones is empty here.
+    MishkaAutomation.Test.Knowledge.note!(site_memory,
+      title: "Waits",
+      scope: :site,
+      text: "A person looks at it first.",
+      hold: "A person looks first.",
+      actor: admin
+    )
+
     # Its item and vector too, made here so no later site's jobs make them after the rows are read.
     MishkaAutomation.Test.Knowledge.index!(site)
     MishkaAutomation.Test.Knowledge.embed!(site)
@@ -867,7 +884,7 @@ defmodule MishkaAutomation.CrossSiteTest do
 
     {:ok, hello} =
       MishkaAutomation.Coding.Machines.Hello.builder(%{
-        "version" => "0.3.0",
+        "version" => "0.0.1",
         "agents" => ["claude_code"],
         "boxes" => []
       })
@@ -889,6 +906,14 @@ defmodule MishkaAutomation.CrossSiteTest do
       "settings" => %{"task" => "Tidy up.", "machine" => machine.id}
     }
 
+    asks = %{
+      "id" => "asks",
+      "type" => "ai.generate",
+      "name" => "Asks",
+      "group" => "main",
+      "settings" => %{"prompt" => "Write.", "model_id" => opus.id}
+    }
+
     holding =
       create_workflow!(
         %{
@@ -897,7 +922,7 @@ defmodule MishkaAutomation.CrossSiteTest do
             "meta" => %{"name" => "Holding"},
             "triggers" => [%{"type" => "manual"}],
             "groups" => [%{"key" => "main", "name" => "Main"}],
-            "steps" => [step]
+            "steps" => [step, asks]
           }
         },
         opts
@@ -1043,10 +1068,12 @@ defmodule MishkaAutomation.CrossSiteTest do
       sign_in: world.sign_in,
       key_hash: world.machine.key_hash,
       machine: world.machine.id,
+      models: [world.opus.id],
       user_id: world.admin.id,
       server_ids: [world.server.id],
       memory_id: world.site_memory.id,
       note_id: world.note.id,
+      note_ids: Enum.map(rows[MishkaAutomation.KnowledgeNote], & &1.id),
       item_id: hd(rows[MishkaAutomation.KnowledgeItem]).id,
       suite_id: world.eval_suite.id,
       work_id: hd(rows[MishkaAutomation.BulkWork]).id
@@ -1085,6 +1112,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     trigger_types: ["manual"],
     every: true,
     only_mine: false,
+    only_urgent: false,
     q: "Every",
     per_state: 5,
     workflow_level: 1,
@@ -1106,6 +1134,7 @@ defmodule MishkaAutomation.CrossSiteTest do
   end
 
   defp value(:id, resource, world), do: {:ok, hd(world.rows[resource]).id}
+  defp value(:ids, resource, world), do: {:ok, Enum.map(world.rows[resource], & &1.id)}
   defp value(:run_id, EvalResult, world), do: {:ok, world.eval_run.id}
   defp value(name, _resource, world) when is_map_key(world.ids, name), do: {:ok, world.ids[name]}
   defp value(name, _resource, _world) when is_map_key(@plain, name), do: {:ok, @plain[name]}
@@ -1206,11 +1235,14 @@ defmodule MishkaAutomation.CrossSiteTest do
                &Enum.flat_map(reads(&1), fn action -> missing(&1, action, ctx.a) end)
              )
 
-    # The machine of site A is one a workflow there names, so another site is kept from a real row.
+    # A workflow of site A names its machine and its model, so another site is kept from a real row.
     assert {:ok, [%{id: held}]} =
              read(Workflow, :holding_machine, %{machine: ctx.a.machine.id}, ctx.a.opts)
 
     assert held == ctx.a.holding.id
+
+    assert {:ok, [%{id: ^held}]} =
+             read(Workflow, :holding_model, %{models: [ctx.a.opus.id]}, ctx.a.opts)
 
     for tenant <- [ctx.b.site.id, nil],
         resource <- tenant_resources(),
@@ -1634,6 +1666,16 @@ defmodule MishkaAutomation.CrossSiteTest do
            fresh(home, Workflow, home.workflow.id),
            :update_settings,
            %{owner_id: there.helper.id},
+           actor
+         )
+       end},
+      {Workflow, [:update_settings, :master_update_settings],
+       "has a person of another site answer the cards",
+       fn actor, home, there ->
+         Scope.update(
+           fresh(home, Workflow, home.workflow.id),
+           :update_settings,
+           %{answered_by: [there.helper.id]},
            actor
          )
        end},
@@ -2508,6 +2550,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.RefusedStreak, :refused},
     {MishkaAutomation.AnswerChange, :began},
     {MishkaAutomation.StartCount, :add},
+    {MishkaAutomation.Arrival, :count},
+    {MishkaAutomation.Arrival, :take},
     {MishkaAutomation.StartCount, :told},
     {MishkaAutomation.GatheredEvent, :hear},
     {MishkaAutomation.GatheredEvent, :gathered},
@@ -2553,6 +2597,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {CodingFile, :write},
     {CodingLine, :write},
     {CodingMessage, :hint},
+    {CodingMessage, :sent_back},
     {CodingMessage, :ask},
     {CodingMessage, :answer},
     # A round of checks is opened by the hand-in of its agent, and made again by the task's own
@@ -2561,8 +2606,9 @@ defmodule MishkaAutomation.CrossSiteTest do
     {CodingSubmit, :rerun},
     {CodingSubmit, :send_out},
     {CodingTask, :claim},
-    # A step makes its own task, for the run's own site.
+    # A step makes its own task, and a try on Evals too, each for the run's own site.
     {CodingTask, :for_step},
+    {CodingTask, :for_eval},
     {HubCall, :log},
     {MishkaAutomation.HubClaim, :start},
     {MishkaAutomation.HubClaim, :wait},

@@ -98,8 +98,8 @@ defmodule MishkaAutomationWeb.SidebarMenu do
     "automation.bots" => @bots_area
   }
 
-  # The design's own icon of an entry a phone shows one for, and of Automation itself. `icon` is the
-  # nearest heroicon, for a core that draws no path.
+  # The design's own icon of an entry a phone shows one for, and of Automation itself (`icon_path`).
+  # `icon` is the nearest heroicon.
   @glyphs %{
     "automation" => "flow",
     "automation.overview" => "grid",

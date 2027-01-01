@@ -13,7 +13,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   of every site. A master sees each card's site, and narrows the deck by site (on All sites only)
   and by workflow (`MishkaAutomation.Decisions.DeckForm`, `?site=&workflow=`); someone who reads
   more than the cards that name them switches between "Everything I can see" and "Assigned to me"
-  (`?mine=1`), and the tab counts follow it (#124). A deck so narrowed to nothing says what
+  (`?mine=1`), and the tab counts follow it (#124). Anyone narrows it to the cards marked Urgent
+  (`?urgent=1`), which carry that word in the list and on the card. A deck so narrowed to nothing says what
   narrowed it ("Nothing assigned to you", "No card matches this site and workflow"), never that
   nothing waits, and "See every card" opens the same tab with no pick. An MCP hub card whose call
   acts as someone with more rights than the reader, such as a master's card on a site admin's
@@ -50,9 +51,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   answered card stays in the list for a moment (`@settle_ms`) in the answer's colour, green for
   Approved and rose for Rejected, with a check and the word; the card's side says the same in a
   short success state. Then the card fades and folds out of the list (`phx-remove`, in the
-  browser) and the page opens the next waiting card, the one of the same site and workflow first,
-  then the same site, then any, under a label that says it is another card ("Next waiting card ·
-  1 of 672", and its site on All sites). With no card left it says "Nothing waiting". An answer
+  browser) and the page opens the next waiting card, the one of the same run first, then of the same
+  site and workflow, then the same site, then any, under a label that says it is another card ("Next
+  waiting card · 1 of 672", and its site on All sites). A run often asks again a moment later: its
+  card then takes the place of the one the page opened by itself, for `@run_asks_ms` and only while
+  the person has pressed and typed nothing. With no card left it says "Nothing waiting". An answer
   that fails leaves the page on its card with the error in a toast. A card answered by someone
   else shows the same state and goes the same way (live, below). Under `prefers-reduced-motion`
   the state shows and the page moves on with no motion.
@@ -96,13 +99,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.decisions")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :card})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   require Ash.Query
 
   alias MishkaAutomation.CardClass
-  alias MishkaAutomation.Decisions.{AnswerForm, Audience, ChangesForm, DeckForm, GiveForm, People}
+  alias MishkaAutomation.Decisions.{AnswerForm, ChangesForm, DeckForm, GiveForm, People}
   alias MishkaAutomation.Decisions.{Card, CardForm, NamedRecords, RejectForm, RulesForm, Settings}
+  alias MishkaAutomation.Engine.CoveredWrites
   alias MishkaAutomation.Hub.AskedCard
   alias MishkaAutomation.Knowledge.ShareCard
   alias MishkaAutomation.Resources.Changes.KnowledgeShareUndo
@@ -111,6 +116,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Resources.Validations.MayTakeBack
   alias MishkaAutomation.{Scope, Topics}
   alias MishkaAutomation.Settings.Features
+  alias MishkaAutomation.StepType.Recover
   alias MishkaAutomation.Wait
   alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
@@ -126,14 +132,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   }
 
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
-  alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.{PersonLink, RecordSite, Routes}
+  alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCore.Runtime.Media.Derivatives
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.{Errors, Toast}
 
   @page MishkaAutomation.Events.decisions_page()
@@ -148,6 +158,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   @open_page 50
   @answered_event [:mishka_cms, :automation_card, :answered]
   @settle_ms 700
+  @run_asks_ms 5_000
   @pubsub MishkaCmsCore.PubSub
 
   @impl true
@@ -166,12 +177,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> assign(window_card: nil, answerers: [], rules: nil, round: 0)
       |> assign(settling: %{}, shown_answer: MapSet.new(), held: nil, arrived: nil)
       |> Press.guard(nil)
-      |> Windows.attach(start_over: :round)
+      |> Windows.attach(start_over: :round, inline: ["question-"])
+      |> Leave.attach(params: ["tab", "card"], changed?: &answer_typed?/1)
       |> Press.attach(&opened_for(&1.window_card))
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&topics/1)
       |> assign(:followed_run, nil)
       |> attach_hook(:decisions_run, :after_render, &follow_run/1)
+      |> attach_hook(:decisions_run_asks, :after_render, &run_asks/1)
+      |> attach_hook(:decisions_pressed, :handle_event, fn _event, _params, socket ->
+        {:cont, let_run_go(socket)}
+      end)
 
     {:ok, new_socket}
   end
@@ -193,6 +209,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         assign(socket, :followed_run, run_id)
     end
   end
+
+  # The run of the answer asked again (`open_run_card/2`), told once: the page is drawn again and again
+  # while the card waits.
+  defp run_asks(
+         %{assigns: %{arrived: %{run_id: run_id}, deck: %{ok?: true, loading: nil}}} = socket
+       ) do
+    case Enum.find(socket.assigns.deck.result.cards, &asks_for?(&1, run_id)) do
+      nil ->
+        socket
+
+      card ->
+        send(self(), {:run_asks, socket.assigns.arrived.id, card.id})
+        let_run_go(socket)
+    end
+  end
+
+  defp run_asks(socket), do: socket
+
+  defp asks_for?(%{state: :open, run_id: run_id}, run_id), do: true
+  defp asks_for?(_card, _run_id), do: false
+
+  defp let_run_go(%{assigns: %{arrived: %{run_id: _run_id} = arrived}} = socket),
+    do: assign(socket, :arrived, Map.delete(arrived, :run_id))
+
+  defp let_run_go(socket), do: socket
 
   defp run_topics(nil), do: []
   defp run_topics(run_id), do: Topics.run_row(run_id)
@@ -249,7 +290,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp arrived(_arrived, _card_id, _tab), do: nil
 
   # The deck's picks in the address, as the page keeps them: `site` for a master on All sites,
-  # `workflow` for a master, `mine` for someone who reads more than the cards that name them.
+  # `workflow` for a master, `mine` for someone who reads more than the cards that name them, and
+  # `urgent` for anyone.
   # Anything else, or an id that is not one, is dropped.
   defp picks(assigns, params) do
     %{current_user: user, master?: master?, reads_all?: reads_all?} = assigns
@@ -257,7 +299,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     %{
       "site" => is_nil(user.site_id) && Helpers.uuid(params["site"]),
       "workflow" => master? && Helpers.uuid(params["workflow"]),
-      "mine" => reads_all? && params["mine"] == "1" && "1"
+      "mine" => reads_all? && params["mine"] == "1" && "1",
+      "urgent" => params["urgent"] == "1" && "1"
     }
     |> Map.reject(fn {_key, value} -> value in [nil, false] end)
   end
@@ -349,8 +392,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   # The card as `user` reads it: what is read for them with it, such as the note a share's card asks
-  # about, stands on its decision. The deck draws it, and a press is compared with it (`Press`).
-  defp as_read(card, user), do: ShareCard.with_note(card, CardForm.everywhere(user))
+  # about or what a yes also lets through, stands on its decision. The deck draws it, and a press is
+  # compared with it (`Press`).
+  defp as_read(card, user) do
+    person = CardForm.everywhere(user)
+    card |> ShareCard.with_note(person) |> CoveredWrites.as_read_by(person)
+  end
 
   # A card opened by its address is read where the person may answer it: a master's on every site,
   # whatever site they picked. The card names its site.
@@ -364,7 +411,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     %{
       site_id: picks["site"],
       workflow_id: picks["workflow"],
-      only_mine: picks["mine"] == "1"
+      only_mine: picks["mine"] == "1",
+      only_urgent: picks["urgent"] == "1"
     }
   end
 
@@ -391,7 +439,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   # What the page draws of a card, and its group and its end, by which its place in the deck is counted.
   defp loads(opts) do
-    person = Audience.args(opts[:actor])
+    person = DeckOrder.args(opts[:actor])
     Parts.run_loads() ++ [deck_group: person, deck_end: person]
   end
 
@@ -475,7 +523,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp people(card, actor) do
     for user <- People.shown(card) do
       name = MishkaAutomation.People.shown(user, actor)
-      %{id: user.id, name: name, page?: user.site_id == card.site_id}
+      page = if user.site_id == card.site_id, do: PersonLink.path(user.id, name, actor)
+      %{id: user.id, name: name, page: page}
     end
   end
 
@@ -603,8 +652,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     |> Ash.Query.filter(id == ^id)
     |> Ash.read_one()
     |> case do
-      {:ok, %{stopped_by_id: by} = run} ->
-        %{run: run, stopped_by: by && MishkaAutomation.People.by_id([by], actor)[by][:name]}
+      {:ok, %{} = run} ->
+        %{run: run, stopped_by: RunPage.stopped_by(run, actor)}
 
       _not_theirs ->
         %{run: nil, stopped_by: nil}
@@ -651,12 +700,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   @impl true
   def handle_event("tab", %{"tab" => tab}, socket),
-    do: {:noreply, push_patch(socket, to: address(socket.assigns.picks, %{"tab" => tab}))}
+    do: {:noreply, Leave.open(socket, address(socket.assigns.picks, %{"tab" => tab}))}
 
   def handle_event("pick", %{"id" => id}, socket) do
     tab = socket.assigns.tab && socket.assigns.tab.key
     to = address(socket.assigns.picks, %{"tab" => tab, "card" => id})
-    {:noreply, push_patch(socket, to: to)}
+
+    case chosen_open(socket.assigns) do
+      ^id -> {:noreply, push_patch(socket, to: to)}
+      _another -> {:noreply, Leave.open(socket, to)}
+    end
   end
 
   def handle_event("choose", %{"option" => value}, socket),
@@ -733,6 +786,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_event("answer", params, socket),
     do: with_read_card(socket, params, &answer(socket, &1, answer_of(&1, socket.assigns.choice)))
 
+  def handle_event("recover", %{"answer" => "stop"} = params, socket) do
+    with_read_card(
+      socket,
+      params,
+      &Ask.ask(socket, Parts.stop_question(), &1, "do_recover_stop", pressed(&1, params))
+    )
+  end
+
+  def handle_event("recover", %{"answer" => way} = params, socket),
+    do: with_read_card(socket, params, &recover(socket, &1, way, %{}))
+
+  def handle_event("do_recover_stop", params, socket),
+    do: with_read_card(socket, params, &recover(socket, &1, "stop", params))
+
   # A card whoever may answer it can only close: its note is gone, or only the person it acts as may
   # read what it is about.
   def handle_event("close_card", params, socket) do
@@ -784,14 +851,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_event("card_action", %{"key" => key} = params, socket),
     do: {:noreply, PageParts.handle(socket.assigns.card_actions, key, socket, params)}
 
+  def handle_event("do_answer", %{"id" => id, "answer" => %{} = form}, socket),
+    do: with_card(socket, id, &answer(socket, &1, form))
+
   ## Reminders and end times
 
   def handle_event("open_rules", _params, socket) do
-    rules = Settings.get(socket.assigns.current_user.site_id)
+    %{site_id: site_id} = socket.assigns.current_user
+    rules = site_id |> Settings.get() |> RulesForm.defaults()
 
     new_socket =
       socket
-      |> assign(:rules, RulesForm.defaults(rules))
+      |> assign(:rules, Map.put(rules, :sources, Settings.sources(site_id)))
       |> update(:round, &(&1 + 1))
       |> Windows.open(@rules)
 
@@ -831,6 +902,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   def handle_info({:card_guard_over, id}, socket), do: {:noreply, Press.over(socket, id)}
 
+  def handle_info({:run_asks, open_id, id}, socket),
+    do: {:noreply, open_run_card(socket, open_id, id)}
+
+  def handle_info({:let_run_go, id}, %{assigns: %{arrived: %{id: id}}} = socket),
+    do: {:noreply, let_run_go(socket)}
+
   def handle_info({:folded, id}, socket) do
     case Map.fetch(socket.assigns.settling, id) do
       {:ok, %{phase: :leaving} = entry} -> {:noreply, fold_away(socket, id, entry)}
@@ -842,11 +919,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     tab = socket.assigns.tab && socket.assigns.tab.key
     picks = Map.put(socket.assigns.picks, pick, id)
     picks = if pick == "site", do: Map.delete(picks, "workflow"), else: picks
-    {:noreply, push_patch(socket, to: address(picks, %{"tab" => tab}))}
+    {:noreply, Leave.open(socket, address(picks, %{"tab" => tab}))}
   end
 
-  def handle_info({:form_saved, :create, %AnswerForm{card_id: id, answer: form}}, socket),
-    do: with_card(socket, id, &answer(socket, &1, form))
+  # A date long past may be a slip of the year: the answer is held until the person says it is meant.
+  def handle_info({:form_saved, :create, %AnswerForm{card_id: id, answer: form}}, socket) do
+    with_card(socket, id, fn card ->
+      case AnswerForm.long_past(card, form) do
+        [] ->
+          answer(socket, card, form)
+
+        past ->
+          params = %{"id" => id, "answer" => form}
+          Ask.ask(socket, Parts.past_question(past), card, "do_answer", params)
+      end
+    end)
+  end
 
   def handle_info({:form_saved, :create, %RejectForm{} = done}, socket) do
     words = rejected_text(socket.assigns.window_card)
@@ -1183,6 +1271,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp chosen_run_state(_socket), do: nil
 
+  # An answer typed for a card that was answered or ended meanwhile is no longer drawn.
+  defp answer_typed?(%{dirty_inline: dirty} = assigns),
+    do: MapSet.member?(dirty, "question-#{chosen_open(assigns)}")
+
+  defp chosen_open(%{deck: %{ok?: true, result: %{chosen: %{state: :open, id: id}}}}), do: id
+  defp chosen_open(_assigns), do: nil
+
   defp open_next(socket, _answered, nil) do
     socket
     |> assign(:arrived, :empty)
@@ -1193,13 +1288,39 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     arrived = %{id: next.id, same_site?: next.site_id == answered.site_id}
 
     socket
-    |> assign(:arrived, arrived)
+    |> assign(:arrived, Map.merge(arrived, awaited_run(answered, next)))
     |> Press.guard(next.id)
     |> push_patch(
       to: address(socket.assigns.picks, %{"tab" => "waiting", "card" => next.id}),
       replace: true
     )
   end
+
+  # The run whose next card the page still waits for: the answered card's, when what opens is not of it.
+  defp awaited_run(%{run_id: run_id}, %{run_id: run_id}), do: %{}
+
+  defp awaited_run(%{run_id: run_id}, %{id: id}) when is_binary(run_id) do
+    Process.send_after(self(), {:let_run_go, id}, run_asks_ms())
+    %{run_id: run_id}
+  end
+
+  defp awaited_run(_answered, _next), do: %{}
+
+  defp run_asks_ms,
+    do: Application.get_env(:mishka_automation, :decision_run_asks_ms, @run_asks_ms)
+
+  # The answered run's next card in the place of `open_id`, which the page opened by itself. What the
+  # person has begun there, or opened since, stays.
+  defp open_run_card(%{assigns: %{arrived: %{id: open_id}}} = socket, open_id, id) do
+    with false <- answer_typed?(socket.assigns),
+         %{} = card <- Enum.find(shown_cards(socket), &(&1.id == id and &1.state == :open)) do
+      open_next(socket, card, card)
+    else
+      _begun_or_gone -> socket
+    end
+  end
+
+  defp open_run_card(socket, _open_id, _id), do: socket
 
   # The deck without a card the page has let go, so it does not come back for the moment before
   # the deck's own read follows the answer.
@@ -1290,21 +1411,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp error_text(_error), do: gettext("This card could not be answered.")
 
-  # The waiting card to open after `answered`: the one of the same site and workflow first, then
-  # of the same site, then the first of any. A card still showing its own answer is not one.
+  # The waiting card to open after `answered`: the one of the same run first, then of the same site
+  # and workflow, then of the same site, then the first of any. A card still showing its own answer
+  # is not one.
   defp next_card(socket, answered, answered_id) do
     case socket.assigns.deck do
       %{ok?: true, result: %{cards: cards}} ->
         waiting = Enum.filter(cards, &(&1.state == :open and &1.id != answered_id))
         waiting = Enum.reject(waiting, &Map.has_key?(socket.assigns.settling, &1.id))
 
-        Enum.find(waiting, &(same_site?(&1, answered) and same_workflow?(&1, answered))) ||
+        Enum.find(waiting, &same_run?(&1, answered)) ||
+          Enum.find(waiting, &(same_site?(&1, answered) and same_workflow?(&1, answered))) ||
           Enum.find(waiting, &same_site?(&1, answered)) || List.first(waiting)
 
       _unread ->
         nil
     end
   end
+
+  defp same_run?(%{run_id: run_id}, %{run_id: run_id}) when is_binary(run_id), do: true
+  defp same_run?(_card, _answered), do: false
 
   defp same_site?(%{site_id: site}, %{site_id: site}), do: true
   defp same_site?(_card, _answered), do: false
@@ -1335,6 +1461,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp back_words(%{given_by_id: id}, %{id: id}), do: gettext("The card is only yours again.")
   defp back_words(_card, _user), do: gettext("The card is no longer given to anyone.")
+
+  # The card of a failed group takes one of its own three ways.
+  defp recover(socket, card, way, params) do
+    case way in Recover.ways() do
+      true ->
+        answered(socket, card, Parts.recover_answer(way, params), fn ->
+          Recover.then_line(way) <> "."
+        end)
+
+      false ->
+        socket
+    end
+  end
 
   defp answer(socket, _card, nil),
     do: Toast.push(socket, :warn, gettext("Pick one of the three answers first."))
@@ -1454,6 +1593,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # that nothing waits anywhere: cards outside the picks may well wait.
   defp narrowed?(picks), do: map_size(picks) > 0
 
+  defp narrowed_title(%{"urgent" => "1"}), do: gettext("No urgent card here")
   defp narrowed_title(%{"mine" => "1"}), do: gettext("Nothing assigned to you")
 
   defp narrowed_title(%{"site" => _site, "workflow" => _workflow}),
@@ -1461,6 +1601,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp narrowed_title(%{"workflow" => _workflow}), do: gettext("No card matches this workflow")
   defp narrowed_title(_picks), do: gettext("No card matches this site")
+
+  defp pick_class(on?) do
+    [
+      "inline-flex min-h-7 items-center whitespace-nowrap border-0 border-b-2 border-solid px-0.5 text-[11.5px] font-bold leading-[normal] no-underline pointer-coarse:min-h-11",
+      if(on?,
+        do: "border-[#5b57d6] text-[#17161a]",
+        else: "border-transparent text-[#6f6d68] hover:text-[#17161a]"
+      )
+    ]
+  end
 
   defp narrowed_text, do: gettext("Only the cards that match what you picked show here.")
 
@@ -1522,10 +1672,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp none_text(tab, deck, picks, card_id, user) do
     cond do
-      deck.ended -> ended_text(deck.ended, user)
-      is_binary(card_id) -> gettext("It is gone, or it is not yours to answer.")
-      none_narrowed?(deck, picks) -> narrowed_text()
-      true -> none_text(tab, deck)
+      deck.ended ->
+        ended_text(deck.ended, user)
+
+      is_binary(card_id) ->
+        RecordSite.why(user, gettext("It is gone, or it is not yours to answer."))
+
+      none_narrowed?(deck, picks) ->
+        narrowed_text()
+
+      true ->
+        none_text(tab, deck)
     end
   end
 
@@ -1635,7 +1792,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         count - 1
       )
 
-  defp count_words(count), do: to_string(count)
+  defp count_words(count), do: Localized.number(count)
 
   defp within(seconds) when seconds < 60,
     do:
@@ -1657,11 +1814,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp lately_cols,
     do: "grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_150px_170px_70px_minmax(0,1.4fr)]"
-
-  defp lately_entry(%{state: state} = card) when state in [:expired, :taken_back, :cancelled],
-    do: Parts.state_entry(card)
-
-  defp lately_entry(card), do: Parts.answer_entry(card.answer_kind)
 
   # Why a cancelled card ended stands beside it, under "Then".
   defp via(%{state: :cancelled}), do: nil
@@ -1685,6 +1837,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp lately_waited(card), do: Parts.waited(card.waited_seconds)
 
+  # `until` is when it ended: what takes a card back or ends it writes the moment there.
   # A card an extension asked holds no call.
   defp never_answered(%{decision: %{"withdrawn" => _why}}, times),
     do: gettext("It ended {$ago}, after {$waited}. Nobody has to answer it any more.", times)
@@ -1729,7 +1882,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     do: if(drawer_title(drawer) == card.title, do: made_by(card), else: said_by(card))
 
   defp drawer_sub({:card, %{state: :answered, answered_by_id: me} = card}, me),
-    do: gettext("Answered by you {$ago}", ago: Parts.ago(card.answered_at))
+    do: gettext("Answered by you {$ago}", ago: WorkflowParts.ago(card.answered_at))
 
   defp drawer_sub({:card, card}, _me), do: made_by(card)
   defp drawer_sub(_none, _me), do: ""
@@ -1861,7 +2014,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       <Components.drawer_section title={gettext("What happened")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f] [overflow-wrap:anywhere]">
           {lately_then(@card)}. {never_answered(@card,
-            ago: Parts.ago(@card.until),
+            ago: WorkflowParts.ago(@card.until),
             waited: Parts.waited(@card.until && DateTime.diff(@card.until, @card.inserted_at))
           )}
         </p>
@@ -1886,7 +2039,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       <Components.drawer_section title={gettext("What happened")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f]">
           {gettext("Nobody answered in time: it ended {$ago}, after {$waited}.",
-            ago: Parts.ago(@card.until),
+            ago: WorkflowParts.ago(@card.until),
             waited: Parts.waited(@card.until && DateTime.diff(@card.until, @card.inserted_at))
           )}
           <span data-testid="drawer-expired-then">{Card.expired_text(@card.decision)}.</span>
@@ -1910,7 +2063,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       <Parts.veiled card={@card} />
       <Components.drawer_section title={gettext("The answer")}>
         <Components.drawer_rows rows={[
-          {gettext("Answer"), Parts.answer_entry(@card.answer_kind).label, nil},
+          {gettext("Answer"), Parts.state_entry(@card).label, nil},
           {gettext("By"), by_name(@card, @me), nil},
           {gettext("Where"), via(@card), nil},
           {gettext("The run waited"), Parts.waited(@card.waited_seconds), nil}
@@ -2081,6 +2234,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     """
   end
 
+  attr(:text, :string, required: true, doc: "nil when the card is of the picked site")
+
+  # Over a card of another site than the picked one, opened by its address.
+  defp beside_note(assigns) do
+    ~H"""
+    <div
+      :if={@text}
+      class="mb-2 flex items-center gap-2 rounded-xl border border-[#dcdaf7] bg-[#f2f1fc] px-3.5 py-2 text-[12px] font-semibold text-[#3a382f]"
+      role="note"
+      data-testid="card-of-another-site"
+    >
+      <Components.glyph name="globe" size={14} stroke="2.2" />
+      <span class="min-w-0">{@text}</span>
+    </div>
+    """
+  end
+
   attr(:arrived, :map, required: true)
   attr(:card, :map, required: true)
   attr(:site, :string, default: nil)
@@ -2135,6 +2305,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           <ToolKey.line decision={@card.decision} />
           <div class="mt-0.5 text-[12px] font-medium text-[#6f6d68]">{Parts.from(@card)}</div>
         </div>
+        <Parts.urgent card={@card} testid="chosen-urgent" />
         <Parts.tag entry={Parts.state_entry(@card)} />
       </div>
       <div class="px-5 py-4">
@@ -2164,6 +2335,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     assigns =
       assign(assigns,
         question: d["kind"] == "question",
+        recover: Recover.card?(d),
         options: options,
         fields: if(options, do: [], else: Parts.fields(card)),
         ok_text: ok_text(card.card_class, d["kind"])
@@ -2175,7 +2347,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       class="sticky bottom-0 z-10 -mx-4 mt-3 hidden flex-col gap-2 border-t border-[#ecebe6] bg-[#f6f5f2]/95 px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur max-[900px]:flex"
       data-testid="phone-bar"
     >
-      <div class="flex gap-2">
+      <div :if={@recover} class="flex gap-2">
+        <Parts.recover_ways
+          card={@card}
+          guarded={@guarded}
+          testid="phone-way"
+          class="h-[52px]! flex-[1_1_0] rounded-[15px]! px-1.5! leading-[normal]"
+        />
+      </div>
+      <div :if={!@recover} class="flex gap-2">
         <button
           type="button"
           phx-click="open_reject"
@@ -2297,6 +2477,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         open: card.state == :open,
         state: Parts.state_entry(card),
         question: d["kind"] == "question",
+        recover: Recover.card?(d),
         next_rows: Parts.next_rows(card),
         options: options,
         fields: if(options, do: [], else: Parts.fields(card)),
@@ -2330,6 +2511,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             {gettext("Site: {$site}", site: @site)}
           </div>
         </div>
+        <Parts.urgent card={@card} testid="chosen-urgent" />
         <Components.action_button
           :if={@card.run_id}
           class="h-8!"
@@ -2420,7 +2602,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         </span>
         <Components.pill
           :if={!@open}
-          entry={Parts.answer_entry(@card.answer_kind)}
+          entry={Parts.state_entry(@card)}
           testid="chosen-status"
         />
       </div>
@@ -2454,7 +2636,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               data-testid="chosen-body"
               phx-no-format
             >{@d["body"]}</div>
+            <img
+              :if={@d["picture"]}
+              src={Derivatives.url(@d["picture"], :medium)}
+              alt={gettext("The picture this card asks about")}
+              loading="lazy"
+              class="mt-2.5 block h-auto max-h-[260px] max-w-full rounded-xl border border-[#ecebe6]"
+              data-testid="chosen-picture"
+            />
             <Parts.veiled card={@card} class="mt-2" />
+            <Parts.asked_changes card={@card} class="mt-3" />
             <Parts.handed_on card={@card} class="mt-3">
               <:all><.look_button card={@card} /></:all>
             </Parts.handed_on>
@@ -2481,6 +2672,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           </div>
 
           <BotAsked.words card={@card} class="mt-3.5" />
+          <Parts.lets_through card={%{@card | decision: @d}} class="mt-4" />
+
           <Parts.added_lines card={@card} class="mt-3.5" />
 
           <div :if={@question && @open && @options} class="mt-3.5" data-testid="chosen-options">
@@ -2518,7 +2711,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           </div>
 
           <div :if={@d["risk"]} class="mt-4" data-testid="chosen-risk">
-            <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("What a yes leads to")}</div>
+            <div class="text-[10.5px] font-bold text-[#6f6d68]">
+              {if @recover,
+                do: gettext("What going on leads to"),
+                else: gettext("What a yes leads to")}
+            </div>
             <div class="mt-2 rounded-xl border border-[#f3e3c3] bg-[#fdf8ee] px-[13px] py-[11px] text-[12.5px] font-semibold leading-[1.5] text-[#3a382f] [overflow-wrap:anywhere]">
               {@d["risk"]}
             </div>
@@ -2529,7 +2726,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             class="mt-4 text-[10.5px] font-bold text-[#6f6d68]"
             data-testid="chosen-next-title"
           >
-            {next_title(@open, @question)}
+            {next_title(@open, @question or @recover)}
           </div>
           <ol
             :if={@next_rows != []}
@@ -2587,6 +2784,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             resource={AnswerForm}
             current_user={@context.actor}
             submit={:external}
+            notify_dirty
             defaults={%{card_id: @card.id, fields: @fields}}
           />
 
@@ -2620,6 +2818,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               </div>
             </div>
             <div class="mt-5 flex flex-wrap gap-2.5 max-[900px]:hidden">
+              <Parts.recover_ways
+                :if={@recover}
+                card={@card}
+                guarded={@guarded}
+                testid="chosen-way"
+                class="h-10 leading-[normal]"
+              />
               <button
                 :if={@question && @fields != []}
                 type="submit"
@@ -2631,7 +2836,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 {@ok_text}
               </button>
               <button
-                :if={!(@question && @fields != [])}
+                :if={!@recover && !(@question && @fields != [])}
                 type="button"
                 phx-click={if @question, do: "answer", else: "approve"}
                 phx-value-card={@card.id}
@@ -2657,6 +2862,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 {changes_text(@card)}
               </Components.action_button>
               <Components.action_button
+                :if={!@recover}
                 class="h-10 border-[#f0dcd8] bg-[#fdf3f1]! leading-[normal] text-[#c0473d]"
                 phx-click="open_reject"
                 phx-value-id={@card.id}
@@ -2847,14 +3053,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp face(assigns) do
     ~H"""
     <.link
-      :if={@person.page?}
-      navigate={Routes.person_path(@person.id)}
+      :if={@person.page}
+      navigate={@person.page}
       title={@person.name}
       class={face_class(@person)}
     >
       {MishkaAutomation.People.initials(@person.name)}
     </.link>
-    <span :if={!@person.page?} title={@person.name} class={face_class(@person)}>
+    <span :if={!@person.page} title={@person.name} class={face_class(@person)}>
       {MishkaAutomation.People.initials(@person.name)}
     </span>
     """
@@ -3006,6 +3212,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         minutes: div(KnowledgeShareUndo.undo_seconds(), 60)
       )
 
+  defp answer_note(%{decision: %{"kind" => "recover"}}),
+    do: gettext("An answer cannot be changed afterwards.")
+
   defp answer_note(card) do
     case {card.purpose, Card.lesson?(card)} do
       {_run, true} ->
@@ -3049,9 +3258,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   @doc false
   def address(picks, params), do: address(Map.merge(picks, params))
 
-  # The address of the deck with "Assigned to me" on (`true`) or off.
-  defp mine_address(picks, tab, mine?) do
-    picks = if mine?, do: Map.put(picks, "mine", "1"), else: Map.delete(picks, "mine")
+  # The address of the deck with a pick that is on or off, "Assigned to me" (`mine`) or "Urgent".
+  defp switch_address(picks, tab, pick, on?) do
+    picks = if on?, do: Map.put(picks, pick, "1"), else: Map.delete(picks, pick)
     address(picks, %{"tab" => tab && tab.key})
   end
 

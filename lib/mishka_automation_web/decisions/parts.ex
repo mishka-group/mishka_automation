@@ -23,10 +23,12 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.{Card, Settings}
+  alias MishkaAutomation.StepType.Recover
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Decisions.{AnswerFixPanel, Asker, Draft, ToolKey}
+  alias MishkaAutomationWeb.Decisions.{AnswerFixPanel, Asker, Draft, Press, ToolKey}
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Page, as: RunPage
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
 
@@ -166,7 +168,14 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   def state_entry(%{state: :cancelled, decision: %{"withdrawn" => _why}}), do: withdrawn_entry()
   def state_entry(%{state: :cancelled}), do: gone_entry()
-  def state_entry(%{answer_kind: kind}), do: answer_entry(kind)
+
+  def state_entry(%{answer_kind: kind} = card) do
+    case Recover.answered(card) do
+      nil -> answer_entry(kind)
+      "stop" -> entry(:bad, "x", Recover.label("stop"))
+      way -> entry(:ok, "check", Recover.label(way))
+    end
+  end
 
   @doc """
   The look of the pane with no card chosen: grey with an inbox on every tab and filter
@@ -254,7 +263,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   """
   @spec given_words(map(), String.t() | nil) :: String.t()
   def given_words(%{given_by_id: me} = card, me) when is_binary(me) do
-    names = [name: person(card.given_to), ago: ago(card.given_at)]
+    names = [name: person(card.given_to), ago: WorkflowParts.ago(card.given_at)]
 
     case Settings.email?(card.site_id) do
       true ->
@@ -272,20 +281,20 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   end
 
   def given_words(%{given_to_id: me, given_by_id: nil} = card, me),
-    do: gettext("This card was given to you {$ago}.", ago: ago(card.given_at))
+    do: gettext("This card was given to you {$ago}.", ago: WorkflowParts.ago(card.given_at))
 
   def given_words(%{given_to_id: me} = card, me),
     do:
       gettext("{$name} gave you this card {$ago}.",
         name: person(card.given_by),
-        ago: ago(card.given_at)
+        ago: WorkflowParts.ago(card.given_at)
       )
 
   def given_words(%{given_by_id: nil} = card, _me),
     do:
       gettext("This card was given to {$name} {$ago}.",
         name: person(card.given_to),
-        ago: ago(card.given_at)
+        ago: WorkflowParts.ago(card.given_at)
       )
 
   def given_words(card, _me),
@@ -293,7 +302,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
       gettext("{$giver} gave this card to {$name} {$ago}.",
         giver: person(card.given_by),
         name: person(card.given_to),
-        ago: ago(card.given_at)
+        ago: WorkflowParts.ago(card.given_at)
       )
 
   @doc """
@@ -311,33 +320,6 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   def waited(seconds) when seconds < 60, do: gettext("{$n} s", n: seconds)
   def waited(seconds) when seconds < 3600, do: gettext("{$n} min", n: div(seconds, 60))
   def waited(seconds), do: gettext("{$n} h", n: div(seconds, 3600))
-
-  @doc """
-  How long ago `at` was, in the design's words: "just now" within a minute, "12 min ago" and "3 h
-  ago" within a day, "2 days ago" within a week, and the day ("9 Nov") before that.
-  """
-  @spec ago(DateTime.t() | nil, DateTime.t()) :: String.t()
-  def ago(at, now \\ DateTime.utc_now())
-  def ago(nil, _now), do: ""
-
-  def ago(at, now) do
-    case max(DateTime.diff(now, at), 0) do
-      seconds when seconds < 60 ->
-        gettext("just now")
-
-      seconds when seconds < 86_400 ->
-        gettext("{$time} ago", time: waited(seconds))
-
-      seconds when seconds < 604_800 ->
-        gettext(
-          ".input {$count :number}\n.match $count\none {{1 day ago}}\n* {{{$count} days ago}}",
-          count: div(seconds, 86_400)
-        )
-
-      _older ->
-        Calendar.strftime(at, "%-d %b")
-    end
-  end
 
   @doc "Seconds left under which a card's time left turns amber."
   @spec warn() :: pos_integer()
@@ -436,7 +418,10 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
           <span class={["text-[12.5px] font-extrabold", @tone.fg]}>{@tone.label}</span>
         </span>
         <span :if={!@settled} class="flex items-center justify-between gap-2">
-          <.tag entry={card_tag(@card)} testid="card-kind" />
+          <span class="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+            <.urgent card={@card} testid="card-urgent" />
+            <.tag entry={card_tag(@card)} testid="card-kind" />
+          </span>
           <.time_left
             :if={@card.state == :open && @card.until}
             id={"card-left-" <> @card.id}
@@ -551,11 +536,8 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     Map.merge(entry, %{edge: edge, soft: soft})
   end
 
-  defp card_tag(%{state: :answered, answer_kind: kind}), do: answer_entry(kind)
-  defp card_tag(%{state: :expired}), do: expired_entry()
-  defp card_tag(%{state: :taken_back}), do: taken_back_entry()
-  defp card_tag(%{state: :cancelled} = card), do: state_entry(card)
-  defp card_tag(card), do: class_entry(card.card_class)
+  defp card_tag(%{state: :open} = card), do: class_entry(card.card_class)
+  defp card_tag(card), do: state_entry(card)
 
   defp deck_from(%{state: :open, given_to_id: me} = card, me) when is_binary(me),
     do: gettext("Given to you") <> " · " <> from(card)
@@ -582,6 +564,34 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   @most_letters 160
   @most_lines 4
 
+  @doc """
+  On a card that asks again after "Ask for changes": what was asked to change, and who asked
+  (`changes` of `MishkaAutomation.Decisions.Card`). Test id: `card-changes`.
+  """
+  attr(:card, :map, required: true)
+  attr(:class, :any, default: nil)
+
+  def asked_changes(%{card: %{decision: %{"changes" => %{"note" => note} = asked}}} = assigns) do
+    assigns = assign(assigns, note: note, by: asked["by"] || gettext("someone"))
+
+    ~H"""
+    <div
+      class={["border-s-2 border-[#dcdbf5] ps-3 [overflow-wrap:anywhere]", @class]}
+      data-testid="card-changes"
+    >
+      <div class="text-[10.5px] font-bold text-[#6f6d68]">
+        {gettext("{$name} asked for changes", name: @by)}
+      </div>
+      <p
+        class="m-0 mt-1 whitespace-pre-line text-[12.5px] font-medium leading-[1.6] text-[#3a382f]"
+        phx-no-format
+      >{@note}</p>
+    </div>
+    """
+  end
+
+  def asked_changes(assigns), do: ~H""
+
   attr(:card, :map, required: true)
   attr(:class, :any, default: nil)
 
@@ -593,13 +603,15 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   `card-handed-on`, each `card-handed-row`.
   """
   def handed_on(%{card: %{decision: %{"look" => %{"on_card" => true} = look}}} = assigns) do
-    rows = look["rows"] || []
+    {aside, rows} = Enum.split_with(look["rows"] || [], & &1["aside"])
 
     assigns =
       assign(assigns,
         title: look["title"],
         rows: Enum.take(rows, @most_rows),
-        cut?: length(rows) > @most_rows or is_binary(look["text"]) or Enum.any?(rows, &long?/1)
+        cut?:
+          aside != [] or length(rows) > @most_rows or is_binary(look["text"]) or
+            Enum.any?(rows, &long?/1)
       )
 
     ~H"""
@@ -638,6 +650,77 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   defp shown(value), do: value
 
   @doc """
+  What a yes to an approval step's card lets through beside the run going on (`lets` of
+  `MishkaAutomation.Decisions.Card`): each write by its tool, in the words its own card would say, and
+  the whole of it behind a line that opens. Nothing for a card that lists none, or that was refused.
+  Test ids: `card-lets`, each `card-let`, `card-let-lines`, `card-let-whole`.
+  """
+  attr(:card, :map, required: true)
+  attr(:class, :any, default: nil)
+
+  def lets_through(assigns) do
+    assigns = assign(assigns, :writes, let_through(assigns.card))
+
+    ~H"""
+    <div :if={@writes != []} class={@class} data-testid="card-lets">
+      <div class="text-[10.5px] font-bold text-[#6f6d68]">
+        {gettext("This yes also lets through")}
+      </div>
+      <ul class="m-0 mt-2 flex list-none flex-col gap-2 p-0">
+        <li
+          :for={write <- @writes}
+          class="rounded-xl border border-[#ecebe6] bg-white px-[13px] py-[11px] [overflow-wrap:anywhere]"
+          data-testid="card-let"
+        >
+          <div class="text-[12.5px] font-bold text-[#17161a]">{write["name"]}</div>
+          <p
+            :if={write["veiled"]}
+            class="m-0 mt-1 text-[12.5px] font-medium text-[#6f6d68]"
+            data-testid="card-let-own"
+          >
+            {gettext("It asks on a card of its own.")}
+          </p>
+          <div
+            :if={!write["veiled"]}
+            class="mt-1 whitespace-pre-line text-[12.5px] font-medium leading-[1.6] text-[#3a382f]"
+            data-testid="card-let-lines"
+            phx-no-format
+          >{write["lines"]}</div>
+          <details :if={rows(write) != []} class="mt-1.5" data-testid="card-let-whole">
+            <summary class="cursor-pointer text-[12px] font-bold text-[#4f4bcc]">
+              {write["look"]["label"]}
+            </summary>
+            <dl class="m-0 mt-1.5 flex flex-col gap-2">
+              <div :for={row <- rows(write)}>
+                <dt class="text-[11.5px] font-bold text-[#17161a]">{row["name"]}</dt>
+                <dd
+                  class="m-0 whitespace-pre-line text-[12.5px] font-medium leading-[1.6] text-[#3a382f]"
+                  phx-no-format
+                >{row["value"]}</dd>
+              </div>
+            </dl>
+          </details>
+        </li>
+      </ul>
+      <p
+        :if={@card.state == :open and Enum.any?(@writes, &(!&1["veiled"]))}
+        class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]"
+      >
+        {gettext("It asks on a card of its own when any of this changes first.")}
+      </p>
+    </div>
+    """
+  end
+
+  defp let_through(%{state: state, answer_kind: kind, decision: %{"lets" => [_ | _] = writes}})
+       when state == :open or kind == :approved,
+       do: writes
+
+  defp let_through(_lists_none_or_refused), do: []
+
+  defp rows(write), do: get_in(write, ["look", "rows"]) || []
+
+  @doc """
   The lines the agent added under its request while the card waits
   (`MishkaAutomation.Decisions.Card.added_lines/1`), each with who wrote it and when: its own
   words, so they are set apart from what the call does. Nothing when it added none.
@@ -658,7 +741,9 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
           data-testid="card-line"
         >
           <div class="text-[12.5px] font-medium leading-[1.6] text-[#3a382f]">{line.text}</div>
-          <div class="text-[11px] font-medium text-[#6f6d68]">{line.by} · {ago(line.at)}</div>
+          <div class="text-[11px] font-medium text-[#6f6d68]">
+            {line.by} · {WorkflowParts.ago(line.at)}
+          </div>
         </li>
       </ul>
       <p class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]">
@@ -706,6 +791,16 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     """
   end
 
+  @doc "The mark of a card whose step is set to Urgent; nothing for any other."
+  attr(:card, :map, required: true)
+  attr(:testid, :string, required: true)
+
+  def urgent(assigns) do
+    ~H"""
+    <.tag :if={@card.urgent} entry={entry(:bad, "bolt", gettext("Urgent"))} testid={@testid} />
+    """
+  end
+
   @doc "The skeleton of the deck while it reads: three cards."
   def deck_loading(assigns) do
     ~H"""
@@ -713,6 +808,79 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
       <div :for={_ <- 1..3} class="mk-skel h-[86px] rounded-xl"></div>
     </div>
     """
+  end
+
+  @doc """
+  The buttons of the card of a failed group: try it again, carry on, or stop the run
+  (`MishkaAutomation.StepType.Recover.ways/0`). Each presses `"recover"` with the card, what was read of
+  it and its `answer`.
+  """
+  attr(:card, :map, required: true)
+  attr(:guarded, :boolean, default: false)
+  attr(:testid, :string, required: true)
+  attr(:class, :any, default: nil)
+
+  def recover_ways(assigns) do
+    ~H"""
+    <Components.action_button
+      :for={way <- Recover.ways()}
+      variant={way_look(way)}
+      class={@class}
+      phx-click="recover"
+      phx-value-id={@card.id}
+      phx-value-version={Press.version(@card)}
+      phx-value-answer={way}
+      disabled={@guarded}
+      data-testid={"#{@testid}-#{way}"}
+    >
+      {Recover.label(way)}
+    </Components.action_button>
+    """
+  end
+
+  defp way_look("again"), do: :primary
+  defp way_look("stop"), do: :danger_outline
+  defp way_look(_carry_on), do: :secondary
+
+  @doc """
+  The question "Stop the run" of such a card asks first, with a reason the person may leave out.
+  """
+  @spec stop_question() :: keyword()
+  def stop_question,
+    do: [
+      title: gettext("Stop the run?"),
+      body: gettext("The run ends as failed. This cannot be taken back."),
+      tone: :danger,
+      confirm_label: Recover.label("stop"),
+      reason: [
+        label: gettext("Why (kept with the run, may be left empty)"),
+        placeholder: gettext("The shop it asks is closed today")
+      ]
+    ]
+
+  @doc """
+  What is asked before an answer with a date long past is sent: `past` holds the label and the date of
+  each (`MishkaAutomation.Decisions.AnswerForm.long_past/2`).
+  """
+  @spec past_question([{String.t(), String.t()}]) :: keyword()
+  def past_question(past) do
+    dates = Enum.map_join(past, ", ", fn {label, date} -> "#{label}: #{date}" end)
+
+    [
+      title: gettext("This date is long past"),
+      body: gettext("{$dates}. Is the year right?", dates: dates),
+      tone: :info,
+      confirm_label: gettext("Yes, answer with it")
+    ]
+  end
+
+  @doc "The answer `way` of such a card as it is sent, with what the person wrote in `params`, if anything."
+  @spec recover_answer(String.t(), map()) :: map()
+  def recover_answer(way, params) do
+    case params |> Map.get("reason", "") |> String.trim() |> String.slice(0, 500) do
+      "" -> %{"answer" => way}
+      note -> %{"answer" => way, "note" => note}
+    end
   end
 
   @doc "The result box of an answered card."
@@ -761,10 +929,20 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
     title =
       case card.answer_kind do
-        :approved -> gettext("{$who} approved it {$ago}", who: who, ago: ago(card.answered_at))
-        :rejected -> gettext("{$who} rejected it {$ago}", who: who, ago: ago(card.answered_at))
-        :changes -> gettext("{$who} sent it back {$ago}", who: who, ago: ago(card.answered_at))
-        _answered -> gettext("{$who} answered {$ago}", who: who, ago: ago(card.answered_at))
+        :approved ->
+          gettext("{$who} approved it {$ago}", who: who, ago: WorkflowParts.ago(card.answered_at))
+
+        :rejected ->
+          gettext("{$who} rejected it {$ago}", who: who, ago: WorkflowParts.ago(card.answered_at))
+
+        :changes ->
+          gettext("{$who} sent it back {$ago}",
+            who: who,
+            ago: WorkflowParts.ago(card.answered_at)
+          )
+
+        _answered ->
+          gettext("{$who} answered {$ago}", who: who, ago: WorkflowParts.ago(card.answered_at))
       end
 
     capitalized(title)
@@ -812,7 +990,12 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   defp done_text(%{purpose: :extension}),
     do: gettext("The extension that asked was told the answer.")
 
-  defp done_text(_card), do: gettext("The run went on with the answer.")
+  defp done_text(card) do
+    case Recover.answered(card) do
+      nil -> gettext("The run went on with the answer.")
+      way -> Recover.then_line(way) <> "."
+    end
+  end
 
   # The state of the card's run, read with the deck (`MishkaAutomation.Wait`'s `run_state`).
   defp run_state(%{run_state: state}) when is_atom(state), do: state

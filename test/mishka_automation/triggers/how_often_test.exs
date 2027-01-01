@@ -11,11 +11,12 @@ defmodule MishkaAutomation.Triggers.HowOftenTest do
 
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Triggers.HowOften
 
   doctest HowOften
 
-  defp note(settings), do: settings |> HowOften.asked() |> HowOften.note() |> unmarked()
+  defp note(settings), do: settings |> HowOften.asked() |> HowOften.note(nil) |> unmarked()
 
   test "a line read into words and written back is the same line" do
     for line <- [
@@ -55,7 +56,7 @@ defmodule MishkaAutomation.Triggers.HowOftenTest do
 
   test "the note names the next three starts in the zone, and how a line is written" do
     dubai = note(%{"cron" => "30 9 * * *", "timezone" => "Asia/Dubai"})
-    assert dubai =~ "Next starts (Asia/Dubai):"
+    assert dubai =~ "Next starts (#{SiteClock.zone_name("Asia/Dubai")}):"
     assert length(String.split(dubai, "9:30")) == 4
 
     assert note(%{"cron" => "0 9 1 * *"}) =~ "0 9 * * 1 is every Monday at 09:00"

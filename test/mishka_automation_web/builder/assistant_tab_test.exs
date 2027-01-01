@@ -16,8 +16,8 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
   import MishkaCmsCore.Test.Admin
   import MishkaCmsCore.Test.Text
 
-  alias MishkaAutomation.AI.Assistant
-  alias MishkaAutomation.{AssistantMessage, StepTypeSwitch}
+  alias MishkaAutomation.AI.{Assistant, Hooks}
+  alias MishkaAutomation.{AssistantMessage, StepRun, StepTypeSwitch}
   alias MishkaAutomation.Test.{AI, AssistantPage}
   alias MishkaAutomationWeb.Builder.WorkflowKind
   alias MishkaAutomationWeb.Routes
@@ -25,6 +25,8 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
   alias MishkaInstaller.Event.{Event, EventHandler}
+
+  require Ash.Query
 
   @box "[data-testid=assistant-tab] form"
   @newest "[data-testid=assistant-message][data-role=assistant]:last-of-type"
@@ -89,22 +91,15 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     on_exit(fn -> :telemetry.detach(id) end)
   end
 
-  # The page after what it was told: a message goes to the page, and from there to its tab.
-  defp seen(view) do
-    render(view)
-    render(view)
-    view
-  end
-
   defp send!(view, text) do
     view |> form(@box, %{"form" => %{"text" => text}}) |> render_submit()
-    seen(view)
+    settled(view)
   end
 
   defp asked!(view, text) do
     send!(view, text)
     drain()
-    seen(view)
+    settled(view)
   end
 
   defp says(ctx, text), do: AI.expect_call(ctx.stand_in, {:text, text})
@@ -141,6 +136,8 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     |> String.replace(~r/\s+/, " ")
   end
 
+  defp repo, do: Application.fetch_env!(:mishka_cms_core, :repo)
+
   defp messages(ctx),
     do: AssistantMessage |> Ash.read!(tenant: ctx.site.id, authorize?: false)
 
@@ -152,7 +149,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
         view = tab(ctx[ctx.who], ctx.workflow)
         assert said(view, "assistant-head") =~ "works on this workflow"
         assert has_element?(view, "[data-testid=assistant-empty]")
-
+        assert said(view, "assistant-revisions") =~ "0 revisions"
         applies(ctx, [note("first", "Say hello"), note("second", "Say bye")])
         says(ctx, "It now says **hello** and `bye`.")
         send!(view, "Say hello and bye.")
@@ -161,10 +158,12 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
         refute has_element?(view, @box), "one answer at a time"
 
         drain()
-        seen(view)
+        settled(view)
         assert has_element?(view, "#{@newest}[data-state=done]", "It now says hello and bye.")
         assert said(view, "assistant-changed") =~ ~s(Added the step "Say hello" to "Main".)
         assert said(view, "assistant-next") =~ "Look at it on the canvas"
+        assert said(view, "assistant-changed") =~ ~r/r1 .*2 changes/
+        assert said(view, "assistant-revisions") =~ "1 revision"
         assert steps(ctx.workflow) == ["trigger", "wait", "first", "second"]
 
         view
@@ -200,12 +199,12 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
 
         says(ctx, "It worked.")
         view |> element("[data-testid=assistant-try]") |> render_click()
-        seen(view)
+        settled(view)
         assert has_element?(view, "#{@newest}[data-state=working]")
         refute has_element?(view, "[data-testid=builder-preview-window]")
 
         drain()
-        seen(view)
+        settled(view)
         assert has_element?(view, "#{@newest}[data-state=done]", "It worked.")
         assert has_element?(view, "[data-testid=assistant-trial][data-state=succeeded]")
 
@@ -327,7 +326,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
         params: %{"id" => ctx.workflow.id}
       )
 
-    seen(view)
+    settled(view)
     view |> element("[data-testid=assistant-undo]") |> render_click()
     assert said(view, "assistant-undo-sure") =~ "One change was made after this one"
     assert steps(ctx.workflow) == ["trigger", "wait", "first"]
@@ -350,7 +349,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     send!(view, "Say hello.")
     view |> element("[data-testid=assistant-stop]") |> render_click()
     drain()
-    seen(view)
+    settled(view)
     assert has_element?(view, "#{@newest}[data-state=stopped]")
     assert said(view, "assistant-tried") =~ "A person stopped it"
     assert has_element?(view, @box)
@@ -367,7 +366,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
       {:agent_text, %{step_id: "assistant", visit: 1, turn: 1, text: "I add a step"}}
     )
 
-    seen(view)
+    settled(view)
     assert has_element?(view, @newest, "I add a step")
     refute has_element?(view, "[data-testid=assistant-slow]")
 
@@ -376,13 +375,13 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
       slow: run_id
     )
 
-    seen(view)
+    settled(view)
     assert said(view, "assistant-slow") =~ "ends by itself after 3 minutes"
 
     applies(ctx, [note("first", "Say hello")])
     says(ctx, "It says hello.")
     drain()
-    seen(view)
+    settled(view)
     refute has_element?(view, "[data-testid=assistant-slow]")
     assert has_element?(view, "#{@newest}[data-state=done]")
   end
@@ -424,6 +423,39 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     assert has_element?(view, ~s([data-testid=assistant-budget][href*="trust?budget="]))
   end
 
+  @tag provider: [prices: %{"stand-in-small" => {"0", "10000"}}], capture_log: true
+  test "the way to the budget is there in another language, and for an answer from before", ctx do
+    was = Application.fetch_env!(:gettext, :default_locale)
+    Application.put_env(:gettext, :default_locale, "de")
+    on_exit(fn -> Application.put_env(:gettext, :default_locale, was) end)
+
+    budget = budget!(ctx.site, cap: 20)
+    usage!(ctx.site, cost: "19.99")
+    view = tab(ctx.admin, ctx.workflow)
+    asked!(view, "Say hello.")
+    render_async(view)
+    answer = ctx |> messages() |> Enum.find(&(&1.role == :assistant))
+    assert %{state: :failed, note: "[de] " <> _said} = answer
+    link = ~s([data-testid=assistant-budget][href*="budget=#{budget.id}"])
+    assert has_element?(view, link)
+
+    # Its row as one from before it kept what stopped its call, with the sentence of an English site.
+    StepRun
+    |> Ash.Query.filter(run_id == ^answer.run_id)
+    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    |> Ecto.Changeset.change(call_stopped_by: nil)
+    |> repo().update!()
+
+    refute ctx.admin |> tab(ctx.workflow) |> has_element?(link)
+
+    answer
+    |> Ecto.Changeset.change(note: String.replace(answer.note, "[de] ", ""))
+    |> repo().update!()
+
+    Application.put_env(:gettext, :default_locale, was)
+    assert ctx.admin |> tab(ctx.workflow) |> has_element?(link)
+  end
+
   @tag capture_log: true
   test "a provider that fails says so, and asking again is one press away", ctx do
     view = tab(ctx.admin, ctx.workflow)
@@ -454,11 +486,11 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     says(ctx, "I could not change it.")
     send!(view, "Say hello.")
     second = tab(ctx.admin, ctx.workflow)
-    seen(view)
+    settled(view)
     assert has_element?(view, "#pb-kind-watching")
     drain()
-    seen(view)
-    seen(second)
+    settled(view)
+    settled(second)
 
     for page <- [view, second],
         do: assert(said(page, "assistant-tried") =~ "in another tab")
@@ -474,10 +506,135 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     says(ctx, "It says hello.")
     second |> element("[data-testid=assistant-ask-again]") |> render_click()
     drain()
-    seen(second)
+    settled(second)
     assert said(second, "assistant-changed") =~ ~s(Added the step "Say hello" to "Main".)
     refute has_element?(second, "[data-testid=assistant-ask-again]")
     assert Enum.count(messages(ctx), &(&1.role == :person and &1.text == "Say hello.")) == 2
+  end
+
+  test "a starter for a workflow is written after what stands in the box, and sends nothing",
+       ctx do
+    view = tab(ctx.admin, ctx.workflow)
+
+    for starter <- ["Explain this workflow", "Tell me when it fails"],
+        do: assert(has_element?(view, "[data-testid=assistant-chip]", starter))
+
+    view |> form(@box, %{"form" => %{"text" => "It posts to the blog."}}) |> render_change()
+
+    view
+    |> element("[data-testid=assistant-chip]", "Add an approval before it sends")
+    |> render_click()
+
+    text = "It posts to the blog. Add an approval before it sends"
+    assert has_element?(view, "[data-testid=assistant-box]", text)
+    assert messages(ctx) == []
+  end
+
+  test "the box counts near the longest message, and says what is too much with nothing cut",
+       ctx do
+    view = tab(ctx.admin, ctx.workflow)
+    room = "[data-testid=assistant-room]"
+    types = fn text -> view |> form(@box, %{"form" => %{"text" => text}}) |> render_change() end
+
+    types.(String.duplicate("a", 3_599))
+    refute has_element?(view, room)
+    types.(String.duplicate("a", 3_600))
+    assert view |> element(room) |> render() |> unmarked() =~ "3,600 of 4,000 letters"
+
+    long = String.duplicate("a", 4_050) <> " the end"
+    types.(long)
+    assert view |> element(room) |> render() |> unmarked() =~ "58 are too many"
+    assert has_element?(view, "[data-testid=assistant-box]", "the end")
+
+    # Sent as it is, it is refused under the box and still there.
+    view |> form(@box, %{"form" => %{"text" => long}}) |> render_submit()
+    assert has_element?(view, "[data-testid=assistant-box]", "the end")
+    assert messages(ctx) == []
+    refute_received {:ai_stand_in, _port, _seen}
+  end
+
+  describe "one workflow in two tabs of one person" do
+    setup ctx do
+      first = tab(ctx.admin, ctx.workflow)
+      second = tab(ctx.admin, ctx.workflow)
+      settled(first)
+      %{first: first, second: second}
+    end
+
+    test "the box goes with the draft at once, to the tab that takes it and back", ctx do
+      %{first: first, second: second} = ctx
+      assert only_box?(second, first)
+
+      first |> element("[phx-click=claim_hold]") |> render_click()
+      settled(second)
+      assert only_box?(settled(first), second)
+      assert held(second) =~ ~r/another (tab|page)/i
+
+      second |> element("[phx-click=claim_hold]") |> render_click()
+      settled(first)
+      assert only_box?(settled(second), first)
+      assert held(first) =~ ~r/another (tab|page)/i
+    end
+
+    test "the tab that watches is refused in a sentence before a model is asked", ctx do
+      %{first: first} = ctx
+      document = document(ctx.workflow)
+
+      # What a browser may still send from a box drawn before the draft went.
+      assert {:error, sentence} =
+               in_page(first, fn -> Assistant.ask(document, "Say hello.", ctx.admin) end)
+
+      assert sentence =~ "in another tab. Press Edit here"
+
+      assert {:error, ^sentence} =
+               in_page(first, fn ->
+                 wish = %{text: "Fix this.", node_id: "wait", reason: :audit}
+                 Hooks.AssistantTab.take(session(ctx.workflow), wish, ctx.admin)
+               end)
+
+      drain()
+      assert messages(ctx) == []
+      refute_received {:ai_stand_in, _port, _seen}
+    end
+
+    test "the kept sentence of Describe it waits for the tab that holds the draft", ctx do
+      document = document(ctx.workflow)
+      subject = %{kind: document.kind, id: document.id, site_id: ctx.site.id}
+      {:ok, _said} = AssistantMessage.said(subject, ctx.admin.id, %{text: "Say hello."})
+
+      assert {:error, sentence} =
+               in_page(ctx.first, fn -> Assistant.ask_kept(document, ctx.admin) end)
+
+      assert sentence =~ "in another tab"
+      assert [%{role: :person}] = messages(ctx)
+    end
+  end
+
+  defp only_box?(editing, watching) do
+    has_element?(editing, @box) and not has_element?(editing, "[data-testid=assistant-held]") and
+      not has_element?(watching, @box) and
+      has_element?(watching, "[data-testid=assistant-held]")
+  end
+
+  defp held(view), do: view |> element("[data-testid=assistant-held]") |> render()
+
+  defp document(workflow) do
+    session = session(workflow)
+    %{kind: session.section, id: workflow.id, token: session.token}
+  end
+
+  # Runs `call` in the process of the page `view`, as an event of its own does.
+  defp in_page(view, call) do
+    test = self()
+    ref = make_ref()
+
+    :sys.replace_state(view.pid, fn state ->
+      send(test, {ref, call.()})
+      state
+    end)
+
+    assert_received {^ref, answer}
+    answer
   end
 
   test "somebody else who takes the draft over in the middle is named", ctx do
@@ -490,7 +647,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     assert_receive {:DOWN, ^ref, _, _, _}
     other = tab(ctx.master, ctx.workflow)
     drain()
-    seen(other)
+    settled(other)
 
     assert said(other, "assistant-tried") =~ "edits this workflow now"
     assert said(other, "assistant-tried") =~ "no question of rights"
@@ -599,7 +756,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     assert_receive {:DOWN, ^ref, _, _, _}
     again = tab(ctx.admin, ctx.workflow)
     drain()
-    seen(again)
+    settled(again)
 
     assert has_element?(again, "#{@newest}[data-state=stopped]")
     assert said(again, "assistant-tried") =~ "This page was loaded again"
@@ -610,7 +767,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     says(ctx, "It says hello.")
     again |> element("[data-testid=assistant-ask-again]") |> render_click()
     drain()
-    seen(again)
+    settled(again)
     assert said(again, "assistant-changed") =~ ~s(Added the step "Say hello" to "Main".)
   end
 
@@ -623,7 +780,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     applies(ctx, [note("first", "Say hello")])
     says(ctx, "It says hello.")
     asked!(first, "Say hello.")
-    seen(second)
+    settled(second)
     assert has_element?(second, "[data-role=person]", "Say hello.")
     refute has_element?(second, "[data-role=person]", "You")
     assert has_element?(second, "#{@newest}[data-state=done]")
@@ -650,7 +807,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     |> element("[data-testid=assistant-clear-sure] button", "Clear the talk")
     |> render_click()
 
-    seen(view)
+    settled(view)
     refute has_element?(view, "[data-testid=assistant-message]")
     assert messages(ctx) == []
   end

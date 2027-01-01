@@ -64,7 +64,6 @@ defmodule MishkaAutomation.AI.StepType.Compare do
 
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.AI.{Judge, Prompt, Skills, Step}
-  alias MishkaAutomation.Spend.Gate
   alias MishkaAutomation.StepRun
   alias MishkaAutomation.StepType.Helpers
 
@@ -511,6 +510,15 @@ defmodule MishkaAutomation.AI.StepType.Compare do
   defp entry({{:ok, {why, asked, so_far}}, name}, place) when why in [:snooze, :held],
     do: {{:ok, {why, asked}}, name} |> entry(place) |> Map.put("so_far", so_far)
 
+  defp entry({{:ok, {:error, %{message: sentence} = error}}, name}, place),
+    do:
+      {{:ok, {:error, sentence}}, name}
+      |> entry(place)
+      |> Map.merge(%{
+        "final" => to_string(error[:why] || :stopped),
+        "call_stopped_by" => error[:call_stopped_by]
+      })
+
   defp entry({{:ok, {:error, sentence}}, name}, place),
     do: %{"place" => place, "name" => name, "state" => "failed", "why" => sentence}
 
@@ -563,18 +571,29 @@ defmodule MishkaAutomation.AI.StepType.Compare do
 
     cond do
       Enum.any?(entries, &held?/1) ->
-        Step.finish({:error, Enum.find(entries, &held?/1)["why"]}, context)
+        %{"why" => why} = held = Enum.find(entries, &held?/1)
+        {:error, error} = final(why, :stopped)
+        Step.finish({:error, Map.put(error, :call_stopped_by, held["call_stopped_by"])}, context)
 
       Enum.all?(entries, &(&1["state"] == "refused")) ->
         Step.finish({:refused, said}, context)
 
       true ->
-        Step.finish({:error, gettext("No model answered:") <> " " <> said}, context)
+        none = gettext("No model answered:") <> " " <> said
+
+        case Enum.any?(entries, & &1["final"]) do
+          true -> none |> final(:turned_down) |> Step.finish(context)
+          false -> Step.finish({:error, none}, context)
+        end
     end
   end
 
-  defp held?(%{"state" => "failed", "why" => why}), do: Gate.refusal?(why)
-  defp held?(_entry), do: false
+  # The step ends with it and is not tried again: `t:MishkaAutomation.AI.Call.final/0`.
+  defp final(sentence, why),
+    do: {:error, %{message: sentence, retryable: false, why: why}}
+
+  # A candidate that was stopped before it was asked, by a budget say, says so itself.
+  defp held?(entry), do: entry["final"] == "stopped"
 
   defp left_out(%{"state" => "refused", "name" => name, "why" => why}),
     do: gettext("{$name} refused: {$why}", name: name, why: why)
@@ -739,24 +758,34 @@ defmodule MishkaAutomation.AI.StepType.Compare do
        do: judge_waits(stopped, before, context)
 
   defp verdict(
-         {:error, sentence} = failed,
+         {:error, %{why: :stopped}} = stopped,
+         _request,
+         _settings,
+         _asked,
+         _before,
+         context
+       ),
+       do: Step.finish(stopped, context)
+
+  defp verdict(
+         {:error, error},
          _request,
          settings,
          {entries, shown, _letters},
          before,
-         context
+         _context
        ) do
-    if Gate.refusal?(sentence),
-      do: Step.finish(failed, context),
-      else:
-        undecided(
-          gettext("The judge failed: {$why}", why: sentence),
-          entries,
-          shown,
-          before,
-          settings
-        )
+    undecided(
+      gettext("The judge failed: {$why}", why: said_by(error)),
+      entries,
+      shown,
+      before,
+      settings
+    )
   end
+
+  defp said_by(%{message: sentence}), do: sentence
+  defp said_by(sentence), do: sentence
 
   # The candidates are in the checkpoint already; the judge's first verdict, when it did not fit,
   # goes there too.

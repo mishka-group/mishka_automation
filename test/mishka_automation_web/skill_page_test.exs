@@ -334,6 +334,20 @@ defmodule MishkaAutomationWeb.SkillPageTest do
     end
   end
 
+  test "the projects it is kept for are told apart", ctx do
+    general = create_project!(%{name: "General"}, ctx.opts)
+    ids = [general.id, twin_project!(general, ctx.opts).id]
+    files = [%{path: "SKILL.md", text: md("house-style")}]
+
+    MishkaAutomation.create_skill!(
+      %{title: "House style", files: files, who: :projects, project_ids: ids},
+      ctx.opts
+    )
+
+    assert {:ok, %{kept: %{names: names}}} = Page.read("house-style", ctx.admin)
+    assert Enum.sort(names) == ["General", "General (2)"]
+  end
+
   describe "how much it is used" do
     test "its numbers, latest uses and steps are read in few queries, however many there are",
          ctx do

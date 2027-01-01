@@ -143,8 +143,8 @@ defmodule MishkaAutomation.Knowledge.SearchTest do
   end
 
   test "a hit of meaning that answers under half as well as a full one is a weak match", ctx do
-    # The question is about 31 things and the note about one of them.
-    others = for one <- ?a..?e, two <- ?a..?f, do: "zeb" <> <<one, two>>
+    # The question is about 13 things and the note about one of them.
+    others = for one <- ?a..?c, two <- ?a..?d, do: "zeb" <> <<one, two>>
     stub_embedder(ctx.site, [["refund", "repay"] | Enum.map(others, &[&1])])
     note!(ctx.memory, title: "Refunds", text: @refunds, actor: ctx.admin)
     index!(ctx.site)

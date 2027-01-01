@@ -46,11 +46,6 @@ defmodule MishkaAutomationWeb.ChecksJudgeTest do
     settled(view)
   end
 
-  defp settled(view) do
-    _html = render_async(view)
-    view
-  end
-
   defp change(view) do
     view |> element("[data-testid=checks-judge-change]") |> render_click()
     view

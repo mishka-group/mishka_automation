@@ -31,7 +31,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
   What the text says and the canvas does not take over is never dropped in silence. The Code
   view's text is applied and the builder page says in a toast each such key with its reason
   (`left_out/2`): the workflow's level (`limits.level`), which is raised and lowered on its Trust
-  tab and stays as the canvas holds it, a key of a step or a group its own place writes, such as a
+  tab and is never in the code, a key of a step or a group its own place writes, such as a
   step's `level`, and what a step says of itself (`MishkaAutomation.Workflow.OwnWords`) where the text
   leaves it out or says less: a text only makes a step stricter. The code of one part is refused
   instead, on the key's line, as another
@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
   read with one fixed pattern, so no pattern is ever made from the text. The
   sentence never repeats the line: the builder's row says "Line 14" beside it. What
   the draft would not publish with (a step not set up yet, a group with no way in) is not a
-  finding here: the canvas allows it while it is drawn, and the Checks tab lists it after Apply.
+  finding here: the canvas allows it while it is drawn, and the Audit lists it after Apply.
 
   `part_code/3` and `from_part_code/4` do the same for one chosen part, for the code drawer under
   the canvas: a step, a group, a pipe or a trigger as JSON, read back into the smallest ops
@@ -60,7 +60,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.Page.Fields
-  alias MishkaAutomation.Workflow.{Draft, OwnWords, Readable, Trigger}
+  alias MishkaAutomation.Workflow.{Answerers, Draft, OwnWords, Readable, Trigger}
   alias MishkaAutomationWeb.Builder.{Document, TriggerPart, WorkflowKind}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
@@ -89,23 +89,12 @@ defmodule MishkaAutomationWeb.Builder.Code do
          :ok <- installed(data, text, current),
          :ok <- offered(data, text, current, ctx),
          :ok <- capped(data, text, current),
-         {:ok, read} <- graph(data |> own_level(current) |> own_words(current), text) do
+         {:ok, read} <- graph(own_words(data, current), text) do
       say_renamed(data)
       data |> left_out(Document.to_draft(read)) |> say_left_out()
       {:ok, read}
     end
   end
-
-  # The draft the canvas gets keeps the level it has: a save never changes it either
-  # (`MishkaAutomation.Resources.Changes.SaveDraft`).
-  defp own_level(%{"limits" => %{} = limits} = data, current) do
-    case current["limits"]["level"] do
-      nil -> data
-      level -> Map.put(data, "limits", Map.put(limits, "level", level))
-    end
-  end
-
-  defp own_level(data, _current), do: data
 
   defp own_words(%{"steps" => steps} = data, current) when is_list(steps) do
     held = Map.new(items(current, "steps"), &{&1["id"], &1})
@@ -157,10 +146,9 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   defp unlike(_said, _now, _keys), do: []
 
-  defp left_text("level", now, :workflow, _name) do
+  defp left_text("level", _now, :workflow, _name) do
     gettext(
-      ~s("limits.level" stays {$level}: a level is raised and lowered on the workflow's Trust tab, never in the code.),
-      level: now["level"]
+      ~s("limits.level" is not taken over: a level is raised and lowered on the workflow's Trust tab, never in the code.)
     )
   end
 
@@ -362,10 +350,11 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   defp installed(data, text, current) do
     before = Map.new(current["steps"] || [], &{&1["id"], &1["settings"] || %{}})
+    people = Answerers.of(data)
 
     steps =
       for %{} = step <- items(data, "steps"),
-          message = step_problem(step, before),
+          message = step_problem(step, before, people),
           do: finding(message, line_of(text, "id", step["id"]), {:node, step["id"]})
 
     case steps ++ start_problems(data, text, current) do
@@ -420,7 +409,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   defp palette_types(_ctx), do: MapSet.new()
 
-  defp step_problem(%{"type" => type} = step, before) do
+  defp step_problem(%{"type" => type} = step, before, people) do
     name = step["name"] || step["id"]
     settings = step["settings"] || %{}
 
@@ -437,12 +426,12 @@ defmodule MishkaAutomationWeb.Builder.Code do
       {:ok, module} ->
         case Map.get(before, step["id"]) == settings do
           true -> nil
-          false -> settings_problem(module, settings, name)
+          false -> settings_problem(module, Answerers.fill(step, people)["settings"], name)
         end
     end
   end
 
-  defp step_problem(_step, _before), do: nil
+  defp step_problem(_step, _before, _people), do: nil
 
   defp settings_problem(module, settings, name) do
     case Plugins.values(module).settings do
@@ -954,7 +943,8 @@ defmodule MishkaAutomationWeb.Builder.Code do
           do: {field, Map.get(data, field)}
 
     edge =
-      case data["label"] != current["label"] or Map.has_key?(edge, "max_visits") do
+      case Map.has_key?(edge, "max_visits") or
+             Enum.any?(~w(label at_cap), &(data[&1] != current[&1])) do
         true -> Map.put(edge, "label", Document.pipe_label(data))
         false -> edge
       end

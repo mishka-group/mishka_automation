@@ -52,12 +52,6 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
     settled(view)
   end
 
-  defp settled(view) do
-    _first = render_async(view)
-    _then = render_async(view)
-    view
-  end
-
   defp texts(view, selector) do
     view
     |> render()
@@ -310,6 +304,7 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
       assert_patch(view, Routes.bot_path(bot.id, "mail"))
       settled(view)
       assert text(view, "bot-item") =~ "How long does a refund take?"
+      assert has_element?(view, "[data-testid=bot-item] time", "just now")
 
       drain()
       settled(view)

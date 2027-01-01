@@ -16,22 +16,22 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
 
   `machine-facts`, `machine-owner`, `machine-hub`, `machine-add-runner`, `machine-rules`,
   `machine-now`, `machine-now-task` (with `data-task`), `machine-now-none`, `machine-tasks`,
-  `machine-tasks-kind-all|factory|step`, `machine-steps`,
+  `machine-tasks-kind-all|factory|step|eval`, `machine-steps`,
   `machine-step` (with `data-step`, `data-state`), `machine-step-workflow`, `machine-step-off`,
   `machine-step-model`, `machine-step-here`, `machine-steps-more`, `machine-steps-none`, `machine-activity`,
   `machine-log-all`, `machine-log-refused`, `machine-no-log`, `machine-settings`,
   `machine-settings-dirty`, `machine-settings-discard`, `machine-settings-save`,
-  `machine-new-key`, `machine-danger-unpair`, `machine-open-plugin`.
+  `machine-new-key`, `machine-danger-unpair`.
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.Machines.EditForm
+  alias MishkaAutomation.Coding.Dispatch.Ready
+  alias MishkaAutomation.Coding.Machines.{EditForm, Price}
   alias MishkaAutomation.{CodingTask, HubCall, Meanwhile}
   alias MishkaAutomationWeb.Coding.{MachineChoices, MachineWords, TaskWords}
-  alias MishkaAutomationWeb.{Components, Design, Routes}
+  alias MishkaAutomationWeb.{Components, Design, PersonLink, Routes}
 
   @form "machine-settings-"
   @edited [:name, :owner_id, :project_ids, :at_once, :hours, :wait_hours, :when_off]
@@ -42,7 +42,13 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
 
   @doc "The Overview tab."
   def overview(assigns) do
-    assigns = assign(assigns, :open?, MachineWords.open?(assigns.record))
+    %{record: record, context: context} = assigns
+
+    assigns =
+      assign(assigns,
+        open?: MachineWords.open?(record),
+        owner_page: PersonLink.path(record.owner_id, record.owner_text, context.actor)
+      )
 
     ~H"""
     <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] items-start gap-4 max-[980px]:grid-cols-1">
@@ -51,9 +57,9 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
           <Components.facts rows={MachineWords.facts(@record)} />
           <div class="flex flex-wrap gap-2 px-5 pb-5">
             <Components.action_button
-              :if={@record.owner_text && @record.owner_id}
+              :if={@owner_page}
               icon="user"
-              navigate={Routes.person_path(@record.owner_id)}
+              navigate={@owner_page}
               data-testid="machine-owner"
             >
               {gettext("Profile of {$name}", name: @record.owner_text)}
@@ -213,6 +219,7 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
           {"all", gettext("All"), work.all},
           {"factory", gettext("Factory tasks"), work.factory},
           {"step", gettext("Workflow steps"), work.step}
+          | if(work.eval > 0, do: [{"eval", gettext("Eval cases"), work.eval}], else: [])
         ]
       )
 
@@ -511,7 +518,6 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
               </Components.action_button>
             </.danger>
             <.danger
-              :if={@record.kind != :server}
               title={gettext("Unpair this machine")}
               text={unpair_text(@record)}
             >
@@ -522,22 +528,6 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
                 data-testid="machine-danger-unpair"
               >
                 {gettext("Unpair")}
-              </Components.action_button>
-            </.danger>
-            <.danger
-              :if={@record.kind == :server}
-              title={gettext("The server runner cannot be unpaired")}
-              text={
-                gettext(
-                  "It is part of this install. Turn off the plugin \"Coding agents\" in Settings to stop it."
-                )
-              }
-            >
-              <Components.action_button
-                navigate={Routes.plugin_path(Coding.plugin())}
-                data-testid="machine-open-plugin"
-              >
-                {gettext("Open the plugin")}
               </Components.action_button>
             </.danger>
           </div>
@@ -566,10 +556,17 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
   @doc "The values `MishkaAutomation.Coding.Machines.EditForm` opens with, for its `part`."
   @spec form_values(map(), String.t()) :: map()
   def form_values(machine, part) do
+    price = EditForm.Save.shown(machine)
+
     machine
     |> Map.take([:owner_id, :at_once, :wait_hours, :project_ids])
+    |> Map.merge(price)
     |> Map.merge(%{
-      opened: machine |> Map.take(@edited) |> Meanwhile.opened(),
+      opened: machine |> Map.take(@edited) |> Map.merge(price) |> Meanwhile.opened(),
+      price_from: to_string(price.price_from),
+      price_model: Price.model(machine),
+      price_listed:
+        machine |> Map.put(:price, nil) |> Ready.model() |> MachineChoices.listed_text(),
       machine_id: machine.id,
       site_id: machine.site_id,
       part: part,

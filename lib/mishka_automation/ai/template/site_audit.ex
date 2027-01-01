@@ -59,7 +59,7 @@ defmodule MishkaAutomation.AI.Template.SiteAudit do
     key: "site_audit",
     label: "Weekly site audit",
     summary:
-      "Every week it checks the pages of your site for broken links, slow answers and missing descriptions, and emails you what to fix first.",
+      "Every Monday it checks the pages of your site for broken links, slow answers and missing descriptions, and emails you what to fix first.",
     settings: Asks,
     group: "Marketing",
     source: "Core",
@@ -92,7 +92,7 @@ defmodule MishkaAutomation.AI.Template.SiteAudit do
   """
 
   @impl true
-  def setup_keys(_context) do
+  def setup_keys(context) do
     [
       [
         name: :address,
@@ -110,7 +110,7 @@ defmodule MishkaAutomation.AI.Template.SiteAudit do
       ]
     ] ++
       Parts.budget_keys() ++
-      Questions.schedule_keys() ++
+      Questions.schedule_keys(context) ++
       [
         [name: :pages, type: :number, label: gettext("At most how many pages?"), more: true],
         [

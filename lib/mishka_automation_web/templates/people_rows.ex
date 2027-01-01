@@ -33,6 +33,7 @@ defmodule MishkaAutomationWeb.Templates.PeopleRows do
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.People.{Page, Parts}
   alias MishkaAutomationWeb.Templates.Helpers
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -231,7 +232,7 @@ defmodule MishkaAutomationWeb.Templates.PeopleRows do
           ]}
           data-role="runs"
         >
-          {@person.runs}
+          {Localized.number(@person.runs)}
         </span>
         <span class="mt-1 block h-1 w-full rounded-sm bg-[#f0efea]">
           <span class="block h-1 rounded-sm bg-[#8b87ea]" style={runs_width(@person.runs)}></span>

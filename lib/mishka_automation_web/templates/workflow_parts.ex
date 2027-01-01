@@ -22,12 +22,17 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   alias MishkaAutomation.{ModelJob, Scope}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.SiteClock
+  alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaAutomation.Workflow.Unreadable
-  alias MishkaAutomationWeb.{Design, FormState, Needs, Pickers, Routes}
+  alias MishkaAutomationWeb.{Design, FormState, Live, Needs, Pickers, Routes}
   alias MishkaAutomationWeb.Run.{Costs, Words}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Picked
+  alias MishkaGervaz.Table.Web.DataLoader
+  alias MishkaGervaz.Table.Web.Live, as: Table
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
@@ -89,6 +94,22 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     end
   end
 
+  @doc """
+  Whether the bulk action `kind` can change a row of the open view: none of these an archived one,
+  under the chip Paused or Draft nothing runs and nothing is paused, and only a paused workflow is
+  turned on.
+  """
+  @spec fits_view?(:run_now | :pause | :resume, map()) :: boolean()
+  def fits_view?(_kind, %{archive_status: :archived}), do: false
+
+  def fits_view?(kind, %{filter_values: %{state: chip}}) when chip in ["paused", "draft"],
+    do: kind == :resume and chip == "paused"
+
+  def fits_view?(kind, %{filter_values: %{state: "" <> chip}}) when chip != "",
+    do: kind != :resume
+
+  def fits_view?(_kind, _every_state), do: true
+
   ## The view
 
   @doc """
@@ -102,6 +123,64 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     send(self(), {:view_picked, name})
     {:halt, socket}
   end
+
+  ## The order
+
+  @doc "The order the table's rows are in (`MishkaAutomation.Workflow.Page.Lanes.sort/1`)."
+  @spec order(map()) :: Lanes.order()
+  def order(%{sort_fields: fields}), do: Lanes.sorted_by(fields)
+
+  @doc """
+  The time a row says: when it was last changed where the rows are sorted by that, else when it was
+  made.
+  """
+  @spec time(map(), map()) :: String.t()
+  def time(workflow, state) do
+    case order(state) do
+      {:changed, _direction} -> gettext("changed {$when}", when: ago(workflow.updated_at))
+      _other -> gettext("created {$when}", when: ago(workflow.inserted_at))
+    end
+  end
+
+  @doc """
+  The table's `on_realtime` hook: keeps the lanes in their order while workflows are made and changed
+  elsewhere. A new row goes to its place, on top only where the newest come first, and a changed one
+  moves where the order is by its name or its last change; the table reads its rows once for it, as
+  for any change it hears. A run that moves on moves no row.
+
+  Past the first page the rows stay as they are (`MishkaAutomationWeb.Live.on_realtime/2`), and a new
+  one that "Go to the top" may not show is only counted in the total. The Board and the archived ones
+  follow as before.
+  """
+  @spec on_realtime(Ash.Notifier.Notification.t(), Phoenix.LiveView.Socket.t()) ::
+          {:halt | :cont, Phoenix.LiveView.Socket.t()}
+  def on_realtime(%{action: %{type: type}, data: workflow} = notification, socket) do
+    state = socket.assigns.table_state
+
+    cond do
+      not lanes?(state) or not placed?(type, order(state)) ->
+        Live.on_realtime(notification, socket)
+
+      state.page == 1 and is_nil(workflow.archived_at) ->
+        Table.reorder(socket.assigns.id, workflow)
+        {:cont, socket}
+
+      type == :create ->
+        {:halt, DataLoader.refresh_total(socket)}
+
+      true ->
+        Live.on_realtime(notification, socket)
+    end
+  end
+
+  # Whether a workflow made or changed may belong elsewhere than on top, or than where it stands.
+  defp placed?(:create, {by, :desc}) when by in [:created, :changed], do: false
+  defp placed?(:create, _order), do: true
+  defp placed?(:update, {by, _direction}), do: by in [:changed, :name]
+  defp placed?(_destroy, _order), do: false
+
+  defp lanes?(%{template: template, archive_status: view}),
+    do: template.name() == :workflow_lanes and view == :active
 
   ## A row
 
@@ -135,8 +214,19 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   def state(%{shown_state: state}) when state in [:archived, nil],
     do: Design.workflow_state(:paused)
 
-  def state(%{shown_state: state} = workflow),
-    do: Needs.look(workflow) || Design.workflow_state(state)
+  def state(%{shown_state: state} = workflow) do
+    Needs.look(workflow) ||
+      Design.workflow_state(if never_ran?(workflow), do: :never_ran, else: state)
+  end
+
+  @doc """
+  Whether a live `workflow` has no run yet, so nothing says that it is healthy. One that runs in memory keeps
+  no run of its own, so it is never said of it.
+  """
+  @spec never_ran?(map()) :: boolean()
+  def never_ran?(%{live_mode: :memory}), do: false
+  def never_ran?(%{shown_state: :healthy, latest_run: nil}), do: true
+  def never_ran?(_workflow), do: false
 
   @doc "Whether the workflow moves now: a run is going, or one waits for a person."
   @spec moving?(map()) :: boolean()
@@ -344,11 +434,15 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   @spec cost_title(map()) :: String.t() | nil
   def cost_title(workflow), do: workflow |> Map.get(:run_costs) |> Costs.a_run_title()
 
-  defp percent(share) do
-    rounded = Float.round(share * 100, 1)
-    shown = if rounded == Float.round(rounded), do: trunc(rounded), else: rounded
-    "#{shown}%"
-  end
+  @doc ~s(A share of one as the pages write it, to one digit after the comma: "98.9%", "100%".)
+  @spec percent(float()) :: String.t()
+  def percent(share),
+    do:
+      Localized.number(share,
+        format: :percent,
+        max_fractional_digits: 1,
+        rounding_mode: :half_up
+      )
 
   @doc "How it starts and its steps: \"On a schedule · 0 2 * * * · 4 steps\", with `starts/1`."
   @spec where(map()) :: String.t()
@@ -416,6 +510,13 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   defp paused_by(%{paused_by_text: name}) when is_binary(name), do: name
   defp paused_by(workflow), do: Map.get(workflow, :paused_by)
 
+  @doc ~s(Who archived `workflow`, as `viewer` may see them: "you" for themselves, "someone" for nobody known.)
+  @spec archived_by(map(), map() | nil) :: String.t()
+  def archived_by(workflow, viewer) do
+    name = Map.get(workflow, :archived_by_text) || Map.get(workflow, :archived_by)
+    person(workflow.archived_by_id, viewer, name)
+  end
+
   @doc """
   Who published `version`: its `published_by_text` when loaded (a master's included,
   `MishkaAutomation.People`), else the name of the loaded `published_by`, or "someone".
@@ -433,20 +534,29 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   ## Time
 
-  @doc ~s(How long ago `at` was: "just now", "12 s ago", "5 min ago", "3 h ago" or the day.)
+  @doc """
+  How long ago `at` was: "just now" within a minute (or for no time), "5 min. ago", "3 hr. ago",
+  "yesterday" and "3 days ago" within a week, "on Jul 3" before that.
+  """
   @spec ago(DateTime.t() | nil, DateTime.t()) :: String.t()
   def ago(at, now \\ DateTime.utc_now())
   def ago(nil, _now), do: gettext("just now")
 
   def ago(at, now) do
     case DateTime.diff(now, at) do
-      seconds when seconds < 5 -> gettext("just now")
-      seconds when seconds < 90 -> gettext("{$n} s ago", n: seconds)
-      seconds when seconds < 5400 -> gettext("{$n} min ago", n: div(seconds, 60))
-      seconds when seconds < 86_400 -> gettext("{$n} h ago", n: div(seconds, 3600))
-      _days -> gettext("on {$day}", day: Calendar.strftime(at, "%-d %b"))
+      seconds when seconds < 60 -> gettext("just now")
+      seconds when seconds < 3600 -> since(now, seconds - rem(seconds, 60))
+      seconds when seconds < 86_400 -> since(now, seconds - rem(seconds, 3600))
+      seconds when seconds < 604_800 -> short_ago(SiteClock.local(at), now)
+      _older -> gettext("on {$day}", day: Localized.date(at, :MMMd))
     end
   end
+
+  # Localize counts the hours a clock struck between the two, so 61 minutes may read "2 hr. ago": it is
+  # given whole minutes and hours.
+  defp since(now, seconds), do: now |> DateTime.add(-seconds) |> short_ago(now)
+
+  defp short_ago(at, now), do: Localized.ago(at, relative_to: now, format: :short)
 
   ## The form's choices
 
@@ -579,23 +689,6 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
       {gettext("Every week"), "week"},
       {gettext("A cron line"), "cron"}
     ]
-  end
-
-  @doc """
-  The time zones the form offers: every IANA zone CLDR names
-  (`Localize.DateTime.Timezone.known_timezones/0`) that the server's time zone database knows (the
-  core's `tz`), UTC first, then by name.
-  """
-  @spec timezone_options() :: [String.t()]
-  def timezone_options do
-    known =
-      Localize.DateTime.Timezone.known_timezones()
-      |> Enum.filter(&match?({:ok, _now}, DateTime.now(&1)))
-      |> Enum.reject(&(&1 == "Etc/UTC"))
-      |> Enum.sort()
-      |> Enum.dedup()
-
-    ["Etc/UTC" | known]
   end
 
   @doc "How a webhook's call is checked."

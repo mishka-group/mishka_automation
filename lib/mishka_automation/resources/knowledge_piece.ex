@@ -263,7 +263,7 @@ defmodule MishkaAutomation.KnowledgePiece do
       constraints max_length: 32
     end
 
-    attribute :search, AshPostgres.Tsvector, writable?: false, public?: true
+    attribute :search, AshPostgres.Tsvector, writable?: false, public?: false
 
     attribute :scope, :atom do
       allow_nil? false

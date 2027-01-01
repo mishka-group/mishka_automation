@@ -45,7 +45,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
   alias MishkaAutomationWeb.Workflow.Page
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilderWeb.Live.KindHost
-  alias MishkaCmsCoreWeb.Live.Admin.UrlNames
+  alias MishkaCmsCoreWeb.Live.Admin.{UrlNames, Windows}
   alias Phoenix.LiveView.JS
 
   @names [prefix: "bv", filters: [:workflow]]
@@ -71,6 +71,8 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
 
     {:ok, new_socket}
   end
+
+  def update(%{rolling: id}, socket), do: {:ok, assign(socket, :rolling, id)}
 
   def update(assigns, socket) do
     new_socket =
@@ -163,11 +165,20 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
 
   @impl true
   def handle_event("ask_why", %{"id" => id}, socket),
-    do:
-      {:noreply,
-       Parts.if_editing(socket, socket.assigns.session.token, &assign(&1, :rolling, id))}
+    do: {:noreply, Parts.if_editing(socket, socket.assigns.session.token, &asked_to_roll(&1, id))}
 
-  def handle_event("not_now", _params, socket), do: {:noreply, assign(socket, :rolling, nil)}
+  def handle_event("not_now", _params, socket), do: {:noreply, before_loss(socket, nil)}
+
+  defp asked_to_roll(%{assigns: %{rolling: nil}} = socket, id), do: assign(socket, :rolling, id)
+  defp asked_to_roll(socket, id), do: before_loss(socket, id)
+
+  # The question about another version, or none, takes the place of the one a note may be typed in.
+  defp before_loss(%{assigns: %{id: tab}} = socket, version_id) do
+    Windows.before_loss(socket, gettext("What you typed here is lost."), fn page ->
+      send_update(__MODULE__, id: tab, rolling: version_id)
+      page
+    end)
+  end
 
   @impl true
   def render(assigns) do
@@ -191,6 +202,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
             resource={MishkaAutomation.Builder.RollBack}
             current_user={@current_user}
             submit={:external}
+            notify_dirty
             defaults={
               %{
                 token: @session.token,
@@ -204,8 +216,9 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
         <div class="flex justify-end gap-2">
           <button
             type="button"
-            phx-click="not_now"
-            phx-target={@myself}
+            phx-click={"#{@id}-body" |> Windows.send_typing() |> JS.push("not_now", target: @myself)}
+            data-testid="builder-roll-back-cancel"
+            data-pb-cancel
             class="h-8 rounded-[9px] border border-(--pb-border) bg-(--pb-float) px-3 text-[11.5px] font-bold"
           >
             {gettext("Cancel")}

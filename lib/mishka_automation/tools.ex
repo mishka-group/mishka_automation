@@ -20,9 +20,10 @@ defmodule MishkaAutomation.Tools do
       (`of/2`), the `mark` a confirmation is kept with and, while its server does not answer,
       `down` (`%{server:, since:}`);
     * `risk`, its class (#201): `:read` for a read action (or a generic action named `read_…`
-      or `list_…`); for a removal, `:change` when its resource archives (`AshArchival`) and has
-      an `unarchive` action, which is its `undo`, `:person` ("Always a person") for
-      `permanent_destroy`, and `:permanent` for any other; `:outside` for one that makes
+      or `list_…`); for a removal, `:change` when the action itself archives (its `soft?`, which
+      `AshArchival` sets) and the resource has an `unarchive` action, which is its `undo`, `:person`
+      ("Always a person") for `permanent_destroy`, and `:permanent` for any other, a real delete
+      beside an archive too (a workflow's `destroy`); `:outside` for one that makes
       something public (its name says publish or schedule); else `:change` when an operation
       takes it back (`undo`) and `:permanent` when none does, so the risk class never says
       "Change it can undo" beside "Can be undone: No"; a `:person` tool is `locked?`: it stays
@@ -44,7 +45,8 @@ defmodule MishkaAutomation.Tools do
     * `takes`, the inputs of its action (what it accepts and its public arguments), and
       `gives`, what comes back;
     * `undo`, the operation of the same resource that takes it back, when there is one: its
-      opposite action (`unpublish` for `publish`...), else the `undo` operation of the same stem
+      opposite action (`unpublish` for `publish`, the archive for `unarchive`...), else the `undo`
+      operation of the same stem
       (`builder:document:undo` takes back `builder:document:apply`);
     * `needs`, the permissions it needs, and `checks`, the stages that must pass for its receipt
       to say it worked;
@@ -107,8 +109,6 @@ defmodule MishkaAutomation.Tools do
     unpublish: [:publish],
     schedule: [:unpublish],
     create: [:destroy],
-    destroy: [:unarchive],
-    unarchive: [:destroy],
     update: [:restore_version]
   }
 
@@ -236,7 +236,7 @@ defmodule MishkaAutomation.Tools do
 
   defp tool(%Operation{} = operation, names) do
     action = action(operation.resource, operation.action)
-    undo = undo(operation, names, archives?(operation.resource))
+    undo = undo(operation, action, names)
     risk = action |> risk(operation.action, operation.resource) |> undoable(undo)
     app = app(operation.resource)
 
@@ -283,8 +283,8 @@ defmodule MishkaAutomation.Tools do
   defp risk(%{type: :read}, _name, _resource), do: :read
   defp risk(%{type: :destroy}, :permanent_destroy, _resource), do: :person
 
-  defp risk(%{type: :destroy}, _name, resource),
-    do: if(archives?(resource), do: :change, else: :permanent)
+  defp risk(%{type: :destroy} = action, _name, resource),
+    do: if(archives?(action, resource), do: :change, else: :permanent)
 
   defp risk(%{type: :action}, name, resource) when is_atom(name) and not is_nil(name) do
     case Atom.to_string(name) do
@@ -314,15 +314,12 @@ defmodule MishkaAutomation.Tools do
 
   defp risk(_action, _name, _resource), do: :change
 
-  # A resource whose removal is an archive a person can take back: AshArchival, and an
-  # `unarchive` action.
-  defp archives?(resource) when is_atom(resource) and not is_nil(resource),
-    do:
-      Info.resource?(resource) and
-        AshArchival.Resource in Spark.extensions(resource) and
-        not is_nil(Info.action(resource, :unarchive))
+  # Whether this very action is an archive a person can take back: a destroy that keeps the row
+  # (AshArchival), and an `unarchive` action. The resource may have a real delete beside it.
+  defp archives?(%{type: :destroy, soft?: true}, resource),
+    do: not is_nil(Info.action(resource, :unarchive))
 
-  defp archives?(_resource), do: false
+  defp archives?(_action, _resource), do: false
 
   defp undoable(:change, nil), do: :permanent
   defp undoable(risk, _undo), do: risk
@@ -499,36 +496,35 @@ defmodule MishkaAutomation.Tools do
   defp gives(resource, %{type: :read}),
     do: plain("default", gettext_noop("the {$thing} rows it may read"), thing: thing(resource))
 
-  defp gives(resource, %{type: :destroy}),
+  defp gives(resource, %{type: :destroy, soft?: false}),
     do: plain("default", gettext_noop("the {$thing} as it was"), thing: thing(resource))
 
   defp gives(resource, _action),
     do: plain("default", gettext_noop("the {$thing} as it is now"), thing: thing(resource))
 
-  defp undo(%Operation{name: name, action: action} = operation, names, archives?)
-       when is_atom(action) do
+  defp undo(%Operation{name: name, action: called, resource: resource}, action, names)
+       when is_atom(called) do
     stem = name |> String.split(":") |> Enum.drop(-1) |> Enum.join(":")
 
-    opposite =
-      @opposites
-      |> Map.get(action, [])
-      |> Enum.map(&"#{stem}:#{&1}")
-      |> Enum.find(&MapSet.member?(names, &1))
+    case archives?(action, resource) do
+      # An archive is taken back by its `unarchive`, a tool or not.
+      true ->
+        "#{stem}:unarchive"
 
-    opposite || archived(operation, stem, archives?) || own_undo(name, "#{stem}:undo", names)
-  end
-
-  defp undo(_operation, _names, _archives?), do: nil
-
-  # A removal of a resource that archives is taken back by its `unarchive`, a tool or not.
-  defp archived(%Operation{resource: resource, action: action}, stem, true) do
-    case Info.action(resource, action) do
-      %{type: :destroy, name: name} when name != :permanent_destroy -> "#{stem}:unarchive"
-      _other -> nil
+      false ->
+        called
+        |> opposites(resource)
+        |> Enum.map(&"#{stem}:#{&1}")
+        |> Enum.find(own_undo(name, "#{stem}:undo", names), &MapSet.member?(names, &1))
     end
   end
 
-  defp archived(_operation, _stem, false), do: nil
+  defp undo(_operation, _action, _names), do: nil
+
+  defp opposites(:unarchive, resource) when not is_nil(resource),
+    do: for(action <- Info.actions(resource), archives?(action, resource), do: action.name)
+
+  defp opposites(called, _resource), do: Map.get(@opposites, called, [])
 
   defp own_undo(name, name, _names), do: nil
   defp own_undo(_name, undo, names), do: if(MapSet.member?(names, undo), do: undo)

@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
   alias MishkaAutomation.{LevelChange, RunEvent, Scope, Wait, Workflow}
   alias MishkaAutomation.Test.Receipts
   alias MishkaAutomation.Trust.AnswerNotice
-  alias MishkaAutomation.Workflow.Trust
+  alias MishkaAutomation.Workflow.{RaiseBack, Trust}
 
   @reader ["admin:dashboard:automation:workflow"]
   @lines ~w(scope failures silent undo)
@@ -449,6 +449,11 @@ defmodule MishkaAutomation.Workflow.TrustTest do
 
       assert Exception.message(error) =~ "Three months"
 
+      until = DateTime.add(DateTime.utc_now(), 30, :day)
+      {:ok, put} = Scope.update(card, :put_evidence, %{line: "expiry", until: until}, ctx.admin)
+      said = put.decision["evidence"]["expiry"]["text"]
+      assert unmarked(said) =~ ~r/^The raise ends on .+ Then it goes back to level 2\.$/
+
       {:ok, put} =
         Scope.update(card, :put_evidence, %{line: "scope", text: "Own records"}, ctx.admin)
 
@@ -641,10 +646,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
 
   describe "a raise that ends" do
     test "drops a level by itself, its why naming the day in the site's time zone", ctx do
-      {:ok, _values} =
-        MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
-          "timezone" => "America/Los_Angeles"
-        })
+      site_zone!(ctx, "America/Los_Angeles")
 
       until = ~U[2026-12-12 03:00:00Z]
 
@@ -673,6 +675,126 @@ defmodule MishkaAutomation.Workflow.TrustTest do
 
       assert about == ctx.workflow.id
       assert unmarked(message) =~ ~r/went from level 3 to level 2. By itself: the raise ended on/
+    end
+  end
+
+  describe "a raise over another raise" do
+    # The workflow of the setup lowered to level 1, then raised to 2 until `days` from now.
+    defp limited!(ctx, days) do
+      lower!(ctx, 1)
+      raise!(ctx, 2, days)
+    end
+
+    defp raise!(ctx, level, days) do
+      until = DateTime.add(DateTime.utc_now(), days, :day)
+      params = %{level: level, until: until, anyway: "A trial"}
+      {:ok, %{level: ^level}} = Scope.update(fresh(ctx), :raise_level, params, ctx.admin)
+      until
+    end
+
+    defp lower!(ctx, level) do
+      params = %{level: level, reason: "Too early"}
+      {:ok, %{level: ^level}} = Scope.update(fresh(ctx), :lower_level, params, ctx.admin)
+    end
+
+    defp tick, do: AshOban.Test.schedule_and_run_triggers({Workflow, :level_ended})
+    defp stands(ctx), do: ctx |> fresh() |> Map.take([:level, :level_until])
+
+    defp ended!(ctx),
+      do: Ash.Seed.update!(fresh(ctx), %{level_until: DateTime.add(DateTime.utc_now(), -60)})
+
+    test "one that ends after the one under it drops twice, each on its own day", ctx do
+      limited!(ctx, 5)
+      raise!(ctx, 3, 10)
+      now = DateTime.utc_now()
+      [second, first] = [DateTime.add(now, -3, :day), DateTime.add(now, -9, :day)]
+
+      # Both days have passed.
+      [entry | _older] = ledger(ctx)
+      evidence = Map.put(entry.evidence, "until_before", DateTime.to_iso8601(first))
+      Ash.Seed.update!(entry, %{evidence: evidence})
+      Ash.Seed.update!(fresh(ctx), %{level_until: second})
+
+      tick()
+      assert stands(ctx) == %{level: 2, level_until: first}
+      tick()
+      assert stands(ctx) == %{level: 1, level_until: nil}
+
+      day = &MishkaAutomation.SiteClock.text(&1, "%-d %b", ctx.site.id)
+
+      assert [%{kind: :dropped, from: 2} = last, %{kind: :dropped, from: 3} = one | _] =
+               ledger(ctx)
+
+      assert unmarked(one.reason) == "By itself: the raise ended on #{day.(second)}."
+      assert unmarked(last.reason) == "By itself: the raise ended on #{day.(first)}."
+    end
+
+    test "one that ends before the one under it leaves that level its own end", ctx do
+      until = limited!(ctx, 10)
+      raise!(ctx, 3, 5)
+      ended!(ctx)
+
+      tick()
+      assert stands(ctx) == %{level: 2, level_until: until}
+      tick()
+      assert stands(ctx) == %{level: 2, level_until: until}
+    end
+
+    test "after a lowering, the end is that of the raise that runs now, not of an older one",
+         ctx do
+      limited!(ctx, 10)
+      raise!(ctx, 3, 20)
+      until = limited!(ctx, 15)
+      raise!(ctx, 3, 5)
+      ended!(ctx)
+
+      tick()
+      assert stands(ctx) == %{level: 2, level_until: until}
+
+      # A level it was made at has no end.
+      other = Map.merge(ctx, live_workflow())
+      raise!(other, 3, 5)
+      lower!(other, 2)
+      assert stands(other) == %{level: 2, level_until: nil}
+    end
+
+    test "failed runs, checks and a person lower it to a level that keeps its end", ctx do
+      until = limited!(ctx, 10)
+      held = %{"held_runs" => [%{"number" => 1}]}
+
+      for {action, params} <- [
+            drop_for_failures: %{failed: 3},
+            drop_for_checks: %{checks: ["Links"], evidence: held}
+          ] do
+        raise!(ctx, 3, 5)
+        opts = [tenant: ctx.site.id, authorize?: false]
+        fresh(ctx) |> Ash.Changeset.for_update(action, params, opts) |> Ash.update!()
+        assert stands(ctx) == %{level: 2, level_until: until}
+      end
+
+      raise!(ctx, 3, 20)
+      raise!(ctx, 4, 5)
+      lower!(ctx, 2)
+      assert stands(ctx) == %{level: 2, level_until: until}
+
+      # Lowered to the level it is at, it stays as it is.
+      lower!(ctx, 2)
+      assert stands(ctx) == %{level: 2, level_until: until}
+    end
+
+    test "taken back, it gives the end of the one under it, whatever its evidence said", ctx do
+      until = limited!(ctx, 10)
+
+      params = %{
+        level: 3,
+        until: DateTime.add(DateTime.utc_now(), 5, :day),
+        anyway: "A trial",
+        evidence: %{"until_before" => nil}
+      }
+
+      {:ok, raised} = Scope.update(fresh(ctx), :raise_level, params, ctx.admin)
+      assert {:ok, _back} = RaiseBack.straight(raised.id, ctx.admin)
+      assert stands(ctx) == %{level: 2, level_until: until}
     end
   end
 
@@ -722,6 +844,102 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert [%{kind: :raised, anyway: "Migration weekend"} = entry | _rest] = ledger(ctx)
       assert entry.by_id == ctx.master.id
       assert "runs" in entry.evidence["missing"]
+    end
+
+    test "a workflow that is failing now is not raised, with a reason or on a request's answer",
+         ctx do
+      earned(ctx)
+      card = ctx |> ask!() |> record_all!(ctx.publisher)
+      ran!(ctx.workflow, "r")
+      until = DateTime.add(DateTime.utc_now(), 10, :day)
+      params = %{level: 3, until: until, anyway: "It must go out"}
+
+      for {record, action, asked} <- [
+            {fresh(ctx), :raise_level, params},
+            {card, :answer, %{answer: %{"answer" => "approved"}, anyway: "It must go out"}}
+          ] do
+        assert {:error, error} = Scope.update(record, action, asked, ctx.admin)
+        assert Exception.message(error) =~ "It is failing now. Fix it first."
+      end
+
+      assert {fresh(ctx).level, request(ctx).state} == {2, :open}
+
+      ran!(ctx.workflow, "g")
+      assert {:ok, %{level: 3}} = Scope.update(fresh(ctx), :raise_level, params, ctx.admin)
+    end
+
+    test "only a master or its own site's owner raises it anyway", ctx do
+      until = DateTime.add(DateTime.utc_now(), 10, :day)
+      params = %{level: 3, until: until, anyway: "It must go out"}
+      other = live_workflow()
+
+      for person <- [ctx.publisher, ctx.viewer, other.admin] do
+        assert {:error, _refused} = Scope.update(fresh(ctx), :raise_level, params, person)
+      end
+
+      assert fresh(ctx).level == 2
+    end
+
+    test "taking a raise made anyway back needs the same person, in time, at the level it made",
+         ctx do
+      until = DateTime.add(DateTime.utc_now(), 10, :day)
+
+      raise = fn ->
+        {:ok, raised} =
+          Scope.update(
+            fresh(ctx),
+            :raise_level,
+            %{level: 3, until: until, anyway: "It must go out"},
+            ctx.admin
+          )
+
+        raised
+      end
+
+      id = raise.().id
+      late = DateTime.add(DateTime.utc_now(), Trust.undo_seconds() + 5, :second)
+
+      assert {:error, "It is too late" <> _} = RaiseBack.straight(id, ctx.admin, late)
+      assert {:error, "Its level changed" <> _} = RaiseBack.straight(id, ctx.master)
+      assert {:error, _hidden} = RaiseBack.straight(id, live_workflow().admin)
+      assert {:ok, %{level: 2}} = RaiseBack.straight(id, ctx.admin)
+      assert {:error, "Its level changed" <> _} = RaiseBack.straight(id, ctx.admin)
+      assert [%{kind: :undone}, %{kind: :raised} | _older] = ledger(ctx)
+    end
+
+    test "no publish moves the level: not the next one, nor an earlier version published again",
+         ctx do
+      until = DateTime.add(DateTime.utc_now(), 10, :day)
+      params = %{level: 3, until: until, anyway: "It must go out"}
+      %{live_version_id: at_two} = fresh(ctx)
+      {:ok, _raised} = Scope.update(fresh(ctx), :raise_level, params, ctx.admin)
+
+      stands = fn ->
+        workflow = fresh(ctx)
+
+        {workflow.level, workflow.draft["limits"]["level"], workflow.level_until == until,
+         length(ledger(ctx))}
+      end
+
+      kept = stands.()
+      assert {3, 3, true, _lines} = kept
+
+      {:ok, published} = Scope.update(fresh(ctx), :publish, %{}, ctx.admin)
+      assert stands.() == kept
+      at_three = published.live_version_id
+      refute at_three == at_two
+
+      {:ok, _back} = Scope.update(fresh(ctx), :restore, %{version_id: at_two}, ctx.admin)
+      assert stands.() == kept
+
+      {:ok, _lowered} =
+        Scope.update(fresh(ctx), :lower_level, %{level: 1, reason: "Too early"}, ctx.admin)
+
+      lowered = stands.()
+      assert {1, 1, false, _lines} = lowered
+
+      {:ok, _back} = Scope.update(fresh(ctx), :restore, %{version_id: at_three}, ctx.admin)
+      assert stands.() == lowered
     end
 
     test "a raise with its evidence full keeps no reason to go anyway", ctx do
@@ -806,7 +1024,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert [%{reason: "Closed: the workflow was paused."} | _older] = closed(ctx)
       assert request(ctx).state == :cancelled
 
-      {:ok, _archived} = Scope.update(fresh(ctx), :archive, %{reason: "Done"}, ctx.admin)
+      {:ok, _archived} = Scope.archive(fresh(ctx), %{reason: "Done"}, ctx.admin)
       assert length(closed(ctx)) == 2
     end
 

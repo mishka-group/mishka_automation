@@ -305,6 +305,99 @@ defmodule MishkaAutomation.Trust.LevelGateTest do
     end
   end
 
+  describe "a level that moves while a run goes" do
+    # Sets the workflow's level as the gate is asked about the step `at`, before its next steps.
+    defp moves!(ctx, at, level) do
+      handler = "moves-#{inspect(self())}"
+      on_exit(fn -> :telemetry.detach(handler) end)
+
+      :telemetry.attach(handler, @checked, &__MODULE__.move/4, {ctx.site.id, at, level})
+    end
+
+    @doc false
+    def move(_event, _measurements, %{step_id: at} = meta, {site_id, at, level}) do
+      %{workflow: workflow} =
+        MishkaAutomation.Run
+        |> Ash.get!(meta.run_id, tenant: site_id, authorize?: false)
+        |> Ash.load!(:workflow, tenant: site_id, authorize?: false)
+
+      at_level!(workflow, level)
+    end
+
+    def move(_event, _measurements, _meta, _moved), do: :ok
+
+    defp outside(id), do: work(id, %{"effect" => "outside"})
+
+    test "lowered, its next step that acts waits for a person, and the run keeps its first level",
+         ctx do
+      ref = watch_telemetry([@checked])
+      moves!(ctx, "one", 2)
+      run = run!(ctx, [outside("one"), outside("two")], 4)
+
+      assert {run.state, run.level_at_start} == {:waiting, 4}
+      assert_received {@checked, ^ref, _m, %{step_id: "one", way: :alone, level: 4}}
+      assert_received {@checked, ^ref, _m, %{step_id: "two", way: :ask, level: 2}}
+      assert [{one, 1}] = calls(run)
+      assert one =~ ":one:"
+
+      assert [%{purpose: :level_gate} = card] = cards(ctx, run)
+      assert unmarked(card.decision["why"]) =~ "level 2"
+
+      answer!(ctx, card, %{"answer" => "approved"})
+      assert run!(ctx, run).state == :succeeded
+      assert length(calls(run)) == 2
+    end
+
+    test "raised, nothing changes for it: its next step still waits", ctx do
+      ref = watch_telemetry([@checked])
+      moves!(ctx, "one", 4)
+      run = run!(ctx, [work("one"), outside("two")], 2)
+
+      assert run.state == :waiting
+      assert_received {@checked, ^ref, _m, %{step_id: "one", way: :alone, level: 2}}
+      assert_received {@checked, ^ref, _m, %{step_id: "two", way: :ask, level: 2}}
+    end
+
+    test "a step a person let run stays let, though the level went down while its card waited",
+         ctx do
+      run = run!(ctx, [outside("one")], 2)
+      [card] = cards(ctx, run)
+      run |> Ash.load!(:workflow, opts(ctx, ctx.admin)) |> Map.fetch!(:workflow) |> at_level!(1)
+
+      answer!(ctx, card, %{"answer" => "approved"})
+      assert run!(ctx, run).state == :succeeded
+      assert [_one] = cards(ctx, run)
+    end
+
+    test "the level is read once before a step that would run alone, and never before one that asks",
+         ctx do
+      repo = AshPostgres.DataLayer.Info.repo(MishkaAutomation.Workflow, :mutate)
+      ref = watch_telemetry([repo.config()[:telemetry_prefix] ++ [:query]])
+
+      assert run!(ctx, [work("one"), work("two")], 2).state == :succeeded
+      assert length(level_reads(ref)) == 2
+
+      assert run!(ctx, [work("one")], 1).state == :waiting
+      assert run!(ctx, [outside("one")], 2).state == :waiting
+      assert level_reads(ref) == []
+    end
+
+    # The reads that select a workflow's level and little more.
+    defp level_reads(ref, found \\ []) do
+      receive do
+        {_event, ^ref, _times, %{source: "mishka_automation_workflows", query: query}} ->
+          if query =~ ~r/^SELECT \S+"id", \S+"level" FROM/,
+            do: level_reads(ref, [query | found]),
+            else: level_reads(ref, found)
+
+        {_event, ^ref, _times, _other} ->
+          level_reads(ref, found)
+      after
+        0 -> found
+      end
+    end
+  end
+
   describe "the blocklist" do
     test "a step of a blocked type never runs at any level, and the run stops with the rule's why",
          ctx do

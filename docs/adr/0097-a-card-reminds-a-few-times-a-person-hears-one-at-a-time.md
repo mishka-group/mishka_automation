@@ -18,9 +18,11 @@ first reminder, the one that helps, was lost with the rest.
    does what it did.
 2. **A person gets one reminder of a site in the time of "Remind after",** however many cards wait. A card whose
    reminder falls inside that time counts it as sent, so the number of cards never makes more messages.
-3. **The words say when more than one waits.** Who more than one open card waits for reads "Decisions still wait for
-   you" with the title of the oldest, and the link opens the deck. No number is said: one that is true when it is read
-   needs a row the core can replace.
+3. **The words say how many wait.** Who more than one open card waits for reads "12 decisions wait for you" with the
+   title of the oldest, and the link opens the deck. The number is true when it is read: a person has one unread
+   reminder of a site, the next takes its place, and after any change of a card the unread ones say the new number, or
+   are taken back once nothing waits. A reminder that was read stays as it was. This stands on what the core keeps for
+   it (`replace_key`, `restate/2` and `withdraw/1` of `MishkaCmsCore.Notify`).
 4. **An email goes to the people the bell's reminder goes to,** so both rules hold for it with nothing more to set.
 5. **A card that goes on to somebody else, by itself or by hand, starts from zero:** that person was reminded of
    nothing yet. They are among the people it reminds, whether the card names them or not.

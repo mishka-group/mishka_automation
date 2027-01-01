@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Channels.Log do
   alias MishkaAutomation.Channels.{Held, Passed}
   alias MishkaAutomationWeb.Channels.Parts
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
@@ -120,7 +121,7 @@ defmodule MishkaAutomationWeb.Channels.Log do
             title={Localized.datetime(line.inserted_at)}
             class="w-[104px] flex-none text-[#8a877f]"
           >
-            {Localized.ago(line.inserted_at)}
+            {WorkflowParts.ago(line.inserted_at)}
           </time>
           <span class="min-w-0 flex-auto text-[#c9c7d1] [overflow-wrap:anywhere]">{said(line)}</span>
           <span class={["flex-none", tone(line)]}>{elem(ended(line), 1)}</span>

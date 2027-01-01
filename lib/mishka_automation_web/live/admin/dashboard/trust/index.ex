@@ -139,7 +139,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   alias MishkaAutomationWeb.{Components, Meanwhile, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Trust.{Budgets, Decide, Page, Parts, Rules}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, UrlNames, Windows}
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, UrlNames, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
   alias Phoenix.LiveView.JS
@@ -196,6 +197,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(prices: Spend.Prices.state(), prices_trying?: false)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach(params: ["tab", "budget"])
       |> Toast.attach()
       |> Decide.attach(after: &head_soon/1, place: :aside)
       |> MishkaAutomationWeb.Live.tables(&head_topics/1, &head_soon/1, halt: false)
@@ -1355,7 +1357,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
                   :if={is_integer(@asking)}
                   class="ml-1 rounded-[10px] bg-[#fdf3dc] px-2 py-px align-middle text-[12px] font-bold text-[#8a5a00]"
                 >
-                  {@asking}
+                  {Localized.number(@asking)}
                 </span>
               </h2>
               <p class="m-0 mt-[3px] text-xs font-medium text-[#6f6d68]">
@@ -1662,6 +1664,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
         data-testid="trust-ledger-download"
       ></iframe>
 
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

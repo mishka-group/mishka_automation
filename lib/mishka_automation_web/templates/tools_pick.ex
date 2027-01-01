@@ -106,6 +106,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Library.Page
   alias MishkaAutomationWeb.Templates.SectionsPick
+  alias MishkaCmsCore.Localized
   alias Phoenix.HTML.Form, as: HtmlForm
   alias Phoenix.LiveView.JS
 
@@ -476,16 +477,26 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
 
   @doc """
   The tools of `offer` that `text` finds (every word in the name or in what it does), of `source`
-  when given, only the reads when `reads?`: the list the picker pages through. No query.
+  when given, only the reads when `reads?`: the list the picker pages through, those `text` finds by
+  their name first (`MishkaAutomation.Hub.Catalog.ranked/2`), a pattern's by name. No query.
   """
   @spec found([Tools.t()], String.t(), String.t() | nil, boolean()) :: [Tools.t()]
   def found(offer, text, source, reads?) do
     match = matcher(text)
 
-    Enum.filter(offer, fn tool ->
+    offer
+    |> Enum.filter(fn tool ->
       (is_nil(source) or tool.source == source) and (not reads? or tool.risk == :read) and
         match.(tool)
     end)
+    |> best_first(text)
+  end
+
+  defp best_first(tools, text) do
+    case Rule.pattern(text) do
+      {:ok, _pattern} -> tools
+      :error -> Catalog.ranked(tools, text)
+    end
   end
 
   # A pattern (`blog:*`) finds the tools it covers; other text, every word in a tool's name or in
@@ -662,7 +673,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
             data-testid="tools-pick-source"
             data-source=""
           >
-            {gettext("All")} <span class="text-[10.5px] opacity-70">{@listed}</span>
+            {gettext("All")} <span class="text-[10.5px] opacity-70">{Localized.number(@listed)}</span>
           </button>
           <button
             :for={{source, count} <- @sources}
@@ -676,7 +687,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
             data-source={source}
           >
             {Map.get(@names, source, source)}
-            <span class="text-[10.5px] opacity-70">{count}</span>
+            <span class="text-[10.5px] opacity-70">{Localized.number(count)}</span>
           </button>
         </div>
       </div>

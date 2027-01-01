@@ -11,7 +11,7 @@ SPDX-License-Identifier: Apache-2.0
 - OpenCode did two tasks of a site with a real model: a digest without a repository, and an issue up to a draft pull
   request, with a bare repository and a stand-in for GitHub's API.
 - An agent that a runner started hands its commits in at `/submits/<token>` of the runner's door. Both sides share
-  `test/fixtures/coding/door.json`. The site gives tasks to runner 0.3.0 and later.
+  `test/fixtures/coding/door.json`. The site gives tasks to the runner from the version `@least_runner` (`Dispatch.Ready`) on.
 - The door passes on who asks a model (`user-agent` and the header of a session): some gateways answer nobody else.
 - `format`, `compile` and `test` are the checks of a task that names none. Credo and Dialyzer are `picked?`.
 - The real programs Claude Code and Codex did the same two tasks with a stand-in model, and went on after a kill, a

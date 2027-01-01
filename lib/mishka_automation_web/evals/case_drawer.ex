@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
 
   `eval-case-drawer-body`, `eval-case-input`, `eval-case-input-whole`, `eval-case-check`,
   `eval-case-names`, `eval-case-try`, `eval-case-said`, `eval-case-answered`, `eval-case-got`,
-  `eval-case-got-whole`, `eval-case-expected`, `eval-case-above`, `eval-case-history`,
+  `eval-case-got-whole`, `eval-case-got-link`, `eval-case-expected`, `eval-case-above`, `eval-case-history`,
   `eval-case-kept`, `eval-case-run`, `eval-case-edit`, `eval-case-fetch`, `eval-case-hold`,
   `eval-case-remove`, `eval-case-wrong`, `eval-case-wrong-said`, `eval-case-right`, `eval-case-model`,
   `eval-case-models`, `eval-case-tried`.
@@ -53,10 +53,14 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
           answered: answered() | nil
         }
 
-  @typedoc "What was answered: the fields of each step as a person reads them, and all of it as data."
+  @typedoc """
+  What was answered: the fields of each step as a person reads them, all of it as data, and the page where the
+  work itself is, when its subject names one (`c:MishkaAutomation.Evals.Subject.shown/1`).
+  """
   @type answered :: %{
           parts: [%{name: String.t() | nil, fields: [{String.t() | nil, String.t()}]}],
-          whole: String.t()
+          whole: String.t(),
+          link: %{label: String.t(), path: String.t()} | nil
         }
 
   @doc "The case `id` of `suite` as `actor` may read it, with all the drawer shows; nil for none."
@@ -122,7 +126,7 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
     kase = assigns.kase
     result = loaded(kase.last_result)
     verdict = Words.verdict(result)
-    tries = tries(result, kase)
+    tries = tries(result, kase, assigns.suite.subject)
 
     assigns =
       assigns
@@ -408,6 +412,14 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
             phx-no-format
           ><span :if={field} class="font-semibold text-[#6f6d68]">{field}: </span>{text}</p>
         </div>
+        <.link
+          :if={@try.answered.link}
+          navigate={@try.answered.link.path}
+          class="mt-1.5 inline-block text-[11.5px] font-bold text-[#4f4bcc]"
+          data-testid="eval-case-got-link"
+        >
+          {@try.answered.link.label}
+        </.link>
         <details class="mt-1.5" data-testid="eval-case-got-whole">
           <summary class="cursor-pointer text-[11.5px] font-bold text-[#4f4bcc]">
             {gettext("All of it, as data")}
@@ -480,8 +492,10 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
   defp sign(_none), do: ""
 
   @doc "The tries of a `result` of `kase`, each with its checks; none for a result that keeps none."
-  @spec tries(struct() | nil, struct()) :: [try()]
-  def tries(%{tries: [_first | _rest] = tries, verdicts: verdicts}, kase) do
+  @spec tries(struct() | nil, struct(), String.t() | nil) :: [try()]
+  def tries(result, kase, subject \\ nil)
+
+  def tries(%{tries: [_first | _rest] = tries, verdicts: verdicts}, kase, subject) do
     said = verdicts |> Enum.map(&Verdict.load/1) |> Enum.group_by(& &1.try)
 
     for %{"try" => n} = try <- tries do
@@ -491,12 +505,25 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
         ms: try["ms"],
         cost: cost(try["cost"]),
         verdicts: said[n] || [],
-        answered: answered(try["outcome"], kase)
+        answered: shown_by(subject, try["outcome"]) || answered(try["outcome"], kase)
       }
     end
   end
 
-  def tries(_none, _kase), do: []
+  def tries(_none, _kase, _subject), do: []
+
+  # A subject that says itself what a person reads of its outcome.
+  defp shown_by(subject, %{} = data) when is_binary(subject) do
+    with {:ok, module} <- Plugins.fetch(:eval_subjects, subject),
+         true <- function_exported?(module, :shown, 1) do
+      shown = module.shown(data)
+      %{got([%{name: nil, fields: shown.fields}], data) | link: shown[:link]}
+    else
+      _by_its_data -> nil
+    end
+  end
+
+  defp shown_by(_no_subject, _nothing), do: nil
 
   defp cost(nil), do: nil
   defp cost(cost), do: Decimal.new(cost)
@@ -537,7 +564,7 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
   defp answered(_nothing, _kase), do: nil
 
   defp got(parts, whole),
-    do: %{parts: parts, whole: pretty(whole)}
+    do: %{parts: parts, whole: pretty(whole), link: nil}
 
   # One field needs no name, and an empty one is only in the data.
   defp fields(%{} = value, step) do

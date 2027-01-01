@@ -9,20 +9,13 @@ defmodule MishkaAutomation.Hub.SignIns do
   with the others. Their access keys (`:key`) and the agents of a paired machine (`:runner`) stay:
   each was made to work on its own, and is revoked on its own page.
 
-  The core says when that happens, and a plugin on each event calls `end_all/2`:
-
-  | Event | When | Plugin |
-  |---|---|---|
-  | `cms_core:user:after_change_password` | the person changed their password | `MishkaAutomation.Hooks.PasswordChanged` |
-  | `cms_core:user:after_set_password` | they set a first one | `MishkaAutomation.Hooks.PasswordSet` |
-  | `cms_core:user:after_reset_password_with_token` | they chose a new one from a reset link | `MishkaAutomation.Hooks.PasswordReset` |
-  | `auth:gate:signed_out` | the site closed its sign-in and signed them out | `MishkaAutomation.Hooks.SignedOutEverywhere` |
-  | `auth:account:signed_out` | any of these, or another person set or removed their password | `MishkaAutomation.Hooks.AccountSignedOut` |
+  The core says when that happens, on `auth:account:signed_out` (`MishkaCmsCore.Accounts.SignedOut`),
+  and `MishkaAutomation.Hooks.AccountSignedOut` calls `end_all/2`: the person changed their password,
+  set a first one or chose a new one from a reset link, somebody else set or removed it, or the site
+  closed its sign-in and signed them out.
 
   Each is revoked with a reason, which its own page, the person's Agent access and the clients list
   show, and its next call is refused at the door.
-
-  Two events may tell of one sign-out: the first ends the sign-ins, and the second finds none.
 
   ## An agent that ends its own
 

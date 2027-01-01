@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Channels.CodeMail do
   alias MishkaAutomation.{ChannelAccount, ChannelLinkCode}
   alias MishkaAutomation.Channels.Accounts
   alias MishkaAutomation.Helpers.Email
+  alias MishkaAutomation.SiteClock
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.{Localized, Mail}
 
@@ -33,7 +34,7 @@ defmodule MishkaAutomation.Channels.CodeMail do
     warned =
       gettext(
         "It works once, until {$until}. Whoever sends it to the bot is taken for you, so give it to nobody. Did you not expect this email? Leave it, and tell an admin of the site.",
-        until: Localized.datetime(row.until)
+        until: Localized.datetime(row.until, :medium, time_zone: SiteClock.zone(row.site_id))
       )
 
     row.site_id

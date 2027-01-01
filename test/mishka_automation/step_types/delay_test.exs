@@ -15,12 +15,11 @@ defmodule MishkaAutomation.StepTypes.DelayTest do
 
   alias MishkaAutomation.Engine.Workers.Expire
   alias MishkaAutomation.Run
-  alias MishkaAutomation.Triggers.Defaults
 
   setup :automation_site
 
   setup ctx do
-    MishkaCmsCore.Settings.put(Defaults.key("timezone"), "Asia/Tokyo", site_id: ctx.site.id)
+    site_zone!(ctx, "Asia/Tokyo")
     :ok
   end
 

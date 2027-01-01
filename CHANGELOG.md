@@ -83,6 +83,236 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
+  - Escape in the "Roll back" box of the editor's History closes that box alone, as Cancel does, and asks first once a
+    note is typed. Before, the whole of History closed. It needs the mishka_cms_builder after 0.0.6-alpha.4.
+  - Each search for people finds them by the words of their name or address ("lena fischer"): who is told, who answers,
+    who is asked instead, an alert, a budget, a role, the owner of a workflow. Before, some searched the address alone.
+  - A loop set to fail the run after its last round says so on the canvas and in the Outline: "Redo, at most 3 runs,
+    then fails". Before, only its card in the group's panel did.
+  - A step's Logs, the run line under the canvas and a note's "Read by" name a run by its number, as the Runs page does
+    ("run #75,865"). Before, they showed the first characters of its id, the same ones for runs of one hour.
+  - "Put a value where you type" and "Value from a step" offer each input the workflow declares by its name
+    (`input.title`).
+  - "Remove this start" takes a start's group away with it when nothing but the start is in it, also when a line leaves it:
+    the empty group stopped the publish. The Audit names a start as the canvas does ("Start 2" has no step to start at.).
+  - Windows that lost what was typed ask "Discard your changes?" first: "Use for a job", "Test it" of a channel, "Try its
+    form" of a step, "Try" of a tool, "Where does it belong?" of a capture, "Run this case on another model", and a
+    project's People.
+  - So do the workflow editor's windows: "Try in the sandbox", "Publish", "+ Condition", "+ Loop", "Rename", "Connect",
+    "Save as a template", the forms of the Step and Group tabs, "Lower the level" and the note of a roll back.
+  - The Audit counts what stops a publish, such as a missing connection or the first try, as "to fix" and no more as a
+    warning. "Saved" and History tell the time on the site's own clock.
+  - The numbers beside Workflows, Decisions and Bots are shown to who reads all they count. They and those of the band
+    "Master view" and of the site switch move on an open page, at most once a second.
+  - Capture takes sound recordings (mp3, m4a, wav, ogg) beside video.
+  - "Seen by a page" of a receipt is said also when the page was open on another server of the site.
+  - On a phone the page of one thing has its back arrow in the bar, in the menu button's place.
+  - A workflow that answers "before create" of a page is asked also when a master makes the page.
+  - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
+    whatever the Library says. One that is not active, and the words of a draft, are changed at once.
+  - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
+- "Raise anyway" on a workflow's Trust tab: a master or the site's owner raises it one level without its full evidence,
+  with a reason and an end day (7 days unless you pick another, 3 months at most). The window says first what is missing
+  and how many of its steps then run alone, those that only steer the run or write to the log too, and the message after
+  it has Undo. Before, this was only in the panel of a request somebody had sent.
+- A workflow made from a template goes to the project named like the template's group, else to General, as the New
+  workflow window picks it, and the Use window says in which project the draft is made. "Set up step by step", the try of
+  a step type and a channel's first workflow pick the same one. Before, they took the first project by name.
+- Two projects of one name from before a site refused that read "General" and "General (2)" in every picker, also in a
+  template's Project and a new memory's, and in the question and the message of a move.
+- The page of an archived workflow says who archived it, when and why, that nothing starts it and that its runs are kept,
+  with Restore beside it, as a paused one does. Before, it said "Archived" only.
+- The question before an archive speaks of the runs that are kept only when there are some. Before, it said "Its 0 runs
+  are kept".
+- A raise says how long it holds, "until the end of 4 Jan 2027", under the level on the Trust tab and in the level's
+  history, where every reason is there in full. Before, the day was in the message after the raise only.
+  A level raised for a while keeps its own end when a second raise over it ends, or when the workflow is lowered to it
+  or drops to it by itself. Before, the workflow then stayed at that level with no end.
+- An earlier version published again keeps the level its workflow has now. Before, it brought back the level it was once
+  published at, higher or lower, and the history did not say so.
+- A builder opened again shows the workflow's level as it is now, also in "Level for this group". Its code no more has the
+  workflow's level, which is changed on the Trust tab alone. Before, it showed the level it was first opened at.
+- A workflow that is failing now can't be raised, not with a reason and not by approving its request: "It is failing now.
+  Fix it first."
+- The question before a raise and the line of its end date name the level the workflow goes back to. Before, they said
+  "until someone looks at it again", which nobody has to do.
+- A lowered level holds for runs already started: from their next step on they ask as the lower level says, also when the
+  level drops by itself. Raising it changes no run that is going, and a run that waits its turn takes the level its
+  workflow has when it starts.
+- The Level drawer of the builder says what the engine does with each kind of step at its level, as the Trust tab does.
+  Before, it had a list of its own, which said other things about payments and deletes.
+- "Who answers its cards" is in a workflow's Settings too, so its people can be changed after it is made: search and pick
+  up to 20 people of the site, or take out somebody who left. The change is one of the draft: it counts from the next
+  publish, which the field and the page say, and a published version keeps its people. The builder open elsewhere takes
+  the new people at once, as one step to undo. Before, they could be changed only in the Code view.
+- The Publish window says "Changes its settings" and Compare "Its settings" when any setting of a workflow changed, as its
+  Versions do. Before, they named its limits and inputs, also when only who answers its cards had changed.
+- "Who answers its cards" offers only people who can open Decisions, in a workflow's Settings, in the New workflow window
+  and in a step's Setup, and "Who approves its tools" of an agent step too. Settings and the New workflow window refuse
+  anybody else. Somebody named who loses that access stays named, and the field says so and how many they are; the
+  Audit warns of an approval or a question that names only such people. Before, every account of the site could be
+  picked, and a card that asked only such a person waited until somebody else answered.
+- Settings that move a workflow to another project are saved as any others: the form holds no changes after it. Before,
+  it still said "Changes not saved" and the next link asked whether to leave.
+- "Version" on a workflow's page tells when its live version was published and whether the draft has changes. Before, it
+  told when the workflow itself was last changed, so raising its level read as a new version.
+- The Workflows list shows the newest first and says how it is sorted: "Sort by" Created, Last changed, Name or Needs you
+  first, with a button beside it that turns the order round, and each row says when it was created or last changed. Before,
+  failing workflows always came first, nothing on the page said so, and one you had just made could be on the second page.
+- "Changed 3 hr. ago" is when a person or an agent changed the workflow. Before, what the engine writes on it, such as runs
+  that wait or a level that drops by itself, counted as a change too.
+- An approval, a question or a tool that asks first, whose step names nobody, asks the people picked under "Who answers
+  its cards" as the workflow was made. The step's Setup says so with their names, the workflow's page, the Audit and a
+  publish agree, and they hear of a new version when you tell them. A step that names its own people keeps them, and a
+  published version asks the people it was published with. Before, the picked people were asked by no step, and a publish
+  was refused.
+- A webhook takes an event sent as a form too, the other content type GitHub offers. Before, the run started with the
+  event as one long text, and every workflow made for GitHub ended with "nothing to do".
+- "Try it" of "First review of a pull request" and "Write release notes" reads a small sample change, or a sample release
+  with three commits, so each step shows what it would do. Before, the calls to GitHub were only written down, and the
+  steps after them had nothing to read.
+- "Create the workflow" in a template's setup makes the workflow also when its try ended with a warning. Before, the button
+  ran the try once more, each time it was pressed, and "Try the not-well path" was not offered there.
+- A template's setup says how a repository is written, "owner/name", when it is not. Before, it said only that this is not
+  written the way it should be.
+- "Connect it" in the Audit: a step whose connection the site does not have opens the connection form there and then, with
+  its name and kind filled in, for a site admin and a master, and the Audit reads itself again once it is made. Before, it
+  spoke of the settings with no way there, and "Fix" asked the assistant, which cannot make one.
+- When a template's question is refused, in its setup or in the Use window, the page goes to the first refused one and
+  puts the cursor there, also under "More options". Before, it stayed at the first question, so a refused one further down
+  was not seen.
+- A try of a workflow made from a template opens with the template's own sample, all of it, and with the answers given in
+  the setup: a GitHub template tries with the repository you named, so its steps run instead of saying that the call is
+  about another one. Another start picked fills the values of that start.
+- A value of a run's input typed as a JSON object or list is sent as one. Before, one added by hand was sent as text. One
+  that is no valid JSON is refused with what is wrong in it.
+- In the sandbox, a GitHub step whose sample names an issue the repository does not have goes on with a sample answer and
+  says so. "Read the new issue" goes on with a closed one, and says that a real run would check nothing there.
+- The Audit names a value a webhook may not bring only when a step another start reaches too reads it. A step that only the
+  webhook reaches was written for what the webhook brings, and the workflow's inputs would ask the other starts for it.
+- Decisions shows your own cards first also to somebody who sees every card of the site, and among them the urgent ones.
+  A card is your own when it was given to you, or when it names you, a role or a permission you hold. Before, only a card
+  given to you was, so somebody else's urgent card could stand before yours.
+- A new template, "Check new issues first": a site looks at each new or edited issue and pull request of a GitHub
+  repository before a coding agent hears of it. Each person and the whole repository have so many checks a day, one small
+  model call sorts the rest, and a person says yes before an agent gets one or before one is closed with the admin's
+  own sentence.
+- An approval or a question can be urgent, in its step's Setup. Its card stands before the others you may answer, the
+  card, the list, the bell and the email say "Urgent", and Decisions shows the urgent ones alone.
+- The Audit says no more that a signal starts its own workflow for ever when a person's yes stands before it.
+- With one workflow open in two tabs, the Assistant's box goes with the draft at once: the tab that takes it can ask, and
+  the other says why it can't. A page that only watches is refused before a model is asked, the Audit's Fix too; before,
+  such a message was answered, paid for, and changed nothing.
+- The Assistant tab of the page editor and of the workflow editor has the look of its design: who answers and with which
+  model, how many revisions the talk made, "Advanced settings" that name the model and lead who may to where it is set,
+  your words in a violet bubble with the element or the step they are about, and each answer in a card with its revision,
+  what it changed and Restore. Ready starters fill the box, for a page and for a workflow. On a phone and on a screen
+  lower than 640 pixels the head takes one row, so the talk keeps the room; a laptop's window has all of it.
+- The assistant's box says how many letters a message has from 3,600 on and how many are too many over 4,000, with all of
+  your text still there; before, the end of a longer text was cut without a word.
+- A starter pressed right after typing is written after what you typed; before, the text went.
+- Fix in the Audit hands a finding nobody has a fix for to the assistant, in both editors: it opens the Assistant tab and
+  works there.
+- A captured spreadsheet whose cell holds several lines stays one table: the lines of such a cell stand on one. Before,
+  the row broke off there and the rest of the table was read as text.
+- A table of a note keeps a cell with a pipe in it as one cell: `\|` is read as `|`, also inside code, and a table that
+  Capture writes comes back with each cell as it was. Before, such a row had one cell more than its head.
+- A template's card says what it needs as a sentence: "Needs a model key", "Needs the connection "GitHub"".
+- "Add an address" on a site that has a server of its own says "Another server of your own", and that server's page has
+  "Add another server".
+- A file that Capture refused is taken off the form, its reason stays under the field, and leaving the page asks nothing
+  about it.
+- The line of a schedule's cron says its time zone by the name people call it by.
+- A decision card that shows what the run or a step handed on calls a record by its title or name alone. Its id is
+  behind "Show all".
+- A decision card of another site than the picked one, opened from a link, says whose it is and whose list stands beside
+  it.
+- The search in an MCP's list of tools shows the tools called by the typed words before those that only mention them.
+- A default, a help text or an example with braces, such as `{}` or `{{input.email}}`, is drawn as it is in a form, and
+  the log has no warning about it. Before, the braces were lost or each draw wrote a warning.
+- What a step received leaves out what is empty inside a value too, such as the help and the choices nobody gave a field
+  of an Extract step. "Show as JSON" still holds it all.
+- "Workflow" above the cards of Decisions offers an archived workflow only while the open tab shows a card of it, and
+  says "(archived)". Two workflows of one name are told apart there and in the picker of a budget: by their project, or
+  by a number in one project.
+- A site may add more than one server of its own, one for chat and another for speech: "Add a provider" keeps offering
+  "Add an address". The second has a name, which follows its address until you type one, and a page of its own, and each
+  counts its own calls and costs though both serve a model of the same name.
+- "Remove this provider" takes a server you added away again, on its page. It asks first. While a job, a step of a
+  workflow or Knowledge uses it, it stays, and the page says what uses it. What it cost stays in Budgets and its key in
+  Connections.
+- A model that you added and that a step of a workflow names is not removed either: the page names the workflows.
+- "Delete" of a project says what goes with it for good: its coding tasks, notes, archived notes, memories made for it,
+  sources that capture by themselves, saved templates and lines of the log, each only where there is one. Before, they
+  went without a word. A project with a coding task at work, or one that waits for a person, is not deleted: the refusal
+  names the task, and a person stops it first.
+- A deleted project or memory closes the cards of the open share requests that go with it. Before, they stayed in
+  Decisions with nothing behind them.
+- A time on a page stands without its time zone's technical name: every page is on its site's clock. Where the zone
+  itself is what you read, as at a schedule, it has the name people call it by.
+- An address typed as "A picture it looks at" of an AI step is refused under its field and holds the publish, in the words
+  every run refused it with. A value of the run stays free.
+- An approval sent back with "Ask for changes" says that it waits for a person again, on the workflow's page, on the
+  run's page and in the Builder, until the run comes back to it. Before, the workflow's page said "Done".
+- A template's card, its panel and its trigger say when it starts in the same words: "Every night", "Every Monday".
+- A decision card says a text with HTML in words, without its tags, each link's and picture's address behind its words,
+  and names the record by its title. Its id and the text as it is written are in the details. A text with a script, a
+  style or a tag that is not known is said as it is written, so a yes hides nothing.
+- A master on the page of one workflow, run, card, coding task, machine, bot, suite, MCP, key, server, note, skill,
+  connection, provider or person who picks another site in the top bar comes to that site's list, with a line that says
+  whose the record was. Before, the page said that it was deleted. Opened from a link with another site picked, the page
+  says which site is looked at and where to pick another.
+- "New task" on Coding agents and "Add a case" of a suite say when the site, or the picked project, has no connection to
+  GitHub yet, with the way to Settings, Connections. The line under Connection says whether there is none, one that is
+  used by itself, or more to pick from. Before, an empty field read "The only one of this site".
+- A template whose job has no model on the site is set up with one that has: Default is picked already when it can do the
+  work, else the first job that can, and "Leave it, a model comes later" stands last. A template that looks at pictures
+  offers only jobs whose model reads them, and says so when there is none.
+- An AI step whose request the provider turned down, or that a budget stopped for good, is not tried again on a site of
+  any language. Before, only a site in English knew it: every other one tried the step again.
+- A run and an answer of the assistant that a budget, a provider's cap or a group's budget stopped link it on a site of
+  any language, and an example tried while a budget is spent is not counted as a wrong one. Before, only a site in
+  English had the links.
+- A server of your own that writes out speech and has no chat is added without a sentence that reads as a failure: the
+  window says that it is added, that it gives no list of its models where that is so, and where to pick its model. A
+  refused key and a server that does not answer stay errors.
+- "Model for voice notes" offers the models you added to a server of your own, but those that are off or passed the test
+  of a chat. Any other id is still taken as it is typed.
+- "New task" on Coding agents asks for a role in its project that may start runs, as starting a workflow there does. The
+  window offers only those projects. A site's owner and a master make a task in any project, as before.
+- The same role is asked to give a task to an agent, to run it again, to run its checks again and to let its machine push
+  again. Who has no such role does not see those buttons. Stopping a task, freeing it and taking it over ask for no role.
+- "Discard your changes?" is asked for the browser's Back and Forward, for a link and for closing the tab over an open
+  window or drawer whose form holds changes too, as the window's Escape and close button ask it. Discard closes the window
+  and takes the step, Keep editing leaves it open as it was.
+- Five smaller forms ask "Discard your changes?" too when what was typed would be lost: the prices of a model, a check
+  made from a wrong run, a run's mark with its note, the reason for going live anyway on the page of a workflow and of a
+  skill, and "Lower the level" of several workflows.
+- A site has one clock, its own time zone in the CMS' settings: every "today", the day and the month of a budget, the
+  bars of a day and every time on the pages are told on it, two sites on two clocks at once. A master on All sites reads
+  the zone set for all sites. With a CMS that keeps no time zone for a site yet, the zone of "Defaults for triggers" is it.
+- A schedule and "Defaults for triggers" say "Same as the site" and may name a zone of their own. A schedule on "Same as
+  the site" moves at once when the site names another zone, and so does a knowledge source that captures by itself.
+- On the day the clock changes, "Today" of the budgets counts all 23 or 25 hours. Before, the last hour of the long day
+  was left out, and a zone whose clock skips midnight had no "Today" that day.
+- "Discard your changes?" is asked for the browser's Back and Forward too, and for a link or a tab pressed right after the
+  last key, wherever a page of Automation asks. It now also asks before you leave a typed answer in Decisions, a
+  capture in Knowledge, a chat account's keys, a workflow's memory cap and limits, and the settings of Knowledge, memory
+  runs and MCPs without sign-in. Back is held with a mishka_cms_builder that knows `data-forms`.
+- The number of waiting cards beside a person's name on People and the list "Has to answer" on their page hold what they
+  can answer or end. A line under the list says how many more they can only read. The tile "Cards waiting" counts every
+  open card of the site, and says so.
+- The Sharing tab of a note says who did each step, "Only me" too, and a move is a line of its own that names both
+  memories to whoever may read them, also when a yes to a share request moved the note.
+- A tool of the hub that answers a note's text says it is data, as `knowledge.search` does. A note that waits for a
+  person is told by its title and state, without its text. `automation:knowledge_item:list` with `include: ["pieces"]`
+  answers instead of failing.
+- Coding agents have a suite on Evals: a case is a small task on a repository, tried by the agent of a paired machine in
+  its sandbox. It is solved when the site's own checks pass and the agent changed only what the case names; the result
+  shows the checks, the fix rounds, the files, the time and the cost, with a link to the task. Nothing is pushed.
+- A machine whose model has no known price gets work once a person types the price in its settings, or says that the model
+  costs nothing. The limit in dollars is kept with that price, and the page says whose number it is.
 - An agent keeps a note in its own person's notebook without asking, as long as only the tool's own default would ask:
   a rule of the site, of the MCP or of the key still asks, and so does a shared memory. The note names the agent and its
   key, and waits for one look of its person: no search finds it before. A note they said yes to on its card is kept at
@@ -97,8 +327,9 @@
   came, each Undo, and who took a request back. Before, an Undo wiped the answer and its reason.
 - The card of an agent's call says under its title who asks: the key or the sign-in it came with and the person it acts
   as, on Decisions, the Overview, a person's page and in the drawers, with a link to the key for who may open it. The title
-  alone names the agent by its own word, which any agent may choose. The bell and the emails say it in their first words,
-  "Claude Code (access key prices) wants to …", and name no agent to who may not read the card; nobody gets two for one card.
+  alone names the agent by its own word, which any agent may choose, short and in quotes. The bell and the emails begin
+  with the key, "Key prices (“Claude Code”) wants to …", and name no agent to who may not read the card; nobody gets two
+  for one card.
 - A card names the app of the agent that asked, where several agents share a key: before, one that named none was called by
   the name another had given. One that names none is said by its key alone.
 - The Publish window of the builder names what its button waits for. The question before a task without a repository is
@@ -111,8 +342,8 @@
   stands, and the questions of a machine that is unpaired and may be paired again wait on.
 - An agent you trust may change what is live without asking first: one switch on the Rules tab of its key, "May change
   what is live without asking", off until staff of the site turn it on with why. A badge on the key and a line in
-  Activity show it. Publishing, deleting and every rule of the site still ask. A key that only reads, by its own Read
-  only or its MCP's, has no such switch and loses it.
+  Activity show it. To publish something, to take it off the site or to delete it still asks, and so does every rule of
+  the site. A key that only reads, by its own Read only or its MCP's, has no such switch and loses it.
 - What an extension's rule asks for is said apart for what a call sets and for what the record is: marking a comment as
   spam asks first, the words of what is spam already do not. Pages, cards and the Audit say both.
 - Needs ash 3.43.0 and ash_json_api 1.9.0, with their safety fixes. A caller without an account is refused a person's own
@@ -122,9 +353,9 @@
 - The card for keeping or sharing a note shows the note: its text, its memory and who will find it, as the person who
   decides may read it. A yes is for the text it showed: when the note changed meanwhile, the card shows the new text and
   asks again.
-- The runner of the coding agents can be made as a download for Linux on x86_64 and arm64 that needs no Elixir, with
-  checksums. Once one is released, "Pair a machine" shows how to download, check, pair and start it, and the page of a machine
-  with an older runner how to get the new one. `mishka-runner version` says which one it is, and the runner names the
+- The runner of the coding agents, 0.0.1, is a download for Linux on x86_64 and arm64 that needs no Elixir, with
+  checksums. "Pair a machine" shows how to download, check, pair and start it, and the page of a machine with an older
+  runner how to get the new one. `mishka-runner version` says which one it is, and the runner names the
   package when the computer lacks OpenSSL or certificates.
 - A machine gets no task on a site where Automation is not set up or is turned off, and its page says so: its agent would
   find no tools there and only spend money. The guide "A machine from nothing" says what the site needs first and how to
@@ -211,8 +442,10 @@
   does, and "last used" stays after the key that was used is revoked.
 - A decision card reminds its people three times at most, each time later than before, then is quiet until it ends.
   "Remind at most" beside "Remind the people after" makes it once or 5 times. A person gets one reminder in that time,
-  by email too, however many cards wait; it then says "Decisions still wait for you" and opens the deck. A card given
-  to somebody else reminds that person too, from the start.
+  by email too, however many cards wait; it then says how many ("12 decisions wait for you") and opens the deck. A card
+  given to somebody else reminds that person too, from the start.
+- A reminder in the bell stays true: a person has one unread reminder of a site, it says how many decisions wait now, and
+  it goes once they are answered, by whomever.
 - A call of a model provider that fails is one line in the server's log: the provider, the model, the site, the status
   and the kind of failure.
 - A connected server that stays down is asked less and less often, once an hour at the longest, and its page says when
@@ -262,7 +495,8 @@
   still told to sign in.
 - A workflow whose tool or connection is missing tells of its last run without "Healthy", since the banner above says
   that its starts wait.
-- The Workflows list's Project filter says "173 active", since the Projects page counts the archived ones too.
+- The Workflows list's Project filter says "173 active". The Projects page shows that number too, with the
+  archived ones beside it: "53" and "170 archived". Before, it added them up.
 - The key of a step type in the Library wraps to a second line, and shows whole on hover.
 - "Rotate the key" shows the new key in the window a new key has: where it goes, for each agent, and how long the old one
   still works.
@@ -386,8 +620,10 @@
   the site too. Who may add projects and has none on a site is offered one named after them, not a second "General".
 - "New task" and "Give it to an agent" empty the picked machine when another agent is picked.
 - The window "Connect" of a template's setup stands over the whole page: its top lay under the admin's top bar.
-- An agent that a runner started hands its commits in through the runner, so its sandbox needs no way to the site. The
-  site gives tasks to runner 0.3.0 and later.
+- The runner no longer answers a task "502, The site was not reached" now and then while the site is well: each question,
+  call of a tool and hand-in has a connection of its own, and none is sent twice. A question whose connection never opened
+  costs nothing, also when that took too long.
+- An agent that a runner started hands its commits in through the runner, so its sandbox needs no way to the site.
 - A coding task that names no checks must pass Format, Compile and Tests. Credo and Dialyzer are ticked for a repository
   that has them, and a round without a result names the check that said nothing and why.
 - A machine without Docker or without its image says that it has no sandbox to start.
@@ -632,7 +868,7 @@
   by name, and the task says who did and when.
 - Generate, Extract, Classify and Answer from notes can be done by your own coding agent instead of a model
   with the site's key, which answers when no machine took the step in time.
-- The runner of the coding agents (0.2.0) pushes what passed its checks to a new branch, after a person's yes. It
+- The runner of the coding agents pushes what passed its checks to a new branch, after a person's yes. It
   goes only to the repositories the machine's owner names on that machine, `MISHKA_RUNNER_PUSHES_TO`, and with
   their own git login.
 - A coding agent hears with its claim what keeps its work from passing, such as a repository the site cannot
@@ -655,6 +891,17 @@
   under an older rule, a wrong email address for one, read "Healthy" until its next start failed. The
   banner names the step and the problem in the Audit's words, as the start does, and the pill says
   "Starts nothing". And "Or an address" of a Send an email step says under the field why it is refused
+- An archive of a workflow is Ash's own soft delete now. On the pages nothing changed. For an agent and an extension:
+  - An agent's `workflows.list` holds no archived workflow, and the new `automation:workflow:archived` holds
+    them. The Library says of the archive that `automation:workflow:unarchive` takes it back. It asks a person first, as
+    before, and a delete for good stays a person's.
+  - An extension that listens hears `after_archive` of a workflow, and `after_save` no more for an archive.
+  - The database keeps the archived state and its time together. Before you migrate a database that has rows of its own,
+    look for workflows where only one of the two is set: `(state = 'archived') <> (archived_at IS NOT NULL)`.
+- The number on Archived, over the Workflows list, no more says 0 while a state such as Paused is picked, and opening
+  Archived takes that pick off, since an archived workflow has no such state. An open Archived list takes in what is
+  archived elsewhere without a reload, and an address that asks for the Board of the archived ones opens them as lanes
+  instead of an empty Board.
 - An archived workflow ends the runs it still has, a minute after the archive, so an Undo loses nothing.
   None of its cards can be answered from the archive on, and the question before it says how many runs
   and cards end.
@@ -778,8 +1025,8 @@
 - Settings, Models: "Save the jobs" stays in sight while a lower row is changed, and "Changes not saved" goes when
   every job is as it was.
 - The number beside Workflows, Decisions and Bots is for who reads all it counts, since it is the whole site's: a person
-  with a role in some projects opens the page, which lists and counts theirs. So it is in the phone's bar, and in the
-  menu with the next release of the core.
+  with a role in some projects opens the page, which lists and counts theirs. So it is in the phone's bar and in the
+  menu.
 - The step after a Classify step runs whichever label it picks, with "May answer unsure" on or off: each label used to
   end the run there, and with it off the workflow could not be published. An Otherwise pipe takes each label with no
   pipe of its own. The card says how many answers go on, and "Compare with live" and the Publish window name the
@@ -838,3 +1085,73 @@
 - "Describe it" fills "What it does, in one sentence" with your sentence while you typed none there. The assistant says when
   the start and your wish do not fit, and changes the start.
 - The people picker of the Email step says, when nobody of the site matches, that anyone else goes under "Or an address" below it.
+- "Find flaky tests" is a template and "Look for flaky tests" a step: every night it reads the builds of a GitHub
+  repository and tells a person which tests failed and passed on the same code, or opens an issue after their yes.
+- An AI step (Generate, Extract, Classify) can look at a picture of the media library, with a model that reads
+  pictures, and a decision card can show one. "Describe new images" is a template: it writes the alt text of every
+  image uploaded without a description, and saves it once a person said yes beside the picture.
+- A recording that no model writes out, and a file that cannot be read, is refused before it is stored: Capture left it
+  in the media library.
+- "Add a note" leads to Capture to upload a file, and an upload says in words what a file may be.
+- The card of an approval says what its yes also lets through: the changes the steps after it make, value by value.
+  Who could not answer the tool's own card, or may not open its record, reads the tool's name alone. That yes counts for
+  a tool that asks first too, so nobody is asked twice about the same change. When a value or the record changed since,
+  the step asks on a card of its own and says what changed.
+- A workflow made from a template whose own approval asks before anything is saved or sent starts at level 2, and the
+  template says so: "Describe new images", the draft post from a URL, the newsletter, the release notes and four more.
+- The page of a workflow at level 1 says once how many of its steps ask a person.
+- The test kit has `settled/1`: a page test waits until the page is done, with no message waiting and none of its reads
+  running, whatever the length of the chain. `open_hub`, `open_knowledge` and `settled/2` wait with it. Before, they
+  rendered twice, and a page with a longer chain was read too early on a busy machine.
+- "Discard your changes?" is the CMS's own now, one for every admin page of it. For what was typed on a page, outside a
+  window, it says "What you typed or chose on this page is lost." Where a chat account is connected, it also asks before
+  the browser's Back or a link opens another address of the page while a token is typed there.
+- How long ago something was reads the same on the pages of workflows, runs, decisions, people, machines and the hub:
+  "5 min. ago", "3 hr. ago", "yesterday", "on Nov 9". Those words, a workflow's days and the numbers follow the reader's
+  language.
+- Ticked workflows are offered only what fits the open list: no Pause among the paused ones, no Run now among the drafts.
+  The bar says how many of the ticked ones the filters hide ("1 selected, 2 hidden by the filters").
+- A workflow's Versions tab takes in a version published meanwhile by itself, and "Show older versions" reads only the
+  next ones.
+- An eval suite that could not be read has "Try again" on the Checks and evals tab.
+- A run that waits for another workflow to be published goes on at once when that one is published from its own page.
+  Before, it went on up to five minutes later.
+- A loop whose end is "Fail the run" says so on its card in the group's tab. Before, every loop said that it then takes
+  the other pipe.
+- "Add a loop" allows as many rounds as the Pipe tab and the site do, and starts with the site's own number. Before, it
+  stopped at 5 whatever the site allowed.
+- A step's Logs say which tries their numbers count ("Of its latest 10 tries.") once there are more, and no longer show a
+  cost that was always empty.
+- Removing a start whose line another one needs sends you to the Audit, by its name on the screen.
+- With a window of the step's or the group's panel open over the builder, Delete, undo and the other keys leave the
+  canvas behind it alone. It needs the builder that knows the mark `data-pb-over`.
+- Every page writes a day in the order of the reader's language: "Nov 3", "Nov 3, 2026, 14:05". A text kept in a record,
+  such as a reminder or why a level dropped, still says "3 Nov".
+- Every count from 1,000 up has the separator of the reader's language, on tabs, chips, tiles and lists: "Answered 2,282".
+  Before, some showed "2282".
+- "Workflows made" of a person and the Makers of People count the workflows that are not archived, as the tab "Made by
+  them" lists them. Before, the archived ones were in the number and not in the list.
+- While Automation is switched off for a site, a run that waits its turn is held until it is on again. Before, it could
+  begin when a place was free. The band and the question say that a run that has begun goes on to its end.
+- The card of a group that failed and asks a person has the three answers it asks for, "Try it again", "Carry on" and
+  "Stop the run" with a reason if there is one, on Decisions, on a phone and on the run's page. Before, it had Approve and
+  Reject, and Approve failed the run. Any other answer is refused, whoever sends it.
+- A run that a refused card stopped names who rejected it ("You rejected its card"). A run another workflow started says so
+  under "Trigger". A card says a picture or a file the run started with by its name or its size, no more by its content.
+- The page of a draft with an AI step opens when its eval suites cannot be read, without them.
+- A card that asks again after "Ask for changes" shows that note and who wrote it. "Reminders and end times" says under
+  each field whether its value is this site's, every site's or built in. An answer with a date more than a year past asks
+  "Is the year right?" first. Once a card is answered or ended its unread notices leave the bell.
+- The start cards of a paused workflow say that it starts nothing, one that runs in memory says when it last ran, and an
+  event that "Only when" turns away is counted also on a start that answers its caller.
+- A workflow that never ran says "Not run yet" in place of "Healthy", and a paused one offers no "Run now" in the list.
+  "New workflow" starts in the project the list shows, and a page past the last says so with a way back.
+- History names the value and the field after "+ Value from a step". "Check a web address" says where a value in braces
+  goes, and a second Otherwise line beside a Fan out says how steps run side by side.
+- Activity says who changed a workflow's settings and which ones. Saving them keeps a draft the builder saved at the same
+  moment.
+- "What changed" in the Publish window can be written by a model: the spark at the foot of the box compares the draft with
+  the live version and fills the field. Nothing is published by it, "Put mine back" gives your own text again, and what you
+  type meanwhile stays. The gear beside it picks another model for this window. Settings, Models and providers has the job
+  "What changed" for the model that writes it, and "Always this model" so nobody picks another. With no model, or the
+  budget spent, the spark is pale and says why.

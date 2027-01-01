@@ -43,6 +43,7 @@ defmodule MishkaAutomationWeb.People.Page do
   alias MishkaAutomation.{LevelChange, People, Run, Version, Wait, Workflow}
   alias MishkaAutomation.People.Roster
   alias MishkaAutomation.Resources.Preparations.{MayAnswer, Veiled}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomation.StepType.Page.Numbers.Median
@@ -53,6 +54,7 @@ defmodule MishkaAutomationWeb.People.Page do
   alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
 
   @per 10
@@ -448,18 +450,12 @@ defmodule MishkaAutomationWeb.People.Page do
   def active_left(nil, _now), do: 0
   def active_left(at, now), do: max(@active_seconds - DateTime.diff(now, at), 0)
 
-  @doc ~s(When the person was last seen: "active now", "12 min ago", "yesterday", "9 Nov", "not yet".)
+  @doc ~s(When the person was last seen: "active now", "12 min. ago", "yesterday", "on Nov 9", "not yet".)
   @spec seen(DateTime.t() | nil, DateTime.t()) :: String.t()
   def seen(nil, _now), do: gettext("not yet")
 
-  def seen(at, now) do
-    cond do
-      active?(at, now) -> gettext("active now")
-      DateTime.diff(now, at) < 86_400 -> DecisionParts.ago(at, now)
-      DateTime.diff(now, at) < 172_800 -> gettext("yesterday")
-      true -> DecisionParts.ago(at, now)
-    end
-  end
+  def seen(at, now),
+    do: if(active?(at, now), do: gettext("active now"), else: WorkflowParts.ago(at, now))
 
   @doc "The name of the site `site_id`, nil when it has none or is not known."
   @spec site_name(String.t() | nil) :: String.t() | nil
@@ -555,10 +551,10 @@ defmodule MishkaAutomationWeb.People.Page do
 
   @doc """
   The person `id` as `user` reads them, with the roles of their site (`%{person:, members:,
-  site_id:, waiting:}`), or nil when `user` may not read them (not a person of the reader's site).
-  `waiting` is how many cards wait for them, counted in the read of the person by the rule the
-  deck of Decisions their "Has to answer" lists (`waiting/5`) reads with, so the two never
-  disagree. With `kept?` a user of
+  site_id:, waiting:, only_read:}`), or nil when `user` may not read them (not a person of the reader's site).
+  `waiting` is how many cards wait for them that they can answer or end, counted in the read of the
+  person by the rule their "Has to answer" lists with (`waiting/5`), so the two never disagree, and
+  `only_read` how many they can only read. With `kept?` a user of
   the reader's site with no part in Automation is read too (`MishkaAutomation.People.Roster.one/4`).
   """
   @spec person(map(), String.t(), DateTime.t(), boolean()) :: map() | nil
@@ -577,6 +573,7 @@ defmodule MishkaAutomationWeb.People.Page do
           members: members,
           site_id: site,
           waiting: found.waiting,
+          only_read: found.only_read,
           bots: bots_of(person, user),
           machines: Machines.owned(person.id, site, user)
         }
@@ -596,17 +593,21 @@ defmodule MishkaAutomationWeb.People.Page do
 
   @doc """
   One page of the cards that wait for `person`, as the deck of Decisions lists them for them
-  (`MishkaAutomation.Wait`'s `:deck_waiting` read as the person) and the number beside their name
-  counts them (`MishkaAutomation.Decisions.Audience.open_cards/0`), in its order, each with
+  (`MishkaAutomation.Wait`'s `:deck_waiting` read as the person), but only those they can answer or
+  end, as the number beside their name counts them
+  (`MishkaAutomation.Decisions.Audience.acts_on/1`), in its order, each with
   what its row shows, who asked a level card named as `reader` may read them:
   `%{cards: [...], more?: boolean()}`.
   """
   @spec waiting(map(), String.t() | nil, non_neg_integer(), map(), DateTime.t()) ::
           %{cards: [map()], more?: boolean()}
   def waiting(person, site_id, offset, reader, now \\ DateTime.utc_now()) do
+    %{person_id: id, person_site_id: own_site} = Audience.args(person.user)
+    acts_on = id |> Audience.person(own_site) |> Audience.acts_on()
+
     person
     |> deck(site_id, reader)
-    |> Ash.Query.filter(^Audience.open_cards())
+    |> Ash.Query.filter(^Audience.open_cards() and ^acts_on)
     |> Ash.Query.calculate(
       :workflow_name,
       :string,
@@ -828,13 +829,13 @@ defmodule MishkaAutomationWeb.People.Page do
       spend: spend,
       limit: limit_text(spend),
       tiles: [
-        %{value: Integer.to_string(Map.get(person, :runs, 0)), label: gettext("runs started")},
+        %{value: Localized.number(Map.get(person, :runs, 0)), label: gettext("runs started")},
         %{
-          value: Integer.to_string(Map.get(person, :own_steps, 0)),
+          value: Localized.number(Map.get(person, :own_steps, 0)),
           label: gettext("steps on their own agent")
         },
         %{
-          value: Integer.to_string(Map.get(person, :answered, 0)),
+          value: Localized.number(Map.get(person, :answered, 0)),
           label: gettext("cards answered")
         }
       ],
@@ -872,7 +873,7 @@ defmodule MishkaAutomationWeb.People.Page do
 
   defp bars(nil), do: List.duplicate(2, 14)
 
-  defp first_day(%{first: first}), do: Calendar.strftime(first, "%-d %b")
+  defp first_day(%{first: first}), do: Localized.date(first, :MMMd)
   defp first_day(nil), do: gettext("14 days ago")
 
   defp seconds(%{usual: nil}), do: nil
@@ -1080,9 +1081,9 @@ defmodule MishkaAutomationWeb.People.Page do
   defp run_tone(_other), do: :mute
 
   defp when_text(at, now) do
-    case Date.compare(DateTime.to_date(at), DateTime.to_date(now)) do
-      :eq -> Calendar.strftime(at, "%H:%M")
-      _other -> DecisionParts.ago(at, now)
+    case at |> SiteClock.local() |> DateTime.to_date() == SiteClock.page_today(now) do
+      true -> SiteClock.text(at, "%H:%M")
+      false -> WorkflowParts.ago(at, now)
     end
   end
 

@@ -160,8 +160,6 @@ defmodule MishkaAutomation.Scenarios.EvalsWrongTest do
 
   defp opened(conn, path) do
     {:ok, view, _html} = live(conn, path)
-    _first = render_async(view)
-    _then = render_async(view)
-    view
+    settled(view)
   end
 end

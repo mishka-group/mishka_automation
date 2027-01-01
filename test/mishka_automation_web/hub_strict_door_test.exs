@@ -224,7 +224,7 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
       assert {200, codex} = begun(ctx.token, "codex")
 
       assert {"Codex", _title} = asked_by(ctx, ctx.token, codex)
-      assert {"Cursor", "Cursor wants to" <> _use} = asked_by(ctx, ctx.token, cursor)
+      assert {"Cursor", "“Cursor” wants to" <> _use} = asked_by(ctx, ctx.token, cursor)
 
       # The name is that of its own key: another key's session names nobody.
       other = writer!(ctx, "other")

@@ -38,6 +38,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
   alias MishkaAutomation.{HubCall, HubMcp}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Hub.{Connect, McpWindow}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
@@ -203,7 +204,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
         testid="hub-mcp-number-keys"
       />
       <Components.stat_tile
-        label={gettext("Calls today (UTC)")}
+        label={gettext("Calls today")}
         value={@view.numbers.calls || "—"}
         note={
           (@view.access == :open && gettext("by anyone, no key needed")) ||
@@ -274,6 +275,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
       module={MishkaAutomationWeb.Hub.McpUsers}
       id="hub-mcp-users"
       record={@record}
+      context={@context}
     />
     """
   end
@@ -504,7 +506,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
     tools
     |> Enum.frequencies_by(&(&1.source || gettext("Other")))
     |> Enum.sort_by(fn {name, count} -> {-count, name} end)
-    |> Enum.map_join(", ", fn {name, count} -> "#{name} #{count}" end)
+    |> Enum.map_join(", ", fn {name, count} -> "#{name} #{Localized.number(count)}" end)
   end
 
   attr(:title, :string, required: true)

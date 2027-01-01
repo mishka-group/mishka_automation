@@ -452,8 +452,7 @@ defmodule MishkaAutomationWeb.PluginPageTest do
     workflow!("Nightly sync", ["test.work"], ctx)
 
     for open <- [view, master] do
-      render(open)
-      render_async(open)
+      settled(open)
       assert has_element?(open, row, "Nightly sync")
 
       assert open |> element("[data-testid=plugin-used-foot]") |> render() |> unmarked() =~

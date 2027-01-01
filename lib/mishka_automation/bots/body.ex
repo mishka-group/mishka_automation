@@ -167,7 +167,7 @@ defmodule MishkaAutomation.Bots.Body do
   def move(bot, :archive, person) do
     person = of_site(person)
 
-    with {:ok, workflow} <- bot |> of() |> change(:archive, %{reason: bot.archive_note}, person),
+    with {:ok, workflow} <- bot |> of() |> archived(bot.archive_note, person),
          :ok <- stopped(workflow, bot, person) do
       {:ok, workflow}
     end
@@ -201,17 +201,24 @@ defmodule MishkaAutomation.Bots.Body do
   defp off(%{paused_at: nil}), do: gettext("Its team is on hold.")
   defp off(bot), do: bot.pause_note
 
-  defp change(workflow, action, params, person) do
+  # It moves with its bot, in one transaction.
+  @moves_with_bot %{warn_on_transaction_hooks?: false}
+
+  defp archived(workflow, reason, person) do
     workflow
-    |> Changeset.for_update(action, params,
-      tenant: workflow.site_id,
-      actor: person,
-      authorize?: false
-    )
-    # It moves with its bot, in one transaction.
-    |> Changeset.set_context(%{warn_on_transaction_hooks?: false})
+    |> Changeset.for_destroy(:archive, %{reason: reason}, as(workflow, person))
+    |> Changeset.set_context(@moves_with_bot)
+    |> Ash.destroy(return_destroyed?: true)
+  end
+
+  defp change(record, action, params, person) do
+    record
+    |> Changeset.for_update(action, params, as(record, person))
+    |> Changeset.set_context(@moves_with_bot)
     |> Ash.update()
   end
+
+  defp as(%{site_id: site_id}, person), do: [tenant: site_id, actor: person, authorize?: false]
 
   defp stopped(workflow, bot, person) do
     Run

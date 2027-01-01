@@ -6,8 +6,8 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
   @moduledoc """
   What the workflow editor's Audit says about AI steps (`MishkaAutomationWeb.AI.StepAudit`, #266), on
   `builder:audit:checks`: a model with no key, a judge that grades its own work, a prompt
-  with nothing from the run in it, an agent with no most cost, a tool card nobody may answer, an agent a start from outside reaches whose tools change
-  something with nobody asked (#293), a start from outside no budget holds (#290), and the reads
+  with nothing from the run in it, an agent with no most cost, a tool card nobody may answer, an
+  approval nobody can answer, an agent a start from outside reaches whose tools change something with nobody asked (#293), a start from outside no budget holds (#290), and the reads
   they take.
   """
   # The stand-in's provider kind is a plugin on a global event.
@@ -190,6 +190,9 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     end
 
     assert asks.(["user:" <> stranger.id]) == ["ai_nobody_answers"]
+
+    buyer = create_user!(site_id: ctx.site.id)
+    assert asks.(["user:" <> buyer.id]) == ["ai_nobody_answers"], "they cannot open Decisions"
     assert asks.(["role:editor"]) in [[], ["ai_nobody_answers"]]
     assert asks.(["user:" <> stranger.id, "user:" <> ctx.admin.id]) == []
     assert asks.(["user:not-an-id"]) == ["ai_nobody_answers"]
@@ -198,6 +201,61 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
 
     alone = %{"tools" => [tool], "answered_by" => ["user:" <> stranger.id]}
     assert rules([agent(alone)], ctx) == [], "a read runs alone at level 2, so no card is opened"
+  end
+
+  test "the workflow's people, whom an agent that names nobody asks, are judged the same", ctx do
+    tool = "automation:run:read"
+    stranger = create_user!(site_id: create_site!().id, email: "away@elsewhere.test")
+
+    asks = fn people, names ->
+      [agent(%{"tools" => [tool], "ask_before" => [tool], "answered_by" => names})]
+      |> dumped(%{"metadata" => %{"cards" => %{"answered_by" => people}}})
+      |> StepAudit.findings(ctx_of(ctx))
+      |> Enum.map(& &1.rule)
+    end
+
+    assert asks.([stranger.id], []) == ["ai_nobody_answers"]
+    assert asks.([stranger.id, ctx.admin.id], []) == []
+    assert asks.([stranger.id], ["user:" <> ctx.admin.id]) == []
+  end
+
+  test "an approval whose named people cannot open Decisions says so, its own or the workflow's",
+       ctx do
+    buyer = "user:" <> create_user!(site_id: ctx.site.id).id
+    admin = "user:" <> ctx.admin.id
+
+    judged = fn own, people ->
+      for(
+        {id, type} <- [{"go", "approval"}, {"why", "question"}],
+        do: Map.put(step(type, %{"prompt" => "Go?", "answered_by" => own}), "id", id)
+      )
+      |> dumped(%{"metadata" => %{"cards" => %{"answered_by" => people}}})
+      |> StepAudit.findings(ctx_of(ctx))
+    end
+
+    for {own, people} <- [{[buyer], []}, {[], [buyer]}, {[buyer], [admin]}] do
+      assert {[%{node: "go"} = finding, %{node: "why"}], [_people]} =
+               queries(fn -> judged.(own, people) end)
+
+      assert {finding.rule, finding.level, finding.field, finding.message} ==
+               {"nobody_can_answer", :warning, "answered_by", "Nobody it names can answer"}
+
+      assert finding.detail =~ "so its cards wait for a full admin."
+    end
+
+    for names <- [[buyer, admin], [buyer, "role:publisher"], ["permission:blog:x"], []],
+        {own, people} <- [{names, []}, {[], names}],
+        do: assert(judged.(own, people) == [])
+
+    tool = "automation:run:read"
+    asks = agent(%{"tools" => [tool], "ask_before" => [tool], "answered_by" => [admin]})
+    go = Map.put(step("approval", %{"prompt" => "Go?", "answered_by" => [buyer]}), "id", "go")
+    assert {:ok, []} = Kept.never(ctx.site.id)
+    assert Kept.of(ctx.site.id) == []
+    {_none, alone} = queries(fn -> found([asks], ctx) end)
+    {both, asked} = queries(fn -> found([asks, go], ctx) end)
+    assert Enum.map(both, & &1.rule) == ["nobody_can_answer"]
+    assert Enum.sort(asked) == Enum.sort(alone)
   end
 
   test "a tool the site never allows in a workflow is named, once a step", ctx do

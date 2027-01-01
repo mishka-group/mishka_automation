@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Plugins do
   | `:theme_parts` | `"automation:theme_parts"` | `MishkaAutomation.Theme.Part` | `stylesheets`, `js_hooks`, `components`, `layouts`, `error_pages`, `head_code`, `redirects`, `translations`, `pages` |
   | `:memory_systems` | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
   | `:model_providers` | `"automation:models"` | `MishkaAutomation.AI.Provider` | `anthropic`, `openai`, `google`, `local`, `openai_compatible` |
-  | `:model_jobs` | `"automation:model_jobs"` | `MishkaAutomation.AI.Job` | `default`, `fast_cheap`, `writing`, `hardest`, `judge`, `assistant` |
+  | `:model_jobs` | `"automation:model_jobs"` | `MishkaAutomation.AI.Job` | `default`, `fast_cheap`, `writing`, `hardest`, `judge`, `assistant`, `what_changed` |
   | `:platforms` | `"automation:channel:platforms"` | `MishkaAutomation.Channels.Platform` | none: a chat platform is always an extension's or a folder's own |
   | `:coding_agents` | `"automation:coding:agents"` | `MishkaAutomation.Coding.Agent` | `claude_code`, `codex`, `opencode` |
   | `:coding_boxes` | `"automation:coding:boxes"` | `MishkaAutomation.Coding.Box` | `container`, `gvisor`, `microvm` |
@@ -179,7 +179,10 @@ defmodule MishkaAutomation.Plugins do
         GitHub.PullRequest,
         GitHub.OpenWork,
         GitHub.Issue,
-        GitHub.PullNews
+        GitHub.NewIssue,
+        GitHub.HeldIssues,
+        GitHub.PullNews,
+        GitHub.FlakyTests
       ]
     },
     group_modes: %{
@@ -354,7 +357,7 @@ defmodule MishkaAutomation.Plugins do
     eval_subjects: %{
       event: Events.eval_subjects(),
       behaviour: Subject,
-      core: [Eval.Subject]
+      core: [Eval.Subject, MishkaAutomation.Coding.Eval.Subject]
     },
     eval_sources: %{
       event: Events.eval_sources(),
@@ -388,7 +391,9 @@ defmodule MishkaAutomation.Plugins do
         Check.Held,
         Check.OwnSite,
         Check.InCaps,
-        MishkaAutomation.Receipts.Check
+        MishkaAutomation.Receipts.Check,
+        MishkaAutomation.Coding.Eval.Solved,
+        MishkaAutomation.Coding.Eval.OnlyIn
       ]
     },
     check_packs: %{
@@ -457,7 +462,15 @@ defmodule MishkaAutomation.Plugins do
     model_jobs: %{
       event: Events.model_jobs(),
       behaviour: Job,
-      core: [Job.Default, Job.FastCheap, Job.Writing, Job.Hardest, Job.Judge, Job.Assistant]
+      core: [
+        Job.Default,
+        Job.FastCheap,
+        Job.Writing,
+        Job.Hardest,
+        Job.Judge,
+        Job.Assistant,
+        Job.WhatChanged
+      ]
     },
     ai_conformance: %{
       event: Events.ai_conformance(),

@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Triggers.Defaults do
 
   | Name | Setting | Default | Range |
   |---|---|---|---|
-  | `timezone` | `automation.triggers.timezone` | `Etc/UTC` | a zone the server knows |
+  | `timezone` | `automation.triggers.timezone` | `site` | `site`, the site's own time zone, or a zone the server knows (`MishkaAutomation.SiteClock`) |
   | `missed` | `automation.triggers.missed` | `once` | `once`, `skip`, `each` |
   | `signed` | `automation.triggers.signed` | on | a new webhook may not choose "Nothing" |
   | `dedupe_hours` | `automation.triggers.dedupe_hours` | 24 | 1 to 168 |
@@ -19,6 +19,9 @@ defmodule MishkaAutomation.Triggers.Defaults do
   | `starts_wait_most` | `automation.triggers.starts_wait_most` | 5000 | 100 to 50000 starts of one workflow that wait; past them events and calls are turned away (`MishkaAutomation.Triggers.Waiting`) |
   | `starts_wait_hours` | `automation.triggers.starts_wait_hours` | 24 | 1 to 168 hours a start waits at most |
   | `signal_days` | `automation.triggers.signal_days` | 30 | 1 to 365 days a signal is kept |
+
+  "Same as the site" (`site`) is what a new schedule keeps, so it follows the site when that changes its
+  time zone.
 
   ## Telemetry
 
@@ -28,13 +31,14 @@ defmodule MishkaAutomation.Triggers.Defaults do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.SiteClock
   alias MishkaCmsCore.Settings
 
   @prefix "automation.triggers."
   @saved [:mishka_cms, :automation_triggers, :defaults_saved]
 
   @shipped %{
-    "timezone" => "Etc/UTC",
+    "timezone" => SiteClock.same(),
     "missed" => "once",
     "signed" => true,
     "dedupe_hours" => 24,
@@ -101,7 +105,7 @@ defmodule MishkaAutomation.Triggers.Defaults do
   def check(typed) do
     {values, refused} =
       typed
-      |> Enum.filter(fn {name, _value} -> Map.has_key?(@shipped, name) end)
+      |> Enum.filter(fn {name, _value} -> is_map_key(@shipped, name) end)
       |> Enum.reduce({%{}, %{}}, fn {name, value}, {values, refused} ->
         case checked(name, value) do
           {:ok, kept} -> {Map.put(values, name, kept), refused}
@@ -117,15 +121,12 @@ defmodule MishkaAutomation.Triggers.Defaults do
   defp checked("missed", value) when value in ["once", "skip", "each"], do: {:ok, value}
   defp checked("missed", _value), do: {:error, gettext("Pick one of the choices.")}
 
-  defp checked("timezone", value) when is_binary(value) do
-    case DateTime.now(value) do
-      {:ok, _now} -> {:ok, value}
-      {:error, _unknown} -> {:error, gettext("This server does not know that time zone.")}
+  defp checked("timezone", value) do
+    case SiteClock.known?(value) do
+      true -> {:ok, value}
+      false -> {:error, gettext("This server does not know that time zone.")}
     end
   end
-
-  defp checked("timezone", _value),
-    do: {:error, gettext("This server does not know that time zone.")}
 
   defp checked(name, value) do
     range = @ranges[name]

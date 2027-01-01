@@ -54,6 +54,7 @@ defmodule MishkaAutomation.AI.Models do
 
   require Ash.Query
 
+  alias MishkaAutomation.AI.Provider
   alias MishkaAutomation.{Model, ModelJob, ModelProvider, Plugins}
   alias MishkaAutomation.Resources.Calculations.ModelProviderState
 
@@ -122,8 +123,9 @@ defmodule MishkaAutomation.AI.Models do
 
   @doc """
   Which of `asks` no model answers on `site_id`, each `{ask, why, model}`: an ask is a job
-  (`%{"job" => key}`) or a model's row id (`%{"model_id" => id}`, with its `"fallback_id"` when it has one), as an AI step's settings name
-  it. `why` is the reason `for_job/3` or `for_model/3` gives and `model` the row it is about, with
+  (`%{"job" => key}`) or a model's row id (`%{"model_id" => id}`, with its `"fallback_id"` when it
+  has one), as an AI step's settings name it, with `"picture" => true` for a step that looks at one.
+  `why` is the reason `for_job/3` or `for_model/3` gives, or `:no_pictures`, and `model` the row it is about, with
   its provider (nil for `:no_job` and `:no_model`). An ask a run of either kind (`started_by`)
   can use, on its model or its fallback, is not listed. At most four queries for all of them, none for
   an empty list; no telemetry.
@@ -156,31 +158,44 @@ defmodule MishkaAutomation.AI.Models do
   end
 
   # Why nothing answers an ask, with the model the reason is about, or nil when something does.
-  defp silent(%{"model_id" => id} = ask, _rows, models),
-    do: unusable(models[id], models[ask["fallback_id"]] |> safe() |> elem(0), :no_model)
+  defp silent(%{"model_id" => id} = ask, _rows, models) do
+    fallback = models[ask["fallback_id"]] |> safe() |> elem(0)
+    unusable(models[id], fallback, :no_model, ask["picture"] == true)
+  end
 
-  defp silent(%{"job" => job}, rows, models) do
+  defp silent(%{"job" => job} = ask, rows, models) do
     case rows[job] do
-      nil -> {:no_job, nil}
-      row -> unusable(models[row.model_id], models[row.fallback_id] |> safe() |> elem(0), :no_job)
+      nil ->
+        {:no_job, nil}
+
+      row ->
+        fallback = models[row.fallback_id] |> safe() |> elem(0)
+        unusable(models[row.model_id], fallback, :no_job, ask["picture"] == true)
     end
   end
 
-  defp unusable(nil, _fallback, none), do: {none, nil}
+  defp unusable(nil, _fallback, none, _picture?), do: {none, nil}
 
-  defp unusable(model, fallback, _none) do
-    case answers?(model) or answers?(fallback) do
-      true ->
-        nil
-
-      false ->
-        {:error, why} = usable(model, :person)
-        {why, model}
+  defp unusable(model, fallback, _none, picture?) do
+    case answers?(model, picture?) or answers?(fallback, picture?) do
+      true -> nil
+      false -> {why_not(model), model}
     end
   end
 
-  defp answers?(nil), do: false
-  defp answers?(model), do: Enum.any?([true, false], &usable?(model, attended: &1))
+  defp why_not(model) do
+    case usable(model, :person) do
+      {:error, why} -> why
+      {:ok, _keys} -> :no_pictures
+    end
+  end
+
+  defp answers?(nil, _picture?), do: false
+
+  defp answers?(model, picture?),
+    do:
+      Enum.any?([true, false], &usable?(model, attended: &1)) and
+        (not picture? or Provider.reads_pictures?(model.provider, model))
 
   @doc """
   `chosen`, an answer of `for_job/3`, moved to its fallback because `why` (a plugin of the call
@@ -266,6 +281,9 @@ defmodule MishkaAutomation.AI.Models do
     do: plain("default", gettext_noop("This model is not on this site."), [])
 
   def unusable(:model_off), do: plain("default", gettext_noop("The model is turned off."), [])
+
+  def unusable(:no_pictures),
+    do: plain("default", gettext_noop("The model reads no pictures."), [])
 
   def unusable(:provider_off),
     do: plain("default", gettext_noop("The model's provider is turned off."), [])

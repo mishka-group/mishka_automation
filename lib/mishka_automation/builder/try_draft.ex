@@ -135,9 +135,7 @@ defmodule MishkaAutomation.Builder.TryDraft do
       hooks do
         on_validate &TryInput.picked/2
 
-        before_save fn %{"form" => values} = params, state ->
-          Map.put(params, "form", RunStart.unchanged(values, state.defaults))
-        end
+        before_save &RunStart.before_save/2
 
         after_save &Edits.saved/2
       end

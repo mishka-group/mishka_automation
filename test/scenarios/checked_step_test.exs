@@ -121,8 +121,7 @@ defmodule MishkaAutomation.Scenarios.CheckedStepTest do
 
     {:ok, view, _html} = live(conn, Routes.workflow_path(workflow.id, "checks"))
     # The page reads the workflow, then its tab reads the rates.
-    render_async(view)
-    render_async(view)
+    settled(view)
     row = "[data-testid=checks-row][data-step=write]"
     assert has_element?(view, row, "Links resolve")
     assert has_element?(view, row <> " [data-testid=checks-rate]", words("75%"))

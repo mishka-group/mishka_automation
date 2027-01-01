@@ -12,10 +12,12 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   require Ash.Query
 
   alias MishkaAutomation.{Template, Workflow}
-  alias MishkaAutomationWeb.{Components, UIAdapter}
+  alias MishkaAutomation.Test.Leaving
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index
   alias MishkaAutomationWeb.Templates.WorkflowChrome
   alias MishkaCmsCore.Layouts.SidebarStatus
+  alias MishkaCmsCore.Localized
 
   @path "/admin/dashboard/automation/workflows"
   @area "admin:dashboard:automation:workflow"
@@ -55,9 +57,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   defp open(conn, path \\ @path) do
     {:ok, view, _html} = live(conn, path)
     # The rows first, then the counts the table reads once the rows are drawn.
-    render_async(view)
-    render_async(view)
-    view
+    settled(view)
   end
 
   defp names(view) do
@@ -118,7 +118,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert has_element?(
              view,
              "[data-state=healthy] [data-testid=workflow-state]",
-             words("Healthy")
+             words("Not run yet")
            )
 
     assert has_element?(view, "[data-state=draft] [data-testid=workflow-cost]", words("n/a"))
@@ -256,10 +256,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view = open(ctx.conn)
 
     MishkaAutomation.update_project!(ctx.project, %{name: "Newsroom"}, opts(ctx))
-    render_async(view)
-    render_async(view)
-
-    html = render(view)
+    html = view |> settled() |> render()
     assert html =~ "Newsroom"
     refute html =~ "Content"
     assert html =~ "Support"
@@ -284,17 +281,355 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert "Brand new" in names(view)
   end
 
-  test "the urgent ones come first: a failing workflow before a newer healthy one", ctx do
-    failing = workflow(ctx, "Older, failing")
-    workflow(ctx, "Newer, healthy")
+  describe "the order of the list" do
+    # A workflow in every state the pages show, made in this order, with names in another.
+    setup ctx do
+      made =
+        for {name, state} <- [
+              {"delta", :running},
+              {"Echo", :failing},
+              {"alpha", :waiting},
+              {"Bravo", :failing},
+              {"charlie", :healthy},
+              {"Foxtrot", :paused},
+              {"golf", :draft}
+            ],
+            into: %{},
+            do: {name, in_state(ctx, name, state)}
 
-    %{workflow_id: failing.id}
-    |> start_run!(opts(ctx))
-    |> Ash.Seed.update!(%{state: :failed})
+      %{made: made}
+    end
 
-    view = open(ctx.conn)
-    assert names(view) == ["Older, failing", "Newer, healthy"]
-    assert has_element?(view, "[data-state=failing] [data-testid=workflow-state]")
+    defp in_state(ctx, name, :draft), do: workflow(ctx, name, false)
+    defp in_state(ctx, name, :healthy), do: workflow(ctx, name)
+
+    defp in_state(ctx, name, :paused),
+      do: ctx |> workflow(name) |> MishkaAutomation.pause_workflow!(opts(ctx))
+
+    defp in_state(ctx, name, state) do
+      workflow = workflow(ctx, name)
+      run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+
+      case state do
+        :failing -> Ash.Seed.update!(run, %{state: :failed})
+        :running -> Ash.Seed.update!(run, %{state: :running})
+        :waiting -> run |> Ash.Seed.update!(%{state: :waiting}) |> card(ctx)
+      end
+
+      workflow
+    end
+
+    defp card(run, ctx) do
+      Ash.Seed.seed!(MishkaAutomation.Wait, %{
+        run_id: run.id,
+        site_id: ctx.site.id,
+        step_id: "wait",
+        kind: :decision
+      })
+    end
+
+    defp sort_by(view, by) do
+      view |> form("#workflows-sort-form") |> render_change(%{"sort" => by})
+      settled(view)
+    end
+
+    defp turn(view) do
+      view |> element("[data-testid=workflows-sort-turn]") |> render_click()
+      settled(view)
+    end
+
+    defp turn_words(view),
+      do: view |> element("[data-testid=workflows-sort-turn] span") |> render() |> unmarked()
+
+    defp sort_choices(view) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#workflows-sort option")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
+    end
+
+    defp rename(ctx, name, to),
+      do: MishkaAutomation.update_workflow_settings!(ctx.made[name], %{name: to}, opts(ctx))
+
+    @newest ~w(golf Foxtrot charlie Bravo alpha Echo delta)
+    @needs ~w(Bravo Echo alpha delta golf Foxtrot charlie)
+    @by_name ~w(alpha Bravo charlie delta Echo Foxtrot golf)
+
+    test "is the newest first, and so is one the address names wrongly", ctx do
+      for query <-
+            ~w(?sort=urgency ?sort=created ?sort=name:up ?sort=needs:desc ?sort[]=name ?sort=) do
+        view = open(ctx.conn, @path <> query)
+        assert {query, names(view)} == {query, @newest}
+      end
+
+      view = open(ctx.conn)
+      assert names(view) == @newest
+
+      assert has_element?(
+               view,
+               "[data-testid=workflows-sorted]",
+               "Sorted by created, newest first"
+             )
+    end
+
+    test "is picked beside the result, turned by the button joined to it, and kept in the address",
+         ctx do
+      view = open(ctx.conn)
+      assert sort_choices(view) == ["Created", "Last changed", "Name", "Needs you first"]
+      assert turn_words(view) =~ "Newest first"
+
+      turn(view)
+      assert_patch(view, @path <> "?sort=created%3Aasc")
+      assert names(view) == Enum.reverse(@newest)
+      assert turn_words(view) =~ "Oldest first"
+
+      # Another field starts its own way, whichever way the last one went.
+      sort_by(view, "name")
+      assert_patch(view, @path <> "?sort=name")
+      assert names(view) == @by_name
+      assert turn_words(view) =~ "A to Z"
+
+      turn(view)
+      assert_patch(view, @path <> "?sort=name%3Adesc")
+      assert names(view) == Enum.reverse(@by_name)
+      assert turn_words(view) =~ "Z to A"
+      assert has_element?(view, "[data-testid=workflows-sorted]", "Sorted by name, Z to A")
+
+      sort_by(view, "needs")
+      assert_patch(view, @path <> "?sort=needs")
+      assert names(view) == @needs
+      refute has_element?(view, "[data-testid=workflows-sort-turn]")
+
+      assert has_element?(
+               view,
+               "[data-testid=workflows-needs-order]",
+               "failing, waiting, running, then the rest"
+             )
+
+      sort_by(view, "created")
+      assert_patch(view, @path)
+      assert names(view) == @newest
+
+      view = open(ctx.conn, @path <> "?sort=name:desc")
+      assert names(view) == Enum.reverse(@by_name)
+      assert has_element?(view, "#workflows-sort option[selected][value=name]")
+    end
+
+    test "Last changed is what a person changed, not what ran, and the row says when", ctx do
+      rename(ctx, "delta", "delta, changed")
+      start_run!(%{workflow_id: ctx.made["charlie"].id}, opts(ctx))
+      changed = ["delta, changed" | ~w(golf Foxtrot charlie Bravo alpha Echo)]
+
+      view = open(ctx.conn, @path <> "?sort=changed")
+      assert names(view) == changed
+      turn(view)
+      assert_patch(view, @path <> "?sort=changed%3Aasc")
+      assert names(view) == Enum.reverse(changed)
+    end
+
+    test "is said in each row: when it was changed, or when it was made", ctx do
+      now = DateTime.utc_now()
+
+      Ash.Seed.update!(ctx.made["alpha"], %{
+        inserted_at: DateTime.add(now, -3, :hour),
+        updated_at: DateTime.add(now, -10, :minute)
+      })
+
+      for {sort, said} <- [
+            {"changed", "changed 10 min. ago"},
+            {"created", "created 3 hr. ago"},
+            {"name", "created 3 hr. ago"},
+            {"needs", "created 3 hr. ago"}
+          ] do
+        view = open(ctx.conn, @path <> "?q=alpha&sort=" <> sort)
+        assert {sort, times(view)} == {sort, [said]}
+      end
+    end
+
+    defp times(view) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=workflow-time]")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
+    end
+
+    test "goes both ways with a filter, Clear and the second page", ctx do
+      later = for n <- 1..20, do: "Later #{100 + n}"
+      for name <- later, do: workflow(ctx, name, false)
+      drafts = ["golf" | later]
+
+      for {sort, expected} <- [
+            {"created", Enum.reverse(drafts)},
+            {"created:asc", drafts},
+            {"changed", Enum.reverse(drafts)},
+            {"changed:asc", drafts},
+            {"name", drafts},
+            {"name:desc", Enum.reverse(drafts)},
+            {"needs", Enum.reverse(drafts)}
+          ] do
+        {first, second} = Enum.split(expected, 20)
+        query = "?state=draft&sort=#{sort}"
+        assert {sort, names(open(ctx.conn, @path <> query))} == {sort, first}
+        assert {sort, names(open(ctx.conn, @path <> query <> "&page=2"))} == {sort, second}
+      end
+
+      view = open(ctx.conn, @path <> "?sort=needs&page=2")
+
+      assert names(view) ==
+               ["Later 104", "Later 103", "Later 102", "Later 101"] ++ ~w(golf Foxtrot charlie)
+
+      view = open(ctx.conn, @path <> "?sort=name&state=draft&page=2")
+      turn(view)
+      assert_patch(view, @path <> "?sort=name%3Adesc&state=draft")
+      assert hd(names(view)) == "Later 120"
+
+      view |> element("[data-testid=workflows-clear]") |> render_click()
+      assert_patch(view, @path <> "?sort=name%3Adesc")
+      settled(view)
+      refute has_element?(view, "[data-testid=workflows-clear]")
+    end
+
+    test "holds while workflows are made and changed elsewhere", ctx do
+      view = open(ctx.conn, @path <> "?sort=name")
+      workflow(ctx, "bus", false)
+      assert names(settled(view)) == ~w(alpha Bravo bus charlie delta Echo Foxtrot golf)
+
+      rename(ctx, "alpha", "hotel")
+      assert names(settled(view)) == ~w(Bravo bus charlie delta Echo Foxtrot golf hotel)
+
+      view = open(ctx.conn, @path <> "?sort=needs")
+      workflow(ctx, "india", false)
+      assert names(settled(view)) == ~w(Bravo Echo hotel delta india bus golf Foxtrot charlie)
+
+      view = open(ctx.conn, @path <> "?sort=changed")
+      rename(ctx, "delta", "juliet")
+      assert hd(names(settled(view))) == "juliet"
+
+      view = open(ctx.conn, @path <> "?sort=changed:asc")
+      rename(ctx, "Echo", "kilo")
+      assert List.last(names(settled(view))) == "kilo"
+
+      view = open(ctx.conn, @path <> "?sort=created:asc")
+      workflow(ctx, "lima", false)
+      assert List.last(names(settled(view))) == "lima"
+
+      view = open(ctx.conn)
+      workflow(ctx, "mike", false)
+      assert hd(names(settled(view))) == "mike"
+    end
+
+    test "past the first page a workflow made elsewhere is only counted where it is not on top",
+         ctx do
+      for n <- 1..14, do: workflow(ctx, "Later #{100 + n}", false)
+
+      for {sort, line?} <- [
+            {"name", false},
+            {"needs", false},
+            {"created:asc", false},
+            {"created", true}
+          ] do
+        view = open(ctx.conn, @path <> "?page=2&sort=#{sort}")
+        shown = names(view)
+        workflow(ctx, "zulu #{sort}", false)
+        settled(view)
+
+        assert {sort, names(view)} == {sort, shown}
+        assert {sort, has_element?(view, "[data-testid=workflows-table-newer]")} == {sort, line?}
+      end
+    end
+
+    test "costs no query more than the list did", ctx do
+      counted = fn path ->
+        SidebarStatus.changed(ctx.site.id)
+        {view, queries} = queries_anywhere(fn -> open(ctx.conn, path) end)
+        GenServer.stop(view.pid)
+        length(queries)
+      end
+
+      plain = counted.(@path)
+
+      for sort <- ~w(created:asc changed changed:asc name name:desc needs),
+          do: assert({sort, counted.(@path <> "?sort=" <> sort)} == {sort, plain})
+    end
+
+    test "is a site admin's own rows only, and every site's for a master", ctx do
+      other = create_site!(name: "shop")
+
+      other_admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      project = create_project!(%{name: "Ops"}, actor: other_admin, tenant: other.id)
+
+      create_workflow!(%{project_id: project.id, name: "bravo theirs"},
+        actor: other_admin,
+        tenant: other.id
+      )
+
+      view = open(ctx.conn, @path <> "?sort=name")
+      assert names(view) == List.insert_at(@by_name, 2, "bravo theirs")
+
+      view = open(log_in(build_conn_for_host(), ctx.admin), @path <> "?sort=name")
+      assert names(view) == @by_name
+      turn(view)
+      assert names(view) == Enum.reverse(@by_name)
+      sort_by(view, "needs")
+      assert names(view) == @needs
+    end
+
+    test "is not shown on the Board, which keeps it for the lanes", ctx do
+      view = open(ctx.conn, @path <> "?sort=name&view=board")
+      refute has_element?(view, "[data-testid=workflows-sort]")
+      assert Enum.filter(names_on_board(view), &(&1 in ~w(Bravo Echo))) == ~w(Bravo Echo)
+
+      view |> filter_form() |> render_change(%{"level" => "1"})
+      assert_patch(view, @path <> "?level=1&sort=name&view=board")
+
+      assert names(open(ctx.conn, @path <> "?sort=name&view=lanes")) == @by_name
+    end
+
+    test "of the archived ones has no Needs you first", ctx do
+      for name <- ~w(delta Echo alpha),
+          do: MishkaAutomation.archive_workflow!(ctx.made[name], opts(ctx))
+
+      view = open(ctx.conn, @path <> "?scope=archived&sort=needs")
+      assert sort_choices(view) == ["Created", "Last changed", "Name"]
+      assert archived_names(view) == ~w(alpha Echo delta)
+
+      turn(view)
+      assert_patch(view, @path <> "?scope=archived&sort=created%3Aasc")
+      assert archived_names(view) == ~w(delta Echo alpha)
+
+      sort_by(view, "name")
+      assert archived_names(view) == ~w(alpha delta Echo)
+
+      assert view |> element("[data-testid=workflows-archived]") |> render() |> unmarked() =~
+               "created just now"
+    end
+
+    defp archived_names(view) do
+      html = view |> element("[data-testid=workflows-archived]") |> render()
+
+      ~w(delta Echo alpha)
+      |> Enum.filter(&(html =~ &1))
+      |> Enum.sort_by(&(html |> :binary.match(&1) |> elem(0)))
+    end
+
+    test "on a phone is a line of its own with 44 px to touch, and is no filter", ctx do
+      view = open(ctx.conn, @path <> "?sort=name")
+
+      assert has_element?(view, ~s(#workflows-sort-form[class*="max-[640px]:w-full"]))
+      assert has_element?(view, ~s(#workflows-sort-form > div[class*="max-[640px]:h-11"]))
+      assert has_element?(view, ~s(#workflows-sort-turn[class*="max-[640px]:min-w-11"]))
+      assert has_element?(view, "label[for=workflows-sort]", "Sort by")
+
+      assert view |> element("#workflows-sort-turn") |> render() |> unmarked() =~
+               ~s(aria-label="A to Z. Change to: Z to A")
+
+      refute has_element?(view, "[data-testid=workflows-more-filters-on]")
+      refute has_element?(view, "[data-testid=workflows-clear]")
+    end
   end
 
   test "the filters live in the address, as #28 names them", ctx do
@@ -401,12 +736,6 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
   end
 
-  # A pick's reads settled, as `open/2` waits on the page's first ones.
-  defp settle(view) do
-    render_async(view)
-    render_async(view)
-  end
-
   defp pick_filter(view, name, id, label) do
     view
     |> element("#search-select-#{Index.table_id()}-#{name}")
@@ -435,12 +764,12 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     pick_filter(view, "project", other.id, "Ops · 1 active")
     assert_patch(view, @path <> "?project=#{other.id}")
-    settle(view)
+    settled(view)
     assert names(view) == ["Restock"]
 
     pick_filter(view, "project", other.id, "Ops · 1 active")
     assert_patch(view, @path)
-    settle(view)
+    settled(view)
     assert Enum.sort(names(view)) == ["Publish a post", "Restock"]
 
     assert view |> open_filter("owner") |> filter_options("owner") == [person(ctx.admin, ctx)]
@@ -464,6 +793,31 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     assert view |> open_filter("owner") |> filter_options("owner") |> Enum.sort() ==
              Enum.sort([person(ctx.admin, ctx), person(editor, ctx)])
+  end
+
+  test "Owner finds a person by the words of the name the list says", ctx do
+    named = "lena.fischer@site.test"
+    lena = create_user_with_permissions!([@area], site_id: ctx.site.id, email: named)
+
+    MishkaAutomation.add_member!(%{project_id: ctx.project.id, user_id: lena.id, role: :editor},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    view = open(log_in(build_conn_for_host(), ctx.admin))
+
+    search = fn words ->
+      view
+      |> element("#search-select-#{Index.table_id()}-owner")
+      |> render_hook("relation_search", %{"filter" => "owner", "value" => words})
+
+      filter_options(view, "owner")
+    end
+
+    open_filter(view, "owner")
+    assert search.("Lena Fischer") == [person(lena, ctx)]
+    assert search.("fischer@site") == [person(lena, ctx)]
+    assert search.("nobody here") == []
   end
 
   test "a site's viewer sees the rows and none of the actions a publisher has", ctx do
@@ -717,7 +1071,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       tenant: ctx.site.id
     )
 
-    settle(view)
+    settled(view)
     assert has_element?(view, "[data-testid=workflows-new]")
   end
 
@@ -967,6 +1321,102 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert %{"Lane 1" => :active, "Lane 2" => :active, "Lane 3" => :active} = states.()
   end
 
+  test "a page past the last one says so, with the way to the last", ctx do
+    for n <- 1..21, do: workflow(ctx, "Workflow #{n}", false)
+    view = open(ctx.conn, @path <> "?page=99")
+    past = "[data-testid=workflows-past-last]"
+
+    assert has_element?(view, past, words("The list ends at page 2."))
+    refute has_element?(view, "[data-testid=workflows-empty]")
+
+    view |> element(past <> " button") |> render_click()
+    settled(view)
+    assert length(names(view)) == 1
+    refute has_element?(view, past)
+  end
+
+  test "a list of one project starts a new workflow in it", ctx do
+    support = create_project!(%{name: "Support"}, opts(ctx))
+
+    conn = log_in(build_conn_for_host(), ctx.admin)
+
+    project = "[id^=search-select-new-workflow-form][id$=-project_id]"
+
+    for {query, name} <- [
+          {"", "Content"},
+          {"&project=" <> support.id, "Support"},
+          {"&project=" <> Ash.UUID.generate(), "Content"}
+        ] do
+      view = open(conn, @path <> "?new=empty" <> query)
+      assert has_element?(view, "#{project} input[value='#{name}']")
+    end
+  end
+
+  test "a paused workflow's row offers no Run now, and one never run is not called healthy",
+       ctx do
+    off = workflow(ctx, "Off")
+    view = open(ctx.conn)
+    run_now = "[data-testid=workflow-row] button[title='Run now']"
+    assert has_element?(view, run_now)
+    assert has_element?(view, "[data-testid=workflow-state]", "Not run yet")
+
+    MishkaAutomation.pause_workflow!(off, %{}, opts(ctx))
+    refute has_element?(open(ctx.conn), run_now)
+  end
+
+  test "the selection bar offers only what fits the open view, and says how many ticked rows it hides",
+       ctx do
+    on = workflow(ctx, "On")
+    off = ctx |> workflow("Off") |> MishkaAutomation.pause_workflow!(%{}, opts(ctx))
+    draft = workflow(ctx, "Idea", false)
+
+    offered = fn view ->
+      for kind <- ~w(run_now pause resume move archive),
+          has_element?(view, "[data-testid=workflows-bulk-#{kind}]"),
+          do: kind
+    end
+
+    view = open(ctx.conn)
+    tick(view, :rows, [on, off, draft])
+    assert has_element?(view, "[data-testid=workflows-selection-count]", words("3 selected"))
+    assert offered.(view) == ~w(run_now pause resume move archive)
+
+    for {chip, fitting} <- [
+          paused: ~w(resume move archive),
+          draft: ~w(move archive),
+          healthy: ~w(run_now pause move archive)
+        ] do
+      view |> element("[data-testid=workflows-chip-#{chip}]") |> render_click()
+      settled(view)
+      assert offered.(view) == fitting
+
+      assert has_element?(
+               view,
+               "[data-testid=workflows-selection-count]",
+               words("1 selected, 2 hidden by the filters")
+             )
+    end
+  end
+
+  test "the rows a page are the sizes the table declares, and another one is not taken", ctx do
+    workflow(ctx, "Lane")
+    view = open(ctx.conn, @path <> "?per=50")
+    sizes = view |> element("[data-testid=workflows-per]") |> render() |> LazyHTML.from_fragment()
+
+    declared = MishkaGervaz.Resource.Info.Table.page_size_options(Workflow)
+
+    assert sizes |> LazyHTML.query("option") |> LazyHTML.attribute("value") ==
+             Enum.map(declared, &to_string/1)
+
+    assert has_element?(view, "[data-testid=workflows-per] option[value='50'][selected]")
+    view |> form("#workflows-per-form", %{"per" => "20"}) |> render_change()
+    settled(view)
+    assert has_element?(view, "[data-testid=workflows-per] option[value='20'][selected]")
+
+    view = open(ctx.conn, @path <> "?per=7")
+    assert has_element?(view, "[data-testid=workflows-per] option[value='20'][selected]")
+  end
+
   for {filter, path} <- [search: "?q=Lane", state: "?state=healthy", none: ""],
       ticked <- [:rows, :page] do
     test "archived together, the ticked rows leave the list and nothing stays ticked (#{filter}, #{ticked})",
@@ -993,6 +1443,21 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       refute has_element?(view, "[data-testid=workflows-selection-count]")
       assert has_element?(view, "[data-testid=workflows-empty]")
     end
+  end
+
+  test "a bulk archive asks of the runs only when one of them ran", ctx do
+    [_quiet, ran] = workflows = for name <- ["Quiet", "Ran"], do: workflow(ctx, name)
+
+    asked = fn ->
+      view = open(ctx.conn)
+      tick(view, :rows, workflows)
+      view |> element("[data-testid=workflows-bulk-archive]") |> render_click()
+      render(view)
+    end
+
+    assert asked.() =~ "They leave this list and start nothing. You can restore them."
+    start_run!(%{workflow_id: ran.id}, opts(ctx))
+    assert asked.() =~ "Their runs are kept, and you can restore them."
   end
 
   test "a bulk archive leaves the one another tab archived while it asked, names it, and undoes only its own",
@@ -1029,14 +1494,10 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       tick(view, :rows, workflows)
       view |> element("[data-testid=workflows-bulk-#{unquote(action)}]") |> render_click()
 
+      move = unquote(action)
+
       for workflow <- workflows,
-          do:
-            MishkaAutomation.Scope.update(
-              workflow,
-              unquote(action),
-              %{reason: "First"},
-              ctx.admin
-            )
+          do: {:ok, _moved} = moved(workflow, move, %{reason: "First"}, ctx.admin)
 
       render_submit(view, "question_confirm", %{"reason" => "Again"})
 
@@ -1058,6 +1519,12 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     refute has_element?(view, "[data-role=gervaz-toast-undo]")
     assert stored(ctx, workflow).archived_reason == "First"
   end
+
+  defp moved(workflow, :archive, params, person),
+    do: MishkaAutomation.Scope.archive(workflow, params, person)
+
+  defp moved(workflow, action, params, person),
+    do: MishkaAutomation.Scope.update(workflow, action, params, person)
 
   defp stored(ctx, workflow), do: MishkaAutomation.get_workflow!(workflow.id, opts(ctx))
 
@@ -1147,8 +1614,30 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       refute has_element?(view, "[data-testid=bulk-form]")
     end
 
+    test "Cancel, Escape and Back ask over a typed reason to lower the level", ctx do
+      tick_and_open = fn view, workflow ->
+        tick(view, workflow)
+        view |> element("[data-testid=workflows-bulk-lower_level]") |> render_click()
+      end
+
+      workflow = workflow(ctx, "Lane 1")
+      view = open(ctx.conn)
+      tick_and_open.(view, workflow)
+      refute Leaving.armed?(view)
+
+      bulk_form(view) |> render_change(%{"form" => %{"reason" => "Too many wrong answers"}})
+      view |> element("[data-testid=bulk-cancel]") |> render_click()
+      assert Leaving.asks?(view)
+      render_click(view, "question_cancel", %{})
+      Leaving.assert_close_asks(view, Index.window_ids().bulk)
+
+      Leaving.assert_window_held(view, Routes.overview_path(), "[data-testid=bulk-form]")
+      refute has_element?(view, "[data-testid=bulk-form]")
+      assert [%{level: 2}] = Ash.read!(Workflow, opts(ctx))
+    end
+
     test "Move picks the project in a combobox of the site's projects, then moves them", ctx do
-      ops = create_project!(%{name: "Ops"}, opts(ctx))
+      ops = %{name: "Ops"} |> create_project!(opts(ctx)) |> twin_project!(opts(ctx))
       workflows = for n <- 1..2, do: workflow(ctx, "Lane #{n}")
       view = open(ctx.conn)
 
@@ -1168,14 +1657,14 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       |> render_hook("relation_select", %{
         "filter" => "project_id",
         "id" => ops.id,
-        "label" => "Ops"
+        "label" => "Ops (2)"
       })
 
       bulk_form(view) |> render_submit(%{})
       render(view)
 
       assert Workflow |> Ash.read!(opts(ctx)) |> Enum.map(& &1.project_id) == [ops.id, ops.id]
-      assert unmarked(render(view)) =~ "2 workflows moved to Ops."
+      assert unmarked(render(view)) =~ "2 workflows moved to Ops (2)."
     end
 
     test "Cancel closes the window and changes nothing", ctx do
@@ -1376,6 +1865,10 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert {path, flash} = assert_redirect(view)
     assert path == MishkaAutomationWeb.Routes.builder_path(made.id)
     assert flash["info"] =~ "was created as a draft."
+
+    # The builder is a page load: the guard lets go first, so the browser asks nothing.
+    assert_push_event(view, "gervaz:exec-js", %{target: "admin-leave-guard", js: js})
+    assert js =~ ~s("data-armed","false")
   end
 
   describe "the ways into the Templates page" do
@@ -1663,6 +2156,70 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert press_escape(view) =~ "Discard your changes?"
       refute_push_event(view, "gervaz:exec-js", %{target: "new-workflow-window"})
       assert has_element?(view, "[id^=new-workflow-form] input[value='Half typed']")
+    end
+
+    test "Back and a link ask over a typed form as Escape does, and Discard closes the window",
+         ctx do
+      view = open_new(ctx.conn)
+      type_name(view, "Half typed")
+      home = Routes.overview_path()
+
+      Leaving.assert_window_held(view, home, "[id^=new-workflow-form] input[value='Half typed']")
+      assert_push_event(view, "gervaz:exec-js", %{target: "new-workflow-window", js: hidden})
+      assert hidden =~ "hide"
+      refute has_element?(view, "[id^=new-workflow-form] input[value='Half typed']")
+
+      view = open_new(ctx.conn)
+      type_name(view, "Half typed")
+      Leaving.leave(view, home)
+      assert Leaving.asks?(view)
+      render_submit(view, "question_confirm", %{})
+      assert_redirect(view, home)
+    end
+
+    test "Back goes at once over a window with nothing typed, and once the window is closed",
+         ctx do
+      view = open_new(ctx.conn)
+      refute Leaving.armed?(view)
+      Leaving.leave(view, Routes.overview_path(), step: true)
+      refute Leaving.asks?(view)
+      assert_push_event(view, "pb:leave-step", %{})
+
+      type_name(view, "Half typed")
+      view |> element("[data-testid=new-workflow-cancel]") |> render_click()
+      render_submit(view, "question_confirm", %{})
+      refute Leaving.armed?(view)
+      Leaving.leave(view, Routes.overview_path(), step: true)
+      refute Leaving.asks?(view)
+      assert_push_event(view, "pb:leave-step", %{})
+    end
+
+    test "Back to the same page keeps the window and what is typed, with no question", ctx do
+      view = open_new(ctx.conn)
+      type_name(view, "Half typed")
+      Leaving.leave(view, @path <> "?scope=archived", step: true, patch: true)
+      refute Leaving.asks?(view)
+      assert_push_event(view, "pb:leave-step", %{})
+      assert has_element?(view, "[id^=new-workflow-form] input[value='Half typed']")
+
+      Leaving.leave(view, @path <> "?new=1", step: true, patch: true)
+      assert Leaving.asks?(view)
+    end
+
+    test "a second Back over the open question closes the window with it", ctx do
+      view = open_new(ctx.conn)
+      type_name(view, "Half typed")
+      Leaving.leave(view, @path <> "?new=1", step: true, patch: true)
+      assert Leaving.asks?(view)
+      render_patch(view, @path <> "?new=1")
+      refute Leaving.asks?(view)
+      refute Leaving.armed?(view)
+    end
+
+    defp type_name(view, name) do
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_change(%{"form" => %{"name" => name}})
     end
 
     test "Create the draft saves the form from any tab", ctx do
@@ -2183,7 +2740,13 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     test "who owns it and who answers its cards search the site's people, many answerers at once",
          ctx do
-      mate = create_user!(site_id: ctx.site.id, email: "mate.one@site.test")
+      mate =
+        create_user_with_permissions!(["admin:dashboard:automation:decision"],
+          site_id: ctx.site.id,
+          email: "mate.one@site.test"
+        )
+
+      buyer = create_user!(site_id: ctx.site.id, email: "mate.buyer@site.test")
       elsewhere = create_site!(name: "elsewhere")
       stranger = create_user!(site_id: elsewhere.id, email: "mate.two@elsewhere.test")
 
@@ -2206,11 +2769,13 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
                MishkaAutomation.People.display(mate.email)
              )
 
-      refute has_element?(
-               view,
-               "#new-workflow-form-0-field-answered_by",
-               MishkaAutomation.People.display(stranger.email)
-             )
+      for left_out <- [stranger, buyer] do
+        refute has_element?(
+                 view,
+                 "#new-workflow-form-0-field-answered_by",
+                 MishkaAutomation.People.display(left_out.email)
+               )
+      end
     end
 
     test "a master in one site reads the owner by name, and finds that site's people and the masters",
@@ -2429,7 +2994,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     [cards] = doc |> LazyHTML.query("[id$=-cards]") |> LazyHTML.attribute("class")
     assert unmarked(cards) =~ "max-[640px]:grid-cols-1"
 
-    assert has_element?(view, "[data-testid=board-card-state]", words("Healthy"))
+    assert has_element?(view, "[data-testid=board-card-state]", words("Not run yet"))
     assert has_element?(view, "[data-testid=board-card-state]", words("Draft"))
 
     assert has_element?(
@@ -2451,7 +3016,18 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
   test "a count that is not read yet is drawn as loading, never as 0" do
     drawn = fn view, read ->
-      state = Map.merge(%{filter_values: %{}, template: nil, total_count: nil}, read)
+      state =
+        Map.merge(
+          %{
+            archive_status: :active,
+            filter_values: %{},
+            sort_fields: [inserted_at: :desc],
+            template: nil,
+            total_count: nil
+          },
+          read
+        )
+
       static = %{switchable_templates: [], ui_adapter: UIAdapter}
 
       render_component(&WorkflowChrome.view_row/1,
@@ -2470,7 +3046,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert loading =~ "count-loading"
     end
 
-    counts = %{state: %{"healthy" => 3}, scope: %{"archived" => 2}}
+    counts = %{state: %{"healthy" => 3, "archived" => 2}}
     read = drawn.(:board, %{filter_counts: counts, total_count: 3})
     refute read =~ "count-loading"
     assert said.(read) =~ ~r/Archived\s+2\s+Healthy\s+3\s+Failing\s+0/
@@ -2544,7 +3120,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
          ctx do
       never = archived!(ctx, "Never ran", 0)
       waits = archived!(ctx, "Ran twice", 2, 3)
-      until = waits.archived_at |> DateTime.add(90, :day) |> Calendar.strftime("%-d %b")
+      until = waits.archived_at |> DateTime.add(90, :day) |> Localized.date(:MMMd)
       reason = "It has 2 runs. It can be deleted on #{until}."
       editor = create_user_with_permissions!([@area], site_id: ctx.site.id)
 

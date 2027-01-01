@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   (`MishkaAutomationWeb.Workflow.MemoryPanel`); and the Danger zone, Archive and Delete, which the
   page asks about first. A person who may not change it reads the same values without the form's buttons.
 
-  The page tells it when the form holds changes (`send_update/2` with `dirty:`), and hands it what
+  The page tells it when the form holds changes (`send_update/2` with `dirty:`) and when it begins again
+  from what is kept (`anew:`, after a move the page saved itself), and hands it what
   it hears (`heard:`): "How it runs" takes its workflow's numbers each second (`{:memory_numbers,
   row}`, from `MishkaAutomationWeb.Control.Memory`) and is drawn again when its site's memory runs
   are turned on or off or its site's memory state changes (`{:automation_settings, site, key}`);
@@ -23,16 +24,17 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Decisions.People, as: Named
   alias MishkaAutomation.Memory.Stats
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Triggers
+  alias MishkaAutomation.Workflow.{Answerers, Readable}
   alias MishkaAutomation.Workflow.Page.SettingsForm
-  alias MishkaAutomation.Workflow.Readable
-  alias MishkaAutomationWeb.{Components, Leave, Meanwhile}
+  alias MishkaAutomationWeb.{Components, Meanwhile}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.MemoryPanel
-  alias MishkaCmsCoreWeb.Live.Admin.Panel
+  alias MishkaCmsCoreWeb.Live.Admin.{Leave, Panel}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
 
@@ -87,6 +89,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   def update(%{changed: true}, socket), do: {:ok, socket}
   def update(%{dirty: true}, socket), do: {:ok, assign(socket, :dirty, true)}
   def update(%{dirty: false}, socket), do: {:ok, assign(socket, dirty: false, saved_by: nil)}
+
+  def update(%{anew: true}, socket), do: {:ok, anew(socket)}
 
   def update(%{saved_by: person}, %{assigns: %{dirty: true}} = socket),
     do:
@@ -154,18 +158,23 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
     }
   end
 
-  defp form_id(%{round: round}), do: "workflow-settings-#{round}"
+  defp form_id(assigns), do: "workflow-settings-#{assigns.round}"
 
   @impl true
   def handle_event("discard", _params, %{assigns: %{dirty: true}} = socket) do
-    Leave.forget(form_id(socket.assigns))
     Toast.send_toast(:info, gettext("Your changes were discarded."))
-    {:noreply, socket |> update(:round, &(&1 + 1)) |> assign(dirty: false, saved_by: nil)}
+    {:noreply, anew(socket)}
   end
 
   def handle_event("discard", _params, socket) do
     Toast.send_toast(:info, gettext("There is nothing to discard."))
     {:noreply, socket}
+  end
+
+  # The form drawn once more under another id, with no changes.
+  defp anew(socket) do
+    Leave.forget(form_id(socket.assigns))
+    socket |> update(:round, &(&1 + 1)) |> assign(dirty: false, saved_by: nil)
   end
 
   @impl true
@@ -249,7 +258,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
           workflow={@workflow}
           actor={@context.actor}
           may?={@may?}
-          round={@round}
           seen={@memory_seen}
           numbers={@memory_numbers}
         />
@@ -356,14 +364,19 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   """
   @spec defaults(map(), map()) :: map()
   def defaults(workflow, choices) do
+    draft = Readable.of(workflow)
+
     %{
       workflow_id: workflow.id,
       opened: workflow |> SettingsForm.kept() |> MishkaAutomation.Meanwhile.opened(),
       site_id: workflow.site_id,
       name: workflow.name,
-      description: get_in(Readable.of(workflow), ["meta", "description"]),
+      description: get_in(draft, ["meta", "description"]),
       project_id: workflow.project_id,
       owner_id: workflow.owner_id,
+      answered_by: Answerers.people(draft),
+      also: also(Answerers.groups(draft)),
+      live?: workflow.live_version_id != nil,
       remind_after_minutes: value(workflow.remind_after_minutes),
       card_wait_hours: value(workflow.card_wait_hours),
       cards_in_chat: workflow.cards_in_chat,
@@ -383,6 +396,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
       site: choices
     }
   end
+
+  defp also([]), do: nil
+  defp also(groups), do: Named.who(groups, %{})
 
   defp value(nil), do: ""
   defp value(value), do: to_string(value)

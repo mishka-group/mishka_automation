@@ -58,7 +58,7 @@ defmodule MishkaAutomation.AI.Template.NewsletterDraft do
     key: "newsletter_draft",
     label: "Weekly newsletter draft",
     summary:
-      "Every week it writes a newsletter from the posts you published, asks an editor and sends it.",
+      "Every Monday it writes a newsletter from the posts you published, asks an editor and sends it.",
     settings: Asks,
     group: "Content",
     source: "Mishka Blog",
@@ -112,7 +112,7 @@ defmodule MishkaAutomation.AI.Template.NewsletterDraft do
       Questions.approver_key(context)
     ] ++
       Parts.budget_keys() ++
-      Questions.schedule_keys() ++
+      Questions.schedule_keys(context) ++
       [Parts.voice_key(gettext("Such as: warm and short, we write to people who bake at home"))] ++
       Questions.card_keys()
   end

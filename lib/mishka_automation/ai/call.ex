@@ -28,16 +28,21 @@ defmodule MishkaAutomation.AI.Call do
     * `{:held, hold}`: a budget or a provider's cap has no room for the call now, and the request
       names its `step_run_id`, so its step may wait for room: the id of what holds it, the call's
       worst case and the sentence. Any other caller gets `{:error, sentence}`;
-    * `{:error, sentence}`: anything else. No sentence holds a key.
+    * `{:error, sentence}`: anything else. No sentence holds a key. A request with `final_errors?`
+      (a step's, `MishkaAutomation.AI.Step.request/5`) gets `{:error, t:final/0}` for an error the same
+      call would meet again: one that was stopped before it was sent, or that the provider turned
+      down (`MishkaAutomation.AI.Said.turned_down?/1`). Nobody reads that out of the sentence, which
+      is in the language of the site.
 
   ## What it resolves, in order
 
     1. The model: the job's (`MishkaAutomation.AI.Models.for_job/3`, with its effort, its
        fallback and every key it may try) or the named model's (`for_model/3`).
     2. The plugins of `"automation:ai:before_call"`, handed `%{kind:, request:, site_id:, job:,
-       provider:, model:, effort:, fallback:, fall_back: nil, stop: nil, hold: nil}` (`kind` is `:text`,
+       provider:, model:, effort:, fallback:, fall_back: nil, stop: nil, call_stopped_by: nil, hold: nil}` (`kind` is `:text`,
        `:object`, `:stream` or `:turn`; `effort` the job's, or the request's over it): a plugin stops the call with a sentence in
-       `stop` (and in `hold` what may give it room again, `t:hold/0`), changes the request (a redaction, a policy), or moves the call to the job's
+       `stop` (in `call_stopped_by` what stopped it, `t:MishkaAutomation.Spend.Gate.call_stopped_by/0`, which the row
+       of its step keeps, and in `hold` what may give it room again, `t:hold/0`), changes the request (a redaction, a policy), or moves the call to the job's
        fallback with `fall_back: %{why: atom, said: sentence}` (the budget gate at a warning
        line, `MishkaAutomation.AI.Hooks.BudgetGate`, #258): the answer then says
        `fell_back: %{from:, why:, said:}`, for the step's log. A fallback that cannot be used
@@ -186,9 +191,10 @@ defmodule MishkaAutomation.AI.Call do
   alias MishkaAutomation.AI.{Auth, Limits, Models, Provider, Said}
   alias MishkaAutomation.AI.Call.{Answer, Request, Wire}
   alias MishkaAutomation.{Events, ModelJob, ModelProvider, Plugins, Spend}
-  alias MishkaAutomation.Spend.{Cut, GroupCap, InFlight, Subject}
+  alias MishkaAutomation.Spend.{Cut, Gate, GroupCap, InFlight, Subject}
   alias MishkaInstaller.Event.Hook
   alias ReqLLM.{Context, StreamResponse}
+  alias ReqLLM.Message.ContentPart
   alias ReqLLM.StreamResponse.MetadataHandle
 
   @chunks {__MODULE__, :turn_chunks}
@@ -208,7 +214,19 @@ defmodule MishkaAutomation.AI.Call do
           | {:refused, String.t()}
           | {:snooze, pos_integer()}
           | {:held, hold()}
-          | {:error, String.t()}
+          | {:error, String.t() | final()}
+
+  @typedoc """
+  An error the same call would meet again, as a step answers one: its sentence, and `why` it is
+  final: `:stopped` by a budget, a cap or a plugin before it was sent (`call_stopped_by` says which), or
+  `:turned_down` by the provider.
+  """
+  @type final :: %{
+          required(:message) => String.t(),
+          required(:retryable) => false,
+          required(:why) => :stopped | :turned_down,
+          optional(:call_stopped_by) => Gate.call_stopped_by()
+        }
 
   @typedoc """
   What holds a call: the id of the budget or the model provider whose cap has no room for it, the
@@ -240,7 +258,11 @@ defmodule MishkaAutomation.AI.Call do
   @spec tried_again_event() :: [atom()]
   def tried_again_event, do: @tried_again
 
-  @doc "The model's answer as text, see the moduledoc."
+  @doc """
+  The model's answer as text, see the moduledoc. `on_failed` (in `opts` of every call) is called with
+  the HTTP status of each answer of the provider that failed it, nil for one that did not answer, so
+  who asks need not read it out of a sentence.
+  """
   @spec text(Request.t() | map(), keyword()) :: result()
   def text(request, opts \\ []), do: call(:text, request, opts)
 
@@ -382,17 +404,34 @@ defmodule MishkaAutomation.AI.Call do
   ## The plugins
 
   defp before_call(kind, request, chosen) do
-    case checked(kind, request, chosen, chosen.fallback) do
+    case passed(kind, request, chosen, chosen.fallback) do
       {:ok, changed, data} -> changed |> again(request, chosen) |> placed(data)
-      error -> error
+      {:stopped, sentence, by} -> {:error, stopped_for_good(sentence, by, request)}
+      held -> held
     end
   end
 
   # A fallback, and each new try, passes the plugins as a call of its own, with no fallback to move
   # to, and stays on its model.
   defp before_next(kind, request, chosen) do
-    with {:ok, changed, _data} <- checked(kind, request, chosen, nil), do: {:ok, changed, chosen}
+    case passed(kind, request, chosen, nil) do
+      {:ok, changed, _data} -> {:ok, changed, chosen}
+      {:stopped, sentence, by} -> {:error, stopped_for_good(sentence, by, request)}
+      held -> held
+    end
   end
+
+  defp stopped_for_good(sentence, by, request) do
+    case final(sentence, :stopped, request) do
+      %{} = error -> Map.put(error, :call_stopped_by, by)
+      sentence -> sentence
+    end
+  end
+
+  defp final(sentence, why, %{final_errors?: true}),
+    do: %{message: sentence, retryable: false, why: why}
+
+  defp final(sentence, _why, _request), do: sentence
 
   @doc """
   Runs the plugins of `before_event/0` on a call of `kind`, before it is sent: the one path every
@@ -409,6 +448,11 @@ defmodule MishkaAutomation.AI.Call do
   @spec checked(atom(), Request.t(), map(), struct() | nil) ::
           {:ok, Request.t(), map()} | {:held, hold()} | {:error, String.t()}
   def checked(kind, request, chosen, fallback) do
+    with {:stopped, sentence, _by} <- passed(kind, request, chosen, fallback),
+         do: {:error, sentence}
+  end
+
+  defp passed(kind, request, chosen, fallback) do
     data = %{
       kind: kind,
       request: request,
@@ -423,38 +467,43 @@ defmodule MishkaAutomation.AI.Call do
       fallback_server_fallback: fallback && server_fallback(kind, request, on_fallback(fallback)),
       fall_back: nil,
       stop: nil,
+      call_stopped_by: nil,
       hold: nil
     }
 
     case MishkaAutomation.Helpers.Chain.run(@before_call, data) do
-      %{stop: stop, hold: hold} when is_binary(stop) and stop != "" ->
-        stopped(stop, hold, request)
+      %{stop: stop} = data when is_binary(stop) and stop != "" ->
+        stopped(data, request)
 
       %{request: %Request{} = changed} = data ->
         {:ok, changed, data}
 
       {:raised, plugin} ->
-        {:error,
+        {:stopped,
          plain("default", gettext_noop("Held: a plugin failed: {$plugin}."),
            plugin: inspect(plugin)
-         )}
+         ), %{}}
 
       :cannot_run ->
-        {:error,
+        {:stopped,
          plain(
            "default",
            gettext_noop("Held: the plugins that check model calls cannot run now."),
            []
-         )}
+         ), %{}}
 
       _other ->
-        {:error, plain("default", gettext_noop("A plugin refused this call."), [])}
+        {:stopped, plain("default", gettext_noop("A plugin refused this call."), []), %{}}
     end
   end
 
   # Only a step of a run can wait for room.
-  defp stopped(_stop, %{} = hold, %{step_run_id: id}) when is_binary(id), do: {:held, hold}
-  defp stopped(stop, _hold, _request), do: {:error, stop}
+  defp stopped(%{hold: %{} = hold}, %{step_run_id: id}) when is_binary(id), do: {:held, hold}
+
+  defp stopped(%{stop: stop, call_stopped_by: %{} = by}, _request) when not is_struct(by),
+    do: {:stopped, stop, by}
+
+  defp stopped(%{stop: stop}, _request), do: {:stopped, stop, %{}}
 
   # The models the provider may ask itself when this call's model refuses: none for a stream
   # (`MishkaAutomation.AI.Call.Wire`), for a call that names its model, for a job that must
@@ -563,9 +612,19 @@ defmodule MishkaAutomation.AI.Call do
         why: why
       })
 
+  # A model that reads no pictures is not asked about one: the job's fallback may read it.
+  defp sees(request, %{provider: provider, model: model}) do
+    case Enum.any?(request.messages || [], &(&1.pictures not in [nil, []])) and
+           not Provider.reads_pictures?(provider, model) do
+      true -> {:failed, Models.unusable(:no_pictures)}
+      false -> :ok
+    end
+  end
+
   # `{:failed, sentence}` once every try of the provider's `tries` failed.
   defp tried(kind, request, chosen, call, opts, failed \\ 0) do
-    with {:failed, _sentence} = ended <- once(kind, request, chosen, {call, failed}, opts) do
+    with :ok <- sees(request, chosen),
+         {:failed, _sentence} = ended <- once(kind, request, chosen, {call, failed}, opts) do
       case failed < ModelProvider.limits(chosen.provider)["tries"] do
         true -> try_again(kind, request, chosen, call, opts, failed + 1)
         false -> ended
@@ -611,7 +670,8 @@ defmodule MishkaAutomation.AI.Call do
         spec: plugin.spec(ModelProvider.as_map(provider), model.model_id),
         abilities:
           Provider.model_abilities(plugin, ModelProvider.as_map(provider), model.model_id),
-        on_chunk: Keyword.get(opts, :on_chunk)
+        on_chunk: Keyword.get(opts, :on_chunk),
+        on_failed: Keyword.get(opts, :on_failed)
       }
 
       keyed(sent, keys(chosen))
@@ -761,12 +821,24 @@ defmodule MishkaAutomation.AI.Call do
   defp context(%Request{system: system, messages: messages}) do
     messages
     |> Enum.map(fn
-      %{role: "assistant", content: content} -> Context.assistant(content)
-      %{content: content} -> Context.user(content)
+      %{role: "assistant", content: content} ->
+        Context.assistant(content)
+
+      %{pictures: [_one | _more] = pictures} = message ->
+        pictures |> shown(message) |> Context.user()
+
+      %{content: content} ->
+        Context.user(content)
     end)
     |> then(&prefixed(system, &1))
     |> Context.new()
   end
+
+  # The pictures come first: a model answers a question about one better when it saw it before.
+  defp shown(pictures, %{content: content}),
+    do:
+      Enum.map(pictures, &ContentPart.image(&1.data, &1.media_type)) ++
+        [ContentPart.text(content)]
 
   defp prefixed("", messages), do: messages
   defp prefixed(system, messages), do: [Context.system(system) | messages]
@@ -936,6 +1008,7 @@ defmodule MishkaAutomation.AI.Call do
     ]
 
     unheard(error, sent)
+    failed(error, sent[:on_failed])
 
     Said.warn(error, %{
       provider: sent.chosen.provider.slug,
@@ -945,7 +1018,7 @@ defmodule MishkaAutomation.AI.Call do
 
     case {Said.heard(error, opts), error} do
       {{:snooze, seconds}, %ReqLLM.Error.API.Request{status: 429}} -> {:over_limit, seconds}
-      {{:error, sentence}, error} -> ended(sentence, Said.passing?(error))
+      {{:error, sentence}, error} -> ended(sentence, error, sent.request)
       {heard, _error} -> heard
     end
   end
@@ -959,8 +1032,16 @@ defmodule MishkaAutomation.AI.Call do
 
   defp unheard(_error, _live), do: :ok
 
-  defp ended(sentence, true), do: {:failed, sentence}
-  defp ended(sentence, false), do: {:error, sentence}
+  defp failed(_error, nil), do: :ok
+  defp failed(error, on_failed), do: on_failed.(Said.status(error))
+
+  defp ended(sentence, error, request) do
+    cond do
+      Said.passing?(error) -> {:failed, sentence}
+      Said.turned_down?(error) -> {:error, final(sentence, :turned_down, request)}
+      true -> {:error, sentence}
+    end
+  end
 
   defp on_page?(chunks, %{on_chunk: on_chunk}) when is_function(on_chunk, 1),
     do: Enum.any?(chunks, &match?(%{type: :content, text: text} when text not in [nil, ""], &1))
@@ -1159,7 +1240,7 @@ defmodule MishkaAutomation.AI.Call do
       provider: chosen.provider.kind,
       provider_id: chosen.provider.id,
       model: chosen.model.model_id,
-      job: request.job,
+      job: request.asked_for || request.job,
       tokens_in: usage.tokens_in,
       tokens_out: usage.tokens_out,
       cache_read: usage.cache_read,

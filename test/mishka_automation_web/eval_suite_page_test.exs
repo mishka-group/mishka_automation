@@ -25,8 +25,7 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
 
   defp open(conn, path \\ Routes.eval_suite_path("knowledge")) do
     {:ok, view, _html} = live(conn, path)
-    _first = render_async(view)
-    {view, render_async(view)}
+    {view, view |> settled() |> render()}
   end
 
   defp text(view, selector) do
@@ -101,8 +100,7 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     assert %{state: :done, passing: 1, cases: 1, reader_id: reader} = run
     assert reader == ctx.site_admin.id
 
-    render(knowledge)
-    render_async(knowledge)
+    settled(knowledge)
 
     {view, _html} = open(ctx.site_admin_conn)
     assert text(view, "[data-testid=eval-suite-pill]") == "1 of 1 pass"
@@ -113,7 +111,7 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     {runs, _html} = open(ctx.site_admin_conn, Routes.eval_suite_path("knowledge", "runs"))
     assert has_element?(runs, "[data-testid=eval-run][data-passed=true]")
     runs |> element("[data-testid=eval-run]") |> render_click()
-    assert text(runs, "[data-testid=eval-run-drawer-body]") =~ "Cases that pass1 / 1"
+    assert text(runs, "[data-testid=eval-run-drawer-body]") =~ "Cases that pass 1 / 1"
 
     # With its only case removed its last run says nothing of today.
     view |> element("[data-testid=eval-case]") |> render_click()
@@ -236,6 +234,23 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
       open(ctx.site_admin_conn, Routes.eval_suite_path("knowledge", "settings"))
 
     assert text(settings, "[data-testid=eval-settings] > p") =~ "It reads as a master's account"
+  end
+
+  test "another person of the site who ran it is named to a site admin", ctx do
+    other = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+    name = MishkaAutomation.People.display(other)
+    {view, _html} = open(log_in(build_conn_for_host(), other))
+    add_case!(view, note!(ctx, title: "Refund policy", text: "Refunds take fourteen days."))
+    view |> element("[data-testid=eval-suite-run]") |> render_click()
+    drain!()
+
+    {settings, _html} =
+      open(ctx.site_admin_conn, Routes.eval_suite_path("knowledge", "settings"))
+
+    assert text(settings, "[data-testid=eval-settings] > p") =~ "It reads as #{name}:"
+
+    {runs, _html} = open(ctx.site_admin_conn, Routes.eval_suite_path("knowledge", "runs"))
+    assert text(runs, "[data-testid=eval-run]") =~ name
   end
 
   test "a case's drawer holds it back and removes it, asking first", ctx do

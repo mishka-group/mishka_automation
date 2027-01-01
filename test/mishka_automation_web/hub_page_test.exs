@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
   alias MishkaAutomation.Hub.Page.{Facts, McpPage}
   alias MishkaAutomation.{HubCall, HubClient, Tools}
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Test.Leaving
   alias MishkaAutomationWeb.Hub.Sections
   alias MishkaCmsCore.Accounts.AdminSite
   alias Phoenix.LiveView.AsyncResult
@@ -400,6 +401,24 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[id^=hub-key-form] form")
     end
 
+    test "Back asks over a typed access key and a typed server", ctx do
+      for {button, form, field} <- [
+            {"new_key", "[id^=hub-key-form] form", "name"},
+            {"add_server", "[id^=hub-server-form] form", "name"}
+          ] do
+        {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+        view |> element("[data-testid=hub-head-automation\\.hub\\.#{button}]") |> render_click()
+        render_async(view)
+        view |> form(form) |> render_change(%{"form" => %{field => "laptop"}})
+
+        Leaving.assert_window_held(
+          view,
+          "/admin/dashboard/automation",
+          form <> " input[value=laptop]"
+        )
+      end
+    end
+
     test "making a key shows the clear key once, then never again", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
 
@@ -710,7 +729,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-client-bars] [data-calls='1']:nth-child(23)")
       assert has_element?(view, "[data-testid=hub-client-bars]", "now")
 
-      # The number is the calls of today, UTC: in the day's first hour the one an hour ago is
+      # The number is the calls of today: in the day's first hour the one an hour ago is
       # yesterday's.
       today =
         Enum.count(
@@ -1199,8 +1218,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       {:ok, _} =
         StandIns.set_tool(admin, ctx.site.id, Tools.of("hub_test:project:read"), false)
 
-      render(view)
-      render_async(view)
+      settled(view)
       refute has_element?(view, "[data-testid=hub-client-tool]", "hub_test:project:read")
     end
 

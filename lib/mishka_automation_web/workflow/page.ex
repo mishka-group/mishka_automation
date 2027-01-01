@@ -14,22 +14,26 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
+  require Logger
 
-  alias MishkaAutomation.{Budget, ConnectionCall, Plugins, Run, StepRun, Wait, Workflow}
+  alias MishkaAutomation.{Budget, ConnectionCall, Plugins, Run, StepRun, Version, Wait, Workflow}
   alias MishkaAutomation.Builder.{Publishing, WhatChanged}
+  alias MishkaAutomation.Decisions.People, as: Named
   alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.Resources.Calculations.VersionChanges
-  alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
+  alias MishkaAutomation.Resources.Changes.AskLevel
   alias MishkaAutomation.StepType
-  alias MishkaAutomation.Workflow.{Definition, Readable, RunsOn, Trust, Unreadable}
+  alias MishkaAutomation.Workflow.{Answerers, Definition, Readable, RunsOn, Trust, Unreadable}
+  alias MishkaAutomation.Workflow.Draft, as: WorkflowDraft
   alias MishkaAutomationWeb.{Design, Needs, Routes}
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Run.{StepWords, Words}
-  alias MishkaAutomationWeb.Templates.{RunRows, WorkflowChrome, WorkflowParts}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.When
-  alias MishkaAutomationWeb.Workflow.{Proof, Sample, StepChecks}
+  alias MishkaAutomationWeb.Workflow.{Proof, StepChecks, Uses}
+  alias MishkaCmsCore.Localized
 
   @doc """
   The workflow `id` as `actor` reads it, with everything the head, the banner and the lane draw,
@@ -96,7 +100,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   # two more reads, only for such a draft. The budget is a yes or no, so it is read for everyone who
   # may open the draft.
   defp budgeted(%{shown_state: :draft} = workflow, actor) do
-    case workflow |> lane() |> Sample.ai?() do
+    case workflow |> lane() |> Uses.ai?() do
       true ->
         budget? =
           Budget
@@ -107,7 +111,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
         workflow
         |> Ash.Resource.put_metadata(:budget?, budget?)
-        |> Ash.Resource.put_metadata(:evals, Proof.suite(workflow, actor))
+        |> Ash.Resource.put_metadata(:evals, evals(workflow, actor))
 
       false ->
         workflow
@@ -115,6 +119,21 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   defp budgeted(workflow, _actor), do: workflow
+
+  # The list of a draft leaves its eval suite out when it cannot be read; the tab that shows it says so.
+  defp evals(workflow, actor) do
+    case Proof.fetch_suite(workflow, actor) do
+      {:ok, suite} ->
+        suite
+
+      {:error, _error} ->
+        Logger.warning(
+          "[mishka_automation] the eval suite of workflow #{workflow.id} could not be read, so its page leaves it out"
+        )
+
+        nil
+    end
+  end
 
   # The connection a workflow skips its runs for (ADR 0020), for the banner's link: one more
   # query, only while it skips, and only when the reader may read the connection.
@@ -169,6 +188,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :step_count,
       :owner_text,
       :paused_by_text,
+      :archived_by_text,
       :evidence,
       :open_request_id,
       :needs_text,
@@ -178,9 +198,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :live_needs,
       :last_number,
       site: [:name],
-      project: [:name],
+      project: [:name, :slug],
       owner: [:email, :name],
       paused_by: [:email, :name],
+      archived_by: [:email, :name],
       live_version: [:number, :published_at, :definition],
       candidate_version: [:number, :definition],
       latest_run: run_loads(),
@@ -325,7 +346,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   @doc ~s(The share of the last 20 runs that finished well, "95%", or "n/a" before one finished.)
   @spec share(map() | nil) :: String.t()
   def share(%{"finished" => finished, "well" => well}) when is_integer(finished) and finished > 0,
-    do: "#{round(well / finished * 100)}%"
+    do: Localized.number(well / finished, format: :percent, rounding_mode: :half_up)
 
   def share(_recent), do: gettext("n/a")
 
@@ -350,41 +371,44 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     end
   end
 
-  @doc ~s(A day of the Activity axis, "30 Oct".)
+  @doc ~s(A day of the Activity axis, "Oct 30".)
   @spec day_label(map() | nil) :: String.t()
   def day_label(%{"day" => day}) when is_binary(day) do
     case Date.from_iso8601(String.slice(day, 0, 10)) do
-      {:ok, date} -> Calendar.strftime(date, "%-d %b")
+      {:ok, date} -> Localized.date(date, :MMMd)
       _error -> ""
     end
   end
 
   def day_label(_day), do: ""
 
-  @doc ~s(The Version fact: "v14 · changed 3 h ago", or "draft · changed 5 min ago".)
+  @doc """
+  The Version fact: when the live version was published and whether the draft differs from it, "v14 ·
+  published 3 hr. ago · draft has changes", or "Draft · not published yet".
+  """
   @spec version_fact(Workflow.t()) :: String.t()
-  def version_fact(%{live_version: %{number: number}} = workflow),
-    do:
-      gettext("v{$n} · changed {$when}", n: number, when: WorkflowParts.ago(workflow.updated_at))
+  def version_fact(%{live_version: %{number: number, published_at: at}} = workflow) do
+    published = WorkflowParts.ago(at)
 
-  def version_fact(workflow),
-    do: gettext("draft · changed {$when}", when: WorkflowParts.ago(workflow.updated_at))
+    case WorkflowParts.unpublished?(workflow) do
+      true -> gettext("v{$n} · published {$when} · draft has changes", n: number, when: published)
+      false -> gettext("v{$n} · published {$when}", n: number, when: published)
+    end
+  end
+
+  def version_fact(_workflow), do: gettext("Draft · not published yet")
 
   @doc "Who answers its cards, as the workflow names them, or \"Nobody named yet\"."
   @spec answers(Workflow.t()) :: String.t()
   def answers(%{draft: draft}) do
-    case Draft.get(draft || %{}, [
-           "metadata",
-           "cards",
-           "answered_by"
-         ]) do
+    case Answerers.of(draft || %{}) do
       [_ | _] = people ->
         gettext(
           ".input {$count :number}\n.match $count\none {{One person}}\n* {{{$count} people}}",
           count: length(people)
         )
 
-      _none ->
+      [] ->
         gettext("As each step names them")
     end
   end
@@ -490,17 +514,19 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       branches: nil
     }
 
-    for {step, index} <- Enum.with_index(steps(workflow), 1) do
+    run = with_version(workflow)
+
+    for {step, {_place, number}} <- workflow |> steps() |> WorkflowDraft.numbered() do
       stands =
-        reach(reached[step["id"]], step, workflow.latest_run) ||
+        reach(reached[step["id"]], step, run) ||
           skipped(rest, left_out[step["id"]])
 
       Map.merge(stands, %{
         id: step["id"],
-        index: index,
+        number: number,
         name: step["name"] || step["id"],
         type: step["type"],
-        kind: Sample.kind(step),
+        kind: step_kind(step["type"]),
         tool: tool_of(step),
         ai: ai_of(step),
         agent: agent_of(step),
@@ -510,6 +536,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       })
     end
   end
+
+  @doc "How many steps of `lane` a person made; the check of a loop is drawn and has no number."
+  @spec step_count([map()]) :: non_neg_integer()
+  def step_count(lane), do: Enum.count(lane, & &1.number)
 
   # The Library tool a "Use a CMS tool" step calls (`MishkaAutomation.StepType.ToolCall`).
   defp tool_of(%{"type" => "cms.tool_call", "settings" => %{"tool" => tool}})
@@ -545,17 +575,25 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp reached(_run), do: %{}
 
-  # Why its newest run left steps out, read from the version it ran, one the page has already.
-  defp left_out(%{latest_run: %Run{version_id: id} = run} = workflow) do
-    [workflow.live_version, workflow.candidate_version]
-    |> Enum.find(&match?(%{id: ^id}, &1))
-    |> case do
-      nil -> %{}
-      version -> RunPage.left_out(%{run | version: version})
+  # Why its newest run left steps out, read from the version it ran.
+  defp left_out(workflow) do
+    case with_version(workflow) do
+      %Run{version: %Version{}} = run -> RunPage.left_out(run)
+      _no_run_or_another_version -> %{}
     end
   end
 
-  defp left_out(_workflow), do: %{}
+  # The run with the version it ran, when that is one the page has already.
+  defp with_version(%{latest_run: %Run{version_id: id} = run} = workflow) do
+    [workflow.live_version, workflow.candidate_version]
+    |> Enum.find(&match?(%{id: ^id}, &1))
+    |> case do
+      nil -> run
+      version -> %{run | version: version}
+    end
+  end
+
+  defp with_version(%{latest_run: run}), do: run
 
   defp skipped(rest, nil), do: rest
 
@@ -583,6 +621,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   # The state and the words of a step by how it ended: short of well, on a person's no, or neither.
   defp drawn(%{tone: :warn, label: label}, _state), do: {:warned, label}
   defp drawn(%{tone: :bad, label: label}, _state), do: {:stopped, label}
+  defp drawn(%{tone: :info, label: label}, :done), do: {:stopped, label}
   defp drawn(_went_well, state), do: {state, nil}
 
   defp rest(:draft), do: :untried
@@ -717,61 +756,21 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   @doc """
-  The names of the people the draft names to answer its cards (`metadata.cards.answered_by` and
-  each step's `settings.answered_by`), at most five, for `actor`, each as `%{id:, name:}` with
+  The names of the people the draft names to answer its cards, for the whole workflow and in its steps
+  (`MishkaAutomation.Workflow.Answerers.all/1`), at most five, for `actor`, each as `%{id:, name:}` with
   the name `MishkaAutomation.People` says; `[]` when it names nobody. One query, none when nobody
   is named.
   """
   @spec answerers(Workflow.t(), map()) :: [%{id: String.t(), name: String.t()}]
   def answerers(workflow, actor) do
-    draft = Readable.of(workflow)
-    steps = draft |> Draft.get(["steps"]) |> List.wrap()
-
-    ids =
-      [
-        Draft.get(draft, ["metadata", "cards", "answered_by"])
-        | Enum.map(steps, &get_in(&1, ["settings", "answered_by"]))
-      ]
-      |> Enum.flat_map(&List.wrap/1)
-      |> Enum.map(&person_id/1)
-      |> Enum.reject(&is_nil/1)
-      |> Enum.uniq()
-      |> Enum.take(5)
-
-    names(ids, actor)
+    asked = workflow |> Readable.of() |> Answerers.all()
+    %{asked: asked} |> Named.named_ids() |> Enum.take(5) |> names(actor)
   end
 
-  defp person_id("user:" <> id), do: person_id(id)
-
-  defp person_id(id) when is_binary(id) do
-    case Ecto.UUID.cast(id) do
-      {:ok, uuid} -> uuid
-      :error -> nil
-    end
-  end
-
-  defp person_id(_named), do: nil
-
-  defp names([], _actor), do: []
-
+  # Each person once, in the order the steps name them; an account that is gone is left out.
   defp names(ids, actor) do
-    people =
-      MishkaCmsCore.Accounts.User
-      |> Ash.Query.filter(id in ^ids)
-      |> Ash.Query.select([:id, :email, :name, :site_id])
-      |> Ash.read!(authorize?: false, tenant: nil)
-      |> Map.new(&{&1.id, &1})
-
-    masters =
-      for {id, %{site_id: nil, email: email, name: name}} <- people,
-          into: %{},
-          do: {id, %{email: to_string(email), name: name}}
-
-    for id <- ids, Map.has_key?(people, id) do
-      person = people[id]
-      shown = if person.site_id, do: person, else: nil
-      %{id: id, name: MishkaAutomation.People.name(shown, id, actor, masters)}
-    end
+    people = MishkaAutomation.People.by_id(ids, actor)
+    for id <- ids, person = people[id], do: person
   end
 
   @doc "What a step of `type` does, in its step type's own sentence."
@@ -842,7 +841,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp state_look(%{shown_state: :running, going_count: 0, latest_run: %{state: :held}}),
     do: Design.run_state(:held)
 
-  defp state_look(%{shown_state: state}), do: Design.workflow_state(state || :paused)
+  defp state_look(%{shown_state: :archived}), do: Design.workflow_state(:archived)
+  defp state_look(workflow), do: WorkflowParts.state(workflow)
 
   defp refused_words(:skip, workflow),
     do:
@@ -960,8 +960,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     missing? = is_binary(workflow.needs_text)
 
     %{
-      kind: healthy_kind(run, missing?),
-      title: healthy_title(run, missing?),
+      kind: healthy_kind(run, missing? or WorkflowParts.never_ran?(workflow)),
+      title: healthy_title(run, missing? or WorkflowParts.never_ran?(workflow)),
       text: Enum.join(stopped_why(run) ++ [counted(workflow)], " ")
     }
   end
@@ -973,11 +973,31 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       kind: :paused,
       title: WorkflowParts.latest_line(workflow, viewer),
       text:
-        paused_reason(workflow.paused_reason, mine?) <>
+        reason_said(workflow.paused_reason, mine?) <>
           " " <>
           gettext(
             "Nothing starts until it is turned on again. Its triggers and its version stay as they are."
           )
+    }
+  end
+
+  def banner(%{shown_state: :archived} = workflow, viewer) do
+    %{
+      kind: :archived,
+      title:
+        gettext("Archived by {$who} {$when}",
+          who: WorkflowParts.archived_by(workflow, viewer),
+          when: WorkflowParts.ago(workflow.archived_at)
+        ),
+      text:
+        Enum.join(
+          [
+            reason_said(workflow.archived_reason, false),
+            WorkflowParts.latest_line(workflow, viewer)
+          ] ++
+            runs_kept(workflow),
+          " "
+        )
     }
   end
 
@@ -1162,8 +1182,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   # A run a person stopped, by saying no to its card or by pressing Stop, is neither well nor failed.
   # While something is missing, the banner over this one says what waits, so this one only tells of
-  # the last run and never says "Healthy" under it.
-  defp healthy_kind(%{shown_state: state}, _missing?) when state in [:warned, :stopped], do: state
+  # the last run and never says "Healthy" under it; nor does it of a workflow that never ran.
+  defp healthy_kind(%{shown_state: state}, _plain?) when state in [:warned, :stopped], do: state
   defp healthy_kind(_run, true), do: :last_run
   defp healthy_kind(_run, false), do: :healthy
 
@@ -1198,9 +1218,14 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         when: WorkflowParts.ago(run.finished_at || run.updated_at)
       )
 
-  defp paused_reason(reason, true) when reason in [nil, ""], do: gettext("You paused it.")
-  defp paused_reason(reason, _mine?) when reason in [nil, ""], do: gettext("No reason was given.")
-  defp paused_reason(reason, _mine?), do: sentence(reason)
+  defp runs_kept(%{run_count: count}) when is_integer(count) and count > 0,
+    do: [gettext("Its runs are kept.")]
+
+  defp runs_kept(_never_ran), do: []
+
+  defp reason_said(reason, true) when reason in [nil, ""], do: gettext("You paused it.")
+  defp reason_said(reason, _mine?) when reason in [nil, ""], do: gettext("No reason was given.")
+  defp reason_said(reason, _mine?), do: sentence(reason)
 
   ## The evidence for the next level
 
@@ -1344,7 +1369,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp broken(%{bad_number: number, bad_state: state, bad_at: at}) when is_integer(number) do
     gettext("Run \#{$number} {$ended} {$ago}, so the count starts again after it.",
-      number: WorkflowChrome.number(number),
+      number: Localized.number(number),
       ended: ended(state),
       ago: ago(at)
     )
@@ -1358,7 +1383,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp ago(at) when is_binary(at) do
     case NaiveDateTime.from_iso8601(at) do
-      {:ok, naive} -> RunRows.ago(DateTime.from_naive!(naive, "Etc/UTC"))
+      {:ok, naive} -> WorkflowParts.ago(DateTime.from_naive!(naive, "Etc/UTC"))
       _not_a_time -> ""
     end
   end

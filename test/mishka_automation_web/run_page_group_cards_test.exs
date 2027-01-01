@@ -511,6 +511,121 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
     refute unmarked(finished) =~ "steps were"
   end
 
+  describe "a step whose person asked for changes" do
+    # Two people in a row, so round 2 waits at the first while the second is not asked yet.
+    defp asked_twice!(ctx, pipes \\ []) do
+      step =
+        &%{
+          "id" => &1,
+          "group" => &2,
+          "type" => "approval",
+          "name" => &3,
+          "settings" => ask(1)["settings"]
+        }
+
+      write = %{
+        "id" => "write",
+        "group" => "start",
+        "type" => "flow.log",
+        "name" => "Write",
+        "settings" => %{"level" => "info", "message" => "Written"}
+      }
+
+      draft = %{
+        "meta" => %{"name" => "Two people"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" =>
+          for(key <- ["start" | Enum.map(pipes, & &1["to"])], do: %{"key" => key, "name" => key}),
+        "steps" =>
+          [
+            write,
+            step.("plan", "start", "Agree the plan"),
+            step.("text", "start", "Agree the text")
+          ] ++
+            for(%{"to" => key} <- pipes, do: step.("other", key, "Ask the other team")),
+        "pipes" => pipes
+      }
+
+      workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+      run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+      drain()
+      answer!(ctx, open_card(ctx, run), "approved")
+
+      ctx
+      |> open_card(run)
+      |> MishkaAutomation.answer_wait!(
+        %{"answer" => "changes", "back_to" => "write", "note" => "Plainer."},
+        ctx.opts
+      )
+
+      drain()
+      run
+    end
+
+    # The step in the run's lane, in the workflow's, and its dot on the builder's canvas.
+    defp stands(ctx, run) do
+      {:ok, run_page, _html} = live(ctx.conn, @root <> run.id)
+      path = MishkaAutomationWeb.Routes.workflow_path(run.workflow_id)
+      {:ok, workflow_page, _html} = live(ctx.conn, path)
+      state = &(&1 |> LazyHTML.from_fragment() |> LazyHTML.attribute("data-state") |> hd())
+      ran = text(run_page, "[data-testid=run-lane-step-text]")
+      drawn = text(workflow_page, "[data-testid=lane-step-text]")
+
+      {:ok, %{steps: dots}} =
+        MishkaAutomationWeb.Builder.Live.overlay(:opened, %{}, %{
+          id: run.workflow_id,
+          actor: ctx.admin
+        })
+
+      %{run: {state.(ran), ran}, workflow: {state.(drawn), drawn}, builder: dots["text"]}
+    end
+
+    test "waits for a person again while round 2 is on its way to it, and once it asks", ctx do
+      run = asked_twice!(ctx)
+
+      assert %{run: {"wait", in_run}, workflow: {"wait", in_workflow}, builder: :waiting} =
+               stands(ctx, run)
+
+      assert in_run =~ "Changes asked"
+      assert in_run =~ "asks again"
+      assert in_workflow =~ "Waits for a person again, once the changes are made"
+
+      answer!(ctx, open_card(ctx, run), "approved")
+
+      assert %{run: {"wait", _asked}, workflow: {"wait", in_workflow}, builder: :waiting} =
+               stands(ctx, run)
+
+      assert in_workflow =~ "Waits for a person"
+      refute in_workflow =~ "again"
+
+      answer!(ctx, open_card(ctx, run), "approved")
+
+      assert %{run: {"done", in_run}, workflow: {"done", _drawn}, builder: :done} =
+               stands(ctx, run)
+
+      assert in_run =~ "Approved"
+    end
+
+    test "is not asked again when a pipe of its own leads the changes on", ctx do
+      run = asked_twice!(ctx, [%{"from" => "start", "to" => "more", "on" => "changes"}])
+
+      assert %{run: {"stopped", in_run}, workflow: {"stopped", in_workflow}} = stands(ctx, run)
+
+      for drawn <- [in_run, in_workflow] do
+        assert drawn =~ "Changes asked"
+        refute drawn =~ "again"
+      end
+    end
+
+    test "is not asked again once the run was stopped", ctx do
+      run = asked_twice!(ctx)
+      MishkaAutomation.cancel_run!(run, %{}, ctx.opts)
+
+      assert %{run: {"stopped", in_run}, workflow: {"stopped", in_workflow}} = stands(ctx, run)
+      for drawn <- [in_run, in_workflow], do: assert(drawn =~ "Changes asked")
+    end
+  end
+
   test "a run that asked a person and ended on a warning says Finished with a warning everywhere",
        ctx do
     run = asked_once!(ctx, "warn")
@@ -523,8 +638,7 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
     assert has_element?(view, pill, warned)
 
     {:ok, runs, _html} = live(ctx.conn, String.trim_trailing(@root, "/"))
-    render_async(runs)
-    render_async(runs)
+    settled(runs)
     assert has_element?(runs, "[data-testid=run-row] " <> pill, warned)
 
     path = MishkaAutomationWeb.Routes.workflow_path(run.workflow_id)

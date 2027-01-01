@@ -45,6 +45,7 @@ defmodule MishkaAutomationWeb.Templates.SectionsPick do
   alias MishkaAutomation.Hub.Page.{Agent, Facts}
   alias MishkaAutomationWeb.{Components, Pickers}
   alias MishkaAutomationWeb.Templates.ToolsPick
+  alias MishkaCmsCore.Localized
 
   @page 20
 
@@ -298,7 +299,7 @@ defmodule MishkaAutomationWeb.Templates.SectionsPick do
         >
           <Components.glyph :if={chip.value in @picked} name="check" size={11} />
           {chip.label}
-          <span class="text-[10.5px] opacity-70">{chip.count}</span>
+          <span class="text-[10.5px] opacity-70">{Localized.number(chip.count)}</span>
         </button>
         <span
           :if={@none?}

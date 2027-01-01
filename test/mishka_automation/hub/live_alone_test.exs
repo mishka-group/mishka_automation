@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Hub.LiveAloneTest do
 
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1, hub_mcp!: 1]
 
-  alias MishkaAutomation.Hub.{Auth, Call, Catalog}
+  alias MishkaAutomation.Hub.{Auth, Call, Catalog, Rule, Rules}
   alias MishkaAutomation.{HubClient, ToolChange, Tools}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hooks.HubLedgerActions
@@ -41,10 +41,52 @@ defmodule MishkaAutomation.Hub.LiveAloneTest do
     defp ruled(%{name: "hub_ledger:entry:touch"} = map),
       do: Map.merge(map, %{rule: :ask, rule_when: nil, rule_on: %{status: ["final"]}})
 
-    # The core has a tool of its own over the second.
-    defp ruled(%{name: name} = map)
-         when name in ~w(hub_ledger:entry:archive runtime:page_draft:update),
-         do: Map.put(map, :alone, true)
+    defp ruled(%{name: "hub_ledger:entry:archive"} = map), do: Map.put(map, :alone, true)
+
+    defp ruled(map), do: map
+  end
+
+  defmodule LiveRule do
+    @moduledoc """
+    The rules of an extension whose records are live by a status: `published` and `scheduled` as a post's,
+    `active` as a collection's and a team's. A removal under `on:`, an action that sets the status itself
+    and one whose rule names no `on:` beside them.
+    """
+    use MishkaInstaller.Event.Hook, event: "agent:actions"
+
+    @live %{status: ["published", "scheduled", "active"]}
+    @rules %{
+      "hub_ledger:entry:update" => %{rule_when: @live, rule_on: @live},
+      "hub_ledger:entry:touch" => %{rule_when: nil, rule_on: @live},
+      "hub_ledger:entry:destroy" => %{rule_when: nil, rule_on: @live},
+      "hub_ledger:entry:archive" => %{rule_when: nil, rule_on: @live}
+    }
+
+    @impl true
+    def call(%{actions: actions} = state),
+      do: {:reply, %{state | actions: Enum.map(actions, &ruled/1)}}
+
+    defp ruled(%{name: name} = map) when is_map_key(@rules, name),
+      do: map |> Map.merge(@rules[name]) |> Map.merge(%{rule: :ask, alone: false})
+
+    defp ruled(map), do: map
+  end
+
+  defmodule LiveRuleOfOne do
+    @moduledoc "The same extension's update with one list only: `when:` for both, or `on:` alone."
+    use MishkaInstaller.Event.Hook, event: "agent:actions"
+
+    @live %{status: ["published", "scheduled", "active"]}
+
+    @impl true
+    def call(%{actions: actions} = state),
+      do: {:reply, %{state | actions: Enum.map(actions, &ruled/1)}}
+
+    defp ruled(%{name: "hub_ledger:entry:update"} = map),
+      do: Map.merge(map, %{rule: :ask, rule_when: @live, rule_on: nil})
+
+    defp ruled(%{name: "hub_ledger:entry:touch"} = map),
+      do: Map.merge(map, %{rule: :ask, rule_when: nil, rule_on: @live})
 
     defp ruled(map), do: map
   end
@@ -56,7 +98,7 @@ defmodule MishkaAutomation.Hub.LiveAloneTest do
 
   setup do
     :ok = plug_in(Actions.event(), HubLedgerActions, %{priority: 10})
-    :ok = plug_in(Actions.event(), ApartRule, %{priority: 100})
+    :ok = plug_in(Actions.event(), ApartRule, %{priority: 90})
     people = people!(["admin:dashboard:automation:*"])
 
     Map.merge(people, %{
@@ -217,6 +259,95 @@ defmodule MishkaAutomation.Hub.LiveAloneTest do
 
         assert {:asked, _card} = call_tool(hub, @update, change(ctx.final, %{"status" => "spam"}))
       end
+    end
+
+    test "changes the words of what is live alone; to take it off the site asks", ctx do
+      :ok = plug_in(Actions.event(), LiveRule, %{priority: 100})
+
+      for user <- [ctx.admin, ctx.master], live <- ["published", "active"] do
+        hub = trusted(user, ctx.site)
+        entry = entry!(ctx.site.id, live)
+
+        for status <- ["archived", "draft"],
+            do:
+              assert(
+                {:asked, _card} = call_tool(hub, @update, change(entry, %{"status" => status}))
+              )
+
+        hub |> call_tool(@update, reworded(entry)) |> assert_allowed()
+
+        # Nothing live is taken down by the change of a draft.
+        draft = entry!(ctx.site.id, "draft")
+        hub |> call_tool(@update, change(draft, %{"status" => "archived"})) |> assert_allowed()
+      end
+    end
+
+    test "is asked whichever value is no live one, beside other changes too, and for a live one as before",
+         ctx do
+      :ok = plug_in(Actions.event(), LiveRule, %{priority: 100})
+      hub = trusted(ctx.admin, ctx.site)
+
+      cap = fn entry, input ->
+        {:ok, %{"rule" => %{"cap" => cap}}} = Call.dry_run(hub, @update, change(entry, input))
+        cap
+      end
+
+      for live <- ["published", "scheduled", "active"], entry = entry!(ctx.site.id, live) do
+        assert cap.(entry, %{"title" => "New"}) == "alone"
+
+        # The last two: what a call sets asks by itself, a live value again or another live one.
+        for status <- ["archived", "draft", "inactive", nil, " archived ", live, "scheduled"],
+            input <- [%{"status" => status}, %{"title" => "New", "status" => status}],
+            do: assert(cap.(entry, input) == "ask", inspect({live, input}))
+      end
+    end
+
+    test "a rule that names no record is read the same way", ctx do
+      :ok = plug_in(Actions.event(), LiveRuleOfOne, %{priority: 100})
+      hub = trusted(ctx.admin, ctx.site)
+      entry = entry!(ctx.site.id, "published")
+
+      hub |> call_tool(@update, reworded(entry)) |> assert_allowed()
+      hub |> call_tool(@touch, %{"id" => entry.id}) |> assert_allowed()
+      assert {:asked, _card} = call_tool(hub, @update, change(entry, %{"status" => "archived"}))
+    end
+
+    test "to remove what is live asks, and so does an action that takes it down by itself", ctx do
+      :ok = plug_in(Actions.event(), LiveRule, %{priority: 100})
+      entry = entry!(ctx.site.id, "published")
+
+      for user <- [ctx.admin, ctx.master],
+          do:
+            assert(
+              {:asked, _card} =
+                user |> trusted(ctx.site) |> call_tool(@remove, %{"id" => entry.id})
+            )
+
+      hub = trusted(ctx.master, ctx.site)
+      assert {:asked, _card} = call_tool(hub, "hub_ledger:entry:archive", %{"id" => entry.id})
+    end
+
+    test "a run's caller is trusted with nothing of it, a bot's too", ctx do
+      :ok = plug_in(Actions.event(), LiveRule, %{priority: 100})
+      entry = entry!(ctx.site.id, "published")
+      tool = Enum.find(Catalog.tools(), &(&1.name == @update))
+      key = trusted(ctx.admin, ctx.site)
+      record = {entry.id, actor: ctx.admin, tenant: ctx.site.id}
+
+      cap = fn asker ->
+        Rules.called(
+          %Rule{tool: @update, cap: :alone},
+          tool,
+          %{"title" => "X"},
+          asker,
+          [ctx.site.id],
+          record
+        ).cap
+      end
+
+      assert cap.(key) == :alone
+      assert cap.(%{key | origin: %{}}) == :ask
+      assert cap.({:workflow, ctx.admin}) == :ask
     end
 
     test "is asked wherever the site chose so, and never gets a person's tool or another right",

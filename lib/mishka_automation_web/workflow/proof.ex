@@ -30,16 +30,24 @@ defmodule MishkaAutomationWeb.Workflow.Proof do
   """
   @spec suite(Workflow.t(), map()) :: EvalSuite.t() | nil
   def suite(workflow, actor) do
-    case {read(workflow, actor), asks_model?(workflow)} do
-      {nil, true} ->
-        Provide.missing(workflow.site_id)
-        read(workflow, actor)
+    case fetch_suite(workflow, actor) do
+      {:ok, suite} -> suite
+      {:error, error} -> raise error
+    end
+  end
 
-      {_suite, false} ->
-        nil
+  @doc "As `suite/2`, `{:error, error}` when it cannot be read: a page with more on it opens without it."
+  @spec fetch_suite(Workflow.t(), map()) :: {:ok, EvalSuite.t() | nil} | {:error, Ash.Error.t()}
+  def fetch_suite(workflow, actor) do
+    case asks_model?(workflow) do
+      true ->
+        with {:ok, nil} <- read(workflow, actor) do
+          Provide.missing(workflow.site_id)
+          read(workflow, actor)
+        end
 
-      {suite, true} ->
-        suite
+      false ->
+        {:ok, nil}
     end
   end
 
@@ -48,7 +56,7 @@ defmodule MishkaAutomationWeb.Workflow.Proof do
     |> Ash.Query.filter(workflow_id == ^workflow.id)
     |> Ash.Query.load([:cases_count, :current_run, :last_run, :alone_run, :rests?])
     |> Ash.Query.limit(1)
-    |> Ash.read_one!(actor: actor, tenant: workflow.site_id)
+    |> Ash.read_one(actor: actor, tenant: workflow.site_id)
   end
 
   @doc "Whether a step of its draft gives a workflow a suite: one with a model, for the core's subject."

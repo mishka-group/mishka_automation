@@ -33,12 +33,6 @@ defmodule MishkaAutomationWeb.ChecksEvalSetTest do
     settled(view)
   end
 
-  defp settled(view) do
-    _first = render_async(view)
-    _then = render_async(view)
-    view
-  end
-
   defp person(ctx, permissions),
     do: create_user_with_permissions!(permissions, site_id: ctx.site.id)
 

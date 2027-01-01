@@ -28,18 +28,18 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   require Ash.Query
 
+  alias MishkaAutomation.Builder.TryInput
   alias MishkaAutomation.Engine.{Lines, Needs}
   alias MishkaAutomation.Helpers.{RunStart, Value}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Validations.{MayDelete, SiteOn}
-  alias MishkaAutomation.{Schema, Scope, Workflow}
+  alias MishkaAutomation.{Scope, Workflow}
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Triggers.Waiting
 
   alias MishkaAutomation.Workflow.{
     Archived,
     Called,
-    Definition,
     PutBack,
     Readable,
     StarterPermission
@@ -138,10 +138,8 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
     confirm = [
       title: gettext("Archive \"{$name}\"?", name: workflow.name),
       body:
-        gettext(
-          ".input {$count :number}\n.match $count\none {{It leaves this list and starts nothing. Its run is kept. You can restore it from the Archived view.}}\n* {{It leaves this list and starts nothing. Its {$count} runs are kept. You can restore it from the Archived view.}}",
-          count: workflow.run_count || 0
-        ) <> ended_with([workflow]) <> run_by(socket, [workflow]),
+        archive_body(workflow.run_count || 0) <>
+          ended_with([workflow]) <> run_by(socket, [workflow]),
       tone: :danger,
       confirm_label: gettext("Archive it"),
       reason: [
@@ -153,6 +151,19 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
     Ask.ask(socket, confirm, workflow, "do_archive", %{"id" => workflow.id})
   end
+
+  defp archive_body(0),
+    do:
+      gettext(
+        "It leaves this list and starts nothing. You can restore it from the Archived view."
+      )
+
+  defp archive_body(runs),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{It leaves this list and starts nothing. Its run is kept. You can restore it from the Archived view.}}\n* {{It leaves this list and starts nothing. Its {$count} runs are kept. You can restore it from the Archived view.}}",
+        count: runs
+      )
 
   @doc "What the question before an archive adds about the runs of `workflows` it ends, if any."
   @spec ended_with([Workflow.t()]) :: String.t()
@@ -184,7 +195,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
           Phoenix.LiveView.Socket.t()
   def archive(socket, id, reason) do
     with_workflow(socket, id, fn workflow ->
-      case Scope.update(workflow, :archive, %{reason: reason}, actor(socket)) do
+      case Scope.archive(workflow, %{reason: reason}, actor(socket)) do
         {:ok, archived} ->
           toast(socket, :ok, gettext("\"{$name}\" was archived.", name: archived.name),
             undo: {:unarchive, [archived.id]}
@@ -355,16 +366,19 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   defp more_text(count), do: " " <> gettext("and {$count} more", count: count)
 
   @doc """
-  Runs the update `action` with `params` on each of `workflows` as the page's person, the master
-  twin for a master (`MishkaAutomation.Scope`); answers the ids it changed. One that moved since it
-  was read is left as it is (`MishkaAutomation.Resources.Changes.StillThere`).
+  Runs the update `action`, or `:archive`, with `params` on each of `workflows` as the page's
+  person, the master twin for a master (`MishkaAutomation.Scope`); answers the ids it changed. One
+  that moved since it was read is left as it is (`MishkaAutomation.Resources.Changes.StillThere`).
   """
   @spec each(Phoenix.LiveView.Socket.t(), [Workflow.t()], atom(), map()) :: [String.t()]
   def each(socket, workflows, action, params \\ %{}) do
     for workflow <- workflows,
-        match?({:ok, _done}, Scope.update(workflow, action, params, actor(socket))),
+        match?({:ok, _done}, act(workflow, action, params, actor(socket))),
         do: workflow.id
   end
+
+  defp act(workflow, :archive, params, person), do: Scope.archive(workflow, params, person)
+  defp act(workflow, action, params, person), do: Scope.update(workflow, action, params, person)
 
   @doc """
   Says a refused action in a toast, as `MishkaAutomation.Workflow.States.message/1` says it (a
@@ -381,11 +395,12 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   @doc """
   What the "Run now" form (`MishkaAutomation.Resources.Fragments.RunAdmin`) opens with for
   `workflow`: its id, the names of its input (its input shape's fields, else the names its steps
-  read under `input`, else `input`) with each box's placeholder
-  (`MishkaAutomation.Schema.input_rows/2`), and the
-  sandbox, on for a draft and when `sandbox?` asks for it ("Try it in the sandbox"). Given the
-  `input` of an earlier run, its values fill the boxes (a value that is not text as JSON, sent as
-  it was when nobody changes the box, `MishkaAutomation.Helpers.RunStart`), and a
+  read under `input` from the main start on, else `input`) with each box's placeholder
+  (`MishkaAutomation.Builder.TryInput.asked/3`), and the
+  sandbox, on for a draft and when `sandbox?` asks for it ("Try it in the sandbox"). A draft opens with
+  the sample of the template it was made from; one that is live may be run for real, so its boxes stay
+  empty. Given the `input` of an earlier run, its values fill the boxes (a value that is not text as
+  JSON, sent as it was when nobody changes the box, `MishkaAutomation.Helpers.RunStart`), and a
   name the input shape lacks gets a row of its own, so the person can change any of them first. A
   value a run's record hides (`MishkaAutomation.Engine.Lines.hides?/1`: a password, a token) is
   never filled: its box is empty and its placeholder asks for it again.
@@ -395,16 +410,26 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   def run_defaults(workflow, sandbox? \\ false, input \\ %{}, stand_ins \\ %{}) do
     %{definition: definition} = workflow.live_version || %{definition: Readable.of(workflow)}
     definition = definition || %{}
-    {hidden, shown} = Map.split_with(input, &Lines.hides?(Map.new([&1])))
-    rows = input_rows(definition, input)
+    shape = definition["inputs"]
+    asked = TryInput.asked(definition, shape)
+    free? = TryInput.free?(shape)
+    rows = if free?, do: asked_rows(asked.rows, input), else: asked.rows
     named = MapSet.new(rows, & &1.name)
-    more = for {name, _value} <- input, name not in named, do: %{name: name, placeholder: "value"}
+
+    input =
+      if input == %{} and is_nil(workflow.live_version),
+        do: Map.take(asked.sample, MapSet.to_list(named)),
+        else: input
+
+    {hidden, shown} = Map.split_with(input, &Lines.hides?(Map.new([&1])))
+    more = for {name, value} <- Enum.sort(input), name not in named, do: RunStart.row(name, value)
 
     %{
       workflow_id: workflow.id,
       site_id: workflow.site_id,
       sandbox: sandbox? or workflow.state == :draft,
-      input_rows: Enum.map(rows ++ Enum.sort_by(more, & &1.name), &asked_again(&1, hidden)),
+      input_rows: Enum.map(rows ++ more, &asked_again(&1, hidden)),
+      free?: free?,
       file_id: Enum.find_value(rows, &(&1[:kind] == :file && input[&1.name])),
       input: Map.new(shown, fn {name, value} -> {name, RunStart.boxed(value)} end),
       input_given: shown
@@ -422,15 +447,9 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   defp stand_ins(defaults, stand_ins),
     do: Map.put(defaults, :stand_ins, Lines.received(stand_ins))
 
-  defp input_rows(%{"inputs" => %{"fields" => [_ | _]} = shape}, _input),
-    do: Schema.input_rows(shape)
-
-  defp input_rows(definition, input) do
-    case Definition.input_names(definition) do
-      [] when map_size(input) > 0 -> []
-      read -> Schema.input_rows(nil, read, Definition.input_groups(definition))
-    end
-  end
+  # An earlier run's values need no row for a name no step reads.
+  defp asked_rows([%{name: "input", optional?: true}], input) when input != %{}, do: []
+  defp asked_rows(rows, _input), do: rows
 
   @doc """
   What to set up before a sandbox run of `workflow` (`MishkaAutomation.Engine.Sandbox.Ready`), its

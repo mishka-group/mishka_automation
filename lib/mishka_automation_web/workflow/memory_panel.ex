@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
 
   alias MishkaAutomation.{Memory, MemoryFailure}
   alias MishkaAutomation.Memory.{Admission, Control, Plan, Stats}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Workflow.Page.MemoryLimitsForm
   alias MishkaAutomation.Workflow.Readable
   alias MishkaAutomationWeb.{Components, Routes}
@@ -54,7 +55,6 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
   attr(:workflow, :map, required: true)
   attr(:actor, :map, required: true)
   attr(:may?, :boolean, required: true)
-  attr(:round, :integer, default: 0)
   attr(:seen, :integer, default: 0, doc: "Moves when its site's memory settings changed.")
   attr(:numbers, :map, default: nil, doc: "Every node's numbers of it, as the page last heard.")
 
@@ -75,9 +75,9 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
         site_held?: site_state != :on,
         in_flight: (assigns.numbers && assigns.numbers[:in_flight]) || in_flight(workflow),
         counts: (assigns.numbers && assigns.numbers[:counts]) || Stats.counts(workflow.id),
-        cap_form: "memory-cap-#{workflow.id}-#{assigns.round}-#{workflow.memory_at_once}",
+        cap_form: "memory-cap-#{workflow.id}-#{workflow.memory_at_once}",
         limits: MemoryLimitsForm.defaults(Readable.of(workflow)),
-        limits_form: "memory-limits-#{workflow.id}-#{assigns.round}",
+        limits_form: "memory-limits-#{workflow.id}",
         live_limits: live_limits(workflow.live_version_id),
         runs_path:
           Routes.runs_path(%{"workflow" => workflow.id, "mode" => "memory", "range" => "month"}),
@@ -201,6 +201,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
             resource={MishkaAutomation.Workflow.Page.MemoryCapForm}
             current_user={@actor}
             submit={:external}
+            notify_dirty
             defaults={%{workflow_id: @workflow.id, memory_at_once: @workflow.memory_at_once}}
           />
           <div class="mt-2 flex justify-end">
@@ -247,6 +248,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
           resource={MemoryLimitsForm}
           current_user={@actor}
           submit={:external}
+          notify_dirty
           defaults={Map.put(@limits, :workflow_id, @workflow.id)}
         />
         <div class="mt-2 flex justify-end">
@@ -277,7 +279,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
           </.link>
         </div>
         <p class="m-0 mt-1 text-[11.5px] font-medium text-[#6f6d68]">
-          {gettext("This server's, the newest first, in UTC; lost when it stops.")}
+          {gettext("This server's, the newest first; lost when it stops.")}
         </p>
         <.live_component
           module={MishkaGervaz.Table.Web.Live}
@@ -326,7 +328,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
     ~H"""
     <span class="flex flex-col" data-testid="memory-failure">
       <span class="text-[12px] font-bold text-[#17161a]">
-        {Calendar.strftime(@record.at, "%H:%M:%S")}
+        {SiteClock.text(@record.at, "%H:%M:%S")}
       </span>
       <span class="text-[11px] font-medium text-[#be123c]">{outcome(@record.outcome)}</span>
     </span>

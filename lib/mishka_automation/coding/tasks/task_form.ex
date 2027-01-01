@@ -11,8 +11,11 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
       (`MishkaAutomation.Coding.Template.IssueToPr`), a run of it starts: the answer's `run`. The
       project, the repository, the connection, the level and the checks are the workflow's own, so the
       form does not ask for them.
-    * With none, one task is made and nothing follows it: the answer's `task`. The site reads neither its
-      issue nor its link: the agent does, so the task says which one it is.
+    * With none, one task is made and nothing follows it: the answer's `task`. The site reads its issue, or
+      the issue or pull request its link leads to, with the comments, as a run of the workflow does
+      (`MishkaAutomation.Coding.Repositories.work/2`), and it is work from outside when a stranger wrote some
+      of it. An issue that cannot be read makes no task, and the form says why. On a site with no connection
+      to the code host, and behind any other link, the agent reads, so the task says which one it is.
     * With no repository (`from: :plain`) it is always one task: what is wanted, the values its agent works
       with and the fields of the answer, which the site checks when the agent hands it in; files come back
       with it.
@@ -115,6 +118,13 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           end
         end
 
+        notice :unconnected do
+          position {:before_group, :work}
+          type :warning
+          show_when &Choices.unconnected?/1
+          render &MishkaAutomationWeb.Coding.Parts.unconnected/2
+        end
+
         notice :open do
           position {:after_group, :worker}
           type :info
@@ -196,13 +206,16 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           search_field :name
           mode :search
           load_action :pick
-          load &Choices.projects/2
+          load &Choices.own_projects/2
           depends_on :site_id
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Project") end
             placeholder fn -> dgettext("mishka_gervaz", "Search the projects by name") end
-            empty_text fn -> dgettext("mishka_gervaz", "No project of this site matches") end
+
+            empty_text fn ->
+              dgettext("mishka_gervaz", "No project you may start work in matches")
+            end
 
             description &Choices.project_text/1
           end
@@ -220,18 +233,13 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Connection") end
-            placeholder fn -> dgettext("mishka_gervaz", "The only one of this site") end
+            placeholder fn -> dgettext("mishka_gervaz", "Pick a connection") end
 
             empty_text fn ->
               dgettext("mishka_gervaz", "No connection for this project matches")
             end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Pick one when this site has more than one connection to the place its code is kept."
-              )
-            end
+            description &Choices.connection_text/1
           end
         end
 
@@ -247,18 +255,14 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
               dgettext("mishka_gervaz", "None by that name. Write the whole owner/name.")
             end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Those the connection reaches. The machine must be able to reach it too."
-              )
-            end
+            description &Choices.repository_text/1
           end
         end
 
         field :from, :choice_cards do
           default "issue"
           options &Choices.sources/0
+          marks_dirty false
 
           ui do
             span 2
@@ -278,7 +282,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Its number in the repository. The agent reads the issue and its comments."
+                "Its number in the repository. The issue and its comments are read for the agent. A site with no connection to the repository leaves that to the agent."
               )
             end
           end
@@ -462,7 +466,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Opening a pull request is an outside action. At level 1 and 2 a person says yes first."
+                "Opening a pull request is an outside action. Below level 4 a person says yes first."
               )
             end
           end
@@ -519,7 +523,10 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
 
       hooks do
         on_validate fn params, state ->
-          params |> WorkRows.started() |> Choices.agent_picked(state)
+          params
+          |> Pickers.site_picked(state)
+          |> WorkRows.started()
+          |> Choices.agent_picked(state)
         end
       end
 
@@ -708,12 +715,15 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
   require Ash.Query
 
   alias MishkaAutomation.Builder.Rows
+  alias MishkaAutomation.Coding.{Repositories, Tasks, WorkRows}
   alias MishkaAutomation.Coding.Step.Job
-  alias MishkaAutomation.Coding.{Tasks, WorkRows}
   alias MishkaAutomation.{CodingMachine, CodingTask, Run, Scope, Workflow}
   alias MishkaAutomationWeb.Coding.TaskChoices
+  alias MishkaAutomationWeb.Pickers
 
   @kept [:project_id, :repository, :connection_id, :level, :rounds, :budget]
+  # A link to an issue or a pull request.
+  @asks ~r{/(?:issues|pull)/[1-9][0-9]*(?:[/?#].*)?\z}
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
@@ -769,7 +779,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
   defp asked(%{from: :issue, issue: issue}), do: %{"issue" => issue}
 
   defp asked(%{from: :link, link: link}) do
-    case Regex.match?(~r{/(?:issues|pull)/[1-9][0-9]*(?:[/?#].*)?\z}, link) do
+    case Regex.match?(@asks, link) do
       true -> %{"issue" => link}
       false -> %{"title" => gettext("Work from {$link}", link: link), "text" => link}
     end
@@ -785,6 +795,8 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
   end
 
   defp add(form, actor) do
+    site_id = actor.site_id || form.site_id
+
     params =
       form
       |> Map.take(@kept)
@@ -792,10 +804,56 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
       |> Map.merge(worker(form))
       |> Map.merge(work(form))
 
-    with {:ok, task} <-
-           Scope.create(CodingTask, :add, params, actor, actor.site_id || form.site_id),
+    with :ok <- runs_there(form.project_id, actor, site_id),
+         {:ok, params} <- read(params, form, actor, site_id),
+         {:ok, task} <- Scope.create(CodingTask, :add, params, actor, site_id),
          do: {:ok, %{form | task: task}}
   end
+
+  # As `CodingTask :add` asks, said on the field.
+  defp runs_there(project_id, actor, site_id) do
+    if is_nil(project_id) or Pickers.runs_in?(actor, site_id, project_id),
+      do: :ok,
+      else:
+        refused(
+          :project_id,
+          gettext(
+            "You may not start work in this project. Pick another, or ask for a role in it."
+          )
+        )
+  end
+
+  # The task with the words of its issue, read with the site's connection only for a person who may make
+  # this task. A link may lead anywhere, so one the site cannot read stays the agent's to read.
+  defp read(params, form, actor, site_id) do
+    with reference when is_binary(reference) <- reference(form),
+         :ok <- Scope.allowed(CodingTask, :add, params, actor, site_id),
+         {:ok, words} <- form |> placed(site_id) |> Repositories.work(reference) do
+      {:ok, Map.merge(params, said(words, form))}
+    else
+      {:error, why} when is_binary(why) and form.from == :issue -> refused(:issue, why)
+      {:error, %{__exception__: true} = refusal} -> {:error, refusal}
+      _none_or_unread -> {:ok, params}
+    end
+  end
+
+  defp reference(%{from: :issue, issue: issue}), do: issue
+  defp reference(%{from: :link, link: link}), do: if(Regex.match?(@asks, link), do: link)
+  defp reference(_words), do: nil
+
+  defp placed(form, site_id),
+    do: form |> Map.take([:project_id, :connection_id, :repository]) |> Map.put(:site_id, site_id)
+
+  defp said(words, form) do
+    %{
+      title: String.slice(words.title, 0, 200),
+      body: body(words),
+      outside: words.outside? or (form.from == :link and form.outside)
+    }
+  end
+
+  defp body(%{comments: ""} = words), do: words.body
+  defp body(words), do: words.body <> "\n\n" <> gettext("Comments:") <> "\n\n" <> words.comments
 
   # The machine of an agent that is not picked any more is none.
   defp worker(%{agent: agent, machine_id: machine_id}) do

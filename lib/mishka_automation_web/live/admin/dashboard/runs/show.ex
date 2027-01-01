@@ -65,6 +65,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.runs.show")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :run})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   require Ash.Query
@@ -78,6 +79,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     Run,
     RunEvent,
     Scope,
+    SiteClock,
     Topics,
     Usage,
     Workflow
@@ -89,15 +91,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomation.Resources.Checks.ReceiptReader
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.StepType.Recover
   alias MishkaAutomation.Triggers.Gather
-  alias MishkaAutomationWeb.{Components, Design, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Design, RecordSite, UIAdapter}
+  alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Decisions.{Press, RejectWindow}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
   alias MishkaAutomationWeb.Run.{InputOutput, KeptNote, Page, Parts, StepVerdicts, Words}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.Actions, as: Starts
   alias MishkaCmsCore.Agent.Receipts, as: CoreReceipts
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
 
@@ -134,7 +139,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         cost_panels: [],
         header_parts: [],
         may: %{stop: false, run: false, edit: false},
-        answer: %{may?: false, approval?: false, who: nil},
+        answer: %{may?: false, approval?: false, recover?: false, who: nil},
         held_by: nil,
         outside: [],
         stopped_by: nil,
@@ -163,6 +168,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       |> stream_configure(:log, dom_id: &"run-log-#{&1.seq}")
       |> stream(:log, [])
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach(params: ["tab"])
       |> Press.attach(& &1.rejecting)
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&site_topics/1)
@@ -773,6 +779,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   def handle_event("reject", params, socket),
     do: with_read_card(socket, params, &open_reject(socket, &1))
 
+  def handle_event("recover", %{"answer" => "stop"} = params, socket) do
+    with_read_card(
+      socket,
+      params,
+      &Ask.ask(socket, DecisionParts.stop_question(), &1, "do_recover_stop", pressed(&1))
+    )
+  end
+
+  def handle_event("recover", %{"answer" => way} = params, socket),
+    do: with_read_card(socket, params, &recover(socket, &1, way, %{}))
+
+  def handle_event("do_recover_stop", params, socket),
+    do: with_read_card(socket, params, &recover(socket, &1, "stop", params))
+
   def handle_event("part", %{"key" => key} = params, socket),
     do: {:noreply, PageParts.handle(socket.assigns.header_parts, key, socket, params)}
 
@@ -829,15 +849,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   # A card is answered as the person, and checked as on Decisions (`Wait :answer`); the run then
   # moves on, stops, takes its path for a rejection or its group counts it, by itself, as the
   # toast says from the card.
-  defp answer(socket, card, answer) do
+  defp answer(socket, card, answer, words \\ nil) do
     case Scope.update(card, :answer, %{answer: answer}, socket.assigns.current_user) do
       {:ok, _answered} ->
         socket
-        |> Toast.push(:ok, Card.answered_text(card, :approved))
+        |> Toast.push(:ok, words || Card.answered_text(card, :approved))
         |> refresh()
 
       {:error, error} ->
         refused(socket, error)
+    end
+  end
+
+  # The card of a failed group takes one of its own three ways.
+  defp recover(socket, card, way, params) do
+    case way in Recover.ways() do
+      true ->
+        answer(
+          socket,
+          card,
+          DecisionParts.recover_answer(way, params),
+          Recover.then_line(way) <> "."
+        )
+
+      false ->
+        socket
     end
   end
 
@@ -903,7 +939,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         key: "kept_until",
         label: gettext("Kept until"),
         value:
-          gettext("{$date}, {$days} days", date: Calendar.strftime(until, "%d %b"), days: days)
+          gettext("{$date}, {$days} days",
+            date: Localized.date(until, :MMMd, time_zone: SiteClock.zone(run)),
+            days: days
+          )
       },
       restarted(run),
       parent(run)
@@ -1002,6 +1041,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   defp trigger(%{started_by_kind: :person}), do: gettext("By hand")
   defp trigger(%{started_by_kind: :bot}), do: gettext("A wake of the bot")
+  defp trigger(%{started_by_kind: :workflow}), do: gettext("Another workflow")
+  defp trigger(%{started_by_kind: :source}), do: gettext("A start of another extension")
 
   defp trigger(%{started_by_kind: kind}) do
     case Enum.find(Design.trigger_kinds(), &(&1 == kind)) do

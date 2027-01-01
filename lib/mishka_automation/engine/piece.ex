@@ -43,7 +43,8 @@ defmodule MishkaAutomation.Engine.Piece do
       (`Jido.Error.retryable?/1` is false: a step type's `{:error, %{message: …, retryable: false}}`,
       or a Jido error that is never retried, such as a validation error); the host follows
       `error` at once. A step whose tool failed and left a receipt answers
-      `%{message: message, receipt_id: id}` in its place (`:failed` too).
+      `%{message: message, receipt_id: id}` in its place (`:failed` too), and one whose call was
+      stopped before it was sent `%{message: message, call_stopped_by: map}`.
     * `{:continue, checkpoint}`: the step did a part of its work and asks to be called again
       with `checkpoint` (ADR 0006); each call is its own Durable execution, `…:s<n>`.
     * a wait or a checkpoint may hold `log_lines`, the lines the step handed with it (`log:` beside
@@ -135,6 +136,7 @@ defmodule MishkaAutomation.Engine.Piece do
           optional(:stand_in) => map() | nil,
           optional(:let) => String.t() | nil,
           optional(:reply) => %{optional(String.t()) => String.t()} | nil,
+          optional(:yes) => String.t() | nil,
           optional(:set) => map(),
           optional(:input) => map(),
           optional(:origin) => MishkaAutomation.Engine.Origin.t() | nil,
@@ -144,7 +146,9 @@ defmodule MishkaAutomation.Engine.Piece do
         }
 
   @typedoc "Why a step's tool failed, and the receipt the CMS kept of it."
-  @type failed_tool :: %{message: String.t(), receipt_id: String.t()}
+  @type failed_tool ::
+          %{message: String.t(), receipt_id: String.t()}
+          | %{message: String.t(), call_stopped_by: MishkaAutomation.Spend.Gate.call_stopped_by()}
 
   @typedoc "What a piece answers."
   @type answer ::
@@ -289,6 +293,7 @@ defmodule MishkaAutomation.Engine.Piece do
         piece_id: durable_id(piece),
         resume: Map.get(piece, :resume),
         let: Map.get(piece, :let),
+        yes: Map.get(piece, :yes),
         checkpoint: Map.get(piece, :checkpoint),
         sandbox: sandbox(piece),
         trial: Map.get(piece, :trial),
@@ -346,17 +351,20 @@ defmodule MishkaAutomation.Engine.Piece do
 
   defp failed({:error, reason}) do
     case Jido.Error.retryable?(reason) do
-      true -> {:failed, with_receipt(message(reason), reason)}
-      false -> {:final, with_receipt(message(reason), reason)}
+      true -> {:failed, with_more(message(reason), reason)}
+      false -> {:final, with_more(message(reason), reason)}
     end
   end
 
   defp failed(_result), do: {:failed, gettext("The step failed.")}
 
-  defp with_receipt(message, %{details: %{reason: %{receipt_id: id}}}) when is_binary(id),
+  defp with_more(message, %{details: %{reason: %{receipt_id: id}}}) when is_binary(id),
     do: %{message: message, receipt_id: id}
 
-  defp with_receipt(message, _reason), do: message
+  defp with_more(message, %{details: %{reason: %{call_stopped_by: %{} = by}}}),
+    do: %{message: message, call_stopped_by: by}
+
+  defp with_more(message, _reason), do: message
 
   defp failure({:error, reason}), do: message(reason)
   defp failure(_result), do: gettext("The step failed.")

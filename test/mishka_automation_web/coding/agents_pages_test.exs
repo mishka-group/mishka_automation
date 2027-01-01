@@ -40,10 +40,10 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
 
   test "the list says which parts are not built, and which agents there are", ctx do
     view = ctx |> as([@agents]) |> open(Routes.agents_path())
-    _read = render_async(view)
 
     later =
       view
+      |> settled()
       |> render()
       |> LazyHTML.from_fragment()
       |> LazyHTML.query("[data-role=later]")
@@ -84,7 +84,7 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
              |> render()
              |> LazyHTML.from_fragment()
              |> LazyHTML.query("[data-testid=agents-factory-card]")
-             |> Enum.count() == 5
+             |> Enum.count() == 6
 
       for {key, runs} <- [{"dedupe", "2 runs this week"}, {"post_deploy", "no run this week"}] do
         assert has_element?(view, "a#{card.(key)}[href='#{Routes.templates_path(key)}']")

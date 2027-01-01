@@ -157,6 +157,38 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     assert part(workflow, "trigger_2") && group(workflow, "start_2")
   end
 
+  test "a start alone in its group takes the group and its line away, and the steps it led to stay",
+       ctx do
+    draft = two_starts([%{"from" => "start_2", "to" => "back", "kind" => "always"}])
+    alone = %{"key" => "start_2", "name" => "Start 2", "x" => 40, "y" => 700}
+    [main, second] = draft["triggers"]
+
+    workflow =
+      workflow!(ctx, %{
+        draft
+        | "groups" => draft["groups"] ++ [alone],
+          "triggers" => [main, %{second | "group" => "start_2"}]
+      })
+
+    assert {:error, errors} = Draft.definition(%{workflow.draft | "pipes" => []})
+    assert [%{message: said}] = Enum.filter(errors, &(&1[:trigger] == 2))
+    assert unmarked(said) == ~s("Start 2" has no step to start at.)
+
+    {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+    before = length(session(workflow).past)
+    choose(view, "trigger_2")
+    view |> element("#trigger-remove-start") |> render_click()
+
+    assert is_nil(part(workflow, "trigger_2")) and is_nil(group(workflow, "start_2"))
+    assert session(workflow).document.edges == []
+    assert part(workflow, "refund").container == "back"
+    assert length(session(workflow).past) == before + 1
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert part(workflow, "trigger_2") && group(workflow, "start_2")
+    assert match?([_line], session(workflow).document.edges)
+  end
+
   test "removing a start another line meets into names that line first", ctx do
     workflow = workflow!(ctx, two_starts([%{"from" => "main", "to" => "back", "kind" => "meet"}]))
     {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
@@ -177,6 +209,11 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     scrolls = "[data-testid=builder-remove-start-body].overflow-y-auto"
     assert has_element?(view, scrolls <> " [data-testid=builder-remove-start-line]")
     refute has_element?(view, scrolls <> " button"), "its buttons always show"
+
+    window = "[data-testid=builder-remove-start][data-pb-modal]"
+
+    assert has_element?(view, window, "the Audit names them"),
+           "no key reaches the canvas behind it"
 
     view |> element("[data-testid=builder-remove-start-keep]") |> render_click()
     refute has_element?(view, "[data-testid=builder-remove-start]")
@@ -334,6 +371,117 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
           }
         ]
       }
+
+    # A webhook whose step reads the whole call, and a start by hand beside it.
+    defp called do
+      say = fn id, group, message ->
+        %{
+          "id" => id,
+          "group" => group,
+          "type" => "flow.log",
+          "name" => id,
+          "settings" => %{"message" => message}
+        }
+      end
+
+      two_starts([])
+      |> put_in(["triggers", Access.at(0)], %{
+        "type" => "webhook",
+        "settings" => %{"verify" => "none"}
+      })
+      |> Map.put("steps", [
+        say.("whole", "main", "{{input}}"),
+        say.("one", "back", "{{input.held.number}}")
+      ])
+      |> Map.put("metadata", %{
+        "sample" => %{"action" => "opened", "issue" => %{"number" => 12}}
+      })
+    end
+
+    defp started(ctx, workflow) do
+      [run] =
+        Run
+        |> Ash.Query.filter(workflow_id == ^workflow.id)
+        |> Ash.read!(actor: ctx.admin, tenant: ctx.site.id)
+
+      run
+    end
+
+    test "opens on the template's whole sample, and a value added as JSON is sent as JSON", ctx do
+      window = "[data-testid=builder-preview-window]"
+
+      for {conn, admin} <- [
+            {ctx.conn, ctx.admin},
+            {narrow_conn(ctx.site, ["admin:dashboard:automation:*"]), ctx.admin}
+          ] do
+        workflow = workflow!(%{ctx | admin: admin}, called())
+        {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+        try_window(view)
+
+        assert has_element?(view, window <> " [name='form[input][issue]']")
+        refute has_element?(view, window <> " [name='form[input][held]']")
+
+        send_with = fn value ->
+          view
+          |> form(window <> " form")
+          |> render_submit(%{
+            "form" => %{
+              "input" => %{
+                "__extra" => %{"0" => %{"name" => "repository", "value" => value}}
+              }
+            }
+          })
+        end
+
+        send_with.(~s({"full_name": "octo-org/site"))
+
+        assert view |> element(window) |> render() |> unmarked() =~
+                 "repository is not valid JSON: it ends too early"
+
+        assert has_element?(view, window <> " [name='form[input][issue]']")
+        send_with.(~s({"full_name": "octo-org/site"}))
+        render(view)
+
+        assert started(ctx, workflow).input == %{
+                 "action" => "opened",
+                 "issue" => %{"number" => 12},
+                 "repository" => %{"full_name" => "octo-org/site"}
+               }
+      end
+    end
+
+    @form_updated [:phoenix, :live_component, :update, :stop]
+
+    test "another start picked fills the boxes for that one and keeps why", ctx do
+      workflow = workflow!(ctx, called())
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+      window = "[data-testid=builder-preview-window]"
+      try_window(view)
+      updated = :telemetry_test.attach_event_handlers(self(), [@form_updated])
+
+      view
+      |> form(window <> " form", %{"form" => %{"reason" => "A look", "start_key" => "trigger_2"}})
+      |> render_change(%{"_target" => ["form", "start_key"]})
+
+      assert_receive {@form_updated, ^updated, _took,
+                      %{
+                        component: MishkaGervaz.Form.Web.Live,
+                        assigns_sockets: [{%{build_create: true}, _socket}]
+                      }}
+
+      assert start_chosen?(view, "trigger_2")
+      assert has_element?(view, window <> " [name='form[input][held]']")
+      refute has_element?(view, window <> " [name='form[input][issue]']")
+      assert has_element?(view, window <> " input[name='form[reason]'][value='A look']")
+
+      view |> form(window <> " form") |> render_submit()
+      render(view)
+
+      assert %{start_key: "trigger_2", input: %{"held" => %{"number" => 1}}, reason: "A look"} =
+               started(ctx, workflow)
+
+      :telemetry.detach(updated)
+    end
 
     test "a name of the input with a default shows it as the placeholder", ctx do
       draft =

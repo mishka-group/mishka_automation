@@ -20,6 +20,8 @@ defmodule MishkaAutomationWeb.Trust.Charts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsCore.Localized
+
   @width 640
   @height 168
   @base 78
@@ -140,7 +142,7 @@ defmodule MishkaAutomationWeb.Trust.Charts do
       %{
         x: Float.round(index * slot + slot / 2, 1),
         anchor: anchor(index, last),
-        text: (index == last && gettext("today")) || Calendar.strftime(day.day, "%-d %b")
+        text: (index == last && gettext("today")) || Localized.date(day.day, :MMMd)
       }
     end
   end
@@ -152,7 +154,7 @@ defmodule MishkaAutomationWeb.Trust.Charts do
   defp day_title(day),
     do:
       gettext("{$day}: {$raised} raised, {$dropped} lowered, {$refused} refused",
-        day: Calendar.strftime(day.day, "%-d %b"),
+        day: Localized.date(day.day, :MMMd),
         raised: day.raised,
         dropped: day.dropped,
         refused: day.refused
@@ -273,7 +275,7 @@ defmodule MishkaAutomationWeb.Trust.Charts do
         text-anchor="middle"
         class="fill-[#17161a] font-['JetBrains_Mono',ui-monospace,monospace] text-[12px] font-bold"
       >
-        {@have}
+        {Localized.number(@have)}
       </text>
     </svg>
     """

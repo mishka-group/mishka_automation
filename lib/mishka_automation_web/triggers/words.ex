@@ -13,8 +13,10 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   alias MishkaAutomation.Channels.Rooms
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Triggers.{Gather, Taps, Waiting}
   alias MishkaAutomationWeb.{Design, Needs}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.Tabs.Settings
   alias MishkaCmsCore.Localized
 
@@ -119,8 +121,8 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   @doc "The line under a trigger's title."
   @spec detail(MishkaAutomation.Trigger.t()) :: String.t()
-  def detail(%{type: "schedule", settings: settings}) do
-    zone = settings["timezone"] || "Etc/UTC"
+  def detail(%{type: "schedule", settings: settings} = trigger) do
+    zone = zone(settings, trigger.site_id)
 
     case settings["missed"] do
       "skip" -> gettext("{$zone} · a missed time is skipped", zone: zone)
@@ -148,6 +150,13 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   def detail(%{type: "signal"}), do: gettext("Sent by another workflow or an extension.")
   def detail(%{type: type}), do: module(type).info().summary
+
+  defp zone(settings, site_id) do
+    case SiteClock.follows?(settings) do
+      true -> SiteClock.same_text(site_id)
+      false -> SiteClock.zone_name(settings["timezone"])
+    end
+  end
 
   defp call(%{"verify" => "address"}),
     do: gettext("Another service calls its address, which holds its secret.")
@@ -216,15 +225,34 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   @doc """
   The "last" line of a trigger card: the later of when it last fired (`last_fired_at`) and when a
-  run last began at its start outside the sandbox (`last_run_at`, when loaded), or "never".
+  run last began at its start outside the sandbox (`last_run_at`, when loaded), or "never". A run in
+  memory leaves neither, so a workflow that runs there says when it last ran (`in_memory_at`,
+  `MishkaAutomation.Memory.Stats.last_at/2`), when that is later.
   """
-  @spec last(MishkaAutomation.Trigger.t()) :: String.t()
-  def last(trigger) do
-    case [trigger.last_fired_at, last_run_at(trigger)] |> Enum.reject(&is_nil/1) do
-      [] -> gettext("last: never")
-      times -> gettext("last: {$when}", when: Localized.ago(Enum.max(times, DateTime)))
+  @spec last(MishkaAutomation.Trigger.t(), DateTime.t() | nil) :: String.t()
+  def last(trigger, in_memory_at \\ nil) do
+    durable = [trigger.last_fired_at, last_run_at(trigger)] |> Enum.reject(&is_nil/1)
+
+    case Enum.max(List.wrap(in_memory_at) ++ durable, DateTime, fn -> nil end) do
+      nil ->
+        gettext("last: never")
+
+      ^in_memory_at ->
+        gettext("last run in memory: {$when}", when: WorkflowParts.ago(in_memory_at))
+
+      at ->
+        gettext("last: {$when}", when: WorkflowParts.ago(at))
     end
   end
+
+  @doc """
+  Why no start of `workflow` starts anything now, which its cards say in place of when they fire next:
+  it is archived or paused; nil when they do.
+  """
+  @spec rests(map()) :: String.t() | nil
+  def rests(%{state: :archived}), do: gettext("archived: it starts nothing")
+  def rests(%{state: :paused}), do: gettext("paused: it starts nothing")
+  def rests(_workflow), do: nil
 
   defp last_run_at(%{last_run_at: %DateTime{} = at}), do: at
   defp last_run_at(_trigger), do: nil
@@ -243,7 +271,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
       :eq ->
         gettext(
           ".input {$count :number}\n.match $count\none {{Stopped once today: the chain was deeper than the site allows. Last {$when}.}}\n* {{Stopped {$count} times today: the chain was deeper than the site allows. Last {$when}.}}",
-          when: Localized.ago(at),
+          when: WorkflowParts.ago(at),
           count: count
         )
 
@@ -276,7 +304,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   def unstarted(%{note: note, inserted_at: at}),
     do:
       gettext("The last time started nothing, {$when}: {$why}",
-        when: Localized.ago(at),
+        when: WorkflowParts.ago(at),
         why: note
       )
 

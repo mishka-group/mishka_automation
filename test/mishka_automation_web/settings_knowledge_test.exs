@@ -15,15 +15,17 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
   use MishkaAutomation.Test.KnowledgePageCase
 
   import ExUnit.CaptureLog, only: [capture_log: 1]
-  import MishkaAutomation.Test.Case, only: [plug_in: 2, queries: 1]
+  import MishkaAutomation.Test.Case, only: [plug_in: 2, queries: 1, settled: 1]
   import MishkaAutomation.Test.Knowledge, only: [index!: 1, embed!: 1, on_provider!: 2]
   import MishkaAutomation.Test.Spend, only: [usage!: 2]
 
   alias MishkaAutomation.AI.Hooks.KeyCheck
+  alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Knowledge.{Reranker, Spaces, VoiceModel}
   alias MishkaAutomation.KnowledgeSpace
   alias MishkaAutomation.Spend.Budgets
-  alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Test.{AI, Leaving}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Test.Factory
 
   @path "/admin/dashboard/automation/settings?section=knowledge"
@@ -65,12 +67,6 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
     {:ok, view, _html} = live(conn, @path)
     render_async(view)
     view
-  end
-
-  defp settled(view) do
-    render(view)
-    render(view)
-    render(view)
   end
 
   defp text(view, selector) do
@@ -736,7 +732,7 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
     )
 
     usage!(ctx.site, kind: :knowledge, model: "openai:text-embedding-3-small", cost: "0.01")
-    today = Calendar.strftime(Date.utc_today(), "%-d %b %Y")
+    today = Localized.date(Date.utc_today(), :yMMMd)
 
     for conn <- [ctx.master_conn, ctx.keeper_conn] do
       view = open(conn)
@@ -787,6 +783,24 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
       render_submit(view, "question_confirm", %{})
       settled(view)
     end
+  end
+
+  test "a half-filled pick is not left without asking, and Cancel lets it go", ctx do
+    view = open(ctx.keeper_conn)
+    view |> element("[data-testid=settings-knowledge-reranker-turn-on]") |> render_click()
+
+    view
+    |> element("#knowledge-reranker-1-form, #knowledge-reranker-0-form")
+    |> render_change(%{"form" => %{"reranker" => "test.stub", "model" => "order"}})
+
+    settled(view)
+    Leaving.leave(view, "/admin/dashboard/automation")
+    assert Leaving.asks?(view)
+    render_click(view, "question_cancel", %{})
+
+    view |> element("[data-testid=settings-knowledge-reranker-cancel]") |> render_click()
+    settled(view)
+    refute Leaving.armed?(view)
   end
 
   test "Turn on without a model is refused under the reranker's Model alone, and Cancel closes it",
@@ -902,6 +916,52 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
         assert VoiceModel.site(ctx.site.id) == nil
         assert text(view, "[data-testid=settings-knowledge-voice-state]") == ["Off"]
       end
+    end
+
+    test "offers what a server of the site's own has, but a model that chats or is off", ctx do
+      own =
+        on_provider!(ctx.site,
+          actor: ctx.keeper,
+          kind: "local",
+          name: "Whisper here",
+          base_url: "http://localhost:4998/v1"
+        )
+
+      model = fn id, more ->
+        [
+          provider_id: own.id,
+          model_id: id,
+          name: id,
+          added_by_hand?: true,
+          actor: ctx.keeper,
+          tenant: ctx.site.id
+        ]
+        |> Keyword.merge(more)
+        |> Generator.model()
+        |> Generator.generate()
+      end
+
+      model.("base.en", [])
+      "chats" |> model.([]) |> Generator.conformed()
+
+      "stopped"
+      |> model.([])
+      |> Ash.Changeset.for_update(:update, %{off: true}, actor: ctx.keeper, tenant: ctx.site.id)
+      |> Ash.update!()
+
+      view = open(ctx.keeper_conn)
+      view |> element("[data-testid=settings-knowledge-voice-turn-on]") |> render_click()
+      form = element(view, "#knowledge-voice-1-form")
+      render_change(form, %{"form" => %{"provider" => own.slug}})
+      assert offered(view, "model") == ["base.en"]
+
+      render_submit(form, %{"form" => %{"provider" => own.slug, "model" => "base.en"}})
+      settled(view)
+      assert %{model: "base.en"} = VoiceModel.site(ctx.site.id)
+
+      # An id it does not have as a row is still taken as typed.
+      picked = %{"provider" => own.slug, "model" => "large-v3", "price_minute" => nil}
+      assert :ok = VoiceModel.pick(ctx.keeper, ctx.site.id, picked)
     end
 
     test "one that is turned on elsewhere shows at once, and leaves another site's off", ctx do

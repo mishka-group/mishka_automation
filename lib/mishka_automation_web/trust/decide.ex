@@ -28,8 +28,9 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       only for the person who answered (the card's `:undo_level_answer`). Each answer of the page
       is kept by its card's id while it may be taken back, so every toast's Undo takes back its own
       answer, and History's Undo (`trust_undo_entry`) takes back the reader's newest answer on a
-      workflow. Raise is turned off, with what is missing, until the request is ready; Raise
-      anyway is the only raise then, for who may;
+      workflow, or the raise they made with no request (`MishkaAutomationWeb.Workflow.RaiseWindow`).
+      Raise is turned off, with what is missing, until the request is ready; Raise anyway is the
+      only raise then, for who may;
     * **Show details**, for experts: every number the gate measured, the site's exact rule and the
       text of every line of the gate (`MishkaAutomationWeb.Trust.Page.gate_lines/1`).
 
@@ -71,6 +72,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Decisions.{Press, RejectWindow}
   alias MishkaAutomationWeb.Trust.{Charts, Page, Request, When}
+  alias MishkaAutomationWeb.Workflow.RaiseWindow
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -209,9 +211,18 @@ defmodule MishkaAutomationWeb.Trust.Decide do
     user = socket.assigns.current_user
 
     new_socket =
-      case answered_card(user, workflow_id, params["site"]) do
-        %Wait{} = card -> take_back(socket, card, %{name: card.workflow.name, from: from(card)})
-        nil -> Toast.push(socket, :warn, gettext("It is too late to take this back."))
+      case {params["kind"], answered_card(user, workflow_id, params["site"])} do
+        {"raised", %Wait{answer_kind: :approved} = card} ->
+          take_back(socket, card, %{name: card.workflow.name, from: from(card)})
+
+        {"raised", _no_request} ->
+          socket |> RaiseWindow.take_back(workflow_id) |> socket.assigns.trust_after.()
+
+        {"refused", %Wait{answer_kind: :rejected} = card} ->
+          take_back(socket, card, %{name: card.workflow.name, from: from(card)})
+
+        _too_late ->
+          Toast.push(socket, :warn, gettext("It is too late to take this back."))
       end
 
     {:noreply, new_socket}
@@ -315,7 +326,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       title: gettext("Raise \"{$name}\" to level {$n}?", name: request.name, n: request.to),
       body:
         gettext(
-          "It is written to the history with your name and what was measured. The raise ends on {$day}; then it goes back to level {$from} until someone looks at it again.",
+          "It is written to the history with your name and what was measured. The raise ends on {$day}; then it goes back to level {$from}.",
           day: Page.day(request.ends),
           from: request.from
         ) <> " " <> drops_text(request.rule.drop_checks),

@@ -9,7 +9,8 @@ defmodule MishkaAutomationWeb.Run.InputOutput do
   behind "Show as JSON".
 
   What it received has a heading for each place it came from: what the run started with, the step
-  before it, the answer it waited for and its settings, named as its Setup names them. A person
+  before it, the answer it waited for and its settings, named as its Setup names them. What is empty is
+  left out, inside a value too; the JSON holds it all. A person
   goes by their name (`named` of the record, `people/1`), and a value under a name that reads like a
   secret is hidden.
 
@@ -141,10 +142,26 @@ defmodule MishkaAutomationWeb.Run.InputOutput do
     rest = Map.drop(input, Enum.map(from, &elem(&1, 0)))
 
     for {title, key, value} <- known ++ [{nil, nil, rest}],
-        do: {title, value |> pairs() |> labelled(key, type)}
+        do: {title, value |> held() |> pairs() |> labelled(key, type)}
   end
 
   defp received(_no_input, _type), do: []
+
+  # `value` without what is empty in it, at any depth.
+  defp held(%_struct{} = value), do: value
+
+  defp held(%{} = value),
+    do:
+      value
+      |> Enum.map(fn {name, inner} -> {name, held(inner)} end)
+      |> StepType.filled()
+      |> Map.new()
+
+  defp held([_one | _more] = value) do
+    value |> Enum.map(&held/1) |> Enum.reject(&(&1 in [nil, "", [], %{}]))
+  end
+
+  defp held(value), do: value
 
   defp handed(%{state: :failed}, _type), do: []
 

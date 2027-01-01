@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpPersonAdmin do
   one MCP (`fixed_filters: %{mcp: id}`), and the Add a person form.
 
   `:hub_list` reads one site's rows, `:master_hub_list` every site's (a master on All sites), the
-  newest first, a page at a time. Each row loads its person and its live keys and sign-ins on the
+  newest first, a page at a time. Each row loads its person as the reader may see them (`person`,
+  `MishkaAutomation.Resources.Calculations.PersonShown`: one read for every row) and its live keys and sign-ins on the
   MCP with when one was last used (`numbers`,
   `MishkaAutomation.Resources.Calculations.HubMcpPersonNumbers`: one read for every row).
 
@@ -23,7 +24,9 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpPersonAdmin do
   handed value is left out of what the form posts and filled in from the page's, so a forged one
   is never saved.
 
-  Live: the table follows `automation:hub_mcp_people:<site_id>:created` (`…:destroyed`).
+  Live: the table follows `automation:hub_mcp_people:<site_id>:created` (`…:destroyed`), and the
+  clients: a key made, used or revoked for a listed person reads their row again
+  (`MishkaAutomation.Hub.Lists.people_of/1`).
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
@@ -37,7 +40,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpPersonAdmin do
   actions do
     read :hub_list do
       description "One site's listed people of its MCPs, the newest first, a page at a time."
-      prepare build(sort: [inserted_at: :desc, id: :desc], load: [:numbers, :user])
+      prepare build(sort: [inserted_at: :desc, id: :desc], load: [:numbers, :person])
 
       pagination offset?: true,
                  keyset?: true,
@@ -50,7 +53,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpPersonAdmin do
       description "Every site's listed people of their MCPs: a master on All sites."
       multitenancy :bypass
       validate {TenantContext, require_master: true}
-      prepare build(sort: [inserted_at: :desc, id: :desc], load: [:numbers, :user])
+      prepare build(sort: [inserted_at: :desc, id: :desc], load: [:numbers, :person])
 
       pagination offset?: true,
                  keyset?: true,
@@ -68,6 +71,12 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpPersonAdmin do
   end
 
   calculations do
+    calculate :person,
+              :map,
+              {MishkaAutomation.Resources.Calculations.PersonShown, by: :user_id} do
+      description "The person on the list as the reader may see them: a name and an address, nil when the account is gone."
+    end
+
     calculate :numbers,
               :map,
               MishkaAutomation.Resources.Calculations.HubMcpPersonNumbers do
@@ -199,6 +208,11 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpPersonAdmin do
         events ["created", "destroyed"]
 
         visible fn record, user -> is_nil(user.site_id) or record.site_id == user.site_id end
+
+        also MishkaAutomation.HubClient,
+          prefix: "automation:hub_clients",
+          events: ["created", "updated"],
+          rows: &MishkaAutomation.Hub.Lists.people_of/1
       end
 
       pagination do

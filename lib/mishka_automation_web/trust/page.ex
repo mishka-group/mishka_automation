@@ -35,8 +35,10 @@ defmodule MishkaAutomationWeb.Trust.Page do
   alias MishkaAutomation.{Bot, LevelChange, Scope, Wait, Workflow}
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Design
+  alias MishkaCmsCore.Localized
 
   @doc "The four levels' names."
   @spec level_name(1..4) :: String.t()
@@ -254,10 +256,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
   end
 
   defp local_day(at, zone) do
-    case DateTime.shift_zone(at, zone) do
-      {:ok, local} -> DateTime.to_date(local)
-      {:error, _unknown_zone} -> DateTime.to_date(at)
-    end
+    at |> SiteClock.shift(zone) |> DateTime.to_date()
   end
 
   defp read_request_count(user) do
@@ -391,10 +390,10 @@ defmodule MishkaAutomationWeb.Trust.Page do
   defp line_text(_line, false, _request), do: gettext("Not on record yet.")
   defp line_text(line, true, %{recorded: recorded}), do: recorded[line]["text"]
 
-  @doc ~s(The day a raise ends, as the Raise button says it: "12 Feb".)
+  @doc ~s(The day a raise ends, as the Raise button says it: "Feb 12".)
   @spec day(DateTime.t() | nil) :: String.t()
   def day(nil), do: ""
-  def day(at), do: Calendar.strftime(at, "%-d %b")
+  def day(at), do: Localized.date(at, :MMMd)
 
   @doc """
   A level's rule in a few words (`MishkaAutomationWeb.Design.level/1`); level 3 says what the

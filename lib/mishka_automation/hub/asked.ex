@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.Hub.Asked do
+  @most_told 30
+
   @moduledoc """
   What an agent's decision card says to a person who is not technical: one plain sentence first,
   who asks, and the record it is about with a link to its editor.
@@ -19,14 +21,17 @@ defmodule MishkaAutomation.Hub.Asked do
     * `"what"`: the name the call gives its change (its `label` or `name` argument, `what/1`);
     * `"app"` and `"via"`: the app the agent said it is (`MishkaAutomation.Hub.ClientApp`) and
       whether it came with a key (`"key"`) or a browser sign-in (`"agent"`);
-    * `"title"`: `named/2`, the sentence with the record's title, "Claude Code wants to change the
+    * `"title"`: `named/2`, the sentence with the record's title, "“Claude Code” wants to change the
       page “Home”: “Add hero”".
 
-  The builder's editor shows `here/1` instead, "Claude Code wants to change this draft", since the
+  What an agent calls itself is its own word, so a sentence says it in quotes and short
+  (#{@most_told} letters), and names what the agent came with where one line is all there is.
+
+  The builder's editor shows `here/1` instead, "“Claude Code” wants to change this draft", since the
   person is on that record already. `who/1` is the line under it, there and on every page that draws
   the card (`MishkaAutomationWeb.Decisions.Asker`), "Claude Code · key claude-code-builder-9f71": the
   title says what the agent calls itself, the line what it came with. A notice says both in one
-  sentence (`told/1`).
+  sentence, the key first (`told/1`).
 
   The verb is the last word of the tool's name (`builder:document:read` reads, `:apply` changes,
   `:undo` undoes, `:create` makes, `:check` checks, `:delete` deletes); any other tool, or one that
@@ -46,7 +51,6 @@ defmodule MishkaAutomation.Hub.Asked do
   @workflow "automation.workflow"
   @drafts ["page", "layout", "error-page"]
   @most_own 80
-  @most_told 30
 
   @doc """
   The record a call's arguments name (under `"input"` or at the top level), as the moduledoc
@@ -125,7 +129,7 @@ defmodule MishkaAutomation.Hub.Asked do
 
   @doc """
   The sentence a card opens with, written in the site's default language, with the record's
-  title: "Claude Code wants to read the page "Home"".
+  title: "“Claude Code” wants to read the page “Home”".
   """
   @spec named(String.t(), map()) :: String.t()
   def named(tool, decision) do
@@ -178,7 +182,7 @@ defmodule MishkaAutomation.Hub.Asked do
 
   @doc """
   The sentence a card opens with in the editor open on its record, in the person's language:
-  "Claude Code wants to change this draft: “Add hero”".
+  "“Claude Code” wants to change this draft: “Add hero”".
   """
   @spec here(map()) :: String.t()
   def here(%{"tool" => tool} = decision) when is_binary(tool) do
@@ -232,7 +236,7 @@ defmodule MishkaAutomation.Hub.Asked do
   end
 
   @doc """
-  The name an agent gives itself, as every page and notice says it: one line, #{@most_own} letters at
+  The name an agent gives itself, as the line under a card says it: one line, #{@most_own} letters at
   most with "…" when it was longer, no "·", so nothing in it passes for the key beside it; nil for none:
   "Claude Code · key prices" reads "Claude Code key prices".
   """
@@ -251,7 +255,15 @@ defmodule MishkaAutomation.Hub.Asked do
 
   def own_name(_none, _most), do: nil
 
-  defp agent_label(decision), do: decision |> own_words() |> own_name()
+  defp agent_label(decision), do: decision |> own_words() |> quoted()
+
+  # A name of its own in a sentence of the hub's: short, in quotes, and with none inside that ends them.
+  defp quoted("" <> name) do
+    with "" <> own <- name |> String.replace(~r/["“”„«»]/u, " ") |> own_name(@most_told),
+         do: "“" <> own <> "”"
+  end
+
+  defp quoted(_none), do: nil
 
   # What the title calls the agent, as the agent wrote it.
   defp own_words(%{"app" => "" <> app}) when app != "", do: app
@@ -259,10 +271,10 @@ defmodule MishkaAutomation.Hub.Asked do
   defp own_words(_decision), do: nil
 
   @doc """
-  The sentence of a card's notice, `named/2` with what the agent came with right after its name, since
-  the bell shows only how it begins: "Claude Code (access key prices) wants to use “Create a post”",
-  "My helper (sign-in) wants to …", "Access key prices wants to …" for a key whose agent named no app.
-  The agent's name is #{@most_told} letters at most here and holds no bracket.
+  The sentence of a card's notice, `named/2` with what the agent came with in front, since the bell
+  shows only how it begins and what an agent calls itself may be long: "Key prices (“Claude Code”) wants
+  to use “Create a post”", "Key prices wants to …" for a key whose agent named no app, "Sign-in
+  (“My helper”) wants to …".
   """
   @spec told(map()) :: String.t()
   def told(%{"tool" => "" <> tool} = decision) do
@@ -271,48 +283,45 @@ defmodule MishkaAutomation.Hub.Asked do
   end
 
   @doc """
-  The agent and what it came with, as `told/1` begins and as a note it kept says who kept it, in the
-  site's default language: "Claude Code (access key prices)", "Access key prices"; nil when nothing
-  names it.
+  What an agent came with and what it calls itself, as `told/1` begins and as a note it kept says who
+  kept it, in the site's default language: "Key prices (“Claude Code”)", "Key prices"; nil when
+  nothing names it.
   """
   @spec came_as(map()) :: String.t() | nil
   def came_as(%{"via" => "key", "agent" => "" <> key} = decision) do
-    case name_told(decision["app"]) do
-      nil ->
-        plain("default", gettext_noop("Access key {$name}"), name: key)
-
-      app ->
-        plain("default", gettext_noop("{$app} (access key {$name})"), app: app, name: key)
-    end
+    "default"
+    |> plain(gettext_noop("Key {$name}"), name: key)
+    |> calling_itself(quoted(decision["app"]))
   end
 
   def came_as(%{"via" => "agent"} = decision) do
-    case name_told(decision["agent"]) || name_told(decision["app"]) do
-      nil -> plain("default", gettext_noop("An agent (sign-in)"), [])
-      name -> plain("default", gettext_noop("{$name} (sign-in)"), name: name)
-    end
+    "default"
+    |> plain(gettext_noop("Sign-in"), [])
+    |> calling_itself(quoted(decision["agent"]) || quoted(decision["app"]))
   end
 
   # A runner's agent, by the name of its client.
+  def came_as(%{"agent" => same, "app" => same}), do: own_name(same)
+
   def came_as(decision) do
-    case {name_told(decision["app"]), own_name(decision["agent"])} do
-      {app, same} when app == nil or same == nil or app == same -> app || same
-      {app, client} -> "#{app} (#{client})"
+    case {own_name(decision["agent"]), quoted(decision["app"])} do
+      {nil, app} -> app
+      {client, app} -> calling_itself(client, app)
     end
   end
 
-  defp name_told("" <> name), do: name |> String.replace(["(", ")"], " ") |> own_name(@most_told)
-  defp name_told(_none), do: nil
+  defp calling_itself(came_with, nil), do: came_with
+  defp calling_itself(came_with, own), do: came_with <> " (" <> own <> ")"
 
   @doc """
-  The `title` a card keeps, with the agent's name as `own_name/1` says it: a card from before titles
+  The `title` a card keeps, with the agent's name as a title says it now: a card from before titles
   did so is worded again from its `decision`, any other is as it stands. No query.
   """
   @spec titled(String.t(), map()) :: String.t()
   def titled(title, %{"card_class" => "hub", "tool" => "" <> tool} = decision) do
-    case own_words(decision) do
+    case agent_label(decision) do
       nil -> title
-      words -> if Handed.clean(words) == own_name(words), do: title, else: title(tool, decision)
+      label -> if String.contains?(title, label), do: title, else: title(tool, decision)
     end
   end
 

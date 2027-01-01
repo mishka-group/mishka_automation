@@ -154,7 +154,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
         sub={gettext("Press one to open it.")}
         foot={
           gettext(
-            "Today is the UTC day. What the hub itself offers, such as find_tools, is not counted."
+            "Today is the day on the site's clock. What the hub itself offers, such as find_tools, is not counted."
           )
         }
         empty={called_none(@record)}

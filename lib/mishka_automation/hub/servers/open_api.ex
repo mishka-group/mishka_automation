@@ -198,8 +198,7 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
         answer
 
       _stopped ->
-        {:error,
-         gettext("Its OpenAPI file takes too much memory or time to read, so it was stopped.")}
+        {:error, Description.too_much()}
     end
   end
 

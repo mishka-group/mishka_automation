@@ -268,10 +268,16 @@ SPDX-License-Identifier: Apache-2.0
     id={window_ids().bulk}
     title={bulk_title(@picked)}
     sub={bulk_sub(@picked)}
-    request_close={JS.push("bulk_cancel")}
+    request_close={Windows.ask_close(window_ids().bulk)}
     class="sm:w-[min(640px,calc(100vw-48px))]"
   >
-    <div :if={@picked && @picked.kind in ["lower_level", "move"]} data-testid="bulk-form">
+    <div
+      :if={
+        @picked && @picked.kind in ["lower_level", "move"] &&
+          Windows.open?(assigns, window_ids().bulk)
+      }
+      data-testid="bulk-form"
+    >
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
         id={bulk_form_id(assigns)}
@@ -279,13 +285,14 @@ SPDX-License-Identifier: Apache-2.0
         current_user={@current_user}
         submit={:external}
         defaults={bulk_defaults(@picked)}
+        notify_dirty={@picked.kind == "lower_level"}
       />
     </div>
     <:footer>
       <span class="flex-auto"></span>
       <button
         type="button"
-        phx-click="bulk_cancel"
+        phx-click={Windows.ask_close(window_ids().bulk)}
         data-testid="bulk-cancel"
         class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
       >
@@ -311,6 +318,7 @@ SPDX-License-Identifier: Apache-2.0
   <BulkBand.left_window work={@bulk_left} current_user={@current_user} />
 
   <span id={unpick_id()} hidden></span>
+  <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
   <Ask.window question={@question} />
   <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
 </div>

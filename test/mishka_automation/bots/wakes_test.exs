@@ -301,10 +301,25 @@ defmodule MishkaAutomation.Bots.WakesTest do
                          |> Ash.read!(opts(ctx))
                          |> Enum.map(& &1.id))
 
-      for action <- [:pause, :archive] do
-        assert {:error, %Ash.Error.Forbidden{}} =
-                 body |> Ash.Changeset.for_update(action, %{}, opts(ctx)) |> Ash.update()
-      end
+      assert {:error, %Ash.Error.Forbidden{}} =
+               body |> Ash.Changeset.for_update(:pause, %{}, opts(ctx)) |> Ash.update()
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               MishkaAutomation.archive_workflow(body, %{}, opts(ctx))
+    end
+
+    test "is archived with it and brought back with it, still the same row", ctx do
+      bot = bot!(ctx)
+      %{id: id} = Body.of(bot)
+
+      archived = MishkaAutomation.archive_bot!(bot, %{archive_note: "Not needed"}, opts(ctx))
+
+      assert %{id: ^id, state: :archived, archived_at: %DateTime{}, archived_reason: "Not needed"} =
+               Body.of(bot)
+
+      MishkaAutomation.restore_bot!(archived, opts(ctx))
+      assert %{id: ^id, state: state, archived_at: nil} = Body.of(bot)
+      assert state != :archived
     end
 
     test "shows no wake to a member of its project", ctx do

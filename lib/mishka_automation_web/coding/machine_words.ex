@@ -12,17 +12,17 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
 
   alias MishkaAutomation.Coding.Dispatch.Ready
   alias MishkaAutomation.Coding.Machines
-  alias MishkaAutomation.Coding.Machines.{Open, Steps}
+  alias MishkaAutomation.Coding.Machines.{Open, Price, Steps}
   alias MishkaAutomation.{CodingMachine, Plugins}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.Coding.{MachineChoices, TaskWords}
   alias MishkaAutomationWeb.{Design, Routes}
   alias MishkaAutomationWeb.Run.Words
-  alias MishkaAutomationWeb.Templates.RunRows
+  alias MishkaAutomationWeb.Templates.WorkflowParts
 
   @doc "What a page loads with a machine to say it."
   @spec loads() :: list()
-  def loads, do: [:state, :seen_at, :owner_text, :key_name, site: [:name]]
+  def loads, do: [:state, :seen_at, :owner_text, :priced_by_text, :key_name, site: [:name]]
 
   @doc """
   The pill of its state, as `MishkaAutomationWeb.Components.pill/1` draws one. An agent that a person
@@ -34,7 +34,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   def state(%{state: :connected, kind: :mcp, seen_at: at}) do
     case DateTime.diff(DateTime.utc_now(), at) < 60 do
       true -> entry(:ok, gettext("Connected"), "mk-pulse-g")
-      false -> entry(:ok, gettext("Last call {$when}", when: RunRows.ago(at)))
+      false -> entry(:ok, gettext("Last call {$when}", when: WorkflowParts.ago(at)))
     end
   end
 
@@ -63,7 +63,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
 
   @doc "Its line in the list: what it is and whose."
   @spec line(CodingMachine.t()) :: String.t()
-  def line(%{kind: :server}), do: gettext("Beside the CMS, as its own release")
+  def line(%{kind: :server}), do: gettext("The one server runner of its site, beside the CMS")
   def line(%{kind: :mcp, owner_text: nil}), do: gettext("MCP mode · a shared machine")
   def line(%{kind: :mcp, owner_text: name}), do: gettext("MCP mode · {$owner}", owner: name)
   def line(%{owner_text: nil}), do: gettext("A runner: nobody has to be there")
@@ -98,7 +98,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
         name: name,
         days: Machines.use_days(),
         count: count,
-        when: RunRows.ago(at)
+        when: WorkflowParts.ago(at)
       )
 
   @doc "What goes on when the key of `machine` is kept."
@@ -122,9 +122,10 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   def from(%{source: nil} = task), do: TaskWords.about(task)
   def from(%{source: source} = task), do: TaskWords.about(task) <> " · " <> source
 
-  @doc "What a task it took is: the factory's or a workflow's step."
+  @doc "What a task it took is: the factory's, a workflow's step, or a case on Evals."
   @spec work(MishkaAutomation.CodingTask.t()) :: String.t()
   def work(%{kind: :step}), do: gettext("Workflow step")
+  def work(%{kind: :eval}), do: gettext("Eval case")
   def work(_factory), do: gettext("Factory task")
 
   @doc "How today's tasks ended, the numbers that are not 0."
@@ -163,7 +164,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   def load(%{state: :not_paired}), do: gettext("its code ended")
 
   def load(%{state: state, seen_at: at}) when state in [:idle, :key_ended],
-    do: gettext("last seen {$when}", when: RunRows.ago(at))
+    do: gettext("last seen {$when}", when: WorkflowParts.ago(at))
 
   def load(%{state: :waiting} = machine), do: code_ends(machine)
 
@@ -199,10 +200,10 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   """
   @spec seen(CodingMachine.t()) :: String.t()
   def seen(%{seen_at: nil}), do: gettext("never")
-  def seen(%{kind: :mcp, seen_at: at}), do: RunRows.ago(at)
+  def seen(%{kind: :mcp, seen_at: at}), do: WorkflowParts.ago(at)
 
   def seen(%{seen_at: at} = machine),
-    do: if(open?(machine), do: gettext("now"), else: RunRows.ago(at))
+    do: if(open?(machine), do: gettext("now"), else: WorkflowParts.ago(at))
 
   @doc "The label of its agent, or its key once the agent's extension is gone."
   @spec agent(CodingMachine.t()) :: String.t()
@@ -410,6 +411,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
     do: [
       {gettext("Runs as"), gettext("Its own release, beside the CMS")},
       {gettext("Agents"), found(machine)},
+      {gettext("Its model"), model(machine)},
       {gettext("Signs in with"), gettext("The API keys of the site, never a personal login")},
       {gettext("How steps reach it"), gettext("Push: the engine sends a signed task")},
       {gettext("Sandbox"), boxes(machine)},
@@ -417,15 +419,53 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
     ]
 
   def facts(machine),
-    do: [
-      {gettext("Owner"), machine.owner_text || gettext("Nobody: a shared machine")},
-      {gettext("Agent"), agent(machine)},
-      {gettext("Signs in with"), signs_in(machine)},
-      {gettext("How steps reach it"), reached(machine)},
-      {gettext("When it is off"), off(machine)},
-      {gettext("When it may work"), MachineChoices.hours_text(machine.hours)},
-      {gettext("The runner"), version(machine)}
-    ]
+    do:
+      [
+        {gettext("Owner"), machine.owner_text || gettext("Nobody: a shared machine")},
+        {gettext("Agent"), agent(machine)}
+      ] ++
+        named(machine) ++
+        [
+          {gettext("Signs in with"), signs_in(machine)},
+          {gettext("How steps reach it"), reached(machine)},
+          {gettext("When it is off"), off(machine)},
+          {gettext("When it may work"), MachineChoices.hours_text(machine.hours)},
+          {gettext("The runner"), version(machine)}
+        ]
+
+  # The site hears nothing of the model of an agent that a person starts.
+  defp named(%{kind: :mcp}), do: []
+  defp named(machine), do: [{gettext("Its model"), model(machine)}]
+
+  @doc "The model the runner of `machine` names, what 1M tokens of it cost, and who says so."
+  @spec model(CodingMachine.t()) :: String.t()
+  def model(machine) do
+    case {Price.model(machine), Price.of(machine), Ready.model(machine)} do
+      {nil, _said, _listed} ->
+        gettext("Its runner names none yet")
+
+      {name, nil, nil} ->
+        gettext("{$model}. No price is known for it", model: name)
+
+      {name, nil, model} ->
+        gettext("{$model}: {$price} at most, by the price list",
+          model: name,
+          price: MachineChoices.price_text(model.price)
+        )
+
+      {name, said, _model} ->
+        who = machine.priced_by_text || gettext("a person")
+
+        if Price.free?(said),
+          do: gettext("{$model}: it costs nothing, says {$who}", model: name, who: who),
+          else:
+            gettext("{$model}: {$price}, typed by {$who}",
+              model: name,
+              price: MachineChoices.price_text(said),
+              who: who
+            )
+    end
+  end
 
   defp signs_in(%{kind: :mcp, key_name: name}) when is_binary(name),
     do: gettext("The key \"{$name}\" of the hub", name: name)

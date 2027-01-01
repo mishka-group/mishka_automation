@@ -105,7 +105,7 @@ defmodule MishkaAutomationWeb.Builder.AuditUndoTest do
     assert has_element?(view, "#step-chip-guard[aria-selected=true]")
 
     render_hook(view, "set_rail_tab", %{"tab" => "audit"})
-    audit_read(view)
+    settled(view)
 
     view
     |> element("[data-testid=audit-go][phx-value-id=two]")
@@ -113,14 +113,6 @@ defmodule MishkaAutomationWeb.Builder.AuditUndoTest do
 
     assert has_element?(view, "#step-chip-setup[aria-selected=true]")
     assert has_element?(view, "[data-testid=step-setup]")
-  end
-
-  # The Audit is a gervaz table: it keeps one newer read waiting behind the running one
-  # (`MishkaGervaz.Messages.start_read/3`), so the second `render_async/1` waits on the read the
-  # first one's answer started.
-  defp audit_read(view) do
-    render_async(view)
-    render_async(view)
   end
 
   test "Ask before them makes an agent a webhook starts ask, and its undo takes it back",

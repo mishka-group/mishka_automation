@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Spend.CapCard
-  alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Test.{AI, Leaving}
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.Decisions.{Press, ToolKey}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
@@ -277,6 +277,101 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
     assert length(deck_ids(view)) == 55
     refute has_element?(view, "[data-testid=deck-more]")
+  end
+
+  test "the second page of Expired holds each card once, in order, with one that ended meanwhile",
+       ctx do
+    now = DateTime.utc_now()
+    card = many_cards!(ctx, 60, &%{state: :expired, until: DateTime.add(now, -&1, :minute)})
+    {:ok, view, _html} = live(ctx.conn, @path <> "?tab=expired")
+    render_async(view)
+
+    first = deck_ids(view)
+    assert length(first) == 50
+    assert first == card |> ended_first() |> Enum.take(50)
+
+    late = clone!(card, %{state: :expired, until: now})
+    view |> element("[data-testid=deck-more]") |> render_click()
+
+    assert [newest | rest] = deck_ids(view)
+    assert newest == late.id
+    assert Enum.take(rest, 50) == first
+    assert [newest | rest] == ended_first(card)
+    assert length(rest) == 60
+    assert rest == Enum.uniq(rest)
+    refute has_element?(view, "[data-testid=deck-more]")
+  end
+
+  test "the second page of Waiting holds each card once, in order, without those that left meanwhile",
+       ctx do
+    now = DateTime.utc_now()
+    card = many_cards!(ctx, 60, &%{until: DateTime.add(now, 100 + &1, :minute)})
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+
+    first = deck_ids(view)
+    assert length(first) == 50
+    assert first == card |> waiting_first() |> Enum.take(50)
+
+    [answered, expired] = [Enum.at(first, 10), Enum.at(first, 20)]
+
+    MishkaAutomation.Wait
+    |> Ash.get!(answered, tenant: card.site_id, authorize?: false)
+    |> Ash.Seed.update!(%{state: :answered, answer: %{"answer" => "approved"}, answered_at: now})
+
+    MishkaAutomation.Wait
+    |> Ash.get!(expired, tenant: card.site_id, authorize?: false)
+    |> Ash.Seed.update!(%{state: :expired, until: now})
+
+    view |> element("[data-testid=deck-more]") |> render_click()
+
+    all = deck_ids(view)
+    assert all == Enum.uniq(all)
+    refute expired in all
+
+    # The answered one may still show its answer in its place for a moment.
+    waiting = List.delete(all, answered)
+    assert waiting == waiting_first(card)
+    assert length(waiting) == 58
+    refute has_element?(view, "[data-testid=deck-more]")
+  end
+
+  # `count` cards of one site, the first asked by a real run and the others like it, each with what
+  # `attrs` gives for its place.
+  defp many_cards!(ctx, count, attrs) do
+    run!(ctx, "Many", [ask("ask", "Approve a post")])
+
+    card =
+      MishkaAutomation.Wait
+      |> Ash.Query.filter(kind == :decision)
+      |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+      |> Ash.Seed.update!(attrs.(1))
+
+    Enum.each(2..count, &clone!(card, attrs.(&1)))
+    card
+  end
+
+  defp clone!(card, attrs) do
+    fields = Ash.Resource.Info.attribute_names(MishkaAutomation.Wait)
+
+    card
+    |> Map.take(MapSet.to_list(fields))
+    |> Map.delete(:id)
+    |> Map.reject(&match?({_field, %Ash.NotLoaded{}}, &1))
+    |> Map.put(:key, "ask-" <> Ecto.UUID.generate())
+    |> Map.merge(attrs)
+    |> then(&Ash.Seed.seed!(MishkaAutomation.Wait, &1, tenant: card.site_id))
+  end
+
+  defp ended_first(card), do: ids_by_end(card, :expired, :desc)
+  defp waiting_first(card), do: ids_by_end(card, :open, :asc)
+
+  defp ids_by_end(card, state, order) do
+    MishkaAutomation.Wait
+    |> Ash.Query.filter(kind == :decision and state == ^state)
+    |> Ash.read!(tenant: card.site_id, authorize?: false)
+    |> Enum.sort_by(& &1.until, {order, DateTime})
+    |> Enum.map(& &1.id)
   end
 
   test "approving a card answers it, picks the next one and offers to follow the run", ctx do
@@ -788,6 +883,47 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert {sent.answer_kind, sent.answer["lesson"]} == {:rejected, false}
   end
 
+  test "a typed answer is not left without asking: another card, a tab, a link", ctx do
+    for name <- ["Briefs", "More briefs"], do: run!(ctx, name, [brief("brief")])
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+
+    id = card_id(view)
+    typed = %{"form" => %{"answer" => %{"title" => "Spring", "count" => "3"}}}
+    view |> form("#question-#{id}-form", typed) |> render_change()
+    assert Leaving.armed?(view)
+
+    # The card that is open already loses nothing.
+    render_click(view, "pick", %{"id" => id})
+    render_async(view)
+    refute Leaving.asks?(view)
+    assert has_element?(view, "#question-#{id}-form input[value=Spring]")
+    assert Leaving.armed?(view)
+
+    [other] =
+      MishkaAutomation.Wait
+      |> Ash.Query.filter(state == :open and id != ^id)
+      |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+
+    for leave <- [
+          &render_click(&1, "pick", %{"id" => other.id}),
+          &render_click(&1, "tab", %{"tab" => "answered"}),
+          &Leaving.leave(&1, "/admin/dashboard/automation"),
+          &Leaving.leave(&1, @path <> "?card=" <> other.id, step: true, patch: true)
+        ] do
+      leave.(view)
+      assert Leaving.asks?(view)
+      render_click(view, "question_cancel", %{})
+      assert has_element?(view, "#question-#{id}-form input[value=Spring]")
+    end
+
+    render_click(view, "pick", %{"id" => other.id})
+    render_submit(view, "question_confirm", %{})
+    render_async(view)
+    assert has_element?(view, "#question-#{other.id}-form")
+    refute Leaving.armed?(view)
+  end
+
   test "a question with its own fields is answered through its gervaz form", ctx do
     run = run!(ctx, "Briefs", [brief("brief")])
     {:ok, view, _html} = live(ctx.conn, @path)
@@ -808,12 +944,19 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert reload_run(ctx, run).state == :waiting
 
     view
+    |> form(form, %{"form" => %{"answer" => %{"title" => "Spring", "count" => "3"}}})
+    |> render_change()
+
+    assert Leaving.armed?(view)
+
+    view
     |> form(form)
     |> render_submit(%{
       "form" => %{"answer" => %{"title" => "Spring sale", "count" => "3", "urgent" => "true"}}
     })
 
     assert unmarked(render(view)) =~ "The run goes on."
+    refute Leaving.armed?(view)
 
     answered =
       MishkaAutomation.Wait
@@ -828,22 +971,50 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
            }
   end
 
+  test "a date long past is asked about before the answer goes", ctx do
+    fields = [
+      %{"name" => "day", "type" => "date", "label" => "Day"},
+      %{"name" => "title", "type" => "string", "label" => "Title"}
+    ]
+
+    step = put_in(brief("brief"), ["settings", "form"], %{"fields" => fields})
+    run!(ctx, "Briefs", [step])
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    id = card_id(view)
+
+    send_day = fn day ->
+      answer = %{"day" => day, "title" => "Spring"}
+
+      view
+      |> form("#question-#{id}-form", %{"form" => %{"answer" => answer}})
+      |> render_submit()
+
+      render(view)
+    end
+
+    send_day.("2016-05-01")
+    assert has_element?(view, "#admin-question", words("Day: 2016-05-01"))
+    assert card!(ctx, id).state == :open
+
+    view |> form("#admin-question-dialog", %{}) |> render_submit()
+    assert card!(ctx, id).answer["answer"] == %{"day" => "2016-05-01", "title" => "Spring"}
+  end
+
   test "a card made elsewhere slides in with a toast, and one answered elsewhere leaves", ctx do
     run!(ctx, "First", [ask("ask", "Approve the first post")])
     {:ok, view, _html} = live(ctx.conn, @path)
     render_async(view)
 
     run!(ctx, "Second", [ask("ask", "Approve the second post")])
-    _ = render(view)
-    html = render(view)
+    html = view |> settled() |> render()
 
     assert unmarked(html) =~ "A new decision waits: Approve the second post"
     assert has_element?(view, "[data-testid=deck-card].mk-new", words("Approve the second post"))
 
     {:ok, [first | _]} = MishkaAutomation.deck_waiting(ctx.opts)
     {:ok, _} = MishkaAutomation.answer_wait(first, %{"answer" => "approved"}, ctx.opts)
-    _ = render(view)
-    _ = render(view)
+    settled(view)
 
     assert has_element?(view, "[data-settled=approved]", words("Approve the first post"))
     send(view.pid, {:settle, first.id})
@@ -864,8 +1035,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       _ = :trace.process(session, :new_processes, true, [:call])
 
       {:ok, view, _html} = live(ctx.conn, @path)
-      render_async(view)
-      _ = render(view)
+      settled(view)
 
       ref = :trace.delivered(session, view.pid)
       assert_receive {:trace_delivered, _pid, ^ref}
@@ -959,6 +1129,8 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     render_async(view)
     view |> element("[data-testid=decisions-rules]") |> render_click()
     rules = "[id^=rules-form] form"
+    assert has_element?(view, rules, "Built in, nobody changed it.")
+    refute has_element?(view, rules, "Set for this site.")
 
     view
     |> form(rules, %{"form" => %{"remind_after" => "15", "ends_after" => "4", "channels" => [""]}})
@@ -982,6 +1154,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
     assert %{ends_after: 4, channels: ["admin", "chat"]} =
              MishkaAutomation.Decisions.Settings.get(ctx.site.id)
+
+    view |> element("[data-testid=decisions-rules]") |> render_click()
+    assert has_element?(view, rules, "Set for this site.")
   end
 
   test "a site admin and a master with the site picked set how often a card reminds", ctx do
@@ -1054,6 +1229,11 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     {:ok, view, _html} = live(ctx.conn, @path)
     render_async(view)
 
+    asked = "[data-testid=chosen-wants] [data-testid=card-changes]"
+    assert has_element?(view, asked, "Plainer.")
+    name = MishkaAutomation.People.display(ctx.admin)
+    assert has_element?(view, asked, words("#{name} asked for changes"))
+
     for {rounds, button} <- [
           {"chosen-rounds", "chosen-changes"},
           {"phone-rounds", "phone-changes"}
@@ -1086,10 +1266,10 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       Ash.Seed.update!(wait, %{decision: decision})
       {:ok, view, _html} = live(ctx.conn, @path)
-      render_async(view)
 
       rows =
         view
+        |> settled()
         |> render()
         |> LazyHTML.from_fragment()
         |> LazyHTML.query("[data-testid=chosen-next] > li")
@@ -1570,6 +1750,79 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       end
     end
 
+    test "an approval's card says what its yes also lets through, on its page and on the run's, and one press does both",
+         ctx do
+      Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+      save = Tools.of("knowledge.save", ctx.site.id)
+      {:ok, _policy} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, save, :ask)
+      post = "<script>alert(1)</script> " <> String.duplicate("A litre. ", 200)
+
+      run =
+        run!(
+          ctx,
+          "One yes",
+          [
+            ask("ok", "Approve it"),
+            %{
+              "id" => "save",
+              "type" => "cms.tool_call",
+              "name" => "Save",
+              "settings" => %{
+                "tool" => "knowledge.save",
+                "args" => %{"title" => "Teapots", "text" => post}
+              }
+            }
+          ],
+          [%{"from" => "ok", "to" => "save"}]
+        )
+
+      view = open(ctx.conn)
+      {:ok, run_page, _html} = live(ctx.conn, "/admin/dashboard/automation/runs/" <> run.id)
+
+      for page <- [view, run_page] do
+        assert has_element?(page, "[data-testid=card-lets]", "This yes also lets through")
+        assert has_element?(page, "[data-testid=card-let]", "Knowledge: save")
+        assert has_element?(page, "[data-testid=card-let-lines]", "Title: Teapots")
+
+        assert has_element?(
+                 page,
+                 "[data-testid=card-let-whole] summary",
+                 "What it hands the tool"
+               )
+
+        assert has_element?(
+                 page,
+                 "[data-testid=card-let-whole]",
+                 String.trim(String.duplicate("A litre. ", 200))
+               )
+
+        refute has_element?(page, "[data-testid=card-lets] script")
+      end
+
+      # A publisher answers the approval, and never the card of the tool, which asks the run's person.
+      publisher =
+        create_user_with_permissions!(["admin:dashboard:automation:decision"],
+          site_id: ctx.site.id
+        )
+
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.project.id, user_id: publisher.id, role: :publisher},
+        ctx.opts
+      )
+
+      theirs = open(log_in(build_conn_for_host(), publisher))
+      assert has_element?(theirs, "[data-testid=card-let]", "Knowledge: save")
+      assert has_element?(theirs, "[data-testid=card-let-own]", "It asks on a card of its own.")
+      refute has_element?(theirs, "[data-testid=card-let-lines]")
+      refute render(theirs) =~ "Teapots"
+
+      view |> element("[data-testid=chosen-approve]") |> render_click()
+      render_submit(view, "question_confirm", %{})
+      drain()
+
+      assert MishkaAutomation.get_run!(run.id, ctx.opts).state == :succeeded
+    end
+
     test "a card kept with its tool's key in the title says the tool's name, wherever the page draws it",
          ctx do
       Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
@@ -1820,6 +2073,73 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert has_element?(view, "[data-testid=deck-tabs-waiting]", "1")
     end
 
+    test "the workflow pick tells one name apart, and offers an archived one only beside its cards",
+         ctx do
+      master =
+        create_admin("w#{System.unique_integer([:positive])}@example.com", nil, [
+          "admin:dashboard:automation:*"
+        ])
+
+      conn = log_in(build_conn_for_host(), master)
+      garden = MishkaAutomation.create_project!(%{name: "Garden"}, ctx.opts)
+      site = ctx.site.name
+      old = run!(ctx, "Order", [ask("ask", "Approve the old")])
+      view = open(ctx.conn)
+      approve(view)
+
+      MishkaAutomation.Workflow
+      |> Ash.get!(old.workflow_id, ctx.opts)
+      |> MishkaAutomation.archive_workflow!(%{reason: "Old"}, ctx.opts)
+
+      run!(ctx, "Order", [ask("ask", "Approve the first")])
+      assert offered(conn, @path) == ["Order · #{site}"]
+
+      answered = Index.address(%{"tab" => "answered"})
+      assert offered(conn, answered) == ["Order (archived) · #{site}", "Order · #{site}"]
+
+      assert offered(conn, Index.address(%{"tab" => "answered", "mine" => "1"})) ==
+               ["Order · #{site}"]
+
+      # The other tab of the same page, and an archived one named by an address.
+      view = open(conn)
+      assert offered(view) == ["Order · #{site}"]
+      view |> element("[data-testid=deck-tabs-answered]") |> render_click()
+      render_async(view)
+      assert offered(view) == ["Order (archived) · #{site}", "Order · #{site}"]
+
+      named = open(conn, Index.address(%{"workflow" => old.workflow_id}))
+      assert unmarked(render(named)) =~ "Order (archived) · #{site}"
+
+      run!(ctx, "Order", [ask("ask", "Approve the second")])
+      assert offered(conn, @path) == ["Order (2) · #{site}", "Order · #{site}"]
+
+      run!(%{ctx | project: garden}, "Order", [ask("ask", "Approve in the garden")])
+      shop = ctx.project.name
+
+      assert offered(conn, @path) ==
+               Enum.sort([
+                 "Order (2) · #{shop} · #{site}",
+                 "Order · #{shop} · #{site}",
+                 "Order · Garden · #{site}"
+               ])
+    end
+
+    # The workflows the deck's Workflow offers at `path`, or on the page `view` as it stands.
+    defp offered(%Plug.Conn{} = conn, path), do: conn |> open(path) |> offered()
+
+    defp offered(view) do
+      workflows = "[id^=search-select-deck-picks-form][id$=-workflow_id]"
+      view |> element(workflows) |> render_hook("relation_focus", %{"filter" => "workflow_id"})
+
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#{workflows} [role=option]")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
+      |> Enum.reject(&(&1 == "All workflows"))
+      |> Enum.sort()
+    end
+
     test "a deck narrowed to nothing says what it was narrowed by and leads back to every card",
          ctx do
       full = person!(ctx.site.id, ["admin:dashboard:*"])
@@ -1983,8 +2303,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   defp settle(view) do
     for id <- settling_ids(view), do: send(view.pid, {:settle, id})
     for id <- settling_ids(view), do: send(view.pid, {:folded, id})
-    render(view)
-    html = render_async(view)
+    html = view |> settled() |> render()
 
     # The next card came by itself: its moment of guard is over once the page's own message comes.
     for id <- chosen_ids(html), do: send(view.pid, {:card_guard_over, id})
@@ -2282,7 +2601,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       run!(ctx, "First", [ask("ask", "Approve the first post")])
       run!(ctx, "Second", [ask("ask", "Approve the second post")])
 
-      {:ok, view, _html} = live(ctx.conn, @path)
+      # The refusal's words ask to be shared, on a card of its own that names who holds the
+      # permission. The next one is the publisher's, whose role this person has in the project.
+      {:ok, view, _html} = live(log_in(build_conn_for_host(), ctx.admin), @path)
       render_async(view)
       [first_id, second_id] = deck_ids(view)
 
@@ -2324,6 +2645,96 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       send(view.pid, {:settle, first_id})
 
       assert_patch_kind(view, address("waiting", same_flow_id), :replace)
+    end
+
+    test "the next card is the one of the same run before another of its workflow", ctx do
+      run = run!(ctx, "Two asks", two_asks(), two_pipes())
+      start_run!(%{workflow_id: run.workflow_id}, ctx.opts)
+      drain()
+
+      view = open(ctx.conn)
+      first_id = card_of(view, run)
+      view = open(ctx.conn, address("waiting", first_id))
+      answer_without_settling(view)
+      drain_and_see(view)
+      send(view.pid, {:settle, first_id})
+
+      assert_patch_kind(view, address("waiting", card_of(view, run)), :replace)
+    end
+
+    test "a run that asks again a moment later gets its place back", ctx do
+      {view, run, other_id} = moved_on_too_early(ctx)
+      drain_and_see(view)
+
+      second_id = card_of(view, run)
+      assert_patch_kind(view, address("waiting", second_id), :replace)
+      render_async(view)
+      assert has_element?(view, "[data-testid=arrived-note][data-card='#{second_id}']")
+      assert has_element?(view, "[data-testid=chosen-approve][disabled]")
+
+      # A second press is no yes to it, and a press meant for the card that left is one to that card.
+      yes = &%{"card" => &1, "version" => Press.version(card!(ctx, &1))}
+      render_click(view, "approve", yes.(second_id))
+      assert card!(ctx, second_id).state == :open
+      render_click(view, "approve", yes.(other_id))
+      assert {card!(ctx, other_id).state, card!(ctx, second_id).state} == {:answered, :open}
+    end
+
+    test "a run that asks again leaves alone who pressed something meanwhile", ctx do
+      {view, _run, other_id} = moved_on_too_early(ctx)
+      view |> element("#card-#{other_id}") |> render_click()
+      render_async(view)
+      drain_and_see(view)
+
+      assert has_element?(view, "[data-testid=chosen-title]", "Approve another flow")
+    end
+
+    test "a run that asks again much later stays in the list", ctx do
+      {view, _run, other_id} = moved_on_too_early(ctx)
+      send(view.pid, {:let_run_go, other_id})
+      drain_and_see(view)
+
+      assert has_element?(view, "[data-testid=chosen-title]", "Approve another flow")
+      assert length(deck_ids(view)) == 2
+    end
+
+    defp two_asks,
+      do: [ask("one", "Approve the first step"), ask("two", "Approve the second step")]
+
+    defp two_pipes, do: [%{"from" => "one", "to" => "two", "on" => "approved"}]
+
+    # The first step of a run answered, and the page on another workflow's card before the run asks
+    # for its second.
+    defp moved_on_too_early(ctx) do
+      run = run!(ctx, "Two asks", two_asks(), two_pipes())
+      run!(ctx, "Other flow", [ask("ask", "Approve another flow")])
+
+      view = open(ctx.conn)
+      [first_id, other_id] = deck_ids(view)
+      answer_without_settling(view)
+      send(view.pid, {:settle, first_id})
+      send(view.pid, {:folded, first_id})
+      assert_patch_kind(view, address("waiting", other_id), :replace)
+      render_async(view)
+
+      {view, run, other_id}
+    end
+
+    defp drain_and_see(view) do
+      ref = watch_telemetry([LivePage.settled_event()])
+      drain()
+      assert_receive {_event, ^ref, _measurements, %{page: Index}}
+      settled(view)
+    end
+
+    defp card_of(view, run) do
+      open_ids =
+        MishkaAutomation.Wait
+        |> Ash.Query.filter(run_id == ^run.id and state == :open)
+        |> Ash.read!(authorize?: false, tenant: run.site_id)
+        |> Enum.map(& &1.id)
+
+      Enum.find(deck_ids(view), &(&1 in open_ids))
     end
 
     test "a master reads the next card's site, and a card of the same site comes before another site's",
@@ -2425,8 +2836,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       other = person!(ctx.site.id, ["admin:dashboard:*"])
       other_opts = [actor: other, tenant: ctx.site.id]
       {:ok, _} = MishkaAutomation.answer_wait(first, %{"answer" => "approved"}, other_opts)
-      _ = render(view)
-      _ = render(view)
+      settled(view)
 
       assert has_element?(view, "#row-#{first_id}[data-settled=approved]", "Approved")
       assert has_element?(view, "[data-testid=card-settled-pane][data-kind=approved]")
@@ -2457,8 +2867,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         [here, there] = for _window <- 1..2, do: live_deck(conn_of(ctx, unquote(who)))
 
         answer_without_settling(there)
-        _ = render(here)
-        _ = render(here)
+        settled(here)
 
         assert toasts(here) == [unquote(said)]
         refute unquote(said) in toasts(there)
@@ -2516,6 +2925,20 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       end
     end
 
+    test "Back asks over a typed Reject form", ctx do
+      run!(ctx, "First", [ask("ask", "Approve the first post")])
+      [card] = MishkaAutomation.deck_waiting!(ctx.opts)
+      {:ok, view, _html} = live(ctx.conn, address("waiting", card.id))
+      render_async(view)
+      view |> element("[data-testid=chosen-reject]") |> render_click()
+      refute Leaving.armed?(view)
+      view |> form("[id^=reject-form] form") |> render_change(%{"form" => %{"note" => "Too"}})
+
+      Leaving.assert_window_held(view, address("answered", nil), "[id^=reject-form] form",
+        patch: true
+      )
+    end
+
     defp close_reject(view) do
       _sent = render(view)
       render_click(view, "close_window", %{"id" => "reject-window"})
@@ -2533,8 +2956,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert second.id == second_id
 
       {:ok, _} = MishkaAutomation.answer_wait(second, %{"answer" => "approved"}, ctx.opts)
-      _ = render(view)
-      _ = render(view)
+      settled(view)
 
       assert has_element?(view, "#row-#{second_id}[data-settled=approved]")
       refute has_element?(view, "[data-testid=card-settled-pane]")
@@ -2671,8 +3093,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       {:ok, view, _html} = live(ctx.conn, @path <> "?card=" <> card)
 
       # Drawing the card again is a change the page hears while it reads: it reads once more.
-      render_async(view)
-      render_async(view)
+      settled(view)
       body = view |> element("[data-testid=chosen-body]") |> render() |> unmarked()
 
       assert has_element?(
@@ -2710,6 +3131,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
                ~s([data-testid=chosen-editor][href="#{link}"][target="_blank"][rel=noopener][aria-label="Open it in its editor, in a new tab"])
              )
     end
+
+    defp asked_ago!(card, hours),
+      do: Ash.Seed.update!(card, %{inserted_at: DateTime.add(DateTime.utc_now(), -hours, :hour)})
 
     defp agent_writes!(card, action, words) do
       card
@@ -2752,7 +3176,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
             {ctx.conn, ctx.admin},
             {log_in(build_conn_for_host(), master), master}
           ] do
-        card = hub_card!(ctx, %{"id" => Ecto.UUID.generate()}, person)
+        card = ctx |> hub_card!(%{"id" => Ecto.UUID.generate()}, person) |> asked_ago!(2)
         {:ok, view, _html} = live(conn, @path)
         render_async(view)
         assert has_element?(view, "#row-#{card.id}")
@@ -2777,6 +3201,13 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
                  "[data-testid=drawer-taken-back]",
                  "nobody can answer it any more"
                )
+
+        # When it was taken back, not when it was due an hour later.
+        assert has_element?(
+                 view,
+                 "[data-testid=drawer-taken-back]",
+                 words("It ended just now, after 2 h.")
+               )
       end
     end
 
@@ -2790,6 +3221,10 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
           question: "The buyer asks for $40 back.",
           asks: ["user:" <> ctx.admin.id]
         })
+
+      MishkaAutomation.Wait
+      |> Ash.get!(card.id, authorize?: false, tenant: ctx.site.id)
+      |> asked_ago!(2)
 
       :ok =
         MishkaAutomation.API.withdraw(
@@ -2806,6 +3241,14 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert html =~ "The order was cancelled"
       assert html =~ "Nobody has to answer it any more."
       refute html =~ "The call never ran"
+
+      view |> element("#lately-#{card.id}") |> render_click()
+
+      assert has_element?(
+               view,
+               "[data-testid=drawer-gone]",
+               words("It ended just now, after 2 h.")
+             )
     end
 
     test "names the call, never a run, in its reject form and its answers", ctx do
@@ -2865,6 +3308,27 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       view = link.(approved)
       assert unmarked(render(view)) =~ "Site: #{ctx.site.name}"
       assert deck_ids(view) == []
+
+      assert view |> element("[data-testid=card-of-another-site]") |> render() |> unmarked() =~
+               "This card belongs to #{ctx.site.name}. The list is of #{picked.site.name}, which you picked in the top bar."
+
+      # On All sites, on its own site, and for the site's own admin nothing is said of it.
+      card = hub_card!(ctx, %{"id" => Ecto.UUID.generate()}, ctx.admin)
+
+      for {who, site_id} <- [
+            {master, AdminSite.all()},
+            {master, ctx.site.id},
+            {ctx.admin, nil}
+          ] do
+        if site_id, do: :ok = AdminSite.keep(who, site_id)
+        {:ok, own, _html} = live(log_in(build_conn_for_host(), who), @path <> "?card=" <> card.id)
+        render_async(own)
+        assert has_element?(own, "[data-testid=chosen-card]")
+        refute has_element?(own, "[data-testid=card-of-another-site]")
+      end
+
+      :ok = AdminSite.keep(master, picked.site.id)
+      view = link.(approved)
       approve(view)
 
       rejected = hub_card!(ctx, %{"id" => Ecto.UUID.generate()}, master)

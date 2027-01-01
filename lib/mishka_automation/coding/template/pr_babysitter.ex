@@ -124,12 +124,12 @@ defmodule MishkaAutomation.Coding.Template.PrBabysitter do
   """
 
   @impl true
-  def sample_input do
-    %{
+  def sample_input(answers) do
+    GitHub.sample(answers, %{
       "action" => "created",
       "issue" => %{"number" => 12, "pull_request" => %{"url" => ""}},
       "comment" => %{"id" => 1, "body" => "Please round the price up."}
-    }
+    })
   end
 
   @impl true
@@ -297,7 +297,7 @@ defmodule MishkaAutomation.Coding.Template.PrBabysitter do
         "name" => gettext("Fix it"),
         "settings" =>
           github(answers, %{
-            "task" => String.trim(@task),
+            "task" => @task <> "\n" <> GitHub.pull_request_text(),
             "title" => gettext("Fix for") <> " {{steps.news.output.title}}",
             "from" => "{{steps.news.output.branch}}",
             "input" => [

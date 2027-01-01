@@ -380,8 +380,7 @@ defmodule MishkaAutomationWeb.HubRealTest do
         create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
 
       {:ok, _} = StandIns.set_tool_policy(admin, ctx.site.id, Tools.of(third), :never)
-      render(hub)
-      render_async(hub)
+      settled(hub)
 
       assert [_text, after_never] = held_back.()
       assert String.to_integer(after_never) == String.to_integer(before) + 1
@@ -476,8 +475,7 @@ defmodule MishkaAutomationWeb.HubRealTest do
     test "OAuth clients lists the agents signed in, and says whether agents may register", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       view |> element("[data-testid=hub-more-oauth]") |> render_click()
-      render_async(view)
-      render_async(view)
+      settled(view)
 
       drawer = text(view, "[data-testid=hub-drawer-oauth]")
       assert drawer =~ "Agents may register themselves Off"
@@ -624,8 +622,7 @@ defmodule MishkaAutomationWeb.HubRealTest do
     defp open_key_form(conn) do
       {:ok, view, _html} = open_hub(conn)
       view |> element("[data-testid=hub-head-automation\\.hub\\.new_key]") |> render_click()
-      render_async(view)
-      view |> render() |> LazyHTML.from_fragment()
+      view |> settled() |> render() |> LazyHTML.from_fragment()
     end
 
     defp form_value(html, name) do
@@ -799,21 +796,21 @@ defmodule MishkaAutomationWeb.HubRealTest do
   end
 
   describe "a day's numbers" do
-    test "say the day is UTC's on a client's and a server's page", ctx do
+    test "say today on a client's and a server's page", ctx do
       {:ok, client, _html} = live(ctx.site_admin_conn, Routes.hub_client_path(ctx.key.id))
       render_async(client)
       tiles = text(client, "[data-testid=hub-client-numbers]")
-      assert tiles =~ "Calls today (UTC)"
-      assert tiles =~ "today (UTC), before an outside action"
-      assert tiles =~ "nothing today (UTC)"
+      assert tiles =~ "Calls today"
+      assert tiles =~ "today, before an outside action"
+      assert tiles =~ "nothing today"
 
       server = server!(ctx, %{name: "Tracker"})
       {:ok, page, _html} = live(ctx.site_admin_conn, Routes.hub_server_path(server.id))
       render_async(page)
       tiles = text(page, "[data-testid=hub-server-numbers]")
-      assert tiles =~ "Calls today (UTC)"
-      assert tiles =~ "nothing yet today (UTC)"
-      assert tiles =~ "today (UTC), before an outside action"
+      assert tiles =~ "Calls today"
+      assert tiles =~ "nothing yet today"
+      assert tiles =~ "today, before an outside action"
     end
   end
 end

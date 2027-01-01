@@ -17,7 +17,7 @@ on. Every snippet below ran as a test before it was written here.
 | `MishkaAutomation.Test.AI` | a model provider on a local port that answers scripted turns (`stand_in!/1`), its rows on a site (`provider!/2`), and waits on a call's telemetry: no key, no network |
 | `MishkaAutomation.Test.Spend` | a budget, a call already paid for and what a site spent (`budget!/2`, `usage!/2`, `assert_spent/4`) |
 | `MishkaAutomation.Test.Engine` | `drain/1` runs the engine's queued jobs, `step_runs/2` reads what a run did, `crash_after_step/2` kills a run's job once its first step answered (a step run again) |
-| helpers of `Test.Case` | `automation_site/1`, `opts/1,2`, `plug_in/2,3`, `stub_net/1`, `watch_telemetry/1`, `queries/1` |
+| helpers of `Test.Case` | `automation_site/1`, `opts/1,2`, `plug_in/2,3`, `stub_net/1`, `watch_telemetry/1`, `settled/1`, `queries/1` |
 
 ## Set up the project's suite
 
@@ -219,6 +219,15 @@ only. A type whose step may be unable to run whoever lets it (what it calls is o
 with `cannot/2`: the engine then opens no card and the step fails with that sentence.
 `test/mishka_automation/trust/level_gate_card_test.exs` has a small type and each order of
 events.
+
+A type that asks by itself, as "Use a CMS tool" does for a tool that asks first, may let the yes of an
+approval before it count for that ask too (ADR 0061, point 6). It gives `covered/2`: the words and the
+mark its own card would have now, who answers that card and the `record` it changes, or nil when it
+would not ask or cannot tell. The approval's card says them under "This yes also lets through" to who
+could answer that card and may open that record, and names the tool alone to anyone else. After a yes
+of somebody who read them, `run/2` sees the mark as `context.yes`: the type compares it with what it
+would do now, and asks on its own card when they differ.
+`test/mishka_automation/engine/covered_writes_test.exs` has every case.
 
 What a step hands on is `output/0`, and what its settings add to it `outputs_of/1` (the fields an
 Extract step names): "+ Value from a step" offers both, and the Audit warns about a path neither
@@ -626,12 +635,12 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:event:write"` | `%{sources: []}` | sources of the Control room's log, each `%{key: :shop, label: "Shop"}` (with `word:` and `icon:` if wanted): the chip of the journal lines whose kind starts with `shop.` | `run/log_sources_test.exs` |
 | `"automation:people:tiles"` | `%{site_id:, numbers:, tiles: []}` | tiles for the top of People, each `%{key:, label:, value:}` (with `note:`, `icon:`, `tone:` if wanted), computed once a change for every reader | `people/tiles_test.exs` |
 | `"automation:spend:recorded"` | `%{usage:, site_id:}` | nothing: it is told each usage row once it is kept (`MishkaAutomation.Spend.record/1`), for a bill or an alert; it runs in the caller's process, so slow work goes to its own | `spend/record_test.exs` |
-| `"automation:ai:before_call"` | `%{kind:, request:, site_id:, job:, provider:, model:, fallback:, fall_back: nil, stop: nil}` | the data, its `request` maybe changed (a redaction, a policy), `fall_back: %{why: atom, said: sentence}` to send the call to the job's fallback (the budget gate at a warning line), or `stop: sentence` to refuse the call before it is sent (`MishkaAutomation.AI.Call`). Knowledge's calls pass here too: `kind` is `:embed` or `:rerank`, each text a message; a plugin that changes how many there are holds the call | `ai/call_test.exs`, `ai/budget_gate_test.exs`, `knowledge/spend_test.exs` |
+| `"automation:ai:before_call"` | `%{kind:, request:, site_id:, job:, provider:, model:, fallback:, fall_back: nil, stop: nil, call_stopped_by: nil}` | the data, its `request` maybe changed (a redaction, a policy), `fall_back: %{why: atom, said: sentence}` to send the call to the job's fallback (the budget gate at a warning line), or `stop: sentence` to refuse the call before it is sent (`MishkaAutomation.AI.Call`). Knowledge's calls pass here too: `kind` is `:embed` or `:rerank`, each text a message; a plugin that changes how many there are holds the call | `ai/call_test.exs`, `ai/budget_gate_test.exs`, `knowledge/spend_test.exs` |
 | `"automation:ai:after_call"` | `%{request:, answer:, site_id:}` | nothing: it reads each answered call (`MishkaAutomation.AI.Call.Answer`, its usage and `fell_back`); it runs in the caller's process | `ai/call_test.exs` |
 | `"automation:budget:held"` | `%{budget:, site_id:, spent:, share:}` | nothing: it hears the first call a budget stopped in its period, once for all nodes (`MishkaAutomation.AI.Hooks.BudgetGate`), for an alert; it runs in the caller's process | `ai/budget_gate_test.exs` |
 | `"automation:budget:near"` | `%{budget:, site_id:, spent:, share:}` | nothing: it hears the first call that reached a budget's warning line in its period, once for all nodes | `ai/budget_gate_test.exs` |
 | `"automation:models:test"` | `%{provider:, actor_id:, tested?: false}` | `tested?: true` once it ran the conformance test of the provider row (the AI folder's own runs it, `MishkaAutomation.AI.Hooks.ProviderTest`); nothing answering, "Test it" ends with "No plugin tests model providers now." It runs in the job of the `:conform` trigger | `ai/conformance_test.exs` |
-| `"automation:models:key_check"` | `%{kind:, wire:, base_url:, headers:, key:, checked: nil}` | `checked: :ok`, `{:refused, sentence}` or `{:error, sentence}` before a typed key or address is saved, `key` nil for an address that has none (the AI folder's own makes one listing call, `MishkaAutomation.AI.Hooks.KeyCheck`); a refusal or an error keeps the Provider page's key window from saving anything, and nothing answering seals the key unchecked. It runs in the page's process; never keep or log `key` | `ai/key_check_test.exs` |
+| `"automation:models:key_check"` | `%{kind:, wire:, base_url:, headers:, key:, checked: nil}` | `checked: :ok` (with `listed?: false` when the address gives no list of its models), `{:refused, sentence}` or `{:error, sentence}` before a typed key or address is saved, `key` nil for an address that has none (the AI folder's own makes one listing call, `MishkaAutomation.AI.Hooks.KeyCheck`); a refusal or an error keeps the Provider page's key window from saving anything, and nothing answering seals the key unchecked. It runs in the page's process; never keep or log `key` | `ai/key_check_test.exs` |
 | `"automation:ai:tool:before_call"` | `%{tool:, arguments:, site_id:, run_id:, step_id:, turn:, actor:, decision: :go}` | the data with `decision: {:refuse, sentence}` to refuse an agent step's tool call (the model is told the sentence) or `decision: :ask` to open a Tool review card first (`MishkaAutomation.AI.StepType.Agent.Tools`); it runs in the step's process | `scenarios/ai_agent_workflow_test.exs` |
 | `"automation:ai:agent:before_end"` | `%{text:, turns:, times:, site_id:, run_id:, step_id:, actor:, more: nil}` | the data with `more: sentence` to have an agent step's model read the sentence and go on before the step ends (`MishkaAutomation.AI.StepType.Agent.Turn`), inside the step's caps; `times` counts how often that was so, so end it yourself; one that raises holds nothing; it runs in the step's process | `scenarios/ai_agent_workflow_test.exs` |
 
@@ -1311,6 +1320,8 @@ module with `async: false`.
 
 - No sleeps, retries or longer timeouts: a test waits on a message, a telemetry event
   (`watch_telemetry/1`) or a sync call (`drain/0` runs the jobs in the test's process).
+- A page is never waited for by a count of renders: match the event you wait for, or call `settled(view)`,
+  which answers the page once no message waits in it and none of its reads runs.
 - A rule that must not touch the database proves it with `queries/1`, which answers the queries the
   test's own process made.
 - A row made with an actor is made as that person makes it, their permissions checked; the call

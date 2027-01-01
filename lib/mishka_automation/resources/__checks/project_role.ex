@@ -15,8 +15,8 @@ defmodule MishkaAutomation.Resources.Checks.ProjectRole do
       authorize_if {ProjectRole, role: :viewer, through: [:workflow]}
 
   `:through` is the path from the resource to the thing that belongs to the project: none for a
-  `MishkaAutomation.Workflow`, `[:workflow]` for a `MishkaAutomation.Version` or a
-  `MishkaAutomation.Run`, `[:run, :workflow]` for a `MishkaAutomation.StepRun` or a
+  `MishkaAutomation.Workflow` or a `MishkaAutomation.CodingTask`, `[:workflow]` for a
+  `MishkaAutomation.Version` or a `MishkaAutomation.Run`, `[:run, :workflow]` for a `MishkaAutomation.StepRun` or a
   `MishkaAutomation.Wait`, `[:from_workflow]` for a `MishkaAutomation.SavedTemplate`,
   `[:suite, :workflow]` for an example or a run of a workflow's eval suite and
   `[:run, :suite, :workflow]` for a result of one. It is a filter
@@ -134,7 +134,7 @@ defmodule MishkaAutomation.Resources.Checks.ProjectRole do
   defp member([:run, :suite, :workflow], roles),
     do: expr(exists(run.suite.workflow, is_nil(bot_id) and exists(project.members, ^held(roles))))
 
-  # A row of the project itself: a member, a saved template.
+  # A row of the project itself: a member, a saved template, a coding task.
   defp member(resource, roles) when is_atom(resource),
     do: expr(exists(project.members, ^held(roles)))
 

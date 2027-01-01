@@ -44,6 +44,22 @@ defmodule MishkaAutomation.Hub.DefaultRulesTest do
       assert %{risk: :permanent, default: :ask} = tool("hub_test:project:destroy")
       assert %{undo: "runtime:redirect:unarchive"} = library("runtime:redirect:destroy")
     end
+
+    test "a real delete beside an archive stays permanent: a workflow's, and its archive and its unarchive take each other back" do
+      archive = "automation:workflow:archive"
+      unarchive = "automation:workflow:unarchive"
+
+      assert %{risk: :change, undo: ^unarchive, risk_class: nil} = library(archive)
+      assert %{risk: :change, undo: ^archive} = library(unarchive)
+
+      assert %{risk: :permanent, default: :ask, undo: nil, risk_class: "delete"} =
+               library("automation:workflow:destroy")
+
+      # The rules of its resource: an archive asks first, and a delete is a person's.
+      assert %{rule: :ask} = tool(archive)
+      assert %{rule: :ask} = tool(unarchive)
+      assert %{rule: :person} = tool("automation:workflow:destroy")
+    end
   end
 
   describe "the default rules" do

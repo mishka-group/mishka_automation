@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Templates.EvalRuns do
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Templates.Helpers
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
@@ -121,11 +122,11 @@ defmodule MishkaAutomationWeb.Templates.EvalRuns do
       data-kept={@kept && "true"}
     >
       <span class={["text-[11.5px] text-[#3a382f]", Components.mono_font()]}>
-        {Calendar.strftime(@record.inserted_at, "%-d %b %H:%M")}
+        {Localized.datetime(@record.inserted_at, :MMMdHm)}
       </span>
       <span class="truncate font-semibold text-[#3a382f]">
         {Evals.why(@record.subject, @record.why)}
-        <span :if={@record.by} class="font-medium text-[#6f6d68]">· {name(@record.by)}</span>
+        <span :if={@record.by_text} class="font-medium text-[#6f6d68]">· {@record.by_text}</span>
       </span>
       <span class={["truncate text-[11.5px] text-[#5c5a54]", Components.mono_font()]}>
         {@record.model || gettext("Words alone")}
@@ -139,11 +140,6 @@ defmodule MishkaAutomationWeb.Templates.EvalRuns do
     </button>
     """
   end
-
-  defp name(%{email: email} = person) when not is_nil(email),
-    do: MishkaAutomation.People.display(person)
-
-  defp name(_person), do: ""
 
   defp cost(nil), do: gettext("not counted")
   defp cost(cost), do: "$" <> Decimal.to_string(Decimal.round(cost, 4))

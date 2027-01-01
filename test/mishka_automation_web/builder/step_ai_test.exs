@@ -25,7 +25,6 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   import MishkaCmsCore.Test.Text
 
   alias MishkaAutomation.AI.Builder.{Offers, Shelf}
-  alias MishkaAutomation.Builder.RowsMove
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.Repo
   alias MishkaAutomation.Settings.SiteLimits
@@ -128,9 +127,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
 
   # The page takes the change, saves it in a task, and saves again what came meanwhile.
   defp settings(view, workflow) do
-    render(view)
-    render_async(view)
-    render_async(view)
+    settled(view)
 
     {:ok, saved} =
       Ash.get(MishkaAutomation.Workflow, workflow.id, action: :read_any, authorize?: false)
@@ -351,7 +348,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       end)
 
       {:ok, page, _html} = live(ctx.conns.admin, path)
-      for _read <- 1..3, do: render_async(page)
+      settled(page)
       assert has_element?(page, "[data-testid=checks-versions-none]", "no version yet")
     end
 
@@ -766,6 +763,24 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       assert has_element?(view, "[data-testid=ai-step-inspector]", "20")
     end
 
+    test "an address typed as the picture is refused under its field and stops a publish", ctx do
+      for_each_person(ctx, fn conn ->
+        workflow = workflow!(ctx, "ai.generate")
+        view = open(conn, workflow)
+        type(view, %{"picture" => "https://pictures.example/cat.png"})
+
+        said = "It takes the id of a file of the media library, never an address."
+        assert text(view, "#" <> form_id(view, "step-setup")) =~ said
+        assert Enum.any?(wrong(ctx, workflow), &(&1.level == :error and &1.message =~ said))
+        assert Live.stage_state(%{id: workflow.id, actor: ctx.admin}) == :blocked
+
+        # A value of the run is judged as it runs.
+        type(view, %{"picture" => "{{input.id}}"})
+        refute text(view, "#" <> form_id(view, "step-setup")) =~ said
+        refute Enum.any?(wrong(ctx, workflow), &(&1.message =~ said))
+      end)
+    end
+
     test "a cap that caps nothing is kept as typed, said by the Audit, and stops a publish",
          ctx do
       for_each_person(ctx, fn conn ->
@@ -810,29 +825,27 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
                settings(view, workflow)["fields"]
     end
 
-    if RowsMove.moves?() do
-      test "the labels and the fields go up and down a place and are saved so, for both", ctx do
-        for_each_person(ctx, fn conn ->
-          workflow = workflow!(ctx, "ai.classify")
-          view = open(conn, workflow)
-          view |> element("[data-role=gervaz-move-down]:not([disabled])") |> render_click()
+    test "the labels and the fields go up and down a place and are saved so, for both", ctx do
+      for_each_person(ctx, fn conn ->
+        workflow = workflow!(ctx, "ai.classify")
+        view = open(conn, workflow)
+        view |> element("[data-role=gervaz-move-down]:not([disabled])") |> render_click()
 
-          assert [%{"key" => "question"}, %{"key" => "refund", "means" => "Money back"}] =
-                   settings(view, workflow)["labels"]
+        assert [%{"key" => "question"}, %{"key" => "refund", "means" => "Money back"}] =
+                 settings(view, workflow)["labels"]
 
-          type(view, %{"labels" => %{"0" => %{"key" => "other", "means" => "Something else"}}})
-          view |> element("[data-role=gervaz-move-up]:not([disabled])") |> render_click()
+        type(view, %{"labels" => %{"0" => %{"key" => "other", "means" => "Something else"}}})
+        view |> element("[data-role=gervaz-move-up]:not([disabled])") |> render_click()
 
-          assert ["refund", "other"] =
-                   Enum.map(settings(view, workflow)["labels"], & &1["key"])
+        assert ["refund", "other"] =
+                 Enum.map(settings(view, workflow)["labels"], & &1["key"])
 
-          fields = for name <- ~w(total date), do: %{"name" => name, "kind" => "text"}
-          workflow = workflow!(ctx, "ai.extract", %{"prompt" => "Read it", "fields" => fields})
-          view = open(conn, workflow)
-          view |> element("[data-role=gervaz-move-up]:not([disabled])") |> render_click()
-          assert ["date", "total"] = Enum.map(settings(view, workflow)["fields"], & &1["name"])
-        end)
-      end
+        fields = for name <- ~w(total date), do: %{"name" => name, "kind" => "text"}
+        workflow = workflow!(ctx, "ai.extract", %{"prompt" => "Read it", "fields" => fields})
+        view = open(conn, workflow)
+        view |> element("[data-role=gervaz-move-up]:not([disabled])") |> render_click()
+        assert ["date", "total"] = Enum.map(settings(view, workflow)["fields"], & &1["name"])
+      end)
     end
 
     test "the most letters of a text field are typed, kept as another is, and refused past 20,000",

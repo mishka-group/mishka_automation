@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   `nil` for a real run). A run of another workflow is ignored. `{:automation_level, level}`, sent
   by the Level drawer once it lowered the workflow, keeps the new level as the overlay's `level`,
   which the Level chip reads before the session's (`level/1`). The first message, `:opened`,
-  reads the newest run. A run that starts or ends
+  reads the workflow's level now and the newest run. A run that starts or ends
   answers `{:ok, overlay, :audit}`, so the Audit's "Never tried in the sandbox" and its runs card follow
   it without a reload.
 
@@ -68,15 +68,26 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
   require Ash.Query
 
-  alias MishkaAutomation.{AgentTurn, AssistantMessage, Run, StepRun}
+  alias MishkaAutomation.{AgentTurn, AssistantMessage, Run, StepRun, Workflow}
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Engine.{Errors, Needs, Sandbox}
   alias MishkaAutomation.Workflow.{Called, Definition, Draft}
   alias MishkaAutomationWeb.Builder.Document
+  alias MishkaAutomationWeb.Run.{Page, Words}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
 
   @ended [:succeeded, :failed, :cancelled, :skipped]
-  @step_run_fields [:id, :step_id, :type, :state, :recorded, :run_ms, :inserted_at, :finished_at]
+  @step_run_fields [
+    :id,
+    :step_id,
+    :type,
+    :state,
+    :outcome,
+    :recorded,
+    :run_ms,
+    :inserted_at,
+    :finished_at
+  ]
 
   @doc "The run topics of the editor's site: every site's for a master."
   @spec topics(map()) :: [String.t()]
@@ -85,18 +96,19 @@ defmodule MishkaAutomationWeb.Builder.Live do
   @doc "The overlay after `message`, or `:ignore`."
   @spec overlay(term(), map(), map()) :: {:ok, map()} | :ignore
   def overlay(:opened, overlay, %{id: id, actor: actor} = ctx) do
-    overlay = Map.put(overlay, :called, called(ctx))
+    {site_id, level} = stands_at(actor, id)
+    overlay = overlay |> Map.merge(of_document(ctx)) |> Map.put(:level, level)
 
     Run
     |> Ash.Query.filter(workflow_id == ^id)
     |> Ash.Query.sort(inserted_at: :desc)
     |> Ash.Query.limit(1)
-    |> Ash.read(actor: actor, tenant: site(actor, id))
+    |> Ash.read(actor: actor, tenant: site_id)
     |> case do
       {:ok, [run]} -> {:ok, drawn(overlay, run, actor)}
       _none -> {:ok, Map.merge(overlay, %{run: nil, steps: %{}})}
     end
-    |> then(fn {:ok, overlay} -> {:ok, Map.put(overlay, :wish?, wish?(actor, id))} end)
+    |> then(fn {:ok, overlay} -> {:ok, Map.put(overlay, :wish?, wish?(actor, id, site_id))} end)
   end
 
   def overlay(
@@ -124,7 +136,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
   # A "Run another workflow" step names another one: the cards say it by name.
   def overlay(:automation_called, overlay, ctx),
-    do: {:ok, Map.put(overlay, :called, called(ctx))}
+    do: {:ok, Map.merge(overlay, of_document(ctx))}
 
   # A rail tab drawn in this page that follows more than the page draws names itself once.
   def overlay({:automation_listens, {module, id}}, overlay, _ctx) when is_atom(module),
@@ -136,22 +148,27 @@ defmodule MishkaAutomationWeb.Builder.Live do
     :ignore
   end
 
-  # The names of the workflows the drawn steps run, one query and only when a step runs one.
-  defp called(%{token: token, actor: actor} = ctx) when is_binary(token) do
+  # What the cards of the steps say of the whole document: the names of the workflows they run, one
+  # query and only when a step runs one, and the people the workflow names to answer its cards.
+  defp of_document(%{token: token} = ctx) when is_binary(token) do
     case DocumentSession.fetch(token) do
       {:ok, %{document: document}} ->
-        document.nodes
-        |> Enum.map(&Called.of_node/1)
-        |> Enum.reject(&is_nil/1)
-        |> Enum.uniq()
-        |> Called.names(Document.site_of(ctx), actor)
+        %{called: called(document, ctx), answerers: Document.answerers(document)}
 
       :error ->
-        %{}
+        %{called: %{}, answerers: []}
     end
   end
 
-  defp called(_no_session), do: %{}
+  defp of_document(_no_session), do: %{called: %{}, answerers: []}
+
+  defp called(document, %{actor: actor} = ctx) do
+    document.nodes
+    |> Enum.map(&Called.of_node/1)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+    |> Called.names(Document.site_of(ctx), actor)
+  end
 
   # The talk with the assistant and the turns of its run, for the tab that asked. A tab that is
   # closed is not there to hear one, and the message ends here.
@@ -179,20 +196,17 @@ defmodule MishkaAutomationWeb.Builder.Live do
   # A message may wait for the assistant: the sentence a workflow was started with, or what a person
   # asked on the card of a changed answer. The page then opens on the Assistant tab, which sends it. One
   # query by the talk's index.
-  defp wish?(actor, id) do
-    site_id = site(actor, id)
-    is_binary(site_id) and AssistantMessage.waiting?(id, site_id, actor.id)
-  end
+  defp wish?(actor, id, site_id),
+    do: is_binary(site_id) and AssistantMessage.waiting?(id, site_id, actor.id)
 
-  # A master reads runs of the workflow's site; a site user of their own.
-  defp site(%{site_id: nil}, id) do
-    case Ash.get(MishkaAutomation.Workflow, id, action: :read_any, authorize?: false) do
-      {:ok, workflow} -> workflow.site_id
-      _gone -> nil
+  # The site of the workflow, whose runs a master reads too, and its level now: the session outlives
+  # its page, so the level it was opened at may be an old one.
+  defp stands_at(actor, id) do
+    case Ash.get(Workflow, id, action: :read_any, authorize?: false) do
+      {:ok, workflow} -> {workflow.site_id, workflow.level}
+      _gone -> {actor.site_id, nil}
     end
   end
-
-  defp site(%{site_id: site_id}, _id), do: site_id
 
   defp drawn(overlay, run, actor) do
     step_runs =
@@ -246,7 +260,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
          id: step_run.id,
          ids: ids[step_run.step_id],
          state: step_run.state,
-         time: MishkaAutomationWeb.Run.Page.took(step_run)
+         time: Page.took(step_run)
        }}
     end)
   end
@@ -396,8 +410,10 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
   @doc ~s(A drawn run's name: "Sandbox run #12" or "Run #12".)
   @spec run_name(map()) :: String.t()
-  def run_name(%{sandbox: true, number: n}), do: gettext("Sandbox run \#{$n}", n: n)
-  def run_name(%{number: n}), do: gettext("Run \#{$n}", n: n)
+  def run_name(%{sandbox: true} = run),
+    do: gettext("Sandbox run {$number}", number: Words.number(run))
+
+  def run_name(run), do: gettext("Run {$number}", number: Words.number(run))
 
   # A waiting run waits for a person when the step it waits at asks one: a step of the `:human`
   # kind, or one whose own card is open (an agent that asks before it uses a tool; one read, only
@@ -466,7 +482,8 @@ defmodule MishkaAutomationWeb.Builder.Live do
        when going in [:running, :waiting],
        do: :waiting
 
-  defp stands(%{state: state}, _run), do: state(state)
+  defp stands(%{state: state} = step_run, run),
+    do: if(Page.asks_again?(step_run, run), do: :waiting, else: state(state))
 
   defp state(:succeeded), do: :done
   defp state(:running), do: :running
@@ -538,9 +555,9 @@ defmodule MishkaAutomationWeb.Builder.Live do
   end
 
   @doc """
-  The workflow's autonomy level on the builder: the one it was lowered to on this page (the
-  overlay's `level`, `{:automation_level, level}` heard by `overlay/3`), else the one it opened at
-  (the session's `meta`); `nil` when neither says.
+  The workflow's autonomy level on the builder: the overlay's `level`, read as the page opens and
+  followed after it (`overlay/3`), else the one the session was opened at (its `meta`); `nil` when
+  neither says.
   """
   @spec level(map()) :: 1..4 | nil
   def level(%{overlay: %{level: level}}) when level in 1..4, do: level

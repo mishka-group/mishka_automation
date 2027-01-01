@@ -18,7 +18,8 @@ defmodule MishkaAutomation.Tools.Run do
   whether there are more, and only then are they counted. With `since` (an ISO 8601 time) it reads
   only the records made since then, with `older_than_days` only the ones older than that, and with
   `order` (`"newest"` or `"oldest"`) in that order; each goes by `inserted_at`, or by the time `by`
-  names: `updated_at`, or a public one of the resource.
+  names: `updated_at`, or a public one of the resource. `without` leaves out records by `id`, each
+  unless it was changed after its `at`.
 
   An update or a removal a person said yes to is held to the record as the card showed it: `seen`
   (`MishkaAutomation.Hub.Seen.of/2`) is compared with the record just read, and the write takes it
@@ -53,6 +54,7 @@ defmodule MishkaAutomation.Tools.Run do
           optional(:by) => String.t() | nil,
           optional(:older_than_days) => pos_integer() | nil,
           optional(:order) => String.t() | nil,
+          optional(:without) => [%{id: String.t(), at: DateTime.t()}],
           optional(:limit) => pos_integer()
         }
   @type answer ::
@@ -94,6 +96,7 @@ defmodule MishkaAutomation.Tools.Run do
            tool.resource
            |> Ash.Query.for_read(tool.action, args, opts)
            |> bounded(tool.resource, bounds),
+         query = without(query, tool.resource, Map.get(bounds, :without) || []),
          {:ok, read} <- query |> Ash.Query.limit(limit + 1) |> Ash.read(opts) do
       read |> listed() |> counted(query, limit, opts)
     end
@@ -156,6 +159,25 @@ defmodule MishkaAutomation.Tools.Run do
   defp older(query, time, days) do
     at = DateTime.add(DateTime.utc_now(), -days, :day)
     Ash.Query.filter(query, ^ref(time) < ^at)
+  end
+
+  # A resource that keeps no time of its last change leaves them out for good.
+  defp without(query, _resource, []), do: query
+
+  defp without(query, resource, left_out) do
+    case {Info.attribute(resource, :id), Info.attribute(resource, :updated_at)} do
+      {nil, _changed} ->
+        query
+
+      {_id, nil} ->
+        ids = Enum.map(left_out, & &1.id)
+        Ash.Query.filter(query, id not in ^ids)
+
+      {_id, _changed} ->
+        Enum.reduce(left_out, query, fn %{id: id, at: at}, query ->
+          Ash.Query.filter(query, id != ^id or updated_at > ^at)
+        end)
+    end
   end
 
   # Over the order the tool's own read has.

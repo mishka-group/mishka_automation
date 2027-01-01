@@ -234,7 +234,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
         />
       </header>
       <p class="m-0 mb-3 text-[12.5px] font-medium text-[#6f6d68]">
-        {reads_as(@record, @context.actor)}
+        {reads_as(@record)}
       </p>
       <p
         :if={Evals.every_case?(@record.subject)}
@@ -340,7 +340,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
         </dd>
       </dl>
       <p class="m-0 mt-3 text-[12px] font-medium text-[#6f6d68]">
-        {reads_as(@record, @context.actor)}
+        {reads_as(@record)}
       </p>
     </section>
     """
@@ -364,22 +364,20 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
   defp delete_text(_part),
     do: gettext("A suite of a part cannot be deleted. Change what it stops instead.")
 
-  # The reader is read as the person on the page, so a master is not readable by a site's people:
-  # the master sees their own name, the others that a master's account is read as.
-  defp reads_as(%{reader: %{email: _read} = reader}, _actor), do: reads_as_person(reader)
-  defp reads_as(%{reader_id: id}, %{id: id} = actor), do: reads_as_person(actor)
+  # The person it reads as, as the one who looks may read them: a master is "a master's account" to a
+  # site's people (`MishkaAutomation.People`).
+  defp reads_as(%{reader_text: name}) when is_binary(name) do
+    case name == MishkaAutomation.People.a_master() do
+      true ->
+        gettext("It reads as a master's account: it finds only what they may find.")
 
-  defp reads_as(%{reader_id: id}, _actor) when is_binary(id),
-    do: gettext("It reads as a master's account: it finds only what they may find.")
+      false ->
+        gettext("It reads as {$person}: it finds only what they may find.", person: name)
+    end
+  end
 
-  defp reads_as(_suite, _actor),
+  defp reads_as(_suite),
     do: gettext("It reads as nobody yet. Run it now to read as you.")
-
-  defp reads_as_person(person),
-    do:
-      gettext("It reads as {$person}: it finds only what they may find.",
-        person: MishkaAutomation.People.display(person)
-      )
 
   defp path(at, filters) do
     query =

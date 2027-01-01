@@ -54,7 +54,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, Windows}
   alias MishkaGervaz.Toast
 
   @impl true
@@ -81,6 +81,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
       |> WorkspaceCard.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach(params: [])
       |> Toast.attach()
       |> LivePage.follow(&(Topics.coding(&1) ++ Topics.hub_clients(&1)))
 
@@ -250,6 +251,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   def handle_info({:form_saved, :create, %TaskForm{} = saved}, socket),
     do: {:noreply, socket |> NewTask.made(saved) |> read()}
 
+  def handle_info({:site_picked, TaskForm, site_id}, socket),
+    do: {:noreply, NewTask.on_site(socket, site_id)}
+
   def handle_info({:form_saved, :create, %HostForm{host: host}}, socket),
     do: {:noreply, WorkspaceCard.added(socket, host)}
 
@@ -361,6 +365,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
       <NewTask.window tasking={@tasking} round={@form_round} user={@current_user} />
       <PullCard.drawer verb={@verb} />
       <WorkspaceCard.window hosting?={@hosting?} round={@form_round} user={@current_user} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

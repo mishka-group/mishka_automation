@@ -51,6 +51,8 @@ defmodule MishkaAutomation.Decisions.Card do
       checks, whose `back_to` is that step itself);
     * `rounds_used`: how many rounds of changes the run had, once it may be sent back no more;
       `rounds_text/1` says it where the button was;
+    * `changes`: on a card that asks again after "Ask for changes", the `note` of that answer and the
+      name of who wrote it (`by`, "A master" for a master);
     * `step_name`, `step_number`, `steps_total`, `workflow_id`, `workflow_name`, `project_name`
       and `run_number`: the from line, kept so a person who may answer the card but not read the
       workflow still reads where it comes from. The steps are the ones a person made on the run's
@@ -59,6 +61,11 @@ defmodule MishkaAutomation.Decisions.Card do
       step before it gave to a coding agent (`MishkaAutomation.Coding.Step.Session`);
     * `handed`: the mark of the values the step showed on the card, which it gets back with the
       answer (`MishkaAutomation.Resources.Changes.EmitWaitEnded`), so it runs only what was shown;
+    * `lets`: on the card of an approval step, what its yes lets through beside the run going on: each
+      step after it that would ask by itself (`step`), its `tool`, the `lines` its own card would say (`look` holds them whole),
+      their mark (`handed`), the `record` it changes and who answers that card (`answered_by`), so that
+      step asks no second time. Only who could answer that card and may open that record reads them
+      (`MishkaAutomation.Engine.CoveredWrites`);
     * `outside`: the prefix of the outside server (`MishkaAutomation.HubServer`) whose tools a yes
       runs, when it runs no other tool: the card ends when that server is removed
       (`MishkaAutomation.Hub.AskedCard.server_removed/1`);
@@ -66,6 +73,9 @@ defmodule MishkaAutomation.Decisions.Card do
       caller or an agent started it, and no "Answer the caller" step of it is done yet
       (`MishkaAutomation.Run.Answer`). The deck puts it before the cards nobody waits for
       (`MishkaAutomation.Resources.Calculations.DeckGroup`);
+    * `urgent`: true when the step that asks is set to Urgent
+      (`MishkaAutomation.StepType.Human`), kept as the wait's own column too. An input's or a model's
+      `"card"` never says it;
     * `sandbox_for`: on a card a sandbox try opened because its starter asked to answer people's
       steps themselves (`MishkaAutomation.StepType.Human.decision/4`), that person's id: the deck
       shows it to them alone and only they answer it.
@@ -126,6 +136,11 @@ defmodule MishkaAutomation.Decisions.Card do
 
     field :body, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=20000])"
 
+    field :picture, String.t(),
+      derives: "validate(optional=[string, max_len=1000])",
+      doc:
+        "The path of a picture of the site's own media library the card shows (`MishkaAutomation.StepType.Human`)."
+
     field :chips, list(),
       default: [],
       derives: "validate(list, max_len=8, each=[string, max_len=60])"
@@ -139,6 +154,11 @@ defmodule MishkaAutomation.Decisions.Card do
       sub_field :rows, list(struct()), structs: true do
         field :name, String.t(), enforce: true, derives: "validate(string, max_len=60)"
         field :value, String.t(), default: "", derives: "validate(string, max_len=20000)"
+
+        field :aside, boolean(),
+          derives: "validate(optional=[boolean])",
+          doc:
+            "Whether the card leaves it to its button, such as the id of a record it calls by its title."
       end
 
       field :on_card, boolean(),
@@ -169,6 +189,41 @@ defmodule MishkaAutomation.Decisions.Card do
       field :seen, map(),
         derives: "validate(optional=[map])",
         doc: "The marks of that record as the card shows it (`MishkaAutomation.Hub.Seen.of/2`)."
+    end
+
+    sub_field :lets, list(struct()), structs: true do
+      field :step, String.t(), enforce: true, derives: "validate(string, max_len=40)"
+      field :tool, String.t(), enforce: true, derives: "validate(string, max_len=200)"
+
+      field :name, String.t(),
+        enforce: true,
+        derives: "validate(string, max_len=120)",
+        doc: "The tool by the name the Library gives it."
+
+      field :lines, String.t(), default: "", derives: "validate(string, max_len=20000)"
+
+      sub_field :look, struct() do
+        field :label, String.t(), enforce: true, derives: "validate(string, max_len=60)"
+
+        sub_field :rows, list(struct()), structs: true do
+          field :name, String.t(), enforce: true, derives: "validate(string, max_len=60)"
+          field :value, String.t(), default: "", derives: "validate(string, max_len=20000)"
+
+          field :aside, boolean(),
+            derives: "validate(optional=[boolean])",
+            doc:
+              "Whether the write's lines leave it to the whole, as `aside` of the card's own look."
+        end
+      end
+
+      field :handed, String.t(), enforce: true, derives: "validate(string, max_len=130)"
+
+      field :record, String.t(),
+        derives: "validate(optional=[string, max_len=200])",
+        doc:
+          "The id of the record it changes, read before somebody is shown the write; empty when it has none of its own."
+
+      field :answered_by, list(), default: []
     end
 
     sub_field :next, list(struct()), structs: true do
@@ -216,6 +271,12 @@ defmodule MishkaAutomation.Decisions.Card do
     field :job_path, String.t(), derives: "validate(optional=[string, max_len=200])"
     field :may_send_back, boolean(), default: false, derives: "validate(boolean)"
     field :rounds_used, integer(), derives: "validate(optional=[integer])"
+
+    sub_field :changes, struct() do
+      field :note, String.t(), enforce: true, derives: "validate(string, max_len=2000)"
+      field :by, String.t(), derives: "validate(optional=[string, max_len=200])"
+    end
+
     field :level_gate, boolean(), default: false, derives: "validate(boolean)"
 
     field :review, String.t(),
@@ -243,6 +304,10 @@ defmodule MishkaAutomation.Decisions.Card do
     field :answers_chat, boolean(),
       derives: "validate(optional=[boolean])",
       doc: "Whether the yes says something in the chat whose message started the run."
+
+    field :urgent, boolean(),
+      derives: "validate(optional=[boolean])",
+      doc: "Whether its step says that it is urgent."
 
     field :sandbox_for, String.t(),
       derives: "validate(optional=[string, max_len=40])",
@@ -303,6 +368,12 @@ defmodule MishkaAutomation.Decisions.Card do
       {:error, errors} -> {:error, errors}
     end
   end
+
+  # The level the gate went by: the run's, or its workflow's of now when that is lower.
+  defp level(%{level_at_start: own, workflow: %{level: now}}) when is_integer(now),
+    do: min(own || 2, now)
+
+  defp level(run), do: run.level_at_start || 2
 
   @called [:webhook, :bot]
 
@@ -614,7 +685,7 @@ defmodule MishkaAutomation.Decisions.Card do
       gettext_noop(
         "This bot is at level {$level}, and at this level a person looks at each thing it was asked before it wakes."
       ),
-      level: run.level_at_start || 2
+      level: level(run)
     )
   end
 
@@ -624,7 +695,7 @@ defmodule MishkaAutomation.Decisions.Card do
       gettext_noop(
         "This workflow is at level {$level}, and at this level this step waits for a person before it runs."
       ),
-      level: run.level_at_start || 2
+      level: level(run)
     )
   end
 
@@ -1154,11 +1225,22 @@ defmodule MishkaAutomation.Decisions.Card do
 
   @doc """
   What changed since `card` was asked, for whoever decides it now: the line it was drawn again with
-  (`MishkaAutomation.Hub.AskedCard.look_again/1`). Nil for a card that is as it was asked, and once
-  it ended.
+  (`MishkaAutomation.Hub.AskedCard.look_again/1`), or how many things wait for its one answer by now
+  (`MishkaAutomation.Arrivals`). Nil for a card that is as it was asked, and once it ended.
   """
   @spec since(map() | nil) :: String.t() | nil
   def since(%{state: :open, decision: %{"since" => "" <> since}}), do: since
+
+  def since(%{state: :open, decision: %{"waiting" => count}}) when is_integer(count),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{{$count} waits for this answer now.}}\n* {{{$count} wait for this answer now.}}"
+        ),
+        count: count
+      )
+
   def since(_as_asked_or_ended), do: nil
 
   @doc """

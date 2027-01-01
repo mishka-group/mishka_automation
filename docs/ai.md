@@ -6,7 +6,7 @@ ADR 0041 (AI is one folder behind installer events), 0042 (a provider is a row, 
 connection, a job names a model), 0043 (an agent is one step, one piece a turn), 0044 (a tool call
 runs once) and 0045 (a held call waits). What each fence keeps out:
 [ai-security-review.md](ai-security-review.md). For a site owner:
-[the illustrated guide](artifacts/ai-steps-guide/index.html).
+[the AI steps in the guide to every step](artifacts/guides/04-steps/index.html#ai).
 
 | I want to | Read |
 |---|---|
@@ -40,7 +40,15 @@ list waits in "Add a model" on the provider's page, searchable and 20 a page
 (`MishkaAutomation.ProviderCatalogModel`), beside a model added by its id; "Add and test it" tests
 that model alone (`ModelProvider.testing_models`) and no job may take it until it passes. Pressed
 again for a model that did not pass, it tests that model again. A model added by hand is removed in
-its drawer; one a job uses or falls back to is refused, naming the job (`Model :remove`).
+its drawer; one a job uses or falls back to, or a step of a workflow names, is refused, naming them
+(`Validations.ModelUnused`).
+
+A kind at an address (`needs: :address` or `:both`) may be added again and again: its page under the kind's key adds the
+next one, under a name of its own (it follows the address, `Settings.ProviderKeyForm.named/2`). So a provider is never
+looked up by its kind: a step and a job name the model's row, Knowledge names the provider's slug, a usage row its
+`provider_id` (`Spend.Page.own/3`). "Remove this provider" (`Settings.Providers.remove/2`) takes such a one away with its
+models when no job, step or Knowledge setting uses it; its usage rows and its key's connection stay. A hosted provider is
+turned off instead.
 
 A provider's limits (its Limits tab) are developer options: a provider plugin gives its own
 defaults with `limits:` (`rpm`, `tpm`, `cap`, `at_cap`, `timeout`, `tries`), each one left out is
@@ -258,8 +266,8 @@ model call, Knowledge's embeds, reranks and recordings among them, is checked be
 3. `MishkaAutomation.Spend.Gate` (pure) takes the tightest budget: under its warning line the
    call goes; at the line it moves to the job's fallback when the budget (`at_limit: :cheaper`),
    the job
-   (`cheaper_at_warning`: on for `default` and `fast_cheap`, off for writing, hardest and the
-   judge) and the workflow's budget allow it, and the answer says "The cheaper model was used: …
+   (`cheaper_at_warning`: on for `default` and `fast_cheap`, off for writing, hardest, the
+   judge, the assistant and `what_changed`) and the workflow's budget allow it, and the answer says "The cheaper model was used: …
    is at 85%." in `fell_back.said` for the step's log; at the cap, or when this call would pass
    it, `stop` is "Held: … is spent." and nothing reaches the provider. A budget may also hold one
    run: `per_run` dollars (what the run spent, one more query only when a budget sets it, with
@@ -358,8 +366,14 @@ budget of a group (One run links the group in the builder), a
 provider whose cap stops its steps, a plugin that failed, a sandbox run (`MishkaAutomation.ask/1`
 among them), and a call that may cost more than the whole cap ("Stopped: this call could cost
 $10.24, more than the site's budget of the month holds in all ($1.00). …"). Such a step is not tried
-again, whatever its retry policy says (`MishkaAutomation.Spend.Gate.refusal?/1`), and One run links the
-budget or the provider's Limits that refused it, for a person who may read them.
+again, whatever its retry policy says: the call answers `t:MishkaAutomation.AI.Call.final/0` beside its
+sentence, so it holds for a site of any language. The row of the step keeps what stopped its call
+(`StepRun.call_stopped_by`, `t:MishkaAutomation.Spend.Gate.call_stopped_by/0`): a budget's or a provider's id,
+with the limit of a run it reached, or the group's key. By it One run and the assistant link the budget, the
+provider's Limits or the group, for a person who may read them, and a trial of an example says that a budget
+stopped it instead of calling the example wrong. A row from before it was kept is read by its sentence, which
+only a site in English wrote so. A plugin that stops a call may name what did it, `call_stopped_by` beside
+`stop`; without it the row keeps an empty map.
 
 A waiting run takes one of its workflow's runs at once, as one that waits for a person does. It ends
 when a person stops it, or when its group's own time limit passes. One run names what holds it and
@@ -442,7 +456,9 @@ call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `w
 
 The shared settings: `job` (`default`) or `model_id`, `effort`, `instructions`, `max_tokens` (1024,
 also the budget gate's worst case for the call) and `skills` (`AI.StepType.CallFields`), and
-`prompt` (`{{path}}` placeholders, `AI.StepType.PromptFields`) where the author writes it. Beside a
+`prompt` (`{{path}}` placeholders, `AI.StepType.PromptFields`) where the author writes it. Generate,
+Extract and Classify also take a `picture`, the id of a file of the site's media library
+(`AI.StepType.PictureFields`, "A picture it looks at" below). Beside a
 `prompt` stand `notes` and `keep`, both off unless set ("Notes and lessons before, a note after"
 below). Every output also holds `model`,
 `fell_back` (nil or `%{"from", "why", "said"}`), `usage` (tokens and the cost in dollars, every call of
@@ -461,6 +477,13 @@ the step added up) and `card`.
   prompt, the same bytes in every run (so the prompt cache reads them); the prompt, filled from
   the run, is the one user message. Words sent to a model carry no gettext bindings (no bidi
   marks).
+- **A picture it looks at** (`AI.Picture`): with `"picture" => "{{input.id}}"` the file is read from the
+  site's media library as the run's person and sent before the words. It is an id and never an
+  address, so no text of a run makes the server get something. What goes is the copy of at most 1,920
+  pixels the CMS keeps, without its metadata; a picture with no such copy goes as it is up to 5 MB.
+  Only a model that reads pictures is asked (ability `pictures`, from `llm_db`): the Builder offers no
+  other, the to-do list says it before a publish, and a call goes on to the job's fallback. The budget
+  gate counts 5,000 tokens for it. A coding agent is handed none.
 - **Typed output** goes as the output format. An extract step's fields become a JSON schema the
   call sends as is (`AI.Call` takes a map as `schema` and hands the answer back as written), and the
   task names each field too, with its kind, its help and its choices, since a provider may hold an
@@ -897,8 +920,8 @@ another extension's step type may name one too):
   the line over the list and a press say why. The Library has one search for its three tabs, kept
   by the builder. `AI.Hooks.Library` adds the tabs on `"builder:components"`; the step's own chips
   are the other way.
-- The fields of `ai.extract` and the labels of `ai.classify` go up and down a place with
-  mishka_gervaz 0.0.17 (`Builder.RowsMove`, #289).
+- The fields of `ai.extract` and the labels of `ai.classify` go up and down a place
+  (`movable true` in the form) and are saved in the order they stand.
 - A cap that caps nothing is refused by the type's settings struct (`max_cost` is more than 0, the
   other caps start at 1): what is typed stays in the draft, the Audit says it on the field, and a
   publish stops.
@@ -952,6 +975,9 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
   the AI steps list their calls under it (`MishkaAutomationWeb.AI.Run.Calls`, a `:panel` part of the
   area `cost`): a row for each candidate and the judge of `ai.compare` (told apart by the usage
   row's `job`), for each turn of `ai.agent`, and for each call of the others, twenty at a time.
+- **What a coding agent told** (`MishkaAutomation.Coding.Dispatch.Told`) is a usage row of the kind `:agent`, of the
+  step run that asked for its task and of the run's workflow, so the step's row, the run and the budgets count it
+  once. When a task told no cost, its step says "not told" and not $0.00.
 - **No known price is said, never shown as free** (`MishkaAutomation.Spend.Words`, on every page
   that prints a model's cost, and in a step's output, Log and card): "no price" when none of the
   calls has one, "$0.03+" when some have none (`cost_from` `:none`, `:partial`). The usage of such a
@@ -1034,10 +1060,10 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
   The run is the workflow's owner's, so the draft post is made as the owner, who needs the right to
   write posts. A call with no `url` starts nothing and answers what is missing. Whoever may call the
   address may spend the workflow's budget: keep the trigger's signature check on.
-- **Its level.** Like every template it starts at level 1, where each step that reads, asks a model or
-  changes something waits for a person (`Trust.Gate.kind/1`; Keep its words and Shorten the title steer
-  only, and never ask). From
-  level 2 the page is read alone and the one approval covers the draft post.
+- **Its level.** It starts at level 2, since its approval stands before the one thing it changes
+  (`Template.StartLevel`): the page is read alone and the one approval covers the draft post. At level 1
+  each step that reads, asks a model or changes something waits for a person (`Trust.Gate.kind/1`; Keep
+  its words and Shorten the title steer only, and never ask).
 
 ### Answer from notes (`ai.answer`, #313)
 
@@ -1138,8 +1164,9 @@ ends with `Template.Parts`. The model never acts: what it writes reaches a fixed
 |---|---|---|---|
 | Comment moderation (`moderate_comments`) | a new Blog comment that is pending | sorts it: fine, spam, needs a person | the tools' own cards; one it is not sure of tells the person |
 | Weekly newsletter draft (`newsletter_draft`) | a schedule | writes the posts since the last issue it sent as an email | Approve, Ask for changes, Reject, then the email |
-| Refresh an old post (`refresh_post`) | a schedule | writes the oldest post again, with what it changed and what to check | the card of the blog's tool, with the new text on it |
+| Refresh an old post (`refresh_post`) | a schedule | writes the oldest post again, with what it changed and what to check | the card of the blog's tool, with the new text on it. After a no the post is left out until somebody changes it |
 | Translate new docs pages (`translate_docs`) | a published docs section | translates the title, then the page | saved as a draft |
+| Describe new images (`describe_images`) | an image uploaded without a description | looks at it and writes its alt text | Approve, Ask for changes, Reject on a card that shows the image, then its description in the media library |
 | Weekly site audit (`site_audit`) | a schedule | puts what the checks found in order | nobody: it only sends the report |
 | Tag new tickets (`tag_tickets`) | the help desk's webhook | picks a topic of the words given, the language, the urgency | "not sure" writes no tag and tells the person |
 | Release notes (`release_notes`) | GitHub's webhook for a new tag | writes them from the commits | Approve, Ask for changes, Reject, then a draft release |
@@ -1156,8 +1183,7 @@ ends with `Template.Parts`. The model never acts: what it writes reaches a fixed
 - **Recorded on a real model:** `ai/ready_recorded_test.exs` replays each on `deepseek-v4.1-flash`
   with a short and a long input (the ticket with six), and holds the shape and the facts of the answer.
 - **Not offered yet:** Issue to pull request (a coding agent, #24), Support triage and Answer from the
-  docs (a chat bot, #22), the four of a shop (no shop extension), Describe new images (no AI step reads a
-  picture) and Find flaky tests (no step reads a build's results).
+  docs (a chat bot, #22) and the four of a shop (no shop extension).
 
 ## The three "Second brain" templates (#317)
 
@@ -1181,6 +1207,10 @@ Knowledge steps, so everything in them can be changed in the Builder.
   (`StepType` `need/0`, `AI.Template.ModelKey`), as the email step does with the mail provider and the
   message step with a channel, so each template with such a step has it, one a person saved too. The
   gallery's card and the setup window say it and lead to where it is set.
+- **A job with no model has a stand-in picked already.** "Use" and "Set up step by step" ask which job
+  does its work: Default when a model answers it, else the first job that has one, with "Leave it, a
+  model comes later" last. For a step that looks at a picture only the jobs whose model reads pictures
+  are offered. With none to offer nothing is asked, and the need says why.
 - **The model writes the summary and the tags once.** Keep a note takes them with the link from the run
   (`docs/knowledge.md`), so the note is not summarized a second time when it is indexed.
 - **A page, a transcript and a note are data:** each stands between fences (`AI.Fence`) and no step
@@ -1237,13 +1267,38 @@ MishkaAutomation.ask(%{
   their notebook (#312). A run shows its input to whoever may read the site's runs, so a private
   question makes no draft and no run: the same step runs at once in a task of its own, and only its
   usage row is kept, with no run on it (`run_id` is nil). It counts in the site's budget and the
-  person's, not in a project's. One that is late goes on and is still counted. With
+  person's, not in a project's, and the row names the job it was asked for, also when `default` or a model
+  named by itself answered. One that is late goes on and is still counted. With
   `by_itself: true` nobody pressed anything for it, so only the keys for runs that start by
   themselves are used.
   It may name its model (`model_id`) and carry the skills it is asked with as they stand
   (`skills`, `t:MishkaAutomation.Skills.live/0`), which is how a skill's draft is tried.
 - **It waits** in the caller's process and the engine's queue does the work, so never call it inside
   a database transaction or in a LiveView's own process: use `start_async/3`.
+
+## The note of what changed
+
+A "What changed" field lets a model write its text: the spark at the foot of the box compares the two versions
+and fills the field, and the person reads it, changes it and saves it, or not. The publish window of a workflow
+has it.
+
+- **`MishkaAutomation.ChangeNote`** knows no kind of record: the caller hands it the lines of what differs, and it
+  answers one or two plain sentences of at most 160 letters in the language of the page. It is a private question
+  on the job `what_changed` (low effort, falls to `default`), so its usage row names that job.
+- **`Builder.PublishNote.Writer`** is the caller of a publish. It checks at each press that the person may publish
+  the workflow, and reads what the window lists (`Builder.Publishing.changed_fields/2`), with the values hidden
+  that a run's data hides. A first version is told by its name, its starts and its steps; a draft with nothing
+  new asks no model.
+- **`MishkaAutomationWeb.ChangeNoteWriter`** draws the bar inside a gervaz text area whose field says
+  `extra fn state -> %{writer: state.defaults[:writer]} end`. Another "What changed" field needs that line, a
+  `writer` in its form's defaults and a function that answers `{:ok, text}` or `{:error, sentence}`.
+- **Which model:** the job's, in Settings, Models and providers. The gear beside the spark picks another of the
+  site's models for the open window. "Always this model for "What changed"" under the jobs takes the gear away, and
+  the server asks the job's whatever the page names (`Settings.NoteModel`).
+- **It costs the window three queries** after it is drawn, and no model call before the press. With no model,
+  Automation off or the site's or the person's budget spent, the spark is pale and its tooltip says why.
+
+Tests: `change_note_test.exs`, `builder/change_note_test.exs`.
 
 ## The assistant of the workflow builder (#323)
 
@@ -1274,6 +1329,9 @@ A person says what they want about a workflow, and one message changes its draft
   2,000 letters, and the step chosen on the canvas (`about:`), which "this step" means. At a limit it
   ends `stopped` and says which one; what landed stays, as one undo step, and when nothing in it has to
   be fixed the person reads that it is ready to look at.
+- **Only the page that holds the draft asks** (`Builder.Door.holds/1`, called in the page's own process): a
+  page that watches, looks at a version or runs a preview gets the reason in one sentence, before anything
+  is kept or a model is asked; so does the Audit's Fix.
 - **One message at a time** for a workflow. `Assistant.stop/2` ends the answer that works,
   `Assistant.clear/2` the talk. What looks like a key in a message is hidden before it is kept or sent.
 - **How it builds** is the skill `building-a-workflow`; a site's own skill of that name takes its place.
@@ -1331,20 +1389,40 @@ noted beside its wish.
 without a model too, since the tab says itself what is missing and links to where it is set for who may
 set it.
 
+One look in both editors: `Assistant.Head` (who answers, how many revisions, "Advanced settings"),
+`Assistant.Talk` (a person's words in a violet bubble, an answer in a card) and `Assistant.AskField` (the
+box). A **revision** is an answer that changed the draft (`r14`, `AI.Assistant.revisions/2` counts them all,
+also the ones not read yet), and **Restore** takes that one message back. "Advanced settings" names the model and leads who
+may set it to Settings; nobody picks a model for one message yet (#398). Ready
+starters, for a page or for a workflow, are written after what stands in the box: the press sends the starter alone
+and `AskField.started_with/2` joins it to the text the server has then. Lower than 640 pixels, and on a phone, the
+head is one row and the starters go once there is a talk; a laptop's window (640 to 760) keeps every part.
+A message holds 4,000 letters: the box counts from 3,600 on and cuts nothing.
+
 | The person | reads |
 |---|---|
 | waits | a line for each thing it did ("Read the draft"), the text as it is written, Stop; after 30 seconds that it ends by itself after 3 minutes |
 | has an answer | the model's words; what changed, each line a press that chooses the part on the canvas; what it could not do and why; what to do next, first what holds a publish, each line on its part |
 | is asked back | the question, marked so, with its own answer box |
-| changes their mind | one Undo a message; when something was changed after it, how much goes with it, asked first |
-| only watches | the talk and the work, live, and why there is no box |
+| changes their mind | one Restore a message; when something was changed after it, how much goes with it, asked first |
+| only watches | the talk and the work, live, and why there is no box; the box goes with the draft at once, to the tab that takes it |
 | may not change the workflow | that, instead of the talk |
 | is over a budget | which one, and a link to it when they may read it |
+
+What the tab may do is drawn from what the page hands it now (`Assistant.Open.locked/1`: `editable?`, and
+`locked`), never from the session's lock alone: a page says that to its
+session after it is drawn, so while the tab is drawn the lock can be one drawing old.
 
 The page hears the talk (`Topics.assistant/1`) and the turns of the answer that works (`Topics.agent/1`),
 and hands each message to the tab, which named itself with `{:automation_listens, {module, id}}`
 (`Builder.Live.overlay/3`). A message heard reads nothing, but the name of a person not read yet.
-Opening it reads who answers (three queries) and 20 messages; "Show earlier" reads 20 more.
+Opening it reads who answers (three queries), how many revisions there are (one) and 20 messages; "Show
+earlier" reads 20 more.
+
+**Fix in the Audit.** A finding with no fix of its own offers one that the assistant makes. The builder
+hands it over with `config.take` of our entry on `"builder:rails"` (`AI.Hooks.AssistantTab.take/3`): it is a
+message of the person's about that part, under every rule and limit of one, and the tab opens on it. What
+stands in the way (no model, an answer that still works) is said under the finding.
 
 ### In the page editor (#327)
 
@@ -1392,6 +1470,5 @@ config :mishka_automation, MishkaAutomation.AI.Enricher.CapturedNote, timeout: 3
 
 Each has its line in `TODO.md` too.
 
-- **A package to release:** rows that move wait for mishka_gervaz 0.0.17 (#289).
 - **A stream and an agent's turn** do not ask Anthropic's own fallback, only the job's (#270).
 - **A team's budget** is refused until teams of bots have rows (#58).

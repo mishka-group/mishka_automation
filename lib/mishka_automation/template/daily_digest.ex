@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Template.DailyDigest do
         derives: "sanitize(trim, squish) validate(optional=[string, max_len=120])"
 
       field :timezone, String.t(),
-        default: "Etc/UTC",
+        default: "site",
         derives: "sanitize(trim) validate(string, not_empty, max_len=64)"
 
       field :missed, String.t(),
@@ -72,7 +72,7 @@ defmodule MishkaAutomation.Template.DailyDigest do
   use MishkaAutomation.Template,
     key: "daily_digest",
     label: "Daily digest",
-    summary: "Every morning it gathers the day's records and sends one email that lists them.",
+    summary: "Every night it gathers the day's records and sends one email that lists them.",
     settings: Asks,
     group: "Content",
     source: "Core",
@@ -87,7 +87,7 @@ defmodule MishkaAutomation.Template.DailyDigest do
   @listed 20
 
   @impl true
-  def setup_keys(_context) do
+  def setup_keys(context) do
     [
       [
         name: :to,
@@ -110,7 +110,7 @@ defmodule MishkaAutomation.Template.DailyDigest do
         placeholder: "title",
         more: true
       ]
-    ] ++ Questions.schedule_keys()
+    ] ++ Questions.schedule_keys(context)
   end
 
   @impl true

@@ -116,6 +116,14 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         description "Who owns it from now on; they must hold a role in its project."
       end
 
+      argument :answered_by, {:array, :uuid} do
+        description "Who answers the cards of its steps that name nobody themselves, all of them; from the next publish."
+        constraints max_length: 20
+      end
+
+      validate {MishkaAutomation.Resources.Validations.SitePeople,
+                field: :answered_by, answer: true, held: &Changes.PutSettings.people/1}
+
       validate attribute_does_not_equal(:state, :archived), message: @archived
       validate one_of(:remind_after_minutes, [15, 30, 120, 0])
       validate one_of(:card_wait_hours, [1, 4, 24, 72])
@@ -163,6 +171,14 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         description "Who owns it from now on; they must hold a role in its project."
       end
 
+      argument :answered_by, {:array, :uuid} do
+        description "Who answers the cards of its steps that name nobody themselves, all of them; from the next publish."
+        constraints max_length: 20
+      end
+
+      validate {MishkaAutomation.Resources.Validations.SitePeople,
+                field: :answered_by, answer: true, held: &Changes.PutSettings.people/1}
+
       validate attribute_does_not_equal(:state, :archived), message: @archived
       validate one_of(:remind_after_minutes, [15, 30, 120, 0])
       validate one_of(:card_wait_hours, [1, 4, 24, 72])
@@ -188,6 +204,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       argument :tell, :boolean, default: false
       validate MishkaAutomation.Resources.Validations.ToDoDone
       change {Changes.Publish, source: :draft}
+      change Changes.CallersGoOn
     end
 
     update :master_go_live do
@@ -202,6 +219,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       argument :tell, :boolean, default: false
       validate MishkaAutomation.Resources.Validations.ToDoDone
       change {Changes.Publish, source: :draft}
+      change Changes.CallersGoOn
     end
 
     create :duplicate do
@@ -324,23 +342,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
 
     calculate :runs_by_day,
               {:array, :map},
-              expr(
-                fragment(
-                  """
-                  (SELECT jsonb_agg(jsonb_build_object('day', d.day, 'runs', COALESCE(c.runs, 0), 'failed', COALESCE(c.failed, 0)) ORDER BY d.day)
-                   FROM generate_series(CURRENT_DATE - 13, CURRENT_DATE, interval '1 day') AS d(day)
-                   LEFT JOIN (SELECT inserted_at::date AS day, count(*) AS runs,
-                                     count(*) FILTER (WHERE state = 'failed') AS failed
-                              FROM mishka_automation_runs
-                              WHERE workflow_id = ? AND NOT sandbox AND inserted_at >= CURRENT_DATE - 13
-                              GROUP BY 1) AS c ON c.day = d.day)
-                  """,
-                  id
-                )
-              ) do
+              MishkaAutomation.Resources.Calculations.RunsByDay do
       public? true
 
-      description "Its runs outside the sandbox on each of the last 14 days (UTC), with the failed ones apart, in one grouped read."
+      description "Its runs outside the sandbox on each of the last 14 days of its site, with the failed ones apart, in one grouped read."
     end
 
     calculate :step_numbers,

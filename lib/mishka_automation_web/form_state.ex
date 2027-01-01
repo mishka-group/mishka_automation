@@ -48,6 +48,21 @@ defmodule MishkaAutomationWeb.FormState do
   defp from_defaults(_state, _field, default), do: default
 
   @doc """
+  The site the form of `state` saves for: the one picked in it, else the one it opened with, else the
+  person's own; `nil` for a master who picked none.
+  """
+  @spec site_id(map()) :: String.t() | nil
+  def site_id(state) do
+    opened = Map.get(state, :defaults) || %{}
+
+    case {value(state, :site_id, opened[:site_id]), Map.get(state, :current_user)} do
+      {site_id, %{site_id: own}} when site_id in [nil, ""] -> own
+      {site_id, _nobody} when site_id in [nil, ""] -> nil
+      {site_id, _user} -> site_id
+    end
+  end
+
+  @doc """
   The settings a Setup form of `state` holds in its `settings`, with string keys: as typed once one
   of them was, where a key that is missing or empty was taken back, else as the form opened with.
   """

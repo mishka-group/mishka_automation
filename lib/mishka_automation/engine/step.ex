@@ -224,10 +224,19 @@ defmodule MishkaAutomation.Engine.Step do
   nothing, is not installed, or its settings do not build.
   """
   @spec card(map(), struct() | nil) :: map() | nil
-  def card(%{type: type, settings: stored, data: data} = params, actor) do
+  def card(params, actor), do: said(params, actor, &StepType.card/3)
+
+  @doc """
+  What the step of `params` would change, acting as `actor`, for the card of an approval before it
+  (`MishkaAutomation.StepType.covered/3`), or nil when it changes nothing or cannot tell.
+  """
+  @spec covered(map(), struct() | nil) :: map() | nil
+  def covered(params, actor), do: said(params, actor, &StepType.covered/3)
+
+  defp said(%{type: type, settings: stored, data: data} = params, actor, says) do
     with {:ok, module} <- Plugins.fetch(:step_types, type),
          {:ok, settings} <- settings(Plugins.values(module).settings, stored) do
-      StepType.card(module, settings, params |> context() |> given(actor) |> Map.put(:data, data))
+      says.(module, settings, params |> context() |> given(actor) |> Map.put(:data, data))
     else
       _nothing_to_say -> nil
     end
@@ -296,6 +305,7 @@ defmodule MishkaAutomation.Engine.Step do
               :key,
               :resume,
               :let,
+              :yes,
               :checkpoint,
               :now,
               :sandbox,
@@ -331,6 +341,7 @@ defmodule MishkaAutomation.Engine.Step do
 
   defp context_key("checkpoint"), do: :checkpoint
   defp context_key("let"), do: :let
+  defp context_key("yes"), do: :yes
   defp context_key("run_id"), do: :run_id
   defp context_key("step_id"), do: :step_id
   defp context_key("scope"), do: :scope

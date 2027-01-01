@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
     * "Weekly newsletter draft" writes from the posts since the last issue it sent and sends what was
       approved, with changes asked for in between; a week with no post asks no model;
     * "Refresh an old post" takes the post nobody changed for the longest and changes it only once
-      approved;
+      approved, and does not offer it again after a no;
     * "Translate new docs pages" leaves a page draft in the other language and tells the reviewer.
   """
   # The extensions' stand-ins, the provider and the net's stub are the node's.
@@ -130,7 +130,7 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
         Plug.Conn.send_resp(conn, 200, "ok")
       end)
 
-      run = run!(ctx, made!(ctx, "share_post", ctx.answers, 4), @post)
+      run = run!(ctx, made!(ctx, "share_post", ctx.answers, :as_made), @post)
       text = ~s(The "blue" mug is back\n\nhttps://example.com/blog/blue-mug)
       assert card!(ctx, run).decision["body"] == text
       refute_received {:sent, _path, _body}
@@ -204,9 +204,7 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
       posts!(ctx)
       answers!(ctx, %{"subject" => "Mugs and hours", "text" => "Two news this week."})
 
-      workflow =
-        made!(ctx, "newsletter_draft", %{"to" => "list@example.org"}, 4)
-
+      workflow = made!(ctx, "newsletter_draft", %{"to" => "list@example.org"}, :as_made)
       run = run!(ctx, workflow, @since)
       {wrote, _system} = asked(ctx)
 
@@ -356,7 +354,12 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
       body = unmarked(card.decision["body"])
       assert body =~ "About: Our first mug What it changed: A shorter first line."
       assert body =~ "What you should check: The price, 9 euros."
-      assert %{"name" => "Content", "value" => @new} in card.decision["look"]["rows"]
+
+      assert Enum.any?(
+               card.decision["look"]["rows"],
+               &match?(%{"name" => "Content", "value" => @new}, &1)
+             )
+
       assert content(ctx, "Our first mug") =~ "costs 9 euros"
 
       assert answer!(ctx, run, @approved).state == :succeeded
@@ -369,6 +372,28 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
       run = run!(ctx, made!(ctx, "refresh_post"))
       answer!(ctx, run, %{"answer" => "rejected", "note" => "No."})
       assert content(ctx, "Our first mug") =~ "costs 9 euros"
+    end
+
+    test "a post somebody said no to is not offered again by the same workflow", ctx do
+      workflow = made!(ctx, "refresh_post")
+
+      say_no! = fn workflow, note ->
+        written!(ctx)
+        run = run!(ctx, workflow)
+        {wrote, _system} = asked(ctx)
+        answer!(ctx, run, %{"answer" => "rejected", "note" => note})
+        wrote
+      end
+
+      assert say_no!.(workflow, "Not this one.") =~ "Title: Our first mug"
+      assert say_no!.(workflow, "Nor this one.") =~ "Title: Our second mug"
+
+      run = run!(ctx, workflow)
+      assert run.state == :succeeded
+      assert unmarked(line(run, "no_post")) =~ "or somebody said no to it"
+      refute_received {:ai_stand_in, _port, _seen}
+
+      assert say_no!.(made!(ctx, "refresh_post"), "No.") =~ "Title: Our first mug"
     end
 
     test "with no post old enough says so and asks no model", ctx do

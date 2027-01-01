@@ -52,13 +52,9 @@ defmodule MishkaAutomation.Scenarios.EvalsPageTest do
     {:ok, view, _html} =
       live(log_in(build_conn_for_host(), ctx.admin), Routes.evals_path())
 
-    # The first look makes the suites while the table reads. The table then reads once for what the page
-    # made and once for what it heard of it, each after the one before.
-    _first = render_async(view)
-    _made = render_async(view)
-
     view
-    |> render_async()
+    |> settled()
+    |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.query("[data-testid=evals-row]")
     |> Map.new(fn row ->
@@ -82,9 +78,24 @@ defmodule MishkaAutomation.Scenarios.EvalsPageTest do
        ctx do
     name = ctx.workflow.name
     assert %{"Knowledge search" => search, ^name => workflow} = first = rows(ctx)
-    assert map_size(first) == 8
-    # Its examples are what people mark, so it starts with none.
-    assert first["Checks and judges"].says =~ "Cases none"
+
+    assert Enum.sort(Map.keys(first)) ==
+             Enum.sort([
+               "Agents and tools",
+               "Builder assistant",
+               "Checks and judges",
+               "Coding agents",
+               "Knowledge search",
+               "MCP hub",
+               "Safety",
+               "Workflow steps",
+               name
+             ])
+
+    # What people mark, and tasks on the site's own repositories: both start with none.
+    for own <- ["Checks and judges", "Coding agents"],
+        do: assert(first[own].says =~ "Cases none", own)
+
     assert %{"Safety" => safety, "Agents and tools" => agents, "Workflow steps" => steps} = first
     assert safety.says =~ "Cases 6"
     assert agents.says =~ "Cases 5"

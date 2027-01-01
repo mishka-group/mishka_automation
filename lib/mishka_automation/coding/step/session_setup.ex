@@ -14,7 +14,6 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
 
   @behaviour MishkaAutomation.Builder.SetupForm
 
-  import MishkaAutomation.Builder.RowsMove, only: [movable_rows: 0]
   import MishkaAutomation.Coding.WorkRows, only: [answer_rows: 0, value_rows: 1]
 
   alias MishkaAutomation.Builder.{AskSetup, Rows, SetupForm, Typed}
@@ -196,7 +195,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
           live_errors true
           readonly &AskSetup.looking?/1
 
-          movable_rows()
+          movable true
 
           row_label fn _field, index -> dgettext("mishka_gervaz", "Value {$n}", n: index + 1) end
 
@@ -221,7 +220,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
           live_errors true
           readonly &AskSetup.looking?/1
 
-          movable_rows()
+          movable true
 
           row_label fn _field, index -> dgettext("mishka_gervaz", "Field {$n}", n: index + 1) end
 
@@ -285,7 +284,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Starts from the branch") end
-            placeholder "{{steps.news.output.branch}}"
+            placeholder fn -> "{{steps.news.output.branch}}" end
 
             description fn ->
               dgettext(
@@ -301,7 +300,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Its words come from outside") end
-            placeholder "{{steps.issue.output.outside}}"
+            placeholder fn -> "{{steps.issue.output.outside}}" end
 
             description fn ->
               dgettext(
@@ -317,7 +316,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "What the start chose") end
-            placeholder "{{input.how}}"
+            placeholder fn -> "{{input.how}}" end
 
             description fn ->
               dgettext(

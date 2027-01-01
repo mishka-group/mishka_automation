@@ -29,6 +29,8 @@ defmodule MishkaAutomationWeb.Pickers do
       `key_people/2` those of them who may use the MCP a new hub key is for;
       `person_label/2` says each as `Name - email - site name` (or `- master`), and
       `search_people/2` finds them by name or address (`MishkaAutomationWeb.PersonSearch`);
+    * `card_people/2`: those of `people/2` who can answer the cards of a workflow; `answerer_label/2` says
+      of one a form holds already that they no longer can, and `shut_out/2` how many;
     * `projects/2`: that site's projects the person may make a workflow in: every one for a master
       or a holder of all of Automation, else those they are an editor or publisher of;
       `project_label/2` tells two of one name apart, and names the site for a master;
@@ -59,10 +61,10 @@ defmodule MishkaAutomationWeb.Pickers do
 
   alias MishkaAutomation.Bots.Account
   alias MishkaAutomation.Channels.Rooms
-  alias MishkaAutomation.{CodingMachine, People, ProjectMember}
-  alias MishkaAutomation.Decisions.Audience
+  alias MishkaAutomation.{CodingMachine, Decisions, People, ProjectMember}
   alias MishkaAutomation.Resources.Changes.KeepWish
   alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.FormState
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -123,7 +125,7 @@ defmodule MishkaAutomationWeb.Pickers do
 
     allowed =
       CodingMachine.readers()
-      |> Enum.map(&Audience.covers(expr(name), &1))
+      |> Enum.map(&AccessPermissions.covers_expr(expr(name), &1))
       |> Enum.reduce(&expr(^&2 or ^&1))
 
     query
@@ -131,6 +133,20 @@ defmodule MishkaAutomationWeb.Pickers do
     |> Ash.Query.filter(
       is_nil(site_id) or id in ^List.wrap(owner) or exists(permissions, ^allowed)
     )
+  end
+
+  @doc """
+  A picker of who answers the cards of a workflow: those of `people/2` who can open Decisions
+  (`MishkaAutomation.Decisions.People.opens_decisions/0`), as nobody else may answer a card that names
+  them. Each is marked as such, which `answerer_label/2` reads: a person the form holds already and this
+  leaves out is read without it.
+  """
+  @spec card_people(Ash.Query.t(), map()) :: Ash.Query.t()
+  def card_people(query, state) do
+    query
+    |> people(state)
+    |> Ash.Query.filter(^Decisions.People.opens_decisions())
+    |> Ash.Query.calculate(:opens_decisions, :boolean, expr(not is_nil(id)))
   end
 
   @doc """
@@ -235,6 +251,70 @@ defmodule MishkaAutomationWeb.Pickers do
     case SiteState.get(site_id) do
       {:ok, %{name: name}} when is_binary(name) -> name
       _gone -> gettext("another site")
+    end
+  end
+
+  @doc """
+  What a person who answers the cards of a workflow reads as (`person_label/2`), one who is of another
+  site by now as such: they are asked no more, and only a master reads who they are. One who cannot open
+  Decisions now (`card_people/2` left them out) reads as such too; a site's own people are not told so of a
+  master.
+  """
+  @spec answerer_label(map(), map()) :: String.t()
+  def answerer_label(%{site_id: theirs} = person, state) do
+    own = site_id(state)
+
+    cond do
+      is_binary(theirs) and is_binary(own) and theirs != own ->
+        gettext("{$name}, no longer of this site", name: left(person, state))
+
+      opens_decisions?(person) or (is_nil(theirs) and not master?(state)) ->
+        person_label(person, state)
+
+      true ->
+        shut_out_label(person_label(person, state))
+    end
+  end
+
+  defp opens_decisions?(person),
+    do: match?(%{opens_decisions: true}, Map.get(person, :calculations))
+
+  defp shut_out_label(name), do: gettext("{$name}, cannot open Decisions now", name: name)
+
+  @doc """
+  That some of the people the field `name` of a form holds cannot open Decisions now, how many, and who
+  answers in their place; nil for none. It counts the labels the field shows (`answerer_label/2`), so it
+  reads nothing.
+  """
+  @spec shut_out(map(), atom()) :: String.t() | nil
+  def shut_out(state, name) do
+    [before, rest] = "\n" |> shut_out_label() |> String.split("\n")
+
+    state
+    |> Map.get(:relation_options, %{})
+    |> get_in([name, :selected_options])
+    |> List.wrap()
+    |> Enum.count(fn {label, _id} ->
+      String.starts_with?(label, before) and String.ends_with?(label, rest)
+    end)
+    |> case do
+      0 ->
+        nil
+
+      count ->
+        gettext(
+          "{$count} of them cannot open Decisions now, so their cards wait for the others or a full admin.",
+          count: count
+        )
+    end
+  end
+
+  defp left(person, state) do
+    viewer = Map.get(state, :current_user)
+
+    case People.shown_address(person, viewer) do
+      nil -> People.shown(person, viewer)
+      _read -> person_label(person, state)
     end
   end
 
@@ -374,6 +454,34 @@ defmodule MishkaAutomationWeb.Pickers do
   end
 
   @doc """
+  A picker of the form's site's projects the person may start work in, as `Run :start` asks: all of them
+  for a master or a holder of all of Automation, else those where their role holds `run`
+  (`MishkaAutomation.Settings.Roles`); by name.
+  """
+  @spec run_projects(Ash.Query.t(), map()) :: Ash.Query.t()
+  def run_projects(query, state) do
+    case site_id(state) do
+      nil ->
+        Ash.Query.filter(query, false)
+
+      site_id ->
+        query
+        |> Ash.Query.filter(site_id == ^site_id)
+        |> mine(state.current_user, ProjectRole.at_least(:runner, site_id))
+        |> Ash.Query.sort(name: :asc, id: :asc)
+    end
+  end
+
+  @doc "Whether `project_id` is one of `run_projects/2` for `user` on the site `site_id`. At most two queries."
+  @spec runs_in?(map(), String.t(), String.t()) :: boolean()
+  def runs_in?(user, site_id, project_id) do
+    MishkaAutomation.Project
+    |> Ash.Query.filter(id == ^project_id)
+    |> run_projects(%{current_user: user, defaults: %{site_id: site_id}})
+    |> Ash.exists?(tenant: site_id, authorize?: false)
+  end
+
+  @doc """
   A picker of every project of the form's site, by name: the projects a connection of that site
   may be kept for. The person already holds the site's Automation settings.
   """
@@ -435,17 +543,19 @@ defmodule MishkaAutomationWeb.Pickers do
   The project of the site `site_id` a new workflow of `user` starts in: the one named as a new
   site's first project is (`MishkaAutomation.Project.default_name/0`, "General") when `user` may
   make a workflow in it, else the first of `projects/2` by name; `nil` when there is none. `among` keeps it to
-  these ids.
+  these ids, and `offered` is the picker it is the first of when that is another one (`run_projects/2`).
   """
-  @spec default_project(map(), String.t(), [String.t()] | :all) :: struct() | nil
-  def default_project(user, site_id, among \\ :all) do
+  @spec default_project(map(), String.t(), [String.t()] | :all, (Ash.Query.t(), map() ->
+                                                                   Ash.Query.t())) ::
+          struct() | nil
+  def default_project(user, site_id, among \\ :all, offered \\ &projects/2) do
     general = MishkaAutomation.Project.default_name()
 
     mine =
       MishkaAutomation.Project
       |> Ash.Query.new()
       |> among(among)
-      |> projects(%{current_user: user, defaults: %{site_id: site_id}})
+      |> offered.(%{current_user: user, defaults: %{site_id: site_id}})
       |> Ash.Query.limit(1)
 
     named = Ash.Query.filter(mine, name == ^general)
@@ -478,19 +588,81 @@ defmodule MishkaAutomationWeb.Pickers do
   end
 
   @doc """
-  What a workflow reads as in `workflows/2`: its name, with its site's for a master on All sites,
-  from the sites the node keeps in memory (`MishkaCmsCore.Runtime.States.SiteState`, no query).
+  `query` of workflows, each read with what tells it from another of its name on its site, for
+  `workflow_label/2`: its project when the other is in another one, else its number in the order
+  they were made. An archived one is told from the archived ones only. In the picker's own query.
+  """
+  @spec told_apart(Ash.Query.t()) :: Ash.Query.t()
+  def told_apart(query) do
+    namesake = namesake()
+
+    query
+    |> Ash.Query.load(:project_name)
+    |> Ash.Query.calculate(:project_slug, :string, expr(project.slug))
+    |> Ash.Query.calculate(
+      :name_elsewhere,
+      :boolean,
+      expr(exists(Workflow, ^namesake and project_id != parent(project_id)))
+    )
+    |> Ash.Query.calculate(:names_before, :integer, names_before(namesake))
+  end
+
+  # Another workflow of the name on the row's site, archived when the row is.
+  defp namesake do
+    expr(
+      listed and name == parent(name) and site_id == parent(site_id) and
+        ((state == :archived and parent(state) == :archived) or
+           (state != :archived and parent(state) != :archived))
+    )
+  end
+
+  # `namesake/0` holds the row's site, so the count reads past the tenant a master has none of.
+  defp names_before(namesake) do
+    earlier =
+      expr(
+        inserted_at < parent(inserted_at) or
+          (inserted_at == parent(inserted_at) and id < parent(id))
+      )
+
+    expr(
+      count(Workflow,
+        multitenancy: :bypass,
+        filter: ^namesake and project_id == parent(project_id) and ^earlier
+      )
+    )
+  end
+
+  @doc """
+  What a workflow reads as in `workflows/2`: its name, "(archived)" when it is, with its site's for
+  a master on All sites, from the sites the node keeps in memory
+  (`MishkaCmsCore.Runtime.States.SiteState`, no query). One read by `told_apart/1` is told from
+  another of its name: "Orders · Shop", "Orders (2)".
   """
   @spec workflow_label(map(), map()) :: String.t()
   def workflow_label(%{site_id: site_id} = workflow, %{current_user: %{site_id: nil}})
       when is_binary(site_id) do
     case SiteState.get(site_id) do
-      {:ok, %{name: site}} -> "#{workflow.name} · #{site}"
-      _gone -> workflow.name
+      {:ok, %{name: site}} -> "#{workflow_name(workflow)} · #{site}"
+      _gone -> workflow_name(workflow)
     end
   end
 
-  def workflow_label(workflow, _state), do: workflow.name
+  def workflow_label(workflow, _state), do: workflow_name(workflow)
+
+  defp workflow_name(%{state: :archived} = workflow),
+    do: dgettext("mishka_gervaz", "{$name} (archived)", name: apart(workflow))
+
+  defp workflow_name(workflow), do: apart(workflow)
+
+  defp apart(%{name: name, calculations: %{names_before: before} = read} = workflow) do
+    name = if before in [nil, 0], do: name, else: "#{name} (#{before + 1})"
+
+    if read.name_elsewhere,
+      do: "#{name} · #{numbered(%{name: workflow.project_name, slug: read.project_slug})}",
+      else: name
+  end
+
+  defp apart(%{name: name}), do: name
 
   @doc """
   Where a workflow may listen in the chats of the form's site (`MishkaAutomation.Channels.Rooms.places/2`):

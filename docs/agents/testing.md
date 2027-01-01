@@ -39,7 +39,8 @@ in-memory world, pipeable assertions on effects, a text view for failures.
 ```
 lib/mishka_automation/test/case.ex            use MishkaAutomation.Test.Case: the sandbox, the factory
                                               and engine imports, automation_site/1, opts/1,2,
-                                              plug_in/2,3, stub_net/1, watch_telemetry/1, queries/1
+                                              plug_in/2,3, stub_net/1, watch_telemetry/1, settled/1,
+                                              queries/1
 lib/mishka_automation/test/plugin_case.ex     use MishkaAutomation.Test.PluginCase, kind: ..., module: ...:
                                               the contract of a plugin of any of the 11 kinds
 lib/mishka_automation/test/step_type_case.ex  use MishkaAutomation.Test.StepTypeCase, module: ...: the

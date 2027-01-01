@@ -276,28 +276,30 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     do: held(data, budget.id, worst, Gate.said(budget))
 
   defp answered(:too_big, %{tightest: %{budget: budget}, worst: worst}, data),
-    do: stopped(data, Gate.too_big(Gate.named(budget), worst, budget.cap))
+    do: stopped(data, Gate.too_big(Gate.named(budget), worst, budget.cap), %{"id" => budget.id})
 
   defp answered(:capped, %{provider: provider, worst: worst}, data) do
     cap = ProviderCap.cap(provider)
 
     cond do
       Decimal.gt?(worst, cap) ->
-        stopped(data, Gate.too_big(ProviderCap.named(provider), worst, cap))
+        stopped(data, Gate.too_big(ProviderCap.named(provider), worst, cap), %{
+          "id" => provider.id
+        })
 
       ProviderCap.at_cap(provider) == :ask ->
         held(data, provider.id, worst, ProviderCap.said(provider))
 
       true ->
-        stopped(data, ProviderCap.said(provider))
+        stopped(data, ProviderCap.said(provider), %{"id" => provider.id})
     end
   end
 
   defp answered(limit, %{tightest: %{budget: budget}}, data) when limit in [:per_run, :per_loop],
-    do: stopped(data, over(limit, budget))
+    do: stopped(data, over(limit, budget), %{"id" => budget.id, "field" => to_string(limit)})
 
   defp answered(:per_group, %{tightest: %{group: group}, worst: worst}, data),
-    do: stopped(data, GroupCap.said(group, worst))
+    do: stopped(data, GroupCap.said(group, worst), %{"group" => group.group})
 
   defp answered(:cheaper, %{tightest: tightest}, data),
     do: moved(data, :budget, cheaper(tightest))
@@ -307,10 +309,14 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
 
   defp answered(_go_or_near, _decided, data), do: {:reply, data}
 
-  defp stopped(data, said), do: {:reply, :halt, Map.put(data, :stop, said)}
+  defp stopped(data, said, by),
+    do: {:reply, :halt, Map.merge(data, %{stop: said, call_stopped_by: by})}
 
   defp held(data, id, worst, said),
-    do: data |> Map.put(:hold, %{id: id, amount: worst, said: said}) |> stopped(said)
+    do:
+      data
+      |> Map.put(:hold, %{id: id, amount: worst, said: said})
+      |> stopped(said, %{"id" => id})
 
   defp moved(data, why, said), do: {:reply, Map.put(data, :fall_back, %{why: why, said: said})}
 

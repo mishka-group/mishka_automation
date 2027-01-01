@@ -13,7 +13,9 @@ defmodule MishkaAutomationWeb.Run.Words do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Design
+  alias MishkaCmsCore.Localized
 
   @doc ~s(The run's number as the pages print it: "#48,214".)
   @spec number(map()) :: String.t()
@@ -98,23 +100,21 @@ defmodule MishkaAutomationWeb.Run.Words do
 
     case Date.diff(DateTime.to_date(now), DateTime.to_date(at)) do
       0 -> Calendar.strftime(at, "%H:%M")
-      _older -> day_at(at, now)
+      _older -> day_at(at, now, zone)
     end
   end
 
-  @doc ~s|A moment as `clock/3` says it in the time zone of `site_id`, with that zone's name: "09:41 (Europe/Berlin)".|
+  @doc "A moment as `clock/3` says it on the clock of `site_id`."
   @spec clock_of(DateTime.t(), String.t()) :: String.t()
-  def clock_of(%DateTime{} = at, site_id) do
-    zone = RunList.zone(site_id)
-    gettext("{$time} ({$zone})", time: clock(at, DateTime.utc_now(), zone), zone: zone)
-  end
+  def clock_of(%DateTime{} = at, site_id),
+    do: clock(at, DateTime.utc_now(), RunList.zone(site_id))
 
   @doc """
-  A moment as the design says it: "today at 09:41", "yesterday at 18:02", "2 Oct at 07:15".
+  A moment as the design says it: "today at 09:41", "yesterday at 18:02", "Oct 2 at 07:15".
 
   `zone` is the time zone the words are said in (the site's, `MishkaAutomation.Run.List.zone/1`);
   both `at` and `now` move into it, so "today" is the site's today. Without it, `at` and `now` are
-  said in the zone they carry.
+  said on the clock of the page (`MishkaAutomation.SiteClock`), or in another zone they already carry.
   """
   @spec day_at(DateTime.t(), DateTime.t(), String.t() | nil) :: String.t()
   def day_at(%DateTime{} = at, now \\ DateTime.utc_now(), zone \\ nil) do
@@ -123,32 +123,36 @@ defmodule MishkaAutomationWeb.Run.Words do
     time = Calendar.strftime(at, "%H:%M")
 
     case Date.diff(DateTime.to_date(now), DateTime.to_date(at)) do
-      0 -> gettext("today at {$time}", time: time)
-      1 -> gettext("yesterday at {$time}", time: time)
-      _older -> gettext("{$date} at {$time}", date: Calendar.strftime(at, "%-d %b"), time: time)
+      0 ->
+        gettext("today at {$time}", time: time)
+
+      1 ->
+        gettext("yesterday at {$time}", time: time)
+
+      _older ->
+        gettext("{$date} at {$time}",
+          date: Localized.date(at, :MMMd, time_zone: zone),
+          time: time
+        )
     end
   end
 
-  @doc ~s(`at` in `zone`, or `at` as it is when no zone is given or the zone is unknown.)
+  @doc "`at` in `zone`, or on the clock of the page when no zone is given (`MishkaAutomation.SiteClock`)."
   @spec local(DateTime.t(), String.t() | nil) :: DateTime.t()
-  def local(%DateTime{} = at, nil), do: at
+  def local(%DateTime{} = at, nil), do: SiteClock.local(at)
+  def local(%DateTime{} = at, zone), do: SiteClock.shift(at, zone)
 
-  def local(%DateTime{} = at, zone) do
-    case DateTime.shift_zone(at, zone) do
-      {:ok, local} -> local
-      {:error, _zone} -> at
-    end
-  end
-
-  @doc ~s(A day as a short history says it: "today 09:41", "yesterday 18:02", "21 Oct".)
+  @doc ~s(A day as a short history says it: "today 09:41", "yesterday 18:02", "Oct 21".)
   @spec day(DateTime.t(), DateTime.t()) :: String.t()
   def day(%DateTime{} = at, now \\ DateTime.utc_now()) do
+    at = SiteClock.local(at)
+    now = SiteClock.local(now)
     time = Calendar.strftime(at, "%H:%M")
 
     case Date.diff(DateTime.to_date(now), DateTime.to_date(at)) do
       0 -> gettext("today {$time}", time: time)
       1 -> gettext("yesterday {$time}", time: time)
-      _older -> Calendar.strftime(at, "%-d %b")
+      _older -> Localized.date(at, :MMMd)
     end
   end
 

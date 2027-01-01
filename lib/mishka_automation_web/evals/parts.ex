@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
@@ -94,7 +95,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
             ]}
             data-role="value"
           >
-            {tile.value}
+            {(is_integer(tile.value) && Localized.number(tile.value)) || tile.value}
           </span>
           <span class="block text-[11px] font-medium text-[#6f6d68]" data-role="note">
             {tile.note}
@@ -642,8 +643,8 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   @doc """
   The parts of Automation that use a model and have no suite yet, pale under the last row, with no
   number. A part leaves this list the day a subject is installed for it
-  (`MishkaAutomation.Evals.Subject`, `part`); one that is not built at all, a coding agent, is named in
-  one line, as are the bots, of which a person makes a suite each.
+  (`MishkaAutomation.Evals.Subject`, `part`); the bots, of which a person makes a suite each, are named
+  in one line.
   """
   def later_rows(assigns) do
     assigns = assign(assigns, parts: missing_parts(), grid: @grid)
@@ -682,9 +683,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       class="m-0 border-b border-[#f0efea] px-5 py-2.5 text-[11.5px] font-medium text-[#6f6d68] max-[980px]:px-0"
       data-testid="evals-not-built"
     >
-      {gettext(
-        "A bot gets a suite in New suite. Coding agents get theirs once this site can start one by itself."
-      )}
+      {gettext("A bot gets a suite in New suite.")}
     </p>
     """
   end
@@ -698,7 +697,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
           values.provided,
           do: values.part
 
-    (EvalSuite.parts() -- [:bots, :coding]) -- tested
+    (EvalSuite.parts() -- [:bots]) -- tested
   end
 
   defp later_text(:steps),
@@ -1459,7 +1458,9 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       </div>
       <div class="mt-2.5 grid grid-cols-3 gap-2">
         <div :for={{count, words} <- sources(@cases)}>
-          <div class={["text-lg font-semibold text-white", Components.space_font()]}>{count}</div>
+          <div class={["text-lg font-semibold text-white", Components.space_font()]}>
+            {Localized.number(count)}
+          </div>
           <div class="text-[11px] font-medium text-[#a8a5a0]">{words}</div>
         </div>
       </div>

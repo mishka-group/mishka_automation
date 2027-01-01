@@ -91,6 +91,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     People,
     PlainWords,
     Run,
+    SiteClock,
     Tools,
     Topics,
     Wait
@@ -107,8 +108,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomation.Tools.{AsksWhen, Use}
   alias MishkaAutomationWeb.Bots.Words, as: BotWords
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter, Undo}
-  alias MishkaAutomationWeb.Decisions.Parts, as: Ago
-  alias MishkaAutomationWeb.Hub.{ToolTry, Tried, Tryout}
+  alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
+  alias MishkaAutomationWeb.Hub.{ToolTry, Tried}
   alias MishkaAutomationWeb.Library.{Page, Parts, ToolChanges, ToolNeeds}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
@@ -117,9 +118,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomationWeb.Needs, as: Story
   alias MishkaAutomationWeb.People.Parts, as: PeopleParts
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Cells
   alias MishkaCmsCore.Accounts.AdminSite
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
   @tabs ~w(overview calls used policy)
@@ -153,6 +156,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       |> assign(use: Use.none(), used: @unused, calls: [], use_of: nil, fresh: [])
       |> Ask.attach()
       |> Windows.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&tool_topics/1)
 
@@ -713,7 +717,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   end
 
   def handle_info({:form_failed, "tool-try-args" = form_id, _failure}, socket),
-    do: {:noreply, Tryout.refused(socket, form_id)}
+    do: {:noreply, MishkaAutomationWeb.Helpers.to_refused(socket, form_id)}
 
   def handle_info(%Phoenix.Socket.Broadcast{payload: %{data: %Wait{id: id}}}, socket) do
     :ok = Tried.changed(ToolTry.component(), id)
@@ -927,7 +931,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             compact
             testid="tool-stat-calls"
             label={gettext("Calls today")}
-            value={(@scope && Frame.number(@use.calls)) || "—"}
+            value={(@scope && Localized.number(@use.calls)) || "—"}
             note={(@scope && calls_note(@off?, @here.agent.cap, @use)) || "—"}
           />
           <Frame.stat
@@ -1070,6 +1074,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         </div>
       </Windows.drawer>
 
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -1122,7 +1127,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp took(%{ms: nil, result: :asked}), do: gettext("waiting for a person")
   defp took(%{ms: nil, result: :waits}), do: gettext("not sent yet")
   defp took(%{ms: nil}), do: gettext("running")
-  defp took(%{ms: ms}), do: "#{ms} ms"
+  defp took(%{ms: ms}), do: Localized.number(ms) <> " ms"
 
   defp blocked_path, do: Routes.trust_path(tab: "never")
 
@@ -1263,7 +1268,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       gettext(
         "\"{$name}\" is unreachable since {$time}, so every call fails. The hub tries again by itself.",
         name: name,
-        time: Calendar.strftime(since, "%-d %b %Y, %H:%M UTC")
+        time: SiteClock.full(since)
       )
 
   defp down_text(%{server: name}),
@@ -1725,7 +1730,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         {gettext(
           "Showing the latest {$n} calls; {$total} today. Secrets are hidden before a call is kept.",
           n: length(@calls),
-          total: Frame.number(@use.calls)
+          total: Localized.number(@use.calls)
         )}
       </p>
     </Frame.part>
@@ -1733,9 +1738,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   end
 
   defp clock(at) do
-    case DateTime.to_date(at) == Date.utc_today() do
+    at = SiteClock.local(at)
+
+    case DateTime.to_date(at) == SiteClock.page_today() do
       true -> Calendar.strftime(at, "%H:%M:%S")
-      false -> Calendar.strftime(at, "%-d %b, %H:%M:%S")
+      false -> Localized.datetime(at, :MMMdHms)
     end
   end
 
@@ -1836,7 +1843,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               Components.card_mode(:cell)
             ]}>
               <Components.card_label>{gettext("Calls today")}</Components.card_label>
-              {user.calls}
+              {Localized.number(user.calls)}
             </span>
             <span class={Components.card_mode(:cell)}>
               <Components.card_label>{gettext("There it")}</Components.card_label>
@@ -1910,11 +1917,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               Components.card_mode(:cell)
             ]}>
               <Components.card_label>{gettext("Calls, 30 days")}</Components.card_label>
-              {agent.calls}
+              {Localized.number(agent.calls)}
             </span>
             <span class={["text-xs font-medium text-[#5c5a54]", Components.card_mode(:cell)]}>
               <Components.card_label>{gettext("Last call")}</Components.card_label>
-              {Ago.ago(agent.last_at)}
+              {WorkflowParts.ago(agent.last_at)}
             </span>
           </div>
         </div>
@@ -2326,7 +2333,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           data-testid="tool-claim-by"
         >
           {gettext("Confirmed by {$who}, {$when}.",
-            who: Ago.person(@by),
+            who: DecisionParts.person(@by),
             when: confirmed_at(@claim.at)
           )}
         </span>
@@ -2356,7 +2363,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   defp confirmed_at(at) do
     {:ok, at, _offset} = DateTime.from_iso8601(at)
-    Calendar.strftime(at, "%-d %b %Y, %H:%M UTC")
+    SiteClock.full(at)
   end
 
   attr(:title, :string, required: true)

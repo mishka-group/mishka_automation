@@ -59,7 +59,8 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     assert has_element?(view, "[data-testid=hub-row-rules][data-row=mcp]")
     assert has_element?(view, "[data-testid=hub-rules-fold][data-alone]")
 
-    assert has_element?(view, "#hub-row-rules-table-total", "0")
+    refute has_element?(view, "#hub-row-rules-table-total"), "it counts nothing"
+    assert has_element?(view, "[data-testid=hub-row-rules-table]", "No rule of its own yet")
 
     add(view, %{"tools" => [@draft], "cap" => "never"})
     assert_receive {:hub_rules, _site, :mcp}
@@ -68,7 +69,6 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     assert has_element?(view, row(id) <> " [data-testid=hub-rule-tool]", @draft)
     assert has_element?(view, row(id) <> " [data-testid=hub-rule-cap][data-cap=never]")
     assert has_element?(view, row(id) <> " [data-testid=hub-rule-source][data-source=own]")
-    assert has_element?(view, "#hub-row-rules-table-total", "1")
 
     {:ok, tools, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "tools")
 
@@ -94,9 +94,7 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
 
     gets = fn count ->
       for page <- [view, other] do
-        # The page counts again on a message of its own, after the one of the rule.
-        render(page)
-        render_async(page)
+        settled(page)
         assert has_element?(page, "[data-testid=hub-row-rules-gets][data-count='#{count}']")
       end
     end
@@ -121,8 +119,14 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
 
     assert has_element?(view, switch <> "[aria-checked=false]")
     refute has_element?(view, badge)
+    said = "To publish something, to take it off the site or to delete it still asks."
+    assert view |> element("[data-testid=hub-live-alone]") |> render() =~ said
 
+    # The switch and its question say it with the same sentence.
+    asks = fn -> view |> render() |> String.split(said) |> length() end
+    before = asks.()
     view |> element(switch) |> render_click()
+    assert asks.() > before
     render_submit(view, "question_confirm", %{"reason" => ""})
     assert has_element?(view, switch <> "[aria-checked=false]")
 

@@ -41,11 +41,6 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
   defp fire(row, given),
     do: MishkaAutomation.fire_trigger(row, given, tenant: row.site_id, context: @engine)
 
-  defp settled(view) do
-    render(view)
-    render(view)
-  end
-
   test "each kind shows how many workflows start that way, and opens its drawer", ctx do
     view = open(ctx)
 
@@ -93,7 +88,6 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
     )
 
     settled(view)
-    render(view)
     assert count.(view) == "2"
   end
 
@@ -176,7 +170,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
       "form" => %{"dedupe_hours" => "48", "signed" => "true", "missed" => "skip"}
     })
 
-    assert unmarked(settled(view)) =~ "The defaults for triggers are saved."
+    assert unmarked(render(settled(view))) =~ "The defaults for triggers are saved."
     assert Defaults.get("dedupe_hours", ctx.site.id) == 48
     assert unmarked(Defaults.get("missed", ctx.site.id)) == "skip"
 

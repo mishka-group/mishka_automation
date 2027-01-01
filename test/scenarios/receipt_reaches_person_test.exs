@@ -90,7 +90,7 @@ defmodule MishkaAutomation.Scenarios.ReceiptReachesPersonTest do
           "name" => "Send the old address on",
           "settings" => %{
             "tool" => @create,
-            "args" => %{"from_path" => "/old", "to" => "/new"}
+            "args" => %{"from_path" => "/old", "to" => "/new", "active" => false}
           }
         }
         | more[:steps] || []

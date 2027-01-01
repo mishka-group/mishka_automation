@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Templates.BotRows do
   alias MishkaAutomationWeb.Bots.{Parts, Words}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Templates.Helpers
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -226,7 +227,7 @@ defmodule MishkaAutomationWeb.Templates.BotRows do
         data-role="wakes"
       >
         <Components.card_label>{gettext("Wakes today")}</Components.card_label>
-        {@numbers.woke_today}
+        {Localized.number(@numbers.woke_today)}
       </span>
       <span
         class={[

@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
 
   alias MishkaAutomationWeb.Builder.{Live, Nodes}
   alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.Run.Words
   alias Phoenix.LiveView.JS
 
   attr(:session, :map, required: true, doc: "the builder's session of the workflow")
@@ -175,12 +176,16 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
   def dot(%{state: state}) when state in [:cancelled, :skipped], do: Nodes.dot_of(:not_reached)
   def dot(_running), do: Nodes.dot_of(:running)
 
-  @doc ~s(The run log's words: "run 0193ab12 · It finished well", or the line before any run.)
+  @doc ~s(The run log's words: "run #48,214 · It finished well", or the line before any run.)
   @spec text(map() | nil) :: String.t()
   def text(nil), do: gettext("no run yet · try it in the sandbox to see one here")
 
-  def text(run),
-    do: gettext("run {$id}", id: String.slice(run.id, 0, 8)) <> " · " <> Live.line(run)
+  def text(run) do
+    case state(%{run: run}) do
+      :ended -> gettext("run {$number}", number: Words.number(run)) <> " · " <> Live.line(run)
+      _going -> Live.line(run)
+    end
+  end
 end
 
 defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
@@ -236,11 +241,13 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
 
   alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.{Run, RunEvent, StepRun}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Builder.{Code, Live, Nodes, RunLog, Snapshot}
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilderWeb.Live.{KindCode, KindDrawer}
+  alias MishkaCmsCore.Localized
   alias MishkaGervaz.Messages
   alias Phoenix.LiveView.AsyncResult
   alias Phoenix.LiveView.JS
@@ -663,7 +670,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   defp version(_run, %{version: n}) when is_integer(n), do: gettext("pinned to v{$n}", n: n)
   defp version(_run, _facts), do: gettext("draft, not a version")
 
-  defp started_at(%{started_at: %DateTime{} = at}), do: Calendar.strftime(at, "%-d %b %H:%M")
+  defp started_at(%{started_at: %DateTime{} = at}), do: Localized.datetime(at, :MMMdHm)
   defp started_at(_run), do: ""
 
   defp chip(%{state: :succeeded, warned: true, seconds: s}) when is_integer(s),
@@ -982,7 +989,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
         data-testid="run-panel-log-line"
       >
         <span class="font-['JetBrains_Mono',monospace] text-[10.5px] text-(--pb-code-text-dim)">
-          {Calendar.strftime(line.at, "%H:%M:%S")}
+          {SiteClock.text(line.at, "%H:%M:%S")}
         </span>
         <span class={["mt-1.5 size-1.5 flex-none rounded-full", RunParts.dot(line.kind)]} />
         <span class="min-w-0 flex-1 font-medium">{line.message}</span>
@@ -1017,12 +1024,12 @@ end
 
 defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   @moduledoc """
-  What the top bar's Level chip opens (#33): the workflow's autonomy level and what it means here,
-  drawn from the Trust tab's own words (`MishkaAutomationWeb.Workflow.Tabs.Trust`):
+  What the top bar's Level chip opens (#33): the workflow's autonomy level and what it means here:
 
     * its title (`MishkaAutomationWeb.Builder.Live.level_title/1`) and the rule of levels;
-    * "At level N this workflow": the Trust tab's "What it may do alone" at its level, as four
-      lists (runs alone, asks first, asks when unsure, never), each with its icon;
+    * "At level N this workflow": what the engine does with each kind of step at its level
+      (`MishkaAutomationWeb.Trust.Rules.kinds/0`, and a step of a risk class), in the words of the
+      Trust page (`MishkaAutomationWeb.Trust.Parts.cell_word/1`), one list for each;
     * "Steps here that will ask": the steps of the draft whose type asks at this level, with why
       (`MishkaAutomationWeb.Builder.Guard.held/3`);
     * the newest three entries of its level history (one read, async);
@@ -1045,12 +1052,17 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   @doc "The drawer shows the level to a page that watches too; only Lower it asks who edits."
   @spec watching?() :: boolean()
   def watching?, do: true
+  alias MishkaAutomation.Trust.Gate
+  alias MishkaAutomationWeb.Trust.Parts, as: TrustParts
+  alias MishkaAutomationWeb.Trust.Rules
   alias MishkaAutomationWeb.Workflow.Tabs.Trust
   alias MishkaCmsBuilderWeb.Live.KindHost
-  alias MishkaCmsCoreWeb.Live.Admin.Panel
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.{Panel, Windows}
   alias MishkaGervaz.UIAdapters.Tailwind
+  alias Phoenix.LiveView.JS
 
-  @ways [:alone, :asks, :unsure, :never]
+  @cells [:run, :after, :unsure, :wait]
 
   @impl true
   def mount(socket),
@@ -1070,6 +1082,8 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
 
     {:ok, new_socket}
   end
+
+  def update(%{lowering?: lowering?}, socket), do: {:ok, assign(socket, :lowering?, lowering?)}
 
   def update(assigns, socket) do
     new_socket =
@@ -1137,7 +1151,14 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   end
 
   def handle_event("lower_cancel", _params, socket),
-    do: {:noreply, assign(socket, :lowering?, false)}
+    do: {:noreply, before_loss(socket)}
+
+  defp before_loss(%{assigns: %{id: window}} = socket) do
+    Windows.before_loss(socket, gettext("What you typed here is lost."), fn page ->
+      send_update(__MODULE__, id: window, lowering?: false)
+      page
+    end)
+  end
 
   @impl true
   def render(assigns) do
@@ -1160,7 +1181,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
         </h2>
         <button
           type="button"
-          phx-click="close_window"
+          phx-click={KindHost.leave_window()}
           class="h-8 rounded-[9px] border border-(--pb-border) px-3 text-[11.5px] font-bold"
         >
           {gettext("Close")}
@@ -1176,21 +1197,24 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
         </h3>
         <div class="flex flex-col gap-2">
           <div
-            :for={{way, actions} <- @column}
+            :for={{cell, kinds} <- @column}
             class="rounded-[12px] border border-(--pb-border) px-3 py-2.5"
             data-testid="builder-level-way"
-            data-way={way}
+            data-way={cell}
           >
-            <p class={["m-0 flex items-center gap-1.5 text-[12px] font-bold", way_tone(way)]}>
-              <Components.glyph name={way_icon(way)} size={14} />
-              {Trust.cell_word(way)}
+            <p
+              class={["m-0 flex items-center gap-1.5 text-[12px] font-bold", cell_tone(cell)]}
+              title={TrustParts.cell_title(cell)}
+            >
+              <Components.glyph name={cell_icon(cell)} size={14} />
+              {TrustParts.cell_word(cell)}
             </p>
             <ul class="m-0 mt-1 flex list-none flex-wrap gap-1.5 p-0">
               <li
-                :for={action <- actions}
+                :for={kind <- kinds}
                 class="rounded-[8px] bg-(--pb-hover) px-2 py-0.5 text-[11.5px] font-semibold text-(--pb-text-2)"
               >
-                {action}
+                {kind}
               </li>
             </ul>
           </div>
@@ -1247,7 +1271,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
                 </span>
               </span>
               <span class={["text-[10.5px] text-(--pb-text-3)", Components.mono_font()]}>
-                {Calendar.strftime(entry.inserted_at, "%-d %b")}
+                {Localized.date(entry.inserted_at, :MMMd)}
               </span>
             </li>
           </ol>
@@ -1281,6 +1305,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
               resource={MishkaAutomation.Workflow.Page.LowerForm}
               current_user={@current_user}
               submit={:external}
+              notify_dirty
               defaults={
                 Map.merge(
                   WorkflowParts.lower_defaults(%{id: @session.resource_id, level: @level}),
@@ -1292,8 +1317,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
           <div class="mt-3 flex justify-end gap-2">
             <button
               type="button"
-              phx-click="lower_cancel"
-              phx-target={@myself}
+              phx-click={@id |> Windows.send_typing() |> JS.push("lower_cancel", target: @myself)}
               data-testid="builder-level-lower-cancel"
               class="h-9 rounded-[10px] border border-(--pb-border) bg-(--pb-float) px-3 text-[12px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle)"
             >
@@ -1327,16 +1351,14 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
     """
   end
 
-  # The Trust tab's actions at `level`, by what a run does with each.
+  # The kinds of step, by what the engine does with each at `level`.
   defp column(level) do
-    grouped =
-      Enum.group_by(
-        Trust.rows(),
-        fn {_action, cells} -> Enum.at(cells, level - 1) end,
-        &elem(&1, 0)
-      )
+    risk = %{name: gettext("A step of a risk class"), cells: Gate.cells("risk")}
 
-    for way <- @ways, actions = Map.get(grouped, way, []), actions != [], do: {way, actions}
+    grouped =
+      Enum.group_by(Rules.kinds() ++ [risk], &Enum.at(&1.cells, level - 1), & &1.name)
+
+    for cell <- @cells, kinds = Map.get(grouped, cell, []), kinds != [], do: {cell, kinds}
   end
 
   # The steps of the draft that ask at `level`, or are always a person's, with why.
@@ -1359,13 +1381,9 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
 
   defp info(_type), do: nil
 
-  defp way_icon(:alone), do: "check"
-  defp way_icon(:asks), do: "user"
-  defp way_icon(:unsure), do: "info"
-  defp way_icon(:never), do: "x"
+  defp cell_icon(cell) when cell in [:run, :after], do: "check"
+  defp cell_icon(_waits), do: "user"
 
-  defp way_tone(:alone), do: "text-(--pb-success)"
-  defp way_tone(:asks), do: "text-(--pb-warning-6)"
-  defp way_tone(:unsure), do: "text-(--pb-focus)"
-  defp way_tone(:never), do: "text-(--pb-danger)"
+  defp cell_tone(cell) when cell in [:run, :after], do: "text-(--pb-success)"
+  defp cell_tone(_waits), do: "text-(--pb-warning-6)"
 end

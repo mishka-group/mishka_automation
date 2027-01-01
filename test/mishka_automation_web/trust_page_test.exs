@@ -126,13 +126,6 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
   defp as(user), do: log_in(build_conn_for_host(), user)
 
-  # The rows a filter keeps, then the chips' counts: the table counts them in a read it starts
-  # once its rows are in, which the second `render_async/1` waits for.
-  defp drawn(view) do
-    render_async(view)
-    render_async(view)
-  end
-
   # Four requests: "Nightly check" needs checks, "Ready one" is ready, "Few runs" needs runs (all
   # three from level 2), and "Starter" needs runs from level 1.
   defp four_requests!(ctx) do
@@ -148,18 +141,6 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
   defp names(view),
     do: view |> texts("#trust-requests [data-testid=trust-request-name]") |> Enum.sort()
-
-  # Every change a write broadcast is in the page's mailbox once the write returns. The first
-  # render is answered after the page heard them all, the second after it ran the reads they held
-  # (`LivePage.soon/2` sends itself one message for them), and `render_async/1` waits for those
-  # reads. A write's broadcasts can reach the page in more than one batch, so waiting for the
-  # first settled event is not enough.
-  defp settle(view) do
-    render(view)
-    render(view)
-    render_async(view)
-    view
-  end
 
   defp texts(view, selector) do
     view
@@ -249,7 +230,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert page =~ "Checked before every model call."
       refute page =~ " bot"
 
-      {:ok, _archived} = Scope.update(ctx.workflow, :archive, %{reason: "Old"}, ctx.admin)
+      {:ok, _archived} = Scope.archive(ctx.workflow, %{reason: "Old"}, ctx.admin)
       view = open(as(ctx.admin))
       assert has_element?(view, "[data-testid=trust-level-2-count]", "0")
     end
@@ -293,7 +274,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       rename!("mishka_automation_level_changes_gone", "mishka_automation_level_changes")
       view |> element("[data-testid=panel-head-retry]") |> render_click()
       view |> element("#trust-history button[phx-click=reload]") |> render_click()
-      drawn(view)
+      settled(view)
 
       refute has_element?(view, "[data-testid=panel-head-error]")
       refute has_element?(view, "#trust-history", "could not be read")
@@ -322,7 +303,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
       rename!("mishka_automation_level_changes_gone", "mishka_automation_level_changes")
       view |> element(more, "Try again") |> render_click()
-      drawn(view)
+      settled(view)
 
       refute has_element?(view, "#trust-history [role=alert]")
       assert length(texts(view, rows)) >= 22
@@ -559,7 +540,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert length(texts(view, "#trust-requests [data-testid=trust-request-name]")) == 2
 
       record_all!(card, ctx.admin)
-      settle(view)
+      settled(view)
       assert has_element?(view, "[data-testid=trust-status-ready][data-count='1']")
       assert has_element?(view, "[data-testid=trust-status-checks][data-count='0']")
     end
@@ -606,7 +587,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
       view |> element("[data-testid=trust-status-runs]") |> render_click()
       assert_patch(view, @path <> "?status=runs")
-      drawn(view)
+      settled(view)
       assert names(view) == ["Few runs", "Starter"]
       assert pressed(view, "trust-status-runs", "2")
       assert has_element?(view, "[data-testid=trust-status-all][aria-pressed=false]")
@@ -614,14 +595,14 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
       view |> element("[data-testid=trust-status-runs]") |> render_click()
       assert_patch(view, @path)
-      drawn(view)
+      settled(view)
       assert length(names(view)) == 4
 
       view |> element("[data-testid=trust-by-move-1]") |> render_click()
       assert_patch(view, @path <> "?move=1")
       view |> element("[data-testid=trust-by-move-all]") |> render_click()
       assert_patch(view, @path)
-      drawn(view)
+      settled(view)
       assert length(names(view)) == 4
       assert pressed(view, "trust-by-move-all", "4")
     end
@@ -630,13 +611,13 @@ defmodule MishkaAutomationWeb.TrustPageTest do
          ctx do
       four_requests!(ctx)
       view = open(as(ctx.admin), @path <> "?status=runs")
-      drawn(view)
+      settled(view)
       assert has_element?(view, "[data-testid=trust-by-move-1][data-count='1']")
       assert has_element?(view, "[data-testid=trust-by-move-2][data-count='1']")
 
       view |> element("[data-testid=trust-by-move-2]") |> render_click()
       assert_patch(view, @path <> "?move=2&status=runs")
-      drawn(view)
+      settled(view)
       assert names(view) == ["Few runs"]
       assert has_element?(view, "[data-testid=trust-status-all][data-count='3']")
       assert has_element?(view, "[data-testid=trust-status-runs][data-count='1']")
@@ -649,12 +630,12 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       |> render_change(%{"find" => "ready"})
 
       assert_patch(view, @path <> "?find=ready&move=2&status=ready")
-      drawn(view)
+      settled(view)
       assert names(view) == ["Ready one"]
 
       view |> element("[data-testid=trust-request-clear-all]") |> render_click()
       assert_patch(view, @path)
-      drawn(view)
+      settled(view)
       assert length(names(view)) == 4
       refute has_element?(view, "[data-testid=trust-request-clear-all]")
       assert pressed(view, "trust-status-all", "4")
@@ -672,12 +653,12 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(view, "[data-testid=trust-by-move-1][aria-pressed=true]")
 
       render_patch(view, @path <> "?status=runs")
-      drawn(view)
+      settled(view)
       assert names(view) == ["Nightly check", "Starter"]
       assert has_element?(view, "[data-testid=trust-by-move-1][aria-pressed=false]")
 
       render_patch(view, @path)
-      drawn(view)
+      settled(view)
       assert names(view) == ["Nightly check", "Starter"]
       assert has_element?(view, "[data-testid=trust-status-all][aria-pressed=true]")
     end
@@ -689,7 +670,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       ref = watch_telemetry([LivePage.settled_event()])
       ctx.workflow |> earned!() |> ask!(ctx.admin, "Arrived while you looked")
       assert_receive {_event, ^ref, _measurements, _metadata}
-      drawn(view)
+      settled(view)
 
       assert has_element?(view, "#trust-requests", "Arrived while you looked")
       assert has_element?(view, "[data-testid=trust-asking]", "1 workflow asks to go up.")
@@ -702,7 +683,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       {:ok, _answered} =
         Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
 
-      settle(view)
+      settled(view)
 
       assert has_element?(view, "[data-testid=trust-level-3-count]", "1")
       assert has_element?(view, "[data-testid=trust-asking]", "Nobody asks to go up.")
@@ -744,8 +725,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       |> Ash.Changeset.for_update(:fail, %{error: "boom"})
       |> Ash.update!(authorize?: false, tenant: ctx.site.id)
 
-      settle(view)
-      render_async(view)
+      settled(view)
 
       assert has_element?(view, runs, "#{need + 1} runs")
     end
@@ -757,7 +737,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(view, outside, "No calls this month yet")
 
       step_run!(ctx, run, %{risk_kind: "outside", level_gate: :asked})
-      settle(view)
+      settled(view)
 
       refute has_element?(view, outside, "No calls this month yet")
     end
@@ -774,7 +754,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(view, refused, words("no step tried it this month"))
 
       step_run!(ctx, run, %{level_gate: :blocked, blocked_by: "http"})
-      settle(view)
+      settled(view)
 
       assert has_element?(view, refused, words("refused 1 time this month"))
     end
@@ -919,6 +899,10 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       ctx.workflow |> earned!() |> ask!(ctx.admin) |> record_all!(ctx.admin)
       view = open(as(ctx.admin)) |> open_panel()
       view |> element("[data-testid=trust-request-raise][data-ready=true]") |> render_click()
+
+      assert unmarked(render(view)) =~
+               ~r/The raise ends on [^;]+; then it goes back to level 2\. It also/
+
       assert unmarked(render(view)) =~ "when a check fails in 3 runs in a row."
       render_submit(view, "question_confirm", %{})
       assert level(ctx.workflow) == 3
@@ -1057,7 +1041,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert length(texts(view, "[data-testid=trust-day]")) == 30
 
       lower!(ctx.workflow, ctx.admin)
-      settle(view)
+      settled(view)
 
       assert has_element?(view, "[data-testid=trust-history-chip-dropped][data-count='1']")
       assert has_element?(view, "[data-testid=trust-history-30-dropped]", "1")
@@ -1116,8 +1100,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(view, "#trust-history", "No level changed yet")
 
       lower!(ctx.workflow, ctx.admin, "Arrived while you looked")
-      render(view)
-      render_async(view)
+      settled(view)
 
       assert has_element?(
                view,
@@ -1307,8 +1290,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       |> render_submit(%{"form" => %{"pattern" => "http", "why" => "No calls out."}})
 
       assert unmarked(render(view)) =~ "is never allowed now, at any level."
-      render(view)
-      render_async(view)
+      settled(view)
 
       assert has_element?(
                view,

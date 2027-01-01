@@ -12,8 +12,12 @@ defmodule MishkaAutomation.Decisions.CardTest do
   # One test registers a card class plugin, which rebuilds a global event.
   use MishkaAutomation.Test.Case, async: false
 
+  import Phoenix.Component, only: [sigil_H: 2]
+  import Phoenix.LiveViewTest, only: [render_component: 2]
+
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.{Card, Settings}
+  alias MishkaAutomationWeb.Decisions.Parts
 
   defmodule Payment do
     use MishkaAutomation.CardClass,
@@ -118,18 +122,6 @@ defmodule MishkaAutomation.Decisions.CardTest do
     assert CardClass.fetch("gone") == CardClass.Approval
   end
 
-  test "a card's time ago reads just now, then minutes, hours, days and the day" do
-    now = ~U[2026-11-20 12:00:00Z]
-    ago = &MishkaAutomationWeb.Decisions.Parts.ago(DateTime.add(now, -&1), now)
-
-    assert unmarked(ago.(0)) == "just now"
-    assert unmarked(ago.(59)) == "just now"
-    assert unmarked(ago.(720)) == "12 min ago"
-    assert unmarked(ago.(3 * 3600)) == "3 h ago"
-    assert unmarked(ago.(2 * 86_400)) == "2 days ago"
-    assert unmarked(ago.(11 * 86_400)) == "9 Nov"
-  end
-
   test "a card is classed, titled and given its next steps when its wait opens", ctx do
     wait =
       card!(ctx, [check("first"), ask("ask"), http("send"), ask("again"), http("late")], [
@@ -228,6 +220,28 @@ defmodule MishkaAutomation.Decisions.CardTest do
              wait.decision["look"]
   end
 
+  test "a card shows a picture of the site's own library, and no other address", ctx do
+    words = %{"title" => "Is it right?", "picture" => "{{input.path}}"}
+    mine = "/uploads/#{ctx.site.id}/media/mug.png"
+
+    shown = fn path, card ->
+      input = %{"path" => path, "card" => card}
+      card!(ctx, [ask("ask", "approval", words)], [], %{}, input).decision["picture"]
+    end
+
+    assert shown.(mine, %{}) == mine
+
+    for other <- [
+          "https://example.com/mug.png",
+          "//example.com/mug.png",
+          "/uploads/#{Ash.UUID.generate()}/media/mug.png",
+          "/uploads/#{ctx.site.id}/media/../../../secret.png",
+          ""
+        ] do
+      assert shown.(other, %{"picture" => "https://example.com/mug.png"}) == nil, other
+    end
+  end
+
   test "the card before a coding task says its workflow, as every card does", ctx do
     code = %{
       "id" => "write",
@@ -307,6 +321,53 @@ defmodule MishkaAutomation.Decisions.CardTest do
 
       wait = card!(ctx, [ask("ask", "approval", %{"prompt" => "Run {{run.number}}: go?"})], [])
       assert wait.decision["look"] == nil
+    end
+
+    test "says a picture or a file by its name, or by its size when none stands beside it", ctx do
+      content = 3_000 |> :crypto.strong_rand_bytes() |> Base.encode64()
+      picture = %{"filename" => "kiln.png", "data" => "data:image/png;base64," <> content}
+      input = %{"photo" => picture, "scan" => content, "note" => String.duplicate("A word. ", 60)}
+      wait = card!(ctx, [ask("ask")], [], %{}, input)
+
+      said = Map.new(rows(wait))
+      assert unmarked(said["Photo"]) =~ "data: kiln.png"
+      assert unmarked(said["Scan"]) =~ "a file, 2.9 KB"
+      assert said["Note"] =~ "A word. A word."
+      refute inspect(wait.decision) =~ binary_part(content, 0, 40)
+    end
+
+    test "leaves the id of a record it calls by its title to the whole, and a bare id on the card",
+         ctx do
+      id = Ash.UUIDv7.generate()
+      page = %{"id" => id, "title" => "Install it", "slug" => "install-it"}
+      wait = card!(ctx, [ask("ask")], [], %{}, page)
+
+      # The whole holds it, and so does what the page draws from.
+      assert rows(wait) == [{"Title", "Install it"}, {"Slug", "install-it"}, {"Id", id}]
+      assert [_title, _slug, %{"aside" => true}] = wait.decision["look"]["rows"]
+
+      card = render_component(&handed_on/1, %{card: wait})
+      assert card =~ "Install it"
+      assert card =~ "install-it"
+      refute card =~ id
+      assert card =~ "Show all"
+
+      wait = card!(ctx, [ask("ask")], [], %{}, %{"id" => id})
+      assert render_component(&handed_on/1, %{card: wait}) =~ id
+
+      # The step before is said the same way.
+      steps = [set("write", %{"id" => id, "name" => "Kiln"}), ask("ask")]
+      card = render_component(&handed_on/1, %{card: card!(ctx, steps, [link("write", "ask")])})
+      assert card =~ "Kiln"
+      refute card =~ id
+    end
+
+    defp handed_on(assigns) do
+      ~H"""
+      <Parts.handed_on card={@card}>
+        <:all>Show all</:all>
+      </Parts.handed_on>
+      """
     end
 
     defp each!(ctx, inside, after_it, cities \\ ["Dubai", "Riyadh"]) do

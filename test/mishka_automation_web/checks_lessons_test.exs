@@ -93,12 +93,6 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     settled(view)
   end
 
-  defp settled(view) do
-    _first = render_async(view)
-    _then = render_async(view)
-    view
-  end
-
   defp press(view, testid) do
     view |> element("[data-testid=#{testid}]") |> render_click()
     settled(view)
@@ -439,9 +433,7 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     view = ctx.admin |> as() |> open()
     approve(view, "project")
 
-    MishkaCmsCore.Settings.put("automation.triggers.timezone", "Europe/Berlin",
-      site_id: ctx.site.id
-    )
+    site_zone!(ctx, "Europe/Berlin")
 
     Ash.Seed.update!(again(ctx), %{active_since: ~U[2026-07-01 23:30:00.000000Z]})
     view = ctx.admin |> as() |> open("active")
@@ -450,7 +442,7 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     assert has_element?(
              view,
              "[data-testid=checks-lessons-drawer]",
-             "2 Jul 2026, 01:30 (Europe/Berlin)"
+             "Jul 2, 2026, 01:30"
            )
   end
 

@@ -30,7 +30,11 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  alias MishkaAutomation.AI.Template.ModelKey
   alias MishkaAutomation.{Plugins, Template}
+  alias MishkaAutomation.Template.{Channel, Mail}
+  alias MishkaAutomation.Test.Leaving
+  alias MishkaAutomationWeb.Template.Parts
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -49,8 +53,25 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
   defp open(ctx, query \\ "") do
     {:ok, view, _html} = live(ctx.site_conn, @root <> query)
-    render_async(view)
-    {view, render(view)}
+    {view, view |> settled() |> render()}
+  end
+
+  test "a card says what a template needs inside its sentence, a connection by its name" do
+    needs = [
+      ModelKey.need(),
+      Channel.need(),
+      Mail.need(),
+      %{kind: :connection, name: "The service"}
+    ]
+
+    assert unmarked(Parts.needs_words(needs)) ==
+             ~s(Needs a model key, a channel, a mail provider, the connection "The service")
+
+    assert [ModelKey.need(), Channel.need(), Mail.need()] |> Enum.map(& &1.name) ==
+             ["A model key", "A channel", "A mail provider"]
+
+    # A plugin's need with no words of its own there is said by its name.
+    assert unmarked(Parts.needs_words([%{kind: :setup, name: "Warehouse"}])) == "Needs Warehouse"
   end
 
   test "the gallery, its chips, its search and its empty state, in the address", ctx do
@@ -66,10 +87,13 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(view, watch, "Starts on a schedule")
     assert has_element?(view, watch, "Needs nothing more")
 
-    assert has_element?(view, "[data-testid=templates-chip-all]", "26")
-    assert has_element?(view, ~s|[data-testid="templates-chip-Second brain"]|, "3")
-    assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "4")
-    assert has_element?(view, "[data-testid=templates-chip-Engineering]", "7")
+    chips = %{actor: ctx.admin, site_id: ctx.site.id} |> Template.list() |> Template.groups()
+    groups = Enum.map(chips, & &1.value)
+    assert ["all", "Content", "Monitoring", "Engineering", "Second brain"] -- groups == []
+
+    for %{value: group, count: count} <- chips,
+        do: assert(has_element?(view, ~s|[data-testid="templates-chip-#{group}"]|, "#{count}"))
+
     refute has_element?(view, "[data-testid=template-card-review_pull]")
     view |> element("[data-testid=templates-more]") |> render_click()
     assert has_element?(view, "[data-testid=template-card-review_pull]")
@@ -204,11 +228,33 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert unmarked(flash["info"]) =~
              ~s("#{workflow.name}" was created as a draft from the template.)
 
-    assert workflow.level == 1
+    assert workflow.level == 2
     refute workflow.template_try
 
     assert [_check, %{"settings" => %{"answered_by" => ["role:publisher"]}}] =
              workflow.draft["steps"]
+  end
+
+  test "the window and the set-up say at which level it starts, and why", ctx do
+    said = "its own approval step asks you before anything is saved or sent"
+
+    for {template, starts, made} <- [
+          {"watch_site", "Level 2: " <> said, "a draft at level 2: " <> said},
+          {"check_addresses", "Level 1, asks every time",
+           "a draft at level 1: every step asks you"}
+        ] do
+      {window, _html} = open(ctx, "?template=#{template}&use=1")
+      assert has_element?(window, "[data-testid=template-use-window]", made)
+
+      assert has_element?(
+               window,
+               "[data-testid=template-use-window] [data-testid=template-level]",
+               starts
+             )
+
+      {setup, _html} = open(ctx, "?template=#{template}")
+      assert has_element?(setup, "[data-testid=template-level]", starts)
+    end
   end
 
   test "the window asks A few questions only of a template that has questions", ctx do
@@ -248,7 +294,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert flash["info"] =~ "Watch the shop"
     assert workflow.name == "Watch the shop"
     assert workflow.state == :draft
-    assert workflow.level == 1
+    assert workflow.level == 2
     refute workflow.template_try
     assert workflow.template_key == "watch_site"
 
@@ -289,6 +335,41 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     refute render(view) =~ "was created"
   end
 
+  test "the Use window says in which project the draft is made, and makes it there", ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    create_project!(%{name: "Bloom Shop Blog"}, opts)
+    general = create_project!(%{name: "General"}, opts)
+
+    {view, _html} = open(ctx, "?template=welcome_email&use=1")
+    said = view |> element("[data-testid=template-use-project]") |> render() |> unmarked()
+    assert said =~ "The draft is made in the project General."
+
+    view
+    |> element("[data-testid=template-use-window] form[phx-submit=save]")
+    |> render_submit(%{"form" => %{"name" => "Mine"}})
+
+    assert [%{project_id: id}] = MishkaAutomation.list_workflows!(opts)
+    assert id == general.id
+  end
+
+  test "This is needed. leaves a field as soon as it is filled", ctx do
+    {view, _html} = open(ctx, "?template=watch_site&use=1")
+    form = "[data-testid=template-use-window] form[phx-submit=save]"
+    answers = %{"address" => "", "approver" => "role:publisher"}
+
+    view |> element(form) |> render_submit(%{"form" => %{"name" => "Mine", "answers" => answers}})
+    assert has_element?(view, "[data-testid=template-use-window]", "This is needed.")
+
+    view
+    |> element(form)
+    |> render_change(%{
+      "form" => %{"name" => "Mine", "answers" => %{answers | "address" => @public}},
+      "_target" => ["form", "answers", "address"]
+    })
+
+    refute has_element?(view, "[data-testid=template-use-window]", "This is needed.")
+  end
+
   test "the Use window warns of each missing connection, and closes back to the address", ctx do
     {view, _html} = open(ctx, "?template=call_after_approval&use=1")
     assert_push_event(view, "gervaz:exec-js", %{target: "template-use-window"})
@@ -298,6 +379,174 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
     view |> render_hook("use_close", %{})
     assert_patch(view, @root <> "?template=call_after_approval")
+  end
+
+  test "Back asks over a typed Use window, whose answers Discard forgets", ctx do
+    {view, _html} = open(ctx, "?template=watch_site&use=1")
+    refute Leaving.armed?(view)
+
+    view
+    |> form("#template-use-window form[id^=template-use-]")
+    |> render_change(%{"form" => %{"name" => "Half typed"}})
+
+    typed = "#template-use-window input[value='Half typed']"
+    Leaving.assert_window_held(view, @root <> "?template=watch_site", typed, patch: true)
+
+    {again, _html} = open(ctx, "?template=watch_site&use=1")
+    refute has_element?(again, typed)
+  end
+
+  describe "what was typed in the Use window" do
+    @link "/admin/dashboard/automation/hub"
+    @typed %{"name" => "Watch the shop", "answers" => %{"address" => @public}}
+
+    # Typed in the window of a card, then "Set up step by step".
+    defp step_by_step(ctx, card) do
+      {view, _html} = open(ctx)
+      view |> element("[data-testid=template-card-#{card}]") |> render_click()
+      typed = if card == "watch_site", do: @typed, else: Map.take(@typed, ["name"])
+
+      view
+      |> form("#template-use-window form[id^=template-use-]")
+      |> render_change(%{"form" => typed})
+
+      view |> element("[data-testid=template-use-step-by-step]") |> render_click()
+      view
+    end
+
+    defp to_questions(view) do
+      if has_element?(view, "[data-testid=template-setup][data-step='1']"),
+        do: view |> element("[data-testid=template-next]") |> render_click()
+
+      if has_element?(view, "[data-testid=template-setup][data-step='2']"),
+        do: view |> element("[data-testid=template-next]") |> render_click()
+
+      view
+    end
+
+    @questions "[data-testid=template-questions]"
+
+    test "goes along to Set up step by step", ctx do
+      view = ctx |> step_by_step("watch_site") |> to_questions()
+      assert has_element?(view, @questions <> " input[value='Watch the shop']")
+      assert has_element?(view, @questions <> " input[value='#{@public}']")
+    end
+
+    test "goes along when the window opened with what was kept, on a card that is not the first",
+         ctx do
+      name = @questions <> " input[value='Watch the shop']"
+      view = ctx |> step_by_step("check_addresses") |> to_questions()
+      assert has_element?(view, name)
+
+      # The page left without the question, as by a closed tab, and the card pressed again.
+      {again, _html} = open(ctx)
+      again |> element("[data-testid=template-card-check_addresses]") |> render_click()
+      assert has_element?(again, "#template-use-window input[value='Watch the shop']")
+      again |> element("[data-testid=template-use-step-by-step]") |> render_click()
+      assert again |> to_questions() |> has_element?(name)
+    end
+
+    test "This is needed. leaves a question of the panel as soon as it is answered", ctx do
+      {view, _html} = open(ctx)
+      view |> element("[data-testid=template-card-watch_site]") |> render_click()
+      view |> element("[data-testid=template-use-step-by-step]") |> render_click()
+      to_questions(view)
+      needed = "This is needed."
+
+      # As the browser sends it: every field the form holds, and which one was typed in.
+      type = fn field, typed ->
+        view
+        |> form(@questions <> " form[phx-submit=save]", %{"form" => typed})
+        |> render_change(%{"_target" => ["form" | field]})
+      end
+
+      type.(["name"], %{"name" => "Watch the shop"})
+      type.(["answers", "address"], %{"answers" => %{"address" => ""}})
+      assert has_element?(view, @questions, needed)
+
+      type.(["answers", "address"], %{"answers" => %{"address" => @public}})
+      refute has_element?(view, @questions, needed)
+
+      type.(["answers", "address"], %{"answers" => %{"address" => ""}})
+      view |> element(@questions <> " form[phx-submit=save]") |> render_submit()
+      assert has_element?(view, @questions, needed)
+
+      type.(["answers", "address"], %{"answers" => %{"address" => @public}})
+      refute has_element?(view, @questions, needed)
+    end
+
+    test "comes back to the window as it was changed in the panel since", ctx do
+      view = ctx |> step_by_step("watch_site") |> to_questions()
+
+      view
+      |> element(@questions <> " form")
+      |> render_change(%{"form" => %{@typed | "name" => "Watch both shops"}})
+
+      view |> element("[data-testid=template-card-watch_site]") |> render_click()
+      refute Leaving.asks?(view)
+      assert has_element?(view, "#template-use-window input[value='Watch both shops']")
+    end
+
+    test "is asked about before a link off the page, and Discard forgets it", ctx do
+      {fresh, _html} = open(ctx, "?template=watch_site&step=3")
+      refute Leaving.armed?(fresh)
+
+      view = step_by_step(ctx, "watch_site")
+      assert Leaving.armed?(view)
+      # The panel's own steps are addresses, so Back is not held over it.
+      assert has_element?(view, "#admin-leave-guard[data-forms=false]")
+
+      Leaving.leave(view, @link)
+      assert Leaving.asks?(view)
+
+      assert has_element?(
+               view,
+               "[data-role=gervaz-question]",
+               "What you typed or chose on this page"
+             )
+
+      render_click(view, "question_cancel", %{})
+      assert view |> to_questions() |> has_element?(@questions <> " input[value='#{@public}']")
+
+      Leaving.leave(view, @link)
+      render_submit(view, "question_confirm", %{})
+      assert_redirect(view, @link)
+
+      {again, _html} = open(ctx, "?template=watch_site&step=3")
+      refute has_element?(again, @questions <> " input[value='#{@public}']")
+      refute Leaving.armed?(again)
+    end
+
+    test "is asked about before another card takes its place", ctx do
+      view = step_by_step(ctx, "watch_site")
+      card = element(view, "[data-testid=template-card-check_addresses]")
+
+      render_click(card)
+      assert Leaving.asks?(view)
+      render_click(view, "question_cancel", %{})
+      assert has_element?(view, "[data-testid=template-setup] h2", words("Watch a site"))
+
+      render_click(card)
+      render_submit(view, "question_confirm", %{})
+      assert_patch(view, @root <> "?template=check_addresses&use=1")
+      refute has_element?(view, "#template-use-window input[value='Watch the shop']")
+      refute Leaving.armed?(view)
+    end
+
+    test "thrown away with the window is gone from the panel too", ctx do
+      {view, _html} = open(ctx, "?template=watch_site&use=1")
+
+      view
+      |> form("#template-use-window form[id^=template-use-]")
+      |> render_change(%{"form" => @typed})
+
+      render_click(view, "use_close", %{})
+      render_submit(view, "question_confirm", %{})
+      # The panel starts over, and only then tells the page that it holds nothing typed.
+      _ = render(view)
+      refute Leaving.armed?(view)
+      refute view |> to_questions() |> has_element?(@questions <> " input[value='#{@public}']")
+    end
   end
 
   test "the head offers Describe what you want and Start empty, each opening the New workflow form on its answer",
@@ -514,6 +763,61 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     refute has_element?(view, "[data-testid=template-needs-warning]")
   end
 
+  describe "a template that works with a code host" do
+    @needed "[data-testid=template-needs-warning]"
+    @asked "select[name*='[connection]']"
+
+    test "takes the site's one connection to it, whatever its name", ctx do
+      {view, _html} = open(ctx, "?template=issue_to_pr&step=2")
+      assert has_element?(view, @needed)
+
+      # One of another kind is none of it.
+      connect!(ctx, "Something else", "bearer")
+      connect!(ctx, "Our code", "github")
+      settled(view)
+      assert has_element?(view, "[data-testid='template-need-Our code']", "Connected")
+      refute has_element?(view, @needed)
+
+      {view, _html} = open(ctx, "?template=issue_to_pr&step=3")
+      assert has_element?(view, @asked <> " option[selected][value='Our code']")
+      refute has_element?(view, @asked <> " option[value='GitHub']")
+
+      {view, _html} = open(ctx, "?template=issue_to_pr&use=1")
+      refute has_element?(view, "[data-testid=template-use-need]", "GitHub")
+      assert has_element?(view, @asked <> " option[selected][value='Our code']")
+    end
+
+    test "has a person pick when there are several, and takes its own name first", ctx do
+      connect!(ctx, "Our code", "github")
+      connect!(ctx, "Their code", "github")
+
+      {view, _html} = open(ctx, "?template=issue_to_pr&step=2")
+      refute has_element?(view, "[data-testid='template-need-GitHub']", "Missing")
+      refute has_element?(view, @needed)
+
+      {view, _html} = open(ctx, "?template=issue_to_pr&step=3")
+      refute has_element?(view, @asked <> " option[selected][value*=code]")
+      assert has_element?(view, @asked <> " option[value='Their code']")
+
+      connect!(ctx, "GitHub", "github")
+      {view, _html} = open(ctx, "?template=issue_to_pr&step=3")
+      assert has_element?(view, @asked <> " option[selected][value='GitHub']")
+    end
+
+    defp connect!(ctx, name, kind) do
+      MishkaAutomation.create_connection!(
+        %{
+          name: name,
+          kind: kind,
+          base_url: "https://api.example.com",
+          secret: "a-long-enough-secret"
+        },
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+    end
+  end
+
   test "a template that sends an email says when the site has no mail provider", ctx do
     need = ~s([data-testid="template-need-A mail provider"])
 
@@ -569,10 +873,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       tenant: ctx.site.id
     )
 
-    # the first render hands the broadcast to the panel, the second its read
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
 
     assert has_element?(view, "[data-testid=template-need-connected]")
     refute has_element?(view, "[data-testid=template-needs-warning]")
@@ -599,8 +900,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
         "form" => %{"base_url" => @public, "secret" => "a-long-enough-secret"}
       })
 
-      render(view)
-      render(view)
+      view |> settled() |> render()
     end
 
     # The panel is sticky, so whatever is drawn in it stays under the admin's top bar.
@@ -976,12 +1276,57 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
         refute unmarked(render(view)) =~ "The minimum number"
       end
     end
+
+    # The one question the browser gives the focus to when the form `at` is refused.
+    defp brought_to(view, at) do
+      wrapper = view |> element(at) |> render() |> attribute("id")
+      assert [["focus_first", %{"to" => to}]] = after_submit(view, wrapper <> "-wrapper")
+
+      [question] =
+        view |> render() |> LazyHTML.from_document() |> LazyHTML.query(to) |> Enum.to_list()
+
+      question |> LazyHTML.query("[name]") |> LazyHTML.attribute("name") |> hd()
+    end
+
+    defp attribute(html, name) do
+      [value | _inside] = html |> LazyHTML.from_fragment() |> LazyHTML.attribute(name)
+      value
+    end
+
+    test "is brought into sight, the first of them, in the setup and in the Use window, for a site admin and a master",
+         ctx do
+      MishkaAutomation.Test.BlogDesk.install!()
+      good = %{"approver" => "role:editor", "budget" => "20", "day_limit" => "5"}
+      setup = "[data-testid=template-questions] form"
+      window = "[data-testid=template-use-window] form[phx-submit=save]"
+
+      # The second is wrong alone; in the setup it is one of "More options", which opens for it.
+      late = %{"answers" => good, "more" => %{"words" => "x"}}
+      later = %{"answers" => %{good | "day_limit" => "x"}}
+
+      for {conn, site} <- [{ctx.site_conn, ""}, {ctx.conn, "&site=#{ctx.site.id}"}],
+          {query, at, second, name} <- [
+            {"step=3", setup, late, "form[more][words]"},
+            {"use=1", window, later, "form[answers][day_limit]"}
+          ] do
+        {:ok, view, _html} = live(conn, @root <> "?template=url_to_draft&" <> query <> site)
+        render_async(view)
+
+        both = put_in(second, ["answers", "budget"], "x")
+        view |> element(at) |> render_submit(%{"form" => both})
+        assert brought_to(view, at) == "form[answers][budget]"
+
+        view |> element(at) |> render_submit(%{"form" => second})
+        assert brought_to(view, at) == name
+      end
+    end
   end
 
   describe "a reload" do
     @typed %{"address" => @public, "approver" => "role:publisher"}
 
-    test "keeps what was typed in the setup's questions, until another card is chosen", ctx do
+    test "keeps what was typed in the setup's questions, until it is thrown away for another card",
+         ctx do
       {view, _html} = open(ctx, "?template=watch_site&step=3")
       form = "[data-testid=template-questions] form"
 
@@ -1002,6 +1347,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       refute render(theirs) =~ "Shop watch"
 
       view |> element("[data-testid=template-card-call_after_approval]") |> render_click()
+      render_submit(view, "question_confirm", %{})
       {view, _html} = open(ctx, "?template=watch_site&step=3")
       refute render(view) =~ "Shop watch"
     end
@@ -1029,6 +1375,52 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   end
 
   describe "every option in the setup" do
+    test "a project picked in Fill in stays when the name is typed before the pick is drawn",
+         ctx do
+      stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
+      [first] = MishkaAutomation.list_projects!(actor: ctx.admin, tenant: ctx.site.id)
+      other = create_project!(%{name: "Shop"}, actor: ctx.admin, tenant: ctx.site.id)
+      {view, _html} = open(ctx, "?template=watch_site&step=3")
+      form = "[data-testid=template-questions] form"
+
+      assert has_element?(view, ~s(#{form} [name="form[project_id]"][value="#{first.id}"]))
+
+      view
+      |> element("[id^=search-select-template-answers][id$=-project_id]")
+      |> render_hook("relation_select", %{
+        "filter" => "project_id",
+        "id" => other.id,
+        "label" => "Shop"
+      })
+
+      view
+      |> element(form)
+      |> render_change(%{
+        "_gervaz_picks" => "0",
+        "_target" => ["form", "name"],
+        "form" => %{"name" => "Shop watch", "project_id" => first.id}
+      })
+
+      assert has_element?(view, ~s(#{form} [name="form[project_id]"][value="#{other.id}"]))
+      assert has_element?(view, ~s(#{form} input[name="form[name]"][value="Shop watch"]))
+
+      view
+      |> element(form)
+      |> render_submit(%{
+        "form" => %{"answers" => %{"address" => @public, "approver" => "role:editor"}}
+      })
+
+      view
+      |> element("[data-testid=template-next]", "Run it once in the sandbox")
+      |> render_click()
+
+      drain()
+      view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
+
+      [workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+      assert workflow.project_id == other.id
+    end
+
     test "Fill in holds the name, the project and More options; each reaches the workflow", ctx do
       stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
       admin = ctx.admin
@@ -1079,7 +1471,13 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
                words("Status 200 in")
              )
 
-      assert has_element?(view, "[data-testid=template-next-start]", words("(Etc/UTC)"))
+      assert has_element?(
+               view,
+               "[data-testid=template-next-start]",
+               words("starts on its own next at")
+             )
+
+      refute has_element?(view, "[data-testid=template-next-start]", "Etc/UTC")
       assert has_element?(view, "[data-testid=template-try-run]")
 
       view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
@@ -1260,5 +1658,30 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
     assert [workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
     refute workflow.template_try
+  end
+
+  test "a try that ended with a warning still creates the workflow, and runs no second time",
+       ctx do
+    {view, _html} = open(ctx, "?template=check_issues&step=3")
+
+    view
+    |> element("[data-testid=template-questions] form")
+    |> render_submit(%{
+      "form" => %{"answers" => %{"repo" => "octo-org/site", "approver" => "role:editor"}}
+    })
+
+    view |> element("[data-testid=template-next]", "Run it once in the sandbox") |> render_click()
+    drain()
+
+    assert [%{warned: true, state: :succeeded} = run] =
+             MishkaAutomation.list_runs!(actor: ctx.admin, tenant: ctx.site.id)
+
+    view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
+
+    assert [workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+    refute workflow.template_try
+
+    assert [%{id: only}] = MishkaAutomation.list_runs!(actor: ctx.admin, tenant: ctx.site.id)
+    assert only == run.id
   end
 end

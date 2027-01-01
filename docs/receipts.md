@@ -32,7 +32,7 @@ them. A stage that is known late is merged into it (`MishkaAutomation.Receipts.M
 that ran the operation or from the one its job ended on: that stage keeps the node's name, and the
 trace says "seen on". A stage only moves forward, and a failed one is never made verified by another
 node. The status is the core's rule on the merged stages. A page of another node that saw the change
-cannot say so yet (#350).
+says so the same way (`MishkaAutomation.Receipts.FarJobs`).
 
 ### For months
 

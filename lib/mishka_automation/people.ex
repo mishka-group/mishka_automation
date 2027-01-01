@@ -7,18 +7,20 @@ defmodule MishkaAutomation.People do
   The name a page shows for a person a record points at (a workflow's owner, who started a run, a
   member of a project), including a master's.
 
-  A master's account has no site, and the core's `MishkaCmsCore.Accounts.User` is read in the
-  site's tenant, so a relationship from a site's record finds no master: the page drew "someone".
-  `names/3` reads the accounts the relationship did not find, every one of them in one query with
-  no tenant, and says each the way the core's own field policy on an account's address would let
-  the reader see it:
+  A relationship from a site's record does not find every person: a master's account has no site, and
+  the core's `MishkaCmsCore.Accounts.User` is read in the site's tenant; and a reader without the core's
+  user area reads no account but their own, if that. The page drew "someone". `names/3` reads the accounts
+  the relationship did not find, every one of them in one query with no tenant, and names each for the
+  reader (`shown/2`):
 
     * the reader's own account: its name;
+    * a person of the reader's site: their name, whatever the reader may read of accounts, so a site's
+      admin knows who did what on the site; a person of another site is "someone" to them;
     * for a master holding the user area (`admin:dashboard:user` or `admin:api:user`), whether on
       All sites or looking at one site (`MishkaCmsCore.Accounts.AdminSite.master?/1`): the
       master's name;
-    * for anybody else, a site's admin included: "A master", so a site never reads a master's
-      address but still knows the person was not one of its own.
+    * a master, for anybody else, a site's admin included: "A master", so a site never reads a
+      master's address but still knows the person was not one of its own.
 
   A person is shown by name (`display/1`, `display/2`): the name the account carries (the core's
   `MishkaCmsCore.Accounts.User` `name`) when it has one, else the name read from the part of the
@@ -57,32 +59,32 @@ defmodule MishkaAutomation.People do
   def names(records, relationship, actor) do
     key = String.to_existing_atom("#{relationship}_id")
     missing = for record <- records, id = missing(record, relationship, key), uniq: true, do: id
-    masters = masters(missing)
+    accounts = accounts(missing)
 
     Enum.map(records, fn record ->
-      name(Map.get(record, relationship), Map.get(record, key), actor, masters)
+      name(Map.get(record, relationship), Map.get(record, key), actor, accounts)
     end)
   end
 
   @doc """
   The name of the person `id` for `actor`, given the account the relationship loaded (`person`,
-  nil when it found none) and the masters `masters/1` read.
+  nil when it found none) and the accounts `accounts/1` read.
   """
   @spec name(map() | nil, String.t() | nil, map() | nil, %{String.t() => map()}) ::
           String.t() | nil
-  def name(_person, nil, _actor, _masters), do: nil
+  def name(_person, nil, _actor, _accounts), do: nil
 
-  def name(%{email: email} = person, _id, _actor, _masters) when is_binary(email),
+  def name(%{email: email} = person, _id, _actor, _accounts) when is_binary(email),
     do: display(person)
 
-  def name(%{email: %Ash.CiString{}} = person, _id, _actor, _masters), do: display(person)
+  def name(%{email: %Ash.CiString{}} = person, _id, _actor, _accounts), do: display(person)
 
-  def name(_person, id, %{id: id, email: email} = actor, _masters) when not is_nil(email),
+  def name(_person, id, %{id: id, email: email} = actor, _accounts) when not is_nil(email),
     do: display(actor)
 
-  def name(_person, id, actor, masters) do
-    case Map.fetch(masters, id) do
-      {:ok, master} -> if may_read_masters?(actor), do: display(master), else: a_master()
+  def name(_person, id, actor, accounts) do
+    case Map.fetch(accounts, id) do
+      {:ok, account} -> shown(account, actor)
       :error -> gettext("someone")
     end
   end
@@ -163,39 +165,50 @@ defmodule MishkaAutomation.People do
   @doc """
   The people `ids` name (nils and repeats left out), by id, each as `%{id:, name:}`: one query
   with no tenant and no actor, for a page whose reader may not read the accounts themselves (a
-  card's answerer). Each is named as `names/3` names them for `actor`: a site's person by name, a
-  master by name for the reader themselves or a master holding the user area, else "A master".
+  card's answerer). Each is named as `names/3` names them for `actor` (`shown/2`); an account that is
+  gone is not among them.
   """
   @spec by_id([String.t() | nil], map() | nil) :: %{
           String.t() => %{id: String.t(), name: String.t()}
         }
   def by_id(ids, actor) do
-    case ids |> Enum.reject(&is_nil/1) |> Enum.uniq() do
-      [] ->
-        %{}
+    ids
+    |> accounts()
+    |> Map.new(fn {id, account} -> {id, %{id: id, name: shown(account, actor)}} end)
+  end
 
-      ids ->
-        User
-        |> Ash.Query.filter(id in ^ids)
-        |> Ash.Query.select([:id, :email, :name, :site_id])
-        |> Ash.read!(authorize?: false, tenant: nil)
-        |> Map.new(&{&1.id, %{id: &1.id, name: shown(&1, actor)}})
+  @doc """
+  The name `person` (an account read before, with its `site_id`) goes by for `actor`: a person of a site by
+  name, "someone" to a reader of another site; a master by name for the reader themselves or a master
+  holding the user area, else "A master".
+  """
+  @spec shown(map(), map() | nil) :: String.t()
+  def shown(person, actor) do
+    case seen_as(person, actor) do
+      :named -> display(person)
+      :a_master -> a_master()
+      :someone -> gettext("someone")
     end
   end
 
   @doc """
-  The name `person` (an account read before) goes by for `actor`: a site's person by name, a master
-  by name for the reader themselves or a master holding the user area, else "A master".
+  The address a page may write beside `shown/2` for `actor`: the account's own (`address/1`) when it is
+  shown by name, else nil.
   """
-  @spec shown(map(), map() | nil) :: String.t()
-  def shown(%{site_id: nil, id: id} = master, actor) do
-    case actor do
-      %{id: ^id} -> display(master)
-      _other -> if may_read_masters?(actor), do: display(master), else: a_master()
-    end
-  end
+  @spec shown_address(map(), map() | nil) :: String.t() | nil
+  def shown_address(person, actor),
+    do: if(seen_as(person, actor) == :named, do: address(person))
 
-  def shown(person, _actor), do: display(person)
+  defp seen_as(%{id: id}, %{id: id}), do: :named
+
+  defp seen_as(%{site_id: nil}, actor),
+    do: if(may_read_masters?(actor), do: :named, else: :a_master)
+
+  defp seen_as(%{site_id: theirs}, %{site_id: own} = actor)
+       when is_binary(theirs) and is_binary(own) and theirs != own,
+       do: if(AdminSite.master?(actor), do: :named, else: :someone)
+
+  defp seen_as(_person, _actor), do: :named
 
   @doc """
   The name a record keeps of `person` as text, beside their id: what every reader of the site may
@@ -267,7 +280,7 @@ defmodule MishkaAutomation.People do
   defp names_of([id], %{id: id} = actor), do: %{id => display(actor)}
 
   defp names_of(ids, _actor),
-    do: ids |> masters() |> Map.new(fn {id, master} -> {id, display(master)} end)
+    do: ids |> accounts() |> Map.new(fn {id, master} -> {id, display(master)} end)
 
   # The person a card's line keeps beside its sentence (`"person"`) goes by the same name.
   defp person_named(%{meta: %{"person" => _kept} = meta} = line, name) when is_binary(name),
@@ -298,23 +311,35 @@ defmodule MishkaAutomation.People do
   end
 
   @doc """
-  The masters among `ids`, by id, each `%{email:, name:}` (the address as text): one query with no
-  tenant, none for no ids.
+  The accounts `ids` name (nils and repeats left out), by id, each with its `id`, `email`, `name` and
+  `site_id`, masters and people of any site: one query with no tenant and no actor, none for no ids. What
+  is shown of one goes through `shown/2` and `shown_address/2`.
   """
-  @spec masters([String.t()]) :: %{String.t() => %{email: String.t(), name: String.t() | nil}}
-  def masters([]), do: %{}
+  @spec accounts([String.t() | nil]) :: %{String.t() => map()}
+  def accounts(ids) do
+    case ids |> Enum.reject(&is_nil/1) |> Enum.uniq() do
+      [] ->
+        %{}
 
-  def masters(ids) do
-    User
-    |> Ash.Query.filter(id in ^ids and is_nil(site_id))
-    |> Ash.Query.select([:id, :email, :name])
-    |> Ash.read!(authorize?: false)
-    |> Map.new(&{&1.id, %{email: to_string(&1.email), name: &1.name}})
+      ids ->
+        User
+        |> Ash.Query.filter(id in ^ids)
+        |> Ash.Query.select([:id, :email, :name, :site_id])
+        |> Ash.read!(authorize?: false, tenant: nil)
+        |> Map.new(&{&1.id, &1})
+    end
   end
 
   @doc "What a master is called to a reader who may not read who it is."
   @spec a_master() :: String.t()
   def a_master, do: gettext("A master")
+
+  @doc """
+  Whether `name`, as `shown/2` or `names/3` gave it, tells the reader who it is: false for "A master",
+  "someone" and nobody.
+  """
+  @spec named?(String.t() | nil) :: boolean()
+  def named?(name), do: name not in [nil, "", a_master(), gettext("someone")]
 
   @doc "Whether `actor` may read a master's address: a master holding the user area."
   @spec may_read_masters?(map() | nil) :: boolean()

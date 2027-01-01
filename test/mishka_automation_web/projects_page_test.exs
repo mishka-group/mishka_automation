@@ -6,13 +6,16 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaAutomation.Test.Leaving, only: [asks?: 1, assert_close_asks: 2]
   import MishkaCmsCore.Test.Admin
 
   require Ash.Query
 
   import ExUnit.CaptureLog
 
+  alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.{Project, ProjectMember}
+  alias MishkaAutomation.Test.Knowledge
 
   @path "/admin/dashboard/automation/projects"
 
@@ -39,20 +42,12 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     |> Enum.map(&String.trim(LazyHTML.text(&1)))
   end
 
-  # A broadcast reaches the table through the page's forwarder, and the table reads the rows it
-  # names in a burst of its own: each render waits for the messages sent before it.
-  defp settle(view) do
-    render(view)
-    render(view)
-    render_async(view)
-  end
-
   defp texts(view, testid) do
     view
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.query("[data-testid=#{testid}]")
-    |> Enum.map(&String.trim(LazyHTML.text(&1)))
+    |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.split() |> Enum.join(" ")))
   end
 
   defp rows(view) do
@@ -111,6 +106,14 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     assert has_element?(view, "[data-testid=project-drawer]")
   end
 
+  defp task!(ctx, input) do
+    [project_id: ctx.project.id]
+    |> Keyword.merge(opts(ctx))
+    |> Keyword.merge(input)
+    |> Generator.coding_task()
+    |> Generator.generate()
+  end
+
   defp role(ctx, project, user) do
     ProjectMember
     |> Ash.Query.filter(project_id == ^project.id and user_id == ^user.id)
@@ -124,9 +127,53 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
 
     assert has_element?(view, "h1", "Projects")
     assert names(view) == ["Content"]
-    assert has_element?(view, "[data-testid=project-workflows]", "1 workflow")
+    assert texts(view, "project-workflows") == ["1"]
     assert has_element?(view, "[data-testid=project-people]", "1 person")
   end
+
+  test "the archived workflows of a project stand apart from its others, for everybody who reads it",
+       ctx do
+    opts = opts(ctx)
+    [old, _kept] = for name <- ~w(Old Kept), do: workflow!(ctx, name)
+    MishkaAutomation.archive_workflow!(old, %{reason: "Done"}, opts)
+
+    # They may read the project and none of its workflows.
+    reader =
+      create_user_with_permissions!(["admin:dashboard:automation:project"], site_id: ctx.site.id)
+
+    MishkaAutomation.add_member!(
+      %{project_id: ctx.project.id, user_id: reader.id, role: :viewer},
+      opts
+    )
+
+    for conn <- [ctx.admin_conn, ctx.conn, log_in(build_conn_for_host(), reader)] do
+      assert rows(open(conn))["Content"] == {"1 1 archived", "2 people"}
+    end
+
+    read = fn -> Project |> Ash.Query.for_read(:list, %{}, opts) |> Ash.read!() end
+    assert {[_project], ["mishka_automation_projects"]} = queries(read)
+  end
+
+  test "an archived workflow and one brought back move the row's numbers without a reload", ctx do
+    old = workflow!(ctx, "Old")
+    view = open(ctx.admin_conn)
+
+    old = MishkaAutomation.archive_workflow!(old, %{reason: "Done"}, opts(ctx))
+    settled(view)
+    assert rows(view)["Content"] == {"0 1 archived", "1 person"}
+
+    refute has_element?(
+             view,
+             "[data-testid=project-row-#{ctx.project.id}] [phx-value-event=project_delete]"
+           )
+
+    MishkaAutomation.unarchive_workflow!(old, opts(ctx))
+    settled(view)
+    assert rows(view)["Content"] == {"1", "1 person"}
+  end
+
+  defp workflow!(ctx, name),
+    do: create_workflow!(%{name: name, project_id: ctx.project.id}, opts(ctx))
 
   test "a search no project matches says so, not that there is no project yet", ctx do
     view = open(ctx.admin_conn)
@@ -137,6 +184,17 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     assert names(view) == []
     assert has_element?(view, "[data-testid=table-empty]", "No project matches")
     refute has_element?(view, "[data-testid=table-empty]", "No project yet")
+  end
+
+  test "the search finds a project in capital or small letters", ctx do
+    view = open(ctx.admin_conn)
+
+    for words <- ["cONt", "content"] do
+      view |> form("#projects-table_projects-filter") |> render_change(%{"q" => words})
+      render_async(view)
+
+      assert names(view) == ["Content"]
+    end
   end
 
   test "New project makes one, with the person as its first publisher", ctx do
@@ -260,8 +318,10 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     assert has_element?(view, "[id^=multi-select-project-people-form]", words("Ann Lee"))
     refute has_element?(view, "[id^=multi-select-project-people-form]", words("Ann Ray"))
 
+    pick_people(view, [ann, bob])
+    assert_close_asks(view, "project-drawer")
+
     view
-    |> pick_people([ann, bob])
     |> form("[id^=project-people-form] form")
     |> render_submit(%{"form" => %{"role" => "editor"}})
 
@@ -276,6 +336,10 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     |> render_click()
 
     render_async(view)
+
+    chosen = %{"form" => %{"role" => "viewer"}}
+    view |> form("[id^=project-role-form] form") |> render_change(chosen)
+    assert_close_asks(view, "project-drawer")
 
     view
     |> form("[id^=project-role-form] form")
@@ -292,6 +356,10 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     render_click(view, "question_confirm", %{})
 
     assert role(ctx, ctx.project, bob) == nil
+
+    # Nothing of the forms saved above is left to ask about.
+    render_click(view, "close_window", %{"id" => "project-drawer"})
+    refute asks?(view)
   end
 
   test "a master on All sites gives, changes and takes roles through the master's actions", ctx do
@@ -365,10 +433,58 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
 
     row_action(view, "project_delete", ctx.project)
     assert has_element?(view, "h2", words(~s(Delete "Content"?)))
+
+    assert view |> render() |> unmarked() =~
+             "It holds no workflow. Its people lose their role in it. This cannot be taken back."
+
     render_click(view, "question_confirm", %{})
 
     assert has_element?(view, "#gervaz-toasts", words(~s("Content" was deleted.)))
     assert {:error, _gone} = Ash.get(Project, ctx.project.id, opts(ctx))
+  end
+
+  test "Delete says what goes with it for good, and asks again when that is more by now", ctx do
+    task!(ctx, title: "Fix the cart")
+
+    memory =
+      Knowledge.memory!(ctx.site, kind: :project, project_id: ctx.project.id, actor: ctx.admin)
+
+    Knowledge.note!(memory, actor: ctx.admin)
+
+    view = open(ctx.admin_conn)
+    row_action(view, "project_delete", ctx.project)
+
+    assert view |> render() |> unmarked() =~
+             "Its people lose their role in it. " <>
+               "With it go for good: 1 coding task, 1 note, and 1 memory made for it. " <>
+               "A note you want to keep can go to another memory first, on its own page. " <>
+               "This cannot be taken back."
+
+    Knowledge.note!(memory, actor: ctx.admin)
+    render_click(view, "question_confirm", %{})
+
+    assert {:ok, _kept} = Ash.get(Project, ctx.project.id, opts(ctx))
+    assert view |> render() |> unmarked() =~ "1 coding task, 2 notes, and 1 memory made for it."
+
+    render_click(view, "question_confirm", %{})
+    assert has_element?(view, "#gervaz-toasts", words(~s("Content" was deleted.)))
+    assert {:error, _gone} = Ash.get(Project, ctx.project.id, opts(ctx))
+  end
+
+  test "Delete of a project with a coding task at work asks nothing and names the task", ctx do
+    task = task!(ctx, title: "Fix the cart")
+    view = open(ctx.admin_conn)
+    row_action(view, "project_delete", ctx.project)
+    assert has_element?(view, "h2", words(~s(Delete "Content"?)))
+
+    # A run asks for it while the window is open: the yes deletes nothing, and says why.
+    Ash.Seed.update!(task, %{kind: :step})
+    render_click(view, "question_confirm", %{})
+    assert has_element?(view, "#gervaz-toasts", words(~s(for a person: "Fix the cart".)))
+
+    row_action(view, "project_delete", ctx.project)
+    refute has_element?(view, "h2", words(~s(Delete "Content"?)))
+    assert {:ok, _kept} = Ash.get(Project, ctx.project.id, opts(ctx))
   end
 
   test "a project made, renamed or deleted elsewhere reaches the open table without a reload",
@@ -376,32 +492,32 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     view = open(ctx.admin_conn)
 
     shop = create_project!(%{name: "Shop"}, opts(ctx))
-    settle(view)
+    settled(view)
     assert Enum.sort(names(view)) == ["Content", "Shop"]
 
     store = MishkaAutomation.update_project!(shop, %{name: "Store"}, opts(ctx))
-    settle(view)
+    settled(view)
     assert Enum.sort(names(view)) == ["Content", "Store"]
 
     MishkaAutomation.destroy_project!(store, opts(ctx))
-    settle(view)
+    settled(view)
     assert names(view) == ["Content"]
   end
 
   test "a row's counts follow its workflows and its people without a reload", ctx do
     shop = create_project!(%{name: "Shop"}, opts(ctx))
     view = open(ctx.admin_conn)
-    assert rows(view)["Content"] == {"0 workflows", "1 person"}
+    assert rows(view)["Content"] == {"0", "1 person"}
 
     digest = create_workflow!(%{name: "Digest", project_id: ctx.project.id}, opts(ctx))
-    settle(view)
-    assert rows(view)["Content"] == {"1 workflow", "1 person"}
+    settled(view)
+    assert rows(view)["Content"] == {"1", "1 person"}
 
     MishkaAutomation.move_workflow!(digest, shop.id, opts(ctx))
-    settle(view)
+    settled(view)
 
     assert {rows(view)["Content"], rows(view)["Shop"]} ==
-             {{"0 workflows", "1 person"}, {"1 workflow", "1 person"}}
+             {{"0", "1 person"}, {"1", "1 person"}}
 
     cara = create_user!(site_id: ctx.site.id, email: "cara@site.test")
 
@@ -410,8 +526,8 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
       opts(ctx)
     )
 
-    settle(view)
-    assert rows(view)["Content"] == {"0 workflows", "2 people"}
+    settled(view)
+    assert rows(view)["Content"] == {"0", "2 people"}
   end
 
   test "an open People drawer takes a person added elsewhere without a reload", ctx do
@@ -427,7 +543,7 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
       opts(ctx)
     )
 
-    settle(view)
+    settled(view)
     refute has_element?(view, "[data-testid=project-member]", cara_name)
 
     MishkaAutomation.add_member!(
@@ -435,7 +551,7 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
       opts(ctx)
     )
 
-    settle(view)
+    settled(view)
     assert has_element?(view, "[data-testid=project-member]", cara_name)
   end
 
@@ -443,7 +559,7 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     view = open(ctx.conn)
 
     create_project!(%{name: "Shop"}, opts(ctx))
-    settle(view)
+    settled(view)
     assert "Shop" in names(view)
   end
 

@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
   name, project, how it starts, its steps), its level, its state with a dot that pulses while it
   moves, its newest run as step segments and a line, its last 20 results, the share that finished
   well, what a run costs and four square actions. A ticked row is tinted, a new one glows once, and the pages are
-  under the rows. With `scope` archived it draws the Archived view instead: who archived each
+  under the rows. In the table's archived view it draws the Archived view instead: who archived each
   workflow, when and why, Restore and Delete. Delete is greyed, with why on hover and for a screen
   reader, while the reader may not delete it yet
   (`MishkaAutomation.Resources.Validations.MayDelete.check/2`, from the row's loaded `run_count`
@@ -83,6 +83,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
       |> assign(:loading?, assigns.state.loading == :loading)
       |> assign(:skeleton, @skeleton)
       |> assign(:q, Chrome.filter(assigns.state, :q))
+      |> assign(:past_last, past_last(assigns.state))
 
     ~H"""
     <div id={@static.id} class="flex flex-col gap-4" data-testid="workflows-lanes">
@@ -106,7 +107,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
             ]}>
               <button
                 type="button"
-                phx-click={Chrome.tick_page(@state, @myself)}
+                phx-click="toggle_select_page"
+                phx-target={@myself}
                 aria-label={gettext("Select every row on this page")}
                 data-testid="workflows-tick-page"
                 class={[
@@ -149,7 +151,28 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
             </div>
 
             <div
-              :if={@empty? and !@failed?}
+              :if={@empty? and !@failed? and @past_last != nil}
+              class="flex flex-col items-center gap-2 px-6 py-12 text-center"
+              data-testid="workflows-past-last"
+            >
+              <div class={["text-base font-semibold text-[#17161a]", Components.space_font()]}>
+                {gettext("This page is empty")}
+              </div>
+              <div class="max-w-[420px] text-xs font-medium text-[#6f6d68]">
+                {gettext("The list ends at page {$last}.", last: @past_last)}
+              </div>
+              <button
+                type="button"
+                phx-click="page"
+                phx-value-page={@past_last}
+                class="mk-b2 mt-1.5 inline-flex h-9 cursor-pointer items-center rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f]"
+              >
+                {gettext("Go to the last page")}
+              </button>
+            </div>
+
+            <div
+              :if={@empty? and !@failed? and @past_last == nil}
               class="flex flex-col items-center gap-2 px-6 py-12 text-center"
               data-testid="workflows-empty"
             >
@@ -172,7 +195,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
             </div>
           </div>
         </div>
-        <Chrome.pages state={@state} />
+        <Chrome.pages state={@state} static={@static} />
       </section>
 
       <section
@@ -223,13 +246,20 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
             {gettext("Archive a workflow from its row or from its page.")}
           </div>
         </div>
-        <Chrome.pages :if={(@state.total_pages || 1) > 1} state={@state} />
+        <Chrome.pages :if={(@state.total_pages || 1) > 1} state={@state} static={@static} />
       </section>
 
       {Shared.render_overlays(assigns)}
     </div>
     """
   end
+
+  # The last page of a list whose address asks for a later one; nil on a page it has.
+  defp past_last(%{page: page, total_pages: last})
+       when is_integer(page) and is_integer(last) and last > 0 and page > last,
+       do: last
+
+  defp past_last(_state), do: nil
 
   defp empty_text(nil),
     do: gettext("No workflow has this mix of project, owner, level, trigger and state.")
@@ -254,6 +284,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
       |> assign(:checked?, checked?)
       |> assign(:new?, TableTemplate.just_arrived?(record))
       |> assign(:owner, owner)
+      |> assign(:time, Parts.time(record, state))
+      |> assign(:about, Parts.where(record) <> " · " <> Parts.owner_short(record))
       |> assign(:entry, Parts.state(record))
       |> assign(:moving?, Parts.moving?(record))
       |> assign(:path, "/admin/dashboard/automation/workflows/#{record.id}")
@@ -309,7 +341,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
           >
             {MishkaAutomation.People.initials(@owner)}
           </span>
-          <span class="min-w-0">
+          <span class="min-w-0 flex-1">
             <.link
               navigate={@path}
               class="block truncate text-[13.5px] font-bold text-[#17161a] no-underline after:absolute after:inset-0 after:content-['']"
@@ -317,17 +349,18 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
             >
               {@record.name}
             </.link>
-            <span class="mt-0.5 block truncate text-[11.5px] font-medium text-[#6f6d68]">
-              <span class="mr-1.5 inline-flex items-center rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-[7px] py-px text-[10.5px] font-semibold text-[#3a382f]">
+            <span class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 whitespace-nowrap text-[11.5px] font-medium text-[#6f6d68]">
+              <span class="max-w-full truncate rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-[7px] py-px text-[10.5px] font-semibold text-[#3a382f]">
                 {@record.project && Pickers.project_name(@record.project)}
               </span>
               <Components.site_label
                 :if={SiteCell.shown?(@state)}
                 name={SiteCell.name(@record)}
                 testid="workflow-site"
-                class="mr-1.5"
               />
-              {Parts.where(@record)} · {Parts.owner_short(@record)}
+              <span class="min-w-0 flex-[1_1_200px] truncate">
+                <span data-testid="workflow-time">{@time}</span> · {@about}
+              </span>
             </span>
             <span
               :if={Parts.unpublished?(@record)}
@@ -475,13 +508,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
 
   defp archived_row(assigns) do
     record = assigns.record
-
-    who =
-      case {record.archived_by_id, Map.get(record, :archived_by_text)} do
-        {id, _name} when id == assigns.state.current_user.id -> gettext("you")
-        {_id, name} when is_binary(name) -> name
-        _no_name -> Parts.person_name(record.archived_by)
-      end
+    who = Parts.archived_by(record, assigns.state.current_user)
 
     assigns =
       assigns
@@ -492,6 +519,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
       |> assign(
         :sub,
         ((record.project && record.project.name) || "") <>
+          " · " <>
+          Parts.time(record, assigns.state) <>
           " · " <> MishkaAutomationWeb.Design.trigger_text(record.trigger)
       )
       |> assign(:not_yet, not_yet(MayDelete.check(record, assigns.state.current_user)))

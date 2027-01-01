@@ -16,8 +16,8 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
   becomes an atom, a module or a function, and nothing it names is fetched.
 
     * **What is read.** OpenAPI 3.0, 3.1 and 3.2 as JSON (at most 16 MiB, the request's bound) or
-      YAML (at most 2 MiB; `YamlElixir` stops at one value a byte or a million, so anchors cannot
-      make a small text a huge one). At most 2000 operations.
+      YAML (at most 2 MiB; `YamlElixir` bounds how many values and how much text come out of it, so
+      anchors cannot make a small text a huge one). At most 2000 operations.
     * **One operation is one tool**, in the shape an MCP server lists one. Its name is the
       `operationId`, or the method and the path when it has none or shares it. Its inputs are
       flat: the path, query and header parameters, and the properties of a JSON or form body; a
@@ -139,7 +139,17 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
     do: text |> YamlElixir.read_from_string() |> document()
 
   defp document({:ok, %{} = document}), do: {:ok, document}
+
+  defp document({:error, %YamlElixir.ParsingError{type: type}})
+       when type in [:max_nodes_exceeded, :max_scalar_bytes_exceeded],
+       do: {:error, too_much()}
+
   defp document(_none), do: not_one()
+
+  @doc "What is said of a description that takes too much to read."
+  @spec too_much() :: String.t()
+  def too_much,
+    do: gettext("Its OpenAPI file takes too much memory or time to read, so it was stopped.")
 
   defp not_one,
     do: {:error, gettext("There is no OpenAPI description at this address, in JSON or YAML.")}

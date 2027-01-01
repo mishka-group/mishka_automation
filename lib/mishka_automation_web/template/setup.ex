@@ -53,8 +53,11 @@ defmodule MishkaAutomationWeb.Template.Setup do
   (`MishkaAutomation.Template.Page.Try`). A site admin, or a master with one site picked in the
   top bar, has no Site field and works on that site through the site's own actions.
 
-  What was typed in the questions opens with the panel after a reload
+  What was typed in the questions, here or in the Use window, opens with the panel after a reload
   (`MishkaAutomation.Template.Page.Kept`), until the workflow is made or another card is chosen.
+  While the panel holds anything typed it says so to the page as a form does
+  (`{:form_dirty, "template-setup", true}`), so a link off the page asks first
+  (`MishkaCmsCoreWeb.Live.Admin.Leave`); `heard: :start_over` puts the template's own answers back.
 
   The order rule: a mark before or at the current step goes back to it, the next one is the main
   button (the questions are checked), one further on says `Finish "{step}" first.`
@@ -76,20 +79,29 @@ defmodule MishkaAutomationWeb.Template.Setup do
   alias MishkaGervaz.Toast
 
   @connect "template-connect-window"
+  @panel "template-setup"
   @settings ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
 
   @doc "The id of the \"Connect {name}\" window."
   @spec connect_window() :: String.t()
   def connect_window, do: @connect
 
+  @doc "The id of the panel, and the name it says under whether it holds anything typed."
+  @spec panel() :: String.t()
+  def panel, do: @panel
+
   @impl true
   def mount(socket) do
     {:ok,
      assign(socket,
        entry: nil,
+       typed?: false,
+       first_project: nil,
        step: 1,
        done: [],
        answers: %{},
+       first: %{},
+       level: 1,
        meta: %{},
        projects: [],
        round: 0,
@@ -105,7 +117,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
   end
 
   @impl true
-  def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
+  def update(%{heard: message}, socket), do: {:ok, socket |> heard(message) |> tell_typed()}
 
   def update(assigns, socket) do
     new_socket =
@@ -114,9 +126,31 @@ defmodule MishkaAutomationWeb.Template.Setup do
       |> placed(assigns.context)
       |> chosen(assigns.entry)
       |> stepped(assigns.step)
+      |> tell_typed()
 
     {:ok, new_socket}
   end
+
+  defp tell_typed(%{assigns: %{typed?: was} = assigns} = socket) do
+    case typed?(assigns) do
+      ^was ->
+        socket
+
+      now ->
+        send(self(), {:form_dirty, @panel, now})
+        assign(socket, :typed?, now)
+    end
+  end
+
+  defp typed?(%{created: true}), do: false
+
+  defp typed?(%{entry: %{} = entry, answers: answers, meta: meta} = assigns),
+    do:
+      answers != assigns.first or meta[:name] != entry.name or
+        meta[:instead] != Need.picked(assigns.needs, %{}) or
+        meta[:project_id] != assigns.first_project
+
+  defp typed?(_no_template), do: false
 
   # Another site drops the try made on the site before and reads the needs for the new one.
   defp placed(
@@ -135,12 +169,13 @@ defmodule MishkaAutomationWeb.Template.Setup do
         run: nil,
         created: false,
         try_error: nil,
-        try_steps: Try.steps(entry, nil, []),
-        meta: Map.put(socket.assigns.meta, :instead, %{})
+        try_steps: Try.steps(entry, nil, [])
       )
 
     new_socket
-    |> assign(:needs, needs(new_socket, new_socket.assigns.answers))
+    |> assign(:meta, Map.put(socket.assigns.meta, :instead, %{}))
+    |> follow_site()
+    |> read_needs()
     |> assign(:lacking, Template.lacking(entry, context[:site_id], context.actor))
     |> projects()
   end
@@ -150,47 +185,55 @@ defmodule MishkaAutomationWeb.Template.Setup do
   # Another card starts the panel over; the try that was not kept is dropped.
   defp chosen(%{assigns: %{entry: %{key: key}}} = socket, %{key: key}), do: socket
 
-  defp chosen(socket, entry) do
+  defp chosen(socket, entry), do: started(socket, entry, typed(socket, entry))
+
+  defp started(socket, entry, typed) do
     Try.drop(socket.assigns.workflow, opts(socket))
-    typed = typed(socket, entry)
     actor = socket.assigns.context.actor
+    first = Template.default_answers(entry, socket.assigns.context)
 
     socket
     |> assign(
       entry: entry,
       done: [],
-      answers: entry |> Template.default_answers() |> Map.merge(typed.answers),
+      first: first,
+      answers: Kept.answers(typed, entry, first),
       round: socket.assigns.round + 1,
       workflow: nil,
       run: nil,
       created: false,
       try_error: nil
     )
-    |> assign(:needs, Template.needs(entry, site_id(socket), actor, Kept.answers(typed, entry)))
+    |> put_level()
     |> assign(:lacking, Template.lacking(entry, site_id(socket), actor))
     |> assign(:try_steps, Try.steps(entry, nil, []))
     |> assign(:meta, %{
       name: typed.meta["name"] || entry.name,
       project_id: typed.meta["project_id"],
-      instead: typed.meta["instead"] || %{}
+      instead: typed.meta["instead"]
     })
+    |> read_needs()
     |> projects()
   end
 
-  # What was typed before a reload; a card chosen in place of another starts over.
-  defp typed(%{assigns: %{entry: %{key: before}, context: %{actor: %{id: id}}}}, _entry) do
-    Kept.drop(id, before)
-    Kept.nothing()
+  # What was typed in it before, as the Use window shows it; a card chosen in place of another
+  # drops what was typed in that one.
+  defp typed(%{assigns: %{entry: before, context: %{actor: %{id: id}}}}, entry) do
+    if before, do: Kept.drop(id, before.key)
+    Kept.get(id, entry.key)
   end
-
-  defp typed(%{assigns: %{context: %{actor: %{id: id}}}}, entry), do: Kept.get(id, entry.key)
 
   # The projects the person may add the workflow to, read once per template and site; the one
   # picked so far stays when it is still one of them.
   defp projects(%{assigns: %{entry: %{} = entry, context: context, meta: meta}} = socket) do
     {projects, first} = FromTemplate.projects(context[:site_id], entry.group, context.actor)
     kept = Enum.find_value(projects, fn {_name, id} -> id == meta[:project_id] && id end)
-    assign(socket, projects: projects, meta: Map.put(meta, :project_id, kept || first))
+
+    assign(socket,
+      projects: projects,
+      first_project: first,
+      meta: Map.put(meta, :project_id, kept || first)
+    )
   end
 
   defp projects(socket), do: socket
@@ -209,6 +252,9 @@ defmodule MishkaAutomationWeb.Template.Setup do
   defp stepped(socket, _step), do: assign(socket, :step, 1)
 
   ## What the page hands on
+
+  defp heard(%{assigns: %{entry: %{} = entry}} = socket, :start_over),
+    do: started(socket, entry, Kept.nothing())
 
   defp heard(socket, {:template_answers, _form_id, answers}),
     do: answered(socket, Map.merge(socket.assigns.answers, answers))
@@ -245,7 +291,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
       gettext("{$name} is connected. The check passed.", name: to_string(name))
     )
 
-    assign(socket, needs: needs(socket, socket.assigns.answers), connecting: nil)
+    socket |> assign(:connecting, nil) |> follow_site() |> read_needs()
   end
 
   defp heard(socket, {:form_cancelled, Connection}) do
@@ -253,10 +299,16 @@ defmodule MishkaAutomationWeb.Template.Setup do
     assign(socket, :connecting, nil)
   end
 
+  # The questions on the screen keep what they show.
+  defp heard(%{assigns: %{entry: %{}, step: 3}} = socket, %Phoenix.Socket.Broadcast{
+         payload: %Ash.Notifier.Notification{resource: Connection}
+       }),
+       do: read_needs(socket)
+
   defp heard(%{assigns: %{entry: %{}}} = socket, %Phoenix.Socket.Broadcast{
          payload: %Ash.Notifier.Notification{resource: Connection}
        }),
-       do: assign(socket, :needs, needs(socket, socket.assigns.answers))
+       do: socket |> follow_site() |> read_needs()
 
   defp heard(socket, %Phoenix.Socket.Broadcast{
          payload: %Ash.Notifier.Notification{resource: Connection}
@@ -281,12 +333,16 @@ defmodule MishkaAutomationWeb.Template.Setup do
       socket
       |> stale(answers != socket.assigns.answers)
       |> assign(:answers, answers)
+      |> put_level()
 
     case renewed do
-      true -> assign(new_socket, :needs, needs(new_socket, answers))
+      true -> read_needs(new_socket)
       false -> new_socket
     end
   end
+
+  defp put_level(%{assigns: %{entry: entry, answers: answers}} = socket),
+    do: assign(socket, :level, Template.start_level(entry, answers, site_id(socket)))
 
   # A try made from other answers, name or project is dropped, so the workflow kept at the end is
   # always made from what the form shows; one already created stays.
@@ -306,9 +362,17 @@ defmodule MishkaAutomationWeb.Template.Setup do
   defp blank_nil(""), do: nil
   defp blank_nil(value), do: value
 
-  defp needs(socket, answers),
-    do:
-      Template.needs(socket.assigns.entry, site_id(socket), socket.assigns.context.actor, answers)
+  # The connection nobody picked follows the site and its connections.
+  defp follow_site(%{assigns: %{entry: entry, answers: answers, first: was}} = socket) do
+    first = Template.default_answers(entry, socket.assigns.context)
+    assign(socket, first: first, answers: Kept.moved(answers, was, first))
+  end
+
+  # What the template needs with its answers, and what is picked in place of what the site lacks.
+  defp read_needs(%{assigns: %{entry: entry, meta: meta, context: context}} = socket) do
+    needs = Template.needs(entry, site_id(socket), context.actor, socket.assigns.answers)
+    assign(socket, needs: needs, meta: %{meta | instead: Need.picked(needs, meta.instead)})
+  end
 
   defp read_try(socket, run_id) do
     opts = opts(socket)
@@ -512,7 +576,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
             <Parts.step_row :for={{step, n} <- Enum.with_index(@entry.steps, 1)} step={step} n={n} />
           </div>
           <Parts.lacking sentences={@lacking} class="mt-3.5" />
-          <Parts.begins cost={Parts.cost_of(@entry, @usual)} class="mt-3.5" />
+          <Parts.begins level={@level} cost={Parts.cost_of(@entry, @usual)} class="mt-3.5" />
           <div
             :if={@projects == [] and @context.site_id != nil}
             class="mt-3.5 rounded-[10px] border border-[#f3e3b8] bg-[#fdf8ea] px-[11px] py-2 text-[11.5px] font-semibold leading-normal text-[#6b4a00]"
@@ -581,6 +645,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
               resource={AnswersForm}
               current_user={@context.actor}
               submit={:external}
+              notify_failed
               defaults={
                 %{
                   template: @entry.key,
@@ -605,9 +670,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
             {gettext("This template has no question. It is plain automation with fixed steps.")}
           </Components.soft>
           <Components.soft class="mt-2.5 px-3 py-2.5 text-xs font-medium text-[#3a382f]">
-            {gettext(
-              "It starts at level 1: every step asks you. It earns more freedom from its own record."
-            )}
+            {starts(@level)}
           </Components.soft>
         </div>
 
@@ -630,7 +693,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
             {gettext("Open the whole run in a new tab")}
           </.link>
           <div
-            :if={@outcome in [:ok, :failed] and not @created and not_well?(@run)}
+            :if={@outcome in [:ok, :warned, :failed] and not @created and not_well?(@run)}
             class="mk-in mt-2.5 rounded-xl border border-[#f2dfb8] bg-[#fdf7ea] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#8a5a12]"
             data-testid="template-try-not-well-done"
           >
@@ -640,7 +703,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
           </div>
           <button
             :if={
-              @outcome in [:ok, :failed] and not @created and not not_well?(@run) and
+              @outcome in [:ok, :warned, :failed] and not @created and not not_well?(@run) and
                 Try.not_well(@workflow) != %{}
             }
             type="button"
@@ -681,7 +744,8 @@ defmodule MishkaAutomationWeb.Template.Setup do
             data-testid="template-created"
           >
             {gettext(
-              "The workflow was created as a draft at level 1. Publish it from its page when you are ready."
+              "The workflow was created as a draft at level {$level}. Publish it from its page when you are ready.",
+              level: @workflow.level
             )}
           </div>
         </div>
@@ -759,6 +823,18 @@ defmodule MishkaAutomationWeb.Template.Setup do
     do:
       gettext("It worked.") <> " " <> MishkaAutomationWeb.Builder.Parts.sandbox_promise(for_real)
 
+  defp starts(1),
+    do:
+      gettext(
+        "It starts at level 1: every step asks you. It earns more freedom from its own record."
+      )
+
+  defp starts(_level),
+    do:
+      gettext(
+        "Starts at level 2: its own approval step asks you before anything is saved or sent. At level 1 every step asks: you can lower it on its page."
+      )
+
   defp try_text(:none, for_real),
     do:
       gettext("Try it once before you create it. It uses a sample input.") <>
@@ -813,7 +889,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
     ~H"""
     <Components.action_button
       variant={:primary}
-      phx-click={(@outcome in [:ok, :failed] && "create") || "try"}
+      phx-click={(@outcome in [:none, :running] && "try") || "create"}
       phx-target={@target}
       disabled={@outcome == :running}
       class="flex-[2_1_0]"

@@ -104,9 +104,7 @@ defmodule MishkaAutomationWeb.Control.MemoryTest do
 
     level(ctx.site.id, node(), 3, %{id => %{in_flight: 3, started: 10, ok: 9, failed: 1}})
     level(ctx.site.id, :b@host, 2, %{id => %{in_flight: 2, started: 5, ok: 5, refused: 4}})
-    # A level message updates the row's numbers with a send_update, which the next render follows.
-    render(view)
-    render(view)
+    settled(view)
 
     assert unmarked(text(view, "[data-testid=control-memory-in-flight] [data-role=value]")) == "5"
 
@@ -136,8 +134,7 @@ defmodule MishkaAutomationWeb.Control.MemoryTest do
     log =
       ExUnit.CaptureLog.capture_log([level: :debug], fn ->
         level(ctx.site.id, node(), 1, %{gone => %{in_flight: 1, started: 2, ok: 2}})
-        render(view)
-        render(view)
+        settled(view)
       end)
 
     refute log =~ "send_update failed"
@@ -149,13 +146,11 @@ defmodule MishkaAutomationWeb.Control.MemoryTest do
     id = ctx.workflow.id
 
     level(ctx.site.id, node(), 1, %{id => %{in_flight: 1, started: 4, ok: 4, spilled: 2}})
-    render(view)
-    render(view)
+    settled(view)
     assert unmarked(text(view, "[data-testid=memory-minute-#{id}]")) =~ "2 ran durable"
 
     level(ctx.site.id, node(), 0, %{})
-    render(view)
-    render(view)
+    settled(view)
     assert unmarked(text(view, "[data-testid=memory-minute-#{id}]")) =~ "Nothing yet"
     assert unmarked(text(view, "[data-testid=memory-in-flight-#{id}]")) =~ "0 /"
   end
@@ -167,8 +162,7 @@ defmodule MishkaAutomationWeb.Control.MemoryTest do
 
     view |> element("[data-testid=control-memory-pause]") |> render_click()
     render_submit(view, "question_confirm", %{"reason" => "A bad deploy"})
-    render(view)
-    render_async(view)
+    settled(view)
 
     assert text(view, "[data-testid=memory-state-#{id}]") == "Paused by the site"
     refute has_element?(view, "[data-testid=memory-pause-#{id}]")

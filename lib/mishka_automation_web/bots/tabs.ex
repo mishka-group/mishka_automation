@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
   alias MishkaAutomation.Bots.Page
   alias MishkaAutomation.People.Roster
   alias MishkaAutomationWeb.Bots.{Levels, Parts, TeamTabs, Words}
-  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
+  alias MishkaAutomationWeb.{Components, PersonLink, Routes, SidebarMenu}
 
   @label "text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#6f6d68]"
   @line "flex items-center justify-between gap-2.5 border-t border-[#f0efea] py-[9px]"
@@ -53,7 +53,6 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
       )
       |> assign(:runs?, Roster.owner?(assigns.context.actor))
       |> assign(:models?, SidebarMenu.opens?(assigns.context.actor, "automation.settings"))
-      |> assign(:people?, SidebarMenu.opens?(assigns.context.actor, "automation.people"))
 
     ~H"""
     <div
@@ -222,23 +221,16 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
           <div class="mt-3 flex flex-col">
             <div class={@line}>
               <span class="text-xs font-medium text-[#6f6d68]">{gettext("Answers for it")}</span>
-              <.link
-                :if={@people? and @record.owner_id}
-                navigate={Routes.person_path(@record.owner_id)}
-                class="flex items-center gap-2 text-[12.5px] font-bold text-[#17161a] no-underline"
-                data-testid="bot-owner"
-              >
-                <Components.avatar name={Words.owner(@record)} />
-                {Words.owner(@record)}
-              </.link>
-              <span
-                :if={!(@people? and @record.owner_id)}
+              <PersonLink.name
+                id={@record.owner_id}
+                name={Words.owner(@record)}
+                viewer={@context.actor}
                 class="flex items-center gap-2 text-[12.5px] font-bold text-[#17161a]"
                 data-testid="bot-owner"
               >
                 <Components.avatar name={Words.owner(@record)} />
                 {Words.owner(@record)}
-              </span>
+              </PersonLink.name>
             </div>
             <div class={@line}>
               <span class="text-xs font-medium text-[#6f6d68]">{gettext("Team")}</span>

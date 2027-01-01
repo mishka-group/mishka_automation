@@ -22,8 +22,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
       sandbox run, which waits for nothing, the step fails;
     * what a rule refuses to this one person, to these values, or never allows a run already under
       way fails the step with the rule's line, never tried again;
-    * "Ask first" opens a card for the person the run acts as (or the people `answered_by`
-      names) and calls the tool only once it is approved; refused, the step ends `rejected`, also
+    * "Ask first" opens a card for the people `answered_by` names, else those of the workflow
+      (`MishkaAutomation.Workflow.Answerers`), else the person the run acts as, and calls the tool only once it is approved; refused, the step ends `rejected`, also
       when the tool was set to run without asking while the card waited;
     * "Without asking" calls it at once.
 
@@ -77,6 +77,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
   records keep no such time fails the step with a sentence. An empty `since` reads them all.
   `since_done` names a later step: it reads on from when this step last read in a run in which that
   step did its work, and `since` counts only until then (`MishkaAutomation.StepType.Since`).
+  `leave_refused` names a later step that asks: a record a person turned down there is left out until
+  somebody changes it (`MishkaAutomation.StepType.TurnedDown`).
   `by` names another time of its records to go by, such as `published_at`; `older_than_days`
   reads only the ones older than that; `order` hands on the newest or the oldest first.
 
@@ -123,7 +125,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   alias MishkaAutomation.Hub.Tool, as: HubTool
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Shapes
-  alias MishkaAutomation.StepType.{DryCheck, Helpers, Human, Made, Since}
+  alias MishkaAutomation.StepType.{DryCheck, Helpers, Human, Made, Since, TurnedDown}
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.{Handed, Run}
   alias MishkaAutomation.Triggers.Events
@@ -150,7 +152,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
       field :answered_by, list(String.t()),
         derives: "validate(optional=[list])",
         doc:
-          "Who answers its card when the tool asks first, and sees what this step hands the tool; empty: the person the run acts as."
+          "Who answers its card when the tool asks first, and sees what this step hands the tool; empty: the people the workflow names, else the person the run acts as."
 
       field :about, String.t(),
         derives: "sanitize(trim) validate(optional=[string, max_len=2000])",
@@ -165,6 +167,11 @@ defmodule MishkaAutomation.StepType.ToolCall do
         derives: "sanitize(trim) validate(optional=[string, max_len=80])",
         doc:
           "A read: the id of a later step, such as the one that sends; only records made since that step last did its work."
+
+      field :leave_refused, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=80])",
+        doc:
+          "A read: the id of a later step that asks a person; a record turned down there is left out until somebody changes it."
 
       field :by, String.t(),
         derives:
@@ -198,6 +205,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
       about: gettext("What its card says first"),
       since: gettext("Only records made since (a read)"),
       since_done: gettext("Only records since this step last did its work (a read)"),
+      leave_refused: gettext("Leave out records this step was refused (a read)"),
       by: gettext("The time it goes by (a read)"),
       older_than_days: gettext("Only records older than days (a read)"),
       order: gettext("Newest or oldest first (a read)"),
@@ -300,6 +308,40 @@ defmodule MishkaAutomation.StepType.ToolCall do
         |> Map.put(:answered_by, settings.answered_by)
     end
   end
+
+  @impl MishkaAutomation.StepType
+  @doc """
+  The change it would make, as the card of an approval before it lists it: the words and the mark of its
+  own card, and who answers that one. nil for a read, for a tool no step may use now, and for a change
+  nobody can tell: the tool refuses the values, or only its own server knows what it does and has not
+  said it.
+  """
+  def covered(settings, context) do
+    tool = Tools.of(settings.tool, context[:site_id])
+    data = context[:data] || %{}
+
+    with false <- tool.risk == :read,
+         {:ok, _verdict} <- usable(tool, Helpers.filled(settings.args, data), context),
+         change = change(tool, settings, data, context),
+         true <- change != nil or taken_outside?(tool, settings, data, context) do
+      said = said(tool, settings, data, context, change)
+
+      %{
+        tool: tool.name,
+        name: said.prompt,
+        lines: said.body,
+        look: Map.take(said.look, ["label", "rows"]),
+        handed: said.handed,
+        record: changes(change),
+        answered_by: answerers(settings.answered_by, context[:actor])
+      }
+    else
+      _nothing_to_cover -> nil
+    end
+  end
+
+  defp taken_outside?(tool, settings, data, context),
+    do: outside(tool) != nil and is_nil(unfit(tool, settings, data, context))
 
   @impl MishkaAutomation.StepType
   @doc """
@@ -438,6 +480,10 @@ defmodule MishkaAutomation.StepType.ToolCall do
           )
         )
 
+      {{:ok, _asks}, nil} when is_map_key(context, :yes) and is_binary(context.yes) ->
+        answer = %{"answer" => "approved", "handed" => context.yes}
+        tool |> asked(settings, data, context, answer) |> covered_said()
+
       {{:ok, _asks_or_answered}, resume} ->
         asked(tool, settings, data, context, resume)
 
@@ -445,6 +491,25 @@ defmodule MishkaAutomation.StepType.ToolCall do
         waits(refused, tool, context)
     end
   end
+
+  # The step's log says why nobody was asked about a tool that asks first.
+  defp covered_said({:ok, %{wait: _own_card}} = asks_again), do: asks_again
+
+  defp covered_said({:ok, done}) do
+    line = %{
+      level: "info",
+      message:
+        plain(
+          "default",
+          gettext_noop("The approval before it showed this change, so its yes let it run."),
+          []
+        )
+    }
+
+    {:ok, Map.update(done, :log, [line], &[line | &1])}
+  end
+
+  defp covered_said(failed), do: failed
 
   # The engine asked whether the tool runs a moment before (`MishkaAutomation.Engine.Needs`), and it was
   # turned off since: the step did nothing, and its run waits for it. What a rule of the site never
@@ -682,7 +747,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   # What its card says of the step, whoever asks: the step itself, or the level gate before it.
   defp said(tool, settings, data, context, change) do
     name = tool.name |> Tools.readable(tool.resource) |> Handed.clean() |> String.slice(0, 80)
-    shown = shown(change, settings, data, context)
+    writes = writes(change, settings, data, context)
     about = about(settings.about, data)
 
     %{
@@ -692,10 +757,10 @@ defmodule MishkaAutomation.StepType.ToolCall do
         about
         |> Enum.map(fn {name, value} -> Handed.line(name, value, place(), 1_000) end)
         |> then(&(outside_words(tool) ++ &1))
-        |> Kernel.++(Handed.lines(shown, place()))
+        |> Kernel.++(writes |> DryRun.on_card() |> Handed.lines(place()))
         |> Kernel.++(bounds_said(tool, settings, data, context))
         |> Enum.join("\n"),
-      look: Handed.listed(about ++ shown, place()),
+      look: Handed.listed(about ++ writes.values, place()),
       handed: seal(tool, settings, data, context, change),
       outside: Servers.only_prefix([tool.name]),
       calls: [called(tool, change)]
@@ -713,6 +778,10 @@ defmodule MishkaAutomation.StepType.ToolCall do
     }
   end
 
+  # The record a change is of, nil when it is of none; one with no id of its own is nobody's to open.
+  defp changes(%{built: {_action, _subject, %{} = _record}} = change), do: record_id(change) || ""
+  defp changes(_new_or_outside), do: nil
+
   defp record_id(%{built: {_action, _subject, %{id: id}}}) when is_binary(id), do: id
   defp record_id(_changes_no_record), do: nil
 
@@ -725,10 +794,11 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp about(text, data),
     do: [{gettext("About"), Helpers.written(text, Lines.received(data))}]
 
-  defp shown(nil, settings, data, _context), do: settings |> known(data) |> Handed.ordered()
+  defp writes(nil, settings, data, _context),
+    do: %{values: settings |> known(data) |> Handed.ordered(), record: nil}
 
-  defp shown(%{tool: tool, args: args, built: built}, _settings, _data, context),
-    do: DryRun.writes(tool, args, built, actor: context[:actor], tenant: context[:site_id]).values
+  defp writes(%{tool: tool, args: args, built: built}, _settings, _data, context),
+    do: DryRun.writes(tool, args, built, actor: context[:actor], tenant: context[:site_id])
 
   # Filled from data whose secrets are hidden, so one stays hidden under any name it is handed by.
   defp known(settings, data),
@@ -878,8 +948,18 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp bounds(settings, data, context) do
     settings
     |> Map.take([:by, :older_than_days, :order])
-    |> Map.merge(%{since: since(settings, data, context), limit: settings.limit || 50})
+    |> Map.merge(%{
+      since: since(settings, data, context),
+      without: refused_before(settings, context),
+      limit: settings.limit || 50
+    })
   end
+
+  defp refused_before(%{leave_refused: asks}, %{run_id: run_id, site_id: site_id} = context)
+       when is_binary(asks) and asks != "" and is_binary(run_id),
+       do: TurnedDown.of(run_id, context[:step_id], asks, site_id)
+
+  defp refused_before(_settings, _context), do: []
 
   defp since(%{since_done: done} = settings, data, %{run_id: run_id, site_id: site_id} = context)
        when is_binary(done) and done != "" and is_binary(run_id) do

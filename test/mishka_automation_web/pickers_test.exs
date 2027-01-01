@@ -5,18 +5,21 @@
 defmodule MishkaAutomationWeb.PickersTest do
   @moduledoc """
   The people pickers that offer the person on the page and the masters
-  (`MishkaAutomationWeb.Pickers.people/2`, `MishkaAutomation.Builder.AskSetup.people/2`) read
+  (`MishkaAutomationWeb.Pickers.people/2` and `card_people/2`,
+  `MishkaAutomation.Builder.AskSetup.people/2`) read
   `MishkaCmsCore.Accounts.User`'s `:picker_read`, which no tenant narrows: `:read` with the form's
   site as its tenant leaves out every master (they belong to no site), so a master picked in a
-  form of one site showed as a raw id. Each picker of people tells two of one name apart.
+  form of one site showed as a raw id. Each picker of people tells two of one name apart and
+  finds them by the words of their name or address.
   """
   use ExUnit.Case, async: true
 
   alias MishkaAutomationWeb.Pickers
-  alias MishkaGervaz.Resource.Info.Form
+  alias MishkaGervaz.Resource.Info.{Form, Table}
 
   @offer_masters [
     &Pickers.people/2,
+    &Pickers.card_people/2,
     &MishkaAutomation.Builder.AskSetup.people/2
   ]
 
@@ -50,6 +53,22 @@ defmodule MishkaAutomationWeb.PickersTest do
 
       assert Enum.map(@masters, &Pickers.person_label(&1, admin)) == ["A master", "A master"]
     end
+  end
+
+  test "every picker of people searches by name and address, in a form and in a table" do
+    pickers =
+      for resource <- Ash.Domain.Info.resources(MishkaAutomation),
+          {info, search, fields} <- [
+            {Form, MishkaAutomationWeb.PersonSearch, Form.fields(resource)},
+            {Table, MishkaAutomationWeb.PersonFilterSearch, Table.filters(resource)}
+          ],
+          %{resource: MishkaCmsCore.Accounts.User, mode: mode} = field <- fields,
+          mode in [:search, :search_multi],
+          do: {resource, field.name, info.data_loader(resource)[:relation] == search}
+
+    assert Enum.any?(pickers, &match?({MishkaAutomation.Builder.NotifySetup, :to, _search}, &1))
+    assert Enum.any?(pickers, &match?({MishkaAutomation.Workflow, :owner, _search}, &1))
+    assert Enum.reject(pickers, &match?({_resource, _name, true}, &1)) == []
   end
 
   test "no picker of people says only a name" do

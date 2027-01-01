@@ -14,8 +14,7 @@ defmodule MishkaAutomation.Bots.Page.ItemLaterForm do
   alias Ash.Changeset
   alias MishkaAutomation.BotItem
   alias MishkaAutomation.Bots.Page.Act
-  alias MishkaAutomation.Knowledge.Sources, as: Clock
-  alias MishkaAutomation.Run.List, as: Runs
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.FormState
 
   @nine 9 * 3600
@@ -125,7 +124,7 @@ defmodule MishkaAutomation.Bots.Page.ItemLaterForm do
 
   defp at_nine(days, site_id),
     do:
-      DateTime.utc_now()
-      |> Clock.day_start(Runs.zone(site_id), days)
+      site_id
+      |> SiteClock.day_start(DateTime.utc_now(), days)
       |> DateTime.add(@nine, :second)
 end

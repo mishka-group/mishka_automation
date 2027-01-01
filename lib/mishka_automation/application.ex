@@ -50,10 +50,6 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.HubKeySignIn,
     MishkaAutomation.Hooks.CodingTaskSignIn,
     MishkaAutomation.Hooks.HubOAuthSignIn,
-    MishkaAutomation.Hooks.PasswordChanged,
-    MishkaAutomation.Hooks.PasswordSet,
-    MishkaAutomation.Hooks.PasswordReset,
-    MishkaAutomation.Hooks.SignedOutEverywhere,
     MishkaAutomation.Hooks.AccountSignedOut,
     MishkaAutomation.Hooks.HubSecretShapes,
     MishkaAutomation.Hooks.HubLimits,
@@ -112,14 +108,18 @@ defmodule MishkaAutomation.Application do
   # names of the events the Ash resources fire, for the installer's Discovery
   # (`mishka_installer:event:discovery`); a run's call to its own site's API keeps the run's chain
   # (`api:request:after_tenant_resolve`); and what a form of a page, a post that goes live and a finished receipt hand a
-  # run (`automation:trigger_events`).
+  # run (`automation:trigger_events`). A site that changes its time zone moves its schedules
+  # (`cms_core:setting:after_save`, `:after_destroy`, `:after_master_destroy`).
   @triggers [
     MishkaAutomationWeb.Triggers.Parts,
     MishkaAutomation.Hooks.ResourceEvents,
     MishkaAutomation.Hooks.ApiOrigin,
     MishkaAutomation.Hooks.FormEvents,
     MishkaAutomation.Hooks.PostEvents,
-    MishkaAutomation.Hooks.ReceiptEvents
+    MishkaAutomation.Hooks.ReceiptEvents,
+    MishkaAutomation.Hooks.SiteZone,
+    MishkaAutomation.Hooks.SiteZoneInherited,
+    MishkaAutomation.Hooks.SiteZoneInheritedByMaster
   ]
 
   # Track F: the Templates page's own buttons and One workflow's "Save as a template"

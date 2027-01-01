@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.Coding.MachineChoices do
   alias MishkaAutomation.Coding.Machines.Fits
   alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.FormState
+  alias MishkaAutomationWeb.Settings.CatalogCells
 
   @doc "How work reaches a machine, as the cards of the form."
   @spec kinds() :: [keyword()]
@@ -91,6 +92,68 @@ defmodule MishkaAutomationWeb.Coding.MachineChoices do
   @doc "Whether the edit form draws the limits."
   @spec limited?(map()) :: boolean()
   def limited?(state), do: part(state) in ["limits", "all"]
+
+  @doc "Whether the edit form asks what the model of the machine costs: once its runner named one."
+  @spec priced?(map()) :: boolean()
+  def priced?(state), do: whole?(state) and value(state, :price_model, "") != ""
+
+  @doc "Whether the edit form asks for the numbers of a price."
+  @spec price_typed?(map()) :: boolean()
+  def price_typed?(state), do: priced?(state) and value(state, :price_from, "list") == "typed"
+
+  @doc "The line under what the model costs: which model, and what the price is for."
+  @spec price_note(map()) :: String.t()
+  def price_note(state),
+    do:
+      gettext(
+        "Its runner names the model {$model}. The limit in dollars of each task is kept with this price.",
+        model: value(state, :price_model, "")
+      )
+
+  @doc "Who says what the model costs, as the cards of the form. The first says what the list has."
+  @spec prices(map()) :: [keyword()]
+  def prices(state),
+    do: [
+      [
+        value: "list",
+        label: gettext("The price list"),
+        description: state.defaults[:price_listed]
+      ],
+      [
+        value: "typed",
+        label: gettext("I type its price"),
+        description: gettext("For a model that is in no list, or has another price for you.")
+      ],
+      [
+        value: "free",
+        label: gettext("It costs nothing"),
+        description:
+          gettext(
+            "As a model on your own computer. Its time limit ends a task then, not its dollars."
+          )
+      ]
+    ]
+
+  @doc "What the price list says of a model, `MishkaAutomation.Coding.Dispatch.Prices.of/2`, or that it is not in it."
+  @spec listed_text(map() | nil) :: String.t()
+  def listed_text(nil),
+    do: gettext("It is not in the list, so the machine gets no work by it.")
+
+  def listed_text(model), do: gettext("{$price} at most.", price: price_text(model.price))
+
+  @doc "A price in words, for 1M tokens."
+  @spec price_text(%{
+          required(:in) => number(),
+          required(:out) => number(),
+          optional(atom()) => term()
+        }) ::
+          String.t()
+  def price_text(%{in: read, out: written}),
+    do:
+      gettext("{$in} in and {$out} out for 1M tokens",
+        in: CatalogCells.dollars(read),
+        out: CatalogCells.dollars(written)
+      )
 
   @doc "Whether the edit form draws every field."
   @spec whole?(map()) :: boolean()

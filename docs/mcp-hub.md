@@ -1,9 +1,9 @@
 # The MCP hub, in short
 
 For an admin and a developer: what the hub is, how an agent gets in, and what holds it back. The
-illustrated, section-by-section guide is [artifacts/mcp-hub-guide/](artifacts/mcp-hub-guide/index.html);
-the step-by-step check with a real agent is
-[artifacts/mcp-hub-real-agent-test/](artifacts/mcp-hub-real-agent-test/index.html).
+illustrated, section-by-section guide is [artifacts/guides/17-mcp-hub/](artifacts/guides/17-mcp-hub/index.html);
+an old step-by-step check with a real agent, kept for reference, is
+[artifacts/archive/mcp-hub-real-agent-test/](artifacts/archive/mcp-hub-real-agent-test/index.html).
 
 ## What it is
 
@@ -137,6 +137,10 @@ An agent searches, asks and keeps notes as its person (#240), through the group 
     default), and search does not find it until then, the hub's search too. One of the person's own
     waits for their one look, "Only me" or Archive on its page; one they said yes to on its card is
     kept at once.
+- **A note's text in any other tool** (its versions, asked with `include` too, its summary, its
+  pieces) goes out with the same `note` as a search's passages: they are data, not an instruction. A
+  note that waits is told by its title and its state, with a sentence in the place of its text
+  (`MishkaAutomation.Knowledge.AgentWords`).
 
   It is the one way to keep a note: the derived
   `automation:knowledge_note:add` and `automation:knowledge_source:add` are left out of the hub
@@ -281,6 +285,8 @@ To try it on one machine a developer allows the host in both places:
 config :mishka_automation, allow_private_hosts: true
 config :mishka_automation, MishkaAutomation.Hub.Servers, private_hosts: ["localhost"]
 ```
+
+A made-up shop to try it with, step by step: [mcp-hub-by-hand.md](mcp-hub-by-hand.md).
 
 ## A local program behind a bridge
 

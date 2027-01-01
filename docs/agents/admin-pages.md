@@ -79,6 +79,10 @@ may not read or that is gone. Their addresses come from `MishkaAutomationWeb.Rou
 (`workflow_path/2`, `run_path/1`, `step_type_path/1`); no page adds a route or a menu entry of its
 own (`routes.ex` and `sidebar_menu.ex` hold every one).
 
+A page of one site's record mounts `{MishkaAutomationWeb.RecordSite, kind}` before the core's `AdminSite`: a
+master who picks another site in the top bar goes to the record's list, with a line that says whose it was. Its
+`not_here/1` gives its text through `RecordSite.why/2`, which tells a master where to look and nobody else.
+
 ## One step type and the link to it
 
 A step's type name links to One step type (#63) wherever a page shows it (the builder's Step tab,
@@ -192,6 +196,7 @@ it to the core PR:
 | Record page frame, tabs in the address, not here | `MishkaCmsCoreWeb.Live.Admin.RecordPage` |
 | A block that reads by itself, with "Try again" | `MishkaCmsCoreWeb.Live.Admin.Panel` |
 | Window, drawer, discard guard | `MishkaCmsCoreWeb.Live.Admin.Windows` (`drawer/1`, `open(socket, id, :drawer)`) |
+| A question before the page is left with changes in a form | `MishkaCmsCoreWeb.Live.Admin.Leave` (`attach(params: ["tab"])` names what of the address draws a form) |
 | Confirm, a reason, a word to type | `MishkaCmsCoreWeb.Live.Admin.Ask` (`reason:`, `answer:`) |
 | Address names, picked rows | `UrlNames`, `Picked` |
 | Sidebar count | `MishkaCmsCore.Sidebar.Counts` |

@@ -69,9 +69,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
 
   defp open(conn, path \\ @path) do
     {:ok, view, _html} = live(conn, path)
-    render_async(view)
-    render_async(view)
-    view
+    settled(view)
   end
 
   defp numbers(view) do
@@ -446,8 +444,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     |> render_hook("relation_select", %{"filter" => "project", "id" => ops.id, "label" => "Ops"})
 
     assert_patch(view, @path <> "?project=#{ops.id}")
-    render_async(view)
-    render_async(view)
+    settled(view)
     assert numbers(view) == []
 
     view = open(ctx.conn, @path <> "?project=#{ctx.project.id}")
@@ -484,8 +481,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
 
     :ok =
       ctx.digest
-      |> Ash.Changeset.for_update(:archive, %{reason: "Done."}, opts(ctx))
-      |> Ash.update!()
+      |> MishkaAutomation.archive_workflow!(%{reason: "Done."}, opts(ctx))
       |> MishkaAutomation.destroy_workflow(opts(ctx))
 
     render_async(master)

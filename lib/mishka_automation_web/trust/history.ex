@@ -20,6 +20,8 @@ defmodule MishkaAutomationWeb.Trust.History do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomationWeb.Trust.When
+
   @kinds [:raised, :dropped, :refused, :undone, :closed, :expired, :created]
 
   @doc "The kind of an entry in a word: Raised, Lowered, Refused, Taken back, Closed, Expired."
@@ -55,8 +57,18 @@ defmodule MishkaAutomationWeb.Trust.History do
   def tone(%{kind: :dropped}), do: :danger
   def tone(_entry), do: :mute
 
-  @doc ~s(What an entry did: "Raised from level 2 to level 3", "Closed: the workflow changed".)
+  @doc """
+  What an entry did: "Raised from level 2 to level 3, until the end of Jan 4, 2027", "Closed: the
+  workflow changed".
+  """
   @spec title(map()) :: String.t()
+  def title(%{kind: :raised, until: %DateTime{} = until} = entry),
+    do:
+      gettext("{$raised}, {$until}",
+        raised: title(%{entry | until: nil}),
+        until: When.until(until, entry.site_id)
+      )
+
   def title(%{kind: :refused, level: level}),
     do: gettext("Asked for level {$n}, refused", n: level)
 
@@ -113,7 +125,7 @@ defmodule MishkaAutomationWeb.Trust.History do
   def note(%{kind: :raised, anyway: anyway} = entry, me)
       when is_binary(anyway) and anyway != "" do
     gettext("Raised without full evidence: {$reason}. Not on record: {$lines}. By {$who}.",
-      reason: anyway,
+      reason: String.trim_trailing(anyway, "."),
       lines: missing_text(Map.get(entry, :evidence)),
       who: anyway_who(entry, me)
     )

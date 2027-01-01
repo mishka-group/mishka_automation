@@ -329,7 +329,7 @@ defmodule MishkaAutomationWeb.Builder.Parts do
 
   def change_line(%{kind: :ways_changed, ways: ways}), do: Enum.map_join(ways, " ", &way_line/1)
 
-  def change_line(%{kind: :settings_changed}), do: gettext("Changes its limits or inputs")
+  def change_line(%{kind: :settings_changed}), do: gettext("Changes its settings")
   def change_line(%{kind: :about_changed}), do: gettext("Changes its name or description")
 
   defp ended(line), do: String.trim_trailing(line, ".") <> "."

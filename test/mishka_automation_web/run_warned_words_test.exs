@@ -93,16 +93,14 @@ defmodule MishkaAutomationWeb.RunWarnedWordsTest do
 
     for conn <- conns(ctx) do
       {:ok, view, _html} = live(conn, "#{@root}/workflows/#{workflow.id}?tab=runs")
-      render_async(view)
-      render_async(view)
+      settled(view)
       assert has_element?(view, "[data-testid=runs-result-warned]", "1")
       assert has_element?(view, "[data-testid=runs-result-ok]", "1")
       assert has_element?(view, "[data-testid=runs-result-asked]", "1")
       assert has_element?(view, "[data-state=warned]", "Finished with a warning")
 
       view |> element("[data-testid=runs-result-warned]") |> render_click()
-      render_async(view)
-      render_async(view)
+      settled(view)
       refute has_element?(view, "[data-testid=run-row]", "Finished, asked a person")
       assert has_element?(view, "[data-testid=run-row]", "Finished with a warning")
     end
@@ -165,7 +163,8 @@ defmodule MishkaAutomationWeb.RunWarnedWordsTest do
     builder = %{id: workflow.id, actor: ctx.admin, token: nil}
     assert {:ok, %{line: line} = overlay} = Builder.Live.overlay(:opened, %{}, builder)
     assert unmarked(line) =~ "It finished with a warning"
-    assert Builder.RunLog.text(overlay.run) =~ "It finished with a warning"
+    said = unmarked(Builder.RunLog.text(%{overlay.run | number: 75_865}))
+    assert said =~ "run #75,865 · It finished with a warning"
 
     assert {:ok, lines} =
              MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show.journal(run, ctx.admin)

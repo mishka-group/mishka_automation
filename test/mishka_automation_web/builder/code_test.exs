@@ -90,6 +90,37 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
     assert Enum.map(read.containers, &{&1.x, &1.y}) == [{40, 40}, {400, 40}]
   end
 
+  test "a step that asks may name nobody where the workflow names its people" do
+    ask = fn prompt ->
+      %{
+        "id" => "ask",
+        "group" => "collect",
+        "type" => "approval",
+        "name" => "Ask",
+        "settings" => %{"prompt" => prompt, "answered_by" => []}
+      }
+    end
+
+    # The step is on the canvas with another prompt: what changed is checked.
+    drawn = fn prompt, metadata ->
+      steps = [ask.(prompt) | @draft["steps"]]
+      @draft |> Map.merge(%{"steps" => steps, "metadata" => metadata}) |> document()
+    end
+
+    read = &Code.from_code("Go?" |> drawn.(&1) |> Code.code(%{}), drawn.("Go", &1), %{})
+
+    assert {:ok, now} = read.(%{"cards" => %{"answered_by" => [Ash.UUID.generate()]}})
+    steps = Document.to_draft(now)["steps"]
+
+    assert %{"settings" => %{"prompt" => "Go?"} = settings} =
+             Enum.find(steps, &(&1["id"] == "ask"))
+
+    assert settings["answered_by"] in [nil, []]
+
+    assert {:error, [%{target: {:node, "ask"}, message: message}]} = read.(%{})
+    assert unmarked(message) =~ "Who answers its cards"
+  end
+
   test "text that is not JSON is one finding on the line where reading stopped" do
     document = document(@draft)
     text = Code.code(document, %{})
@@ -306,18 +337,18 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
       text =
         document
         |> Code.code(%{})
-        |> edit(~s("level": 2), ~s("level": 3))
+        |> edit(~s("limits": {), ~s("limits": {"level": 3, ))
         |> edit(~s("Fetch the page"), ~s("Fetch it"))
 
       assert {:ok, read} = Code.from_code(text, document, %{})
       draft = Document.to_draft(read)
-      assert draft["limits"]["level"] == 2
+      refute Map.has_key?(draft["limits"], "level")
       assert "Fetch it" in Enum.map(draft["steps"], & &1["name"])
 
       assert_received {:kind_flash, :info, said}
 
       assert unmarked(said) ==
-               ~s("limits.level" stays 2: a level is raised and lowered on the workflow's Trust tab, never in the code.)
+               ~s("limits.level" is not taken over: a level is raised and lowered on the workflow's Trust tab, never in the code.)
     end
 
     test "each key another place writes is said with its step or group and why" do
@@ -488,6 +519,19 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
                 }
               ]} =
                Code.from_part_code({:edge, loop}, changed, document, %{})
+    end
+
+    test "what a loop does at its cap, changed in its code, is in its words too" do
+      document = document(@draft)
+      [_first, %{id: loop}] = document.edges
+      {:ok, text} = Code.part_code({:edge, loop}, document, %{})
+      changed = edit(text, ~s("max_visits": 2), ~s("max_visits": 2, "at_cap": "fail"))
+
+      assert {:ok, [%{"kind" => "set_edge", "item" => %{"label" => label}}, at_cap]} =
+               Code.from_part_code({:edge, loop}, changed, document, %{})
+
+      assert unmarked(label) == "Redo, at most 2 runs, then fails"
+      assert %{"kind" => "set_data", "path" => ["at_cap"], "value" => "fail"} = at_cap
     end
 
     test "each trigger node's code is its own start in triggers, its key and group kept" do

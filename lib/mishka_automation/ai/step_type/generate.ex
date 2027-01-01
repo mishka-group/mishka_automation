@@ -6,7 +6,8 @@ defmodule MishkaAutomation.AI.StepType.Generate do
   @moduledoc """
   Generate (`ai.generate`, #259): one call to the model of the step's job, or of the
   model it names, with its instructions first and its prompt, filled from the run, last
-  (`MishkaAutomation.AI.Prompt`). It goes on as `ok` with the model's `text`, or as `refused`
+  (`MishkaAutomation.AI.Prompt`), and the `picture` it looks at before that, when it names one
+  (`MishkaAutomation.AI.Picture`). It goes on as `ok` with the model's `text`, or as `refused`
   when the model refused and the job's fallback did too.
 
   Its output: `text`, `model` (the one that answered), `fell_back` (nil, or the model it fell
@@ -33,11 +34,13 @@ defmodule MishkaAutomation.AI.StepType.Generate do
     failures: ["refused"],
     settings: MishkaAutomation.AI.StepType.Generate.Settings
 
-  alias MishkaAutomation.AI.{Call, Prompt, Step}
+  alias MishkaAutomation.AI.{Call, Picture, Prompt, Step}
 
   @impl MishkaAutomation.StepType
   @doc "Other names people know it by."
-  def asked_by, do: "LLM, GPT, Claude, prompt, write, summarize, translate, rewrite, chat"
+  def asked_by,
+    do:
+      "LLM, GPT, Claude, prompt, write, summarize, translate, rewrite, chat, describe a picture, alt text"
 
   defmodule Settings do
     @moduledoc """
@@ -48,6 +51,7 @@ defmodule MishkaAutomation.AI.StepType.Generate do
       fragments: [
         MishkaAutomation.AI.StepType.CallFields,
         MishkaAutomation.AI.StepType.OwnAgentFields,
+        MishkaAutomation.AI.StepType.PictureFields,
         MishkaAutomation.AI.StepType.PromptFields
       ]
 
@@ -114,6 +118,10 @@ defmodule MishkaAutomation.AI.StepType.Generate do
   def seed, do: %{"job" => "default", "max_tokens" => 1024}
 
   @impl MishkaAutomation.StepType
+  @doc "A picture it looks at goes to a model of the site, never to a coding agent."
+  defdelegate check_settings(settings), to: Picture, as: :check
+
+  @impl MishkaAutomation.StepType
   @doc "The prompt as it would be sent: the model it names, the system prompt and the filled prompt."
   def preview(settings, context),
     do: Step.preview(settings, context, Prompt.system(settings, nil))
@@ -142,9 +150,10 @@ defmodule MishkaAutomation.AI.StepType.Generate do
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
-    with :call <- Step.sandbox(__MODULE__, settings, data, context, "ok") do
-      settings
-      |> Step.request(data, context, Prompt.system(settings, nil))
+    with :call <- Step.sandbox(__MODULE__, settings, data, context, "ok"),
+         request = Step.request(settings, data, context, Prompt.system(settings, nil)),
+         {:ok, request} <- Picture.put(request, settings, data, context) do
+      request
       |> Step.ask(&Call.text/1, Step.kept(context), [])
       |> written()
       |> Step.finish(context)

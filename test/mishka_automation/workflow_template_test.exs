@@ -6,6 +6,8 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
   # `register!/2` rebuilds the global "automation:templates" event.
   use MishkaAutomation.Test.Case, async: false
 
+  alias MishkaAutomation.Resources.Changes.FromTemplate
+
   @area "admin:dashboard:automation:workflow"
 
   setup do
@@ -29,6 +31,7 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
 
     %{
       site: site,
+      admin: admin,
       editor: editor,
       other_editor: other_editor,
       alpha: alpha,
@@ -46,12 +49,13 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
     )
   end
 
-  test "makes a draft at level 1 with the template's steps and the answers in place", ctx do
+  test "makes a draft at the level it may start at, with the template's steps and the answers in place",
+       ctx do
     assert {:ok, workflow} =
              make(ctx, %{answers: %{"approver" => "role:publisher", "seconds" => "7"}})
 
     assert workflow.state == :draft
-    assert workflow.level == 1
+    assert workflow.level == 2
     assert workflow.name == "Ping a person"
     assert workflow.template_key == "test_ext.ping"
     refute workflow.template_try
@@ -60,7 +64,7 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
     [ask, pause] = workflow.draft["steps"]
     assert ask["settings"]["answered_by"] == ["role:publisher"]
     assert pause["settings"]["seconds"] == 7
-    assert workflow.draft["limits"]["level"] == 1
+    assert workflow.draft["limits"]["level"] == 2
     assert workflow.draft["metadata"]["template"] == "test_ext.ping"
     assert workflow.draft["metadata"]["template_name"] == "Ping a person"
     assert workflow.draft_problems == []
@@ -90,6 +94,27 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
 
     assert {:ok, at_limit} = make(ctx, %{name: String.duplicate("a", 120)})
     assert String.length(at_limit.name) == 120
+  end
+
+  test "with no project named like its group it goes to General, two of one name told apart",
+       ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    projects = fn group -> FromTemplate.projects(ctx.site.id, group, ctx.admin) end
+    assert {_projects, first} = projects.("Shipping")
+    assert first == ctx.alpha.id
+
+    general = create_project!(%{name: "General"}, opts)
+    assert {_projects, picked} = projects.("Shipping")
+    assert picked == general.id
+    assert {_projects, ^picked} = projects.(nil)
+    assert {_projects, named} = projects.("testing")
+    assert named == ctx.testing.id
+
+    twin_project!(general, opts)
+    assert {all, _picked} = projects.(nil)
+
+    assert all |> Enum.map(&elem(&1, 0)) |> Enum.sort() ==
+             ["Alpha", "General", "General (2)", "Testing"]
   end
 
   test "the project given wins, and the person needs to edit it", ctx do

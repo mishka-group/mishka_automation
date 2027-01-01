@@ -161,6 +161,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
           default "workflow"
           options &__MODULE__.scope_options/0
           visible &__MODULE__.new?/1
+          marks_dirty false
 
           ui do
             span 2
@@ -364,6 +365,10 @@ defmodule MishkaAutomation.Trust.BudgetForm do
         on_validate &MishkaAutomationWeb.Pickers.site_picked/2
       end
 
+      data_loader do
+        relation MishkaAutomationWeb.PersonSearch
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -517,6 +522,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   def workflows(query, state) do
     query
     |> MishkaAutomationWeb.Pickers.workflows(state)
+    |> MishkaAutomationWeb.Pickers.told_apart()
     |> Ash.Query.filter(state != :archived)
     |> Ash.Query.calculate(
       :budgeted,

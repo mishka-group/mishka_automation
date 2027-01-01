@@ -20,7 +20,7 @@ defmodule MishkaAutomation.CodingMachine do
   | `:connected`, `:idle` | it called within the last #{5} minutes, or not |
   | `:paused` | it takes no new task; one it holds goes on |
   | `:key_ended` | an `:mcp` machine whose key was revoked on the hub, or ended there: its agent cannot call |
-  | `:unpaired` | its key stopped at once; `:undo_unpair` brings it back until `closed_at` |
+  | `:unpaired` | its key stopped at once; `:undo_unpair` brings it back until `closed_at`, which for the server runner is at once |
 
   A code works once and ends in ten minutes (`MishkaAutomation.Coding.Machines.Code`). What it is
   traded for depends on the kind: an `:mcp` machine is tied to the hub client that sent the code
@@ -54,7 +54,17 @@ defmodule MishkaAutomation.CodingMachine do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.Machines.{Client, Fits, LookAgain, PairAgent, PutCode, Release}
+
+  alias MishkaAutomation.Coding.Machines.{
+    Client,
+    Fits,
+    LookAgain,
+    PairAgent,
+    Price,
+    PutCode,
+    Release
+  }
+
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaAutomation.Resources.Checks.OwnRow
   alias MishkaAutomation.Resources.Validations.SitePeople
@@ -93,6 +103,7 @@ defmodule MishkaAutomation.CodingMachine do
       reference :site, on_delete: :delete
       reference :owner, on_delete: :nilify
       reference :made_by, on_delete: :nilify
+      reference :priced_by, on_delete: :nilify
       reference :hub_client, on_delete: :nilify
     end
 
@@ -100,6 +111,7 @@ defmodule MishkaAutomation.CodingMachine do
       index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
       index [:made_by_id], where: "made_by_id IS NOT NULL", all_tenants?: true
       index [:hub_client_id], where: "hub_client_id IS NOT NULL", all_tenants?: true
+      index [:priced_by_id], where: "priced_by_id IS NOT NULL", all_tenants?: true
       index [:code_hash], where: "code_hash IS NOT NULL", unique: true
       index [:key_hash], where: "key_hash IS NOT NULL", unique: true
     end
@@ -216,14 +228,15 @@ defmodule MishkaAutomation.CodingMachine do
     end
 
     update :edit do
-      description "Changes a machine's name, owner or limits."
+      description "Changes a machine's name, owner or limits, or what its model costs."
       primary? true
       require_atomic? false
-      accept [:name, :owner_id | @limits]
+      accept [:name, :owner_id, :price | @limits]
       validate {TenantContext, require_master: false}
       validate attribute_equals(:unpaired_at, nil), message: "This machine was unpaired."
       validate {SitePeople, field: :owner_id, masters: :to_masters}, where: changing(:owner_id)
       validate Fits
+      change Price.Typed
       change LookAgain
     end
 
@@ -283,7 +296,7 @@ defmodule MishkaAutomation.CodingMachine do
     end
 
     update :unpair do
-      description "Its key stops at once, with a reason, unless it is kept. It can be undone for ten minutes."
+      description "Its key stops at once, with a reason, unless it is kept. It can be undone for ten minutes, except for the server runner."
       require_atomic? false
       accept []
       argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 300]
@@ -294,14 +307,18 @@ defmodule MishkaAutomation.CodingMachine do
 
       validate {TenantContext, require_master: false}
 
-      validate attribute_does_not_equal(:kind, :server),
-        message: "The server runner is part of this install: switch the plugin off instead."
-
       validate attribute_equals(:unpaired_at, nil), message: "This machine was unpaired already."
       change set_attribute(:unpaired_at, &DateTime.utc_now/0)
       change set_attribute(:unpaired_why, arg(:why))
       change set_attribute(:key_kept, arg(:keep_key))
-      change {Client, to: :hold}
+      change {Client, to: :hold}, where: attribute_does_not_equal(:kind, :server)
+
+      # A site has one server runner: its place is free at once, so there is no way back.
+      change set_attribute(:closed_at, &DateTime.utc_now/0),
+        where: attribute_equals(:kind, :server)
+
+      change set_attribute(:key_hash, nil), where: attribute_equals(:kind, :server)
+      change {Client, to: :revoke}, where: attribute_equals(:kind, :server)
       change Release
       change LookAgain
     end
@@ -572,6 +589,13 @@ defmodule MishkaAutomation.CodingMachine do
       public?: true,
       description: "The repositories its owner lets its runner push to, by address."
 
+    attribute :price, :map,
+      public?: true,
+      description:
+        "What a person says 1M tokens of its model cost (`MishkaAutomation.Coding.Machines.Price`); nil: the price list."
+
+    attribute :priced_at, :utc_datetime_usec, public?: true
+
     attribute :last_seen_at, :utc_datetime_usec, public?: true
 
     create_timestamp :inserted_at, public?: true
@@ -592,6 +616,11 @@ defmodule MishkaAutomation.CodingMachine do
     end
 
     belongs_to :made_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+    end
+
+    belongs_to :priced_by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
     end
@@ -647,6 +676,7 @@ defmodule MishkaAutomation.CodingMachine do
       description: "Who works there: its owner, or the person its agent signs in as."
 
     calculate :owner_text, :string, {PersonText, relationship: :owner}, public?: true
+    calculate :priced_by_text, :string, {PersonText, relationship: :priced_by}, public?: true
   end
 
   aggregates do

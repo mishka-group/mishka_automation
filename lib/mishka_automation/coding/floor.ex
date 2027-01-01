@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Coding.Floor do
 
   alias MishkaAutomation.Coding.Tasks.Ask
   alias MishkaAutomation.{CodingLine, CodingMachine, CodingMessage, CodingTask}
-  alias MishkaAutomation.Knowledge.Sources, as: Clock
+  alias MishkaAutomation.SiteClock
 
   @most 400
   @failed_days 7
@@ -91,11 +91,13 @@ defmodule MishkaAutomation.Coding.Floor do
   end
 
   defp tasks(%{site_id: site_id} = user) do
-    today = Clock.day_start(DateTime.utc_now(), MishkaAutomation.Run.List.zone(site_id))
+    today = SiteClock.day_start(site_id)
     failed_since = DateTime.add(DateTime.utc_now(), -@failed_days, :day)
 
     CodingTask
     |> of(user)
+    # A try of a case on Evals is nobody's work: it is on the page of its suite and of its machine.
+    |> Ash.Query.filter(kind != :eval)
     |> Ash.Query.filter(
       state not in ^CodingTask.ended() or ended_at >= ^today or
         (state == :failed and ended_at >= ^failed_since)
@@ -103,7 +105,11 @@ defmodule MishkaAutomation.Coding.Floor do
     |> Ash.Query.select(@fields)
     |> Ash.Query.sort(id: :desc)
     |> Ash.Query.limit(@most + 1)
-    |> Ash.Query.load(machine: Ash.Query.select(CodingMachine, @machine), site: [:name])
+    |> Ash.Query.load([
+      :run_stopped?,
+      machine: Ash.Query.select(CodingMachine, @machine),
+      site: [:name]
+    ])
     |> Ash.read!()
   end
 

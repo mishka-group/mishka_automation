@@ -86,7 +86,7 @@ defmodule MishkaAutomation.Receipts.ToolReceiptTest do
     {Ash.get!(Run, run.id, opts(ctx)), step_run}
   end
 
-  defp to(from), do: %{"from_path" => from, "to" => "/new"}
+  defp to(from), do: %{"from_path" => from, "to" => "/new", "active" => false}
 
   defp saved!(id) do
     assert_receive {[:mishka_cms, :automation_receipts, :saved], _ref, _count,

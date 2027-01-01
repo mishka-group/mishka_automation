@@ -24,12 +24,10 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomation.Spend.Cut
+  alias MishkaAutomation.Spend.{Cut, Gate}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Run.Costs
 
-  @held "Held: "
-  @stopped "Stopped: "
   @shown 3
 
   ## The calls of a step
@@ -132,29 +130,31 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
   `sandbox` (its answer was only written down), or `none` yet; nil when it made one.
   """
   @spec none(map(), map()) :: %{key: String.t(), text: String.t()} | nil
-  def none(%{model_calls: 0}, %{step_run: %{error: @held <> why}}),
-    do: %{
-      key: "held",
-      text: gettext("The call was held before it was sent, so it cost nothing. {$why}", why: why)
-    }
+  def none(%{model_calls: 0}, %{step_run: %{} = step_run}) do
+    cond do
+      Gate.stopped?(step_run) ->
+        %{
+          key: "held",
+          text: gettext("The call was not sent, so it cost nothing. {$why}", why: step_run.error)
+        }
 
-  def none(%{model_calls: 0}, %{step_run: %{error: @stopped <> why}}),
-    do: %{
-      key: "held",
-      text:
-        gettext("The call was stopped before it was sent, so it cost nothing. {$why}", why: why)
-    }
+      Map.get(step_run, :recorded) ->
+        %{
+          key: "sandbox",
+          text:
+            gettext("The sandbox wrote its answer down. No model was called, so it cost nothing.")
+        }
 
-  def none(%{model_calls: 0}, %{step_run: %{recorded: true}}),
-    do: %{
-      key: "sandbox",
-      text: gettext("The sandbox wrote its answer down. No model was called, so it cost nothing.")
-    }
+      true ->
+        no_call_yet()
+    end
+  end
 
-  def none(%{model_calls: 0}, _step),
-    do: %{key: "none", text: gettext("No model call yet. Each call shows here with its cost.")}
-
+  def none(%{model_calls: 0}, _step), do: no_call_yet()
   def none(_sums, _step), do: nil
+
+  defp no_call_yet,
+    do: %{key: "none", text: gettext("No model call yet. Each call shows here with its cost.")}
 
   @doc """
   The rows of `calls` (usage rows, oldest first) of a step of the type `type`: what each was for,

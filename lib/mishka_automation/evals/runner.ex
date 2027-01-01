@@ -39,6 +39,11 @@ defmodule MishkaAutomation.Evals.Runner do
   is tested is another version by then, the run ends as stopped and a new one begins for the same
   reason, so no run mixes two versions.
 
+  Work that takes longer than a try (`waits` of `MishkaAutomation.Evals.Subject`) is not waited for in the job:
+  the run keeps which examples have work on (`about.waiting`), asks for its next turn when the subject said, and
+  asks those first then. When it ends, the subject hears that nobody waits any more
+  (`c:MishkaAutomation.Evals.Subject.dropped/1`).
+
   ## What it reuses
 
   A subject that is `repeatable` gives the same version of an example the same result, so an
@@ -147,6 +152,7 @@ defmodule MishkaAutomation.Evals.Runner do
 
   defp went({:ok, :nothing}, changeset), do: changeset
   defp went({:ok, :later}, changeset), do: snoozed(changeset, 1)
+  defp went({:ok, {:waits, seconds}}, changeset), do: snoozed(changeset, seconds)
   defp went({:ok, :ended}, changeset), do: again(changeset, changeset.data)
   defp went({:error, snooze}, changeset), do: Ash.Changeset.add_error(changeset, snooze)
 
@@ -166,9 +172,10 @@ defmodule MishkaAutomation.Evals.Runner do
 
   @doc """
   Runs one slice of what `suite` was asked: goes on with its run that runs, or begins the one asked.
-  `:ended` when the run ended, `:later` when it has more to do, `:nothing` when nothing was asked.
+  `:ended` when the run ended, `:later` when it has more to do, `{:waits, seconds}` when its work goes on
+  elsewhere until then, `:nothing` when nothing was asked.
   """
-  @spec run(EvalSuite.t()) :: :ended | :later | :nothing
+  @spec run(EvalSuite.t()) :: :ended | :later | {:waits, pos_integer()} | :nothing
   def run(suite) do
     case {running(suite), suite.asked_at} do
       {nil, nil} -> :nothing
@@ -569,6 +576,7 @@ defmodule MishkaAutomation.Evals.Runner do
       rows: Enum.map(kept, &reused(&1, job)),
       done: MapSet.size(done),
       total: MapSet.size(done) + length(kept) + length(fresh),
+      waiting: %{},
       at: System.monotonic_time(:millisecond)
     }
 
@@ -698,50 +706,83 @@ defmodule MishkaAutomation.Evals.Runner do
 
   # Without a cap, or of a subject that costs nothing, every example is asked. With one, a wave at a
   # time that fits the room left even at its worst; `{:capped, count}` says how many are left when
-  # none does.
+  # none does. One whose work goes on elsewhere always goes in waves, for no more than `at_once` wait.
+  defp affordable(fresh, %{values: %{waits: true}} = job), do: in_waves(fresh, job)
   defp affordable(fresh, %{run: %{cap: nil}} = job), do: tried(fresh, job)
 
   defp affordable(fresh, job) do
-    if function_exported?(job.subject, :worst, 2), do: capped(fresh, job), else: tried(fresh, job)
+    if function_exported?(job.subject, :worst, 2),
+      do: in_waves(fresh, job),
+      else: tried(fresh, job)
   end
 
-  defp capped(fresh, job) do
+  defp in_waves(fresh, job) do
+    room = if job.run.cap, do: Decimal.sub(job.run.cap, spent(job.run)), else: :no_cap
+
     Stream.resource(
-      fn -> {first_in_line(fresh, job), spent(job.run)} end,
-      fn
-        {[], spent} ->
-          {:halt, {[], spent}}
-
-        {left, spent} ->
-          case wave(left, Decimal.sub(job.run.cap, spent), job) do
-            {[], left} ->
-              {[{:capped, length(left)}], {[], spent}}
-
-            {wave, left} ->
-              tries = wave |> tried(job) |> Enum.to_list()
-              {tries, {left, tries |> List.flatten() |> Enum.reduce(spent, &paid/2)}}
-          end
-      end,
-      fn _left -> :ok end
+      fn -> %{left: first_in_line(fresh, job), room: room, waiting: 0} end,
+      &next_wave(&1, job),
+      fn _line -> :ok end
     )
   end
 
+  defp next_wave(%{left: [], waiting: 0} = line, _job), do: {:halt, line}
+  defp next_wave(%{left: :over} = line, _job), do: {:halt, line}
+
+  defp next_wave(line, job) do
+    case wave(line.left, line.room, job.values.at_once - line.waiting, job) do
+      {[], _left} when line.waiting > 0 ->
+        {[:waits], %{line | left: :over}}
+
+      {[], left} ->
+        {[{:capped, length(left)}], %{line | left: :over}}
+
+      {wave, left} ->
+        tries = wave |> tried(job) |> Enum.to_list()
+        waiting = line.waiting + Enum.count(tries, &later/1)
+
+        {tries,
+         %{
+           left: left,
+           room: Enum.reduce(tries, line.room, &room_after(&1, &2, job)),
+           waiting: waiting
+         }}
+    end
+  end
+
+  # What an example cost is gone, and one that waits counts as the most it may cost.
+  defp room_after(_tries, :no_cap, _job), do: :no_cap
+
+  defp room_after(tries, room, job) do
+    case later(tries) do
+      {item, _seconds} -> Decimal.sub(room, worst(item, job))
+      nil -> Enum.reduce(tries, room, &less_paid/2)
+    end
+  end
+
+  defp less_paid(%{cost: %Decimal{} = cost}, room), do: Decimal.sub(room, cost)
+  defp less_paid(_free, room), do: room
+
+  # What waits already stays first, whatever was added since.
   defp first_in_line(fresh, job) do
+    waiting = job.run.about["waiting"] || []
+
     Enum.sort_by(fresh, fn %{example: %{id: id}, at: at} ->
       passed? = match?(%{state: :pass}, job.before[id])
-      {passed? or not is_map_key(job.before, id), -DateTime.to_unix(at, :microsecond)}
+
+      {id not in waiting, passed? or not is_map_key(job.before, id),
+       -DateTime.to_unix(at, :microsecond)}
     end)
   end
 
-  # The next examples in line that fit the room together; one too dear for it is passed over, so it
-  # never keeps out the ones behind it.
-  defp wave(left, room, job) do
+  # The next examples in line that fit the room together, `most` at a time; one too dear for it is passed over,
+  # so it never keeps out the ones behind it.
+  defp wave(left, room, most, job) do
     {fitting, others, _room} =
       Enum.reduce(left, {[], [], room}, fn item, {fitting, others, room} ->
-        after_it =
-          if length(fitting) < job.values.at_once, do: Decimal.sub(room, worst(item, job))
+        after_it = if length(fitting) < most, do: room_with(item, room, job)
 
-        if after_it && not Decimal.negative?(after_it),
+        if after_it,
           do: {[item | fitting], others, after_it},
           else: {fitting, [item | others], room}
       end)
@@ -749,15 +790,25 @@ defmodule MishkaAutomation.Evals.Runner do
     {Enum.reverse(fitting), Enum.reverse(others)}
   end
 
+  defp room_with(_item, :no_cap, _job), do: :no_cap
+
+  defp room_with(item, room, job) do
+    left = Decimal.sub(room, worst(item, job))
+    if not Decimal.negative?(left), do: left
+  end
+
   defp worst(item, job),
     do:
       item.example
-      |> job.subject.worst(job.state)
+      |> worst_of(job)
       |> Decimal.add(Grading.worst(item.checks))
       |> Decimal.mult(job.run.tries)
 
-  defp paid(%{cost: %Decimal{} = cost}, spent), do: Decimal.add(cost, spent)
-  defp paid(_free, spent), do: spent
+  defp worst_of(example, %{subject: subject, state: state}) do
+    if function_exported?(subject, :worst, 2),
+      do: subject.worst(example, state),
+      else: Decimal.new(0)
+  end
 
   # What the slices of this run before this one cost.
   defp spent(run) do
@@ -791,7 +842,7 @@ defmodule MishkaAutomation.Evals.Runner do
 
     others =
       for {item, first} <- Enum.zip(items, firsts),
-          not match?({:stop, _sentence}, first),
+          is_map(first),
           item = handed(item, first, job.suite.site_id),
           first[:once] != true,
           do: item
@@ -802,6 +853,7 @@ defmodule MishkaAutomation.Evals.Runner do
       |> asked(job)
       |> Enum.group_by(fn
         {:stop, _sentence} = stop -> stop
+        {:later, item, _seconds} -> item.example.id
         try -> try.item.example.id
       end)
 
@@ -862,11 +914,13 @@ defmodule MishkaAutomation.Evals.Runner do
 
   defp attempt(item, try, job) do
     started = System.monotonic_time(:millisecond)
-    ask = fn -> item.example |> job.subject.outcome(job.state) |> plained() end
+    asked = %{run_id: job.run.id, try: try, tries: job.run.tries}
+    ask = fn -> %{item.example | asked: asked} |> job.subject.outcome(job.state) |> plained() end
 
     case Chain.attempt(Events.eval_subjects(), job.subject, ask, &outcome?/1) do
       {:ok, {:ok, outcome}} -> judged(item, try, outcome, started, job)
       {:ok, {:no_result, why, spent}} -> unasked(item, try, why, since(started), spent, job)
+      {:ok, {:later, seconds}} -> {:later, item, seconds}
       {:ok, {:stop, sentence}} -> {:stop, sentence}
       :failed -> unasked(item, try, Grading.broke(job.subject), since(started), @open, job)
     end
@@ -878,7 +932,8 @@ defmodule MishkaAutomation.Evals.Runner do
        Map.merge(spent_of(outcome), %{
          data: Kept.plain(data),
          kept: outcome |> Map.get(:kept, %{}) |> Kept.plain(),
-         once: Map.get(outcome, :once) == true
+         once: Map.get(outcome, :once) == true,
+         ms: Map.get(outcome, :ms)
        })}
 
   defp plained({:no_result, sentence}), do: {:no_result, sentence, spent_of(%{})}
@@ -895,6 +950,7 @@ defmodule MishkaAutomation.Evals.Runner do
 
   defp outcome?({:ok, %{data: _data, cost: cost}}), do: cost?(cost)
   defp outcome?({:no_result, sentence, %{cost: cost}}), do: is_binary(sentence) and cost?(cost)
+  defp outcome?({:later, seconds}), do: is_integer(seconds) and seconds > 0
   defp outcome?({:stop, sentence}), do: is_binary(sentence)
   defp outcome?(_other), do: false
 
@@ -917,7 +973,7 @@ defmodule MishkaAutomation.Evals.Runner do
       unpriced: outcome.unpriced or unpriced?(item.checks, verdicts),
       kept: outcome.kept,
       once: outcome.once,
-      ms: since(started)
+      ms: outcome.ms || since(started)
     }
   end
 
@@ -1090,15 +1146,27 @@ defmodule MishkaAutomation.Evals.Runner do
   # Folds one example's tries into the rows that wait, and writes them once they are enough or old
   # enough. The slice and a run that is not running any more end the walk.
   defp gathered({:capped, count}, progress), do: {:halt, {:capped, count, progress}}
+  defp gathered(:waits, progress), do: {:halt, {:waits, progress}}
 
   defp gathered(tries, %{job: job} = progress) do
-    case Enum.find(tries, &match?({:stop, _sentence}, &1)) do
-      {:stop, sentence} ->
+    case {Enum.find(tries, &match?({:stop, _sentence}, &1)), later(tries)} do
+      {{:stop, sentence}, _later} ->
         {:halt, {:stop, sentence, progress}}
 
-      nil ->
+      {nil, {item, seconds}} ->
+        {:cont, put_in(progress.waiting[item.example.id], seconds)}
+
+      {nil, nil} ->
         %{progress | rows: [row(tries, job) | progress.rows]} |> written() |> step(job)
     end
+  end
+
+  # The example of `tries` with the seconds until it is asked again, when one of them is not over.
+  defp later(tries) do
+    Enum.find_value(tries, fn
+      {:later, item, seconds} -> {item, seconds}
+      _over -> nil
+    end)
   end
 
   defp written(progress) do
@@ -1141,6 +1209,14 @@ defmodule MishkaAutomation.Evals.Runner do
       {:error, error} ->
         if stale?(error), do: :gone, else: raise(Ash.Error.to_error_class(error))
     end
+  end
+
+  # A run a person stopped meanwhile waits for nothing.
+  defp keep_waiting(run, ids) do
+    run
+    |> Ash.Changeset.for_update(:progress, %{}, tenant: run.site_id, authorize?: false)
+    |> Ash.Changeset.force_change_attribute(:about, Map.put(run.about, "waiting", ids))
+    |> Ash.update()
   end
 
   defp progressed(run, done, total) do
@@ -1276,18 +1352,29 @@ defmodule MishkaAutomation.Evals.Runner do
 
   ## Ending
 
-  defp over(:gone, job), do: {:ended, reload(job.run)}
+  defp over(:gone, job), do: gone(job)
 
   defp over({:later, progress}, job) do
     case flushed(progress) do
-      :gone -> {:ended, reload(job.run)}
+      :gone -> gone(job)
       _kept -> {:later, reload(job.run)}
+    end
+  end
+
+  # The job sleeps until the first of them wants to be asked again.
+  defp over({:waits, %{waiting: waiting} = progress}, %{run: run} = job) do
+    ids = waiting |> Map.keys() |> Enum.sort()
+    if ids != (run.about["waiting"] || []), do: keep_waiting(run, ids)
+
+    case {flushed(progress), reload(run)} do
+      {%{}, %{state: :running} = run} -> {{:waits, waiting |> Map.values() |> Enum.min()}, run}
+      _a_person_stopped_it -> gone(job)
     end
   end
 
   defp over({:stop, sentence, progress}, job) do
     case flushed(progress) do
-      :gone -> {:ended, reload(job.run)}
+      :gone -> gone(job)
       _kept -> {:ended, job.run |> reload() |> ended(job.suite, :fail, sentence)}
     end
   end
@@ -1295,10 +1382,17 @@ defmodule MishkaAutomation.Evals.Runner do
   defp over({:capped, left, progress}, job), do: done(progress, job, left)
   defp over(progress, job), do: done(progress, job, 0)
 
+  # Stopped meanwhile, so what this slice still started is dropped too.
+  defp gone(%{run: run, suite: suite}) do
+    run = reload(run)
+    :ok = Evals.dropped(run, suite.subject)
+    {:ended, run}
+  end
+
   defp done(progress, job, left) do
     case flushed(progress) do
       :gone ->
-        {:ended, reload(job.run)}
+        gone(job)
 
       %{done: 0} when left > 0 ->
         {:ended, ended(job.run, job.suite, :fail, none_asked(job.run))}
@@ -1406,6 +1500,7 @@ defmodule MishkaAutomation.Evals.Runner do
 
   defp settled({:moved, run}, suite) do
     :ok = Sealed.decided(run)
+    :ok = Evals.dropped(run, suite.subject)
     Gates.settle(run, suite.subject)
     if to_next?(run), do: FullRuns.next(run.full_run_id, run.site_id)
     run

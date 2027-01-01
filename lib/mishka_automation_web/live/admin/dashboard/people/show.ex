@@ -102,6 +102,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       MishkaAutomationWeb.SidebarMenu.permissions("automation.people.person")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :person})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   require Ash.Query
@@ -110,13 +111,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   alias MishkaAutomation.{Events, PlainWords, ProjectMember, Removal, Scope, Topics}
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.People.{AccessForm, CmsAccess, Roster}
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Workflow.Trust
-  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, RecordSite, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Follows
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.People.{Page, Parts}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
 
@@ -160,6 +163,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       |> stream(:entries, [])
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> MishkaGervaz.Table.Realtime.attach()
       |> LivePage.follow(&(Follows.topics(&1) ++ Topics.coding(&1)))
@@ -943,8 +947,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     {:noreply, give_back(socket, removal)}
   end
 
+  # A person whose access a window changes stays on the page when it was their only part in Automation,
+  # so its Undo stays on hand.
   def handle_info({:person_window, :open, id}, socket) when is_binary(id),
-    do: {:noreply, Windows.open(socket, id)}
+    do: {:noreply, socket |> assign(:kept?, true) |> Windows.open(id)}
 
   def handle_info({:person_window, :open, id, :drawer}, socket) when is_binary(id),
     do: {:noreply, Windows.open(socket, id, :drawer)}
@@ -1058,7 +1064,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           status={:empty}
           title={gettext("This person is not here")}
           text={
-            gettext("Nobody of the sites you read has this address. They may belong to another site.")
+            RecordSite.why(
+              @current_user,
+              gettext(
+                "Nobody of the sites you read has this address. They may belong to another site."
+              )
+            )
           }
         >
           <:action>
@@ -1226,6 +1237,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
             loading?={@cards_loading?}
             failed={@failed[:cards]}
             person={@person}
+            only_read={@found.only_read}
             answer_time={@answer_time}
           />
         </div>
@@ -1310,6 +1322,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       <.access_window :if={@form} form={@form} round={@form_round} user={@current_user} />
       <.full_window person={@person} />
 
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -1372,7 +1385,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         value: person.runs,
         note:
           gettext("this month, since {$day}",
-            day: Calendar.strftime(Date.beginning_of_month(Date.utc_today()), "%-d %b")
+            day:
+              person.site_id
+              |> SiteClock.month_start()
+              |> Localized.date(:MMMd, time_zone: SiteClock.zone(person.site_id))
           ),
         class: "bg-[#f2f1fc] text-[#4f4bcc]"
       },
@@ -1442,7 +1458,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   defp entry_rows(entry, person) do
     [
       {gettext("Who"), (person.me? && gettext("You")) || person.name},
-      {gettext("When"), Calendar.strftime(entry.at, "%d %b %Y, %H:%M")},
+      {gettext("When"), SiteClock.full(entry.at)},
       {gettext("Kind"), Parts.kind_word(entry.kind)},
       {gettext("Entry"), entry.ref}
     ]

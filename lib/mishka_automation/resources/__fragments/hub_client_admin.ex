@@ -46,7 +46,9 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
 
   A client made or changed publishes `automation:hub_clients:created` and
   `automation:hub_clients:<site_id>:created` (`…:updated`), which the table follows: a new key
-  slides in, a revoked one turns rose, a used one turns green.
+  slides in, a revoked one turns rose, a used one turns green. It follows the lists of the MCPs too:
+  a person put on one or taken off reads their clients there again
+  (`MishkaAutomation.Hub.Lists.clients_of/1`), as `off_list` says which the hub refuses.
   """
 
   use Spark.Dsl.Fragment,
@@ -57,6 +59,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Helpers.SiteField
+  alias MishkaAutomation.HubMcpPerson
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaAutomation.Resources.Preparations.HubClientRows
   alias MishkaAutomationWeb.Hub.KeyWindow
@@ -140,17 +143,14 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
     end
   end
 
-  aggregates do
-    count :calls_today, :calls do
-      public? true
-      read_action :engine_read
-      authorize? false
-      filter expr(inserted_at >= fragment("date_trunc('day', timezone('utc', now()))"))
-      description "How many calls it made through the hub since midnight UTC."
-    end
-  end
-
   calculations do
+    calculate :calls_today,
+              :integer,
+              {MishkaAutomation.Resources.Calculations.Today, of: :calls} do
+      public? true
+      description "How many calls it made through the hub today."
+    end
+
     calculate :user_text, :string, {PersonText, relationship: :user} do
       public? true
       description "Whom it acts as, as the reader may see them."
@@ -177,6 +177,12 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
     calculate :works_now, :boolean, expr(is_nil(revoked_at) and ends_at > now()) do
       public? true
       description "Whether its key or sign-in still works: not revoked and not ended."
+    end
+
+    calculate :off_list, :boolean, MishkaAutomation.Resources.Calculations.HubOffList do
+      public? true
+
+      description "Whether its MCP is only for the people listed and its person is not on the list (a master needs no place there), so the hub refuses its calls until they are."
     end
   end
 
@@ -419,6 +425,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
             :revoked_why,
             :last_used_at,
             :connected_now,
+            :off_list,
             :calls_today,
             :prefix,
             :ends_at,
@@ -498,6 +505,11 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
         events ["created", "updated"]
 
         visible fn record, user -> is_nil(user.site_id) or record.site_id == user.site_id end
+
+        also HubMcpPerson,
+          prefix: "automation:hub_mcp_people",
+          events: ["created", "destroyed"],
+          rows: &MishkaAutomation.Hub.Lists.clients_of/1
       end
 
       pagination do

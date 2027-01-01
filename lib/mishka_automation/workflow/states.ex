@@ -8,14 +8,15 @@ defmodule MishkaAutomation.Workflow.States do
 
   Which action may move a workflow from which state to which is `MishkaAutomation.Workflow`'s
   `state_machine` (AshStateMachine): `draft`, `active`, `paused` and `archived`, and the
-  transitions of publishing, pausing, resuming, archiving and bringing back, each with its master
-  action. A refused move is an `AshStateMachine.Errors.NoMatchingTransition`, whose own message
-  is for a developer; `message/1` says it as a sentence ("It is a draft, so it can't be paused.",
-  or "It is archived already. Nothing was changed."), says what can be done with one that is not
-  archived when it is brought back ("It is in the list already, paused. Turn it on there if it should
-  run."), says a move another person made at the same
-  moment (`Ash.Error.Changes.StaleRecord`) as one too, says that something went wrong for an error
-  that is no refusal (`Ash.Error.Unknown`, written in the log), and hands every other error to
+  transitions of publishing, pausing, resuming and bringing back, each with its master action. An
+  archive is a destroy, which moves no state machine: its own validation says "It is archived
+  already. Nothing was changed.". A refused move is an `AshStateMachine.Errors.NoMatchingTransition`,
+  whose own message is for a developer; `message/1` says it as a sentence ("It is a draft, so it
+  can't be paused.", or "It is paused already. Nothing was changed."), says what can be done with one
+  that is not archived when it is brought back ("It is in the list already, paused. Turn it on there
+  if it should run."), says a move another person made at the same moment
+  (`Ash.Error.Changes.StaleRecord`) as one too, says that something went wrong for an error that is
+  no refusal (`Ash.Error.Unknown`, written in the log), and hands every other error to
   mishka_gervaz's plain sentence.
   """
 
@@ -72,8 +73,8 @@ defmodule MishkaAutomation.Workflow.States do
 
   defp in_the_list(_live), do: gettext("It is in the list already, and it is live.")
 
-  # Whether `state` is the one place `action` moves to: archive, pause and resume, not publish,
-  # which keeps the state it finds.
+  # Whether `state` is the one place `action` moves to: pause and resume, not publish, which keeps the
+  # state it finds.
   defp only_to?(action, state) do
     MishkaAutomation.Workflow
     |> AshStateMachine.Info.state_machine_transitions(action)
@@ -90,7 +91,6 @@ defmodule MishkaAutomation.Workflow.States do
   defp done_word("master_" <> action), do: done_word(action)
   defp done_word("pause"), do: gettext("paused")
   defp done_word("resume"), do: gettext("resumed")
-  defp done_word("archive"), do: gettext("archived")
   defp done_word("restore"), do: gettext("restored")
   defp done_word(_publish), do: gettext("published")
 

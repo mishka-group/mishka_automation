@@ -17,8 +17,7 @@ defmodule MishkaAutomation.Coding.Machines.Work do
   import Ash.Expr
 
   alias MishkaAutomation.{CodingMachine, CodingSubmit, CodingTask}
-  alias MishkaAutomation.Knowledge.Sources, as: Clock
-  alias MishkaAutomation.Run.List, as: Runs
+  alias MishkaAutomation.SiteClock
 
   @rows 4
   @moving [:claimed, :planning, :writing, :checking, :opening]
@@ -28,6 +27,7 @@ defmodule MishkaAutomation.Coding.Machines.Work do
           all: non_neg_integer(),
           factory: non_neg_integer(),
           step: non_neg_integer(),
+          eval: non_neg_integer(),
           on_it: non_neg_integer(),
           now: [CodingTask.t()],
           today: %{
@@ -56,8 +56,9 @@ defmodule MishkaAutomation.Coding.Machines.Work do
 
     %{
       all: numbers.all,
-      factory: numbers.all - numbers.step,
+      factory: numbers.all - numbers.step - numbers.eval,
       step: numbers.step,
+      eval: numbers.eval,
       on_it: numbers.on_it,
       now: now(tasks, machine, numbers.on_it),
       today: today(numbers)
@@ -65,17 +66,18 @@ defmodule MishkaAutomation.Coding.Machines.Work do
   end
 
   defp numbers(machine) do
-    since = Clock.day_start(DateTime.utc_now(), Runs.zone(machine.site_id))
+    since = SiteClock.day_start(machine.site_id)
     today = expr(last_call_at >= ^since)
 
     [
       {:all, :count, []},
       {:step, :count, only(expr(kind == :step))},
+      {:eval, :count, only(expr(kind == :eval))},
       {:on_it, :count, only(on_it(machine))},
       {:today, :count, only(today)},
-      {:done, :count, only(expr(^today and state == :done))},
+      {:done, :count, only(expr(^today and state == :done and not run_stopped?))},
       {:failed, :count, only(expr(^today and state == :failed))},
-      {:stopped, :count, only(expr(^today and state == :stopped))}
+      {:stopped, :count, only(expr(^today and (state == :stopped or run_stopped?)))}
     ]
   end
 

@@ -129,7 +129,7 @@ defmodule MishkaAutomation.Builder.TypedTest do
     test "a decision card is always a person, an outside action asks at levels 1 and 2" do
       assert {:person, _} = Guard.at(4, %{kind: :human, effect: :none})
       assert {:asks, _} = Guard.at(2, %{kind: :tool, effect: :outside})
-      assert {:alone, _} = Guard.at(3, %{kind: :tool, effect: :outside})
+      assert {:asks, _} = Guard.at(3, %{kind: :tool, effect: :outside})
       assert {:asks, _} = Guard.at(2, %{kind: :tool, effect: :permanent})
       assert {:alone, _} = Guard.at(4, %{kind: :tool, effect: :permanent})
       assert {:asks, _} = Guard.at(4, %{kind: :tool, effect: :none, risk_class: "payments"})

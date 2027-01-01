@@ -12,8 +12,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
   `MishkaAutomation.Coding.Hosts.GitHub.Proposal`. An open pull request of the branch is answered
   instead of a second one, so a repeat makes nothing new.
 
-  It changes something outside the site, so below the level "Trusted" it asks first
-  (`MishkaAutomation.Trust.Gate`), and its card shows the repository, both branches, the title and
+  It changes something outside the site, so it asks first at levels 1 to 3, at 3 unless a confidence
+  source says that the step is sure, and runs alone at level 4 (`MishkaAutomation.Trust.Gate`). Its card shows the repository, both branches, the title and
   the body. The repository and the branch it goes into are written in the step; the pushed branch,
   the tree, the title, the body and the issue may hold `{{path}}` of the run.
 
@@ -146,7 +146,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
     do: %{
       connection: gettext("Connection"),
       repository: gettext("Repository"),
-      branch: gettext("Pushed branch"),
+      branch: gettext("Branch"),
       tree: gettext("Tree the checks ran on"),
       base: gettext("Goes into"),
       title: gettext("Title"),
@@ -226,7 +226,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
 
     for {name, value} <- [
           {gettext("Repository"), asked.repository},
-          {gettext("Pushed branch"), asked.branch},
+          {if(asked.task == "", do: gettext("Pushed branch"), else: gettext("Branch to push")),
+           asked.branch},
           {gettext("Goes into"), into(asked.base)},
           {gettext("Title"), asked.title},
           {gettext("What it says"), asked.body},

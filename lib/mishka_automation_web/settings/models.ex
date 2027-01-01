@@ -32,13 +32,13 @@ defmodule MishkaAutomationWeb.Settings.Models do
 
   alias MishkaAutomation.Coding.Machines
   alias MishkaAutomation.CodingMachine
-  alias MishkaAutomation.Settings.{JobsForm, Providers, SecondModel}
+  alias MishkaAutomation.Settings.{JobsForm, NoteModel, Providers, SecondModel}
   alias MishkaAutomation.Spend.Page, as: SpendPage
-  alias MishkaAutomationWeb.{Components, Helpers, Leave, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Helpers, Routes, UIAdapter}
   alias MishkaAutomationWeb.Meanwhile
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.Windows
+  alias MishkaCmsCoreWeb.Live.Admin.{Leave, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.JS
 
@@ -68,6 +68,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
       missing: Providers.addable(providers),
       jobs: jobs,
       second: SecondModel.of(site_id),
+      always: NoteModel.always?(site_id),
       models: Providers.job_models(providers),
       machines: Machines.counts(site_id),
       agents?: AccessPermissions.match?(actor, %{}, permissions: CodingMachine.readers()),
@@ -345,7 +346,8 @@ defmodule MishkaAutomationWeb.Settings.Models do
                 models: @models,
                 jobs: JobsForm.kept(@jobs),
                 second: @second,
-                opened: JobsForm.opened(@jobs, @second),
+                always: @always,
+                opened: JobsForm.opened(@jobs, @second, @always),
                 calls: @numbers && @numbers.job_calls,
                 test_it: test_it(@providers)
               }

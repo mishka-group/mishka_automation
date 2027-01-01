@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.Trust.When
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
 
@@ -921,7 +922,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
         <Components.drawer_rows rows={[
           {gettext("Published"), When.title(@version.at, @site_id)},
           {gettext("Published by"), person(@version.by)},
-          {gettext("Runs"), to_string(@version.runs)}
+          {gettext("Runs"), Localized.number(@version.runs)}
         ]} />
       </Components.drawer_section>
     </div>

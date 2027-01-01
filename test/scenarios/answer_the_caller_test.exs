@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Scenarios.AnswerTheCallerTest do
   alias MishkaAutomation.{Run, Signal}
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Test.{AnswerDesk, BlogDesk, ProbeShop}
-  alias MishkaAutomation.Triggers.{Answer, Taps}
+  alias MishkaAutomation.Triggers.{Answer, Taps, TurnedAway}
   alias MishkaCmsCore.Settings
   alias MishkaInstaller.Event.{Event, Hook}
 
@@ -137,6 +137,15 @@ defmodule MishkaAutomation.Scenarios.AnswerTheCallerTest do
 
     assert ProbeShop.price("plate", 10, ctx.site.id) == 10
     assert outcome(ctx) == {:not_there, nil}
+
+    TurnedAway.flush()
+
+    assert [%{unmatched_today: 1}] =
+             MishkaAutomation.list_triggers!(ctx.workflow.id,
+               actor: ctx.admin,
+               tenant: ctx.site.id,
+               load: [:unmatched_today]
+             )
   end
 
   describe "no answer" do

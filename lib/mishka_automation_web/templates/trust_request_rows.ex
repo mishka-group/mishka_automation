@@ -46,6 +46,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaAutomationWeb.Trust.{Cells, Charts, Request, When}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
@@ -216,7 +217,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
       <Charts.split
         :if={@status_counts}
         parts={@parts}
-        label={Enum.map_join(@parts, ", ", &"#{&1.title}: #{&1.count}")}
+        label={Enum.map_join(@parts, ", ", &"#{&1.title}: #{Localized.number(&1.count)}")}
       />
       <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
         <div
@@ -353,7 +354,9 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
           "border-[#ecebe6] bg-white text-[#3a382f] hover:bg-[#f7f6f3]"
       ]}
     >
-      <b :if={@count} class={["font-extrabold", Components.mono_font()]}>{@count}</b>
+      <b :if={@count} class={["font-extrabold", Components.mono_font()]}>
+        {Localized.number(@count)}
+      </b>
       <span :if={!@count} class="mk-skel inline-block h-3 w-5 rounded-[5px]"></span>
       {render_slot(@inner_block)}
       <span :if={@on? and @value != ""} class="-mr-0.5 flex text-[#6d69e6]" aria-hidden="true">

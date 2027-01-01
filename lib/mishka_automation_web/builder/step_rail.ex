@@ -68,16 +68,17 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   }
 
   alias MishkaAutomation.Coding.Checks
+  alias MishkaAutomation.Decisions
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Engine.Sandbox.Ready
   alias MishkaAutomation.Evals.{Packs, Profile}
   alias MishkaAutomation.Knowledge.{StepMemories, StepNotes, Systems}
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{People, Plugins}
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Script.Help
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.StepType
-  alias MishkaAutomation.Workflow.Called
+  alias MishkaAutomation.Workflow.{Answerers, Called}
   alias MishkaAutomationWeb.Builder.AnswerShapePart
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
   alias MishkaAutomationWeb.Builder.Values
@@ -101,7 +102,6 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def open_chip(id \\ @rail, chip), do: send_update(__MODULE__, id: id, open_chip: chip)
 
   @impl true
-  def update(%{form: nil}, socket), do: {:ok, assign(socket, :form, nil)}
   def update(%{open_chip: chip}, socket), do: {:ok, socket |> chosen(chip) |> known_chip()}
 
   def update(%{reopen: true}, socket),
@@ -223,11 +223,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   # Another step chosen that is not set up yet (as an Audit row's press chooses it) opens on its
   # Setup, where the settings it misses and who answers it are.
-  defp opened_on(%{assigns: %{step: %{type: type, data: data}}} = socket)
+  defp opened_on(%{assigns: %{step: %{type: type, data: data}, session: session}} = socket)
        when is_binary(type) and type != "trigger" do
     step = %{"type" => type, "settings" => (data || %{})["settings"] || %{}}
 
-    case Library.set_up?(step) do
+    case Library.set_up?(step, Document.answerers(session.document)) do
       true -> socket
       false -> assign(socket, :chip, "setup")
     end
@@ -270,6 +270,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         |> Map.merge(setup(step, data))
         |> Map.merge(%{round: round, starts: starts(step, session)})
         |> Map.put(:group_runs_on, Document.runs_on(session.document, step.container))
+        |> Map.put(:workflow_people, workflow_people(step, session, user))
         |> Map.merge(readable(step, session))
         |> completing(step.type)
         |> remembering(step.type, data)
@@ -544,11 +545,26 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   defp kept_key(step, session),
     do:
       {step.id, step.type, Snapshot.looked(session),
-       Document.runs_on(session.document, step.container)}
+       Document.runs_on(session.document, step.container), Document.answerers(session.document)}
 
   # A Choose a path rule may read trigger.start, so its Setup names the starts.
   defp starts(%{type: "condition"}, session), do: Document.start_names(session.document)
   defp starts(_step, _session), do: []
+
+  # The workflow's people in words, as `user` may read their names, for a step that asks them where
+  # it names nobody; nil for none. One query, and only when a step that may ask names people.
+  defp workflow_people(%{type: type}, session, user) do
+    case Answerers.asks?(type) && Document.answerers(session.document) do
+      [_one | _more] = asked ->
+        Decisions.People.who(
+          asked,
+          People.by_id(Decisions.People.named_ids(%{asked: asked}), user)
+        )
+
+      _nobody ->
+        nil
+    end
+  end
 
   # Whether a Choose a path step has anything before it to read (`Values.earlier/2`), so its
   # Setup can say to add a step first when it has not.
@@ -602,8 +618,10 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def handle_event("chip", %{"chip" => chip}, socket),
     do: {:noreply, socket |> chosen(chip) |> assign(:removing?, false)}
 
-  def handle_event("open", %{"form" => form}, socket) when form in ["move_step", "value_pick"],
-    do: {:noreply, if_editing(socket, &assign(&1, :form, String.to_existing_atom(form)))}
+  def handle_event("open", %{"form" => form}, socket) when form in ["move_step", "value_pick"] do
+    FormWindow.open(String.to_existing_atom(form), socket.assigns.step.id)
+    {:noreply, socket}
+  end
 
   def handle_event("rename", _params, socket),
     do: {:noreply, if_editing(socket, &Function.identity/1)}
@@ -1228,17 +1246,6 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           current_user={@current_user}
         />
       </div>
-
-      <.live_component
-        :if={is_atom(@form) and not is_nil(@form)}
-        module={FormWindow}
-        id={"#{@id}-form"}
-        form={@form}
-        subject={@step.id}
-        session={@session}
-        current_user={@current_user}
-        close={{__MODULE__, @id}}
-      />
     </div>
     """
   end

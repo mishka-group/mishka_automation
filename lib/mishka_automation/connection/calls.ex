@@ -34,6 +34,7 @@ defmodule MishkaAutomation.Connection.Calls do
 
   alias MishkaAutomation.{Connection, ConnectionCall, Workflow}
   alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.SiteClock
 
   @called [:mishka_cms, :automation_connection, :called]
   @engine %{private: %{ash_oban?: true}}
@@ -161,7 +162,7 @@ defmodule MishkaAutomation.Connection.Calls do
   @doc "The numbers of `connection`'s page, see the moduledoc. One query."
   @spec numbers(Connection.t(), DateTime.t()) :: numbers()
   def numbers(%Connection{} = connection, now \\ DateTime.utc_now()) do
-    today = DateTime.new!(DateTime.to_date(now), ~T[00:00:00])
+    today = SiteClock.day_start(connection.site_id, now)
     first = hour_start(now) |> DateTime.add(-23, :hour)
 
     bars = for hour <- 0..23, outcome <- [:ok, :bad], do: bar(first, hour, outcome)

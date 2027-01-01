@@ -45,9 +45,10 @@ defmodule MishkaAutomation.Test.HubPageCase do
 
   ## Opening a page
 
-  `open_hub/2,3,4` opens a hub page and waits for what it reads off its first paint
-  (`render_async/1` twice: the page's own reads, then the gervaz tables inside them), so the test
-  asserts on what a person sees, never on a skeleton:
+  `open_hub/2,3,4` opens a hub page and waits until it is done with what it reads off its first
+  paint, its own reads and those of the gervaz tables inside them
+  (`MishkaAutomation.Test.Case.settled/1`), so the test asserts on what a person sees, never on a
+  skeleton:
 
     * `open_hub(conn)` or `open_hub(conn, :hub)`: the MCP hub;
     * `open_hub(conn, :clients)`: its list of every client (`state: "connected"`, `q: "ci"`);
@@ -65,6 +66,9 @@ defmodule MishkaAutomation.Test.HubPageCase do
 
   `opts` add to the address (`tab: "calls"`, `state: "revoked"`).
 
+  After a press, `settled(view)` waits for the page the same way; `settled/2` waits for what a change
+  made elsewhere brings to the open pages.
+
   Assert on what the section says and does (its words, a link's address, an event's answer), not
   on its exact markup: the hub's own sections change their look without changing their words.
 
@@ -77,6 +81,7 @@ defmodule MishkaAutomation.Test.HubPageCase do
   use ExUnit.CaseTemplate
 
   alias MishkaAutomation.Dev.Generator
+  alias MishkaAutomation.Test.Case
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
@@ -115,8 +120,7 @@ defmodule MishkaAutomation.Test.HubPageCase do
         {:ok, view, _html} =
           live(conn, MishkaAutomation.Test.HubPageCase.path(page, subject, opts))
 
-        _first = render_async(view)
-        {:ok, view, render_async(view)}
+        {:ok, view, view |> settled() |> render()}
       end
     end
   end
@@ -153,7 +157,7 @@ defmodule MishkaAutomation.Test.HubPageCase do
   defp plugged(nil), do: :ok
 
   defp plugged(plugin),
-    do: :ok = MishkaAutomation.Test.Case.plug_in("dashboard:page_parts", plugin)
+    do: :ok = Case.plug_in("dashboard:page_parts", plugin)
 
   @doc """
   One more access key of the context's site, made by the site admin (or `actor:`) through `:issue`
@@ -168,19 +172,19 @@ defmodule MishkaAutomation.Test.HubPageCase do
 
   @doc """
   Runs `fun` and waits until every open page of `views` (one view, or a list of them) read again
-  what the change asked for; answers what `fun` answered.
+  what the change asked for, and are done with it (`MishkaAutomation.Test.Case.settled/1`); answers
+  what `fun` answered.
 
       settled(view, fn -> Call.run(caller, "blog:blog_post:read", %{}) end)
   """
   @spec settled(struct() | [struct()], (-> result)) :: result when result: term()
   def settled(views, fun) do
-    ref = MishkaAutomation.Test.Case.watch_telemetry([LivePage.settled_event()])
+    ref = Case.watch_telemetry([LivePage.settled_event()])
     result = fun.()
 
     for view <- List.wrap(views) do
       assert_receive {_event, ^ref, _measurements, _metadata}
-      Phoenix.LiveViewTest.render_async(view)
-      Phoenix.LiveViewTest.render_async(view)
+      Case.settled(view)
     end
 
     result

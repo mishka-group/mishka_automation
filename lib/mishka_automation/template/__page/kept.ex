@@ -10,13 +10,15 @@ defmodule MishkaAutomation.Template.Page.Kept do
 
   It lives in this node's memory only, for an hour after the last change, and is never written to a
   row: the answers of a template hold no secret (a connection is named, never typed there). A
-  person's typing is dropped when the workflow is made (`drop/2`), when the window is closed with
-  "Discard" and when another card is chosen. What is larger than #{100} KB is not kept, and past
+  person's typing is dropped when the workflow is made (`drop/2`), when it is thrown away
+  with "Discard" and when another card is chosen. What is larger than #{100} KB is not kept, and past
   #{5_000} kept forms no new one is, until old ones end. With no table (a test that runs without the
   application) nothing is kept.
   """
 
   use GenServer
+
+  alias MishkaAutomation.Template
 
   @table __MODULE__
   @ttl_ms to_timeout(hour: 1)
@@ -37,12 +39,23 @@ defmodule MishkaAutomation.Template.Page.Kept do
     {:ok, %{}}
   end
 
-  @doc "The answers of `entry` as `typed` leaves them, over the template's own; nil when none was typed."
-  @spec answers(typed(), MishkaAutomation.Template.Page.Entry.t()) :: map() | nil
-  def answers(%{answers: answers}, _entry) when answers == %{}, do: nil
+  @doc """
+  What was typed over `first`, the answers the template starts with on its site
+  (`MishkaAutomation.Template.default_answers/2`). A connection nobody picked follows the site: the template's own
+  name of it, or none, is no pick.
+  """
+  @spec answers(typed(), MishkaAutomation.Template.Page.Entry.t(), map()) :: map()
+  def answers(%{answers: typed}, entry, first) do
+    own = Template.default_answers(entry)["connection"]
+    Map.merge(first, Map.reject(typed, &(&1 in [{"connection", ""}, {"connection", own}])))
+  end
 
-  def answers(%{answers: answers}, entry),
-    do: entry |> MishkaAutomation.Template.default_answers() |> Map.merge(answers)
+  @doc "`answers` once the site or its connections changed: a connection that is still the one of `was` is now that of `first`."
+  @spec moved(map(), map(), map()) :: map()
+  def moved(%{"connection" => name} = answers, %{"connection" => name}, first),
+    do: Map.merge(answers, Map.take(first, ["connection"]))
+
+  def moved(answers, _was, _first), do: answers
 
   @doc "What `user_id` typed in the questions of `template`, empty when nothing is kept."
   @spec get(String.t(), String.t()) :: typed()

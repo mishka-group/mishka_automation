@@ -20,7 +20,9 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   ## What it gives up
 
-  No waiting inside a chunk; the join's count is checked between chunks, not between items; a
+  No waiting inside a chunk: when the workflow's level is lowered while it runs and its next step
+  would wait for a person now (`Walk.asks_now/2`, one small select a step), that step fails for every
+  item with why. The join's count is checked between chunks, not between items; a
   failed item is failed at once.
 
   ## Step plugins, per item
@@ -100,9 +102,12 @@ defmodule MishkaAutomation.Engine.Chunks do
 
     lane = get_in(join(state, group), ["settings", "lane"]) || "auto"
 
-    state = Walk.with_blocks(state)
+    lane == "auto" and body != [] and rules in @core_rules and all_plain?(state, body)
+  end
 
-    lane == "auto" and body != [] and rules in @core_rules and Enum.all?(body, &plain?(state, &1))
+  defp all_plain?(state, body) do
+    now = state |> Walk.with_blocks() |> Walk.with_level_now()
+    Enum.all?(body, &plain?(now, &1))
   end
 
   defp join(state, group),
@@ -202,6 +207,7 @@ defmodule MishkaAutomation.Engine.Chunks do
     durable_id = "#{state.branch.scope}:#{id}:chunk"
     step_run = record!(state, id, durable_id)
     blocked = Walk.blocked_now(state, step)
+    refused = if(blocked, do: blocked.reason, else: Walk.asks_now(state, step))
 
     items =
       Enum.map(cursors, fn cursor ->
@@ -239,7 +245,7 @@ defmodule MishkaAutomation.Engine.Chunks do
           type: step["type"],
           settings: settings,
           data: data,
-          context: Map.put(context, :stop, if(blocked, do: blocked.reason, else: stop))
+          context: Map.put(context, :stop, refused || stop)
         }
       end)
 

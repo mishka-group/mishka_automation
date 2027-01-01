@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Triggers.HowOften do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Shapes
+  alias MishkaAutomation.{Shapes, SiteClock}
   alias MishkaAutomation.Triggers.Clock
   alias MishkaAutomation.TriggerType.Schedule
   alias MishkaAutomationWeb.FormState
@@ -195,10 +195,11 @@ defmodule MishkaAutomation.Triggers.HowOften do
 
   @doc """
   The line under a schedule's `settings`, as asked: how a cron line is written while one is typed, and
-  the next three times it starts, on its own clock.
+  the next three times it starts, on its own clock or that of the site `site_id`.
   """
-  @spec note(map()) :: String.t()
-  def note(settings), do: help(settings) <> starts(kept(settings))
+  @spec note(map(), String.t() | nil) :: String.t()
+  def note(settings, site_id),
+    do: help(settings) <> starts(settings |> kept() |> SiteClock.settled(site_id))
 
   defp help(%{"how_often" => "cron"}) do
     gettext(
@@ -208,16 +209,14 @@ defmodule MishkaAutomation.Triggers.HowOften do
 
   defp help(_in_words), do: ""
 
-  defp starts(%{"cron" => cron} = settings) when is_binary(cron) do
-    zone = if filled?(settings["timezone"]), do: settings["timezone"], else: "Etc/UTC"
-
+  defp starts(%{"cron" => cron, "timezone" => zone}) when is_binary(cron) do
     case next(cron, zone, DateTime.utc_now(), 3) do
       [] ->
         gettext("This line names no time to start at yet.")
 
       times ->
         gettext("Next starts ({$zone}): {$times}.",
-          zone: zone,
+          zone: SiteClock.zone_name(zone),
           times: Localized.list(Enum.map(times, &"#{Localized.date(&1)} #{Localized.time(&1)}"))
         )
     end

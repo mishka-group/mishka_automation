@@ -69,6 +69,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.eval_suite")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :suite})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   require Ash.Query
@@ -108,7 +109,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   alias MishkaAutomation.Resources.Checks.EvalReach
   alias MishkaAutomation.Settings.{Features, SiteLimits}
-  alias MishkaAutomationWeb.{Components, Design, Leave, Routes, SidebarMenu, UIAdapter}
+
+  alias MishkaAutomationWeb.{Components, Design, RecordSite, Routes, SidebarMenu, UIAdapter}
 
   alias MishkaAutomationWeb.Evals.{
     BesideLive,
@@ -123,7 +125,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   alias MishkaAutomationWeb.Run.Words, as: RunWords
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, UrlNames, Windows}
+
+  alias MishkaCmsCore.Localized
+
+  alias MishkaCmsCoreWeb.Live.Admin.{
+    Ask,
+    Leave,
+    LivePage,
+    PageParts,
+    RecordPage,
+    UrlNames,
+    Windows
+  }
+
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.eval_suite_page()
@@ -162,7 +176,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     |> assign(settings_round: 0, other_models: [], asked_case: nil)
     |> Ask.attach()
     |> Windows.attach(start_over: :form_round, inline: ["eval-settings-form"])
-    |> Leave.attach()
+    |> Leave.attach(params: ["tab"])
     |> Toast.attach()
     |> load()
     |> priced()
@@ -795,8 +809,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       ),
       do: {:noreply, marking(socket, if(mark == "good", do: :good, else: :not_good))}
 
-  def handle_event("eval_read_back", _params, socket),
-    do: {:noreply, update(socket, :reading, &%{&1 | form: nil})}
+  def handle_event("eval_read_back", _params, %{assigns: %{reading: reading}} = socket) do
+    :ok = reading |> CandidateDrawer.form_id() |> Leave.forget()
+    {:noreply, assign(socket, :reading, %{reading | form: nil})}
+  end
 
   def handle_event(
         "eval_read_aside",
@@ -837,9 +853,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   end
 
   def handle_event("eval_read_done", _params, socket), do: {:noreply, sat(socket)}
-
-  def handle_event("eval_check_later", _params, socket),
-    do: {:noreply, socket |> Windows.close(@check_window) |> assign(window: nil, proposals: [])}
 
   def handle_event("eval_delete", _params, %{assigns: %{suite: %{kind: :made} = suite}} = socket) do
     confirm = [
@@ -1252,7 +1265,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       <RecordPage.not_here
         :if={@missing == :not_here}
         title={gettext("This suite is not here")}
-        text={gettext("It may have been deleted, or the address may be wrong.")}
+        text={
+          RecordSite.why(
+            @current_user,
+            gettext("It may have been deleted, or the address may be wrong.")
+          )
+        }
         back={(@evals? && gettext("Back to Evals")) || gettext("Back to Automation")}
         navigate={back(assigns)}
         testid="eval-suite-not-here"
@@ -1493,7 +1511,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         proposals={@proposals}
       />
 
-      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -1801,6 +1819,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         resource={CaseModelForm}
         current_user={@user}
         submit={:external}
+        notify_dirty
         defaults={%{suite_id: @suite.id, site_id: @suite.site_id, case_id: @kase.id, models: @models}}
       />
       <Components.drawer_note :if={@models == []} tone={:info} testid="eval-case-model-none">
@@ -1970,7 +1989,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           count: @proposal.runs
         )
       }
-      request_close="eval_check_later"
+      request_close={Windows.ask_close("eval-check-window")}
       class="sm:w-[min(600px,calc(100vw-48px))]"
     >
       <.live_component
@@ -1979,13 +1998,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         resource={CheckForm}
         current_user={@user}
         submit={:external}
+        notify_dirty
         defaults={@defaults}
       />
       <:footer>
         <span class="flex-auto text-[12px] font-medium text-[#6f6d68]">
           {more_kinds(@left)}
         </span>
-        <Components.action_button phx-click="eval_check_later" data-testid="eval-check-later">
+        <Components.action_button
+          phx-click={Windows.ask_close("eval-check-window")}
+          data-testid="eval-check-later"
+        >
           {gettext("Later")}
         </Components.action_button>
         <Components.action_button
@@ -2063,9 +2086,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           {gettext("Without the reranker")}
         </dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("Cases that pass")}</dt>
-        <dd class="m-0 font-bold">{@run.passing} / {@run.cases - @run.no_result}</dd>
-        <dd class="m-0">{@words && "#{@words["passing"]} / #{@words["cases"]}"}</dd>
-        <dd :if={@unranked} class="m-0">{"#{@unranked["passing"]} / #{@unranked["cases"]}"}</dd>
+        <dd class="m-0 font-bold">
+          {Localized.number(@run.passing)} / {Localized.number(@run.cases - @run.no_result)}
+        </dd>
+        <dd class="m-0">
+          {@words && "#{Localized.number(@words["passing"])} / #{Localized.number(@words["cases"])}"}
+        </dd>
+        <dd :if={@unranked} class="m-0">
+          {"#{Localized.number(@unranked["passing"])} / #{Localized.number(@unranked["cases"])}"}
+        </dd>
         <dt :if={@ranks} class="font-medium text-[#6f6d68]">{gettext("Recall at three")}</dt>
         <dd :if={@ranks} class="m-0 font-bold">{Words.share(@ranks["recall_3"])}</dd>
         <dd :if={@ranks} class="m-0">{@words && Words.share(@words["recall_3"])}</dd>
@@ -2079,7 +2108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         <dd :if={@ranks} class="m-0">{@words && Words.mrr(@words["mrr"])}</dd>
         <dd :if={@unranked} class="m-0">{Words.mrr(@unranked["mrr"])}</dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("Got worse")}</dt>
-        <dd class="m-0 font-bold">{@run.worse}</dd>
+        <dd class="m-0 font-bold">{Localized.number(@run.worse)}</dd>
         <dd class="m-0"></dd>
         <dd :if={@unranked} class="m-0"></dd>
       </dl>

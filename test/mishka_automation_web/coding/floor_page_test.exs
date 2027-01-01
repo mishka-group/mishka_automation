@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
   use MishkaAutomation.Test.KnowledgePageCase
 
   import MishkaAutomation.Dev.Generator,
-    only: [generate: 1, coding_machine: 1, coding_task: 1]
+    only: [generate: 1, coding_machine: 1, coding_task: 1, project_member: 1]
 
   import MishkaAutomation.Test.Case, only: [queries: 1]
   import MishkaAutomation.Test.Factory, only: [create_project!: 2]
@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
   import MishkaAutomation.Test.StandInRunner, only: [ready_machine!: 2, runner!: 1]
 
   alias MishkaAutomation.Coding.{Floor, Machines, Tasks}
-  alias MishkaAutomation.Coding.Tasks.Ask
+  alias MishkaAutomation.Coding.Tasks.{Ask, TaskForm}
   alias MishkaAutomation.{CodingTask, Run}
   alias MishkaAutomation.Test.CodeShelf
   alias MishkaAutomationWeb.Coding.TaskChoices
@@ -55,6 +55,13 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       |> Keyword.merge(opts)
       |> coding_task()
       |> generate()
+
+  defp member!(ctx, project, role, permissions) do
+    user = create_user_with_permissions!(permissions, site_id: ctx.site.id)
+    opts = [project_id: project.id, user_id: user.id, role: role]
+    _member = generate(project_member(opts ++ [actor: ctx.admin, tenant: ctx.site.id]))
+    user
+  end
 
   defp claimed!(ctx, machine, opts \\ []) do
     {:ok, task} = Tasks.claim(machine, task!(ctx, opts).id)
@@ -124,6 +131,72 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       |> form("#coding-task-window form", %{"form" => typed})
       |> render_submit(%{"form" => picked})
       |> tap(fn _html -> render_async(view) end)
+    end
+
+    @unconnected "#coding-task-window [data-testid=coding-unconnected]"
+
+    test "says that the site has no connection yet, with the way to make one", ctx do
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+      assert says?(view, @unconnected, "This site has no connection to GitHub yet")
+
+      assert has_element?(
+               view,
+               "[data-testid=coding-unconnected-open][href='#{Routes.settings_path("connections")}']"
+             )
+
+      assert has_element?(view, "#coding-task-window", "There is none to pick yet.")
+      assert has_element?(view, "#coding-task-window", "Write the whole owner/name.")
+      refute has_element?(view, "#coding-task-window", "the connection reaches")
+    end
+
+    defp pick_project(view, project) do
+      view
+      |> element("#coding-task-window [id^=search-select-][id$=-project_id]")
+      |> render_hook("relation_select", %{
+        "filter" => "project_id",
+        "id" => project.id,
+        "label" => project.name
+      })
+
+      render_async(view)
+    end
+
+    test "says which connection it uses, and when none is for its project", ctx do
+      by = [actor: ctx.admin, tenant: ctx.site.id]
+      other = create_project!([name: "Blog"], by)
+      _theirs = CodeShelf.connection!(by, %{who: :projects, project_ids: [other.id]})
+      CodeShelf.stand!(%{"GET /user/repos" => [CodeShelf.repository()]})
+
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+      assert says?(view, @unconnected, "No connection to GitHub is for this project")
+
+      pick_project(view, other)
+      refute has_element?(view, @unconnected)
+      assert has_element?(view, "#coding-task-window", "There is one for this project.")
+
+      _second = CodeShelf.connection!(by, %{name: "Code two"})
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+      pick_project(view, other)
+      assert has_element?(view, "#coding-task-window", "Pick one when there is more than one")
+      refute has_element?(view, @unconnected)
+    end
+
+    test "says it to a master on All sites for the site they pick", ctx do
+      AdminSite.keep(ctx.master, "all")
+      view = open(ctx.master_conn)
+      press(view, "agents-new-task")
+      refute has_element?(view, @unconnected)
+      assert has_element?(view, "#coding-task-window", "Pick one when there is more than one")
+
+      view
+      |> element("#coding-task-window form")
+      |> render_change(%{"form" => %{"site_id" => ctx.site.id}, "_target" => ["form", "site_id"]})
+
+      _read = render_async(view)
+      assert says?(view, @unconnected, "This site has no connection to GitHub yet")
     end
 
     test "from an issue stands under Ready, and can be pulled", ctx do
@@ -318,7 +391,12 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       CodeShelf.connection!(actor: ctx.admin, tenant: ctx.site.id)
 
       CodeShelf.stand!(%{
-        "GET /user/repos" => [CodeShelf.repository("octo-org/shop"), CodeShelf.repository()]
+        "GET /user/repos" => [CodeShelf.repository("octo-org/shop"), CodeShelf.repository()],
+        "GET /repos/octo-org/shop/issues/7" => %{
+          "title" => "The cart is empty",
+          "html_url" => "https://github.com/octo-org/shop/issues/7",
+          "comments" => 0
+        }
       })
 
       view = open(ctx.conn)
@@ -341,6 +419,79 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
 
       _read = render_async(view)
       assert [%{repository: "octo-org/shop", number: 7}] = tasks(ctx)
+    end
+
+    defp stranger_says(number, association \\ "NONE") do
+      path = "GET /repos/#{CodeShelf.key()}/issues/#{number}"
+
+      %{
+        path => %{
+          "title" => "The feed has no language",
+          "body" => "Open /feed and look.",
+          "html_url" => "https://github.com/#{CodeShelf.key()}/issues/#{number}",
+          "comments" => 1,
+          "author_association" => "MEMBER"
+        },
+        (path <> "/comments") => [
+          %{
+            "user" => %{"login" => "ana"},
+            "body" => "Only in Firefox.",
+            "author_association" => association
+          }
+        ]
+      }
+    end
+
+    test "holds the words of its issue, read with the site's connection", ctx do
+      Req.Test.set_req_test_to_shared(ctx)
+      CodeShelf.connection!(actor: ctx.admin, tenant: ctx.site.id)
+      CodeShelf.stand!(Map.merge(stranger_says(12, "MEMBER"), stranger_says(13)))
+      work = %{"repository" => CodeShelf.key()}
+
+      _html = fill(open(ctx.conn), Map.put(work, "issue", "#12"))
+      assert [%{number: 12, outside: false} = task] = tasks(ctx)
+      assert task.title == "The feed has no language"
+      assert task.body == "Open /feed and look.\n\nComments:\n\nana:\nOnly in Firefox."
+
+      _html = fill(open(ctx.conn), Map.put(work, "issue", "13"))
+      assert [%{outside: true}] = Enum.filter(tasks(ctx), &(&1.number == 13))
+
+      view = open(ctx.conn)
+      assert fill(view, Map.put(work, "issue", "14")) =~ "14"
+      assert has_element?(view, "#coding-task-window")
+      assert length(tasks(ctx)) == 2
+    end
+
+    test "holds the words its link leads to, and leaves any other link to its agent", ctx do
+      Req.Test.set_req_test_to_shared(ctx)
+      connection = CodeShelf.connection!(actor: ctx.admin, tenant: ctx.site.id)
+      CodeShelf.stand!(stranger_says(12, "MEMBER"))
+      issue = "https://93.184.215.14/#{CodeShelf.key()}/issues/12"
+      page = "https://advisories.example/12"
+
+      for link <- [issue, page] do
+        view = open(ctx.conn)
+        press(view, "agents-new-task")
+        form = "#coding-task-window form"
+        view |> form(form, %{"form" => %{"from" => "link"}}) |> render_change()
+
+        values = %{
+          "repository" => CodeShelf.key(),
+          "connection_id" => connection.id,
+          "link" => link,
+          "outside" => "false"
+        }
+
+        _html = view |> element(form) |> render_submit(%{"form" => values})
+        _read = render_async(view)
+      end
+
+      assert %{
+               issue => {"The feed has no language", false},
+               page => {"Work from " <> page, false}
+             } == Map.new(tasks(ctx), &{&1.source, {unmarked(&1.title), &1.outside}})
+
+      assert Enum.find(tasks(ctx), &(&1.source == issue)).body =~ "Only in Firefox."
     end
 
     test "says why it has no repositories to pick from", ctx do
@@ -406,17 +557,20 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
     end
 
     test "keeps the connection that was picked", ctx do
+      Req.Test.set_req_test_to_shared(ctx)
       connection = CodeShelf.connection!(actor: ctx.admin, tenant: ctx.site.id)
+      CodeShelf.stand!(stranger_says(4))
       view = open(ctx.conn)
       press(view, "agents-new-task")
 
       values = %{
-        "repository" => "mishka-group/shop",
+        "repository" => CodeShelf.key(),
         "issue" => "4",
         "connection_id" => connection.id
       }
 
       _html = view |> element("#coding-task-window form") |> render_submit(%{"form" => values})
+      _read = render_async(view)
       assert [%{connection_id: id}] = tasks(ctx)
       assert id == connection.id
     end
@@ -517,6 +671,90 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       _read = render_async(view)
       assert [%{repository: nil, title: "Sort the list"}] = tasks(ctx)
       assert Ash.read!(Run, tenant: ctx.site.id, authorize?: false) == []
+    end
+
+    test "is checked for its person before its issue is read", ctx do
+      connection = CodeShelf.connection!(actor: ctx.admin, tenant: ctx.site.id)
+      CodeShelf.silent!()
+      reader = create_user_with_permissions!([@agents], site_id: ctx.site.id)
+      runner = member!(ctx, ctx.project, :runner, [@agents])
+      viewer = member!(ctx, ctx.project, :viewer, [@agents, @agents <> ":write"])
+      blog = create_project!([name: "Blog"], actor: ctx.admin, tenant: ctx.site.id)
+      elsewhere = member!(ctx, blog, :publisher, [@agents, @agents <> ":write"])
+      other = MishkaCmsCore.Test.Factory.create_site!()
+      theirs = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      refusal = fn person, work ->
+        attrs = %{
+          project_id: ctx.project.id,
+          connection_id: connection.id,
+          checks: TaskChoices.usual_checks()
+        }
+
+        params = Map.merge(attrs, Map.put(work, :repository, CodeShelf.key()))
+
+        assert {:error, error} =
+                 TaskForm
+                 |> Ash.Changeset.for_create(:save, params, actor: person)
+                 |> Ash.create()
+
+        {error.__struct__, Enum.map(error.errors, &{&1.__struct__, Map.get(&1, :field)})}
+      end
+
+      words = %{from: :text, title: "The feed", body: "Open it."}
+      link = %{from: :link, link: "https://github.com/#{CodeShelf.key()}/issues/12"}
+
+      for person <- [reader, viewer, elsewhere, theirs],
+          work <- [%{from: :issue, issue: "12"}, link, words] do
+        assert {_invalid, [{_attribute, :project_id}]} = refusal.(person, work)
+      end
+
+      # The role is there, the permission to make tasks is not.
+      for work <- [%{from: :issue, issue: "12"}, link, words],
+          do: assert({Ash.Error.Forbidden, _policies} = refusal.(runner, work))
+
+      assert tasks(ctx) == []
+    end
+
+    test "is made by who may start work in its project, and offers only those projects", ctx do
+      blog = create_project!([name: "Blog"], actor: ctx.admin, tenant: ctx.site.id)
+      runner = member!(ctx, ctx.project, :runner, [@agents, @agents <> ":write"])
+      master = create_user_with_permissions!(["*"])
+
+      params = %{project_id: ctx.project.id, from: :plain, title: "The feed", wanted: "A line."}
+
+      for person <- [runner, ctx.admin, master] do
+        params = if person == master, do: Map.put(params, :site_id, ctx.site.id), else: params
+
+        assert %{task: %{project_id: project_id}} =
+                 TaskForm
+                 |> Ash.Changeset.for_create(:save, params, actor: person)
+                 |> Ash.create!()
+
+        assert project_id == ctx.project.id
+      end
+
+      # The rule is the task's own, whoever calls it.
+      assert {:error, %Ash.Error.Forbidden{}} =
+               CodingTask
+               |> Ash.Changeset.for_create(:add, %{project_id: blog.id, title: "The feed"},
+                 actor: runner,
+                 tenant: ctx.site.id
+               )
+               |> Ash.create()
+
+      offered = fn person ->
+        state = %{current_user: person, defaults: %{site_id: ctx.site.id}}
+
+        MishkaAutomation.Project
+        |> Ash.Query.new()
+        |> TaskChoices.own_projects(state)
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+        |> Enum.map(& &1.id)
+      end
+
+      assert offered.(runner) == [ctx.project.id]
+      assert blog.id in offered.(ctx.admin) and blog.id in offered.(master)
     end
 
     test "is not a reader's to make", ctx do

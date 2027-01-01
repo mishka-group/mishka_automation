@@ -436,7 +436,8 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert has_element?(view, "[data-testid=overview-lanes-error]")
       refute has_element?(view, "[data-testid=overview-floor-loading]")
       refute has_element?(view, "[data-testid=overview-lanes-loading]")
-      assert has_element?(view, "[data-testid=overview-waiting]")
+      # The order of the cards asks for the person's roles, which are held in projects.
+      assert has_element?(view, "[data-testid=overview-waiting-error]")
       assert has_element?(view, "[data-testid=overview-pulse-bars]")
 
       rename!("mishka_automation_projects_gone", "mishka_automation_projects")
@@ -446,7 +447,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
 
       refute has_element?(view, "[data-testid=overview-floor-error]")
       assert has_element?(view, "[data-testid=overview-floor-groups]")
-      assert value(view, "overview-band-workflows") == "1"
+      assert has_element?(view, "[data-testid=overview-band-error]")
       assert has_element?(view, "[data-testid=overview-lanes-error]")
 
       view |> element("[data-testid=overview-lanes-retry]") |> render_click()
@@ -732,9 +733,8 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
     end
 
     defp entries(view) do
-      render_async(view)
-
       view
+      |> settled()
       |> render()
       |> LazyHTML.from_fragment()
       |> LazyHTML.query("#trust-history [data-testid=trust-history-what]")
@@ -776,10 +776,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
 
     test "says when the failing began in the site's time zone, and the day when not today",
          ctx do
-      {:ok, _values} =
-        MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
-          "timezone" => "Asia/Kolkata"
-        })
+      site_zone!(ctx, "Asia/Kolkata")
 
       now = ~U[2026-12-08 10:00:00Z]
 
@@ -790,7 +787,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
                "Failing since yesterday at 18:38."
 
       assert unmarked(Page.failing_line(failing_lane(ctx, ~U[2026-12-05 13:08:00Z]), nil, now)) =~
-               "Failing since 5 Dec at 18:38."
+               "Failing since Dec 5 at 18:38."
     end
 
     test "says the level dropped only when the ledger has that drop since the failing began",

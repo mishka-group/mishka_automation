@@ -53,7 +53,8 @@ defmodule MishkaAutomation.Schema do
           required(:placeholder) => String.t(),
           optional(:kind) => :lines | :file,
           optional(:label) => String.t(),
-          optional(:optional?) => true
+          optional(:optional?) => true,
+          optional(:json?) => true
         }
 
   @typedoc "One error of `cast/2`."

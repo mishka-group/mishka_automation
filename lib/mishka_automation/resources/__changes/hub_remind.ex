@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Resources.Changes.HubRemind do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.SiteClock
   alias MishkaCmsCore.Notify
 
   @impl true
@@ -26,7 +27,7 @@ defmodule MishkaAutomation.Resources.Changes.HubRemind do
             plain("default", gettext_noop("The MCP key {$name} ({$prefix}…) ends on {$date}."),
               name: client.name,
               prefix: client.prefix,
-              date: Calendar.strftime(client.ends_at, "%Y-%m-%d")
+              date: SiteClock.text(client.ends_at, "%Y-%m-%d", client)
             ),
           icon: "hero-key",
           severity: :warn,

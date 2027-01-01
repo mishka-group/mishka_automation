@@ -17,12 +17,13 @@ defmodule MishkaAutomation.Resources.Preparations.DeckOrder do
   require Ash.Query
 
   alias MishkaAutomation.Decisions.Audience
+  alias MishkaAutomation.Resources.Preparations.MayAnswer
 
   @as_they_came [inserted_at: :asc, id: :asc]
 
   @impl true
   def prepare(query, _opts, %{actor: %{id: id} = actor}) when is_binary(id) do
-    person = Audience.args(actor)
+    person = args(actor)
 
     Ash.Query.sort(query, [
       {:deck_group, {person, :asc}},
@@ -31,6 +32,18 @@ defmodule MishkaAutomation.Resources.Preparations.DeckOrder do
   end
 
   def prepare(query, _opts, _context), do: Ash.Query.sort(query, @as_they_came)
+
+  @doc """
+  The arguments `deck_group` and `deck_end` take for `actor`: who they are
+  (`MishkaAutomation.Decisions.Audience.args/1`) and whether they read every card.
+  """
+  @spec args(map()) :: %{
+          person_id: String.t(),
+          person_site_id: String.t() | nil,
+          reads_all: boolean()
+        }
+  def args(actor),
+    do: actor |> Audience.args() |> Map.put(:reads_all, MayAnswer.reads_all?(actor))
 
   @doc "The cards of the deck `query` before `card` for `person`; `card` is read with its `deck_group` and `deck_end`."
   @spec before(Ash.Query.t(), map(), map()) :: Ash.Query.t()
@@ -59,8 +72,8 @@ defmodule MishkaAutomation.Resources.Preparations.DeckOrder do
   end
 
   defp group_of(person) do
-    %{person_id: id, person_site_id: site_id} = Audience.args(person)
-    expr(deck_group(person_id: ^id, person_site_id: ^site_id))
+    %{person_id: id, person_site_id: site_id, reads_all: reads_all} = args(person)
+    expr(deck_group(person_id: ^id, person_site_id: ^site_id, reads_all: ^reads_all))
   end
 
   defp ends_first(%{deck_end: nil}, came_first), do: came_first

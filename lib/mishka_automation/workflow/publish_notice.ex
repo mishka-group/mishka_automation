@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Workflow.PublishNotice do
   @moduledoc """
   "Tell the owner and the people who answer its cards" of a publish (#332, design board Editor):
   `automation:version:live` in the bell of the workflow's owner and of everyone its draft names to answer
-  a card (`metadata.cards.answered_by` and each step's `answered_by`: people, permissions and project
+  a card (`MishkaAutomation.Workflow.Answerers.all/1`: people, permissions and project
   roles, as `MishkaAutomation.Decisions.Notices` reaches them), through the core's notifications
   (`MishkaCmsCore.Notify`). It names the version, the workflow and the note, and links to the
   workflow's versions. Who published it is not told.
@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Workflow.PublishNotice do
 
   alias MishkaAutomation.Decisions.Notices
   alias MishkaAutomation.{Version, Workflow}
+  alias MishkaAutomation.Workflow.Answerers
   alias MishkaCmsCore.Notify
 
   @type_key "automation:version:live"
@@ -57,7 +58,7 @@ defmodule MishkaAutomation.Workflow.PublishNotice do
   end
 
   defp audience(workflow, version) do
-    asked = answerers(version.definition)
+    asked = Answerers.all(version.definition)
     roles = for "role:" <> role <- asked, do: role
     named = Notices.audience(asked, workflow.site_id, nil)
 
@@ -73,25 +74,6 @@ defmodule MishkaAutomation.Workflow.PublishNotice do
       [users: users, tenant_permissions: named[:tenant_permissions] || []],
       fn {_kind, value} -> value == [] end
     )
-  end
-
-  @doc """
-  Everyone a definition names to answer a card, each once, as `user:<id>`, `permission:<name>` or
-  `role:<role>`.
-
-      iex> MishkaAutomation.Workflow.PublishNotice.answerers(%{
-      ...>   "metadata" => %{"cards" => %{"answered_by" => ["role:approver"]}},
-      ...>   "steps" => [%{"settings" => %{"answered_by" => ["user:1", "role:approver"]}}, %{}]
-      ...> })
-      ["role:approver", "user:1"]
-  """
-  @spec answerers(map()) :: [String.t()]
-  def answerers(definition) do
-    steps = for %{"settings" => %{"answered_by" => named}} <- definition["steps"] || [], do: named
-
-    [get_in(definition, ["metadata", "cards", "answered_by"]) | steps]
-    |> Enum.flat_map(&List.wrap/1)
-    |> Enum.uniq()
   end
 
   defp body(workflow, %{note: note} = version) when is_binary(note) and note != "",

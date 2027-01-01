@@ -7,7 +7,8 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
   The rows of the Prompt chip (`MishkaAutomation.AI.Builder.PromptSetup`), checked as they are
   typed with the step types' own settings and checks: the fields of an answer
   (`MishkaAutomation.AI.StepType.Extract`), the labels (`MishkaAutomation.AI.StepType.Classify`) and
-  the candidates (`MishkaAutomation.AI.StepType.Compare`). The first thing that does not fit is
+  the candidates (`MishkaAutomation.AI.StepType.Compare`), and the picture it looks at
+  (`MishkaAutomation.AI.Picture.check/1`). The first thing that does not fit is
   said under its field. An empty list is not said here: the step is not set up yet, which the Audit
   says.
   """
@@ -16,7 +17,7 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
 
   alias Ash.Changeset
   alias MishkaAutomation.AI.Builder.Offers
-  alias MishkaAutomation.AI.Judge
+  alias MishkaAutomation.AI.{Judge, Picture}
   alias MishkaAutomation.AI.StepType.{Classify, Compare, Extract}
   alias MishkaAutomation.Builder.Rows
 
@@ -29,7 +30,8 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
         fields(fields),
         shape(Changeset.get_attribute(changeset, :shape), fields),
         labels(Rows.kept(Changeset.get_attribute(changeset, :labels), &label/1)),
-        candidates(List.wrap(Changeset.get_attribute(changeset, :candidates)))
+        candidates(List.wrap(Changeset.get_attribute(changeset, :candidates))),
+        picture(Changeset.get_attribute(changeset, :picture))
       ]
       |> Enum.reject(&(&1 == :ok))
 
@@ -75,6 +77,11 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
   defp apart(candidates) do
     if length(candidates) in 2..3 and Enum.any?(candidates, &(&1["job"] == Judge.job())),
       do: :ok
+  end
+
+  defp picture(picture) do
+    with {:error, sentence} <- Picture.check(%{picture: picture}),
+         do: [field: :picture, message: sentence]
   end
 
   defp fit(type, shape, settings, field) do

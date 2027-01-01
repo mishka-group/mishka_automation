@@ -357,16 +357,18 @@ defmodule MishkaAutomationWeb.HubKeyWindowTest do
       assert {:ok, %{"popon" => %{people: 2}}} = Numbers.by_group(ctx.site.id, ["popon"])
 
       {:ok, page, _html} = open_hub(ctx.site_admin_conn, :mcp, "popon", tab: "people")
-      render_async(page)
 
       rows =
         page
+        |> settled()
         |> render()
         |> LazyHTML.from_fragment()
         |> LazyHTML.query("[data-testid=hub-mcp-user]")
-        |> Enum.count()
 
-      assert rows == 2
+      assert Enum.count(rows) == 2
+      assert LazyHTML.text(rows) =~ "A master"
+      assert LazyHTML.text(rows) =~ to_string(ctx.site_admin.email)
+      refute LazyHTML.text(rows) =~ to_string(ctx.master.email)
     end
   end
 

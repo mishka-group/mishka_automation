@@ -63,7 +63,9 @@ defmodule MishkaAutomation.Scope do
   `return_notifications?: true` inside a transaction, which then answers `{:ok, notifications}`.
   """
   @spec destroy(Ash.Resource.Record.t(), atom(), map() | nil, map(), keyword()) ::
-          :ok | {:ok, [Ash.Notifier.Notification.t()]} | {:error, term()}
+          :ok
+          | {:ok, Ash.Resource.Record.t() | [Ash.Notifier.Notification.t()]}
+          | {:error, term()}
   def destroy(record, action, actor, params \\ %{}, opts \\ []) do
     record
     |> data(actor)
@@ -72,17 +74,55 @@ defmodule MishkaAutomation.Scope do
   end
 
   @doc """
+  Runs the twin of the `:archive` of `record` as `actor`, a destroy that keeps the row
+  (`AshArchival`), and answers the archived record.
+
+      Scope.archive(workflow, %{reason: "Replaced"}, actor)
+  """
+  @spec archive(Ash.Resource.Record.t(), map(), map() | nil) ::
+          {:ok, Ash.Resource.Record.t()} | {:error, term()}
+  def archive(record, params \\ %{}, actor),
+    do: destroy(record, :archive, actor, params, return_destroyed?: true)
+
+  @doc """
   Runs the twin of the create `action` of `resource` as `actor` on the site `site_id`: a master's
   names the site in its `site_id`. `opts` are more options of the changeset, such as its `context`.
   """
   @spec create(Ash.Resource.t(), atom(), map(), map() | nil, String.t() | nil, keyword()) ::
           {:ok, Ash.Resource.Record.t()} | {:error, term()}
-  def create(resource, action, params, actor, site_id, opts \\ []) do
+  def create(resource, action, params, actor, site_id, opts \\ []),
+    do: resource |> made(action, params, actor, site_id, opts) |> Ash.create()
+
+  @doc """
+  What `create/5` would refuse `params` with, before anything is written: `:ok`, or the error of its
+  checks and policies for `actor`. For what must not happen first for somebody who is refused, such as
+  a call to another service with the site's key. A policy only the new row can answer (a role in its
+  project) is not asked here, so ask that one yourself.
+  """
+  @spec allowed(Ash.Resource.t(), atom(), map(), map() | nil, String.t() | nil) ::
+          :ok | {:error, Exception.t()}
+  def allowed(resource, action, params, actor, site_id) do
+    changeset = made(resource, action, params, actor, site_id, [])
+
+    with %{valid?: true} <- changeset,
+         {:ok, true} <- Ash.can(changeset, actor, return_forbidden_error?: true, maybe_is: true) do
+      :ok
+    else
+      %{errors: errors} -> {:error, Ash.Error.to_error_class(errors)}
+      {:ok, false, refusal} -> {:error, Ash.Error.to_error_class(refusal)}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp made(resource, action, params, actor, site_id, opts) do
     params = if master?(actor), do: Map.put(params, :site_id, site_id), else: params
 
-    resource
-    |> Ash.Changeset.for_create(action(actor, action), params, opts(actor, site_id) ++ opts)
-    |> Ash.create()
+    Ash.Changeset.for_create(
+      resource,
+      action(actor, action),
+      params,
+      opts(actor, site_id) ++ opts
+    )
   end
 
   @doc """

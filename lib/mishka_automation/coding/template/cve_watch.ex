@@ -79,7 +79,7 @@ defmodule MishkaAutomation.Coding.Template.CveWatch do
         label: gettext("How bad must an advisory be?")
       ],
       GitHub.connection_key(context, ["github"])
-    ] ++ Questions.schedule_keys()
+    ] ++ Questions.schedule_keys(context)
   end
 
   @impl true
@@ -206,7 +206,8 @@ defmodule MishkaAutomation.Coding.Template.CveWatch do
           "repository" => answers.repo,
           "task" =>
             @title <>
-              ". The value advisories lists them, one a line. Update each package to a version its advisory calls fixed, with the smallest change, and run the tests.",
+              ". The value advisories lists them, one a line. Update each package to a version its advisory calls fixed, with the smallest change, and run the tests. " <>
+              GitHub.pull_request_text(),
           "input" => [%{"name" => "advisories", "value" => "{{steps.listed.output.lines}}"}]
         }
       },

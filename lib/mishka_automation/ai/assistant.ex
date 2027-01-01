@@ -68,8 +68,9 @@ defmodule MishkaAutomation.AI.Assistant do
     * `{:error, :not_available}`: no model is set for the job `assistant` nor for `default`, the
       Agent step is off, or the site has no workflow builder (`missing/1` says
       which in a sentence). Nothing is kept;
-    * `{:error, sentence}`: the person may not edit this workflow, the page is not theirs, the
-      answer before it still works, or the message is empty or too long. Nothing is kept.
+    * `{:error, sentence}`: the person may not edit this workflow, the page is not theirs or only
+      watches the draft, the answer before it still works, or the message is empty or too long.
+      Nothing is kept and no model is asked.
 
   A workflow made with "Describe it" (#325) has its first message already, and so has one whose changed
   answer a person asks to have fixed (`MishkaAutomation.Builder.AnswerFix`, #358): `ask_kept/2` answers
@@ -90,6 +91,8 @@ defmodule MishkaAutomation.AI.Assistant do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   import MishkaCmsCore.Localized, only: [plain: 3]
+
+  require Ash.Query
 
   alias MishkaAutomation.AI.Ask
   alias MishkaAutomation.AI.Skill.{BuildingWorkflow, EditingPage}
@@ -301,6 +304,18 @@ defmodule MishkaAutomation.AI.Assistant do
     end
   end
 
+  @doc "How many answers of the talk about the document changed it (`changed`). One query."
+  @spec revisions(subject(), String.t()) :: non_neg_integer()
+  def revisions(%{kind: kind, id: id}, site_id) do
+    AssistantMessage
+    |> Ash.Query.for_read(:of_document, %{document_kind: kind, document_id: id},
+      tenant: site_id,
+      authorize?: false
+    )
+    |> Ash.Query.filter(changed != [])
+    |> Ash.count!()
+  end
+
   defp ready(site_id) do
     with {:door, true} <- {:door, Door.there?()},
          {:step, :ok} <- {:step, Ask.on(site_id, [Agent])},
@@ -322,6 +337,7 @@ defmodule MishkaAutomation.AI.Assistant do
   def ask(%{kind: kind, id: id, token: token}, text, person, opts \\ []) do
     with {:ok, text} <- AssistantMessage.words(text),
          {:ok, subject} <- Subject.open(kind, id, person),
+         :ok <- Door.holds(token),
          {:ok, job} <- job(subject.site_id),
          {:ok, talk} <- free(subject) do
       answered(
@@ -349,6 +365,7 @@ defmodule MishkaAutomation.AI.Assistant do
   def ask_kept(%{kind: kind, id: id, token: token}, %{id: person_id} = person) do
     with {:ok, subject} <- Subject.open(kind, id, person),
          {:ok, [%{role: :person, person_id: ^person_id} = said | before]} <- free(subject),
+         :ok <- Door.holds(token),
          {:ok, job} <- job(subject.site_id) do
       answered(
         %{

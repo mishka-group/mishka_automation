@@ -56,12 +56,24 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     |> LazyHTML.text()
   end
 
-  # The builder again, as a person who sees "Saved" opens it: a page opened in the middle of a save has
-  # read the draft from before it.
-  defp reopened(conn, workflow, step) do
-    :ok = written!(workflow)
-    live(conn, Routes.builder_path(workflow.id, step: step))
+  # A step of `type` dropped from the library and opened, on its Setup as it is not set up yet.
+  defp added(conn, workflow, type) do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:" <> type, "container" => "main"})
+
+    id = type |> String.split(".") |> List.last()
+    view |> element("#pb-graph-node-#{id}") |> render_click()
+    view
   end
+
+  defp said(view, at), do: view |> element(at) |> render() |> unmarked()
+
+  # The builder again at once, with no wait for the save: it opens on the change that is being saved.
+  defp reopened(conn, workflow, step),
+    do: live(conn, Routes.builder_path(workflow.id, step: step))
 
   defp saved_step(workflow, id) do
     :ok = written!(workflow)
@@ -186,7 +198,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
-  for type <- ~w(github.pull_news github.pull_request) do
+  for type <- ~w(github.pull_news github.pull_request github.new_issue) do
     test "a #{type} step says under its fields which connection the site has instead", ctx do
       type = unquote(type)
       "github." <> id = type
@@ -332,8 +344,16 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     test "a #{type} step's Who answers searches the site's people by email and keeps the picked",
          %{conn: conn, workflow: workflow, site: site} do
       type = unquote(type)
-      mate = create_user!(site_id: site.id, email: "mate.one@site.test")
-      stranger = create_user!(site_id: create_site!().id, email: "mate.two@elsewhere.test")
+      opens = ["admin:dashboard:automation:decision"]
+      mate = create_user_with_permissions!(opens, site_id: site.id, email: "mate.one@site.test")
+      create_user!(site_id: site.id, email: "mate.buyer@site.test")
+
+      stranger =
+        create_user_with_permissions!(opens,
+          site_id: create_site!().id,
+          email: "mate.two@elsewhere.test"
+        )
+
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
 
       view
@@ -349,6 +369,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
       assert render(view) =~ "Mate One"
       refute render(view) =~ "Mate Two"
+      refute render(view) =~ "Mate Buyer"
 
       view
       |> element(picker)
@@ -362,7 +383,72 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       assert saved_step(workflow, type)["settings"]["answered_by"] == ["user:" <> mate.id]
       refute ("user:" <> stranger.id) in saved_step(workflow, type)["settings"]["answered_by"]
       assert has_element?(view, "#step-setup-#{type}-form", "mate.one@site.test")
+      refute said(view, "#step-setup-#{type}-form") =~ "cannot open Decisions now"
+
+      mate
+      |> Ash.Changeset.for_update(:assign_permissions, %{permission_ids: []},
+        authorize?: false,
+        tenant: site.id
+      )
+      |> Ash.update!()
+
+      {:ok, view, _html} = reopened(conn, workflow, type)
+      assert said(view, "#step-setup-#{type}-form") =~ "1 of them cannot open Decisions now"
     end
+  end
+
+  describe "a step of a workflow that names who answers its cards" do
+    setup %{workflow: workflow, site: site, admin: admin} do
+      ann = create_user!(site_id: site.id, email: "ann.one@site.test")
+      cards = %{"cards" => %{"answered_by" => [ann.id]}}
+      draft = Map.put(@draft, "metadata", cards)
+      opts = [actor: admin, tenant: site.id]
+      %{workflow: MishkaAutomation.save_draft!(workflow, draft, opts), ann: ann}
+    end
+
+    test "asks them while its own Who answers is empty, and says so by name", ctx do
+      %{conn: conn, workflow: workflow} = ctx
+      view = added(conn, workflow, "approval")
+      setup = "#step-setup-approval-form"
+
+      view
+      |> form(setup, %{"form" => %{"settings" => %{"prompt" => "Go?"}}})
+      |> render_change()
+
+      assert step_line(view, "approval") =~ "Ask for approval"
+      refute step_line(view, "approval") =~ "not set up yet"
+      assert said(view, setup) =~ "Left empty, the people of the workflow answer: Ann One."
+      assert saved_step(workflow, "approval")["settings"]["answered_by"] in [nil, []]
+
+      {:ok, view, _html} = reopened(conn, workflow, "approval")
+      refute step_line(view, "approval") =~ "not set up yet"
+      assert said(view, setup) =~ "Left empty, the people of the workflow answer: Ann One."
+    end
+
+    test "says it of a tool that may ask first too", %{conn: conn, workflow: workflow} do
+      view = added(conn, workflow, "cms.tool_call")
+
+      assert said(view, "[data-testid=step-setup]") =~
+               "Left empty, the people of the workflow answer: Ann One."
+    end
+
+    test "says nothing of them on a step that asks nobody", %{conn: conn, workflow: workflow} do
+      refute conn |> added(workflow, "delay") |> render() |> unmarked() =~ "Left empty"
+    end
+  end
+
+  test "a step of a workflow that names nobody promises no one, and stays to be set up",
+       %{conn: conn, workflow: workflow} do
+    view = added(conn, workflow, "approval")
+    setup = "#step-setup-approval-form"
+
+    view
+    |> form(setup, %{"form" => %{"settings" => %{"prompt" => "Go?"}}})
+    |> render_change()
+
+    assert step_line(view, "approval") =~ "not set up yet"
+    assert said(view, setup) =~ "Any one of them can answer."
+    refute said(view, setup) =~ "Left empty"
   end
 
   test "a Wait step waits for a while by default, and keeps a clock time when set to wait until",
@@ -405,7 +491,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
     view
     |> element(picker)
-    |> render_hook("relation_search", %{"filter" => "to", "value" => "mate"})
+    |> render_hook("relation_search", %{"filter" => "to", "value" => "one mate"})
 
     assert render(view) =~ "Mate One"
     refute render(view) =~ "Mate Two"
@@ -617,10 +703,10 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     draft = Map.put(named, "steps", [Map.put(step, "settings", %{"seconds" => 1})])
     workflow = MishkaAutomation.save_draft!(workflow, draft, opts)
     run = start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
-    short = String.slice(run.id, 0, 8)
+    number = MishkaAutomationWeb.Run.Words.number(run)
 
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-    assert has_element?(view, "[data-testid=run-log-line]", short)
+    assert has_element?(view, "[data-testid=run-log-line]", number)
 
     token =
       MishkaCmsBuilder.Graph.Clipboard.sign(
@@ -632,7 +718,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     render_hook(view, "clip_restore", %{"token" => token})
     render_hook(view, "panes", %{"left_hidden" => true, "rail_width" => 300})
 
-    assert has_element?(view, "[data-testid=run-log-line]", short)
+    assert has_element?(view, "[data-testid=run-log-line]", number)
   end
 
   test "a publish the builder refuses keeps the note typed in its window",

@@ -244,8 +244,7 @@ defmodule MishkaAutomation.Workflow.ArchivedTest do
       for person <- people(ctx), {tab, place, buttons} <- places do
         conn = log_in(build_conn_for_host(), person)
         {:ok, view, _html} = live(conn, "#{@root}/workflows/#{archived.id}?tab=#{tab}")
-        render_async(view)
-        render_async(view)
+        settled(view)
         {view, place, Enum.map(buttons, &"[data-testid=#{&1}]")}
       end
     end

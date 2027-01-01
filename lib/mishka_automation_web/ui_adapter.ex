@@ -55,6 +55,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
       empty; the same markup with the design's icon.
     * `alert/1` with `type: :neutral`: the design's grey info box, without the stock icon, title
       and `role="alert"`.
+    * `upload_file_input/1`: the stock one also lists the raw file endings and MIME types it takes;
+      an upload here says them in words, in its description.
     * `question/1` with nothing to type: the design's confirm is 484px wide with a Space Grotesk
       title, a bolder Cancel and a button only as wide as its words. A question that asks for a
       word to type is the stock one.
@@ -441,6 +443,10 @@ defmodule MishkaAutomationWeb.UIAdapter do
   a plugin's functions are offered only while its package is on there. A form whose defaults
   already hold them (`completions: %{place => list}`, read once as the form opens, as a Lua
   step's Setup does) hands those on, and they are not read again each time the box is drawn.
+
+  A field with `extra %{writer: writer}` lets a model write its text: it is drawn inside
+  `MishkaAutomationWeb.ChangeNoteWriter`, whose bar stands under the text in the same box. With a nil
+  `writer` it is the plain area.
   """
   def textarea(%{extra: %{code: language}, readonly: true} = assigns) when is_binary(language) do
     ~H"""
@@ -466,6 +472,25 @@ defmodule MishkaAutomationWeb.UIAdapter do
     |> super()
   end
 
+  def textarea(%{extra: %{writer: nil} = extra} = assigns),
+    do: assigns |> assign(:extra, Map.delete(extra, :writer)) |> textarea()
+
+  def textarea(%{extra: %{writer: %{} = writer} = extra} = assigns) do
+    assigns = assign(assigns, writer: writer, extra: Map.delete(extra, :writer))
+
+    ~H"""
+    <.live_component
+      :let={debounce}
+      module={MishkaAutomationWeb.ChangeNoteWriter}
+      id={"#{@id}-writer"}
+      writer={@writer}
+      value={@value}
+    >
+      {textarea(written_in(assigns, debounce))}
+    </.live_component>
+    """
+  end
+
   def textarea(%{extra: %{} = extra} = assigns) when map_size(extra) > 0, do: super(assigns)
 
   def textarea(assigns) do
@@ -474,6 +499,16 @@ defmodule MishkaAutomationWeb.UIAdapter do
       @field <> " mb-[5px] block px-[13px] py-[10px] leading-[1.5] font-medium"
     end)
     |> super()
+  end
+
+  # The box around it has the border and the focus ring, and room under the text for the bar. While a
+  # model writes, each letter is sent at once, so the answer never lands on one that waits.
+  defp written_in(assigns, debounce) do
+    assign(assigns,
+      phx_debounce: debounce || assigns[:phx_debounce],
+      class:
+        "block w-full resize-none border-0 bg-transparent px-[13px] pt-[10px] pb-1 text-[13px] leading-[1.5] font-medium text-[#17161a] outline-none placeholder:text-[#a8a5a0]"
+    )
   end
 
   defp completions(%{state: %{defaults: %{completions: %{} = read}}}, place)
@@ -592,6 +627,12 @@ defmodule MishkaAutomationWeb.UIAdapter do
     |> assign_new(:class, fn -> [@field, "h-[42px] px-[13px]", Components.mono_font()] end)
     |> super()
   end
+
+  @doc """
+  The stock file input without its line "Accepted: .pdf, audio/*": the ends of file names and MIME
+  types are for the browser. The field's description says in words what a file may be.
+  """
+  def upload_file_input(assigns), do: assigns |> assign(:accept, nil) |> super()
 
   @doc """
   A `:neutral` notice as the design's info box: one line of help on the warm grey in a thin
@@ -843,11 +884,11 @@ defmodule MishkaAutomationWeb.UIAdapter do
   A `:relation` field's search-and-pick list (`mode :search_multi`) made read-only (`disabled`,
   the field's `readonly`): its picks as plain chips, with no search box, no remove and no hidden
   value, so a form that only shows something, such as a snapshot the builder looks at, offers no
-  change. An enabled one is the stock picker.
+  change. An enabled one is the stock picker. In both, a pick whose record is gone (a person whose
+  account was deleted) says so, so whoever may change it knows what they take out.
   """
   def multi_select(%{disabled: true} = assigns) do
-    picked =
-      Map.new(assigns[:selected_options] || [], fn {label, value} -> {to_string(value), label} end)
+    picked = named_picks(assigns)
 
     assigns =
       assigns
@@ -875,7 +916,21 @@ defmodule MishkaAutomationWeb.UIAdapter do
     """
   end
 
-  def multi_select(assigns), do: super(assigns)
+  def multi_select(assigns) do
+    gone =
+      for value <- assigns[:selected] || [],
+          not is_map_key(named_picks(assigns), to_string(value)),
+          do: {gettext("No longer here"), value}
+
+    super(assign(assigns, :selected_options, (assigns[:selected_options] || []) ++ gone))
+  end
+
+  defp named_picks(assigns) do
+    for list <- [assigns[:options], assigns[:selected_options]],
+        {label, value} <- list || [],
+        into: %{},
+        do: {to_string(value), label}
+  end
 
   @doc """
   A question with nothing to type (see `MishkaGervaz.Question`) as the design's confirm: 484px

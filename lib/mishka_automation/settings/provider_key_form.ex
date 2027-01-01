@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
       may use it;
     * `"address"`: "Add the address of your model", for a model you host or another
       OpenAI-compatible address: its address, the model's name there, a key if the address needs
-      one and, under a closed "More", the wire, the address it embeds at when that is another one of
+      one (or one the site holds for that host, `held/1`) and, under a closed "More", the wire, the address it embeds at when that is another one of
       the same host, extra headers (never a secret) and the name of the session header;
     * `"replace"`: "Replace the key of <provider>", the new key and why (kept in the connection's
       history); a provider at an address of its own also changes its address there;
@@ -28,14 +28,15 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
 
   `defaults` also carries `kind`, the provider's kind, `key_label` (`:api`, the API key is needed; `:optional`, a key only if
   the address needs one), `addressed?` (the provider has an address of its own), `named?` (a
-  provider added under its own name gets one) and `wires` (`{label, value}` for the wire select,
-  shown when there is more than one).
+  provider added under its own name gets one, and so does the next one of its kind) and `wires` (`{label, value}` for the wire select,
+  shown when there is more than one) and `held`, the site's connections a key may be
+  (`MishkaAutomation.Settings.ProviderKeys.held/2`).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomation.Settings.ProviderKeyForm
+  alias MishkaAutomation.Settings.{ProviderKeyForm, ProviderKeys, Providers}
   alias MishkaAutomationWeb.FormState
 
   mishka_gervaz do
@@ -61,6 +62,7 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
           :address,
           :model,
           :use,
+          :held_key,
           :key,
           :address_key,
           :why,
@@ -118,9 +120,31 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
           end
         end
 
+        field :held_key, :select do
+          default "new"
+          visible fn state -> ProviderKeyForm.held(state) != [] end
+          options &ProviderKeyForm.held_options/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Its key") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "This site has a key for this host already. Used here too, replacing it once changes it for both."
+              )
+            end
+
+            span 2
+          end
+        end
+
         field :key, :password do
           required true
-          visible fn state -> state.defaults[:key_label] == :api end
+
+          visible fn state ->
+            state.defaults[:key_label] == :api and not ProviderKeyForm.held?(state)
+          end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "API key") end
@@ -130,7 +154,9 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
         end
 
         field :address_key, :password do
-          visible fn state -> state.defaults[:key_label] == :optional end
+          visible fn state ->
+            state.defaults[:key_label] == :optional and not ProviderKeyForm.held?(state)
+          end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Key, if the address needs one") end
@@ -252,6 +278,7 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
             :address,
             :model,
             :use,
+            :held_key,
             :key,
             :address_key,
             :why,
@@ -284,6 +311,10 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
         columns 2
       end
 
+      hooks do
+        on_validate &ProviderKeyForm.named/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -302,6 +333,7 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
         :name,
         :address,
         :model,
+        :held_key,
         :key,
         :address_key,
         :why,
@@ -329,6 +361,7 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
     attribute :name, :string, public?: true, constraints: [max_length: 40, trim?: true]
     attribute :address, :string, public?: true, constraints: [max_length: 2048, trim?: true]
     attribute :model, :string, public?: true, constraints: [max_length: 80, trim?: true]
+    attribute :held_key, :string, public?: true, default: "new"
     attribute :key, :string, public?: true, sensitive?: true, constraints: [trim?: true]
     attribute :address_key, :string, public?: true, sensitive?: true, constraints: [trim?: true]
     attribute :why, :string, public?: true, constraints: [max_length: 500, trim?: true]
@@ -355,11 +388,86 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
       description "The provider's conformance test started after the save."
     end
 
+    attribute :unlisted, :boolean do
+      public? true
+      default false
+      description "The address gives no list of its models, so each is added by its id."
+    end
+
     attribute :refused, :string do
       public? true
 
       description "Why the key was not sealed: the provider refused it, or it could not be checked. Nothing was saved."
     end
+  end
+
+  @doc """
+  The form's `on_validate`: the name of a provider added at an address follows the address's host
+  (`MishkaAutomation.Settings.Providers.host/1`) while the person has typed none of their own, and is
+  empty while that is no whole address.
+
+  A browser that sends one key after another sends the name as it stood before the last answer came, so
+  a change of another field takes the name the form holds, not the one sent with it.
+  """
+  @spec named(map(), map()) :: map()
+  def named(%{"_target" => ["form", "name"]} = params, _state), do: params
+
+  def named(%{"form" => %{"name" => sent, "address" => typed} = form} = params, state) do
+    before = state |> FormState.value(:address, "") |> named_after()
+    host = named_after(typed)
+
+    name =
+      case held_name(params, sent, state) do
+        "" -> host || ""
+        ^before -> host || ""
+        own -> own
+      end
+
+    %{params | "form" => %{form | "name" => name}}
+  end
+
+  def named(params, _state), do: params
+
+  # A form that heard no change yet, a reconnected page's too, holds nothing newer than what was sent.
+  defp held_name(%{"_target" => _field}, _sent, %{form: %{params: held}} = state)
+       when held != %{},
+       do: FormState.value(state, :name, "")
+
+  defp held_name(_params, sent, _state), do: sent
+
+  # The name of a provider at `address`, nil while that is not a whole address; one that still waits for
+  # its port is.
+  defp named_after(address) do
+    address = address |> String.trim() |> String.trim_trailing(":")
+
+    case ProviderKeys.address?(address) do
+      true -> address |> Providers.host() |> String.slice(0, 40)
+      false -> nil
+    end
+  end
+
+  @doc """
+  The connections the window offers as the key of the address typed in it: with the face `"address"`,
+  those of `defaults.held` that may be sent there (`MishkaAutomation.Settings.ProviderKeys.held_for/2`).
+  """
+  @spec held(map()) :: [MishkaAutomation.Connection.t()]
+  def held(%{defaults: %{face: "address", held: [_ | _] = held}} = state),
+    do: ProviderKeys.held_for(held, state |> FormState.value(:address, "") |> String.trim())
+
+  def held(_state), do: []
+
+  @doc "Whether one of `held/1` is picked, so no key is asked for."
+  @spec held?(map()) :: boolean()
+  def held?(state) do
+    picked = FormState.value(state, :held_key, "new")
+    state |> held() |> Enum.any?(&(&1.id == picked))
+  end
+
+  @doc "The choices of its key: paste one, or one of `held/1` by its name."
+  @spec held_options(map()) :: [{String.t(), String.t()}]
+  def held_options(state) do
+    [{dgettext("mishka_gervaz", "Another key, pasted here"), "new"}] ++
+      Enum.map(held(state), &{to_string(&1.name), &1.id})
   end
 
   @doc """
@@ -418,6 +526,7 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm.Save do
     :name,
     :address,
     :model,
+    :held_key,
     :key,
     :address_key,
     :why,
@@ -461,7 +570,13 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm.Save do
     row =
       typed
       |> Map.drop([:key, :address_key])
-      |> Map.merge(%{id: Ash.UUID.generate(), slug: nil, connection_name: nil, tested: false})
+      |> Map.merge(%{
+        id: Ash.UUID.generate(),
+        slug: nil,
+        connection_name: nil,
+        tested: false,
+        unlisted: false
+      })
       |> Map.merge(saved)
 
     struct(changeset.resource, row)

@@ -69,9 +69,8 @@ defmodule MishkaAutomation.Bots.Wakes do
 
   alias MishkaAutomation.Engine.Actor
   alias MishkaAutomation.Hub.Error.Raised
-  alias MishkaAutomation.Knowledge.Sources, as: Clock
-  alias MishkaAutomation.Run.List, as: Runs
   alias MishkaAutomation.Settings.Installed
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Spend.Subject
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Notify
@@ -141,7 +140,7 @@ defmodule MishkaAutomation.Bots.Wakes do
   # What nobody wrote waits for the end of its team's quiet hours.
   defp quiet(%{quiet: quiet}, %{from_id: nil, guest: nil, room: nil, parent_id: nil} = item)
        when quiet != :none,
-       do: Quiet.until(quiet, DateTime.utc_now(), Runs.zone(item.site_id))
+       do: Quiet.until(quiet, DateTime.utc_now(), SiteClock.zone(item.site_id))
 
   defp quiet(_team, _item), do: nil
 
@@ -209,7 +208,7 @@ defmodule MishkaAutomation.Bots.Wakes do
   @doc "When today began on `site_id`, in its time zone; the next day with `days: 1`."
   @spec today(String.t(), integer()) :: DateTime.t()
   def today(site_id, days \\ 0),
-    do: Clock.day_start(DateTime.utc_now(), Runs.zone(site_id), days)
+    do: SiteClock.day_start(site_id, DateTime.utc_now(), days)
 
   defp put_off(item, bot) do
     until = today(bot.site_id, 1)

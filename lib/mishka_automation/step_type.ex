@@ -480,6 +480,20 @@ defmodule MishkaAutomation.StepType do
       names the step only.
       """
 
+    callback :covered, [settings :: struct() | nil, context :: map()], map() | nil,
+      optional: true,
+      doc: """
+      What a step whose type asks a person by itself would change, for the card of an approval before
+      it (`MishkaAutomation.Engine.CoveredWrites`, ADR 0061): `tool` and `name`, `lines` (the words its
+      own card says), `look` (its `label` and `rows`, the whole of them, a row the words leave out may be
+      marked `aside`), `handed` (the mark of them),
+      `record` (the id of the record it changes, nil for none, "" for one that has no id of its own) and
+      `answered_by` (who may answer its own card). Only who could answer that card and may open that record reads them. The
+      yes to that card then counts for the step's own ask while the mark stays the same:
+      `run/2` finds it as `context.yes`. nil for a step that changes nothing, cannot run, or whose
+      change cannot be told: it asks for itself. `context` is as for `card/2`.
+      """
+
     callback :cannot, [settings :: struct() | nil, context :: map()], String.t() | nil,
       optional: true,
       doc: """
@@ -503,7 +517,8 @@ defmodule MishkaAutomation.StepType do
       doc: """
       What a site has to set up before a step of the type can work, such as a model key or a mail
       provider: `%{kind: :setup, check:, name:, help:}`, its `check` a `MishkaAutomation.Template.Need`,
-      which may answer for what the template's own steps are set to.
+      which may answer for what the template's own steps are set to. An `in_sentence` beside them is
+      its name inside a sentence: "a model key" in "Needs a model key", where `name` is "A model key".
       Every template with such a step says it on its card and in its setup window, one a person saved
       too.
       """
@@ -876,6 +891,12 @@ defmodule MishkaAutomation.StepType do
   def card(module, settings, context) do
     if function_exported?(module, :card, 2),
       do: module.card(settings, context) |> marked()
+  end
+
+  @doc "What a step of the type `module` would change, for the card of an approval before it (`c:covered/2`), or nil."
+  @spec covered(module(), struct() | nil, map()) :: map() | nil
+  def covered(module, settings, context) do
+    if function_exported?(module, :covered, 2), do: module.covered(settings, context)
   end
 
   defp marked(nil), do: nil

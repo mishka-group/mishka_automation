@@ -28,6 +28,7 @@ defmodule MishkaAutomationWeb.Evals.BesideLive do
   alias MishkaAutomation.Evals.{Beside, Comparison, Sealed}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Evals.{Answers, CaseDrawer}
+  alias MishkaCmsCore.Localized
 
   @page 10
 
@@ -118,8 +119,10 @@ defmodule MishkaAutomationWeb.Evals.BesideLive do
         <dd class="m-0 text-[11px] font-bold text-[#6f6d68]">{gettext("Before")}</dd>
         <dd class="m-0 text-[11px] font-bold text-[#6f6d68]">{gettext("Now")}</dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("The same examples that pass")}</dt>
-        <dd class="m-0">{@counts.before} / {@counts.of}</dd>
-        <dd class="m-0 font-bold">{@counts.now} / {@counts.of}</dd>
+        <dd class="m-0">{Localized.number(@counts.before)} / {Localized.number(@counts.of)}</dd>
+        <dd class="m-0 font-bold">
+          {Localized.number(@counts.now)} / {Localized.number(@counts.of)}
+        </dd>
       </dl>
       <ul class="m-0 flex list-none flex-col gap-2 p-0">
         <li

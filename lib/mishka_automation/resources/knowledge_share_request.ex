@@ -274,7 +274,7 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
     end
 
     update :close do
-      description "Closes the open request of a note that left (archived): its card closes too."
+      description "Closes the open request of a note that left (archived, or deleted with its memory or project): its card closes too."
       require_atomic? false
       accept []
       change {KnowledgeShareUndo, step: :close}

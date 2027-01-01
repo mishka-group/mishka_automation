@@ -147,6 +147,13 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
   defp written!(ctx, title),
     do: note!(ctx.memory, title: title, text: "#{title}. #{@text}", actor: ctx.admin)
 
+  # What a small space is measured against, kept as its first question on a node would.
+  defp measured!(ctx),
+    do:
+      ctx.site.id
+      |> Spaces.live()
+      |> Spaces.keep_plain(fn _plain -> {:ok, [[0.2, -0.1, 0.0]]} end)
+
   defp space(ctx) do
     KnowledgeSpace
     |> Ash.Query.filter(state == :live)
@@ -448,6 +455,7 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
       written!(ctx, "Refunds")
       index!(ctx.site)
       embed!(ctx.site)
+      measured!(ctx)
       sent()
       :ok
     end
@@ -619,6 +627,7 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
       written!(ctx, "Refunds")
       index!(ctx.site)
       embed!(ctx.site)
+      measured!(ctx)
       {:ok, _made} = Knowledge.ensure_memories(ctx.site.id)
       sent()
       :ok
@@ -763,6 +772,7 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
       note = written!(ctx, "Refunds")
       index!(ctx.site)
       embed!(ctx.site)
+      measured!(ctx)
       suite = suite!(ctx.site, ctx.admin)
       case!(suite, "window", question: "refund days", expect: [note])
       budget = spent_out!(ctx)
@@ -777,6 +787,26 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
       # An eval's question is no person's.
       assert %{job: "knowledge.query", person_id: nil} = List.last(usages(ctx))
     end
+  end
+
+  test "a small space's first question also embeds everyday sentences, once and as no person's",
+       ctx do
+    on_vectors!(ctx)
+    written!(ctx, "Refunds")
+    index!(ctx.site)
+    embed!(ctx.site)
+    sent()
+    sentences = Spaces.sentences()
+
+    assert %{mode: :hybrid, hits: [_hit]} = search(ctx.admin, "refund days")
+    assert [{["refund days"], false}, {^sentences, false}] = sent()
+
+    assert [_batch, question, plain] = usages(ctx)
+    assert {question.job, question.person_id} == {"knowledge.query", ctx.admin.id}
+    assert {plain.job, plain.person_id} == {"knowledge.embed", nil}
+
+    search(ctx.admin, "refund rules")
+    assert [{["refund rules"], false}] = sent()
   end
 
   test "the plugins of a model call read a batch and its answer, and what they change is sent",

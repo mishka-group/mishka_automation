@@ -4,8 +4,9 @@
 
 defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
   @moduledoc """
-  The Versions tab of One workflow (#56): one card per version, newest first, six at a time with
-  "Show older versions": its label, Live or Older, the note it was published with, who and when,
+  The Versions tab of One workflow (#56): one card per version, newest first, the view `:cards` of
+  `MishkaAutomation.Resources.Fragments.VersionTable`, six at a time with "Show older versions",
+  which reads only the next ones. A card says its label, Live or Older, the note it was published with, who and when,
   what it changed against the one before (`MishkaAutomation.Version`'s `changes`), and its
   buttons. A version that was never live says on how many of the runs it is, or that it is on none, with what
   its runs came to (`MishkaAutomation.Learning.Share`), and cannot be rolled back to. "What is in it" and "Compare with live" open the page's version drawer; "Roll back to
@@ -21,110 +22,53 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
   alias MishkaAutomation.Workflow.Readable
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Evals.Words
-  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomationWeb.Templates.{VersionCards, WorkflowParts}
   alias MishkaAutomationWeb.Trust.When
   alias MishkaAutomationWeb.Workflow.Page
-  alias MishkaCmsCoreWeb.Live.Admin.Panel
+  alias MishkaGervaz.Table
 
-  @page 6
+  @table "workflow-versions-table"
 
+  # A version published or made live meanwhile comes in by itself. What a share of the runs came to
+  # moves with no such event, so its card is read again.
   @impl true
+  def update(%{changed: true}, %{assigns: %{workflow: workflow}} = socket) do
+    if id = workflow.candidate_version_id,
+      do: send_update(Table.Web.Live, id: table_id(workflow), touch: [id])
+
+    {:ok, socket}
+  end
+
   def update(%{heard: _message}, socket), do: {:ok, socket}
-  def update(%{changed: true}, socket), do: {:ok, read(socket)}
-  def update(%{retry: "versions"}, socket), do: {:ok, read(socket)}
 
-  def update(assigns, socket) do
-    new_socket =
-      socket
-      |> assign(workflow: assigns.record, context: assigns.context)
-      |> assign_new(:shown, fn -> @page end)
-      |> read_once()
-
-    {:ok, new_socket}
-  end
-
-  defp read_once(%{assigns: %{versions: _read}} = socket), do: socket
-  defp read_once(socket), do: read(socket)
-
-  defp read(socket) do
-    %{id: id, site_id: site} = socket.assigns.workflow
-    actor = socket.assigns.context.actor
-    shown = socket.assigns.shown
-
-    MishkaGervaz.Messages.assign_async(socket, :versions, fn ->
-      case versions(id, site, actor, shown) do
-        {:ok, found} -> {:ok, %{versions: found}}
-        {:error, reason} -> {:error, reason}
-      end
-    end)
-  end
-
-  @doc "The newest `limit` versions of the workflow `id` and how many it has, as the cards draw them."
-  @spec versions(String.t(), String.t(), map(), pos_integer()) ::
-          {:ok, %{versions: list(), total: non_neg_integer()}} | {:error, term()}
-  def versions(id, site_id, actor, limit) do
-    opts = [actor: actor, tenant: site_id]
-
-    query =
-      MishkaAutomation.Version
-      |> Ash.Query.for_read(:for_workflow, %{workflow_id: id}, opts)
-
-    with {:ok, total} <- Ash.count(query, opts),
-         {:ok, versions} <-
-           query
-           |> Ash.Query.limit(limit)
-           |> Ash.Query.load([:changes, :published_by_text, :shares, :share])
-           |> Ash.read(opts) do
-      {:ok, %{versions: Enum.map(versions, &Map.put(&1, :tried, tried(&1))), total: total}}
-    end
-  end
-
-  @impl true
-  def handle_event("older", _params, socket),
-    do: {:noreply, socket |> update(:shown, &(&1 + @page)) |> read()}
+  def update(assigns, socket),
+    do: {:ok, assign(socket, workflow: assigns.record, context: assigns.context)}
 
   @impl true
   def render(assigns) do
     ~H"""
     <div class="flex flex-col gap-3" data-testid="workflow-versions">
-      <Panel.panel :let={found} async={@versions} key={:versions}>
-        <div class="flex flex-col gap-3">
-          <.draft_card
-            :if={found.total == 0 or WorkflowParts.unpublished?(@workflow)}
-            workflow={@workflow}
-          />
-          <.card
-            :for={version <- found.versions}
-            version={version}
-            evals={evals(version.evals)}
-            workflow={@workflow}
-            publisher?={MishkaAutomation.Hooks.WorkflowPage.publisher?(@context)}
-          />
-          <div
-            :if={found.total > 0}
-            class="flex flex-wrap items-center justify-between gap-2.5"
-          >
-            <span class="text-xs font-medium text-[#6f6d68]" data-testid="versions-foot">
-              {gettext(
-                "Showing the newest {$n} of {$total} versions. Every published version is kept.",
-                n: length(found.versions),
-                total: found.total
-              )}
-            </span>
-            <Components.action_button
-              :if={length(found.versions) < found.total}
-              phx-click="older"
-              phx-target={@myself}
-              data-testid="versions-older"
-            >
-              {gettext("Show older versions")}
-            </Components.action_button>
-          </div>
-        </div>
-      </Panel.panel>
+      <.draft_card
+        :if={is_nil(@workflow.last_number) or WorkflowParts.unpublished?(@workflow)}
+        workflow={@workflow}
+      />
+      <.live_component
+        :if={@workflow.last_number}
+        module={Table.Web.Live}
+        id={table_id(@workflow)}
+        resource={MishkaAutomation.Version}
+        current_user={@context.actor}
+        view={:cards}
+        template={VersionCards}
+        fixed_filters={%{workflow: @workflow.id, site: @workflow.site_id}}
+      />
     </div>
     """
   end
+
+  # Archiving it and restoring it change the buttons of every card, so the list is read afresh.
+  defp table_id(%{state: :archived}), do: @table <> "-archived"
+  defp table_id(_workflow), do: @table
 
   attr(:workflow, :map, required: true)
 
@@ -164,14 +108,22 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
     """
   end
 
-  attr(:version, :map, required: true)
-  attr(:workflow, :map, required: true)
-  attr(:evals, :map, default: nil)
-  attr(:publisher?, :boolean, default: false)
+  attr(:version, :map,
+    required: true,
+    doc: "as the action `:cards` of `MishkaAutomation.Version` reads it"
+  )
 
-  defp card(assigns) do
-    live? = assigns.version.id == assigns.workflow.live_version_id
-    assigns = assign(assigns, live?: live?, kind: kind(assigns.version, live?))
+  attr(:user, :map, required: true)
+
+  @doc "The card of one version, as `MishkaAutomationWeb.Templates.VersionCards` lists them."
+  def card(%{version: version} = assigns) do
+    assigns =
+      assign(assigns,
+        kind: kind(version),
+        tried: tried(version),
+        evals: evals(version.evals),
+        publisher?: WorkflowParts.may?(version, assigns.user, :publisher)
+      )
 
     ~H"""
     <section
@@ -188,7 +140,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
         <.tag kind={@kind} share={@version.shares} />
         <div class="min-w-0 flex-[1_1_320px]">
           <div class="text-[13.5px] font-bold text-[#17161a]">
-            {@version.note || Map.get(@version, :tried) || gettext("No note was written.")}
+            {@version.note || @tried || gettext("No note was written.")}
           </div>
           <div
             class="mt-0.5 text-xs font-medium text-[#6f6d68]"
@@ -221,11 +173,11 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
             phx-value-id={@version.id}
             data-testid={"version-#{@version.number}-open"}
           >
-            {if @live?, do: gettext("What is in it"), else: gettext("Compare with live")}
+            {if @kind == :live, do: gettext("What is in it"), else: gettext("Compare with live")}
           </Components.action_button>
           <Components.action_button
             :if={@kind == :older and @publisher?}
-            why={WorkflowParts.rests(@workflow)}
+            why={WorkflowParts.rests(%{state: @version.workflow_state})}
             phx-click="roll_back"
             phx-value-id={@version.id}
             data-testid={"version-#{@version.number}-back"}
@@ -259,9 +211,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
   defp evals_class("stop"), do: "border-[#f0c9d3] bg-[#fdf1f4] text-[#a5294a]"
   defp evals_class(_not_checked), do: "border-[#ecebe6] bg-[#faf9f6] text-[#5c5a54]"
 
-  defp kind(_version, true), do: :live
-  defp kind(%{candidate: true}, _live?), do: :tried
-  defp kind(_version, _live?), do: :older
+  defp kind(%{live?: true}), do: :live
+  defp kind(%{candidate: true}), do: :tried
+  defp kind(_version), do: :older
 
   # What a version that was never live came to, or why it has no share any more.
   defp tried(%{candidate: true, share: %{state: :running} = share}),

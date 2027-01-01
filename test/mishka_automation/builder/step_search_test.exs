@@ -149,7 +149,7 @@ defmodule MishkaAutomation.Builder.StepSearchTest do
 
     media = for %{value: "cms_core:media:" <> _action} = event <- events, do: event
 
-    assert [%{"type" => "images, videos, documents", "format" => format}] =
+    assert [%{"type" => "images, videos, audio, documents", "format" => format}] =
              for(%{fields_hold: words} <- media, do: words)
 
     assert format =~ "pdf"

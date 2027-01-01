@@ -11,9 +11,10 @@ defmodule MishkaAutomation.Coding.Dispatch.Told do
   the site passed is. A report counts for the attempt it names, on the machine that has it. One that comes twice
   adds nothing: a line has its number, and the tokens are sums.
 
-  The site prices the tokens again by its own list, for its spend (`MishkaAutomation.Spend`) and for the page.
+  The site prices the tokens again by its own list, or by the price a person typed for the model of the machine, for
+  its spend (`MishkaAutomation.Spend`) and for the page.
   Against the limit of the task counts whichever is more, that or what the runner counted. The spend gets
-  a row every 10 calls and at the end. What a machine did not tell before its task went to another one is
+  a row every 10 calls and at the end, of the step run the task works for, so the run counts it once. What a machine did not tell before its task went to another one is
   in neither.
 
   | The attempt ended | The task |
@@ -32,7 +33,8 @@ defmodule MishkaAutomation.Coding.Dispatch.Told do
   require Ash.Query
 
   alias MishkaAutomation.Coding.{Clean, Dispatch, Report, Tasks}
-  alias MishkaAutomation.Coding.Dispatch.{Ready, Tried}
+  alias MishkaAutomation.Coding.Dispatch.{Prices, Ready, Tried}
+  alias MishkaAutomation.Coding.Step.Job
   alias MishkaAutomation.{CodingMachine, CodingTask, Shapes, Spend}
 
   @working [:claimed, :planning, :writing]
@@ -134,7 +136,12 @@ defmodule MishkaAutomation.Coding.Dispatch.Told do
     }
 
     if one.model == model["name"],
-      do: Map.merge(given, %{provider: model["provider"], model: model["id"]}),
+      do:
+        Map.merge(given, %{
+          provider: model["provider"],
+          model: model["id"],
+          prices: Prices.listing(model)
+        }),
       else: given
   end
 
@@ -155,6 +162,7 @@ defmodule MishkaAutomation.Coding.Dispatch.Told do
 
   defp row(task, tried, machine, one, before) do
     since = Map.new(@kinds, &{&1, max(one[&1] - (before[to_string(&1)] || 0), 0)})
+    step_run = Job.step_run(task)
 
     {:ok, _row} =
       %{
@@ -162,6 +170,8 @@ defmodule MishkaAutomation.Coding.Dispatch.Told do
         key: Enum.join(["coding", task.id, tried.attempt, one.model, one.calls], ":"),
         kind: :agent,
         run_id: task.run_id,
+        step_run_id: step_run && step_run.id,
+        workflow_id: step_run && step_run.calculations.workflow_id,
         project_id: task.project_id,
         groups: task.groups,
         person_id: machine.owner_id

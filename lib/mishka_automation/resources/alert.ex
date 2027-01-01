@@ -225,6 +225,7 @@ defmodule MishkaAutomation.Alert do
         field :source, :select do
           default ""
           options &MishkaAutomation.Alert.source_options/0
+          marks_dirty false
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Source") end
@@ -433,7 +434,7 @@ defmodule MishkaAutomation.Alert do
         end
 
         field :quiet_until, :date do
-          min fn -> Date.utc_today() end
+          min &MishkaAutomation.SiteClock.page_today/0
 
           ui do
             span 2
@@ -451,6 +452,10 @@ defmodule MishkaAutomation.Alert do
           label fn -> dgettext("mishka_gervaz", "Create the alert") end
           loading_label fn -> dgettext("mishka_gervaz", "Creating…") end
         end
+      end
+
+      data_loader do
+        relation MishkaAutomationWeb.PersonSearch
       end
 
       presentation do
@@ -484,14 +489,14 @@ defmodule MishkaAutomation.Alert do
     read :list do
       description "The alerts of one site, by name: the Control room's log."
       validate {TenantContext, require_master: false}
-      prepare build(sort: [name: :asc, id: :asc], load: [user: [:email, :name]])
+      prepare build(sort: [name: :asc, id: :asc], load: [:made_by_text])
     end
 
     read :master_list do
       description "The alerts of every site, by name: a master on All sites."
       multitenancy :bypass
       validate {TenantContext, require_master: true}
-      prepare build(sort: [name: :asc, id: :asc], load: [user: [:email, :name], site: [:name]])
+      prepare build(sort: [name: :asc, id: :asc], load: [:made_by_text, site: [:name]])
     end
 
     read :engine_read do
@@ -776,6 +781,14 @@ defmodule MishkaAutomation.Alert do
       domain MishkaCmsCore.Accounts
       public? true
       description "Who made it."
+    end
+  end
+
+  calculations do
+    calculate :made_by_text,
+              :string,
+              {MishkaAutomation.Resources.Calculations.PersonName, by: :user_id} do
+      description "Who made it, as the reader may read them; nil when the account is gone."
     end
   end
 

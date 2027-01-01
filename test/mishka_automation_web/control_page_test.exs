@@ -24,10 +24,12 @@ defmodule MishkaAutomationWeb.ControlPageTest do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.RunEvent
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Test.AI
   alias MishkaAutomationWeb.Control.Map, as: ControlMap
   alias MishkaAutomationWeb.Control.{Page, Parts, Trace}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index
+  alias MishkaCmsCore.Localized
 
   @path "/admin/dashboard/automation/control"
 
@@ -146,6 +148,22 @@ defmodule MishkaAutomationWeb.ControlPageTest do
                ~r/^#{read.runs.running} runs?, #{read.pulse.busy} of #{read.pulse.at_once} places in use$/
     end
 
+    test "a box of the map writes a thousand and more with its separator", ctx do
+      read = Page.read(ctx.admin)
+      looked = %{total: 1229, ok: 1229, untested: 0, look: 0, paused: 0}
+      servers = [%{id: nil, key: "cms", name: "CMS", tools: 1117, health: :healthy}]
+
+      boxes =
+        Map.new(
+          ControlMap.graph(%{read | knowledge: 2554, connections: looked, hub_servers: servers}).nodes,
+          &{&1.id, &1}
+        )
+
+      assert %{n: "2,554", rows: [{_read, "2,554"}]} = boxes["knowledge"]
+      assert %{n: "1,229", rows: [{_all, "1,229"}, {_healthy, "1,229"} | _]} = boxes["conns"]
+      assert %{n: "1,117", rows: [{_tools, "1,117"}]} = boxes["srv:cms:cms"]
+    end
+
     test "Models are the site's providers with their calls today, and Skills the Library's",
          ctx do
       opts = [actor: ctx.admin, tenant: ctx.site.id]
@@ -192,8 +210,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert Enum.any?(links, &(&1.a == "engine" and &1.b == box))
       assert Enum.any?(links, &(&1.a == box and &1.b == "budget"))
 
-      render(view)
-      render_async(view)
+      settled(view)
       assert view |> render() |> unmarked() =~ provider.name, "a provider made elsewhere is drawn"
 
       reader =
@@ -499,10 +516,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
   @tag :capture_log
   test "the log says its times in the site's time zone, and names it once", ctx do
-    {:ok, _values} =
-      MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
-        "timezone" => "Asia/Kolkata"
-      })
+    site_zone!(ctx, "Asia/Kolkata")
 
     ran!(ctx, workflow!(ctx, "Restock shelves"))
     line = hd(events(ctx))
@@ -518,7 +532,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
            )
 
     assert attribute_words(view, "[data-testid=control-log-zone]", "title") == [
-             "Times in Asia/Kolkata"
+             "Times in #{SiteClock.zone_name("Asia/Kolkata")}"
            ]
   end
 
@@ -869,8 +883,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
   test "on a phone All runs, New alert and Export the log come first, over the vital signs",
        ctx do
     view = open(ctx.admin)
-    render_async(view)
-    html = render(view)
+    html = view |> settled() |> render()
 
     assert has_element?(view, "[data-testid=control-phone-actions].max-\\[640px\\]\\:flex")
 
@@ -1140,11 +1153,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     ref = watch_telemetry([Index.read_event()])
 
     for _run <- 1..3, do: start_run!(%{workflow_id: workflow.id}, opts(ctx))
-    # the first render follows the broadcasts, the second the burst's one read they asked for,
-    # and render_async any read it started
-    render(view)
-    render(view)
-    render_async(view)
+    settled(view)
 
     assert value(view, "today") == "0"
     refute_received {[:mishka_cms, :automation_control, :read], ^ref, _measures, _meta}
@@ -1469,9 +1478,8 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       |> element("#control-alert-form-1-form")
       |> render_change(%{"_search_people" => text, "_target" => ["_search_people"]})
 
-      render_async(view)
-
       view
+      |> settled()
       |> render()
       |> LazyHTML.from_fragment()
       |> LazyHTML.query("#{picker} [role=option]")
@@ -1591,7 +1599,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       view |> form("#control-alert-form-1-form") |> render_change(%{"form" => window})
 
-      until = Calendar.strftime(Date.add(Date.utc_today(), 30), "%d %b %Y")
+      until = Localized.date(Date.add(Date.utc_today(), 30), :yMMMd)
 
       assert text(view, @quiet_label) ==
                "Quiet between 23:30 and 06:00, on weekdays, until #{until}"

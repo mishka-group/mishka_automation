@@ -62,7 +62,8 @@ defmodule MishkaAutomation.Hub.CallReceiptsTest do
     caller
   end
 
-  defp to(from), do: %{"input" => %{"from_path" => from, "to" => "/new"}}
+  # One that is not on yet: a redirect visitors follow asks a person first.
+  defp to(from), do: %{"input" => %{"from_path" => from, "to" => "/new", "active" => false}}
 
   defp row(ctx),
     do:

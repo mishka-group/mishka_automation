@@ -282,8 +282,8 @@ and ogg, from a file of the media library up to 20 MB (a video is read for its s
 - **The model is the site's choice.** "Model for voice notes" in Settings, Knowledge
   (`Knowledge.VoiceModel`, `Knowledge.Page.VoiceForm`) works as the reranker's part does: off until a
   person picks a provider and a model of it (`c:AI.Provider.transcribes/1`: OpenAI, Groq and
-  OpenRouter by their lists, any other OpenAI-compatible address or an own server by the id), then
-  Turn it on, and Turn off. It is kept under `automation.knowledge.voice_model`, read from memory.
+  OpenRouter by their lists, any other OpenAI-compatible address or an own server by the models the
+  site added to it, but those that chat, or by any id), then Turn it on, and Turn off. It is kept under `automation.knowledge.voice_model`, read from memory.
 - **With none it is refused:** "Set a model for voice notes in Settings, Knowledge, to keep a
   recording." It is never read as a text, and nothing is sent. One over the model's size (25 MB at
   OpenAI and Groq) is refused with that limit; it is not cut in pieces.
@@ -305,10 +305,13 @@ and ogg, from a file of the media library up to 20 MB (a video is read for its s
   one with `Capture.start("file", %{media_id: id}, person)`, or reads its text alone with
   `Capture.read/3` and `write_out:` in its context.
 
-Capture's upload takes the recordings that the media library of the running core takes: mp3, m4a, wav
-and ogg beside mp4 and webm since
-[mishka_cms_core#237](https://github.com/mishka-group/mishka_cms_core/issues/237), mp4 and webm alone
-with an older core.
+Capture's upload takes the recordings that the CMS's media library takes: mp3, m4a, wav and ogg
+beside mp4 and webm. What the name and the size of a new file say already is said on Save, before the
+library stores it (`Knowledge.Source.File.takes/3`): a recording with no model, one over the model's
+size, a PDF on a server that reads none. The file is then read once (`Knowledge.Source.File.readable/2`),
+so a PDF that cannot be read, or one with no text, is refused there too; a recording is not tried,
+since that costs. A refused file is not left behind. "Add a note" picks a file of the library, and
+"Upload it with Capture" leads a person who may add files to Capture's upload.
 
 ### Chunking
 
@@ -619,7 +622,11 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
    - **Meaning strength** is closeness against the question's background: `(similarity -
      background) / (1 - background) × 2.5`, at most 1, the background being the question's cosine
      to the space's centre (the mean of up to 2,000 of its vectors made of length one, kept an
-     hour on the node): the mean of its similarities to every piece, one dot product. A model's
+     hour on the node): the mean of its similarities to every piece, one dot product. In a
+     space of fewer than 20 vectors the answer itself would be a fifth of that mean, so there the
+     background is 0 and the question says only what is its own: the mean of eight everyday
+     sentences' vectors, embedded once a node after its first question (`Knowledge.Spaces.plain/1`),
+     is taken out of it before the pieces are ranked. A model's
      own scale (Gemini puts an unrelated piece at 0.55, a good one at 0.72) drops out. A piece
      under the site's "Closest a meaning hit must be" (35% unless set) is not a hit.
    - **Weights**: meaning 1, words the site's "How much exact words count" (50%
@@ -1021,7 +1028,7 @@ follows with no index job. Keep narrow asks for a reason the asker hears
 (`automation:knowledge:share_answered`); Undo (10 minutes, the person who answered, only of the newest answer about the note, and never of a note a person moved since) puts the note
 back and opens the request with a new card; `look_again_at` opens an approved one again by an
 AshOban trigger. The answer an Undo or that date clears stays in the request's `past`, with who, when and why
-(`Changes.KnowledgeShareLog`), so the note's Sharing tab lists every answer, Undo and take-back for whoever reads the note. A person who may share answers from Knowledge without the Decisions area
+(`Changes.KnowledgeShareLog`), so the note's Sharing tab lists every answer, Undo and take-back for whoever reads the note, and each step of the note's own `history` with its person, a move with both memories (an answer that moves the note writes one too). A person who may share answers from Knowledge without the Decisions area
 (`Checks.ShareCard`); the card's audience still decides who. Hooks `knowledge:share:asked` and
 `knowledge:share:decided`, telemetry `[:mishka_cms, :automation_knowledge, :share, :asked |
 :decided]`. A held note's page says who kept it and that no search finds it yet; a run's "What it

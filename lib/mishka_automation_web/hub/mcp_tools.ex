@@ -38,6 +38,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Library.Page
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.AsyncResult
 
   @per 20
@@ -175,7 +176,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
           <span>{gettext("Source")}</span>
           <span>{gettext("Risk")}</span>
           <span>{gettext("On this site")}</span>
-          <span>{gettext("Calls today (UTC)")}</span>
+          <span>{gettext("Calls today")}</span>
         </div>
         <.link
           :for={tool <- @shown}
@@ -232,7 +233,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
             data-testid="hub-mcp-tool-calls"
             data-calls={Map.get(@calls_of, tool.name)}
           >
-            {Map.get(@calls_of, tool.name) || "—"}
+            {(@calls_of[tool.name] && Localized.number(@calls_of[tool.name])) || "—"}
           </span>
         </.link>
         <div
@@ -304,7 +305,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
               data-testid="hub-mcp-gets-person"
               data-user={person.id}
             >
-              {People.display(person)}
+              {People.shown(person, @context[:actor])}
             </button>
           </div>
         </div>
@@ -357,7 +358,10 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
                 {got_text(got.gets)}
               </span>
             </span>
-            <span class="text-xs font-medium text-[#3a382f]">{why_text(got.why, @person)}</span>
+            <span class="text-xs font-medium text-[#3a382f]">{why_text(
+              got.why,
+              People.shown(@person, @context[:actor])
+            )}</span>
           </div>
           <div class="px-5 py-[11px] text-[11.5px] font-medium text-[#6f6d68]">
             {gettext(
@@ -446,29 +450,29 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp got_class(:asks), do: "bg-[#fdf3dc] text-[#8a5a00]"
   defp got_class(:no), do: "bg-[#fbeef1] text-[#a23a52]"
 
-  defp why_text(:held, _person), do: gettext("Its permission is held")
-  defp why_text(:asks, _person), do: gettext("Asks first: a person answers a card")
-  defp why_text(:not_here, _person), do: gettext("No extension or outside server offers it now")
-  defp why_text(:off, _person), do: gettext("The site turned it off, or set it to Never")
+  defp why_text(:held, _name), do: gettext("Its permission is held")
+  defp why_text(:asks, _name), do: gettext("Asks first: a person answers a card")
+  defp why_text(:not_here, _name), do: gettext("No extension or outside server offers it now")
+  defp why_text(:off, _name), do: gettext("The site turned it off, or set it to Never")
 
-  defp why_text(:paused, _person),
+  defp why_text(:paused, _name),
     do: gettext("This MCP is paused. Nobody gets its tools until it is resumed.")
 
-  defp why_text(:may_not_use, person),
-    do: gettext("{$name} may not use this MCP", name: People.display(person))
+  defp why_text(:may_not_use, name),
+    do: gettext("{$name} may not use this MCP", name: name)
 
-  defp why_text(:reads_only, _person),
+  defp why_text(:reads_only, _name),
     do: gettext("This MCP only reads, and it changes something")
 
-  defp why_text(:staff_only, person),
-    do: gettext("It is for staff, and {$name} is not staff", name: People.display(person))
+  defp why_text(:staff_only, name),
+    do: gettext("It is for staff, and {$name} is not staff", name: name)
 
-  defp why_text({:needs, []}, _person), do: gettext("Not offered to them")
+  defp why_text({:needs, []}, _name), do: gettext("Not offered to them")
 
-  defp why_text({:needs, needs}, person),
+  defp why_text({:needs, needs}, name),
     do:
       gettext("Needs {$needs}, which {$name} does not hold",
         needs: Tools.needs_words(needs),
-        name: People.display(person)
+        name: name
       )
 end

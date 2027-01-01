@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Bots.Parts do
   alias MishkaAutomation.Channels.Rooms
   alias MishkaAutomationWeb.Bots.Words
   alias MishkaAutomationWeb.{Components, Design, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Table.Templates.Shared
@@ -797,7 +798,7 @@ defmodule MishkaAutomationWeb.Bots.Parts do
   def moment(assigns) do
     ~H"""
     <time :if={@at} datetime={DateTime.to_iso8601(@at)} title={Localized.datetime(@at)}>
-      {Localized.ago(@at)}
+      {WorkflowParts.ago(@at)}
     </time>
     """
   end

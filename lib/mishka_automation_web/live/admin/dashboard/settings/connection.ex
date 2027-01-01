@@ -75,12 +75,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   the same page and tab (`push_patch`), the address keeping where the reader came from.
   """
 
-  use MishkaCmsCore.ExtensionLiveView
-
   # A key or a secret is typed on this page, so no event of it is logged, whatever the host's
-  # `:filter_parameters`: Phoenix's `use Phoenix.LiveView, log: false`, which the core's `use`
-  # does not pass on.
-  @phoenix_live_opts Keyword.put(@phoenix_live_opts, :log, false)
+  # `:filter_parameters`.
+  use MishkaCmsCore.ExtensionLiveView, log: false
 
   on_mount(MishkaAutomationWeb.SecretPage)
 
@@ -90,6 +87,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       MishkaAutomationWeb.SidebarMenu.permissions("automation.settings.connection")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :connection})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Connection, Scope, Workflow}
@@ -98,12 +96,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.{Channels, Providers, SecretForm}
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Leave, Meanwhile, Routes, UIAdapter, Undo}
+
+  alias MishkaAutomationWeb.{
+    Components,
+    Meanwhile,
+    PersonLink,
+    RecordSite,
+    Routes,
+    UIAdapter,
+    Undo
+  }
+
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
   @tabs ~w(overview used calls settings)
@@ -146,7 +156,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       )
       |> stream(:calls, [])
       |> Windows.attach(inline: [@inline], start_over: :round)
-      |> Leave.attach()
+      |> Leave.attach(params: ["tab"])
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&topics/1)
 
@@ -771,8 +781,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       <RecordPage.not_here
         title={gettext("This connection is not here")}
         text={
-          gettext(
-            "It may have been removed, or it belongs to another site. The connections of this site are on the Settings page."
+          RecordSite.why(
+            @current_user,
+            gettext(
+              "It may have been removed, or it belongs to another site. The connections of this site are on the Settings page."
+            )
           )
         }
         back={gettext("All connections")}
@@ -914,7 +927,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         />
         <Frame.stat
           label={gettext("Calls today")}
-          value={Frame.number(@numbers.calls_today)}
+          value={Localized.number(@numbers.calls_today)}
           note={refused_note(@connection, @numbers, @zone)}
           tone={@connection.health == :refused && :bad}
         />
@@ -1027,7 +1040,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
               {gettext("Who"), who_text(@call)},
               {gettext("What"), what_text(@call)},
               {gettext("Result"), result_text(@call)},
-              {gettext("Time taken"), (@call.ms && "#{@call.ms} ms") || "—"}
+              {gettext("Time taken"), (@call.ms && Localized.number(@call.ms) <> " ms") || "—"}
             ]} />
           </Components.drawer_section>
           <Components.drawer_section :if={@call.message} title={gettext("What it said")}>
@@ -1056,7 +1069,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         </:footer>
       </Windows.drawer>
 
-      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
+      <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -1430,7 +1443,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             {gettext("A step gets it"), gettext("Only while it runs")},
             {gettext("It never appears in"), gettext("A run row, a log, a page")},
             {gettext("Who may use it"), ConnectionCells.who_text(@connection.who)},
-            {gettext("Added by"), added_by_fact(@added_by)},
+            {gettext("Added by"), added_by_fact(@added_by, @user)},
             {gettext("Last used"), ago(@connection.last_used_at)},
             {gettext("Last test"), ago(@numbers.last_test_at)}
           ]}
@@ -1618,7 +1631,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         data-testid="connection-used-more"
       >
         {gettext("And {$count} more. The list shows the ones that used it last.",
-          count: Frame.number(@used.count - length(@used.workflows))
+          count: Localized.number(@used.count - length(@used.workflows))
         )}
       </div>
     </Frame.part>
@@ -1741,20 +1754,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp log_tone(:bad), do: "text-[#f08aa0]"
   defp log_tone(:warn), do: "text-[#f0b453]"
 
-  defp added_by_fact(nil), do: gettext("someone")
-  defp added_by_fact(person), do: added_by_link(%{person: person})
+  defp added_by_fact(nil, _user), do: gettext("someone")
+  defp added_by_fact(person, user), do: added_by_link(%{person: person, user: user})
 
   attr(:person, :map, required: true)
+  attr(:user, :map, required: true)
 
   defp added_by_link(assigns) do
     ~H"""
-    <.link
-      navigate={Routes.person_path(@person.id)}
-      class="underline decoration-[#d9d7d0] underline-offset-2"
+    <PersonLink.name
+      id={@person.id}
+      name={@person.name}
+      viewer={@user}
+      link_class="underline decoration-[#d9d7d0] underline-offset-2"
       data-testid="connection-added-by"
-    >
-      {@person.name}
-    </.link>
+    />
     """
   end
 
@@ -2023,33 +2037,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp ago(nil), do: gettext("never yet")
 
-  defp ago(at) do
-    case DateTime.diff(DateTime.utc_now(), at, :minute) do
-      minutes when minutes < 1 ->
-        gettext("just now")
-
-      minutes when minutes < 60 ->
-        gettext(
-          ".input {$count :number}\n.match $count\none {{1 min ago}}\n* {{{$count} min ago}}",
-          count: minutes
-        )
-
-      minutes when minutes < 1440 ->
-        gettext(".input {$count :number}\n.match $count\none {{1 h ago}}\n* {{{$count} h ago}}",
-          count: div(minutes, 60)
-        )
-
-      minutes ->
-        gettext(
-          ".input {$count :number}\n.match $count\none {{1 day ago}}\n* {{{$count} days ago}}",
-          count: div(minutes, 1440)
-        )
-    end
-  end
+  defp ago(at), do: WorkflowParts.ago(at)
 
   # A day and a clock time, said in the time zone of the connection's site.
   defp day(nil, _zone), do: ""
-  defp day(at, zone), do: at |> Words.local(zone) |> Calendar.strftime("%d %b %Y")
+  defp day(at, zone), do: Localized.date(at, :yMMMd, time_zone: zone)
 
   defp clock(nil, _zone), do: ""
   defp clock(at, zone), do: at |> Words.local(zone) |> Calendar.strftime("%H:%M")

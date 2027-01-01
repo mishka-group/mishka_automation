@@ -21,10 +21,11 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words, as: SpendWords
-  alias MishkaAutomationWeb.{Components, Design, Routes}
+  alias MishkaAutomationWeb.{Components, Design, PersonLink, Routes}
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
-  alias MishkaAutomationWeb.Workflow.{Page, Proof, Sample, StepChecks}
+  alias MishkaAutomationWeb.Workflow.{Page, Proof, StepChecks, Uses}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel}
 
   @impl true
@@ -48,7 +49,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
       |> assign(:knowledge_reads, {workflow.updated_at, reads})
       |> assign(:models, {workflow.updated_at, models})
       |> assign(
-        uses: Sample.uses(lane, reads, models),
+        uses: Uses.uses(lane, reads, models),
         check_count: StepChecks.count(workflow)
       )
       |> answerers(workflow)
@@ -206,7 +207,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
               <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
                 {gettext(
                   ".input {$count :number}\n.match $count\none {{{$count} step. Press a step to see what it does and how it did.}}\n* {{{$count} steps. Press a step to see what it does and how it did.}}",
-                  count: length(@lane)
+                  count: Page.step_count(@lane)
                 )}
               </div>
             </div>
@@ -244,7 +245,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                   stop_class(step.state)
                 ]}>
                   <Components.glyph :if={step.state == :done} name="check" size={13} stroke="2.4" />
-                  <span :if={step.state != :done}>{step.index}</span>
+                  <span :if={step.state != :done and step.number}>{step.number}</span>
+                  <Components.glyph
+                    :if={step.state != :done and is_nil(step.number)}
+                    name={Design.step_kind(step.kind).icon}
+                    size={13}
+                  />
                 </span>
                 <span class={[
                   "mt-[3px] -mb-[5px] min-h-2.5 w-0.5 flex-auto",
@@ -467,10 +473,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
           </h2>
           <dl class="m-0 mt-3 flex flex-col">
             <.fact label={gettext("Owner")} testid="fact-owner">
-              <.link
+              <PersonLink.name
                 :if={@workflow.owner_id}
-                navigate={Routes.person_path(@workflow.owner_id)}
-                class="flex items-center gap-2 text-[#17161a] no-underline"
+                id={@workflow.owner_id}
+                name={WorkflowParts.owner_name(@workflow)}
+                viewer={@context.actor}
+                class="flex items-center gap-2 text-[#17161a]"
                 data-testid="fact-owner-link"
               >
                 <Components.avatar
@@ -478,7 +486,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                   class={WorkflowParts.avatar_class(WorkflowParts.owner_name(@workflow))}
                 />
                 {WorkflowParts.owner_name(@workflow)}
-              </.link>
+              </PersonLink.name>
               <span :if={is_nil(@workflow.owner_id)}>{WorkflowParts.owner_name(@workflow)}</span>
             </.fact>
             <.fact label={gettext("Project")} testid="fact-project">{@workflow.project.name}</.fact>
@@ -542,17 +550,19 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                 class="flex justify-end pl-[5px]"
                 title={Page.answers(@workflow)}
               >
-                <.link
+                <PersonLink.name
                   :for={person <- elem(@answerers, 1)}
-                  navigate={Routes.person_path(person.id)}
-                  class="-ml-[5px] rounded-full no-underline"
+                  id={person.id}
+                  name={person.name}
+                  viewer={@context.actor}
+                  class="-ml-[5px] rounded-full"
                   data-testid="fact-answerer"
                 >
                   <Components.avatar
                     name={person.name}
                     class={["border-2 border-white", WorkflowParts.avatar_class(person.name)]}
                   />
-                </.link>
+                </PersonLink.name>
               </span>
               <span :if={elem(@answerers, 1) == []}>{Page.answers(@workflow)}</span>
             </.fact>
@@ -693,7 +703,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
         "mt-[3px] text-[19px] font-semibold tracking-[-0.02em] text-[#17161a]",
         Components.space_font()
       ]}>
-        {@value}
+        {(is_integer(@value) && Localized.number(@value)) || @value}
       </div>
       <div :if={@note} class="mt-px text-[11px] font-medium text-[#6f6d68]">{@note}</div>
     </div>

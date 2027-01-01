@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Resources.Changes.BotSchedule do
 
   alias Ash.Changeset
   alias MishkaAutomation.Bots.Mail
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Triggers.{Clock, Defaults}
 
   @doc "The reason of a wake its own schedule asked for."
@@ -43,7 +44,8 @@ defmodule MishkaAutomation.Resources.Changes.BotSchedule do
 
   defp next(changeset, cron) do
     site_id = Changeset.get_attribute(changeset, :site_id) || changeset.tenant
-    Clock.next(cron, Defaults.get("timezone", site_id))
+    zone = SiteClock.schedule_zone(%{"timezone" => Defaults.get("timezone", site_id)}, site_id)
+    Clock.next(cron, zone)
   end
 
   defp set(changeset, nil),
