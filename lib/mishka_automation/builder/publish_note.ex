@@ -9,11 +9,18 @@ defmodule MishkaAutomation.Builder.PublishNote do
   (`MishkaAutomation.Workflow.PublishNotice`). Saving it writes nothing: its `after_save` hands both to
   the window that asked (`MishkaAutomationWeb.Builder.FormWindow.Publish`), which hands it to the
   builder, which runs its gates and `MishkaAutomation.Builder.Publishing.publish/3`.
+
+  The workflow's own page asks the same and needs no note: `MishkaAutomation.Workflow.Page.PublishForm`.
+  What both share is `MishkaAutomation.Builder.PublishAsked`.
   """
-  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use Ash.Resource,
+    domain: MishkaAutomation,
+    fragments: [MishkaAutomation.Builder.PublishAsked],
+    extensions: [MishkaGervaz.Resource]
+
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.Edits
+  alias MishkaAutomation.Builder.{Edits, PublishAsked}
 
   mishka_gervaz do
     form do
@@ -21,49 +28,17 @@ defmodule MishkaAutomation.Builder.PublishNote do
         name :publish_note
       end
 
-      source do
-        actions do
-          create :ask
-          read :read
-        end
-
-        access :update, false
-      end
-
       fields do
         field :note, :textarea do
+          position :first
           required true
           max_length 160
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "What changed") end
-            placeholder fn -> dgettext("mishka_gervaz", "Adds the fix loop after the checks") end
-
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Shown in the Versions tab and on the runs of this version."
-              )
-            end
-
-            extra fn state -> %{writer: state.defaults[:writer]} end
-          end
-        end
-
-        field :tell, :toggle do
-          default true
-
-          ui do
-            label fn ->
-              dgettext("mishka_gervaz", "Tell the owner and the people who answer its cards")
-            end
-
-            note fn ->
-              dgettext(
-                "mishka_gervaz",
-                "In the bell of the admin, with the version and this note."
-              )
-            end
+            label &PublishAsked.label/0
+            placeholder &PublishAsked.placeholder/0
+            description &PublishAsked.description/0
+            extra &PublishAsked.extra/1
           end
         end
       end
@@ -71,44 +46,27 @@ defmodule MishkaAutomation.Builder.PublishNote do
       hooks do
         after_save &Edits.saved/2
       end
-
-      presentation do
-        ui_adapter MishkaAutomationWeb.UIAdapter
-      end
     end
   end
 
-  actions do
-    defaults [:read]
-
-    create :ask do
-      accept [:note, :tell]
-      manual MishkaAutomation.Builder.PublishNote.Keep
-
-      validate present(:note), message: dgettext_noop("mishka_gervaz", "Say what changed.")
-
-      validate string_length(:note, max: 160),
-        message: dgettext_noop("mishka_gervaz", "At most 160 characters.")
-    end
-  end
-
-  attributes do
-    uuid_primary_key :id
-    attribute :note, :string, public?: true
-    attribute :tell, :boolean, public?: true, default: true
+  validations do
+    validate present(:note), message: dgettext_noop("mishka_gervaz", "Say what changed.")
   end
 end
 
 defmodule MishkaAutomation.Builder.PublishNote.Keep do
-  @moduledoc "The manual create of `MishkaAutomation.Builder.PublishNote`: what was given back, nothing written."
+  @moduledoc "The manual create of `MishkaAutomation.Builder.PublishAsked`: what was given back, nothing written."
   use Ash.Resource.ManualCreate
 
   @impl true
   def create(changeset, _opts, _context) do
-    note = changeset |> Ash.Changeset.get_attribute(:note) |> String.trim()
+    note = changeset |> Ash.Changeset.get_attribute(:note) |> trimmed()
     tell = Ash.Changeset.get_attribute(changeset, :tell)
     {:ok, struct(changeset.resource, id: Ash.UUID.generate(), note: note, tell: tell)}
   end
+
+  defp trimmed(nil), do: nil
+  defp trimmed(note), do: String.trim(note)
 end
 
 defmodule MishkaAutomation.Builder.PublishNote.Writer do
@@ -129,6 +87,21 @@ defmodule MishkaAutomation.Builder.PublishNote.Writer do
   alias MishkaAutomation.Builder.{Publishing, WhatChanged}
   alias MishkaAutomation.{ChangeNote, Plugins}
   alias MishkaAutomation.Engine.Lines
+
+  @doc """
+  The writer of the note of `workflow` for the form `form` that `person` has open, as
+  `MishkaAutomationWeb.ChangeNoteWriter` takes it from the form's `defaults`.
+  """
+  @spec writer(MishkaAutomation.Workflow.t(), String.t(), map()) :: map()
+  def writer(workflow, form, person) do
+    %{
+      form: form,
+      field: :note,
+      site_id: workflow.site_id,
+      person: person,
+      write: {__MODULE__, :write, [workflow.id]}
+    }
+  end
 
   @doc "The note of what a publish of the workflow `id` changes, by `model_id` or the site's own model for it."
   @spec write(String.t(), map(), String.t() | nil) :: {:ok, String.t()} | {:error, String.t()}
