@@ -23,7 +23,8 @@ defmodule MishkaAutomation.Knowledge.LeftOut do
       iex> MishkaAutomation.Knowledge.LeftOut.of(cleaned)
       [%{"text" => "Share", "why" => "Words of the page's frame", "by" => "frame_words", "at" => 3}]
   """
-  @spec of(%{left_out: [Cleaner.left_out()]}) :: [map()]
+  @spec of(%{:left_out => [Cleaner.left_out() | Cleaner.seeded()], optional(atom()) => term()}) ::
+          [map()]
   def of(%{left_out: left_out}) do
     left_out
     |> Enum.sort_by(& &1.at)
@@ -51,7 +52,7 @@ defmodule MishkaAutomation.Knowledge.LeftOut do
   What a version left out before, for a text that is cleaned again (`MishkaAutomation.Knowledge.Cleaner.run/4`): each keeps its
   place in the text that is left. Without the ones a person brought back, which stand in the text.
   """
-  @spec seed([map()] | nil) :: [%{kept: map(), at: non_neg_integer()}]
+  @spec seed([map()] | nil) :: [Cleaner.seeded()]
   def seed(left_out),
     do:
       for(

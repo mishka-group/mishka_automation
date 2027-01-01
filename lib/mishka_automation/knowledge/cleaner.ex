@@ -49,8 +49,15 @@ defmodule MishkaAutomation.Knowledge.Cleaner do
           at: non_neg_integer()
         }
 
+  @typedoc "One that an earlier cleaning left out, as the note keeps it (`MishkaAutomation.Knowledge.LeftOut.seed/1`)."
+  @type seeded :: %{kept: map(), at: non_neg_integer()}
+
   @typedoc "What is left of a text, what was left out of it, and the labels of the cleaners that failed."
-  @type cleaned :: %{blocks: [Parser.block()], left_out: [left_out()], failed: [String.t()]}
+  @type cleaned :: %{
+          blocks: [Parser.block()],
+          left_out: [left_out() | seeded()],
+          failed: [String.t()]
+        }
 
   guardedstruct do
     callback :clean,
@@ -72,7 +79,7 @@ defmodule MishkaAutomation.Knowledge.Cleaner do
   def run(blocks, context, cleaners), do: run(blocks, context, cleaners, [])
 
   @doc "As `run/3`, for a text that was cleaned before: `left_out` are the ones from then, which keep their places (`MishkaAutomation.Knowledge.LeftOut.seed/1`)."
-  @spec run([Parser.block()], map(), [module()], [map()]) :: cleaned()
+  @spec run([Parser.block()], map(), [module()], [seeded()]) :: cleaned()
   def run(blocks, context, cleaners, left_out),
     do: round(%{blocks: blocks, left_out: left_out, failed: []}, context, cleaners, @rounds)
 

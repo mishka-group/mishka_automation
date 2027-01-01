@@ -63,7 +63,9 @@ defmodule MishkaAutomation.Knowledge.Parser do
           required(:title) => String.t() | nil,
           required(:language) => String.t() | nil,
           required(:blocks) => [block()],
-          optional(:seconds) => pos_integer() | nil
+          optional(:seconds) => pos_integer() | nil,
+          optional(:date) => Date.t() | nil,
+          optional(:linked) => float()
         }
 
   @dropped [:mishka_cms, :automation_knowledge, :plugin, :dropped]

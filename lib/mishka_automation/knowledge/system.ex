@@ -91,8 +91,15 @@ defmodule MishkaAutomation.Knowledge.System do
     callback :keep,
              [pieces :: [map()], context :: map()],
              {:ok,
-              %{written: non_neg_integer(), kept: non_neg_integer(), dropped: non_neg_integer()}}
-             | {:error, term()}, doc: "Replaces the item's pieces with `pieces`."
+              %{
+                required(:written) => non_neg_integer(),
+                required(:kept) => non_neg_integer(),
+                required(:dropped) => non_neg_integer(),
+                optional(:elsewhere) => non_neg_integer()
+              }}
+             | {:error, term()},
+             doc:
+               "Replaces the item's pieces with `pieces`. `elsewhere` counts those another note of the memory keeps already."
 
     callback :search, [query :: query(), context :: map()], {:ok, [map()]} | {:error, term()},
       doc: "Its best pieces for the query, filtered before they are ranked."
