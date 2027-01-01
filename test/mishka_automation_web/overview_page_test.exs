@@ -280,7 +280,13 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert value(view, "overview-band-waiting") == "1"
       assert value(view, "overview-pulse-asked") == "1"
       assert value(view, "overview-pulse-well") == "66.7%"
-      assert has_element?(view, "[data-testid=overview-bots-none]", "Automation has no bots yet.")
+      # The card counts no bot, so it says of no site that it has none.
+      assert has_element?(view, "[data-testid=overview-bots-none]", "not listed here yet")
+
+      assert has_element?(
+               view,
+               ~s([data-testid=overview-bots-open][href="/admin/dashboard/automation/bots"])
+             )
 
       assert href(view, "overview-band-workflows") == "/admin/dashboard/automation/workflows"
 

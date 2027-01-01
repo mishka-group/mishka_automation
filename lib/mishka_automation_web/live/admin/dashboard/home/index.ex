@@ -52,7 +52,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   `:context` of the page (`:actor`, `:site_id`).
   The spend of the month and its parts are the day lines' (`MishkaAutomation.Spend.Page.month/3`),
   shown to a reader of usage and live on the site's spend (`MishkaAutomation.Topics.spend/1`).
-  The bots, which Automation has not yet, are a card that says so.
+  The card of the bots counts none of them; it leads to Bots.
 
   A site admin reads their site, a master the site picked, or every site on All sites. A person sees
   and is read only the blocks, numbers and buttons whose pages they may open

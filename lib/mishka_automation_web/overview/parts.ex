@@ -1411,8 +1411,8 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   ## Bots
 
-  @doc "Bots on duty: a card that says there are none until Automation has bots."
-  # TODO: list the site's teams of bots, their wakes and spend once Automation has bots
+  @doc "Bots on duty: a card that leads to Bots; it counts none itself."
+  # TODO: list the site's teams of bots, their wakes and spend
   def bots(assigns) do
     assigns =
       assigns
@@ -1427,8 +1427,15 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         data-testid="overview-bots-none"
       >
         {gettext(
-          "Automation has no bots yet. Their teams, who is awake and what they spend will stand here."
+          "Bots are not listed here yet. Their teams, who is awake and what they spend are on Bots."
         )}
+        <.link
+          navigate={Routes.bots_path()}
+          class="mt-2 block text-xs font-extrabold text-[#4f4bcc] no-underline"
+          data-testid="overview-bots-open"
+        >
+          {gettext("Open Bots")}
+        </.link>
       </div>
     </section>
     """
