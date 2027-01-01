@@ -30,7 +30,7 @@ defmodule MishkaAutomation.Builder.NewComponent do
   require Ash.Query
 
   alias MishkaAutomation.{AssistantMessage, Scope}
-  alias MishkaAutomation.Builder.{Door, PageComponents, Pictures}
+  alias MishkaAutomation.Builder.{Door, PageComponents, Pictures, Refused}
   alias MishkaAutomation.Hub.Error
   alias MishkaCmsCore.Runtime.{AgentHeex, Component, LiveViewHelpers, RuntimePreview}
   alias MishkaCmsCore.Runtime.Authoring.{CodeCheck, Inspector, Interface, Tree}
@@ -87,7 +87,7 @@ defmodule MishkaAutomation.Builder.NewComponent do
   Makes the component for the answer whose run calls, and says how to place it. `shared` is the call's own
   context, which marks the write as an agent's.
   """
-  @spec add(given(), map(), map()) :: {:ok, map()} | {:error, String.t()}
+  @spec add(given(), map(), map()) :: {:ok, map()} | {:error, Exception.t()}
   def add(given, %{actor: person, site_id: site_id, origin: origin} = ctx, shared) do
     component = component(given)
 
@@ -107,8 +107,9 @@ defmodule MishkaAutomation.Builder.NewComponent do
            "It is made and stands on no page yet. Place it with an insert of this call, with your own words and attributes."
        }}
     else
-      "" <> sentence -> {:error, Error.because(sentence)}
-      {:error, error} -> {:error, Error.because(Error.own_words(error) || unmade())}
+      # A sentence alone would reach the model as an unexpected error.
+      "" <> sentence -> {:error, Refused.exception(sentence: sentence)}
+      {:error, error} -> {:error, Refused.exception(sentence: Error.own_words(error) || unmade())}
     end
   end
 
@@ -248,7 +249,7 @@ defmodule MishkaAutomation.Builder.NewComponent do
       else:
         {:error,
          gettext(
-           "A picture is an attribute of the component: read it as src={@image}, and give the media:<id> where the component is placed."
+           "A picture is an attribute of the component: read it as src=\\{@image\\}, and give the media:<id> where the component is placed."
          )}
   end
 

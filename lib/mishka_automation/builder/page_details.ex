@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Builder.PageDetails do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.{AssistantMessage, Scope}
-  alias MishkaAutomation.Builder.{Door, OpenDraft, Pictures}
+  alias MishkaAutomation.Builder.{Door, OpenDraft, Pictures, Refused}
   alias MishkaAutomation.Hub.Error
   alias MishkaCmsCore.Runtime.Authoring.Drafts
   alias MishkaCmsCore.Runtime.Seo
@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Builder.PageDetails do
   `ctx` answers on, and answers how they stand; with none of them it only reads. `ctx` holds the `:actor`,
   the `:site_id` and the run's `:origin`.
   """
-  @spec run(map(), map()) :: {:ok, map()} | {:error, String.t()}
+  @spec run(map(), map()) :: {:ok, map()} | {:error, Exception.t()}
   def run(given, %{actor: person, site_id: site_id, origin: origin} = ctx) do
     given =
       for {key, "" <> text} <- given,
@@ -56,8 +56,8 @@ defmodule MishkaAutomation.Builder.PageDetails do
     case AssistantMessage.on_a_page(origin[:run_id], site_id) do
       %{document_kind: "page"} = answer when given == %{} -> read(answer, person)
       %{document_kind: "page"} = answer -> answer |> written(given, ctx) |> told(answer)
-      %{} -> {:error, Error.because(no_page())}
-      nil -> {:error, Error.because(Door.over())}
+      %{} -> {:error, refusal(no_page())}
+      nil -> {:error, refusal(Door.over())}
     end
   end
 
@@ -67,7 +67,7 @@ defmodule MishkaAutomation.Builder.PageDetails do
   defp read(answer, person) do
     case draft(:read, answer, person) do
       {:ok, record} -> {:ok, stands(record)}
-      {:error, sentence} -> {:error, Error.because(sentence)}
+      {:error, sentence} -> {:error, refusal(sentence)}
     end
   end
 
@@ -189,8 +189,11 @@ defmodule MishkaAutomation.Builder.PageDetails do
       tried: [plain("default", gettext_noop("The details of the page"), []), why]
     })
 
-    {:error, Error.because(why)}
+    {:error, refusal(why)}
   end
+
+  # A sentence alone would reach the model as an unexpected error.
+  defp refusal(sentence), do: Refused.exception(sentence: sentence)
 
   ## Taking back
 

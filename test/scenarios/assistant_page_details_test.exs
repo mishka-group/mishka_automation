@@ -151,19 +151,22 @@ defmodule MishkaAutomation.Scenarios.AssistantPageDetailsTest do
     end
   end
 
-  test "what stands already, an address as a picture and a picture of another site change nothing",
+  test "what stands already, an address and another site's picture change nothing, and the model reads why",
        ctx do
     elsewhere = create_media!(site_id: create_site!().id, name: "a.webp", type: :images)
     document = AssistantPage.open_page!(ctx.page, ctx.editor)
 
-    for given <- [
-          %{"title" => "Shop"},
-          %{"picture" => "https://elsewhere.test/a.png"},
-          %{"picture" => "media:#{elsewhere.id}"}
+    for {given, why} <- [
+          {%{"title" => "Shop"}, "It stands so already"},
+          {%{"picture" => "https://elsewhere.test/a.png"}, "never by its file's name"},
+          {%{"picture" => "media:#{elsewhere.id}"}, "is no picture of this site"}
         ] do
       sets(ctx, given)
       answer = answered(ctx, document, "Set it.", ctx.editor)
       assert %{changed: [], drafts: [], tried: [_what, "" <> _why]} = answer
+
+      AI.assert_asked(ctx.stand_in)
+      assert JSON.encode!(AI.assert_asked(ctx.stand_in).body) =~ why
     end
   end
 

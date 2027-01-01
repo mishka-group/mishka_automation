@@ -183,6 +183,22 @@ defmodule MishkaAutomation.Scenarios.AssistantNewComponentTest do
     assert JSON.encode!(AI.assert_asked(ctx.stand_in).body) =~ "never changed from here"
   end
 
+  test "a name taken while the card waited makes nothing, and the model reads why", ctx do
+    document = AssistantPage.open_page!(ctx.page, ctx.editor)
+    makes(ctx, @hours)
+    answer = asked!(ctx, document, ctx.editor)
+    AI.assert_asked(ctx.stand_in)
+    create_component!(site_id: ctx.site.id, name: "opening-hours", template: "<p>Ours</p>")
+
+    says(ctx, "There is one now.")
+    %{card: card} = Card.read(answer, ctx.editor)
+    assert {:ok, _answered} = Card.answer(card, :yes, ctx.editor)
+    drain()
+
+    assert [%{template: "<p>Ours</p>"}] = made(ctx, "opening-hours")
+    assert JSON.encode!(AI.assert_asked(ctx.stand_in).body) =~ "never changed from here"
+  end
+
   test "a picture and a link, called so by a small model, are texts of the component", ctx do
     attributes = [
       %{"name" => "name", "type" => "text", "needed" => true},
