@@ -24,8 +24,6 @@ defmodule MishkaAutomation.Builder.PageParts do
 
   alias MishkaAutomation.Builder.{NewComponent, PageComponents, PageDetails, PageList, Pictures}
 
-  @types ~r/\A(string|integer|float|boolean|list)\z/
-
   actions do
     action :read_pictures, :map do
       description "Finds pictures of the site's media library by words, such as \"red mug\": up to eight, each with its name, alt text, folder, size and shape. The newest with no words."
@@ -111,14 +109,14 @@ defmodule MishkaAutomation.Builder.PageParts do
       end
 
       argument :attributes, {:array, :map} do
-        description "What the markup reads with @: each a name, and a type other than a text. One with no default and not needed is empty when it is not given."
+        description "What the markup reads with @: each a name and a type: string (a text, a picture, a link), integer, float, boolean or list. One with no default and not needed is empty when it is not given."
         default []
 
         constraints max_length: 20,
                     items: [
                       fields: [
                         name: [type: :string, allow_nil?: false, constraints: [max_length: 40]],
-                        type: [type: :string, constraints: [match: @types]],
+                        type: [type: :string, constraints: [max_length: 20]],
                         default: [type: :term],
                         choices: [type: {:array, :string}],
                         needed: [type: :boolean],

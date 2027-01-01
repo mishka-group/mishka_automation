@@ -183,6 +183,27 @@ defmodule MishkaAutomation.Scenarios.AssistantNewComponentTest do
     assert JSON.encode!(AI.assert_asked(ctx.stand_in).body) =~ "never changed from here"
   end
 
+  test "a picture and a link, called so by a small model, are texts of the component", ctx do
+    attributes = [
+      %{"name" => "name", "type" => "text", "needed" => true},
+      %{"name" => "image", "type" => "image"},
+      %{"name" => "href", "type" => "link"}
+    ]
+
+    template = ~s(<a href={@href}><img src={@image} alt={@name} />{@name}</a>)
+    given = %{"name" => "team-member", "template" => template, "attributes" => attributes}
+    document = AssistantPage.open_page!(ctx.page, ctx.editor)
+    makes(ctx, Map.merge(@hours, given))
+    answer = asked!(ctx, document, ctx.editor)
+
+    assert %{card: %Wait{} = card} = Card.read(answer, ctx.editor)
+    says(ctx, "It is made.")
+    assert {:ok, _answered} = Card.answer(card, :yes, ctx.editor)
+    drain()
+    assert [%Component{attrs: attrs}] = made(ctx, "team-member")
+    assert Enum.map(attrs, &to_string(&1.type)) == ~w(string string string)
+  end
+
   describe "what a component is refused with" do
     setup ctx do
       create_component!(site_id: nil, name: "shared-card")
@@ -207,6 +228,8 @@ defmodule MishkaAutomation.Scenarios.AssistantNewComponentTest do
            %{"template" => ~s(<div><.component component_name="opening-hours" /></div>)},
            "inside itself"},
           {"what it does not declare", %{"template" => "<p>{@price}</p>"}, "@price"},
+          {"a type nobody knows", %{"attributes" => [%{"name" => "title", "type" => "map"}]},
+           "one of these"},
           {"a name twice", %{"attributes" => [%{"name" => "title"}, %{"name" => "title"}]},
            "twice"},
           {"markup that is not closed", %{"template" => "<div><p>A</div>"}, "could not be read"}

@@ -42,6 +42,8 @@ defmodule MishkaAutomation.Builder.NewComponent do
   # What an attribute is when nobody gives it, so the markup can read it all the same.
   @empty %{"string" => "", "integer" => 0, "float" => 0.0, "boolean" => false, "list" => []}
   @types Map.keys(@empty)
+  # What a small model calls an attribute that holds a text, whatever the tool says.
+  @texts ~w(text image picture link url)
   # A grey field where a picture of the site will stand.
   @picture "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='800' height='500'%3E%3Crect width='100%25' height='100%25' fill='%23d4d4d8'/%3E%3C/svg%3E"
 
@@ -171,7 +173,7 @@ defmodule MishkaAutomation.Builder.NewComponent do
   end
 
   defp attribute(given) do
-    type = given["type"] || "string"
+    type = type(given["type"])
     values = Enum.map(List.wrap(given["choices"]), &to_string/1)
 
     opts =
@@ -184,6 +186,10 @@ defmodule MishkaAutomation.Builder.NewComponent do
     opts = if values == [], do: opts, else: Map.put(opts, "values", values)
     %{"name" => text(given["name"]), "type" => type, "opts" => helped(opts, given)}
   end
+
+  defp type(none) when none in [nil, ""], do: "string"
+  defp type(text) when text in @texts, do: "string"
+  defp type(type), do: type
 
   defp helped(opts, %{"help" => "" <> help}) when help != "", do: Map.put(opts, "doc", help)
   defp helped(opts, _no_help), do: opts
