@@ -37,6 +37,7 @@ defmodule MishkaAutomation.API do
 
   alias MishkaAutomation.API.Card
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.{Knowledge, KnowledgeNote, Run, Scope, Spend}
   alias MishkaAutomation.Resources.Actions.SignalTriggers
   alias MishkaAutomation.Run.Answer
@@ -64,7 +65,8 @@ defmodule MishkaAutomation.API do
   which goes on by itself. `opts`: `:origin`, a step's `context.origin`, when a step type of yours
   starts it: the run then counts as the next in that step's chain, so a workflow never starts itself
   again and a chain stops at the site's depth (`MishkaAutomation.Engine.Origin`); the refusal is an
-  error on `workflow_id`.
+  error on `workflow_id`. `:words`, `:outside` or `{:outside, writer}` when a visitor wrote what `input`
+  holds: the run then handles it with the care such words ask for (`MishkaAutomation.Guard.Words`).
   """
   @spec start_run(String.t(), map(), String.t(), map(), keyword()) ::
           {:ok, Run.t()} | not_available() | {:error, term()}
@@ -76,7 +78,9 @@ defmodule MishkaAutomation.API do
         %{workflow_id: workflow_id, input: input},
         actor,
         site_id,
-        Origin.opts(%{origin: opts[:origin]})
+        Origin.opts(%{origin: opts[:origin]},
+          context: %{automation_touched: Words.handed(opts[:words], "start")}
+        )
       )
     end)
   end
@@ -113,7 +117,8 @@ defmodule MishkaAutomation.API do
   Sends the signal `name` with `payload`: every trigger of the site that listens on it starts its
   workflow. `opts`: `:event_id`, what names this one event, so the same one twice starts one run.
   `:origin`, a step's `context.origin`, when a step type of yours sends it: its own workflow does not
-  hear it, and a chain stops at the site's depth. Answers how many triggers heard it.
+  hear it, and a chain stops at the site's depth. `:words`, as
+  `start_run/5` takes it. Answers how many triggers heard it.
   """
   @spec signal(String.t(), String.t(), map(), keyword()) ::
           {:ok, non_neg_integer()} | not_available()

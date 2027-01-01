@@ -19,7 +19,7 @@ defmodule MishkaAutomation.StepType.Subflow do
 
   The step itself starts nothing (`repeat: :ours`: its effect is a row the engine writes once by
   the piece's key): it answers
-  `{:ok, %{wait: %{subflow: %{workflow_id:, input:, depth:}}}}`, and the engine
+  `{:ok, %{wait: %{subflow: %{workflow_id:, input:, depth:, touched:}}}}`, and the engine
   (`MishkaAutomation.Engine.Walk`, `MishkaAutomation.Engine.Subflow`) starts the child and opens a
   `MishkaAutomation.Wait` of kind `:subflow` that names it, in one transaction, under the piece's
   key: a job that runs again finds that wait and starts no second child. When the child ends,
@@ -214,6 +214,10 @@ defmodule MishkaAutomation.StepType.Subflow do
   def sandbox_warnings(_settings, _context),
     do: [gettext("The workflow it runs does not start in the sandbox. Try it on its own.")]
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(_params, %{resume: %{"child" => child}}), do: ended(child)
 
@@ -235,7 +239,8 @@ defmodule MishkaAutomation.StepType.Subflow do
            subflow: %{
              workflow_id: settings.workflow_id,
              input: Helpers.filled(settings.input, data),
-             depth: depth
+             depth: depth,
+             touched: context[:origin] |> Origin.from() |> Origin.touched()
            }
          }
        }}

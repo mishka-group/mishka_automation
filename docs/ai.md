@@ -450,7 +450,7 @@ call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `w
 | Step | Settings | Outcomes | Output |
 |---|---|---|---|
 | `ai.generate` (Generate) | the shared ones below | `ok`, `refused` | `text` |
-| `ai.extract` (Extract) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`, `most`, the letters a text may have, and `choices`, the only answers it may be, apart by commas) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`), and `heading` (the text field whose line no other text of the answer opens with: one that repeats it has the line taken off) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
+| `ai.extract` (Extract) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`, `most`, the letters a text may have, and `choices`, the only answers it may be or a list may hold, apart by commas) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`), and `heading` (the text field whose line no other text of the answer opens with: one that repeats it has the line taken off) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
 | `ai.classify` (Classify) | the shared ones, `labels` (each `key` and what it `means`, two at least) and `unsure` (may answer unsure, on by default) | one per label, `unsure`, `refused` | `label`, `why`, `confidence` (0 to 100) |
 | `ai.answer` (Answer from notes, #313) | the shared ones without `prompt`, `question` and `sources` (one `{{path}}`: the hits of a Search Knowledge step) | `answered`, `no_answer`, `refused` | `answer`, `text`, `sentences`, `cited`, `removed`, `why` |
 
@@ -495,6 +495,9 @@ the step added up) and `card`.
   was wrong (its second call is turn 1 of the step's usage, or turn 4 when its skills have a
   file to read: turns 1 to 3 are kept for the reads, `AI.Skills.turns/1`); a second miss takes `invalid`
   (extract), `unsure` (classify, when allowed) or fails the step.
+- **Words from outside** ([ADR 0100](adr/0100-words-from-outside-lower-rights.md)) reach every step of these as a reader of them sees them
+  (`MishkaAutomation.Guard.Clean`). Extract and Classify then read as `MishkaAutomation.Guard.Reader` says: with no pipe for `invalid`,
+  `unsure` or `refused` a person looks at the step, and their typed answers go on with no mark.
 - **A classify step's outcomes** are its labels: `c:MishkaAutomation.StepType.outcomes_of/1`,
   read through `StepType.outcomes/2` by the Definition's edge check, a try's stand-ins, the
   sandbox choice and the Builder's pipes. A line just drawn out of its group offers each label
@@ -794,7 +797,9 @@ the design; the parts:
   draws them live, with the text as it streams (`Topics.agent/1`).
 - A tool runs as the person who started the run (a webhook's, a schedule's or an event's run acts as
   the workflow's owner), through `Hub.Call`: a tool the person may not
-  use is refused and the model is told. A tool waits on a **Tool review** card when it is in
+  use is refused and the model is told. Once the agent read words from outside, each tool that changes something or reaches
+  outside asks, and when such words started the run it reads as a signed-out visitor (`MishkaAutomation.Guard.Floor`,
+  `MishkaAutomation.Guard.Visitor`). A tool waits on a **Tool review** card when it is in
   `ask_before`, when the Library's policy asks first, or when the workflow's level says so
   (`Trust.Gate.of_tool/1`: at level 1 every tool asks, reads and changes that undo run alone from
   level 2, outside and permanent tools ask at levels 1 and 2 and at 3 when unsure; a "Use a CMS

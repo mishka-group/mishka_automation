@@ -25,6 +25,7 @@ defmodule MishkaAutomation.Memory.Plan do
   | `memory_loop` | a loop whose cap is above `memory.max_loops` |
   | `memory_script` | a Lua script that calls an action, or any Lua on a site that turned Lua off |
   | `memory_number` | a step that reads `run.number`: a memory run keeps no row, so it has none |
+  | `memory_outside_words` | a step that reaches outside or cannot be taken back and reads words from outside (`MishkaAutomation.Guard.Ahead`): a person is asked before it at every level (`MishkaAutomation.Guard.Floor`) |
   | `memory_retry` | a step whose own retry waits longer than `memory.max_delay_ms` between tries |
 
   The Audit adds one warning of its own beside these, `memory_pipeline`, when the site has a
@@ -56,6 +57,7 @@ defmodule MishkaAutomation.Memory.Plan do
 
   require Ash.Query
 
+  alias MishkaAutomation.Guard.{Ahead, Floor}
   alias MishkaAutomation.{Plugins, Schema, Script, StepType}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Trust.Gate
@@ -116,7 +118,24 @@ defmodule MishkaAutomation.Memory.Plan do
     triggers(definition) ++
       groups(steps, definition) ++
       Enum.flat_map(steps, &step(&1, limits, level, site_id, opts[:retry] || %{})) ++
+      outside_words(steps, definition, site_id) ++
       loops(definition, limits)
+  end
+
+  defp outside_words(steps, definition, site_id) do
+    read = Ahead.read(definition, site_id)
+
+    for %{"id" => id} = step <- steps,
+        is_map_key(read, id),
+        step |> Gate.of(site_id) |> Floor.holds?(),
+        do:
+          found(
+            "memory_outside_words",
+            step,
+            gettext(
+              "It may send on words that came from outside the site. A person looks at that first, and nobody is there in a memory run: make this workflow durable, or give it a sorted answer instead."
+            )
+          )
   end
 
   defp triggers(definition) do

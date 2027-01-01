@@ -877,9 +877,10 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   @typedoc """
   Why a tool is not offered: the rule that hides it or keeps it for a person, `:off` (turned off in
-  the Library), `:gone` (no tool of the site now), or `:no_right` (its caller may not use it).
+  the Library), `:gone` (no tool of the site now), `:no_right` (its caller may not use it), or `:visitor` (somebody
+  outside asked for the run, and a signed-out visitor may not read it, `MishkaAutomation.Guard.Visitor`).
   """
-  @type kept_from :: Rule.t() | :off | :gone | :no_right
+  @type kept_from :: Rule.t() | :off | :gone | :no_right | :visitor
 
   @doc """
   Why `verdicts/4` offers `site_id`'s caller some of its names not, each `{name, why}` in the order

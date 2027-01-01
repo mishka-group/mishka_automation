@@ -53,6 +53,7 @@ defmodule MishkaAutomation.Memory.Fire do
 
   alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.{Needs, Origin}
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.{Plan, Stats, Triggers}
   alias MishkaAutomation.Resources.Actions.Fire
@@ -184,6 +185,7 @@ defmodule MishkaAutomation.Memory.Fire do
       memory_state: workflow.memory_state,
       seen: opts[:seen],
       depth: opts[:depth],
+      touched: touched(trigger, input, opts),
       within: opts[:within]
     ]
 
@@ -191,6 +193,12 @@ defmodule MishkaAutomation.Memory.Fire do
       true -> plan |> Memory.call(input, start) |> answered(plan, opts[:seen])
       _not -> plan |> Memory.start(input, start) |> started(plan, opts[:seen])
     end
+  end
+
+  defp touched(%{type: type, settings: settings}, input, opts) do
+    type
+    |> Fire.type()
+    |> Words.of_start(type, settings, input, opts |> Map.new() |> Words.carried())
   end
 
   defp started({:ok, %{key: key}}, _plan, _seen), do: {:started, key}

@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Resources.Fragments.StepRunKept do
       description "A step of a run started again from a later step: kept from the run before, not run again."
 
       accept [
+        :touched,
         :run_id,
         :step_id,
         :type,

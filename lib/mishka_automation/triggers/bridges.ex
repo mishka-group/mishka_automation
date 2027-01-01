@@ -21,7 +21,9 @@ defmodule MishkaAutomation.Triggers.Bridges do
     * `name`: the signal it sends, as a trigger's "Which signal" names it;
     * `telemetry` (an event name) or `pubsub` (a topic on `MishkaCmsCore.PubSub`), one of them;
     * `site_key`: where the site is read from the event's metadata or the message
-      (`:site_id` when not given). An event with no site is dropped, since a signal is one site's.
+      (`:site_id` when not given);
+    * `words`: `:outside` when the event holds what a visitor wrote, so the run it starts is handled
+      with the care words from outside ask for (`MishkaAutomation.Guard.Words`). An event with no site is dropped, since a signal is one site's.
 
   The payload a run gets as its input is the event's metadata and measurements, or the message
   (a `Phoenix.Socket.Broadcast`'s payload, an Ash notification's record, or a map), as plain
@@ -74,6 +76,12 @@ defmodule MishkaAutomation.Triggers.Bridges do
       field :telemetry, list(atom()), derives: "validate(list)"
       field :pubsub, String.t(), derives: "validate(string, not_empty_string, max_len=200)"
       field :site_key, atom(), default: :site_id, derives: "validate(atom)"
+
+      field :words, atom(),
+        default: :passes,
+        derives: "validate(enum=Atom[outside::passes])",
+        doc:
+          "`:outside` when its event holds what a visitor wrote (`MishkaAutomation.Guard.Words`)."
     end
 
     @doc false
@@ -242,7 +250,7 @@ defmodule MishkaAutomation.Triggers.Bridges do
   end
 
   defp send!(bridge, site_id, payload, source) do
-    triggers = SignalTriggers.signal(site_id, bridge.name, payload)
+    triggers = SignalTriggers.signal(site_id, bridge.name, payload, words: bridge.words)
 
     :telemetry.execute([:mishka_cms, :automation_bridge, :sent], %{triggers: triggers}, %{
       name: bridge.name,
