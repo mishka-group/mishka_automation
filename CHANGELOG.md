@@ -1069,3 +1069,6 @@
   enough, also when the first one reads every answer.
 - The form of a case says when a judge is "proven" and what its "no result" means.
 - The page Coding agents shows "Find flaky tests" among its factory templates. It was only in the gallery.
+- "Finished well" on the Overview and on Runs is the share of the real runs that finished or failed, as a workflow's own
+  share. Before, a try in the sandbox, a stopped run or one that still waits lowered it.
+- "Bots on duty" on the Overview says that Automation has no bots yet. Before, it showed made-up teams and dollars.

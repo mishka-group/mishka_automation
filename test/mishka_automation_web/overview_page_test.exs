@@ -279,6 +279,9 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert failed_note(view) == "In 1 workflow, 1 still failing"
       assert value(view, "overview-band-waiting") == "1"
       assert value(view, "overview-pulse-asked") == "1"
+      assert value(view, "overview-pulse-well") == "66.7%"
+      assert has_element?(view, "[data-testid=overview-bots-none]", "Automation has no bots yet.")
+      assert Index.month_name(~D[2026-11-03]) == "November"
 
       assert href(view, "overview-band-workflows") == "/admin/dashboard/automation/workflows"
 
@@ -332,12 +335,17 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       start = RunList.since("24h", DateTime.utc_now(), RunList.zone(ctx.site.id))
       run!(ctx, ctx.failing, %{state: :failed, inserted_at: start})
       run!(ctx, ctx.healthy, %{state: :succeeded, asked: true, inserted_at: start})
+      # None of these ended for real, so none is in the share.
+      run!(ctx, ctx.healthy, %{state: :succeeded, sandbox: true})
+      run!(ctx, ctx.healthy, %{state: :running})
+      run!(ctx, ctx.healthy, %{state: :cancelled})
 
       for span <- ["24h", "7d"] do
         {:ok, %{bars: bars, runs: runs}} = Page.fetch(:pulse, ctx.admin, span)
         assert runs.failed == Enum.sum_by(bars, & &1.failed), span
         assert runs.asked == Enum.sum_by(bars, & &1.asked), span
         assert runs.failed == 2
+        assert_in_delta runs.well_share, 3 / 5, 0.001
       end
 
       view = open(ctx.admin)

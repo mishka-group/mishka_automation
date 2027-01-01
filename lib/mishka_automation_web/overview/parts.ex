@@ -8,8 +8,8 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   numbers, the floor, the pulse, the cards waiting for the reader, the lanes that need them first,
   the trust ladder, the fuel of the month and the bots on duty. Each number is a link to the page
   it comes from, filtered as it counts (`MishkaAutomationWeb.Routes`). The page reads what they
-  show (`MishkaAutomationWeb.Overview.Page`); what nothing records yet comes from
-  `MishkaAutomationWeb.Overview.Sample` and carries the "Sample" chip.
+  show (`MishkaAutomationWeb.Overview.Page`); the bots, which Automation has not yet, are a card that
+  says so.
 
   Below 640px the page is the design's phone screen: four numbers in the band, the cards waiting
   and the lanes as cards.
@@ -25,7 +25,6 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.{Components, Design, Helpers, Needs, Routes}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
-  alias MishkaAutomationWeb.Overview.Sample
   alias MishkaAutomationWeb.Templates.WorkflowChrome, as: Chrome
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Localized
@@ -1383,9 +1382,8 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   ## Bots
 
-  @doc "The bots on duty, by team: samples until Automation has bots."
-  attr(:bots, :map, required: true)
-
+  @doc "Bots on duty: a card that says there are none until Automation has bots."
+  # TODO: list the site's teams of bots, their wakes and spend once Automation has bots
   def bots(assigns) do
     assigns =
       assigns
@@ -1394,59 +1392,16 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
     ~H"""
     <section class={[@card, "p-5 max-[640px]:hidden"]} data-testid="overview-bots">
-      <h2 class={[@title, Components.space_font(), "flex flex-wrap items-center gap-2"]}>
-        {gettext("Bots on duty")}
-        <Components.sample_chip title={Sample.why(:bots)} testid="overview-bots-sample" />
-      </h2>
-      <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">{@bots.line}</div>
-      <div class="mt-3 flex flex-col">
-        <div
-          :for={team <- @bots.teams}
-          class="mk-row flex items-center gap-[11px] rounded-lg border-t border-[#f0efea] px-1.5 py-[9px]"
-          data-testid="overview-bot-team"
-        >
-          <span class={[
-            "relative flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[10px]",
-            team_class(team.tone)
-          ]}>
-            <Components.glyph name="bot" size={17} />
-            <span class={[
-              "absolute -right-[3px] -bottom-[3px] box-border h-2.5 w-2.5 rounded-full border-2 border-white",
-              (team.held? && "bg-[#e0a23a]") || "bg-[#1f9d6b]"
-            ]}></span>
-          </span>
-          <div class="min-w-0 flex-auto">
-            <div class="text-[13px] font-bold text-[#17161a]">{team.name}</div>
-            <div class="text-[11.5px] font-medium text-[#6f6d68]">{team.job}</div>
-          </div>
-          <div class="w-[78px] flex-none">
-            <div class="h-[5px] rounded-[3px] bg-[#f0efea]">
-              <div
-                class={["h-[5px] rounded-[3px]", (team.held? && "bg-[#e0a23a]") || "bg-[#5b57d6]"]}
-                style={"width: #{team.pct}%"}
-              >
-              </div>
-            </div>
-            <div class={["mt-1 text-right text-[10px] text-[#5c5a54]", Components.mono_font()]}>
-              {Sample.money(team.spent)} / ${team.cap}
-            </div>
-          </div>
-        </div>
-      </div>
-      <%!-- TODO: open the Bots page once Automation has bots; People shows the sample bots as accounts until then --%>
-      <.link
-        navigate={Routes.people_path()}
-        class="mt-2 inline-block text-xs font-extrabold whitespace-nowrap text-[#4f4bcc] no-underline"
-        data-testid="overview-bots-all"
+      <h2 class={[@title, Components.space_font()]}>{gettext("Bots on duty")}</h2>
+      <div
+        class="mt-3 rounded-xl border border-dashed border-[#dcdad3] bg-[#fcfbf9] p-3.5 text-[12px] leading-normal font-medium text-[#6f6d68]"
+        data-testid="overview-bots-none"
       >
-        {gettext("All teams")}
-      </.link>
+        {gettext(
+          "Automation has no bots yet. Their teams, who is awake and what they spend will stand here."
+        )}
+      </div>
     </section>
     """
   end
-
-  defp team_class(:info), do: "bg-[#f2f1fc] text-[#4f4bcc]"
-  defp team_class(:ok), do: "bg-[#e9f6ef] text-[#177a53]"
-  defp team_class(:warn), do: "bg-[#fbf0e3] text-[#8a5a00]"
-  defp team_class(_mute), do: "bg-[#f2f1ec] text-[#5c5a54]"
 end
