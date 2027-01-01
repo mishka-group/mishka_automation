@@ -17,9 +17,11 @@ Read in each repo's README and `mix.exs` on 2026-12-28. A list is a hint, not a 
 5. **A library of another author** has no priority. Never add one yourself: suggest it to the owner, who decides. It must be very
    good: kept up, tested, used by others, on the newest Ash or Jido 3, and clearly better than what stands above. Say in a few
    lines what it gives, what it costs and what we would do without it.
-   Taken this way: `mdex_native` (MIT, with comrak, BSD-2-Clause) for Markdown and `nimble_csv` (Apache-2.0) for CSV,
+   Taken this way: `mdex` (MIT) for Markdown, with its two parsers `mdex_pure` (Apache-2.0) and `mdex_native` (MIT, with
+   comrak, BSD-2-Clause), and `nimble_csv` (Apache-2.0) for CSV,
    [ADR 0101](adr/0101-knowledge-reads-markdown-and-csv-with-libraries.md). Read either format through
-   `MishkaAutomation.Knowledge.Parser`, never with a reader of your own.
+   `MishkaAutomation.Knowledge.Parser`, and Markdown's tree through `MishkaAutomation.Markdown`, never with a reader of your
+   own.
 
 A new dependency fits only when it works with many sites in one database (tenant and actor), and at its newest release. When one
 of these does not fit, write why in `ash.md` or `jido.md`, with the date and the version.

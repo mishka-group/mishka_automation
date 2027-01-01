@@ -57,7 +57,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
 
   alias MishkaAutomation.AI.{Call, Picture, Prompt, Step}
   alias MishkaAutomation.Engine.Lines
-  alias MishkaAutomation.{Plugins, Shapes}
+  alias MishkaAutomation.{Html, Markdown, Plugins, Shapes}
   alias MishkaAutomation.StepType.Helpers
 
   @impl MishkaAutomation.StepType
@@ -713,7 +713,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   defp whole(data, _shape, _heading), do: {:ok, data}
 
   defp bare?(text, line) when is_binary(text) and is_binary(line),
-    do: text |> String.replace(~r/<[^>]*>/, "") |> plain_line() == "" or same?(text, line)
+    do: text |> Html.words() |> plain_line() == "" or same?(text, line)
 
   defp bare?(_text, _line), do: false
 
@@ -750,16 +750,32 @@ defmodule MishkaAutomation.AI.StepType.Extract do
 
   # A text's first heading or paragraph, or its first line, and what follows it.
   defp opening(text) do
-    with nil <- Regex.run(~r/\A\s*<(h[1-6]|p)\b[^>]*>(.*?)<\/\1>\s*(.*)\z/is, text),
-         nil <- Regex.run(~r/\A\s*(\#{1,6}\s+)?([^\n]+)\s*(.*)\z/s, text) do
-      nil
+    with {:ok, page} <- Html.fragment(text),
+         [first | rest] <- Enum.drop_while(page, &(LazyHTML.to_html(&1) |> String.trim() == "")),
+         [tag] when tag in ~w(h1 h2 h3 h4 h5 h6 p) <- LazyHTML.tag(first) do
+      {LazyHTML.text(first), rest |> Enum.map_join(&LazyHTML.to_html/1) |> String.trim_leading()}
     else
-      [_text, _mark, first, rest] -> {first, rest}
+      _no_markup -> first_line(String.trim_leading(text))
     end
   end
 
+  # A heading of Markdown may take two lines: its words, and the line under them.
+  defp first_line(text) do
+    case Markdown.parse(text) do
+      {:ok, %{nodes: [%MDEx.Heading{nodes: inside, sourcepos: %{end: {last, _}}} | _rest]}} ->
+        words = for %{literal: words} <- %MDEx.Document{nodes: inside}, into: "", do: words
+        {words, after_line(text, last)}
+
+      _no_heading ->
+        {text |> String.split("\n", parts: 2) |> hd(), after_line(text, 1)}
+    end
+  end
+
+  defp after_line(text, last),
+    do: text |> String.split("\n") |> Enum.drop(last) |> Enum.join("\n") |> String.trim_leading()
+
   defp same?(first, line) do
-    said = first |> String.replace(~r/<[^>]*>/, "") |> plain_line()
+    said = first |> Html.words() |> plain_line()
     said in [plain_line(line), line |> Plug.HTML.html_escape() |> plain_line()]
   end
 

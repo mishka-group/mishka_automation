@@ -5,17 +5,18 @@
 defmodule MishkaAutomation.Knowledge.Parser.MarkdownTest do
   @moduledoc """
   The Markdown parser (`MishkaAutomation.Knowledge.Parser.Markdown`, #418): its blocks, its limits,
-  and that it reads back what `MishkaAutomation.Knowledge.Capture` writes.
+  and that it reads back what `MishkaAutomation.Knowledge.Capture` writes. Each case is read by each of MDEx's parsers
+  (`MishkaAutomation.Markdown`).
   """
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: true, parameterize: [%{reader: :native}, %{reader: :pure}]
   use ExUnitProperties
 
   doctest MishkaAutomation.Knowledge.Parser.Markdown
 
   alias MishkaAutomation.Knowledge.{Capture, Parser}
 
-  defp blocks(parser, binary) do
-    {:ok, parsed} = Parser.parse(parser, binary)
+  defp read(text, reader) do
+    {:ok, parsed} = Parser.parse(Parser.Markdown, text, %{reader: reader})
     parsed
   end
 
@@ -75,31 +76,35 @@ defmodule MishkaAutomation.Knowledge.Parser.MarkdownTest do
   defp merged([block | rest]), do: [block | merged(rest)]
   defp merged([]), do: []
 
-  test "reads headings, paragraphs, lists, a table and fenced code, the first heading the title" do
+  test "reads headings, paragraphs, lists, a table and fenced code, the first heading the title",
+       %{reader: reader} do
     parsed =
-      blocks(Parser.Markdown, """
-      # Refund policy
+      read(
+        """
+        # Refund policy
 
-      Refunds take 14 days
-      from the day we hear.
+        Refunds take 14 days
+        from the day we hear.
 
-      ## Who signs
+        ## Who signs
 
-      1. The desk
-         or its lead
-      2. The owner
+        1. The desk
+           or its lead
+        2. The owner
 
-      | Plan | Days |
-      |:---|---:|
-      | Basic | 14 |
-      | Pro | 30 |
+        | Plan | Days |
+        |:---|---:|
+        | Basic | 14 |
+        | Pro | 30 |
 
-      ```elixir
-      Refund.days(:pro)
+        ```elixir
+        Refund.days(:pro)
 
-      # a comment, not a heading
-      ```
-      """)
+        # a comment, not a heading
+        ```
+        """,
+        reader
+      )
 
     assert parsed.title == "Refund policy"
 
@@ -117,8 +122,10 @@ defmodule MishkaAutomation.Knowledge.Parser.MarkdownTest do
            ]
   end
 
-  test "a text with no first heading has no title, and an unclosed fence keeps its lines" do
-    parsed = blocks(Parser.Markdown, "Plain words.\n\n~~~\nleft open")
+  test "a text with no first heading has no title, and an unclosed fence keeps its lines", %{
+    reader: reader
+  } do
+    parsed = read("Plain words.\n\n~~~\nleft open", reader)
     assert parsed.title == nil
 
     assert parsed.blocks == [
@@ -142,15 +149,15 @@ defmodule MishkaAutomation.Knowledge.Parser.MarkdownTest do
   ]
 
   for {row, cells} <- @rows do
-    test "the table row #{row} has the cells #{inspect(cells)}" do
+    test "the table row #{row} has the cells #{inspect(cells)}", %{reader: reader} do
       text = "| A | B |\n| --- | --- |\n" <> unquote(row)
 
       assert [%{type: :table, header: ["A", "B"], rows: [unquote(cells)]}] =
-               blocks(Parser.Markdown, text).blocks
+               read(text, reader).blocks
     end
   end
 
-  test "a table written by Capture comes back with every cell whole" do
+  test "a table written by Capture comes back with every cell whole", %{reader: reader} do
     table = %{
       type: :table,
       header: ["Command", ~S(\|)],
@@ -163,13 +170,16 @@ defmodule MishkaAutomation.Knowledge.Parser.MarkdownTest do
       ]
     }
 
-    assert blocks(Parser.Markdown, Capture.markdown([table])).blocks == [table]
+    assert read(Capture.markdown([table]), reader).blocks == [table]
   end
 
-  test "a cell of several lines stays one cell of the table that Capture writes" do
-    sheet = blocks(Parser.Csv, ~s(Name,Address\nMona,"Harbour 5\nDubai"\nSara,Riyadh))
+  test "a cell of several lines stays one cell of the table that Capture writes", %{
+    reader: reader
+  } do
+    {:ok, sheet} =
+      Parser.parse(Parser.Csv, ~s(Name,Address\nMona,"Harbour 5\nDubai"\nSara,Riyadh))
 
-    assert blocks(Parser.Markdown, Capture.markdown(sheet.blocks)).blocks == [
+    assert read(Capture.markdown(sheet.blocks), reader).blocks == [
              %{
                type: :table,
                header: ["Name", "Address"],
@@ -211,9 +221,9 @@ defmodule MishkaAutomation.Knowledge.Parser.MarkdownTest do
   ]
 
   for {text, expected} <- @commonmark do
-    test "#{inspect(text)} is read as CommonMark says" do
+    test "#{inspect(text)} is read as CommonMark says", %{reader: reader} do
       found =
-        for block <- blocks(Parser.Markdown, unquote(text)).blocks do
+        for block <- read(unquote(text), reader).blocks do
           case block do
             %{type: :heading} -> {:heading, block.level, block.text}
             %{type: :code} -> {:code, block.text, block.language}
@@ -227,49 +237,52 @@ defmodule MishkaAutomation.Knowledge.Parser.MarkdownTest do
     end
   end
 
-  test "front matter is code, and the title is the heading after it" do
-    parsed = blocks(Parser.Markdown, "---\ntitle: x\ntags: [a]\n---\n\n# Tulips\n")
+  test "front matter is code, and the title is the heading after it", %{reader: reader} do
+    parsed = read("---\ntitle: x\ntags: [a]\n---\n\n# Tulips\n", reader)
     assert parsed.title == "Tulips"
 
     assert [%{type: :code, language: "yaml", text: "title: x\ntags: [a]"}, %{type: :heading}] =
              parsed.blocks
   end
 
-  test "a text over a limit of the library is read as plain text, and deep nesting is read" do
+  test "a text over a limit of the library is read as plain text, and deep nesting is read", %{
+    reader: reader
+  } do
     many = String.duplicate("|a", 5_000) <> "|\n" <> String.duplicate("|-", 5_000) <> "|\n"
     wide = many <> String.duplicate("|b|\n", 5_000)
-    assert [%{type: :paragraph, text: "|a|a" <> _}] = blocks(Parser.Markdown, wide).blocks
+    assert [%{type: :paragraph, text: "|a|a" <> _}] = read(wide, reader).blocks
 
     long = "# word\n\n" <> String.duplicate("a", 5_000_000)
-    assert [%{type: :paragraph, text: "# word"} | _] = blocks(Parser.Markdown, long).blocks
+    assert [%{type: :paragraph, text: "# word"} | _] = read(long, reader).blocks
 
     assert [%{type: :paragraph, text: "a"}] =
-             blocks(Parser.Markdown, String.duplicate(">", 50_000) <> " a").blocks
+             read(String.duplicate(">", 50_000) <> " a", reader).blocks
 
     for mark <- ["[", "*a **b ", "`", "- ", "<a href='", "<!--", "![", "\\"] do
-      assert {:ok, _parsed} = Parser.parse(Parser.Markdown, String.duplicate(mark, 50_000))
+      assert %{blocks: _read} = read(String.duplicate(mark, 50_000), reader)
     end
   end
 
-  property "blocks written by Capture are read back the same" do
+  property "blocks written by Capture are read back the same", %{reader: reader} do
     check all(blocks <- StreamData.list_of(a_block(), min_length: 1, max_length: 6)) do
       blocks = Parser.blocks(blocks, Parser.Html)
       written = Capture.markdown(blocks)
 
       # Two lists side by side are one.
-      assert merged(blocks(Parser.Markdown, written).blocks) == merged(blocks), written
+      assert merged(read(written, reader).blocks) == merged(blocks), written
     end
   end
 
-  test "a hash with no space is a paragraph, and a list after a paragraph starts its own block" do
-    assert blocks(Parser.Markdown, "#hashtag here\n- one\n- two").blocks == [
+  test "a hash with no space is a paragraph, and a list after a paragraph starts its own block",
+       %{reader: reader} do
+    assert read("#hashtag here\n- one\n- two", reader).blocks == [
              %{type: :paragraph, text: "#hashtag here"},
              %{type: :list, items: ["one", "two"]}
            ]
   end
 
-  test "bytes that are not UTF-8 are a sentence" do
+  test "bytes that are not UTF-8 are a sentence", %{reader: reader} do
     assert {:error, "The text is not UTF-8, so it cannot be read."} =
-             Parser.parse(Parser.Markdown, <<0xFF, 0xFE>>)
+             Parser.parse(Parser.Markdown, <<0xFF, 0xFE>>, %{reader: reader})
   end
 end
