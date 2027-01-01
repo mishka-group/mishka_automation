@@ -217,6 +217,12 @@ defmodule MishkaAutomationWeb.AI.Library do
       "skills" not in takes ->
         gettext("Select an AI step first. Plain automation steps take no tools or skills.")
 
+      key not in takes and not asks_a_model?(step.type) ->
+        gettext(
+          "\"{$step}\" works with its coding agent's own tools and takes skills alone. Select a step that lets a model use tools.",
+          step: step.label
+        )
+
       key not in takes ->
         gettext(
           "\"{$step}\" asks a model once and calls no tools. Select a step that lets a model use tools.",
@@ -232,6 +238,11 @@ defmodule MishkaAutomationWeb.AI.Library do
       true ->
         nil
     end
+  end
+
+  # A coding agent's step takes skills too, and is no AI step.
+  defp asks_a_model?(type) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type), do: Plugins.values(module).kind == :ai
   end
 
   # Which of tools and skills the settings of a step of `type` hold.

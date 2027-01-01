@@ -109,7 +109,8 @@ defmodule MishkaAutomationWeb.Builder.LibraryTabsTest do
       "steps" => [
         step.("Desk", "ai.agent", Map.merge(%{"prompt" => "Tidy the drafts"}, agent)),
         step.("Write", "ai.generate", %{"prompt" => "Write about it"}),
-        step.("Wait", "delay", %{"seconds" => 5})
+        step.("Wait", "delay", %{"seconds" => 5}),
+        step.("Hand", "agent.session", %{"task" => "Name a city"})
       ]
     }
 
@@ -215,7 +216,8 @@ defmodule MishkaAutomationWeb.Builder.LibraryTabsTest do
       end
     end
 
-    test "gives a skill to any AI step, a package's under its own heading, for both", ctx do
+    test "gives a skill to an AI step and a coding agent's, a package's under its own heading",
+         ctx do
       [%{slug: slug} | _more] = MishkaAutomation.Skills.plugins()
 
       for person <- ctx.people do
@@ -225,6 +227,10 @@ defmodule MishkaAutomationWeb.Builder.LibraryTabsTest do
 
         press(view, slug)
         assert %{"skills" => [^slug], "prompt" => "Write about it"} = settings(workflow, "Write")
+
+        choose(view, "Hand")
+        press(view, slug)
+        assert %{"skills" => [^slug], "task" => "Name a city"} = settings(workflow, "Hand")
       end
     end
 
@@ -259,6 +265,7 @@ defmodule MishkaAutomationWeb.Builder.LibraryTabsTest do
             {[selection: nil], "Select an AI step first, then give it tools or skills."},
             {[selection: {:node, "Wait"}], "Plain automation steps take no tools or skills."},
             {[selection: {:node, "Write"}], ~s("Write" asks a model once and calls no tools.)},
+            {[selection: {:node, "Hand"}], ~s("Hand" works with its coding agent's own tools)},
             {[selection: {:node, "Desk"}], ~s("Desk" has 40, the most a step takes.)},
             {[editable?: false], "This page only shows the workflow now"}
           ] do
