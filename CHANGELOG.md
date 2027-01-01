@@ -13,6 +13,14 @@
     stands under New. A finding's drawer leads to its check, its pack, its workflow, its step and its run.
   - An empty list says which view and which filter is empty, with a button to the next place to look.
   - A plugin's section joins one of the tabs or has a tab of its own, and `"checks:sections"` is handed the tabs too.
+- A coding agent is told the approved lessons with its task (#422), as AI steps are: those of its step, its workflow, its
+  repository, its project and the site. The step "Coding agent" has the switch "Read approved lessons", on as shipped. The
+  page of the task lists them, and a retired one is not sent any more.
+  - A lesson that came from work on a repository can be approved for "This repository": only coding agents that work on it
+    in that project are told it.
+  - Settings, Limits has "Letters of lessons a step reads" (3,000 as shipped). The nearest lessons are read first, and the
+    step's log names what was left out. Before, the newest twenty were read however long they were.
+  - A plugin may drop or reorder the lessons before they are read (`"automation:lessons:pick"`).
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
     workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other

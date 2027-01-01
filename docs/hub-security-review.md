@@ -119,6 +119,7 @@ installer's own `raised:` answer names no plugin. Every `Hook.call` of the repo 
 | `automation:step:before_run`, `automation:step:after_run` | `Engine.Hooks` | the step fails (unchanged) | the step goes on (unchanged) | `engine/step_hooks_test.exs` |
 | `automation:run:before_start` | `Engine.BeforeStart` | the start refused (unchanged) | the run starts (unchanged) | `engine/` |
 | `automation:guard:reader` | `Guard.Reader`, through the site's pipeline | it answered nothing: the model is asked, and its answer is checked | the same | `ai/outside_reader_test.exs` "that raises answers nothing" |
+| `automation:lessons:pick` | `Learning.LessonReach`, through the site's pipeline | the lessons stay as they were: each was approved by a person, and a plugin adds and rewrites none | the same | `learning/lesson_reach_test.exs` "that raises leaves the lessons as they were" |
 | `automation:step:confidence` | `Trust.Gate.sure?/3` | not sure, so the gate holds (data keeps `sure: false`) | the same | closed by its data |
 | `knowledge:item:before_index`, `knowledge:note:before_save`, `knowledge:space:before_swap` | `Knowledge.Index`, `BeforeSave`, `Embedding` | skipped or held for a person (`raised:`) | the same | closed already |
 | `hub:sign_ins` | `Hub.Auth` | no client, so unauthorized | the same | closed by its data |
