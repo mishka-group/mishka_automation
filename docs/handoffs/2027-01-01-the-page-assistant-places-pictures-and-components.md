@@ -28,5 +28,7 @@ its stages 1 to 3.
   `scenarios/assistant_other_document_test.exs`, `scenarios/assistant_new_component_test.exs`,
   `builder/pictures_test.exs`, `builder/picture_sizes_test.exs`, `builder/page_changed_test.exs`,
   `builder/fitting_test.exs`, `hub/page_parts_test.exs`, `builder/assistant_page_tab_test.exs`.
-- **Next**: eval cases for the wishes (#412).
+- **Eval cases** of the wishes are the suite "Page assistant" (`AI.Evals.PageEditor`). A new component is not among them:
+  its card would wait in the Decisions of the site.
+- **Next**: nothing of #412 but its stage 6, which stays with #402.
 - **Questions for the owner**: none.

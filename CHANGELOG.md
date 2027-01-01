@@ -139,6 +139,8 @@
   sheet by hand gets it from the assistant too, also without the permission for the library.
   An address of a picture nobody gave is refused. An agent connected to the site finds both with `media.find` and
   `components.find`. Before, the assistant could place no picture and copied a component's markup.
+- A site has a new eval suite, "Page assistant": six wishes about a page, tried on pages of their own that nobody sees
+  and that are gone afterwards. Run it by hand as a person who may change pages.
 - The page assistant makes a new component when you ask for one. It asks first, on a card that shows the component and its
   markup, in the talk and in Decisions. A component that is there is never changed.
 - The page assistant changes the menu, the header or the footer in the layout, or another page, when you ask for it. Each
