@@ -118,7 +118,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert has_element?(
              view,
              "[data-state=healthy] [data-testid=workflow-state]",
-             words("Healthy")
+             words("Not run yet")
            )
 
     assert has_element?(view, "[data-state=draft] [data-testid=workflow-cost]", words("n/a"))
@@ -1320,6 +1320,49 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view |> element("[data-role=gervaz-toast-undo]") |> render_click()
     render(view)
     assert %{"Lane 1" => :active, "Lane 2" => :active, "Lane 3" => :active} = states.()
+  end
+
+  test "a page past the last one says so, with the way to the last", ctx do
+    for n <- 1..21, do: workflow(ctx, "Workflow #{n}", false)
+    view = open(ctx.conn, @path <> "?page=99")
+    past = "[data-testid=workflows-past-last]"
+
+    assert has_element?(view, past, words("The list ends at page 2."))
+    refute has_element?(view, "[data-testid=workflows-empty]")
+
+    view |> element(past <> " button") |> render_click()
+    settled(view)
+    assert length(names(view)) == 1
+    refute has_element?(view, past)
+  end
+
+  test "a list of one project starts a new workflow in it", ctx do
+    support = create_project!(%{name: "Support"}, opts(ctx))
+
+    conn = log_in(build_conn_for_host(), ctx.admin)
+
+    project = "[id^=search-select-new-workflow-form][id$=-project_id]"
+
+    for {query, name} <- [
+          {"", "Content"},
+          {"&project=" <> support.id, "Support"},
+          {"&project=" <> Ash.UUID.generate(), "Content"}
+        ] do
+      view = open(conn, @path <> "?new=empty" <> query)
+      assert has_element?(view, "#{project} input[value='#{name}']")
+    end
+  end
+
+  test "a paused workflow's row offers no Run now, and one never run is not called healthy",
+       ctx do
+    off = workflow(ctx, "Off")
+    view = open(ctx.conn)
+    run_now = "[data-testid=workflow-row] button[title='Run now']"
+    assert has_element?(view, run_now)
+    assert has_element?(view, "[data-testid=workflow-state]", "Not run yet")
+
+    MishkaAutomation.pause_workflow!(off, %{}, opts(ctx))
+    refute has_element?(open(ctx.conn), run_now)
   end
 
   test "the selection bar offers only what fits the open view, and says how many ticked rows it hides",
@@ -2952,7 +2995,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     [cards] = doc |> LazyHTML.query("[id$=-cards]") |> LazyHTML.attribute("class")
     assert unmarked(cards) =~ "max-[640px]:grid-cols-1"
 
-    assert has_element?(view, "[data-testid=board-card-state]", words("Healthy"))
+    assert has_element?(view, "[data-testid=board-card-state]", words("Not run yet"))
     assert has_element?(view, "[data-testid=board-card-state]", words("Draft"))
 
     assert has_element?(

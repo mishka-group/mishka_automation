@@ -265,7 +265,11 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         action :run_now do
           type :event
           event "run_now"
-          visible fn record, state -> WorkflowParts.may?(record, state.current_user, :runner) end
+
+          visible fn record, state ->
+            record.shown_state != :paused and
+              WorkflowParts.may?(record, state.current_user, :runner)
+          end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Run now") end

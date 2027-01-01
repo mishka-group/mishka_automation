@@ -46,6 +46,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
 
   require Ash.Query
 
+  alias MishkaAutomation.Memory.Stats
   alias MishkaAutomation.Resources.Changes.SyncTriggers
   alias MishkaAutomation.Resources.Fragments.WorkflowStarts
   alias MishkaAutomation.{Scope, Topics, Trigger}
@@ -67,6 +68,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     {:ok,
      assign(socket,
        triggers: nil,
+       in_memory_at: nil,
        unstarted: %{},
        starts: nil,
        today: nil,
@@ -125,6 +127,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           triggers: triggers,
           unstarted: Unstarted.by_trigger(triggers, workflow.site_id),
           starts: starts(workflow, context.actor),
+          in_memory_at: in_memory_at(workflow, context.actor),
           today: SiteClock.today(workflow.site_id),
           host: Words.host(workflow.site_id),
           may?: may?(workflow, context.actor),
@@ -142,6 +145,10 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
         )
     end
   end
+
+  # A run in memory leaves no run of its own: its minute is read for a workflow that runs there alone.
+  defp in_memory_at(%{live_mode: :memory} = workflow, actor), do: Stats.last_at(workflow, actor)
+  defp in_memory_at(_durable, _actor), do: nil
 
   # What waits and what was turned away, in one read; nil when the reader may not see it.
   defp starts(workflow, actor) do
@@ -548,11 +555,11 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
             </Components.chip>
           </.head>
           <span class="text-right text-xs font-medium text-[#6f6d68]" data-testid="trigger-last">
-            {Words.last(trigger)}<br />
-            {(@rests && gettext("archived: it starts nothing")) || Words.next(trigger)}
+            {Words.last(trigger, @in_memory_at)}<br />
+            {Words.rests(@record) || Words.next(trigger)}
           </span>
           <span
-            :if={trigger.type == "manual" and is_nil(@rests)}
+            :if={trigger.type == "manual" and is_nil(Words.rests(@record))}
             class="text-right text-xs font-medium text-[#6f6d68]"
             data-testid="trigger-always-on"
           >
@@ -724,7 +731,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
             <Components.chip>{gettext("By hand")}</Components.chip>
           </.head>
           <span class="text-right text-xs font-medium text-[#6f6d68]" data-testid="trigger-by-hand-on">
-            {(@rests && gettext("archived: it starts nothing")) || gettext("always on")}
+            {Words.rests(@record) || gettext("always on")}
           </span>
         </div>
         <div class={[

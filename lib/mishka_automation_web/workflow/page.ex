@@ -841,7 +841,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp state_look(%{shown_state: :running, going_count: 0, latest_run: %{state: :held}}),
     do: Design.run_state(:held)
 
-  defp state_look(%{shown_state: state}), do: Design.workflow_state(state || :paused)
+  defp state_look(%{shown_state: :archived}), do: Design.workflow_state(:archived)
+  defp state_look(workflow), do: WorkflowParts.state(workflow)
 
   defp refused_words(:skip, workflow),
     do:
@@ -959,8 +960,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     missing? = is_binary(workflow.needs_text)
 
     %{
-      kind: healthy_kind(run, missing?),
-      title: healthy_title(run, missing?),
+      kind: healthy_kind(run, missing? or WorkflowParts.never_ran?(workflow)),
+      title: healthy_title(run, missing? or WorkflowParts.never_ran?(workflow)),
       text: Enum.join(stopped_why(run) ++ [counted(workflow)], " ")
     }
   end
@@ -1181,8 +1182,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   # A run a person stopped, by saying no to its card or by pressing Stop, is neither well nor failed.
   # While something is missing, the banner over this one says what waits, so this one only tells of
-  # the last run and never says "Healthy" under it.
-  defp healthy_kind(%{shown_state: state}, _missing?) when state in [:warned, :stopped], do: state
+  # the last run and never says "Healthy" under it; nor does it of a workflow that never ran.
+  defp healthy_kind(%{shown_state: state}, _plain?) when state in [:warned, :stopped], do: state
   defp healthy_kind(_run, true), do: :last_run
   defp healthy_kind(_run, false), do: :healthy
 
