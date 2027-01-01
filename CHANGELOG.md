@@ -14,6 +14,12 @@
   - An empty list says which view and which filter is empty, with a button to the next place to look.
   - A plugin's section joins one of the tabs or has a tab of its own, and `"checks:sections"` is handed the tabs too.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
+  - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
+    workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other
+    files when they need them. A task keeps its version to the end, and its page names it. Before, only AI steps
+    took skills.
+  - The Audit says when a step names a skill that is not on the site or has no live version, and holds the publish.
+    Before, the run failed at that step.
   - A run knows which of its values somebody outside the site wrote: a webhook, a sent form, a visitor's comment, an
     issue, a page it read. Its page and the card in Decisions say so, with who wrote it when that is known ("This step
     read words from outside the site: Nina, through "Read an issue""), and the next workflow it starts knows it too. A

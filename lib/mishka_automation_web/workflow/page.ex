@@ -530,6 +530,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         tool: tool_of(step),
         ai: ai_of(step),
         agent: agent_of(step),
+        skills: skills_of(step),
         note: step["note"],
         error: error_of(workflow.latest_run, step["id"], :error),
         output: error_of(workflow.latest_run, step["id"], :output)
@@ -553,6 +554,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     do: if(step_kind(type) == :ai, do: settings)
 
   defp ai_of(_step), do: nil
+
+  # The skills a step names, for its model or for its coding agent.
+  defp skills_of(%{"settings" => %{"skills" => names}}) when is_list(names), do: names
+  defp skills_of(_step), do: []
 
   # The coding agent a step gives its work to, by name.
   defp agent_of(%{"type" => "agent.session"} = step), do: agent_name(step["settings"]["agent"])

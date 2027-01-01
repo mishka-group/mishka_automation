@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.AI.Builder.SkillsSetup do
   @moduledoc """
   The Skills chip of an AI step in the Builder (#266): the skills its model may load
-  (`MishkaAutomationWeb.AI.Inspector.Picks`), saved as they are changed. It writes the step's
+  (`MishkaAutomationWeb.Builder.Picks`), saved as they are changed. It writes the step's
   `skills` and nothing else.
   """
   use Ash.Resource, domain: MishkaAutomation.AI.Builder, extensions: [MishkaGervaz.Resource]
@@ -14,7 +14,7 @@ defmodule MishkaAutomation.AI.Builder.SkillsSetup do
   @behaviour MishkaAutomation.Builder.SetupForm
 
   alias MishkaAutomation.Builder.{AskSetup, SetupForm, Typed}
-  alias MishkaAutomationWeb.AI.Inspector.Picks
+  alias MishkaAutomationWeb.Builder.Picks
 
   mishka_gervaz do
     form do

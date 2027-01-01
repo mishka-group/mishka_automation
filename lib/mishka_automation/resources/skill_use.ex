@@ -12,8 +12,8 @@ defmodule MishkaAutomation.SkillUse do
   the skill the model asked for, `tokens` what the skill added to the call.
 
   One row a skill for each step's visit, written again by the same key when the step's call is
-  asked once more (its typed answer did not fit): `:record`, the AI step's own
-  (`MishkaAutomation.AI.Skills`). The counts of the Library (steps that used it, the share of
+  asked once more (its typed answer did not fit): `:record`, the step's own
+  (`MishkaAutomation.Skills.Uses`), of an AI step and of a coding agent's. The counts of the Library (steps that used it, the share of
   their runs that loaded it) are aggregates over these rows, of the reader's site
   (`MishkaAutomation.Skills.library/2`). Read by whoever reads runs or the Library; it goes with
   its run. Each is announced on `automation:skill_use:[<site_id>:]recorded`.
@@ -35,7 +35,7 @@ defmodule MishkaAutomation.SkillUse do
     "admin:dashboard:automation:library",
     "admin:api:automation:library"
   ]
-  @system [:record, :counts]
+  @system [:record, :file_read, :counts]
 
   postgres do
     table "mishka_automation_skill_uses"
@@ -91,6 +91,22 @@ defmodule MishkaAutomation.SkillUse do
       upsert_fields [:version, :state, :files_read, :tokens]
       upsert_condition expr(upsert_conflict(:tokens) > tokens)
     end
+
+    update :file_read do
+      description "Adds one file of the skill that was read, once, with its tokens: a coding agent's own, which reads them one by one."
+      accept []
+      argument :path, :string, allow_nil?: false
+      argument :more, :integer, allow_nil?: false
+      change filter(expr(fragment("NOT (? = ANY(?))", ^arg(:path), files_read)))
+
+      change atomic_update(
+               :files_read,
+               expr(fragment("array_append(?, ?)", files_read, ^arg(:path))),
+               cast_atomic?: false
+             )
+
+      change atomic_update(:tokens, expr(tokens + ^arg(:more)))
+    end
   end
 
   policies do
@@ -117,6 +133,7 @@ defmodule MishkaAutomation.SkillUse do
     prefix "automation:skill_use"
 
     publish :record, [[nil, :site_id], "recorded"]
+    publish :file_read, [[nil, :site_id], "recorded"]
   end
 
   multitenancy do
