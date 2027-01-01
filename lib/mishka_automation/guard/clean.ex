@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Guard.Clean do
     * `:unknown`, what a step is given: an answer of another site does not say what it is. With no tag HTML knows, no
       comment and nothing hidden in it, it is no HTML and stays as it was typed, `Map<K, V>` too. Any other is read as
       HTML, except for what Markdown shows as written: a block of code between fences and an address in `<...>`. One
-      inside a comment or a hidden element goes with it, and a whole HTML page has no blocks.
+      inside a comment or a hidden element goes with it, and a page that starts with its doctype has no blocks.
 
   This makes a text shorter and plainer. It is not what holds a run: the marks do.
   """
@@ -57,6 +57,8 @@ defmodule MishkaAutomation.Guard.Clean do
   @last "\u{E002}"
   @signs ["\u{E000}", "\u{E001}", @last]
   @names_at_once 200
+  # CommonMark's kind of an HTML block that a declaration such as `<!doctype html>` opens.
+  @declaration 4
   @kept ~r/\x{E000}(\d+)\x{E001}/u
   @keys ~r/\b(?:sk-[A-Za-z0-9_-]{16,}|(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{20,}|xox[abeprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,})|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)/s
 
@@ -182,7 +184,7 @@ defmodule MishkaAutomation.Guard.Clean do
           do: span(node, starts)
 
     written =
-      if Enum.any?(nodes, &page?/1),
+      if Enum.any?(nodes, &match?(%MDEx.HtmlBlock{block_type: @declaration}, &1)),
         do: [],
         else: Enum.flat_map(nodes, &written(&1, text, starts))
 
@@ -200,11 +202,6 @@ defmodule MishkaAutomation.Guard.Clean do
       {:error, _not_read} -> []
     end
   end
-
-  defp page?(%kind{literal: markup}) when kind in [MDEx.HtmlBlock, MDEx.HtmlInline],
-    do: markup |> String.downcase() |> String.contains?(["<!doctype", "<html"])
-
-  defp page?(_node), do: false
 
   # A closed block of code, as whole lines, and an address in <...>. Markdown reads no address in a block of HTML, so
   # its text is asked as one line, which is no such block.
