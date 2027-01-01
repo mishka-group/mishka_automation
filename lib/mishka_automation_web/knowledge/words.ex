@@ -90,6 +90,7 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
   @spec scope_name(atom()) :: String.t()
   def scope_name(:site), do: gettext("Site")
   def scope_name(:project), do: gettext("Project")
+  def scope_name(:repository), do: gettext("Repository")
   def scope_name(:workflow), do: gettext("Workflow")
   def scope_name(:run), do: gettext("Run")
   def scope_name(:step), do: gettext("Step")
@@ -98,7 +99,7 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
 
   @doc """
   Where a note reaches, in a line: "Site · <site>", "Project · <project>", "Workflow ·
-  <workflow>", "Run · <workflow>", "Step · <step>" or "Yours alone". Reads only what the note
+  <workflow>", "Repository · <repository>", "Run · <workflow>", "Step · <step>" or "Yours alone". Reads only what the note
   carries (its project and workflow loaded) and the site's cached name.
   """
   @spec scope_line(map()) :: String.t()
@@ -109,6 +110,7 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
   def scope_line(%{scope: scope} = note) when scope in [:workflow, :run],
     do: with_name(scope, name(note, :workflow))
 
+  def scope_line(%{scope: :repository} = note), do: with_name(:repository, note.about_repository)
   def scope_line(%{scope: :step} = note), do: with_name(:step, note.step_id)
   def scope_line(_note), do: gettext("Site")
 

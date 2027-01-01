@@ -16,7 +16,7 @@ defmodule MishkaAutomation.AI.Evals.Fingerprint do
 
   alias MishkaAutomation.AI.Evals.Worst
   alias MishkaAutomation.Evals.Comparison
-  alias MishkaAutomation.Knowledge.StepNotes
+  alias MishkaAutomation.Learning.LessonReach
   alias MishkaAutomation.{Shapes, Skills}
 
   @doc """
@@ -26,9 +26,7 @@ defmodule MishkaAutomation.AI.Evals.Fingerprint do
   @spec of(Worst.steps(), map()) :: %{optional(String.t()) => String.t()}
   def of(steps, workflow) do
     skills = skills(steps, workflow.site_id)
-
-    lessons =
-      StepNotes.lessons_in_reach(workflow, for(step <- steps, lessons?(step), do: step.id))
+    lessons = lessons(Enum.filter(steps, &lessons?/1), workflow)
 
     Map.new(steps, fn step ->
       {step.id,
@@ -72,5 +70,25 @@ defmodule MishkaAutomation.AI.Evals.Fingerprint do
   defp pinned(_step), do: []
 
   defp lessons?(%{settings: %{notes: %{lessons: false}}}), do: false
+  defp lessons?(%{settings: %{lessons: on?}}), do: on? != false
   defp lessons?(%{settings: settings}), do: is_map_key(settings, :notes)
+
+  # Which ones and in which order, as each step is given them: with no text, and as the system reads them.
+  defp lessons(steps, workflow) do
+    steps
+    |> Enum.map(
+      &%{
+        site_id: workflow.site_id,
+        project_id: workflow.project_id,
+        workflow_id: workflow.id,
+        step_id: &1.id,
+        repository: Map.get(&1.settings, :repository)
+      }
+    )
+    |> LessonReach.in_reach_of(authorize?: false)
+    |> Enum.zip_with(steps, fn found, step ->
+      {step.id, Enum.map(found.read, &{&1.note_id, &1.version})}
+    end)
+    |> Map.new()
+  end
 end

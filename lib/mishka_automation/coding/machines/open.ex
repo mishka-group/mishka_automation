@@ -179,13 +179,12 @@ defmodule MishkaAutomation.Coding.Machines.Open do
   cannot start an agent runs only checks, so it takes none. One query.
   """
   @spec projects(String.t()) :: [String.t()]
-  def projects(site_id) do
-    site_id
-    |> machines()
-    |> Enum.filter(&takes?/1)
-    |> Enum.flat_map(& &1.project_ids)
-    |> Enum.uniq()
-  end
+  def projects(site_id), do: site_id |> takers() |> Enum.concat() |> Enum.uniq()
+
+  @doc "The projects of each paired machine of `site_id` that takes tasks, a list a machine (`projects/1`). One query."
+  @spec takers(String.t()) :: [[String.t()]]
+  def takers(site_id),
+    do: site_id |> machines() |> Enum.filter(&takes?/1) |> Enum.map(& &1.project_ids)
 
   defp takes?(%{kind: :server} = machine), do: match?({:ok, _ready}, Ready.of(machine))
   defp takes?(_machine), do: true

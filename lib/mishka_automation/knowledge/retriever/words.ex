@@ -71,7 +71,7 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
   alias MishkaAutomation.Knowledge.Language
   alias MishkaCmsCore.Runtime.Languages
 
-  @scopes [:step, :run, :workflow, :project, :site, :personal]
+  @scopes [:step, :run, :workflow, :repository, :project, :site, :personal]
   @candidates 4
 
   @impl true
@@ -173,12 +173,13 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
   defp looked([]), do: nil
   defp looked([first | _rest]), do: @scopes |> Enum.zip(first.calculations.looked) |> Map.new()
 
-  # The matches of each scope over every match: six counts of one window of no order, which
+  # The matches of each scope over every match: seven counts of one window of no order, which
   # Postgres counts in one pass.
   defp looked_window do
     expr(
       fragment(
-        "ARRAY[count(*) FILTER (WHERE ? = 'step') OVER (), count(*) FILTER (WHERE ? = 'run') OVER (), count(*) FILTER (WHERE ? = 'workflow') OVER (), count(*) FILTER (WHERE ? = 'project') OVER (), count(*) FILTER (WHERE ? = 'site') OVER (), count(*) FILTER (WHERE ? = 'personal') OVER ()]",
+        "ARRAY[count(*) FILTER (WHERE ? = 'step') OVER (), count(*) FILTER (WHERE ? = 'run') OVER (), count(*) FILTER (WHERE ? = 'workflow') OVER (), count(*) FILTER (WHERE ? = 'repository') OVER (), count(*) FILTER (WHERE ? = 'project') OVER (), count(*) FILTER (WHERE ? = 'site') OVER (), count(*) FILTER (WHERE ? = 'personal') OVER ()]",
+        scope,
         scope,
         scope,
         scope,

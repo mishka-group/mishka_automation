@@ -352,7 +352,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
     do: changeset
 
   defp project_people(%{valid?: true} = changeset, scope, %{kind: :shared}, actor)
-       when scope in [:project, :workflow, :run, :step] do
+       when scope in [:project, :repository, :workflow, :run, :step] do
     project_id = Changeset.get_attribute(changeset, :project_id)
 
     case is_nil(project_id) or KnowledgeReach.wide?(actor) or

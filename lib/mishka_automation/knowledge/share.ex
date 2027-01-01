@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Knowledge.Share do
   ## The ladder
 
   A note's place is its memory and its scope, narrow to wide: `:personal` (its owner alone),
-  `:step`, `:run`, `:workflow`, `:project`, `:site`. A note that waits for a person
+  `:step`, `:run`, `:workflow`, `:repository`, `:project`, `:site`. A note that waits for a person
   (`:needs_approval`) is found by nobody: its place in a request is `:held`, below them all.
 
   The places a note may ask for (`targets/3`) are those wider than its own whose ids it carries:
@@ -20,7 +20,8 @@ defmodule MishkaAutomation.Knowledge.Share do
 
   **A lesson** (#338) also reaches "This step": the step whose answer was judged, in every run of its
   workflow. Its step and its workflow are what it is about (`about_step_id`, `about_workflow_id`),
-  which it carries wherever it is.
+  which it carries wherever it is. One that came from work on a repository reaches "This repository"
+  too (`about_repository`): the coding tasks of its project on it, and no AI step.
 
   A person who decides picks any place up to the one asked, never wider (`options/5`); a request
   to move to another memory offers that place alone. A lesson asks for its project, and may be let
@@ -55,8 +56,8 @@ defmodule MishkaAutomation.Knowledge.Share do
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaInstaller.Event.Hook
 
-  @ladder [:personal, :step, :run, :workflow, :project, :site]
-  @offered [:step, :run, :workflow, :project, :site]
+  @ladder [:personal, :step, :run, :workflow, :repository, :project, :site]
+  @offered [:step, :run, :workflow, :repository, :project, :site]
   @sharers [
     "admin:dashboard:automation:knowledge:share",
     "admin:api:automation:knowledge:share"
@@ -136,6 +137,12 @@ defmodule MishkaAutomation.Knowledge.Share do
   defp target(%{workflow_id: id}, %{kind: kind} = memory, :workflow, _site)
        when kind != :personal and is_binary(id),
        do: %{scope: :workflow, memory_id: memory.id}
+
+  defp target(%{kind: :lesson, about_repository: name} = note, memory, :repository, site)
+       when is_binary(name) do
+    with %{} = project <- target(note, memory, :project, site),
+         do: %{project | scope: :repository}
+  end
 
   defp target(_note, %{kind: :project} = memory, :project, _site),
     do: %{scope: :project, memory_id: memory.id}
@@ -245,8 +252,12 @@ defmodule MishkaAutomation.Knowledge.Share do
 
     ids =
       case {scope, memory} do
-        {:project, %{kind: :project, project_id: project_id}} -> %{ids | project_id: project_id}
-        _other -> ids
+        {scope, %{kind: :project, project_id: project_id}}
+        when scope in [:project, :repository] ->
+          %{ids | project_id: project_id}
+
+        _other ->
+          ids
       end
 
     owner_id = if scope == :personal, do: note.owner_id
@@ -306,11 +317,12 @@ defmodule MishkaAutomation.Knowledge.Share do
 
   ## Words
 
-  @doc "A place as the Ask form names it: This step, This run, The workflow, The project, The whole site."
+  @doc "A place as the Ask form names it: This step, This run, The workflow, This repository, The project, The whole site."
   @spec ask_name(atom()) :: String.t()
   def ask_name(:step), do: gettext("This step")
   def ask_name(:run), do: gettext("This run")
   def ask_name(:workflow), do: gettext("The workflow")
+  def ask_name(:repository), do: gettext("This repository")
   def ask_name(:project), do: gettext("The project")
   def ask_name(_site), do: gettext("The whole site")
 
@@ -319,18 +331,23 @@ defmodule MishkaAutomation.Knowledge.Share do
   def ask_line(:step), do: gettext("The step it was said of, in every run.")
   def ask_line(:run), do: gettext("Later steps of the same run.")
   def ask_line(:workflow), do: gettext("Every run of its workflow.")
+
+  def ask_line(:repository),
+    do: gettext("Every coding agent that works on it in this project, and no other step.")
+
   def ask_line(:project), do: gettext("Every workflow and bot of its project.")
   def ask_line(_site), do: gettext("Every workflow and bot of the site.")
 
   @doc """
-  A place as the Approve form names it: Only its owner, One step, One run, One workflow, The
-  project, The whole site. A held note of a notebook asks for its owner alone.
+  A place as the Approve form names it: Only its owner, One step, One run, One workflow, One
+  repository, The project, The whole site. A held note of a notebook asks for its owner alone.
   """
   @spec approve_name(atom()) :: String.t()
   def approve_name(:personal), do: gettext("Only its owner")
   def approve_name(:step), do: gettext("One step")
   def approve_name(:run), do: gettext("One run")
   def approve_name(:workflow), do: gettext("One workflow")
+  def approve_name(:repository), do: gettext("One repository")
   def approve_name(:project), do: gettext("The project")
   def approve_name(_site), do: gettext("The whole site")
 
@@ -340,11 +357,15 @@ defmodule MishkaAutomation.Knowledge.Share do
   def approve_line(:step), do: gettext("Only its own step of the run.")
   def approve_line(:run), do: gettext("Only the later steps of its run.")
   def approve_line(:workflow), do: gettext("Only the runs of its workflow.")
+
+  def approve_line(:repository),
+    do: gettext("Only the coding agents that work on it in this project.")
+
   def approve_line(:project), do: gettext("Every workflow and bot of its project.")
   def approve_line(_site), do: gettext("Every workflow and bot of the site.")
 
   @doc """
-  Who reads a place, in a sentence: only its owner, its step, its run, its workflow, the project,
+  Who reads a place, in a sentence: only its owner, its step, its run, its workflow, its repository, the project,
   everyone on this site.
   """
   @spec shared_with(atom()) :: String.t()
@@ -352,6 +373,7 @@ defmodule MishkaAutomation.Knowledge.Share do
   def shared_with(:step), do: gettext("its step")
   def shared_with(:run), do: gettext("its run")
   def shared_with(:workflow), do: gettext("its workflow")
+  def shared_with(:repository), do: gettext("its repository")
   def shared_with(:project), do: gettext("the project")
   def shared_with(_site), do: gettext("everyone on this site")
 
