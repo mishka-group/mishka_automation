@@ -44,6 +44,35 @@ defmodule MishkaAutomation.Markdown do
          do: {:ok, %MDEx.Document{nodes: nodes, sourcepos: place}}
   end
 
+  @doc ~S"""
+  The settings a text has over it between two lines of `---`, as they are written, and the text under them; `:none` when it
+  starts with none. Line ends of Windows are read as the others.
+
+      iex> MishkaAutomation.Markdown.front("---\nname: tone\n---\n\nWrite.")
+      {:ok, "name: tone", "Write."}
+      iex> MishkaAutomation.Markdown.front("Write.\n\n---\n\nMore.")
+      :none
+  """
+  @spec front(String.t()) :: {:ok, String.t(), String.t()} | :none
+  def front(text) do
+    text = String.replace(text, "\r\n", "\n")
+
+    with {:ok, %{nodes: [%MDEx.FrontMatter{literal: front} | _text]}} <- parse(text),
+         true <- String.starts_with?(text, front) do
+      settings =
+        front
+        |> String.trim()
+        |> String.replace_prefix("---", "")
+        |> String.replace_suffix("---", "")
+        |> String.replace_prefix("\n", "")
+        |> String.replace_suffix("\n", "")
+
+      {:ok, settings, String.replace_prefix(text, front, "")}
+    else
+      _none -> :none
+    end
+  end
+
   @doc "The parser the app env names."
   @spec parser() :: parser()
   def parser,
