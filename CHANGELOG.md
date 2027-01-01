@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- People are named by their name in every people picker and filter: two of one name on a site are "Name" and
+  "Name (2)", and a master also reads where another of the name is. The search still finds a person by address.
+- People: the Project box lists the projects a person may see.
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
 - A role picked under "Add people" of a project is gone after its drawer was closed with Discard.
 - The Overview says what it counts: today's share is of the runs that ended, as the pulse's is, a spend under a dollar
