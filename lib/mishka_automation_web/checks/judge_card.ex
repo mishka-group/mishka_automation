@@ -9,9 +9,9 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
   marked answers for, how many good ones it accepted and how many bad ones it caught, and what it still
   needs before its word may stop anything (`MishkaAutomation.Evals.Bench`).
 
-  A section of Checks and learning (`MishkaAutomationWeb.Checks.Section`). "Change"
+  A section of the tab Checks (`MishkaAutomationWeb.Checks.Section`), one site's own. "Change"
   (`MishkaAutomation.Evals.Page.JudgeForm`) shows for a person who may set both the models and Automation's
-  settings. A judge is one site's, so on All sites it asks for one.
+  settings.
 
   ## Test ids
 
@@ -48,6 +48,10 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
   @spec topics(String.t()) :: [String.t()]
   def topics(site_id), do: Topics.evals(site_id) ++ ["automation:model_job:#{site_id}:created"]
 
+  @doc "A judge is one site's."
+  @spec one_site?() :: true
+  def one_site?, do: true
+
   @impl true
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
 
@@ -60,7 +64,6 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
     {:ok, new_socket}
   end
 
-  defp may?(%{site_id: nil}), do: false
   defp may?(%{actor: actor}), do: holds?(actor, "admin:dashboard:automation:settings")
 
   # The marked answers are of any workflow of the site, so they are read as their suite is
@@ -71,7 +74,6 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
     do: AccessPermissions.match?(actor, %{}, permissions: [permission])
 
   defp first(%{assigns: %{started?: true}} = socket), do: socket
-  defp first(%{assigns: %{context: %{site_id: nil}}} = socket), do: socket
 
   defp first(socket) do
     case connected?(socket) do
@@ -81,8 +83,6 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
   end
 
   defp read(%{assigns: %{context: %{site_id: site_id}}}), do: fn -> Bench.of(site_id) end
-
-  defp heard(%{assigns: %{context: %{site_id: nil}}} = socket, _message), do: socket
 
   defp heard(%{assigns: %{context: %{site_id: site_id}}} = socket, {:moved, topics}) do
     case Section.moved?(topics, topics(site_id)) do
@@ -170,10 +170,7 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
           target={@myself}
           testid="checks-judge-error"
         />
-        <p :if={is_nil(@context.site_id)} class="mb-0 mt-3.5 text-[12.5px] font-medium text-[#6f6d68]">
-          {gettext("A judge is one site's. Pick its site in the head to see it.")}
-        </p>
-        <div :if={!@failed? and @context.site_id} aria-busy={is_nil(@bench) && "true"}>
+        <div :if={!@failed?} aria-busy={is_nil(@bench) && "true"}>
           <div class="mt-3.5 grid grid-cols-[minmax(0,1fr)_34px_minmax(0,1fr)] items-center gap-2">
             <.model
               label={gettext("Writer")}

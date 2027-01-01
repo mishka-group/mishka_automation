@@ -454,18 +454,8 @@ defmodule MishkaAutomation.Evals.Packs do
 
   def used(keys, site_id) do
     aggregates =
-      for {key, index} <- Enum.with_index(keys) do
-        has = JSON.encode!(%{steps: [%{checks: [%{check: key(key)}]}]})
-
-        query =
-          Ash.Query.filter(
-            Workflow,
-            fragment("? @> (?::text)::jsonb", draft, ^has) or
-              fragment("? @> (?::text)::jsonb", live_version.definition, ^has)
-          )
-
-        {Reads.key(:pack, index), :count, query: query}
-      end
+      for {key, index} <- Enum.with_index(keys),
+          do: {Reads.key(:pack, index), :count, query: using(Workflow, key)}
 
     counts =
       Workflow
@@ -476,6 +466,64 @@ defmodule MishkaAutomation.Evals.Packs do
         into: %{},
         do: {key, counts[Reads.key(:pack, index)] || 0}
   end
+
+  # The workflows of `query` that use the pack `key`, live or in their draft.
+  defp using(query, key) do
+    has = JSON.encode!(%{steps: [%{checks: [%{check: key(key)}]}]})
+
+    Ash.Query.filter(
+      query,
+      fragment("? @> (?::text)::jsonb", draft, ^has) or
+        fragment("? @> (?::text)::jsonb", live_version.definition, ^has)
+    )
+  end
+
+  @typedoc "A workflow that uses a pack: each step that does, with its profile, and whether only its draft does."
+  @type user :: %{
+          id: String.t(),
+          name: String.t(),
+          steps: [%{name: String.t(), profile: atom()}],
+          draft?: boolean()
+        }
+
+  @doc """
+  The first `most` workflows by name that `used/2` counts for the pack `key` and `actor` may read, and
+  whether there are more. Two queries: the workflows and their live versions.
+  """
+  @spec users(String.t(), map(), String.t(), pos_integer()) :: %{rows: [user()], more?: boolean()}
+  def users(key, actor, site_id, most) do
+    action = if Scope.master?(actor), do: :read_any, else: :read
+
+    {rows, more} =
+      Workflow
+      |> Ash.Query.for_read(action, %{}, Scope.opts(actor, site_id))
+      |> Ash.Query.filter(site_id == ^site_id and is_nil(archived_at))
+      |> using(key)
+      |> Ash.Query.select([:id, :name, :draft])
+      |> Ash.Query.load(live_version: [:definition])
+      |> Ash.Query.sort(name: :asc, id: :asc)
+      |> Ash.Query.limit(most + 1)
+      |> Ash.read!()
+      |> Enum.split(most)
+
+    %{rows: Enum.map(rows, &user(&1, key)), more?: more != []}
+  end
+
+  defp user(%{id: id, name: name, draft: draft, live_version: live}, key) do
+    case steps(live && live.definition, key) do
+      [] -> %{id: id, name: name, steps: steps(draft, key), draft?: true}
+      steps -> %{id: id, name: name, steps: steps, draft?: false}
+    end
+  end
+
+  defp steps(%{"steps" => steps}, key) when is_list(steps) do
+    for %{"checks" => checks} = step <- steps,
+        line <- List.wrap(checks),
+        {^key, profile} <- [named(line)],
+        do: %{name: step["name"] || step["id"], profile: Profile.named(profile)}
+  end
+
+  defp steps(_none, _key), do: []
 
   @doc """
   The packs offered to the workflow `workflow_id` of `site_id`: a pack a site made may be for some

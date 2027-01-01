@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Finding do
   It is over (`state: :over`) once its work has it no more (`:fixed`), a person let the run go on with
   it (`:let_through`) or stopped the run (`:stopped`). What a person marked as known of a run's own
   work stays known, with why, who and when, also after the run: only a finding nobody judged ends with
-  it.
+  it. One that is over is kept, so Checks and learning still says what was repaired.
 
   Only the engine writes one (`note`, `MishkaAutomation.Evals.Findings`), never of a sandbox run. Who may
   read its workflow reads it, and who may publish that workflow marks it. A run's own goes with the run.
@@ -102,6 +102,8 @@ defmodule MishkaAutomation.Finding do
       index [:site_id, :seen, :last_at], where: "state = 'open'", all_tenants?: true
       index [:last_run_id, :step_id], all_tenants?: true
       index [:site_id, :subject], all_tenants?: true
+      index [:site_id, :last_at], all_tenants?: true
+      index [:site_id, :check_name, :last_at], all_tenants?: true
       index [:run_id], where: "run_id IS NOT NULL", all_tenants?: true
       index [:workflow_id], all_tenants?: true
       index [:known_by_id], where: "known_by_id IS NOT NULL", all_tenants?: true
@@ -123,19 +125,21 @@ defmodule MishkaAutomation.Finding do
     end
 
     read :rows do
-      description "The findings that stand, the newest first, a page at a time: the table of Checks and learning."
-      argument :seen, :atom, constraints: [one_of: [:new, :known]]
+      description "What the checks found, the newest first, a page at a time: the table of Checks and learning. Those that stand, or by `seen` the `new` and `known` ones of them, the `fixed` ones, or `any`, over ones too."
+      argument :seen, :atom, constraints: [one_of: [:new, :known, :fixed, :any]]
       argument :check, :string, constraints: [max_length: 160]
+      argument :pack, :string, constraints: [max_length: 120]
       argument :workflow_id, :uuid
       pagination offset?: true, countable: true, default_limit: 20, required?: false
       prepare MishkaAutomation.Resources.Preparations.FindingRows
     end
 
     read :master_rows do
-      description "The findings of every site that stand, the newest first, a page at a time: a master on All sites."
+      description "What the checks of every site found, the newest first, a page at a time, by `seen` as `rows`: a master on All sites."
       multitenancy :bypass
-      argument :seen, :atom, constraints: [one_of: [:new, :known]]
+      argument :seen, :atom, constraints: [one_of: [:new, :known, :fixed, :any]]
       argument :check, :string, constraints: [max_length: 160]
+      argument :pack, :string, constraints: [max_length: 120]
       argument :workflow_id, :uuid
       validate {TenantContext, require_master: true}
       pagination offset?: true, countable: true, default_limit: 20, required?: false
