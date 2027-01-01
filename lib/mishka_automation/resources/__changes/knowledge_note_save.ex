@@ -48,6 +48,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   it, and asks to reach the project (`origin: :lesson`): its writer answered a card of the project's
   run, so they need no place among the project's people.
 
+  A lesson that an agent or a run writes in any other way, or whose words one changes, waits too, whatever its
+  memory says: no step follows a lesson a person did not read (ADR 0107).
+
   An edit given no text keeps the text of the version it replaces, so changing only the title,
   the summary, the tags or the end date still keeps a new version.
 
@@ -162,7 +165,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
         |> Ash.read_one(tenant: tenant(changeset), authorize?: false)
         |> case do
           {:ok, %{text: text}} ->
-            Changeset.set_argument(changeset, :text, text)
+            changeset
+            |> Changeset.set_argument(:text, text)
+            |> Changeset.put_context(:same_text, true)
 
           _none ->
             Changeset.add_error(changeset, field: :text, message: gettext("Write the text."))
@@ -565,7 +570,19 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   defp passed(%{context: %{lesson: true}} = changeset, memory, _actor),
     do: held(changeset, gettext("A lesson waits for a person."), memory)
 
-  defp passed(changeset, memory, actor), do: changeset |> kept() |> narrowed(memory, actor)
+  defp passed(changeset, memory, actor) do
+    case nobodys_lesson?(changeset) do
+      true -> held(changeset, gettext("A lesson waits for a person."), memory)
+      false -> changeset |> kept() |> narrowed(memory, actor)
+    end
+  end
+
+  # Whoever works in a lesson's reach follows it, so its words are always a person's yes. One's own is in no reach.
+  defp nobodys_lesson?(changeset) do
+    Changeset.get_attribute(changeset, :kind) == :lesson and
+      Changeset.get_attribute(changeset, :scope) != :personal and not by_hand?(changeset) and
+      (changeset.context[:same_text] != true or Changeset.changing_attribute?(changeset, :title))
+  end
 
   defp kept(%{action_type: :update, data: %{state: :old, held_reason: reason}} = changeset)
        when is_binary(reason),
@@ -583,12 +600,12 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
     |> lesson_asks(memory)
   end
 
-  # A lesson asks for its project's workflows, and says the draft it came from; any other held
+  # A lesson asks for its project's workflows, its repository or its step, and says what it came from; any other held
   # note asks for its own place (`KnowledgeNoteHeld`).
   defp lesson_asks(%{context: %{lesson: true}} = changeset, memory) do
     Changeset.put_context(changeset, :share_asked, %{
       origin: :lesson,
-      to_scope: :project,
+      to_scope: Changeset.get_argument(changeset, :asks),
       to_memory_id: memory.id,
       why: Changeset.get_attribute(changeset, :source)
     })

@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
 
     * `step: :old`, "Mark it old": the note turns old with the reason (`old_reason`, `old_at`);
     * `step: :fresh`, "Mark it fresh": an old note is fresh again, its reason cleared; one that
-      waited for a person when it was marked old waits again, so nobody gets round their yes;
+      waited for a person when it was marked old waits again, so nobody gets round their yes. So does a
+      lesson that an agent or a run brings back, here and with `:back`: a person had put it away;
     * `step: :archived`, "Archive": the reason goes into the history (the archive itself is the
       destroy's `AshArchival`), and its open share request ends with its card;
     * `step: :back`, "Bring it back": an archived note returns to the state it had: old with its
@@ -52,10 +53,13 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
   end
 
   defp stepped(changeset, :fresh, _actor) do
+    state = back_to(%{changeset.data | old_at: nil})
+
     changeset
-    |> AshStateMachine.transition_state(back_to(%{changeset.data | old_at: nil}))
+    |> AshStateMachine.transition_state(by_whom(changeset, state))
     |> Changeset.force_change_attribute(:old_reason, nil)
     |> Changeset.force_change_attribute(:old_at, nil)
+    |> waits(state)
   end
 
   defp stepped(changeset, :archived, _actor),
@@ -63,9 +67,12 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
       Changeset.after_action(changeset, fn _changeset, note -> KnowledgeNoteHeld.close(note) end)
 
   defp stepped(changeset, :back, _actor) do
+    state = back_to(changeset.data)
+
     changeset
     |> Changeset.force_change_attribute(:archived_at, nil)
-    |> Changeset.force_change_attribute(:state, back_to(changeset.data))
+    |> Changeset.force_change_attribute(:state, by_whom(changeset, state))
+    |> waits(state)
   end
 
   defp stepped(changeset, :mine, actor) do
@@ -89,6 +96,26 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
   defp stepped(changeset, :moved, actor), do: NoteMove.moved(changeset, actor)
   defp stepped(changeset, :placed, actor), do: NoteMove.placed(changeset, actor)
 
+  defp by_whom(%{data: %{kind: :lesson, scope: scope}} = changeset, :fresh)
+       when scope != :personal,
+       do: if(KnowledgeNoteSave.by_hand?(changeset), do: :fresh, else: :needs_approval)
+
+  defp by_whom(_changeset, state), do: state
+
+  defp waits(changeset, state) do
+    case by_whom(changeset, state) do
+      ^state ->
+        changeset
+
+      :needs_approval ->
+        Changeset.force_change_attribute(
+          changeset,
+          :held_reason,
+          gettext("A lesson waits for a person.")
+        )
+    end
+  end
+
   defp back_to(%{old_at: %DateTime{}}), do: :old
   defp back_to(%{held_reason: reason}) when is_binary(reason), do: :needs_approval
   defp back_to(_note), do: :fresh
@@ -106,6 +133,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
       %{
         "what" => Atom.to_string(step),
         "why" => Changeset.get_argument(changeset, :why),
+        "replaced_by" => changeset.context[:replaced_by],
         "by_id" => actor && Map.get(actor, :id),
         "at" => DateTime.to_iso8601(DateTime.utc_now())
       }

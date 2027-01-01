@@ -239,7 +239,7 @@ defmodule MishkaAutomation.Coding.Tasks.LessonsTest do
     drain()
     [task] = tasks(ctx)
     # What a step with a repository and its connection makes.
-    Ash.Seed.update!(task, %{repository: "octo/shop"})
+    Ash.Seed.update!(task, %{repository: "octo/shop", repository_key: "github.com/octo/shop"})
 
     [card] =
       Ash.read!(Wait, tenant: ctx.site.id, authorize?: false) |> Enum.filter(&(&1.state == :open))
@@ -259,9 +259,9 @@ defmodule MishkaAutomation.Coding.Tasks.LessonsTest do
              |> Enum.filter(&(&1.kind == :lesson))
 
     assert {note.about_step_id, note.about_repository, note.added_in_run_id} ==
-             {"ask", "octo/shop", run.id}
+             {"ask", "github.com/octo/shop", run.id}
 
-    assert %{name: "octo/shop"} =
+    assert %{name: "github.com/octo/shop"} =
              Enum.find(
                MishkaAutomation.Learning.Lessons.places(note, admin),
                &(&1.scope == :repository)

@@ -335,7 +335,7 @@ defmodule MishkaAutomation.KnowledgeNote do
     end
 
     create :learn do
-      description "Keeps what reviewers said as a lesson of its workflow that waits for a person, and asks to share it with the project: a decision card's answer's own, or the night's proposal (`MishkaAutomation.Knowledge.Lesson`)."
+      description "Keeps what reviewers said as a lesson of its workflow that waits for a person, and asks to share it with the project: a decision card's answer's own, the night's proposal or what came of a repair (`MishkaAutomation.Knowledge.Lesson`). It asks for the place `asks`."
 
       accept [
         :memory_id,
@@ -348,12 +348,21 @@ defmodule MishkaAutomation.KnowledgeNote do
         :about_workflow_id,
         :about_step_id,
         :about_ask_id,
-        :about_repository
+        :about_repository,
+        :writer_model,
+        :replaces_id
       ]
 
       argument :text, :string, allow_nil?: false, constraints: [max_length: 200_000]
+
+      argument :asks, :atom,
+        default: :project,
+        constraints: [one_of: [:step, :repository, :project]]
+
       change set_attribute(:kind, :lesson)
       change set_attribute(:scope, :workflow)
+      # Work no workflow started is its project's.
+      change set_attribute(:scope, :project), where: absent(:workflow_id)
       change {KnowledgeNoteSave, lesson: true}
       change KnowledgeNoteItem
     end
@@ -793,9 +802,16 @@ defmodule MishkaAutomation.KnowledgeNote do
 
     attribute :about_repository, :string do
       public? true
+      constraints max_length: 500
+
+      description "For a lesson that came from work on a repository, that repository with its code host, such as `github.com/owner/name` (`repository_key` of `MishkaAutomation.CodingTask`)."
+    end
+
+    attribute :writer_model, :string do
+      public? true
       constraints max_length: 200
 
-      description "For a lesson that came from work on a repository, that repository (`owner/name`, as `MishkaAutomation.CodingTask` names it)."
+      description "For a lesson the lesson writer wrote, the model it was (`MishkaAutomation.Learning.Writer`); none for a person's own words."
     end
 
     attribute :from_card_ids, {:array, :uuid} do
@@ -879,6 +895,13 @@ defmodule MishkaAutomation.KnowledgeNote do
     has_many :reads, MishkaAutomation.KnowledgeRead,
       destination_attribute: :note_id,
       public?: true
+
+    has_many :lesson_evidence, MishkaAutomation.LessonEvidence do
+      destination_attribute :note_id
+      sort inserted_at: :desc
+      public? true
+      description "For a lesson, what it rests on."
+    end
 
     has_one :current_version, MishkaAutomation.KnowledgeNoteVersion do
       destination_attribute :note_id
