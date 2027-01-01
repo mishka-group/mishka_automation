@@ -25,15 +25,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Helpers do
   def pick(value, allowed, default), do: if(value in allowed, do: value, else: default)
 
   @doc """
-  The id a parameter holds, in the form the database keeps; `nil` when it is no id.
+  The id a parameter holds, in the form the database keeps; `nil` when it is no id. A name of sixteen
+  letters is none either: to Ecto it is the sixteen bytes of one.
 
       iex> MishkaAutomationWeb.Live.Admin.Dashboard.Helpers.uuid("not an id")
+      nil
+      iex> MishkaAutomationWeb.Live.Admin.Dashboard.Helpers.uuid("mail-of-the-shop")
       nil
       iex> MishkaAutomationWeb.Live.Admin.Dashboard.Helpers.uuid("3F2504E0-4F89-11D3-9A0C-0305E82C3301")
       "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
   """
   @spec uuid(term()) :: String.t() | nil
-  def uuid(value) when is_binary(value) do
+  def uuid(value) when is_binary(value) and byte_size(value) != 16 do
     case Ecto.UUID.cast(value) do
       {:ok, id} -> id
       :error -> nil

@@ -33,6 +33,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.HelpersTest do
 
     test "text that is no id, and anything that is no text, gives nil" do
       assert Helpers.uuid("not an id") == nil
+      assert Helpers.uuid("mail-of-the-shop") == nil
       assert Helpers.uuid("") == nil
       assert Helpers.uuid(nil) == nil
       assert Helpers.uuid(12) == nil
