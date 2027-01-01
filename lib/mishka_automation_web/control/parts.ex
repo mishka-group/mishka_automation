@@ -30,7 +30,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
   alias MishkaAutomationWeb.Control.MapZoom
   alias MishkaAutomationWeb.Control.Trace
-  alias MishkaAutomationWeb.RecordSite
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
@@ -1715,11 +1714,8 @@ defmodule MishkaAutomationWeb.Control.Parts do
     >
       <span class="text-[13px] font-semibold text-[#17161a]">{gettext("This run is not here")}</span>
       <span class="text-xs font-medium text-[#6f6d68]">
-        {RecordSite.why(
-          @user,
-          gettext(
-            "It may have been deleted, it belongs to a project you cannot see, or it was a try, which is not kept once its page is closed."
-          )
+        {gettext(
+          "It may have been deleted, it belongs to a project you cannot see, or it was a try, which is not kept once its page is closed."
         )}
       </span>
       <span class="flex-auto"></span>
@@ -1789,6 +1785,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           ]}>
             {@trace.title}
           </div>
+          <Components.site_label :if={@trace[:site]} name={@trace.site} class="mt-1" />
           <div class={["mt-1 text-[11px] text-[#5c5a54]", Components.mono_font()]}>{@line}</div>
           <div class="mt-3 flex flex-col gap-2.5">
             <.phone_span :for={row <- @trace.rows} row={row} />
@@ -1835,6 +1832,11 @@ defmodule MishkaAutomationWeb.Control.Parts do
             ></span>
             {@pill.label}
           </span>
+          <Components.site_label
+            :if={@trace[:site]}
+            name={@trace.site}
+            testid="control-trace-site"
+          />
           <Components.sandbox_tag :if={@trace.sandbox?} testid="control-trace-sandbox" />
           <span class="flex-auto"></span>
           <Components.action_button

@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Control.Map do
     * Uses: the site's model providers that are on (the three with the most calls today, the rest
       behind a "more" box), the skills of its Library, Knowledge (the notes runs read today), the
       servers behind the MCP hub
-      (the site's outside servers by health, then the CMS's own sources of tools,
+      (the outside servers by health, on All sites each with its site, then the CMS's own sources of tools,
       `MishkaAutomationWeb.Control.Page.hub_servers/1`), and the site's connections, by health.
     * Guarded by: the cards waiting for a person, the trust levels and the requests to go up, the
       people of the projects, the budgets, the evals (the share of the cases that pass), and the
@@ -283,7 +283,7 @@ defmodule MishkaAutomationWeb.Control.Map do
       live: state in [:run, :wait],
       note: workflow.project,
       rows:
-        site_row(site_names, Map.get(workflow, :site_id)) ++
+        site_row(site_names[Map.get(workflow, :site_id)]) ++
           [
             {gettext("State"), Design.workflow_state(workflow.state).label},
             {gettext("Level"), "#{workflow.level} · #{String.downcase(level.rule, :default)}"},
@@ -299,12 +299,8 @@ defmodule MishkaAutomationWeb.Control.Map do
     }
   end
 
-  defp site_row(site_names, site_id) do
-    case Map.get(site_names, site_id) do
-      nil -> []
-      name -> [{gettext("Site"), name}]
-    end
-  end
+  defp site_row(nil), do: []
+  defp site_row(name), do: [{gettext("Site"), name}]
 
   defp workflow_state(:failing), do: :fail
   defp workflow_state(:waiting), do: :wait
@@ -405,14 +401,40 @@ defmodule MishkaAutomationWeb.Control.Map do
     providers ++ servers ++ library ++ connections(data.connections)
   end
 
-  defp models(nil), do: [no_provider(gettext("Pick a site to see its providers."))]
-
   defp models([]),
     do: [no_provider(gettext("No model provider is connected yet, so no AI step can run."))]
 
   defp models(providers) do
     {shown, left} = Enum.split(providers, @providers)
     Enum.map(shown, &provider_box/1) ++ more_providers(length(left))
+  end
+
+  # On All sites one box a kind of provider, with how many sites have it.
+  defp provider_box(%{sites: sites} = kind) do
+    calls = kind.calls && OverviewParts.number(kind.calls)
+
+    on_sites =
+      gettext(
+        ".input {$count :number}\n.match $count\none {{on 1 site}}\n* {{on {$count} sites}}",
+        count: sites
+      )
+
+    %Box{
+      id: "prov:" <> kind.id,
+      col: 3,
+      grp: gettext("Models"),
+      kind: gettext("Model provider"),
+      name: kind.name,
+      n: calls,
+      sub: on_sites,
+      state: :ok,
+      note: gettext("Answers the AI steps. Counted over every site."),
+      rows:
+        [{gettext("Sites"), Localized.number(sites)}] ++
+          if(calls, do: [{gettext("Calls today"), calls}], else: []),
+      href: Routes.settings_path("models"),
+      opens: gettext("the models")
+    }
   end
 
   defp provider_box(provider) do
@@ -464,7 +486,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         more: true,
         slim: true,
         state: :ok,
-        note: gettext("The site's other model providers."),
+        note: gettext("The other model providers."),
         href: Routes.settings_path("models"),
         opens: gettext("the models")
       }
@@ -502,10 +524,12 @@ defmodule MishkaAutomationWeb.Control.Map do
       slim: true,
       state: server_state(server.health),
       note: gettext("An outside server whose tools the hub hands on."),
-      rows: [
-        {gettext("Tools"), Localized.number(server.tools)},
-        {gettext("Health"), health_text(server.health)}
-      ],
+      rows:
+        site_row(server[:site]) ++
+          [
+            {gettext("Tools"), Localized.number(server.tools)},
+            {gettext("Health"), health_text(server.health)}
+          ],
       href: Routes.hub_server_path(server.id),
       opens: gettext("its page")
     }

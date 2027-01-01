@@ -17,8 +17,8 @@ defmodule MishkaAutomationWeb.Control.MapTest do
   @states %{healthy: 0, running: 0, waiting: 0, failing: 0, paused: 0, draft: 0}
   @kinds [:schedule, :event, :webhook, :chat, :signal, :manual]
 
-  test "the model providers: three, the rest behind a more box; on All sites none is one site's" do
-    assert "prov" in drawn(%{models: nil})
+  test "the model providers: three, the rest behind a more box; with none, a box that says so" do
+    assert "prov" in drawn(%{models: []})
 
     for {count, more} <- [{0, nil}, {1, nil}, {3, nil}, {4, "+1 more"}] do
       models =

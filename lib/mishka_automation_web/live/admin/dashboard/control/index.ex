@@ -95,7 +95,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, RecordSite, Routes, UIAdapter}
   alias MishkaAutomationWeb.Control.{Alerts, Export, LineFacts, MapZoom, Memory, Page, Parts}
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
   alias MishkaAutomationWeb.Control.{ReceiptParts, Receipts, ReceiptTrace, Trace}
@@ -113,7 +113,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.control_room")}}
   )
 
-  on_mount({MishkaAutomationWeb.RecordSite, :trace})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   @read_event [:mishka_cms, :automation_control, :read]
@@ -415,7 +414,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     new_socket =
       case socket.assigns.filters.trace == run_id do
         true ->
-          trace = Trace.build(read)
+          site = RecordSite.whose(socket.assigns.current_user, read.run.site_id)
+          trace = read |> Trace.build() |> Map.put(:site, site)
           :telemetry.execute(@trace_event, %{spans: length(trace.rows)}, %{run_id: run_id})
           assign(socket, trace: trace, trace_read: read)
 
@@ -655,9 +655,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   end
 
   defp start_trace(socket, run_id) do
-    user = socket.assigns.current_user
+    reader = RecordSite.reader(socket.assigns.current_user)
 
-    MishkaGervaz.Messages.start_async(socket, :trace, fn -> {run_id, Page.trace(user, run_id)} end)
+    MishkaGervaz.Messages.start_async(socket, :trace, fn ->
+      {run_id, Page.trace(reader, run_id)}
+    end)
   end
 
   ## Reading the trace of a receipt
@@ -672,12 +674,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   end
 
   defp start_rtrace(socket, receipt_id) do
-    %{current_user: user, zone: zone, sites: sites} = socket.assigns
+    %{current_user: user, zone: zone} = socket.assigns
 
     MishkaGervaz.Messages.start_async(socket, :rtrace, fn ->
-      case Receipts.trace(user, receipt_id) do
+      case user |> RecordSite.reader() |> Receipts.trace(receipt_id) do
         {:ok, receipt} ->
-          site = row_site(receipt.site_id, sites)
+          site = RecordSite.whose(user, receipt.site_id)
 
           {receipt_id,
            {:ok, ReceiptTrace.build(receipt, zone, site: site, link: Links.link(receipt, user))}}
@@ -1329,8 +1331,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   defp calls_note(out, calls),
     do: gettext("{$out}, {$tokens}", out: out_note(out), tokens: tokens_note(calls))
 
-  defp out_note(%{out: out, limit: nil}), do: gettext("{$count} out now", count: out)
-
   defp out_note(%{out: out, limit: limit}),
     do: gettext("{$count} of {$limit} out now", count: out, limit: limit)
 
@@ -1343,21 +1343,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   defp spend_spark(%{spend: spend}),
     do: Enum.map(spend, &(&1 |> Decimal.mult(100) |> Decimal.to_float()))
 
-  defp running_note(running, %{at_once: at_once, busy: busy}, %{all_sites: false})
-       when is_integer(at_once),
-       do:
-         gettext(
-           ".input {$count :number}\n.match $count\none {{1 run, {$busy} of {$at_once} places in use}}\n* {{{$count} runs, {$busy} of {$at_once} places in use}}",
-           busy: busy,
-           at_once: at_once,
-           count: running
-         )
-
-  defp running_note(_running, %{held: held}, _assigns),
+  defp running_note(running, %{at_once: at_once, busy: busy}, %{all_sites: true}),
     do:
       gettext(
-        ".input {$count :number}\n.match $count\none {{1 waits for a free place}}\n* {{{$count} wait for a free place}}",
-        count: held
+        ".input {$count :number}\n.match $count\none {{1 run, {$busy} of {$at_once} places in use on every site}}\n* {{{$count} runs, {$busy} of {$at_once} places in use on every site}}",
+        busy: busy,
+        at_once: at_once,
+        count: running
+      )
+
+  defp running_note(running, %{at_once: at_once, busy: busy}, _assigns),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 run, {$busy} of {$at_once} places in use}}\n* {{{$count} runs, {$busy} of {$at_once} places in use}}",
+        busy: busy,
+        at_once: at_once,
+        count: running
       )
 
   defp waiting_note(%{waiting: 0}), do: gettext("All answered")

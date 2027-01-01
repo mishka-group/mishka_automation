@@ -265,8 +265,12 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert %{n: nil, rows: []} = nodes.(Page.read(reader))[box], "no numbers without usage"
 
       every = Page.read(create_admin("models-map@example.com"))
-      assert every.models == nil
-      assert %{n: "—"} = nodes.(every)["prov"]
+      assert [%{id: kind, sites: 1}] = every.models
+      assert kind == to_string(provider.kind)
+      assert %{n: n} = nodes.(every)["prov:" <> kind]
+
+      assert n != "—",
+             "on All sites a provider is drawn by its kind, with the calls of every site"
     end
 
     test "two providers of one kind keep their own calls, and the fourth waits behind a box",
@@ -356,7 +360,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert id == down.id
 
       nodes = Map.new(ControlMap.graph(read).nodes, &{&1.id, &1})
-      assert %{state: :fail, n: "2"} = nodes["srv:out:tracker"]
+      assert %{state: :fail, n: "2"} = nodes["srv:out:" <> down.id]
       refute Enum.any?(Map.keys(nodes), &(&1 in ["srv:github", "srv:shop"]))
 
       view = open(ctx.admin)
@@ -368,7 +372,9 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       master = create_user_with_permissions!(["admin:dashboard:*"])
       every = Page.read(%{master | site_id: nil})
       assert every.tool_calls.count == 4
-      assert Enum.all?(every.hub_servers, &is_nil(&1.id))
+      assert [%{id: id, site: site_name} | cms] = every.hub_servers
+      assert {id, site_name} == {down.id, ctx.site.name}
+      assert Enum.all?(cms, &is_nil(&1.id))
     end
 
     @tag :capture_log
@@ -505,6 +511,26 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       view |> element("[data-testid=control-trace-gone-close]") |> render_click()
       assert_patch(view, @path)
       refute has_element?(view, "[data-testid=control-trace-gone]")
+    end
+
+    test "the map of every site asks as many queries with five sites as with two", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      connect = fn site, admin -> AI.provider!(AI.stand_in!(), actor: admin, tenant: site.id) end
+      admin_of = &create_user_with_permissions!(["*"], site_id: &1.id)
+      connect.(ctx.site, ctx.admin)
+      connect.(ctx.other, admin_of.(ctx.other))
+      read = fn -> {Page.models(master), Page.hub_servers(master), Page.pulse(master).at_once} end
+
+      {{[%{sites: 2}], _servers, two_places}, two} = queries(read)
+
+      for _n <- 1..3 do
+        site = create_site!()
+        connect.(site, admin_of.(site))
+      end
+
+      {{[%{sites: 5}], _servers, places}, five} = queries(read)
+      assert length(five) == length(two)
+      assert places > two_places, "the places are those of every site"
     end
 
     test "a master reads every site on All sites, and one once it is picked", ctx do

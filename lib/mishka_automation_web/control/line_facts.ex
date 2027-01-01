@@ -80,8 +80,8 @@ defmodule MishkaAutomationWeb.Control.LineFacts do
       of_kind(Log.source_of(line.kind), line)
   end
 
-  defp named({"provider", "" <> slug}, %{meta: meta}, _viewer),
-    do: [{meta["model"], Routes.provider_path(slug), "spark"}]
+  defp named({"provider", "" <> slug}, %{meta: meta, site_id: site_id}, _viewer),
+    do: [{meta["model"], Routes.provider_path(slug, nil, site_id), "spark"}]
 
   defp named({"tool", "" <> tool}, line, _viewer),
     do: [{tool, Routes.tool_path(tool, nil, line.site_id), "plug"}]

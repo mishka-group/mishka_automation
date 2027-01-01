@@ -89,7 +89,7 @@ defmodule MishkaAutomation.Spend.Alert do
           ),
         icon: "hero-banknotes",
         severity: :error,
-        link: Routes.provider_path(provider.slug, "limits"),
+        link: Routes.provider_path(provider.slug, "limits", site_id),
         source: "mishka_automation",
         metadata: %{"provider_id" => provider.id}
       },

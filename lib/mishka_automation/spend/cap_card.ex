@@ -65,7 +65,7 @@ defmodule MishkaAutomation.Spend.CapCard do
       "chips" => [plain("default", gettext_noop("Model provider"), [])],
       "form" => form("integer", %{"min" => Decimal.to_integer(cap) + 1, "max" => 100_000}),
       "provider_id" => provider.id,
-      "link" => Routes.provider_path(provider.slug, "limits")
+      "link" => Routes.provider_path(provider.slug, "limits", site_id)
     })
   end
 

@@ -831,6 +831,34 @@ defmodule MishkaAutomation.Spend.Page do
     Map.new(indexed, fn {%{id: id}, index} -> {id, sums[Reads.key(:provider, index)] || 0} end)
   end
 
+  @doc """
+  Today's model calls by kind of provider (`kinds`, the keys of the providers' plugins), every site's counted
+  together: a master on All sites. One query on the day lines, none for no kind.
+  """
+  @spec kind_calls([String.t()], map(), DateTime.t()) :: %{String.t() => non_neg_integer()}
+  def kind_calls(kinds, master, now \\ DateTime.utc_now())
+  def kind_calls([], _master, _now), do: %{}
+
+  def kind_calls(kinds, master, now) do
+    indexed = Enum.with_index(kinds)
+    today = Spend.today(nil, now)
+
+    sums =
+      UsageDay
+      |> reader(nil, master)
+      |> Ash.Query.filter(kind == :model and day == ^today)
+      |> Ash.aggregate(
+        Enum.map(indexed, fn {key, index} ->
+          of_kind = Ash.Query.filter(UsageDay, provider == ^key)
+          {Reads.key(:provider, index), :sum, field: :calls, query: of_kind}
+        end),
+        Spend.as_system(nil, master)
+      )
+      |> Reads.counted()
+
+    Map.new(indexed, fn {key, index} -> {key, sums[Reads.key(:provider, index)] || 0} end)
+  end
+
   @typedoc """
   The numbers of Settings' Models and providers part: each job's calls today (by job key), the
   model calls of the last 7 days, the input tokens read from the cache and every input token of

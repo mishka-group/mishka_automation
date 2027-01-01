@@ -60,25 +60,40 @@ defmodule MishkaAutomationWeb.Control.Page do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
+  require Ash.Sort
 
-  alias MishkaAutomation.{Alert, ConnectionCall, HubCall, HubServer, People, ProjectMember, Run}
+  alias MishkaAutomation.{Alert, ConnectionCall, HubCall, HubServer, ModelProvider, People}
   alias MishkaAutomation.Alert.{OnReceipts, Watch}
   alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Engine.{Lane, Limits, QueueTime}
   alias MishkaAutomation.Evals.{Findings, Overview}
   alias MishkaAutomation.Helpers.Reads
-  alias MishkaAutomation.{Receipt, RunEvent, Scope, StepCheck, StepRun, Wait, Workflow}
+
+  alias MishkaAutomation.{
+    Plugins,
+    ProjectMember,
+    Receipt,
+    Run,
+    RunEvent,
+    Scope,
+    StepCheck,
+    StepRun,
+    Wait,
+    Workflow
+  }
+
   alias MishkaAutomation.Resources.Checks.ReceiptReader
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Settings.{Defaults, Features, Providers}
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.Control.Machines
-  alias MishkaAutomationWeb.{Design, SidebarMenu}
+  alias MishkaAutomationWeb.{Design, Helpers, SidebarMenu}
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.States.SiteState
 
+  @servers 4
   @spans 12
   @span 10
   @bars 60
@@ -169,12 +184,33 @@ defmodule MishkaAutomationWeb.Control.Page do
   @doc """
   The model providers of the site that are connected and on, as the map's Uses column draws them,
   the ones with the most calls today first: `%{id:, name:, sub:, kind:, models:, row_id:, calls:}`, `calls`
-  nil for a reader who may not read usage. Nil on All sites, where a provider is one site's. The
+  nil for a reader who may not read usage. The
   providers' two queries (`MishkaAutomation.Settings.Providers.connected/1`) and one for their calls.
+
+  On All sites one for each kind of provider that is connected anywhere, with `sites`, how many sites have
+  it, and its calls on all of them: one query for the sites and one for the calls, however many sites.
   """
-  @spec models(map(), DateTime.t()) :: [map()] | nil
+  @spec models(map(), DateTime.t()) :: [map()]
   def models(user, now \\ DateTime.utc_now())
-  def models(%{site_id: nil}, _now), do: nil
+
+  def models(%{site_id: nil} = master, now) do
+    modules = Plugins.all(:model_providers)
+    counts = sites_with(modules, master)
+    shown = for module <- modules, (counts[Plugins.key(module)] || 0) > 0, do: module
+
+    calls =
+      spend(
+        master,
+        fn _every_site, master, now ->
+          shown |> Enum.map(&Plugins.key/1) |> SpendPage.kind_calls(master, now)
+        end,
+        now
+      )
+
+    shown
+    |> Enum.map(&kind(&1, counts, calls))
+    |> Enum.sort_by(&{&1.calls || 0, &1.sites}, :desc)
+  end
 
   def models(%{site_id: site_id} = user, now) do
     providers =
@@ -203,6 +239,51 @@ defmodule MishkaAutomationWeb.Control.Page do
     |> Enum.sort_by(&(&1.calls || 0), :desc)
   end
 
+  defp kind(module, counts, calls) do
+    key = Plugins.key(module)
+    %{id: key, name: module.info().label, sites: counts[key], calls: calls && calls[key]}
+  end
+
+  # How many sites have a connected provider of each kind that is on, by the same rule as a provider's
+  # state (`MishkaAutomation.Resources.Calculations.ModelProviderState`).
+  defp sites_with(modules, master) do
+    indexed = Enum.with_index(modules)
+
+    counted =
+      ModelProvider
+      |> Ash.Query.for_read(:master_read, %{}, actor: master, authorize?: false)
+      |> Ash.Query.unset([:sort, :load])
+      |> Ash.aggregate(
+        Enum.map(indexed, fn {module, index} ->
+          {Reads.key(:kind, index), :count,
+           field: :site_id, uniq?: true, query: connected(module)}
+        end),
+        actor: master,
+        authorize?: false
+      )
+      |> Reads.counted()
+
+    Map.new(indexed, fn {module, index} ->
+      {Plugins.key(module), counted[Reads.key(:kind, index)] || 0}
+    end)
+  end
+
+  defp connected(module) do
+    %{needs: needs, base_url: base_url} = Plugins.values(module)
+    key = Plugins.key(module)
+
+    ModelProvider
+    |> Ash.Query.filter(kind == ^key and is_nil(turned_off_at))
+    |> with_key(needs in [:key, :both])
+    |> with_address(needs in [:address, :both] and is_nil(base_url))
+  end
+
+  defp with_key(query, false), do: query
+  defp with_key(query, true), do: Ash.Query.filter(query, key_count > 0)
+
+  defp with_address(query, false), do: query
+  defp with_address(query, true), do: Ash.Query.filter(query, not is_nil(base_url))
+
   ## The runs of the last two minutes
 
   @doc """
@@ -211,7 +292,8 @@ defmodule MishkaAutomationWeb.Control.Page do
   flight at the end of each span), `:last_minute` (started in the last 60 seconds), `:busy` (queued
   or running, sandbox runs aside, as the site's runs-at-once limit counts them), `:held` (waiting
   for a free place), `:needing` (waiting, to start or at a step, for a tool that is off or another
-  thing they can't run without), and `:at_once`, the site's limit (nil on All sites). One aggregate read.
+  thing they can't run without), and `:at_once`, the site's limit, on All sites the limits of every active
+  site together. One aggregate read.
   """
   @spec pulse(map(), DateTime.t()) :: map()
   def pulse(user, now \\ DateTime.utc_now()) do
@@ -251,7 +333,7 @@ defmodule MishkaAutomationWeb.Control.Page do
       busy: got(counts, :busy),
       held: got(counts, :held),
       needing: got(counts, :needing),
-      at_once: at_once(user.site_id)
+      at_once: places(user.site_id, &Defaults.at_once/1)
     }
   end
 
@@ -291,22 +373,23 @@ defmodule MishkaAutomationWeb.Control.Page do
     )
   end
 
-  defp at_once(site_id) when is_binary(site_id),
-    do: Defaults.at_once(site_id)
+  # The limit `limit` answers for a site, or those of every active site together: from memory, no query.
+  defp places(site_id, limit) when is_binary(site_id), do: limit.(site_id)
 
-  defp at_once(_every_site), do: nil
+  defp places(_every_site, limit),
+    do: %{active: true} |> SiteState.stream() |> Enum.sum_by(&limit.(&1.id))
 
   ## The model calls that are out
 
-  # `:out` the steps that wait for a model now, of `:limit`, the site's "Model calls at once" (nil on All
-  # sites), and `:behind` how long the first one in line waits for a place on a server.
+  # `:out` the steps that wait for a model now, of `:limit`, the site's "Model calls at once" (on All
+  # sites every active site's together), and `:behind` how long the first one in line waits for a place on a server.
   defp calls_out(site_id, user, now) do
     opts = [actor: user, tenant: site_id, authorize?: false]
     {read, _hub} = call_reads(site_id)
 
     %{
       out: :call |> Limits.out(now) |> Ash.Query.for_read(read, %{}, opts) |> Ash.count!(opts),
-      limit: site_id && Defaults.calls_at_once(site_id),
+      limit: places(site_id, &Defaults.calls_at_once/1),
       behind: QueueTime.behind(Lane.calls(), now)
     }
   end
@@ -381,8 +464,8 @@ defmodule MishkaAutomationWeb.Control.Page do
   the site's outside servers (`MishkaAutomation.HubServer`, removed ones aside) first, each with
   its id, name, tools and `health`, then the CMS's own sources of tools as the hub page lists them
   (`MishkaAutomation.Hub.Page.Facts.servers/2`, `health` `:healthy`, `:some_off` or `:off`), the
-  most tools first. One read on a site; on All sites the CMS's own only, with no query, since an
-  outside server is one site's.
+  most tools first. One read; on All sites the outside servers are every site's, the ones that do not
+  answer first, each with its site's name (`site`).
   """
   @spec hub_servers(map()) :: [map()]
   def hub_servers(user) do
@@ -401,26 +484,25 @@ defmodule MishkaAutomationWeb.Control.Page do
         }
       end
 
-    user.site_id
+    user
     |> outside_servers()
     |> Kernel.++(inside)
-    |> Enum.take(4)
+    |> Enum.take(@servers)
   end
 
-  defp outside_servers(nil), do: []
-
-  defp outside_servers(site_id) do
-    HubServer
-    |> Ash.Query.for_read(:live, %{}, tenant: site_id, authorize?: false)
-    |> Ash.Query.select([:id, :name, :prefix, :health, :tools])
-    |> Ash.Query.sort(name: :asc)
+  defp outside_servers(user) do
+    user
+    |> servers_read()
+    |> Ash.Query.select([:id, :name, :health, :tools])
+    |> Ash.Query.limit(@servers)
     |> Ash.read()
     |> case do
       {:ok, servers} ->
         for server <- servers,
             do: %{
-              key: server.prefix,
+              key: server.id,
               id: server.id,
+              site: Helpers.site_name(server),
               name: server.name,
               tools: length(server.tools || []),
               health: server.health
@@ -429,6 +511,22 @@ defmodule MishkaAutomationWeb.Control.Page do
       {:error, _error} ->
         []
     end
+  end
+
+  defp servers_read(%{site_id: nil} = master) do
+    quiet_first = Ash.Sort.expr_sort(health == :unreachable, :boolean)
+
+    HubServer
+    |> Ash.Query.for_read(:master_hub_list, %{}, actor: master, authorize?: false)
+    |> Ash.Query.unset([:sort, :load])
+    |> Ash.Query.load(site: [:name])
+    |> Ash.Query.sort([{quiet_first, :desc}, {:name, :asc}, {:id, :asc}])
+  end
+
+  defp servers_read(%{site_id: site_id}) do
+    HubServer
+    |> Ash.Query.for_read(:live, %{}, tenant: site_id, authorize?: false)
+    |> Ash.Query.sort(name: :asc)
   end
 
   ## The cards
