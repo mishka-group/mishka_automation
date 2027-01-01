@@ -495,6 +495,8 @@ defmodule MishkaAutomation do
     end
 
     resource MishkaAutomation.PromptShadowAnswer
+    resource MishkaAutomation.LessonEvidence
+    resource MishkaAutomation.LessonReview
 
     resource MishkaAutomation.VersionShare do
       define :start_share, action: :start, args: [:workflow_id]

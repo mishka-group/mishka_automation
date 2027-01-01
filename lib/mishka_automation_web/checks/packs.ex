@@ -47,7 +47,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
 
   alias MishkaAutomation.{CheckPack, Scope, Topics}
   alias MishkaAutomation.Coding.Checks
-  alias MishkaAutomation.Evals.{CheckHealth, PackGates, Packs, Profile}
+  alias MishkaAutomation.Evals.{CheckHealth, PackGates, PackRule, Packs, Profile}
   alias MishkaAutomation.Evals.Findings, as: FindingRows
   alias MishkaAutomation.Evals.Page.{PackCheckForm, PackForm}
   alias MishkaAutomationWeb.Checks.{Find, Findings, FormWindow, PackDrawer, Section, Words}
@@ -310,14 +310,30 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   end
 
   defp heard(socket, {:answer, "pack_off", %{"key" => key, "reason" => reason}}),
-    do: changed(socket, key, &Scope.update(&1, :switch_off, %{reason: reason}, &2), :off)
+    do:
+      together(
+        socket,
+        key,
+        pack(socket, key),
+        {:switch_off, :ask_switch_off},
+        %{reason: reason},
+        :off
+      )
 
   defp heard(socket, {:answer, "pack_remove", %{"key" => key}}),
     do: changed(socket, key, &gone/2, :removed)
 
-  defp heard(socket, {:answer, "check_remove", %{"key" => key, "id" => id}}),
-    do:
-      changed(socket, key, &Scope.update(&1, :remove_check, %{check_id: id}, &2), :check_removed)
+  defp heard(socket, {:answer, "check_remove", %{"key" => key, "id" => id} = said}) do
+    case check(socket, key, id) do
+      {_pack, check} ->
+        given = %{check_id: id, reason: said["reason"]}
+        actions = {:remove_check, :ask_remove_check}
+        together(socket, key, check, actions, given, :check_removed)
+
+      nil ->
+        gone(socket)
+    end
+  end
 
   defp heard(socket, {:checks_find, text}), do: Find.typed(socket, text)
 
@@ -346,6 +362,23 @@ defmodule MishkaAutomationWeb.Checks.Packs do
 
   defp heard(socket, _message), do: socket
 
+  # One person's own, or the question to a second one, as `PackRule` says of what it makes weaker.
+  defp together(socket, _key, nil, _actions, _given, _done),
+    do: Refresh.refresh(socket, &read/1, now: true)
+
+  defp together(socket, key, what, {alone, ask}, given, done) do
+    case {PackRule.two_people?(what), done} do
+      {true, _done} ->
+        changed(socket, key, &Scope.update(&1, ask, given, &2), {:asked, what})
+
+      {false, :check_removed} ->
+        changed(socket, key, &Scope.update(&1, alone, Map.delete(given, :reason), &2), done)
+
+      {false, _done} ->
+        changed(socket, key, &Scope.update(&1, alone, given, &2), done)
+    end
+  end
+
   # What makes a check do less is asked first, with why. The rest is done, and can be taken back.
   defp set(%{assigns: %{may?: false}} = socket, _key, _id, _change), do: socket
 
@@ -369,10 +402,11 @@ defmodule MishkaAutomationWeb.Checks.Packs do
     end
   end
 
-  defp set(socket, key, %{id: id, security: security?} = check, change, reason) do
-    action = if security? and PackDrawer.weaker?(change), do: :ask_check, else: :set_check
+  defp set(socket, key, %{id: id} = check, change, reason) do
+    two? = PackRule.two_people?(check) and PackDrawer.weaker?(change)
+    action = if two?, do: :ask_check, else: :set_check
     given = Map.merge(%{check_id: id, reason: reason}, given(change))
-    done = {:check, action, change, check, undone(check, change)}
+    done = if two?, do: {:asked, check}, else: {:check, change, check, undone(check, change)}
     changed(socket, key, &Scope.update(&1, action, given, &2), done)
   end
 
@@ -412,8 +446,11 @@ defmodule MishkaAutomationWeb.Checks.Packs do
     end
   end
 
-  defp switch_on(socket, key),
-    do: changed(socket, key, &Scope.update(&1, :switch_on, %{}, &2), :on)
+  # A pack that is on has a question that waits, which this takes back.
+  defp switch_on(socket, key) do
+    done = if match?(%{off: nil}, pack(socket, key)), do: :kept_on, else: :on
+    changed(socket, key, &Scope.update(&1, :switch_on, %{}, &2), done)
+  end
 
   defp changed(%{assigns: %{context: %{actor: actor}}} = socket, key, change, done) do
     pack = pack(socket, key)
@@ -440,6 +477,13 @@ defmodule MishkaAutomationWeb.Checks.Packs do
     Toast.send_toast(:ok, gettext("The pack \"{$pack}\" is on again.", pack: name))
   end
 
+  defp said(:kept_on, name, _key),
+    do:
+      Toast.send_toast(
+        :ok,
+        gettext("The question was taken back. The pack \"{$pack}\" stays on.", pack: name)
+      )
+
   defp said(:removed, name, _key),
     do: Toast.send_toast(:ok, gettext("The pack \"{$pack}\" was removed.", pack: name))
 
@@ -449,18 +493,27 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   defp said(:check_set_back, _name, _key),
     do: Toast.send_toast(:ok, gettext("The check is as it was."))
 
-  defp said({:check, :ask_check, _change, _check, _undo}, _name, _key),
-    do:
-      Toast.send_toast(
-        :info,
-        gettext(
-          "A second person was asked, on a card in Decisions. The check stays as it is until their yes."
-        ),
-        navigate: Routes.decisions_path(),
-        link_label: gettext("Decisions")
-      )
+  defp said({:asked, what}, _name, _key) do
+    says =
+      case what do
+        %{checks: _checks} ->
+          gettext(
+            "A second person was asked, on a card in Decisions. The pack stays on until their yes."
+          )
 
-  defp said({:check, :set_check, change, check, undo}, _name, key) do
+        _check ->
+          gettext(
+            "A second person was asked, on a card in Decisions. The check stays as it is until their yes."
+          )
+      end
+
+    Toast.send_toast(:info, says,
+      navigate: Routes.decisions_path(),
+      link_label: gettext("Decisions")
+    )
+  end
+
+  defp said({:check, change, check, undo}, _name, key) do
     Section.forget(&match?({:check_set, ^key, _id, _before}, &1))
     undo = if undo, do: [undo: {:check_set, key, check.id, undo}], else: []
     Toast.send_toast(:ok, set_to(change, PackDrawer.name(check), check), undo)
@@ -520,8 +573,19 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   def handle_event("remove", %{"key" => key}, socket),
     do: {:noreply, ask(socket, key, &PackDrawer.remove/1, "pack_remove")}
 
-  def handle_event("check_remove", %{"key" => key, "id" => id}, socket),
-    do: {:noreply, ask(socket, key, &PackDrawer.take_out/1, "check_remove", %{"id" => id})}
+  def handle_event("check_remove", %{"key" => key, "id" => id}, socket) do
+    new_socket =
+      case check(socket, key, id) do
+        {_pack, check} ->
+          confirm = &PackDrawer.take_out(&1, check)
+          ask(socket, key, confirm, "check_remove", %{"id" => id})
+
+        nil ->
+          gone(socket)
+      end
+
+    {:noreply, new_socket}
+  end
 
   defp ask(socket, key, confirm, event, more \\ %{}) do
     case pack(socket, key) do

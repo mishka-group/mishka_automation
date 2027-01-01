@@ -145,7 +145,7 @@ defmodule MishkaAutomation.AI.Prompt do
 
   defp told(sections) do
     gettext(
-      "What this site knows about it. A lesson is what a person said of an earlier answer of this work. Let your answer agree with them where they fit what is asked above, and leave out the ones that do not."
+      "What this site knows about it. A lesson is what people said of earlier answers of this work, or what a check found in them, and a person approved it. Let your answer agree with them where they fit what is asked above, and leave out the ones that do not."
     ) <> "\n\n" <> Fence.blocks(sections)
   end
 

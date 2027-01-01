@@ -172,14 +172,14 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
     end
 
     test "an Undo pressed on another tab brings the pack back where it is seen", ctx do
-      view = page(as(ctx.admin), pack: "content")
+      view = page(as(ctx.admin), pack: "cms")
       view |> press("checks-pack-off") |> yes("The policy page moves this week")
-      assert has_element?(view, pack("content") <> "[data-off=true]")
+      assert has_element?(view, pack("cms") <> "[data-off=true]")
 
       press(view, "checks-tabs-lessons")
       view |> element("[data-role=gervaz-toast-undo]") |> render_click()
       settled(view)
-      assert has_element?(view, pack("content") <> "[data-off=false]")
+      assert has_element?(view, pack("cms") <> "[data-off=false]")
     end
 
     test "the packs of code say where they run, and that a site without a server runner needs one",
@@ -228,14 +228,46 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
     test "an admin and a master switch one off with a reason, and on again", ctx do
       for conn <- [as(ctx.admin), ctx.master_conn] do
         view = page(conn)
-        view |> element(pack("content") <> " [data-testid=checks-pack-open]") |> render_click()
+        view |> element(pack("cms") <> " [data-testid=checks-pack-open]") |> render_click()
         view |> press("checks-pack-off") |> yes("The policy page moves this week")
 
-        assert has_element?(view, pack("content") <> "[data-off=true]")
+        assert has_element?(view, pack("cms") <> "[data-off=true]")
         assert has_element?(view, "[data-testid=checks-pack-off-why]", "The policy page moves")
         press(view, "checks-pack-on")
-        assert has_element?(view, pack("content") <> "[data-off=false]")
+        assert has_element?(view, pack("cms") <> "[data-off=false]")
       end
+    end
+
+    test "a pack that holds a security check is off once a second person agrees", ctx do
+      for conn <- [as(ctx.admin), ctx.master_conn] do
+        view = page(conn, pack: "content")
+        press(view, "checks-pack-off")
+        assert view |> render() |> unmarked() =~ "a second one is asked in Decisions"
+        yes(view, "We move to another one")
+
+        assert has_element?(view, pack("content") <> "[data-off=false]")
+        assert has_element?(view, "[data-testid=checks-pack-asked]", "We move to another one")
+        refute has_element?(view, "[data-testid=checks-pack-off]")
+
+        press(view, "checks-pack-back")
+        refute has_element?(view, "[data-testid=checks-pack-asked]")
+        assert has_element?(view, "[data-testid=checks-pack-off]")
+      end
+    end
+
+    test "a security check a person added leaves its pack once a second person agrees", ctx do
+      {:ok, pack} = Scope.create(CheckPack, :make, %{name: "Ours"}, ctx.admin, ctx.site.id)
+      added = %{check: %{check: "text.secrets", name: "Keys", from: "light"}}
+      {:ok, %{checks: [%{"id" => id}]}} = Scope.update(pack, :add_check, added, ctx.admin)
+      view = page(as(ctx.admin), pack: pack.key, check: id)
+
+      view |> press("checks-check-remove") |> yes("It is asked twice")
+      assert view |> render() |> unmarked() =~ "take it out of the pack"
+      refute has_element?(view, "[data-testid=checks-check-remove]")
+      assert [%{checks: [_still]}] = Ash.read!(CheckPack, opts(ctx))
+
+      press(view, "checks-check-set-back")
+      assert has_element?(view, "[data-testid=checks-check-remove]")
     end
 
     test "a pack is made with the head button, and its check with the other", ctx do

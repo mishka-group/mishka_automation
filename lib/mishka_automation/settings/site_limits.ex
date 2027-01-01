@@ -140,6 +140,8 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @lesson_letters "automation.learning.letters"
   @lesson_letters_shipped 3_000
   @lesson_letters_range 500..20_000
+  @learning_month "automation.learning.month_cap"
+  @learning_month_shipped 2
   @page_bytes "automation.knowledge.page_bytes"
   # What a page is fetched with at most (`MishkaAutomation.Knowledge.Source.Link`).
   @page_bytes_top 5_000_000
@@ -416,6 +418,18 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     case Settings.get(@lesson_letters, nil, site_id) do
       set when is_integer(set) -> set |> max(least) |> min(most)
       _unset -> @lesson_letters_shipped
+    end
+  end
+
+  @doc """
+  What writing lessons may spend in a month on `site_id`, in US dollars
+  (`MishkaAutomation.Learning.Writer`): 2 unless set, and 0 switches it off.
+  """
+  @spec learning_month(String.t() | nil) :: Decimal.t()
+  def learning_month(site_id) do
+    case Settings.get(@learning_month, nil, site_id) do
+      dollars when is_integer(dollars) and dollars >= 0 -> Decimal.new(dollars)
+      _unset -> Decimal.new(@learning_month_shipped)
     end
   end
 
@@ -969,6 +983,21 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: @lesson_letters_range.last,
         default: @lesson_letters_shipped,
         order: 230
+      },
+      %Row{
+        name: "learning_month",
+        key: @learning_month,
+        type: :integer,
+        label: gettext_noop("Writing lessons may spend at most a month"),
+        note:
+          gettext_noop(
+            "what the lesson writer costs, which reads what was refused or repaired; 0 switches it off"
+          ),
+        unit: gettext_noop("USD"),
+        min: 0,
+        max: 1000,
+        default: @learning_month_shipped,
+        order: 235
       },
       %Row{
         name: "page_bytes",

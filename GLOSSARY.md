@@ -1536,7 +1536,8 @@ changes by itself.
 
 **Set** (of a check):
 What a site made of one check of a pack (`overrides` of `MishkaAutomation.CheckPack`): on from a later profile, or only
-written down, with why, who and when. Of a security check two people set it.
+written down, with why, who and when. Of a security check two people set it, as two
+switch off a pack that holds one.
 _Avoid_: override on screen, exception
 
 **Proofreader**:
@@ -1854,10 +1855,29 @@ _Avoid_: promotion, publish request, approval (that is a decision card's)
 
 **Lesson**:
 A note of the kind Lesson: a reviewer's reason, kept from a rejected or sent back draft when "Keep
-this as a lesson" was on (`Knowledge.Lesson`). It waits for a person, and until then nobody is given it. An
+this as a lesson" was on (`Knowledge.Lesson`), or one sentence the lesson writer made of what was refused or repaired.
+It waits for a person, and until then nobody is given it. An
 approved one is read by every AI step and coding task in its reach that does not turn lessons off, the nearest first, twenty
 at most and no more letters than the site's limit (`Learning.LessonReach`).
 _Avoid_: feedback, learning, rule, instruction
+
+**Lesson writer**:
+The model job `lesson_writer`, and what asks it (`Learning.Writer`): it reads a repaired check, or what people said at the
+night, and writes one short lesson. It only proposes.
+_Avoid_: teacher, judge (that one says whether an answer is good)
+
+**Repaired check**:
+A check that failed in one round of some work and passed in a later one (`Learning.Repair`).
+_Avoid_: fix (that is the change), finding (that is one thing a check found)
+
+**Evidence (of a lesson)**:
+What a lesson rests on: the answers people refused and the repaired checks (`LessonEvidence`). It is only ever added to, and
+says whether the work had read words from outside the site.
+_Avoid_: source, proof, example
+
+**Review (of the lesson writer)**:
+One question to the lesson writer, or one that was not asked, with what came of it and why (`LessonReview`).
+_Avoid_: check, grading
 
 **Reach (of a lesson)**:
 Where a lesson is read: its step, its workflow, the repository it came from, its project or the whole site. It is the note's

@@ -129,9 +129,9 @@ defmodule MishkaAutomation.Checks.Agent do
       argument :project_id, :uuid, description: "For a place outside a workflow."
 
       argument :repository, :string,
-        constraints: [max_length: 200],
+        constraints: [max_length: 500],
         description:
-          "owner/name, as a coding task names it, with its project_id or its workflow_id."
+          "With its code host, such as github.com/owner/name, and its project_id or its workflow_id."
 
       run {Run, step: :active}
     end
