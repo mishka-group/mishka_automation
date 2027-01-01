@@ -32,7 +32,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     * **Used by**: the workflows and teams that use it;
     * **Calls**: its latest uses, all or the refused ones, each opening a drawer;
     * **Settings**: the connection's gervaz form (`MishkaAutomation.Resources.Fragments.ConnectionAdmin`)
-      in the tab, and the danger zone.
+      in the tab, and the danger zone, where a person may say that the site trusts it
+      (`MishkaAutomation.Guard.Trusted`; a chip in the head says so then).
 
   The connection is real (`MishkaAutomation.Connection`): its health, its dates, Pause, Resume,
   Remove and every change go through its actions, a master's on All sites, where the head also
@@ -92,6 +93,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   alias MishkaAutomation.{Connection, Scope, Workflow}
   alias MishkaAutomation.Connection.Calls
+  alias MishkaAutomation.Guard.{Said, Trusted}
   alias MishkaAutomation.Resources.Changes.ConnectionRemind
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.{Channels, Providers, SecretForm}
@@ -224,7 +226,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       page_title: to_string(connection.name),
       zone: RunList.zone(connection.site_id),
       history: Connections.history(socket.assigns.current_user, connection),
-      added_by: added_by(socket.assigns.current_user, connection),
+      added_by: person(socket.assigns.current_user, connection.owner_id),
+      trusted_by: person(socket.assigns.current_user, connection.trusted_by_id),
       gone?: false
     )
     |> read_use()
@@ -246,9 +249,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp switched(socket, _connection), do: socket
 
-  defp added_by(_user, %Connection{owner_id: nil}), do: nil
+  defp person(_user, nil), do: nil
 
-  defp added_by(user, %Connection{owner_id: id}),
+  defp person(user, id),
     do: [id] |> MishkaAutomation.People.by_id(user) |> Map.get(id)
 
   defp read_use(%{assigns: %{connection: %Connection{} = connection}} = socket),
@@ -477,6 +480,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   def handle_event("do_pause", params, socket),
     do: {:noreply, paused(socket, true, reason(params))}
 
+  def handle_event("trust", _params, %{assigns: %{connection: %{trusted_at: nil}}} = socket) do
+    confirm = [
+      title: gettext("Trust \"{$name}\"?", name: to_string(socket.assigns.connection.name)),
+      body:
+        gettext(
+          "What it answers then counts as this site's own words, so a step that uses them runs by its level. Trust only a system that your own people write into. If customers can write into it, a note or a name, leave this off. What cannot be taken back asks a person either way."
+        ),
+      tone: :warn,
+      confirm_label: gettext("Trust it"),
+      cancel_label: gettext("Cancel")
+    ]
+
+    {:noreply, Ask.ask(socket, confirm, nil, "do_trust")}
+  end
+
+  def handle_event("trust", _params, socket), do: {:noreply, trusted(socket, :untrust)}
+  def handle_event("do_trust", _params, socket), do: {:noreply, trusted(socket, :trust)}
+
   def handle_event("remove", _params, socket) do
     %{connection: connection, used: used} = socket.assigns
 
@@ -592,6 +613,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
       {:error, _refused} ->
         Toast.push(socket, :error, gettext("You may not change this connection."))
+    end
+  end
+
+  defp trusted(socket, turn) do
+    %{connection: connection, current_user: actor} = socket.assigns
+    name = to_string(connection.name)
+
+    case {Connections.act(actor, connection, turn), turn} do
+      {{:ok, changed}, :trust} ->
+        socket
+        |> put(changed)
+        |> Toast.push(:ok, gettext("\"{$name}\" is a trusted source.", name: name))
+
+      {{:ok, changed}, :untrust} ->
+        socket
+        |> put(changed)
+        |> Toast.push(
+          :ok,
+          gettext(
+            "\"{$name}\" is not trusted any more. Runs that had begun keep what they were given.",
+            name: name
+          )
+        )
+
+      {{:error, error}, _turn} ->
+        Toast.push(socket, :error, refusal(error))
     end
   end
 
@@ -828,6 +875,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           />
           <Components.chip testid="connection-kind">{@kind}</Components.chip>
           <Components.site_label :if={@whose} name={@whose} testid="connection-site" />
+          <Components.chip
+            :if={@connection.trusted_at}
+            testid="connection-trusted"
+            title={Said.trusted(@connection, @trusted_by, @zone)}
+          >
+            <Components.glyph name="shield" size={11} /> {gettext("Trusted source")}
+          </Components.chip>
         </:pill>
         <:sub>
           {gettext(
@@ -959,6 +1013,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         form_id={@form_id}
         dirty?={Windows.inline_dirty?(assigns)}
         saved_by={@saved_by}
+        trusted_by={@trusted_by}
+        zone={@zone}
       />
 
       <UIAdapter.window
@@ -1769,10 +1825,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   attr(:form_id, :string, required: true)
   attr(:dirty?, :boolean, required: true)
   attr(:saved_by, :string, default: nil)
+  attr(:trusted_by, :map, default: nil, doc: "Who said the site trusts it, when known.")
+  attr(:zone, :string, required: true)
 
   defp settings(assigns) do
     paused? = assigns.connection.health == :paused
-    assigns = assign(assigns, :paused?, paused?)
+    assigns = assign(assigns, paused?: paused?, may_trust: Trusted.may(assigns.connection))
 
     ~H"""
     <div
@@ -1825,6 +1883,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
       <Frame.part title={gettext("Danger zone")} class="border-[#f0d5dc]!" testid="connection-danger">
         <div class="mt-3 flex flex-col gap-2.5">
+          <div
+            class="flex flex-wrap items-center gap-3 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-[11px]"
+            data-testid="connection-trust"
+            data-trusted={to_string(@connection.trusted_at != nil)}
+          >
+            <span class="flex-[1_1_180px]">
+              <span class="block text-[12.5px] font-bold text-[#17161a]">
+                {(@connection.trusted_at && gettext("Trusted source")) ||
+                  gettext("Trust what it answers")}
+              </span>
+              <span class="block text-[11.5px] font-medium text-[#6f6d68]">
+                {trust_line(@connection, @may_trust, @trusted_by, @zone)}
+              </span>
+            </span>
+            <Components.action_button
+              :if={@connection.trusted_at || @may_trust == :ok}
+              phx-click="trust"
+              class="flex-none whitespace-nowrap"
+              data-testid="connection-trust-turn"
+            >
+              {(@connection.trusted_at && gettext("Stop trusting it")) || gettext("Trust it")}
+            </Components.action_button>
+          </div>
           <div class="flex items-center gap-3 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-[11px]">
             <span class="flex-auto">
               <span class="block text-[12.5px] font-bold text-[#17161a]">
@@ -1862,6 +1943,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   end
 
   ## Words and numbers
+
+  defp trust_line(%{trusted_at: %DateTime{}} = connection, _may, by, zone),
+    do:
+      Said.trusted(connection, by, zone) <>
+        " " <> gettext("What it answers counts as this site's own words.")
+
+  defp trust_line(_connection, {:error, why}, _by, _zone), do: why
+
+  defp trust_line(_connection, :ok, _by, _zone),
+    do:
+      gettext(
+        "Off: a person looks first when a step sends on what it answered. Turn it on for a system only your own people write into."
+      )
 
   defp pill_tone(:ok), do: :ok
   defp pill_tone(:ends_soon), do: :warn
@@ -1908,13 +2002,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp change_text(%{kind: :tested}), do: gettext("Tested: no answer")
   defp change_text(%{kind: :paused}), do: gettext("Paused")
   defp change_text(%{kind: :resumed}), do: gettext("Resumed")
+  defp change_text(%{kind: :trusted}), do: gettext("Trusted")
+  defp change_text(%{kind: :untrusted}), do: gettext("Not trusted any more")
   defp change_text(%{kind: :removed}), do: gettext("Removed")
 
   defp change_tone(%{kind: kind}) when kind in [:secret_replaced, :resumed], do: :ok
   defp change_tone(%{kind: :tested, outcome: :answered}), do: :ok
   defp change_tone(%{kind: :tested, outcome: :refused}), do: :bad
   defp change_tone(%{kind: :tested}), do: :warn
-  defp change_tone(%{kind: :paused}), do: :warn
+  defp change_tone(%{kind: kind}) when kind in [:paused, :trusted], do: :warn
   defp change_tone(%{kind: :removed}), do: :bad
   defp change_tone(_change), do: :n
 

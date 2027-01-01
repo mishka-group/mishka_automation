@@ -53,7 +53,7 @@ defmodule MishkaAutomation.Memory.Fire do
 
   alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.{Needs, Origin}
-  alias MishkaAutomation.Guard.Words
+  alias MishkaAutomation.Guard.{Trusted, Words}
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.{Plan, Stats, Triggers}
   alias MishkaAutomation.Resources.Actions.Fire
@@ -195,10 +195,12 @@ defmodule MishkaAutomation.Memory.Fire do
     end
   end
 
-  defp touched(%{type: type, settings: settings}, input, opts) do
+  defp touched(%{type: type, settings: settings} = trigger, input, opts) do
+    carried = opts |> Map.new() |> Words.carried()
+
     type
     |> Fire.type()
-    |> Words.of_start(type, settings, input, opts |> Map.new() |> Words.carried())
+    |> Words.of_start(type, settings, input, carried, Trusted.name(trigger))
   end
 
   defp started({:ok, %{key: key}}, _plan, _seen), do: {:started, key}

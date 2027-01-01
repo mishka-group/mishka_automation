@@ -22,8 +22,10 @@ A lesson that waits is never given, and one that was retired is not sent any mor
 **By reach.** A step is given the lessons of itself, its workflow, its repository, its project and the site. A task a
 person makes is given those of its repository, its project and the site that this person may read.
 
-**A repository is a reach**: `owner/name` in one project (`KnowledgeNote.about_repository`). A lesson that came from
-work on a repository can be approved for it, and then only coding tasks of that project on it are given it.
+**A repository is a reach**, in one project, by its code host and its name, such as `github.com/owner/name`
+(`CodingTask.repository_key`, `KnowledgeNote.about_repository`). A lesson that came from work on a repository can be
+approved for it, and then only coding tasks of that project on it are given it. Two hosts may each have a repository of
+one name, and they are two reaches.
 
 **One read.** `Learning.Lessons.in_reach/2` answers the lessons of a place, in their order, after the plugins of
 `"automation:lessons:pick"` and the limit. Whoever needs them asks it.
@@ -43,6 +45,9 @@ one approved last, and the step's log names what was left out.
 
 ## What follows
 
-- A repository of the same name on another code host, in the same project, is the same reach.
+- The host of a repository comes from the task's connection. A task a person makes that names no connection, on a site
+  with none or with several, is of no known host, and is given no lesson of a repository.
+- A host that moves to another address is another host. Its lessons stay with the old one until a person gives them
+  another place.
 - The order changed, so the result of a step with two lessons or more may once be out of date after this.
 - A plugin may drop and reorder lessons. What it adds or rewrites is ignored, so no words come in by this way.

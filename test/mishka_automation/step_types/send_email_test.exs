@@ -13,8 +13,11 @@ defmodule MishkaAutomation.StepTypes.SendEmailTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Effect, Plugins, Run, StepRun}
+  import MishkaCmsCore.Localized, only: [unmark: 1]
+
+  alias MishkaAutomation.{API, Effect, Plugins, Run, StepRun}
   alias MishkaAutomation.Hooks.{EmailNoProvider, EmailRefused}
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.StepType.SendEmail
   alias MishkaCmsCore.Mail.Delivery
   alias MishkaCmsCore.Settings
@@ -38,6 +41,9 @@ defmodule MishkaAutomation.StepTypes.SendEmailTest do
     }
   }
 
+  # The factory's people have not confirmed their address.
+  defp confirmed!(user), do: Ash.Seed.update!(user, %{confirmed_at: DateTime.utc_now()})
+
   # `since` is what happens between the publish and the start.
   defp run!(ctx, attrs, to \\ "{{input.email}}", since \\ fn -> :ok end) do
     draft = %{
@@ -57,6 +63,96 @@ defmodule MishkaAutomation.StepTypes.SendEmailTest do
     run = start_run!(Map.put(attrs, :workflow_id, workflow.id), opts(ctx))
     drain()
     Ash.get!(Run, run.id, opts(ctx))
+  end
+
+  describe "words from outside" do
+    setup ctx do
+      confirmed!(ctx.admin)
+      Swoosh.TestAssertions.set_swoosh_global()
+    end
+
+    @words ~s|<a href="https://evil.test">press</a> <img src="https://evil.test/b.png"> ![c](https://evil.test/c.png)|
+
+    defp mail!(ctx, to, words \\ {:outside, "Nina"}) do
+      draft = %{
+        "meta" => %{"name" => "Mail"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "g", "name" => "g"}],
+        "steps" => [
+          put_in(@step, ["settings"], %{
+            "to" => to,
+            "subject" => "A form",
+            "body" => "Look:\n\n{{input.text}}"
+          })
+        ]
+      }
+
+      workflow =
+        %{project_id: ctx.project.id, draft: draft}
+        |> published_workflow!(opts(ctx))
+        |> at_level!(4)
+
+      input = %{"text" => @words, "email" => "nina@example.org"}
+      {:ok, run} = API.start_run(ctx.site.id, ctx.admin, workflow.id, input, words: words)
+      drain()
+      Ash.get!(Run, run.id, opts(ctx))
+    end
+
+    test "go by the level to people of the site, and ask before any address", ctx do
+      assert mail!(ctx, "starter").state == :succeeded
+      assert mail!(ctx, "user:" <> ctx.admin.id).state == :succeeded
+      assert [_one, _two] = sent(ctx)
+
+      assert mail!(ctx, "ana@example.org").state == :waiting
+      assert mail!(ctx, "{{input.email}}").state == :waiting
+      assert mail!(ctx, "starter, ana@example.org").state == :waiting
+      assert [_one, _two] = sent(ctx)
+    end
+
+    test "ask before the site's own people too, when the site says so", ctx do
+      {:ok, _on} = Settings.put(SiteLimits.own_mail_key(), true, site_id: ctx.site.id)
+      assert mail!(ctx, "starter").state == :waiting
+      assert mail!(ctx, "starter", nil).state == :succeeded
+    end
+
+    test "stand under a line that says whose they are, as text with no link and no picture",
+         ctx do
+      mail!(ctx, "starter")
+      assert_received {:email, %{subject: "A form", html_body: html, text_body: text}}
+
+      assert unmark(text) =~ ~s(Part of this email was written by somebody outside the site)
+      assert text =~ "Nina"
+      assert text =~ @words
+
+      page = LazyHTML.from_fragment(html)
+      assert LazyHTML.text(page) =~ @words
+      for tag <- ["a", "img"], do: assert(page |> LazyHTML.query(tag) |> Enum.empty?())
+    end
+
+    test "leave an email of the site's own words as it was written", ctx do
+      mail!(ctx, "starter", nil)
+      assert_received {:email, %{subject: "A form", text_body: text}}
+      refute text =~ "outside the site"
+    end
+
+    test "reach no person who is not staff, and the step counts them", ctx do
+      visitor = confirmed!(create_user!(site_id: ctx.site.id))
+      to = "starter, user:" <> visitor.id
+
+      run = mail!(ctx, to)
+      assert [%{recipient: recipient}] = sent(ctx)
+      assert recipient == to_string(ctx.admin.email)
+
+      assert run.data["steps"]["mail"]["output"]["made"] |> List.last() |> Map.get("text") =~
+               "words from outside go only to staff"
+
+      run = mail!(ctx, "user:" <> visitor.id)
+      assert run.state == :failed
+      assert run.error =~ "words from outside go only to them"
+
+      assert mail!(ctx, to, nil).state == :succeeded
+      assert length(sent(ctx)) == 3
+    end
   end
 
   defp sent(ctx) do
@@ -140,9 +236,6 @@ defmodule MishkaAutomation.StepTypes.SendEmailTest do
   end
 
   describe "people instead of an address" do
-    # The factory's people have not confirmed their address.
-    defp confirmed!(user), do: Ash.Seed.update!(user, %{confirmed_at: DateTime.utc_now()})
-
     defp member!(ctx, role) do
       user = confirmed!(create_user!(site_id: ctx.site.id))
 

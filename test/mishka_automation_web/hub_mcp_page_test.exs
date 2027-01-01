@@ -378,9 +378,10 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
         })
 
       search.(to_string(far.email))
-      refute has_element?(view, picker, to_string(far.email))
+      refute has_element?(view, picker, MishkaAutomation.People.display(far.email))
       search.(to_string(here.email))
-      assert has_element?(view, picker, to_string(here.email))
+      assert has_element?(view, picker, MishkaAutomation.People.display(here.email))
+      refute has_element?(view, picker <> " [role=option]", "@")
 
       view
       |> element(picker)

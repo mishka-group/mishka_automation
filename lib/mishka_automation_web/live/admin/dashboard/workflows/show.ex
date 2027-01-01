@@ -358,7 +358,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   def handle_event("do_pause", %{"id" => id, "reason" => reason}, socket),
     do: {:noreply, socket |> Actions.pause(id, reason) |> reload()}
 
-  def handle_event("resume", _params, socket),
+  def handle_event(event, _params, socket) when event in ["resume", "run_resume"],
     do: {:noreply, socket |> Actions.resume(socket.assigns.workflow.id) |> reload()}
 
   def handle_event("do_archive", %{"id" => id, "reason" => reason}, socket),

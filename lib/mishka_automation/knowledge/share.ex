@@ -173,6 +173,13 @@ defmodule MishkaAutomation.Knowledge.Share do
   def options(%{origin: :moved} = request, _note, _memory, _site, _projects),
     do: [asked(request)]
 
+  # A lesson reaches as far as the person who approves it says, whatever it asked for.
+  def options(%{origin: :lesson} = request, note, memory, site_memory_id, _projects) do
+    note
+    |> Map.merge(Map.take(restore(request.from), [:scope, :state | NoteScope.ids()]))
+    |> targets(memory, site_memory_id)
+  end
+
   def options(request, note, memory, site_memory_id, projects) do
     asked = asked(request)
     from = restore(request.from)
@@ -186,13 +193,8 @@ defmodule MishkaAutomation.Knowledge.Share do
 
     narrower ++
       moves(asked, narrower, memory, projects) ++
-      [asked] ++ wider(request, memory, site_memory_id)
+      [asked]
   end
-
-  defp wider(%{origin: :lesson, to_scope: :project}, memory, site_memory_id),
-    do: List.wrap(target(%{}, memory, :site, site_memory_id))
-
-  defp wider(_request, _memory, _site_memory_id), do: []
 
   defp moves(%{scope: :site}, narrower, memory, projects) do
     case Enum.any?(narrower, &(&1.scope == :project)) do

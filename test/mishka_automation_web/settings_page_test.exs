@@ -1571,7 +1571,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       for other <- [master, elsewhere], do: refute(html =~ to_string(other.email))
 
       assert picked(view) == [cara.id]
-      assert has_element?(view, "[data-role=gervaz-multi-selected]", to_string(cara.email))
+      assert has_element?(view, "[data-role=gervaz-multi-selected]", People.display(cara))
+      refute has_element?(view, "[data-role=gervaz-multi-selected]", "@")
       for kept <- [bea, elsewhere, master], do: assert(offered(view, kept) == [])
       assert offered(view, dan) == [dan.id]
     end

@@ -267,7 +267,7 @@ model call, Knowledge's embeds, reranks and recordings among them, is checked be
    call goes; at the line it moves to the job's fallback when the budget (`at_limit: :cheaper`),
    the job
    (`cheaper_at_warning`: on for `default` and `fast_cheap`, off for writing, hardest, the
-   judge, the assistant and `what_changed`) and the workflow's budget allow it, and the answer says "The cheaper model was used: …
+   judge, the assistant, `what_changed` and `lesson_writer`) and the workflow's budget allow it, and the answer says "The cheaper model was used: …
    is at 85%." in `fell_back.said` for the step's log; at the cap, or when this call would pass
    it, `stop` is "Held: … is spent." and nothing reaches the provider. A budget may also hold one
    run: `per_run` dollars (what the run spent, one more query only when a budget sets it, with
@@ -1324,6 +1324,13 @@ has it, and needs it; the one of the workflow's own page has it for who wants to
   Automation off or the site's or the person's budget spent, the spark is pale and its tooltip says why.
 
 Tests: `change_note_test.exs`, `builder/change_note_test.exs`.
+
+## The lesson writer
+
+The job `lesson_writer` (low effort) writes one short lesson of what people refused or what was repaired
+([knowledge.md](knowledge.md), "Lessons on Checks and learning"). It is a private question, so it has no tool, and its usage
+rows name the job. A job may name another that stands in for it (`stands_in` of `MishkaAutomation.AI.Job`): this one names
+`fast_cheap`, so a site that set it no model is answered by that one's, then by `default`'s (`ModelJob.chain/1`).
 
 ## The assistant of the workflow builder (#323)
 

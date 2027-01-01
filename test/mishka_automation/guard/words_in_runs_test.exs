@@ -374,7 +374,17 @@ defmodule MishkaAutomation.Guard.WordsInRunsTest do
     assert [%{"door" => "event", "writer" => nil}] = marks.(register, joined, nil)
     assert marks.(register, joined, ctx.admin) == []
     assert [%{"writer" => nil}] = marks.("cms_core:user:after_update", joined, ctx.admin)
-    assert marks.("shop:order:paid", %{site_id: ctx.site.id}, nil) == []
+  end
+
+  test "an event that hands over no record is from outside until its extension says whose it is",
+       ctx do
+    marks = &Events.touched(&1, %{site_id: ctx.site.id}, %{site_id: ctx.site.id, actor: &2})
+
+    assert [%{"door" => "event", "writer" => nil}] = marks.("shop:order:paid", nil)
+    assert Events.may_bring?("shop:order:paid", ctx.site.id)
+    assert marks.("shop:order:paid", ctx.admin) == []
+    assert marks.("runtime:compile:after_page", nil) == []
+    refute Events.may_bring?("runtime:compile:after_page", ctx.site.id)
   end
 
   test "a run in memory keeps them too, and hands them to what its steps write", ctx do

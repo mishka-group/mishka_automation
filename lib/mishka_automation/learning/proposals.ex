@@ -28,13 +28,14 @@ defmodule MishkaAutomation.Learning.Proposals do
 
   ## Its words
 
-  One sentence the model of the job `fast_cheap` writes from the reasons and from nothing else, in a
-  private question (`MishkaAutomation.ask/1`). With no model, with no answer, and when a reason
-  looks private (`MishkaAutomation.Knowledge.Enricher.PrivateShapes`), it is the newest reason as
+  One sentence the lesson writer (`MishkaAutomation.Learning.Writer`) writes from the reasons and from nothing else, in
+  a private question (`MishkaAutomation.ask/1`). With no model, with no answer, when its month is used, and when a
+  reason looks private (`MishkaAutomation.Knowledge.Enricher.PrivateShapes`), it is the newest reason as
   the person wrote it.
 
   The note is a lesson as any other (`MishkaAutomation.Knowledge.Lesson`): nobody is its writer, it
-  says how many answers it comes from, and no run reads it before a person approves it.
+  says how many answers it comes from, and no run reads it before a person approves it. Each answer is kept as what it
+  rests on (`MishkaAutomation.LessonEvidence`).
 
       config :mishka_automation, MishkaAutomation.Learning.Proposals,
         hour: 3, days: 30, least: 2, again: 3, timeout: 30_000
@@ -49,9 +50,8 @@ defmodule MishkaAutomation.Learning.Proposals do
   alias MishkaAutomation.Evals.Night
   alias MishkaAutomation.Knowledge.Enricher.PrivateShapes
   alias MishkaAutomation.Knowledge.Lesson
-  alias MishkaAutomation.Learning.Judged
+  alias MishkaAutomation.Learning.{Judged, Writer}
 
-  @job "fast_cheap"
   @wrong [:wrong, :should_not]
   @most_cards 500
   @most_reasons 10
@@ -95,7 +95,7 @@ defmodule MishkaAutomation.Learning.Proposals do
 
   @doc """
   Proposes the lessons of `site_id` as it is at `now`, and answers the notes it made. Asked again it
-  makes none twice. Four reads, whatever the site holds, and one question and one note a proposal.
+  makes none twice. Four reads, whatever the site holds, and for each proposal one read, one question and one note.
   """
   @spec site(String.t(), DateTime.t()) :: [map()]
   def site(site_id, now) do
@@ -211,15 +211,17 @@ defmodule MishkaAutomation.Learning.Proposals do
   defp proposed(:none, _step_id), do: []
 
   defp proposed({[newest | _older] = cards, waiting}, step_id) do
-    reasons = Enum.map(cards, &Lesson.reason(&1.answer))
+    {text, model, cost} = cards |> Enum.map(&Lesson.reason(&1.answer)) |> words(newest.site_id)
 
     %{
       site_id: newest.site_id,
       run_id: newest.run_id,
-      card_ids: Enum.map(cards, & &1.id),
+      cards: cards,
       step_id: step_id,
       ask_id: newest.step_id,
-      text: words(reasons, newest.site_id)
+      text: text,
+      model: model,
+      cost: cost
     }
     |> Lesson.propose(waiting)
     |> case do
@@ -228,17 +230,21 @@ defmodule MishkaAutomation.Learning.Proposals do
     end
   end
 
-  # The newest reason stands wherever the model did not say something better.
+  # The newest reason stands wherever the model did not say something better: the words, the model that wrote
+  # them and what it cost.
   defp words([newest | _older] = reasons, site_id) do
     said = reasons |> Enum.take(@most_reasons) |> Enum.map_join("\n", &("- " <> one_line(&1)))
 
     with [] <- PrivateShapes.shapes(said),
-         {:ok, %{answer: %{"lesson" => lesson}}} when is_binary(lesson) <- asked(said, site_id),
+         nil <- site_id |> Writer.line() |> Writer.held(),
+         {:ok, %{answer: %{"lesson" => lesson}, model: model, usage: usage}}
+         when is_binary(lesson) <- asked(said, site_id),
          lesson = one_line(lesson),
-         true <- lesson != "" and String.length(lesson) <= @longest do
-      lesson
+         true <- lesson != "" and String.length(lesson) <= @longest,
+         [] <- PrivateShapes.shapes(lesson) do
+      {lesson, model, Writer.cost(usage)}
     else
-      _no_answer -> newest
+      _no_answer -> {newest, nil, nil}
     end
   end
 
@@ -247,7 +253,7 @@ defmodule MishkaAutomation.Learning.Proposals do
       site_id: site_id,
       private: true,
       by_itself: true,
-      job: @job,
+      job: Writer.job(),
       name: gettext("A lesson from what people refused"),
       instructions: @instructions,
       prompt: @prompt,

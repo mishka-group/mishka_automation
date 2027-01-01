@@ -65,11 +65,17 @@ defmodule MishkaAutomation.Coding.Tasks.Lessons do
   end
 
   @doc """
-  The lessons of the task a step makes or asks anew, `task` its project and its repository, `context` the step's:
+  The lessons of the task a step makes or asks anew, `task` its project and its `repository_key`, `context` the step's:
   what was read and what the limit left out. Two queries, one for none, none when the site switched it off.
   """
-  @spec for_step(%{project_id: String.t(), repository: String.t() | nil}, map()) ::
-          LessonReach.found() | nil
+  @spec for_step(
+          %{
+            :project_id => String.t(),
+            :repository_key => String.t() | nil,
+            optional(atom()) => term()
+          },
+          map()
+        ) :: LessonReach.found() | nil
   def for_step(task, %{site_id: site_id} = context) do
     if Pipeline.on?(Events.step_before_run(), AddNotesAndLessons, site_id) do
       found =
@@ -78,7 +84,7 @@ defmodule MishkaAutomation.Coding.Tasks.Lessons do
           project_id: task.project_id,
           workflow_id: context[:trial] || Origin.from(context.origin).workflow_id,
           step_id: context.step_id,
-          repository: task.repository
+          repository: task.repository_key
         }
         |> LessonReach.in_reach(authorize?: false)
 
@@ -94,7 +100,7 @@ defmodule MishkaAutomation.Coding.Tasks.Lessons do
   end
 
   @doc """
-  The lessons of a task `actor` makes at `place` (its site, project and repository), `[]` for one whose role opens
+  The lessons of a task `actor` makes at `place` (its site, project and `repository_key`), `[]` for one whose role opens
   no lessons. `context` is that of the call, which says where it comes from. One query.
   """
   @spec by_hand(LessonReach.place(), map() | nil, map()) :: [row()]
@@ -173,7 +179,10 @@ defmodule MishkaAutomation.Coding.Tasks.Lessons do
   # Approved for another place since, it may be another task's.
   defp reaches?(%{scope: :site}, _task), do: true
   defp reaches?(%{project_id: other}, %{project_id: id}) when other != id, do: false
-  defp reaches?(%{scope: :repository} = lesson, task), do: lesson.repository == task.repository
+
+  defp reaches?(%{scope: :repository, repository: key}, task),
+    do: is_binary(key) and key == task.repository_key
+
   defp reaches?(%{scope: :step} = lesson, task), do: lesson.step_id == task.step_id
   defp reaches?(_workflow_or_project, _task), do: true
 end

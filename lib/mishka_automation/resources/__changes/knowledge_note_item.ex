@@ -99,7 +99,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteItem do
       :owner_id,
       :summary,
       :tags,
-      :language
+      :language,
+      :from_outside
     ])
     |> Map.merge(%{
       note_id: note.id,

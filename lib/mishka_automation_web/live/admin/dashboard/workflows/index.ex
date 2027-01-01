@@ -284,6 +284,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     end
   end
 
+  def handle_event("run_resume", _params, %{assigns: %{run_workflow: %{id: id}}} = socket) do
+    resumed = Actions.resume(socket, id)
+    new_socket = Actions.with_workflow(resumed, id, &assign(resumed, :run_workflow, &1))
+    {:noreply, new_socket}
+  end
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   ## What the table and the forms say

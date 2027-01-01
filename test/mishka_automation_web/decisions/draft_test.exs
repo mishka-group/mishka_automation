@@ -93,6 +93,15 @@ defmodule MishkaAutomationWeb.Decisions.DraftTest do
     refute plain =~ "drawer-look-source"
   end
 
+  test "words from outside have no live link, and their address is still said" do
+    text = ~s(<p>Read <a href="https://tea.test/a">this</a>.</p>)
+    drawn = &render_component(fn assigns -> Draft.draft(assigns) end, text: text, links?: &1)
+
+    assert drawn.(true) =~ ~s(href="https://tea.test/a")
+    assert drawn.(false) |> LazyHTML.from_fragment() |> LazyHTML.query("a") |> Enum.empty?()
+    assert drawn.(false) |> LazyHTML.from_fragment() |> LazyHTML.text() =~ "(https://tea.test/a)"
+  end
+
   test "a text the cleaning leaves nothing of is shown as written" do
     assert Draft.html("<script>alert(1)</script>") == nil
     drawn = render_component(&Draft.draft/1, text: "<script>alert(1)</script>")

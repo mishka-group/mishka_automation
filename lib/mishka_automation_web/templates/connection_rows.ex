@@ -260,6 +260,14 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
           >
             {@record.name}
           </.link>
+          <Components.chip
+            :if={@record.trusted_at}
+            testid="connection-trusted"
+            class="mt-1 self-start"
+            title={gettext("What it brings counts as this site's own words.")}
+          >
+            <Components.glyph name="shield" size={11} /> {gettext("Trusted source")}
+          </Components.chip>
           <Components.site_label
             :if={@site not in [nil, false, ""]}
             name={@site}
