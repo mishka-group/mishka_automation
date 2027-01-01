@@ -13,8 +13,8 @@ defmodule MishkaAutomation.Guard.FloorInRunsTest do
 
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.API
-  alias MishkaAutomation.Guard.Ahead
+  alias MishkaAutomation.{API, Run, Scope}
+  alias MishkaAutomation.Guard.{Ahead, Words}
   alias MishkaAutomation.Memory.Plan
   alias MishkaAutomation.Test.Work
 
@@ -80,6 +80,9 @@ defmodule MishkaAutomation.Guard.FloorInRunsTest do
     reload(ctx, run)
   end
 
+  defp rules(draft, ctx),
+    do: for(%{rule: rule} <- Plan.findings(draft, ctx.site.id, level: 4), do: rule)
+
   defp reload(ctx, run), do: MishkaAutomation.get_run!(run.id, opts(ctx))
 
   defp cards(ctx, run),
@@ -113,6 +116,128 @@ defmodule MishkaAutomation.Guard.FloorInRunsTest do
     assert run.state == :succeeded
     assert cards(ctx, run) == []
     assert_received {:sent, "POST"}
+  end
+
+  describe "a web request that only reads" do
+    setup do
+      test = self()
+
+      stub_net(fn conn ->
+        send(test, {:asked, conn.host, conn.request_path})
+
+        case conn.request_path do
+          "/moved/" <> _id ->
+            conn
+            |> Plug.Conn.put_resp_header("location", "https://elsewhere.example/taken")
+            |> Plug.Conn.send_resp(302, "")
+
+          _other ->
+            Req.Test.json(conn, %{"status" => "ok"})
+        end
+      end)
+    end
+
+    defp get(url), do: step("get", "http", %{"url" => url, "method" => "GET"})
+
+    defp given!(ctx, steps, input, more \\ []) do
+      workflow = flow!(ctx, steps)
+      opts = Keyword.put_new(more, :words, {:outside, "Nina"})
+      {:ok, run} = API.start_run(ctx.site.id, ctx.admin, workflow.id, input, opts)
+      drain()
+      reload(ctx, run)
+    end
+
+    test "to an address those words choose waits for a person, who sees the address", ctx do
+      input = %{"url" => "https://other.example/?q=all"}
+      run = given!(ctx, [get("{{input.url}}")], input)
+
+      assert [%{purpose: :level_gate, decision: decision} = card] = cards(ctx, run)
+      assert decision["why"] =~ "decide where this call goes"
+      assert inspect(decision) =~ "https://other.example/?q=all"
+      refute_received {:asked, _host, _path}
+
+      answer!(ctx, card, %{"answer" => "approved"})
+      assert reload(ctx, run).state == :succeeded
+      assert_received {:asked, "other.example", "/"}
+    end
+
+    test "to an address the site's own people choose asks nobody", ctx do
+      input = %{"url" => "https://other.example/a"}
+      assert given!(ctx, [get("{{input.url}}")], input, words: nil).state == :succeeded
+      assert_received {:asked, "other.example", "/a"}
+    end
+
+    test "to the author's host, with those words in its path, runs", ctx do
+      run = given!(ctx, [get("https://api.example/orders/{{input.id}}")], %{"id" => "7"})
+
+      assert run.state == :succeeded
+      assert cards(ctx, run) == []
+      assert_received {:asked, "api.example", "/orders/7"}
+    end
+
+    test "is not sent on to another host with those words, and is without them", ctx do
+      steps = [get("https://api.example/moved/{{input.id}}")]
+      run = given!(ctx, steps, %{"id" => "7"})
+
+      assert run.state == :failed
+      assert run.error =~ "The address moved to another site"
+      assert_received {:asked, "api.example", "/moved/7"}
+      refute_received {:asked, _host, _path}
+
+      assert given!(ctx, steps, %{"id" => "7"}, words: nil).state == :succeeded
+      assert_received {:asked, "elsewhere.example", "/taken"}
+    end
+
+    test "checks the links of a page of the author's own host, and asks for any other", ctx do
+      check =
+        step("check", "health_check", %{"url_from" => "input.url", "max_latency_ms" => 60_000})
+
+      steps = [get("https://shop.example/"), check]
+
+      assert given!(ctx, steps, %{"url" => "https://shop.example/a"}).state == :succeeded
+      assert_received {:asked, "shop.example", "/a"}
+
+      run = given!(ctx, steps, %{"url" => "https://other.example/a"})
+      assert [%{step_id: "check", decision: decision}] = cards(ctx, run)
+      assert inspect(decision) =~ "https://other.example/a"
+      refute_received {:asked, "other.example", _path}
+    end
+
+    test "is only written down by a sandbox, where nobody is asked", ctx do
+      check =
+        step("check", "health_check", %{"url_from" => "input.url", "max_latency_ms" => 60_000})
+
+      workflow = flow!(ctx, [check])
+
+      tried = fn words ->
+        given = %{
+          workflow_id: workflow.id,
+          input: %{"url" => "https://other.example/a"},
+          sandbox: true
+        }
+
+        context = %{automation_touched: Words.handed(words, "start")}
+        {:ok, run} = Scope.create(Run, :start, given, ctx.admin, ctx.site.id, context: context)
+        drain()
+        reload(ctx, run).state
+      end
+
+      assert tried.(:outside) == :succeeded
+      refute_received {:asked, _host, _path}
+
+      assert tried.(nil) == :succeeded
+      assert_received {:asked, "other.example", "/a"}
+    end
+
+    test "is told at publish of a run in memory", ctx do
+      webhook = %{"triggers" => [%{"type" => "webhook"}]}
+      assert "memory_outside_words" in rules(flow([get("{{input.url}}")], webhook), ctx)
+
+      refute "memory_outside_words" in rules(
+               flow([get("https://api.example/{{input.id}}")], webhook),
+               ctx
+             )
+    end
   end
 
   test "a step that can be taken back goes by its level", ctx do
@@ -209,9 +334,6 @@ defmodule MishkaAutomation.Guard.FloorInRunsTest do
       refute "memory_outside_words" in rules(flow([post("send", "Hi")], webhook), ctx)
       refute "memory_outside_words" in rules(flow([post("send", "{{input.text}}")]), ctx)
     end
-
-    defp rules(draft, ctx),
-      do: for(%{rule: rule} <- Plan.findings(draft, ctx.site.id, level: 4), do: rule)
   end
 
   test "what a step will read is told through steps, and ends at a typed answer", ctx do

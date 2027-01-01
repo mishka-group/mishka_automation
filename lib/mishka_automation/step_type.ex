@@ -370,6 +370,19 @@ defmodule MishkaAutomation.StepType do
       agent; another one that uses it has no `reads/1`.
       """
 
+    callback :reaches, [settings :: map()], MishkaAutomation.StepType.reaches(),
+      optional: true,
+      doc: """
+      Where what the step sends goes, from its settings as data (string keys), which
+      `MishkaAutomation.Guard.Floor` asks when the step read words from outside the site:
+
+        * `:anyone`, as a type that does not have it: an effect outside the site asks a person first;
+        * `{:address, text}`: it opens this address, as its settings write it (`{{path}}` placeholders
+          and all). A step that only reads asks first when words from outside choose the host;
+        * `{:sends, paths}`: it only reads, and hands the values at these paths to another server, which
+          may take them anywhere. It asks first when one of them is from outside.
+      """
+
     callback :words_of,
              [settings :: map(), output :: term()],
              :ours | :outside | :passes | {:outside, writer :: String.t() | nil},
@@ -895,6 +908,20 @@ defmodule MishkaAutomation.StepType do
     case Plugins.fetch(:step_types, type) do
       {:ok, module} -> repeat_in(module, Map.get(step, "settings") || %{}, site_id)
       :error -> :unsafe
+    end
+  end
+
+  @typedoc "Where what a step sends goes (`c:reaches/1`)."
+  @type reaches :: :anyone | {:address, String.t()} | {:sends, [String.t()]}
+
+  @doc "Where what `step` (a stored step) sends goes: its type's `c:reaches/1`, else `:anyone`."
+  @spec reaches(map()) :: reaches()
+  def reaches(%{"type" => type} = step) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
+         true <- function_exported?(module, :reaches, 1) do
+      module.reaches(Map.get(step, "settings") || %{})
+    else
+      _says_none -> :anyone
     end
   end
 

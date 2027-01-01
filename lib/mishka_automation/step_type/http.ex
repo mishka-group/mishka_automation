@@ -13,7 +13,9 @@ defmodule MishkaAutomation.StepType.Http do
 
   A GET or HEAD to an address that moved goes on to where it went, at most three times, and an
   answer larger than the site reads (5 MB) fails the step (`MishkaAutomation.StepType.Net`). A step
-  whose `expect_status` names a redirect's own status (301) gets that answer instead.
+  whose `expect_status` names a redirect's own status (301) gets that answer instead, and one whose
+  path or query holds words from outside the site fails when its address moved to another host
+  (`MishkaAutomation.Guard.Floor`).
 
   `receiver` says what the receiver does with that key: `"unknown"` (the default), `"honours"` (it
   answers a second call with the first one's result) or `"ignores"`. A step whose receiver ignores
@@ -92,6 +94,7 @@ defmodule MishkaAutomation.StepType.Http do
 
   alias MishkaAutomation.Connection.{Calls, Skips}
   alias MishkaAutomation.Engine.{Lines, Origin}
+  alias MishkaAutomation.Guard.Floor
   alias MishkaAutomation.StepType.{Helpers, Net}
   alias MishkaAutomation.Tools.Handed
 
@@ -454,14 +457,22 @@ defmodule MishkaAutomation.StepType.Http do
   def reads(_settings), do: []
 
   @impl MishkaAutomation.StepType
+  @doc "The address it calls."
+  def reaches(%{"url" => url}), do: {:address, url}
+  def reaches(_no_address), do: :anyone
+
+  @impl MishkaAutomation.StepType
   @doc "The status is a number."
   def typed(_settings), do: %{"status" => %{"number" => true}}
 
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do
+    data = Map.get(params, :input) || %{}
+
     request =
       settings
-      |> filled(Map.get(params, :input) || %{}, context)
+      |> filled(data, context)
+      |> Map.put(:stay, if(Floor.stays?(settings.url, data, context), do: moved_away()))
       |> in_time(context[:deadline])
       |> with_origin(context)
 
@@ -524,6 +535,12 @@ defmodule MishkaAutomation.StepType.Http do
       _no_host -> url
     end
   end
+
+  defp moved_away,
+    do:
+      gettext(
+        "The address moved to another site. A call filled with words from outside does not follow it."
+      )
 
   defp filled_header_error,
     do: gettext("A header's value, once its placeholders are filled, is not one line of text.")

@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Knowledge.Parser.Html do
     summary: "Reads a web page's words, without its menus, scripts and styles.",
     media_types: ["text/html", "application/xhtml+xml"]
 
+  alias MishkaAutomation.Html
   alias MishkaAutomation.Knowledge.Parser
 
   @dropped ~w(script style noscript template svg canvas iframe object embed form button select
@@ -32,15 +33,18 @@ defmodule MishkaAutomation.Knowledge.Parser.Html do
   def parse(binary, _options) when is_binary(binary) do
     case String.valid?(binary) do
       true ->
-        tree = binary |> LazyHTML.from_document() |> LazyHTML.to_tree() |> own_headers(false)
-        blocks = {[], []} |> walk(tree) |> closed() |> Enum.reverse() |> Parser.grouped()
-
-        {:ok,
-         %{title: title(tree) || first_heading(blocks), language: lang(tree), blocks: blocks}}
+        with {:ok, page} <- Html.document(binary),
+             do: {:ok, page |> LazyHTML.to_tree() |> parsed()}
 
       false ->
         {:error, "The page is not UTF-8, so it cannot be read."}
     end
+  end
+
+  defp parsed(tree) do
+    tree = own_headers(tree, false)
+    blocks = {[], []} |> walk(tree) |> closed() |> Enum.reverse() |> Parser.grouped()
+    %{title: title(tree) || first_heading(blocks), language: lang(tree), blocks: blocks}
   end
 
   # A header inside the page's main text is read as a plain division, and the page's own is dropped.

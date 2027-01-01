@@ -378,6 +378,10 @@ defmodule MishkaAutomation.Hub.Servers do
   @spec tools_start(String.t()) :: String.t()
   def tools_start(prefix), do: "outside:" <> prefix <> ":"
 
+  @doc "The tools of every outside server, as a hub rule names them."
+  @spec any_tool() :: String.t()
+  def any_tool, do: "outside:" <> "*"
+
   @doc """
   The server prefix in an outside tool's name, or nil for any other name and for a pattern over
   every server.

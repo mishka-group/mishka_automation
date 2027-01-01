@@ -26,6 +26,8 @@
     stands under New. A finding's drawer leads to its check, its pack, its workflow, its step and its run.
   - An empty list says which view and which filter is empty, with a button to the next place to look.
   - A plugin's section joins one of the tabs or has a tab of its own, and `"checks:sections"` is handed the tabs too.
+- A page's nesting is limited. Of a link, a file or a crawl's first page over the limit Knowledge says "This page is nested
+  too deeply to be read.", a crawl counts any other as failed, and a check that reads such a text has no result.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
     workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other
@@ -41,6 +43,10 @@
     card says why. "I read it, go on" on the card lets the rest of that run go by its level. An agent with tools that read
     such words asks before each tool that changes something or reaches outside, whatever the tool's rule, and when they
     started the run it reads only what a signed-out visitor of the site may.
+  - What counts is where such words go. A call that only reads asks a person first when they choose its address, and the
+    card shows that address. With the host written in the step and the words in its path or query it runs, and it stays
+    with that host: an address that moved to another site fails the step. A tool of an outside server that reads asks when
+    it is handed such words, and "Links resolve" opens only links of the site and of the hosts the workflow names.
   - The Audit says when a step gives words from outside to an agent with tools, and when a workflow that runs in memory would
     send them on.
   - Classify and Extract read words from outside by themselves with more care: an answer that does not fit is asked for once

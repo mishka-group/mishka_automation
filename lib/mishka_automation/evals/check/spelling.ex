@@ -56,7 +56,7 @@ defmodule MishkaAutomation.Evals.Check.Spelling do
   @impl true
   def grade(%{data: data}, %{path: path} = options, context) do
     case Read.value(data, path) do
-      {:ok, value} -> value |> Texts.parts() |> judged(options, context)
+      {:ok, value} -> value |> Texts.parts() |> Read.known(&judged(&1, options, context))
       {:none, missing} -> missing
     end
   end

@@ -102,7 +102,7 @@ defmodule MishkaAutomation.Evals.ContentChecksTest do
   end
 
   defp parts(value),
-    do: for(part <- Texts.parts(value), do: %{part | where: unmarked(part.where)})
+    do: for(part <- value |> Texts.parts() |> elem(1), do: %{part | where: unmarked(part.where)})
 
   describe "Links resolve" do
     test "says which links lead nowhere, in which paragraph, and not what they were asked with" do
@@ -122,6 +122,29 @@ defmodule MishkaAutomation.Evals.ContentChecksTest do
       assert unmarked(reason) =~ "The link answers. 1 turns a machine away"
       assert unmarked(reason) =~ "1 was not opened."
       assert %{status: :skipped} = links("No link at all.")
+    end
+
+    test "opens only the hosts it is given, and follows a redirect to no other" do
+      test = self()
+
+      stub_net(fn conn ->
+        send(test, {:asked, conn.host})
+
+        conn
+        |> Plug.Conn.put_resp_header("location", "http://93.184.215.15/")
+        |> Plug.Conn.send_resp(301, "")
+      end)
+
+      text = "[a](#{@base}/a) and [b](http://93.184.215.16/?q=all)"
+      known = %{site_id: nil, hosts: ["93.184.215.14"]}
+      assert %{status: :pass, reason: reason} = links(text, known)
+      assert unmarked(reason) =~ "1 was not opened."
+      assert_received {:asked, "93.184.215.14"}
+      refute_received {:asked, _host}
+
+      assert %{status: :skipped, reason: reason} = links(text, %{known | hosts: []})
+      assert reason =~ "so they were not opened"
+      refute_received {:asked, _host}
     end
 
     test "a server that knows no HEAD is asked for the page, a redirect is followed once" do
@@ -245,11 +268,13 @@ defmodule MishkaAutomation.Evals.ContentChecksTest do
   defp answers(statuses),
     do: stub_net(&Plug.Conn.send_resp(&1, Map.fetch!(statuses, &1.request_path), ""))
 
-  defp links(text), do: grade(Links, %{path: "output.text"}, text)
+  defp links(text, context \\ %{site_id: nil}),
+    do: grade(Links, %{path: "output.text"}, text, context)
+
   defp spelling(text), do: grade(Spelling, %{path: "output.text", language: "en"}, text)
 
-  defp grade(check, options, text) do
+  defp grade(check, options, text, context \\ %{site_id: nil}) do
     {:ok, options} = MishkaAutomation.Evals.Grader.options(check, options)
-    check.grade(%{data: %{"output" => %{"text" => text}}}, options, %{site_id: nil})
+    check.grade(%{data: %{"output" => %{"text" => text}}}, options, context)
   end
 end

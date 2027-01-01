@@ -114,9 +114,9 @@ defmodule MishkaAutomation.Knowledge.ParserTest do
     end
 
     test "the words in many tags deep are read once" do
-      page = String.duplicate("<b>", 20_000) <> String.duplicate("word ", 20_000)
+      page = String.duplicate("<b>", 900) <> String.duplicate("word ", 20_000)
       assert {reductions, [%{text: "word word" <> _}]} = reductions(page)
-      assert reductions < 20_000_000
+      assert reductions < 5_000_000
     end
 
     test "a page with no title takes its first heading" do

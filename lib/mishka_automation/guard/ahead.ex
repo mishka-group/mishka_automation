@@ -11,14 +11,36 @@ defmodule MishkaAutomation.Guard.Ahead do
   What only a run knows, such as who caused an event or wrote an issue, counts as from outside here. No query.
   """
 
-  alias MishkaAutomation.Guard.Words
+  alias MishkaAutomation.Guard.{Floor, Words}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Triggers.Events
+  alias MishkaAutomation.Trust.Gate
 
   @doc "The marks each step of `definition` (string keys) will read, by its id; a step that reads none is left out."
   @spec read(map(), String.t() | nil) :: %{String.t() => [Words.mark()]}
-  def read(definition, site_id) do
+  def read(definition, site_id), do: definition |> ahead(site_id) |> elem(0)
+
+  @doc """
+  The steps of `definition` that may ask a person because of words from outside (`MishkaAutomation.Guard.Floor.held/2`), by
+  their id, each with the marks that hold it.
+  """
+  @spec held(map(), String.t() | nil) :: %{String.t() => [Words.mark()]}
+  def held(definition, site_id) do
+    {read, given} = ahead(definition, site_id)
+    steps = List.wrap(definition["steps"])
+
+    for %{"id" => id} = step <- steps,
+        is_map_key(read, id),
+        at = %{given: given, read: read[id], steps: steps, site_id: site_id, ahead: true},
+        [_one | _more] = marks <- [
+          step |> Floor.hold(Gate.of(step, site_id)) |> Floor.held(at)
+        ],
+        into: %{},
+        do: {id, marks}
+  end
+
+  defp ahead(definition, site_id) do
     steps = List.wrap(definition["steps"])
 
     definition["triggers"]
@@ -52,7 +74,7 @@ defmodule MishkaAutomation.Guard.Ahead do
     next = %{"touched" => Map.put(given["touched"], "item", items), "steps" => answers}
 
     case next == given or left == 0 do
-      true -> Map.reject(read, fn {_id, marks} -> marks == [] end)
+      true -> {Map.reject(read, fn {_id, marks} -> marks == [] end), next}
       false -> follow(steps, next, left - 1)
     end
   end
