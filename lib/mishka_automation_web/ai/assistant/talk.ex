@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.{AnswerFix, Pictures}
+  alias MishkaAutomation.Builder.{AnswerFix, OtherDocument, Pictures}
   alias MishkaAutomation.People
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Scope
@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaCmsBuilderWeb.Live.Panels
+  alias MishkaCmsBuilderWeb.Paths
 
   attr(:testid, :string, required: true)
   slot(:inner_block, required: true)
@@ -513,6 +514,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   defp did(%{"tool" => "workflows.step_types"}), do: gettext("Looked for the steps it needs")
   defp did(%{"tool" => "media.find"}), do: gettext("Looked for a picture in the media library")
   defp did(%{"tool" => "components.find"}), do: gettext("Looked for a component of the site")
+  defp did(%{"tool" => "pages.find"}), do: gettext("Looked for another page or a layout")
   defp did(%{"tool" => "workflows.check"}), do: gettext("Checked the draft")
 
   defp did(%{"tool" => "page.details", "arguments" => %{"input" => none}}) when none == %{},
@@ -639,7 +641,17 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       data-testid="assistant-draft"
       class="mt-1.5 flex items-center gap-2 border-t border-(--pb-divider) pt-1.5 text-[11.5px] font-medium text-(--pb-text-2)"
     >
-      <span class="min-w-0 flex-1">{gettext("Title, description and share picture, in the draft")}</span>
+      <span class="min-w-0 flex-1">{wrote(@draft)}</span>
+      <a
+        :if={OtherDocument.another?(@draft) and not (@draft["taken_back"] == true)}
+        href={draft_path(@draft)}
+        target="_blank"
+        rel="noopener"
+        data-testid="assistant-draft-open"
+        class={[quiet(), "inline-flex items-center"]}
+      >
+        {gettext("Open the draft")}
+      </a>
       <span
         :if={@draft["taken_back"]}
         data-testid="assistant-draft-back"
@@ -662,6 +674,17 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
     </div>
     """
   end
+
+  defp wrote(%{"kind" => "layout", "name" => name}),
+    do: gettext("The layout {$name}, in a draft of its own", name: name)
+
+  defp wrote(%{"name" => name}),
+    do: gettext("The page {$name}, in a draft of its own", name: name)
+
+  defp wrote(_of_the_open_page), do: gettext("Title, description and share picture, in the draft")
+
+  defp draft_path(%{"kind" => kind, "id" => id, "draft_id" => draft_id}),
+    do: Paths.builder_path(kind, id) <> "?" <> URI.encode_query(draft_id: draft_id)
 
   defp sure?({:undo, id, _more}, %{id: id}), do: true
   defp sure?(_sure, _message), do: false

@@ -1447,9 +1447,9 @@ assistant works on is a `Builder.Subject`, named by the key of its editor: `Subj
 `Subject.Section`. A subject says who may open it, which tools a wish uses, what is still to do and each
 sentence an answer ends with, so nothing else asks which editor it is.
 
-- **Its tools** are `builder:document:read`, `builder:document:apply`, `media.find`, `components.find` and
-  `page.details`, its skill `editing-a-page`. "This" is the element the person has chosen. It never publishes,
-  uploads, makes a component, or touches another page, a menu or an address. Without one of the last three, by the
+- **Its tools** are `builder:document:read`, `builder:document:apply`, `media.find`, `components.find`,
+  `page.details` and `pages.find`, its skill `editing-a-page`. "This" is the element the person has chosen. It never
+  publishes, uploads, makes or changes a component, or touches an address. Without one of the last four, by the
   person's permissions or a rule of the site, it still works, and says what it may not do.
 - **A picture** (#412) comes from the site's media library and is named `media:<id>` (`Builder.Pictures`).
   The model writes that alone; our code writes the address, the sizes and the alt text as the editor's own
@@ -1465,6 +1465,12 @@ sentence an answer ends with, so nothing else asks which editor it is.
   with a title of its own for search engines gets that one changed too. They are no undo step of the editor: the answer
   keeps what stood there (`AssistantMessage.drafts`), and "Take it back" puts back each field that nobody changed since.
   Only this assistant is offered the tool (`only_in: :page_editor`).
+- **The layout and another page** (#412), where a menu, a header or a footer stands, are changed when the person asks
+  for it: the same two document tools with the other record's `source` and `id` (`Builder.OtherDocument`), which the
+  prompt names for the layout and `pages.find` answers for the rest. It lands in a draft of that record, made as the
+  person who asks and under their own right to open its editor. The next message of the talk goes on in the same draft,
+  and a person who has that draft open sees the change arrive. The talk names the record, links its draft and has a "Take
+  it back" for it; a draft that was changed since stays. A component that is there is not changed from here.
 - **A component** is placed by its call, as the palette places it (`Builder.PageComponents`): the best three
   for the words are told with their attributes and slots, the others by name.
 - **The look** is free within the site's own colours, which the prompt names from the theme

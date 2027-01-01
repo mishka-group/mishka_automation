@@ -50,7 +50,7 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.{AgentTurn, AssistantMessage, People, Run, StepRun}
-  alias MishkaAutomation.Builder.{Pictures, Subject}
+  alias MishkaAutomation.Builder.{Door, OtherDocument, Pictures, Subject}
   alias MishkaAutomation.Decisions.Refused
   alias MishkaCmsCore.Runtime.Media.Derivatives
 
@@ -91,7 +91,7 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   def run(%{arguments: %{signal: %{run_id: run_id}}, tenant: site_id}, _opts, _context)
       when is_binary(run_id) and is_binary(site_id) do
     case AssistantMessage.of_run(run_id, site_id) do
-      %{state: :working} = message -> message |> settle() |> kept()
+      %{state: :working} = message -> message |> settle() |> closed(message) |> kept()
       _none -> :ok
     end
   end
@@ -103,6 +103,14 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   """
   @spec settle(AssistantMessage.t()) :: AssistantMessage.t() | {:error, term()}
   def settle(message), do: message |> read() |> ended(message)
+
+  # What it opened beside the page is of no more use. It is named by the ask, which an ended answer lost.
+  defp closed(%AssistantMessage{state: state} = ended, was) when state != :working do
+    if Door.there?(), do: OtherDocument.closed(was)
+    ended
+  end
+
+  defp closed(going, _was), do: going
 
   defp kept({:error, error}), do: {:error, error}
   defp kept(_message), do: :ok

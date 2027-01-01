@@ -53,7 +53,8 @@ defmodule MishkaAutomation.Hub.Rules.Names do
       "media.find",
       "knowledge.read_file"
     ],
-    ["runtime:page_draft:update", "page.details"]
+    ["runtime:page_draft:update", "page.details"],
+    ["runtime:page:read", "pages.find"]
   ]
 
   @names for act <- @acts, name <- act, into: %{}, do: {name, [name | List.delete(act, name)]}

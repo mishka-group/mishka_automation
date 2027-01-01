@@ -19,6 +19,9 @@ defmodule MishkaAutomation.Builder.AskedDocument do
   apply reads the document before it and after it, for the names of what changed, and answers under
   `placed` where each new or moved element stands now, so a model that meant another place can move it.
 
+  A call that names another page or a layout of the site works there, in a draft of its own, through the
+  same steps (`MishkaAutomation.Builder.OtherDocument`).
+
   ## Pictures
 
   A picture of the library that an edit names is written out before the edit is made
@@ -33,7 +36,7 @@ defmodule MishkaAutomation.Builder.AskedDocument do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.AssistantMessage
-  alias MishkaAutomation.Builder.{Door, PageChanged, Pictures}
+  alias MishkaAutomation.Builder.{Door, OtherDocument, PageChanged, Pictures}
   alias MishkaAutomation.Hub.{AnswerData, Error}
 
   @document MishkaCmsBuilder.AgentDocument
@@ -51,7 +54,7 @@ defmodule MishkaAutomation.Builder.AskedDocument do
   def run(%{resource: @document, action: %{name: name}}, args, context) when name in @through do
     case answer(context) do
       nil -> :none
-      answer -> name |> through(given(args), answer, context) |> told()
+      answer -> name |> there(given(args), answer, context) |> told()
     end
   end
 
@@ -66,7 +69,7 @@ defmodule MishkaAutomation.Builder.AskedDocument do
   def checked(%{resource: @document, action: :apply_ops}, args, context) do
     with %{} = answer <- answer(context),
          given = given(args),
-         {:error, error} <- through(:apply_ops, Map.put(given, :dry_run, true), answer, context) do
+         {:error, error} <- there(:apply_ops, Map.put(given, :dry_run, true), answer, context) do
       tried(answer, given[:label], sentence(error))
       told({:error, error})
     else
@@ -151,14 +154,41 @@ defmodule MishkaAutomation.Builder.AskedDocument do
     end
   end
 
-  defp through(:apply_ops, args, answer, context) do
-    with {:ok, before} <- document(answer, context),
+  # `place` is the document a call works on: the open one by the ask of its page, or another by an ask of
+  # its own, with the `subject` it is there.
+  defp there(action, args, answer, context) do
+    case OtherDocument.other?(args, answer) do
+      false ->
+        place = %{kind: answer.document_kind, id: answer.document_id, ask: answer.ask}
+        through(action, args, Map.put(place, :subject, nil), answer, context)
+
+      true ->
+        args.source
+        |> OtherDocument.on(args.id, answer, context.actor, fn %{kind: kind, id: id} = subject,
+                                                               ask ->
+          place = %{kind: kind, id: id, ask: ask, subject: subject}
+          through(action, args, place, answer, context)
+        end)
+        |> not_opened(action, args, answer)
+    end
+  end
+
+  # One that was not opened is kept on the answer as an edit that was refused.
+  defp not_opened({:error, sentence}, :apply_ops, args, answer) when is_binary(sentence) do
+    if !args[:dry_run], do: tried(answer, args[:label], sentence)
+    {:error, sentence}
+  end
+
+  defp not_opened(answered, _action, _args, _answer), do: answered
+
+  defp through(:apply_ops, args, place, answer, context) do
+    with {:ok, before} <- document(place, context),
          {:ok, %{sent: sent, said: said}} <-
            Pictures.fill(args[:ops], person(context, fn -> {:ok, before} end)),
          :ok <- given_pictures(args[:ops], before, answer),
          {:ok, landed} <-
-           door(:apply_ops, %{args | ops: Pictures.resized(sent, before.heex)}, answer, context),
-         {:ok, placed} <- landed(args, said, {before, landed}, answer, context) do
+           door(:apply_ops, %{args | ops: Pictures.resized(sent, before.heex)}, place, context),
+         {:ok, placed} <- landed(args, said, {before, landed}, {place, answer}, context) do
       {:ok, placed}
     else
       {:error, error} ->
@@ -167,14 +197,15 @@ defmodule MishkaAutomation.Builder.AskedDocument do
     end
   end
 
-  defp through(:read_document, args, answer, context),
-    do: door(:read_document, args, answer, context)
+  defp through(:read_document, args, place, _answer, context),
+    do: door(:read_document, args, place, context)
 
-  defp landed(%{dry_run: true}, _said, {_before, landed}, _answer, _context), do: {:ok, landed}
+  defp landed(%{dry_run: true}, _said, {_before, landed}, _where, _context), do: {:ok, landed}
 
-  defp landed(_args, said, {before, landed}, answer, context) do
-    with {:ok, after_it} <- document(answer, context) do
-      noted(answer, PageChanged.lines(said, before, after_it), landed)
+  defp landed(_args, said, {before, landed}, {place, answer}, context) do
+    with {:ok, after_it} <- document(place, context),
+         lines = PageChanged.lines(said, before, after_it),
+         :ok <- noted(place, answer, lines, landed, context) do
       {:ok, Map.put(landed, :placed, PageChanged.placed(said, before, after_it))}
     end
   end
@@ -210,11 +241,11 @@ defmodule MishkaAutomation.Builder.AskedDocument do
     |> Enum.map_join(" ", & &1.text)
   end
 
-  defp document(%{document_kind: kind, document_id: id} = answer, context),
-    do: door(:read_document, %{source: kind, id: id}, answer, context)
+  defp document(%{kind: kind, id: id} = place, context),
+    do: door(:read_document, %{source: kind, id: id}, place, context)
 
-  defp door(action, args, answer, context) do
-    Door.run(answer.ask, action, args,
+  defp door(action, args, %{ask: ask}, context) do
+    Door.run(ask, action, args,
       actor: context.actor,
       tenant: context.tenant,
       context: context.context
@@ -222,11 +253,18 @@ defmodule MishkaAutomation.Builder.AskedDocument do
   end
 
   # Edits that leave the document as it was make no undo step, so nothing landed.
-  defp noted(_answer, _lines, %{history_id: nil}), do: :ok
+  defp noted(_place, _answer, _lines, %{history_id: nil}, _context), do: :ok
 
-  defp noted(answer, lines, %{history_id: step_id}) do
+  defp noted(%{subject: nil}, answer, lines, %{history_id: step_id}, _context) do
     {changed, parts} = Enum.unzip(lines)
-    written(answer, :landed, %{changed: changed, parts: parts, step_id: step_id})
+    _message = written(answer, :landed, %{changed: changed, parts: parts, step_id: step_id})
+    :ok
+  end
+
+  # No undo step of the open page: the answer's own "Take it back" stands for it.
+  defp noted(%{subject: subject}, answer, lines, _landed, %{actor: person}) do
+    {changed, _parts} = Enum.unzip(lines)
+    OtherDocument.keep(subject, answer, person, changed)
   end
 
   defp tried(answer, label, why),

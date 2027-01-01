@@ -72,10 +72,8 @@ defmodule MishkaAutomation.Builder.OpenDraft do
   defp none(:read, _session, kind, id, person), do: record(kind, id, person)
 
   defp none(:write, session, kind, id, person) do
-    label = plain("default", gettext_noop("Draft · {$time}"), time: now())
-
     with {:ok, record} <- record(kind, id, person),
-         {:ok, draft} <- Keeper.write_draft(session, kind, record, person, label, person.id),
+         {:ok, draft} <- Keeper.write_draft(session, kind, record, person, label(), person.id),
          {:ok, _session} <-
            EditorSession.mark_saved(session.token,
              stage: :draft,
@@ -90,7 +88,12 @@ defmodule MishkaAutomation.Builder.OpenDraft do
     end
   end
 
-  defp now, do: Localized.datetime(DateTime.utc_now(), :yMMMdHm)
+  @doc "What a new draft is called, as the page editor names one."
+  @spec label() :: String.t()
+  def label do
+    time = Localized.datetime(DateTime.utc_now(), :yMMMdHm)
+    plain("default", gettext_noop("Draft · {$time}"), time: time)
+  end
 
   defp record(kind, id, person) do
     resource = Section.resource(kind)
@@ -107,4 +110,12 @@ defmodule MishkaAutomation.Builder.OpenDraft do
   @spec unwritten() :: String.t()
   def unwritten,
     do: gettext("The draft could not be written, so nothing was changed.")
+
+  @doc "Why what an answer wrote is not taken back: the draft is no longer one."
+  @spec gone() :: String.t()
+  def gone, do: gettext("That draft is published or gone, so this can't be taken back here.")
+
+  @doc "Why what an answer wrote is not taken back: it is no longer as the answer left it."
+  @spec changed_since() :: String.t()
+  def changed_since, do: gettext("This was changed since, so it stays as it is now.")
 end

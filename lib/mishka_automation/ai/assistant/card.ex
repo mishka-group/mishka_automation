@@ -30,6 +30,7 @@ defmodule MishkaAutomation.AI.Assistant.Card do
 
   alias MishkaAutomation.AI.Ask
   alias MishkaAutomation.{AssistantMessage, People, Scope, Wait}
+  alias MishkaAutomation.Builder.OtherDocument
   alias MishkaAutomation.Decisions.{Audience, Refused}
   alias MishkaAutomation.Decisions.People, as: Answering
   alias MishkaAutomation.Hub.Asked
@@ -52,21 +53,22 @@ defmodule MishkaAutomation.AI.Assistant.Card do
   def asks?(run_id, site_id), do: AssistantMessage.on_a_page(run_id, site_id) != nil
 
   @doc """
-  What the card of an agent step that asks for the tools `names` says otherwise when its run answers a
-  message of the page editor: its `title`, whose message it is (`assistant_for`), the record it is
-  `about`, with its editor's address, and `why` it asks. Nothing for any other run. Two reads.
+  What the card of an agent step that asks for the tools `names`, each with its arguments in `calls`, says
+  otherwise when its run answers a message of the page editor: its `title`, whose message it is
+  (`assistant_for`), the record it is `about`, with its editor's address, and `why` it asks. It is about
+  the other page or the layout a call names, else the open one. Nothing for any other run. Two reads.
   """
-  @spec words(map(), [String.t()]) :: map()
-  def words(%{sandbox: true, actor: person} = context, names) do
+  @spec words(map(), [String.t()], [map()]) :: map()
+  def words(%{sandbox: true, actor: person} = context, names, calls) do
     case AssistantMessage.on_a_page(context[:run_id], context[:site_id]) do
       nil ->
         %{}
 
-      %{document_kind: kind, document_id: id, person_id: person_id, site_id: site_id} ->
+      %{person_id: person_id, site_id: site_id} = message ->
         %{
           title: title(names),
           assistant_for: person_id,
-          about: Asked.about(%{"source" => kind, "id" => id}, actor: person, tenant: site_id),
+          about: calls |> record(message) |> Asked.about(actor: person, tenant: site_id),
           why:
             said(
               gettext_noop(
@@ -77,7 +79,19 @@ defmodule MishkaAutomation.AI.Assistant.Card do
     end
   end
 
-  def words(_context, _names), do: %{}
+  def words(_context, _names, _calls), do: %{}
+
+  defp record(calls, %{document_kind: kind, document_id: id} = message) do
+    open = %{"source" => kind, "id" => id}
+
+    Enum.find(Enum.map(calls, &Map.merge(open, on(&1))), open, fn named ->
+      OtherDocument.other?(%{source: named["source"], id: named["id"]}, message)
+    end)
+  end
+
+  defp on(%{"input" => %{} = input}), do: on(input)
+  defp on(%{} = arguments), do: Map.take(arguments, ["source", "id"])
+  defp on(_none), do: %{}
 
   defp title([name]),
     do: plain("default", gettext_noop("Let the assistant use \"{$tool}\"?"), tool: name)

@@ -19,9 +19,11 @@ its stages 1 to 3.
 - **Files for agents**: `docs/ai.md`, `docs/mcp-hub.md`, `CHANGELOG.md` updated. `GLOSSARY.md`, `TODO.md`,
   `FRICTION.md` and `usage-rules.md` not needed: no new word, and what is open is in the issue.
 - **Done since**: `page.details`, the title, the description and the share picture of the open page, into its draft.
+  Then the layout and other pages, each in a draft of its own (`Builder.OtherDocument`, `pages.find`).
 - **Migration**: `AssistantMessage` has three new columns, `pictures`, `no_picture` and `drafts`.
 - **Checks**: `scenarios/assistant_page_parts_test.exs`, `scenarios/assistant_card_test.exs`, `scenarios/assistant_page_details_test.exs`,
+  `scenarios/assistant_other_document_test.exs`,
   `builder/pictures_test.exs`, `builder/picture_sizes_test.exs`, `builder/page_changed_test.exs`,
   `builder/fitting_test.exs`, `hub/page_parts_test.exs`, `builder/assistant_page_tab_test.exs`.
-- **Next**: the layout of the page and another page, then a new component from the talk (#412, stages 5 and 4).
+- **Next**: a new component from the talk (#412, stage 4).
 - **Questions for the owner**: none.

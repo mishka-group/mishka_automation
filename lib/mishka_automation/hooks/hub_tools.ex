@@ -44,9 +44,11 @@ defmodule MishkaAutomation.Hooks.HubTools do
     * `media.find`: pictures of the media library, found by words
       (`MishkaAutomation.Builder.Pictures`);
     * `components.find`: the site's components with the call that places each
+      (`MishkaAutomation.Builder.PageComponents`);
     * `page.details`: the title, the description and the share picture of the open page, for the page editor's
-      assistant alone
-      (`MishkaAutomation.Builder.PageComponents`).
+      assistant alone (`MishkaAutomation.Builder.PageDetails`);
+    * `pages.find`: the other pages and the layouts it may change beside that page, for the same assistant
+      alone (`MishkaAutomation.Builder.PageList`).
 
   Themes (#215), in the group `content`, the two reads also in `read`:
 
@@ -341,6 +343,16 @@ defmodule MishkaAutomation.Hooks.HubTools do
         needs: @pages,
         summary:
           "Sets the title, the description or the share picture (media:<id>) of the page the person has open, in its draft. Send only what changes; with nothing it answers how they stand."
+      },
+      %{
+        name: "pages.find",
+        resource: PageParts,
+        action: :read_pages,
+        only_in: :page_editor,
+        group: "content",
+        needs: @pages,
+        summary:
+          "Finds other pages and the layouts of the site by words: title, address and the source and id to give builder:document:read and builder:document:apply. A page's menu stands in its layout."
       },
       %{
         name: "themes.export",

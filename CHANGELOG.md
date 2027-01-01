@@ -101,6 +101,8 @@
   sheet by hand gets it from the assistant too, also without the permission for the library.
   An address of a picture nobody gave is refused. An agent connected to the site finds both with `media.find` and
   `components.find`. Before, the assistant could place no picture and copied a component's markup.
+- The page assistant changes the menu, the header or the footer in the layout, or another page, when you ask for it. Each
+  lands in a draft of its own, with a link to it and its own "Take it back" under the answer.
 - The page assistant sets the title, the description and the share picture of the page you have open, when you ask for it.
   They go into the page's draft, nobody outside sees them before a publish, and "Take it back" under the answer puts back
   what stood there, but for what somebody changed since.

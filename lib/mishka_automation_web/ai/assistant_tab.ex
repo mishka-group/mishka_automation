@@ -86,7 +86,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
   alias MishkaAutomation.AI.Assistant
   alias MishkaAutomation.AI.Assistant.Card
-  alias MishkaAutomation.Builder.{AnswerFix, PageDetails}
+  alias MishkaAutomation.Builder.{AnswerFix, OtherDocument, PageDetails}
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Spend.Gate
   alias MishkaAutomationWeb.AI.Assistant.{Head, Open, Talk}
@@ -560,7 +560,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
     new_socket =
       with %{} = message <- Enum.find(messages, &(&1.id == id)),
-           :ok <- PageDetails.take_back(message, draft_id, me) do
+           :ok <- taken_back(message, draft_id, me) do
         Parts.say(socket, :info, gettext("What the assistant made is taken back."))
       else
         {:error, sentence} -> Parts.say(socket, :error, sentence)
@@ -639,6 +639,13 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
       Enum.count(newer, &(&1.id not in own))
     else
       _gone -> nil
+    end
+  end
+
+  defp taken_back(%{drafts: drafts} = message, draft_id, me) do
+    case Enum.find(drafts, &(&1["draft_id"] == draft_id)) do
+      %{"name" => _of_another} -> OtherDocument.take_back(message, draft_id, me)
+      _the_open_page -> PageDetails.take_back(message, draft_id, me)
     end
   end
 

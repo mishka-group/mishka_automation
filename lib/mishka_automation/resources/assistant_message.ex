@@ -302,11 +302,10 @@ defmodule MishkaAutomation.AssistantMessage do
         draft = Ash.Changeset.get_argument(changeset, :draft)
         was = Enum.find(drafts, draft, &(&1["draft_id"] == draft["draft_id"]))
 
-        kept = %{
-          draft
-          | "before" => Map.merge(draft["before"], was["before"]),
-            "after" => Map.merge(was["after"], draft["after"])
-        }
+        # A draft it made has nothing before it, and stays one it made.
+        before = if was["before"] == %{}, do: %{}, else: Map.merge(draft["before"], was["before"])
+
+        kept = %{draft | "before" => before, "after" => Map.merge(was["after"], draft["after"])}
 
         Ash.Changeset.force_change_attributes(changeset, %{
           changed: changed ++ said,
@@ -562,7 +561,7 @@ defmodule MishkaAutomation.AssistantMessage do
       public? true
       default []
 
-      description "The drafts it wrote to beside the document itself: the `kind` and `id` of what each is of, its `draft_id`, the fields `before` and `after`, and whether a person has `taken_back` it."
+      description "The drafts it wrote to beside the document itself: the `kind` and `id` of what each is of, its `draft_id`, what stood there `before` and what `after`, the `name` of a record other than the one it was asked on, and whether a person has `taken_back` it."
     end
 
     attribute :taken_back, :boolean do

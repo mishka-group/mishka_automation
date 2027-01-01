@@ -60,7 +60,9 @@ defmodule MishkaAutomation.AI.Skill.EditingPage do
   - Keep what is inside {...} and every :if, :for and phx- attribute as it is, unless the person asks about it.
   - Never invent an address, a phone number, a price, an opening hour, a name or the address of a picture. When the wish needs one you do not have, ask for it, or leave that part out and say so.
   - The title, the description and the share picture of a page are set with page.details: send only what the wish names. Call it with nothing first when the wish is about the words that are there.
-  - The address of a page, its menu, its layout and other pages are not in this document. Say that when the wish is about them.
+  - The menu, the header and the footer are in the layout, whose source and id you were given. Another page is found with pages.find. Read that one and apply to it with its own source and id, and change nothing in the open page for it.
+  - When the menu of a layout is a component's call, its links are attributes of the call, or they stand in the component. A component that is there can't be changed from here: say its name, and that a person changes it in its own editor.
+  - The address of a page can't be changed from here.
   - When a wish has two meanings that need different changes, change nothing and ask one short question.
   - When the wish is clear, do it. Do not ask to be allowed to.
   """

@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
   alias MishkaCmsBuilder.States.EditorSessionState
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
-  alias MishkaCmsCore.Runtime.Authoring.Tree
+  alias MishkaCmsCore.Runtime.Authoring.{Drafts, Tree}
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
 
   @box "[data-testid=assistant-tab] form"
@@ -269,6 +269,42 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
     settled(view)
     assert has_element?(view, "[data-testid=assistant-draft-back]")
     refute has_element?(view, "[data-testid=assistant-draft-undo]")
+  end
+
+  test "a change of the layout has a link to its draft and its own Take it back", ctx do
+    layout =
+      create_layout!(site_id: ctx.site.id, name: "main", template: "<div>{@inner_content}</div>")
+
+    view = tab(ctx.master, ctx.page)
+
+    AI.expect_call(
+      ctx.stand_in,
+      {:tool_call, "builder-document-apply",
+       %{
+         "input" => %{
+           "source" => "layout",
+           "id" => layout.id,
+           "label" => "A link",
+           "ops" => [
+             %{"kind" => "insert", "index" => 0, "template" => ~s(<a href="/shop">Shop</a>)}
+           ]
+         }
+       }}
+    )
+
+    AI.expect_call(ctx.stand_in, {:text, "The link is in the layout."})
+    asked!(view, "Add a link to the shop to the menu.")
+
+    [draft] = Drafts.list("layout", layout, ctx.master)
+    assert draft.template =~ "/shop"
+    link = view |> element("[data-testid=assistant-draft-open]") |> render()
+    assert link =~ "builder/layout/#{layout.id}?draft_id=#{draft.id}"
+
+    view |> element("[data-testid=assistant-draft-undo]") |> render_click()
+    settled(view)
+    assert has_element?(view, "[data-testid=assistant-draft-back]")
+    refute has_element?(view, "[data-testid=assistant-draft-open]")
+    assert Drafts.list("layout", layout, ctx.master) == []
   end
 
   test "a starter is written after what stands in the box, and sends nothing", ctx do

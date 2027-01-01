@@ -214,7 +214,7 @@ defmodule MishkaAutomation.Builder.PageDetails do
         {:error, sentence}
 
       _gone ->
-        {:error, gettext("That draft is published or gone, so this can't be taken back here.")}
+        {:error, OpenDraft.gone()}
     end
   end
 
@@ -228,7 +228,7 @@ defmodule MishkaAutomation.Builder.PageDetails do
 
     case back do
       none when none == %{} ->
-        {:error, gettext("Somebody changed this since, so it stays as it is now.")}
+        {:error, OpenDraft.changed_since()}
 
       back ->
         {:ok, back}

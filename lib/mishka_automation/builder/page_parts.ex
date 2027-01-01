@@ -13,13 +13,15 @@ defmodule MishkaAutomation.Builder.PageParts do
   | `:read_pictures` | `media.find` | `MishkaAutomation.Builder.Pictures.search/2` |
   | `:read_components` | `components.find` | `MishkaAutomation.Builder.PageComponents.search/2` |
   | `:write_details` | `page.details` | `MishkaAutomation.Builder.PageDetails.run/2` |
+  | `:read_pages` | `pages.find` | `MishkaAutomation.Builder.PageList.search/2` |
 
   Each works as the caller, on the caller's site: a site user's own, a master's the one the call names.
-  `:write_details` is the assistant's alone: it writes the page its person has open.
+  The last two are the assistant's alone: one writes the page its person has open, the other names what it
+  may change beside it.
   """
   use Ash.Resource, domain: MishkaAutomation
 
-  alias MishkaAutomation.Builder.{PageComponents, PageDetails, Pictures}
+  alias MishkaAutomation.Builder.{PageComponents, PageDetails, PageList, Pictures}
 
   actions do
     action :read_pictures, :map do
@@ -45,6 +47,19 @@ defmodule MishkaAutomation.Builder.PageParts do
 
       run fn %{arguments: arguments}, context ->
         PageComponents.search(arguments[:words], of(context))
+      end
+    end
+
+    action :read_pages, :map do
+      description "Finds other pages and the layouts of the site by words of their title, name or address: up to eight of each, with the source and the id that the document tools take."
+
+      argument :words, :string do
+        description "Words of the title, the name or the address; the first ones without them."
+        constraints max_length: 200
+      end
+
+      run fn %{arguments: arguments}, context ->
+        PageList.search(arguments[:words], of(context))
       end
     end
 
