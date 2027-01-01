@@ -39,7 +39,11 @@ defmodule MishkaAutomation.Evals.Packs do
   # An option that says what a check does without it.
   @unsaid [{"path", "output"}]
 
-  @typedoc "One check of a pack: `check` is its grader's key, `id` its own when the site made it."
+  @typedoc """
+  One check of a pack: `check` is its grader's key, `id` its own when the site made it. `from` and
+  `when_fails` are what it does on this site, `own` what its pack brought it with, and `set` what the
+  site keeps of the change (`overrides` of `MishkaAutomation.CheckPack`), nil for none.
+  """
   @type check :: %{
           id: String.t(),
           check: String.t(),
@@ -53,7 +57,10 @@ defmodule MishkaAutomation.Evals.Packs do
           timeout_seconds: pos_integer(),
           made: map() | nil,
           there?: boolean(),
-          runs: :step | :place
+          runs: :step | :place,
+          security: boolean(),
+          own: %{from: atom(), when_fails: String.t()},
+          set: map() | nil
         }
 
   @typedoc "A pack as the page and the engine read it."
@@ -189,8 +196,39 @@ defmodule MishkaAutomation.Evals.Packs do
 
     base
     |> Map.merge(%{off: off(row), row: row})
-    |> Map.update!(:checks, &(&1 ++ added(row)))
+    |> Map.update!(:checks, &Enum.map(&1 ++ added(row), fn check -> set(check, row) end))
   end
+
+  @doc "The pack a site's `row` is of, with what the site added and set."
+  @spec of_row(CheckPack.t()) :: t()
+  def of_row(%{key: key} = row), do: pack(key, row)
+
+  # What the site set on the check: a later profile, or that it only writes down. Never more than its own.
+  defp set(%{id: id, from: from, when_fails: does} = check, row) do
+    set = row && row.overrides[id]
+    own = Map.merge(check, %{own: %{from: from, when_fails: does}, set: set})
+
+    case set do
+      nil -> own
+      %{} -> %{own | from: latest(from, set["from"]), when_fails: set["when_fails"] || does}
+    end
+  end
+
+  defp latest(own, nil), do: own
+
+  defp latest(own, name) do
+    from = Profile.named(name)
+    if later?(from, own), do: from, else: own
+  end
+
+  @doc """
+  Whether the profile `a` has more checks on than `b`.
+
+      iex> {MishkaAutomation.Evals.Packs.later?(:strict, :light), MishkaAutomation.Evals.Packs.later?(:light, :light)}
+      {true, false}
+  """
+  @spec later?(atom(), atom()) :: boolean()
+  def later?(a, b), do: rank(a) > rank(b)
 
   defp brought(key, module) do
     info = module.info()
@@ -233,7 +271,8 @@ defmodule MishkaAutomation.Evals.Packs do
       timeout_seconds: check.seconds,
       made: nil,
       there?: true,
-      runs: :place
+      runs: :place,
+      security: check.security
     }
 
   # What the pack asks with options of its own: it is the plugin's, so nobody takes it out.
@@ -292,7 +331,8 @@ defmodule MishkaAutomation.Evals.Packs do
       timeout_seconds: made["timeout_seconds"] || 30,
       made: if(made["id"], do: made),
       there?: true,
-      runs: :step
+      runs: :step,
+      security: values.security
     }
   end
 
@@ -310,7 +350,8 @@ defmodule MishkaAutomation.Evals.Packs do
       timeout_seconds: made["timeout_seconds"] || 30,
       made: made,
       there?: false,
-      runs: :step
+      runs: :step,
+      security: false
     }
 
   defp from("light", _profiles), do: :light

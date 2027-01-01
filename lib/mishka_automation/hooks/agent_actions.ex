@@ -168,7 +168,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       script language (`ScriptSitesChange :record`), the sites and the servers' caps of memory
       runs (`MemoryAction :control_sites`, `:control_node_cap`), a step type turned on again
       (`StepTypeSwitch :turn_on`), a block on a kind of step lifted (`BlockRule :destroy`),
-      a pack of checks switched off or made smaller (`CheckPack`), and what a check found marked as
+      a pack of checks switched off or made smaller, and one of its checks made weaker
+      (`CheckPack`, `:set_check`, `:ask_check`, #420), and what a check found marked as
       known (`Finding :know`, `:ask_known`, #337): an agent never lets its own work through.
     * `:person`: a connection's secret, which would pass through the agent to be typed
       (`Connection :create`, `:update`), and its removal; a webhook's new secret, handed back once
@@ -1058,6 +1059,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
        :master_switch_off,
        :remove_check,
        :master_remove_check,
+       :set_check,
+       :master_set_check,
+       :ask_check,
+       :master_ask_check,
        :destroy,
        :master_destroy
      ]},

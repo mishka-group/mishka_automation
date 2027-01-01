@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Resources.Changes.AddPackCheck do
 
   alias Ash.Changeset
   alias MishkaAutomation.Evals.Packs
+  alias MishkaAutomation.Resources.Changes.SetPackCheck
   alias MishkaAutomation.Workflow.Definition
 
   @most 20
@@ -30,7 +31,9 @@ defmodule MishkaAutomation.Resources.Changes.AddPackCheck do
 
       case put(opts[:remove], locked.checks, changeset, context.actor) do
         {:ok, checks} ->
-          Changeset.force_change_attribute(%{changeset | data: locked}, :checks, checks)
+          %{changeset | data: locked}
+          |> Changeset.force_change_attribute(:checks, checks)
+          |> forgotten(opts[:remove])
 
         {:error, message} ->
           Changeset.add_error(changeset, field: :check, message: message)
@@ -45,6 +48,15 @@ defmodule MishkaAutomation.Resources.Changes.AddPackCheck do
       lock: :for_update
     )
   end
+
+  # What was set on a check goes with it, and the question somebody is asked about it.
+  defp forgotten(%{data: %{overrides: overrides} = pack} = changeset, true) do
+    id = Changeset.get_argument(changeset, :check_id)
+    if overrides[id]["asked"], do: SetPackCheck.ended(pack, id)
+    Changeset.force_change_attribute(changeset, :overrides, Map.delete(overrides, id))
+  end
+
+  defp forgotten(changeset, _add), do: changeset
 
   defp put(true, checks, changeset, _actor) do
     id = Changeset.get_argument(changeset, :check_id)

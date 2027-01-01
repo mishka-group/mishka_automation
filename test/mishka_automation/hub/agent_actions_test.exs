@@ -30,6 +30,7 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
 
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.Test.{HubLua, StandInAgent}
 
@@ -156,6 +157,21 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
                 user |> hub(ctx.site) |> approved("automation:project_member:add", args)
             )
     end
+  end
+
+  test "one check of a pack is made weaker by a person alone, never by an agent, a master's too",
+       ctx do
+    {:ok, pack} = Packs.row("content", ctx.admin)
+    given = %{"check_id" => "text.links", "from" => "strict", "reason" => "It is in my way."}
+    args = %{"id" => pack.id, "input" => given}
+
+    for user <- [ctx.admin, ctx.master],
+        name <- ["automation:check_pack:set_check", "automation:check_pack:ask_check"] do
+      assert {:refused, {:person, _line}} = user |> hub(ctx.site) |> approved(name, args)
+    end
+
+    assert %{overrides: overrides} = Ash.reload!(pack, authorize?: false, tenant: ctx.site.id)
+    assert overrides == %{}
   end
 
   describe "triggers and decisions" do

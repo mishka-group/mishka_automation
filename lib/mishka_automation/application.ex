@@ -63,6 +63,7 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.KnowledgeLessons,
     MishkaAutomation.Hooks.EvalCandidates,
     MishkaAutomation.Hooks.FindingAnswered,
+    MishkaAutomation.Hooks.PackCheckAnswered,
     MishkaAutomation.Hooks.ModelAnswered,
     MishkaAutomation.Hooks.HubDefaultRules
   ]
