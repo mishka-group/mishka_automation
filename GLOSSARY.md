@@ -2080,6 +2080,12 @@ files `SKILL.md` points to. A site's own, a global one every site reads, or a pl
 read-only). Only `SKILL.md` goes in the stable prefix; another file is read when the model asks.
 _Avoid_: prompt template, macro, recipe, plugin (a plugin may ship skills)
 
+**Category (of a skill)**:
+What the Library's Skills are sorted by: Writing, Engineering and Support, those a site added, a
+master's for every site, and the ones plugins' skills name. It only sorts: who may use a skill and
+what a model reads stay the same. A hidden one is offered to no new skill and keeps those it has.
+_Avoid_: shelf (of step types), tag, group, folder (a skill is one)
+
 **Who may use a skill**:
 Which workflows may start to name it: every one, those of some projects, or its owner's. It is
 asked where a skill is picked and at a publish, so a workflow that uses it already goes on.

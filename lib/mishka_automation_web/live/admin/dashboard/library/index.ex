@@ -39,7 +39,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   site's name, twenty a page (`MishkaAutomation.Skills.library/2`,
   #262; on All sites the global ones alone), read with the shelves and again once for a burst of their changes; a card opens the
   skill's page, and New skill, for who may write one, is a form over a window
-  (`MishkaAutomation.Library.SkillForm`, #65) that opens the new skill's page. "How one step is put together" is a real AI step of the site
+  (`MishkaAutomation.Library.SkillForm`, #65) that opens the new skill's page. Their chips are the
+  site's categories, and Manage categories arranges them
+  (`MishkaAutomationWeb.Library.CategoryWindow`, #435). "How one step is put together" is a real AI step of the site
   (`MishkaAutomationWeb.Library.Anatomy`, #266), read with the shelves. The evals button counts
   the real suites (`MishkaAutomationWeb.Evals.Pill`, #329).
   """
@@ -57,9 +59,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Library.SkillForm
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomation.{Skill, Skills, StepTypeSwitch, Tools, Topics}
+  alias MishkaAutomation.{Skill, SkillCategory, SkillCategoryOrder, Skills, StepTypeSwitch}
+  alias MishkaAutomation.Skills.Categories
+  alias MishkaAutomation.{Tools, Topics}
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Library.{Anatomy, Page, Parts, ToolChanges, ToolNeeds}
+  alias MishkaAutomationWeb.Library.{Anatomy, CategoryWindow, Page, Parts, ToolChanges, ToolNeeds}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, as: LibraryHelpers
 
@@ -69,11 +73,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   @risks ~w(all flow read change outside person missing)
   @pols ~w(all ask never person)
-  @cats ["all" | Skills.categories()]
   @skill_window "library-skill-window"
   @first_skills 7
   @keys ~w(q risk pol source tq page cat all spage)
-  @no_skills %{cards: [], found: 0, hits: 0, all: 0, categories: %{}}
+  @no_skills %{cards: [], found: 0, hits: 0, all: 0, categories: []}
   @no_library %{types: [], shelves: [], top: [], missing: [], workflows: 0}
 
   @impl true
@@ -87,7 +90,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> assign(params: %{}, q: nil, tq: nil, risk: "all", pol: "all", source: "all", page: 1)
       |> assign(cat: "all", all?: false, spage: 1, add_server?: add_server?(user))
       |> assign(skills: @no_skills, anatomy: nil)
-      |> assign(writer?: Skills.Page.writer?(user), round: 0)
+      |> assign(writer?: Skills.Page.writer?(user), round: 0, more_cats?: false)
+      |> CategoryWindow.attach()
       |> assign(library: @no_library, tools: [], uncallable: 0, dropped: [], source_param: nil)
       |> assign(choosing: nil)
       |> Ask.attach()
@@ -110,8 +114,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
         StandIns.topics(site_id) ++
         Topics.tool_calls(site_id) ++ Topics.hub_rules(site_id) ++ skill_topics(site_id)
 
-  # A global skill's changes are told on every site's topic.
-  defp skill_topics(site_id), do: Enum.uniq(Topics.skills(site_id) ++ Topics.skills(nil))
+  # The changes of a global skill and of a category for every site are told on every site's topic.
+  defp skill_topics(site_id) do
+    [site_id, nil]
+    |> Enum.uniq()
+    |> Enum.flat_map(&(Topics.skills(&1) ++ Topics.skill_categories(&1)))
+  end
 
   # Whether the person sees the hub's Add a server, by the hub's own header part and its rule.
   defp add_server?(user) do
@@ -135,7 +143,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
         source: source(params["source"], socket.assigns.tools),
         source_param: params["source"],
         page: number(params["page"]),
-        cat: Helpers.pick(params["cat"], @cats, "all"),
+        cat: Helpers.search_text(params["cat"]) || "all",
         all?: params["all"] == "yes",
         spage: number(params["spage"])
       )
@@ -264,8 +272,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   def handle_event("pol", %{"pol" => pol}, socket) when pol in @pols,
     do: {:noreply, go(socket, %{"pol" => pol, "page" => nil})}
 
-  def handle_event("cat", %{"cat" => cat}, socket) when cat in @cats,
-    do: {:noreply, go(socket, %{"cat" => cat, "spage" => nil})}
+  def handle_event("cat", %{"cat" => cat}, socket),
+    do: {:noreply, go(socket, %{"cat" => Helpers.search_text(cat), "spage" => nil})}
+
+  def handle_event("more_cats", _params, socket),
+    do: {:noreply, update(socket, :more_cats?, &(not &1))}
+
+  def handle_event("category_" <> _what = event, params, %{assigns: %{writer?: true}} = socket),
+    do: {:noreply, CategoryWindow.handle(event, params, socket)}
 
   def handle_event("skills_page", %{"page" => page}, socket),
     do: {:noreply, go(socket, %{"spage" => to_string(number(page))})}
@@ -470,6 +484,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     end
   end
 
+  def handle_info(%Phoenix.Socket.Broadcast{payload: %{resource: resource}}, socket)
+      when resource in [SkillCategory, SkillCategoryOrder],
+      do: {:noreply, LivePage.soon(socket, &start_skills/1)}
+
   def handle_info({:form_saved, :create, %SkillForm{skill: skill}}, socket) do
     whose = if is_nil(socket.assigns.site_id), do: skill.site_id
     {:noreply, push_navigate(socket, to: Routes.skill_path(skill.slug, "versions", whose))}
@@ -531,7 +549,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     {:noreply, set_policy(socket, tool, policy, ToolChanges.undo_reason(), false)}
   end
 
-  def handle_info(_message, socket), do: {:noreply, socket}
+  def handle_info(message, socket), do: {:noreply, CategoryWindow.told(message, socket) || socket}
 
   defp shown(assigns),
     do:
@@ -639,6 +657,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
         <Parts.skills
           skills={@skills}
           cat={@cat}
+          more_cats?={@more_cats?}
           all?={@all?}
           page={@spage}
           sites?={is_nil(@site_id)}
@@ -665,6 +684,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
           id={"library-skill-#{@round}"}
           resource={SkillForm}
           current_user={@current_user}
+          defaults={%{category: Categories.first(@skills.categories)}}
           submit={:external}
           notify_dirty
         />
@@ -688,6 +708,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
           </Components.action_button>
         </:footer>
       </UIAdapter.window>
+
+      <CategoryWindow.window
+        :if={@writer?}
+        categories={@skills.categories}
+        open={@category_open}
+        said={@category_said}
+        site_id={@site_id}
+        round={@round}
+        current_user={@current_user}
+      />
 
       <Leave.guard changed?={Leave.changed?(assigns)} question={@question} />
       <Ask.window question={@question} />
