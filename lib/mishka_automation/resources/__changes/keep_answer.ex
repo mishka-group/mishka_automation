@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Decisions.Card
+  alias MishkaAutomation.StepType.Recover
 
   @reasons %{
     "wrong" => :wrong,
@@ -38,7 +39,7 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
       reason_kind: reason(kind, answer),
       answered_where: :admin,
       waited_seconds: max(waited, 0),
-      then_text: line(changeset.data, kind, nil)
+      then_text: line(%{changeset.data | answer: answer}, kind, nil)
     })
   end
 
@@ -110,6 +111,12 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
 
   def then_line(%{decision: decision}, :approved), do: Card.then_text(decision, :approved)
 
-  def then_line(_wait, :answered), do: gettext("The run went on with the answer")
+  def then_line(card, :answered) do
+    case Recover.answered(card) do
+      nil -> gettext("The run went on with the answer")
+      way -> Recover.then_line(way)
+    end
+  end
+
   def then_line(_wait, :changes), do: gettext("Went back with the words")
 end
