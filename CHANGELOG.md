@@ -4,6 +4,8 @@
 
 - Initial version
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
+  - Escape in the "Roll back" box of the editor's History closes that box alone, as Cancel does, and asks first once a
+    note is typed. Before, the whole of History closed. It needs the mishka_cms_builder after 0.0.6-alpha.4.
   - Each search for people finds them by the words of their name or address ("lena fischer"): who is told, who answers,
     who is asked instead, an alert, a budget, a role, the owner of a workflow. Before, some searched the address alone.
   - A loop set to fail the run after its last round says so on the canvas and in the Outline: "Redo, at most 3 runs,
@@ -1043,6 +1045,14 @@
 - A card that asks again after "Ask for changes" shows that note and who wrote it. "Reminders and end times" says under
   each field whether its value is this site's, every site's or built in. An answer with a date more than a year past asks
   "Is the year right?" first. Once a card is answered or ended its unread notices leave the bell.
+- The start cards of a paused workflow say that it starts nothing, one that runs in memory says when it last ran, and an
+  event that "Only when" turns away is counted also on a start that answers its caller.
+- A workflow that never ran says "Not run yet" in place of "Healthy", and a paused one offers no "Run now" in the list.
+  "New workflow" starts in the project the list shows, and a page past the last says so with a way back.
+- History names the value and the field after "+ Value from a step". "Check a web address" says where a value in braces
+  goes, and a second Otherwise line beside a Fan out says how steps run side by side.
+- Activity says who changed a workflow's settings and which ones. Saving them keeps a draft the builder saved at the same
+  moment.
 - "What changed" in the Publish window can be written by a model: the spark at the foot of the box compares the draft with
   the live version and fills the field. Nothing is published by it, "Put mine back" gives your own text again, and what you
   type meanwhile stays. The gear beside it picks another model for this window. Settings, Models and providers has the job

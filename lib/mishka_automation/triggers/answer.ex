@@ -40,7 +40,8 @@ defmodule MishkaAutomation.Triggers.Answer do
   fallback says: Automation off on the site, the workflow paused or archived, the trigger off, "Only
   when" that does not hold, the site's or the workflow's memory runs off, paused or moved to durable.
   So switching any of them off never stops a site from publishing. Neither is one asked about a
-  changeset another plugin already refused.
+  changeset another plugin already refused. An event "Only when" turns away is counted for the trigger's
+  card (`MishkaAutomation.Triggers.TurnedAway`).
 
   ## Two workflows on one event
 
@@ -72,7 +73,7 @@ defmodule MishkaAutomation.Triggers.Answer do
   alias MishkaAutomation.Resources.Actions.Fire, as: DurableFire
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Triggers.Answer.Shape
-  alias MishkaAutomation.Triggers.OnlyWhen
+  alias MishkaAutomation.Triggers.{OnlyWhen, TurnedAway}
 
   @helpers MishkaAutomation.Triggers.Answer.Helpers
   @answered [:mishka_cms, :automation_tap, :answered]
@@ -219,7 +220,7 @@ defmodule MishkaAutomation.Triggers.Answer do
            Triggers.entry(spec.trigger_id, site_id),
          :ok <- DurableFire.live(trigger, workflow),
          :on <- memory(site_id, workflow),
-         true <- OnlyWhen.holds?(trigger.settings["only_when"], input) do
+         :holds <- only_when(trigger, input) do
       entry
       |> Fire.fire(nil, input,
         wait: true,
@@ -230,6 +231,14 @@ defmodule MishkaAutomation.Triggers.Answer do
       |> read(spec, data)
     else
       _not_there -> :not_there
+    end
+  end
+
+  # An event its "Only when" does not hold for is counted, so its card can say that the event came.
+  defp only_when(trigger, input) do
+    case OnlyWhen.holds?(trigger.settings["only_when"], input) do
+      true -> :holds
+      false -> TurnedAway.count(trigger, :unmatched)
     end
   end
 
