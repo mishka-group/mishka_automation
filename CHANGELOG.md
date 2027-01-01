@@ -130,13 +130,20 @@
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
+- The assistant in the page editor asks first where your site says so. A rule "Ask first" on what it uses made it refuse;
+  now its talk shows the question with Yes and No, the same card stands in Decisions, and it goes on after the yes.
+  Another person who edits the page reads who it waits for. After a no, or 12 hours without an answer, it leaves that
+  part alone and says so.
 - A call to a model of an OpenAI compatible provider, or to a model `llm_db` does not know, no longer reads the whole
   model catalog twice to match the provider's address. On a busy server that slowed every other run (#417).
 - The assistant in the page editor places pictures of your media library, with the alt text and sizes kept there, and the
   components of your site, and makes new parts in your own colours. When two or three pictures fit it shows them small and
-  you pick one; when none fits it says so and opens the media library. Without a permission for the library it places none.
+  you pick one; when none fits it says so and opens the media library. Who may pick a picture from the editor's Assets
+  sheet by hand gets it from the assistant too, also without the permission for the library.
   An address of a picture nobody gave is refused. An agent connected to the site finds both with `media.find` and
   `components.find`. Before, the assistant could place no picture and copied a component's markup.
+- The page assistant's answers are easier to read: one line for the new look of a part, no ids, and the media library is
+  offered only when no picture was found. A picture it places loads the file that fits its place, not always the widest.
 - Knowledge reads a note's Markdown as GitHub does: a title with a line under it, a quote, indented code, a dividing line,
   a small table (`| - |`) and "# Learn C#" are read right, and a text a page or a table brings in is never taken for a
   heading or a list. A CSV file may separate by semicolons beside commas in quotes and may end its lines as old Macs do.
