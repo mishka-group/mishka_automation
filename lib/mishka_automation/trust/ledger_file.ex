@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Trust.LedgerFile do
   |---|---|
   | `site` | the entry's site, only in a file made on All sites |
   | `when` | when it was written, ISO 8601 (UTC) |
-  | `kind` | `raised`, `dropped`, `refused`, `undone`, `closed`, `expired`… |
+  | `kind` | `raised`, `dropped`, `refused`, `undone`, `closed`, `expired`, `rule` |
   | `level` | the level it went to, or the one asked for when refused |
   | `workflow` | the workflow's name |
   | `what` | what happened ("Raised from level 2 to level 3") |
