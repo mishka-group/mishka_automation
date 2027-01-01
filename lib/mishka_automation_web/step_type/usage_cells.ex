@@ -7,13 +7,14 @@ defmodule MishkaAutomationWeb.StepType.UsageCells do
   The cells of the two gervaz tables of One step type (#63) that read the database: Used by
   (`MishkaAutomation.StepTypeWorkflow`, one workflow a row) and Recent runs
   (`MishkaAutomation.StepRun`'s `:of_step_type`, one step run a row). Each takes the row and
-  draws one column of it; the row opens its workflow or its run (the table's row `path`).
+  draws one column of it; the row opens its workflow or its run (the table's row `path`). On All sites a
+  row names its site under its workflow.
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomationWeb.{Components, Design}
+  alias MishkaAutomationWeb.{Components, Design, Helpers}
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
@@ -27,6 +28,11 @@ defmodule MishkaAutomationWeb.StepType.UsageCells do
       <span class="truncate text-[11.5px] font-medium text-[#6f6d68]">
         {Design.trigger_text(@record.trigger)}
       </span>
+      <Components.site_label
+        :if={@record.site_name}
+        name={@record.site_name}
+        testid="step-type-used-site"
+      />
     </span>
     """
   end
@@ -89,7 +95,7 @@ defmodule MishkaAutomationWeb.StepType.UsageCells do
 
   @doc "The workflow whose run made a step run, over the step's own name."
   def step_workflow_cell(record) do
-    assigns = %{record: record}
+    assigns = %{record: record, site: Helpers.site_name(record)}
 
     ~H"""
     <span class="flex min-w-0 flex-col">
@@ -99,6 +105,7 @@ defmodule MishkaAutomationWeb.StepType.UsageCells do
       <span class={["truncate text-[11px] text-[#6f6d68]", Components.mono_font()]}>
         {@record.step_id}
       </span>
+      <Components.site_label :if={@site} name={@site} testid="step-type-run-site" />
     </span>
     """
   end

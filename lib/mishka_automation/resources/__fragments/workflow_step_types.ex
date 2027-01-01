@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       and update that changes the draft or the live version; a GIN index finds every workflow
       that holds a type in one read;
     * `:holding_step_type`, the workflows of the site that hold a step type, archived ones and tries left
-      out, a page at a time with their count: the One step type page's "Used by";
+      out, a page at a time with their count: the One step type page's "Used by", and
+      `:master_holding_step_type`, every site's for a master on All sites;
     * `:holding_plugin`, the workflows that hold any of a plugin's step types or trigger types
       (or every one, for a plugin whose hooks run on every run), a page at a time with their
       count, each with `plugin_step_count` and `plugin_trigger_count`, how many of its steps and
@@ -25,7 +26,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       (#72), each with when it last used it (`connection_calls`);
     * `tools` and `live_tools`, the Library tools its steps may call (`MishkaAutomation.Tools.Use`
       `tools_of/1`: the one of a "Use a CMS tool" step, the ones an AI agent step gives its model),
-      kept the same way, with `:holding_tool`, the workflows that name one: a tool's "Used by";
+      kept the same way, with `:holding_tool`, the workflows that name one: a tool's "Used by", and
+      `:master_holding_tool`, every site's;
     * `channels` and `live_channels`, the keys of the channels its Send a message steps send
       through (`cms.send_message`, the step's `channel`), kept the same way, with
       `:holding_channel`, the workflows that name one: a channel in use is not removed
@@ -42,6 +44,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [AshPostgres.DataLayer]
+
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   postgres do
     custom_indexes do
@@ -78,6 +82,22 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
     read :holding_step_type do
       description "The workflows of the site that hold a step type, archived ones and tries left out."
       pagination offset?: true, countable: true, default_limit: 20, required?: false
+
+      argument :key, :string do
+        allow_nil? false
+        constraints max_length: 120
+      end
+
+      filter expr(has(step_types, ^arg(:key)) and listed)
+
+      prepare build(sort: [updated_at: :desc])
+    end
+
+    read :master_holding_step_type do
+      description "The workflows of every site that hold a step type, archived ones and tries left out: a master on All sites."
+      multitenancy :bypass_all
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      validate {TenantContext, require_master: true}
 
       argument :key, :string do
         allow_nil? false
@@ -140,6 +160,22 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
     read :holding_tool do
       description "The workflows of the site whose steps call a tool of the Library, archived ones, tries and bots' left out."
       pagination offset?: true, countable: true, default_limit: 20, required?: false
+
+      argument :name, :string do
+        allow_nil? false
+        constraints max_length: 200
+      end
+
+      filter expr(has(tools, ^arg(:name)) and listed)
+
+      prepare build(sort: [updated_at: :desc])
+    end
+
+    read :master_holding_tool do
+      description "The workflows of every site whose steps call a tool of the Library, archived ones, tries and bots' left out: a master on All sites."
+      multitenancy :bypass_all
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      validate {TenantContext, require_master: true}
 
       argument :name, :string do
         allow_nil? false

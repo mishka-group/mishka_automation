@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Resources.Fragments.StepRunAdmin do
 
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.StepType.UsageCells
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   actions do
     read :of_step_type do
@@ -47,6 +48,35 @@ defmodule MishkaAutomation.Resources.Fragments.StepRunAdmin do
       prepare build(
                 select: [:id, :step_id, :state, :run_ms, :inserted_at, :finished_at, :run_id],
                 load: [:run_number, :workflow_name, :run_sandbox],
+                sort: [inserted_at: :desc, id: :desc]
+              )
+    end
+
+    read :master_of_step_type do
+      description "Every site's step runs of a step type, newest first, each with its site: a master on All sites."
+      multitenancy :bypass_all
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      validate {TenantContext, require_master: true}
+
+      argument :step_type, :string do
+        allow_nil? false
+        constraints max_length: 120
+      end
+
+      filter expr(type == ^arg(:step_type))
+
+      prepare build(
+                select: [
+                  :id,
+                  :site_id,
+                  :step_id,
+                  :state,
+                  :run_ms,
+                  :inserted_at,
+                  :finished_at,
+                  :run_id
+                ],
+                load: [:run_number, :workflow_name, :run_sandbox, site: [:name]],
                 sort: [inserted_at: :desc, id: :desc]
               )
     end
@@ -69,8 +99,8 @@ defmodule MishkaAutomation.Resources.Fragments.StepRunAdmin do
 
       source do
         actions do
-          read :of_step_type
-          get :of_step_type
+          read {:master_of_step_type, :of_step_type}
+          get {:master_of_step_type, :of_step_type}
           destroy :of_step_type
         end
       end
@@ -91,7 +121,7 @@ defmodule MishkaAutomation.Resources.Fragments.StepRunAdmin do
 
         column :workflow_name do
           static true
-          requires [:workflow_name, :step_id]
+          requires [:workflow_name, :step_id, :site]
           label fn -> dgettext("mishka_gervaz", "Workflow") end
           render &UsageCells.step_workflow_cell/1
 

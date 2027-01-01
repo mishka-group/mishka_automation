@@ -7,13 +7,16 @@ defmodule MishkaAutomation.Engine.Needs.Waiters do
   Who cannot run without one thing on a site, and what waits for it now, for the page of that thing: a
   tool's page asks it for `"tool:blog:blog_post:publish"` (`MishkaAutomation.Engine.Needs`, #348).
 
-  One query while nothing waits; three more once something does. The site's own workflows only.
+  One query while nothing waits; three more once something does. It looks where its *scope* says
+  (`MishkaAutomation.Hub.Numbers.scope/2`): at one site's own workflows, or for a master on All sites at
+  every site's.
   """
 
   require Ash.Expr
   require Ash.Query
 
   alias MishkaAutomation.Engine.Needs
+  alias MishkaAutomation.Hub.Numbers
   alias MishkaAutomation.{Run, Workflow}
 
   @shown 5
@@ -38,26 +41,37 @@ defmodule MishkaAutomation.Engine.Needs.Waiters do
           workflows: [waiter()]
         }
 
-  @doc "Nobody needs it and nothing waits: what a page shows before it read, and on All sites."
+  @doc "Nobody needs it and nothing waits: what a page shows before it read."
   @spec none() :: t()
   def none, do: %{live: 0, waiting: 0, starts: 0, runs: 0, workflows: []}
 
-  @doc "Who on `site_id` needs `need`, and what waits for it, see the moduledoc; `none/0` with no site."
-  @spec of(Needs.need(), String.t() | nil) :: t()
+  @doc "Who in `scope` needs `need`, and what waits for it, see the moduledoc; `none/0` with no scope."
+  @spec of(Needs.need(), Numbers.scope()) :: t()
   def of(_need, nil), do: none()
 
-  def of(need, site_id) do
-    opts = [tenant: site_id, authorize?: false]
-
+  def of(need, scope) do
     counts =
-      Ash.aggregate!(
-        Workflow,
+      Workflow
+      |> every(:master_list, scope)
+      |> Ash.aggregate!(
         [{:live, :count, query: live(need)}, {:waiting, :count, query: waiting(need)}],
-        opts
+        opts(scope)
       )
 
-    none() |> Map.merge(counts) |> with_waiting(need, opts)
+    none() |> Map.merge(counts) |> with_waiting(need, scope)
   end
+
+  # A site's rows on its tenant; a master's every site's, through `master_read`.
+  defp every(resource, _master_read, site_id) when is_binary(site_id), do: Ash.Query.new(resource)
+
+  defp every(resource, master_read, master) do
+    resource
+    |> Ash.Query.for_read(master_read, %{}, opts(master))
+    |> Ash.Query.unset([:load, :sort])
+  end
+
+  defp opts(site_id) when is_binary(site_id), do: [tenant: site_id, authorize?: false]
+  defp opts(master), do: [actor: master, authorize?: false]
 
   @doc "Whether a workflow of `site_id`, an archived one too, waits for `need` now. One read."
   @spec any?(Needs.need(), String.t()) :: boolean()
@@ -67,28 +81,37 @@ defmodule MishkaAutomation.Engine.Needs.Waiters do
     |> Ash.exists?(tenant: site_id, authorize?: false)
   end
 
-  defp with_waiting(%{waiting: 0} = found, _need, _opts), do: found
+  defp with_waiting(%{waiting: 0} = found, _need, _scope), do: found
 
-  defp with_waiting(found, need, opts) do
-    starts = Ash.Query.filter(Run, workflow.state != :archived and ^held(need))
-    runs = Ash.Query.filter(Run, workflow.state != :archived and ^stopped(need))
+  defp with_waiting(found, need, scope) do
+    of_runs = Run |> every(:engine_read, scope) |> Ash.Query.filter(workflow.state != :archived)
+    starts = Ash.Query.filter(of_runs, ^held(need))
+    runs = Ash.Query.filter(of_runs, ^stopped(need))
 
     %{
       found
-      | starts: Ash.count!(starts, opts),
-        runs: Ash.count!(runs, opts),
-        workflows: need |> waiting() |> first(need, opts)
+      | starts: Ash.count!(starts, opts(scope)),
+        runs: Ash.count!(runs, opts(scope)),
+        workflows: first(need, scope)
     }
   end
 
-  defp first(query, need, opts) do
-    query
+  defp first(need, scope) do
+    Workflow
+    |> every(:master_list, scope)
+    |> waiting(need)
     |> Ash.Query.select([:id, :name])
     |> Ash.Query.sort(name: :asc, id: :asc)
     |> Ash.Query.limit(@shown)
-    |> Ash.Query.aggregate(:starts, :count, :runs, query: [filter: held(need)])
-    |> Ash.Query.aggregate(:waits, :count, :runs, query: [filter: stopped(need)])
-    |> Ash.read!(opts)
+    |> Ash.Query.aggregate(:starts, :count, :runs,
+      query: [filter: held(need)],
+      multitenancy: :bypass
+    )
+    |> Ash.Query.aggregate(:waits, :count, :runs,
+      query: [filter: stopped(need)],
+      multitenancy: :bypass
+    )
+    |> Ash.read!(opts(scope))
     |> Enum.map(
       &%{id: &1.id, name: &1.name, starts: &1.aggregates.starts, runs: &1.aggregates.waits}
     )
@@ -107,9 +130,9 @@ defmodule MishkaAutomation.Engine.Needs.Waiters do
   end
 
   # An archived workflow keeps what it waited for, and runs nothing.
-  defp waiting(need) do
+  defp waiting(query \\ Workflow, need) do
     Ash.Query.filter(
-      Workflow,
+      query,
       state != :archived and fragment("? @> ARRAY[?::text]", waits_for, ^need)
     )
   end

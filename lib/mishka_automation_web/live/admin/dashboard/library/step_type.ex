@@ -37,8 +37,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   (`halt: false`), so the numbers, which count step runs, move with each step and not only with
   its run.
 
-  A master on All sites sees the step type without a site's numbers, workflows or switch, and a
-  line asking to pick a site; one site picked in the top bar, it is that site's.
+  A master on All sites sees the numbers, the workflows and the runs of every site, each row with its site
+  (`MishkaAutomation.Hub.Numbers.scope/2`); one site picked in the top bar, they are that site's.
 
   ## Try its form
 
@@ -50,8 +50,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   run and its log" (the run's page on that step). The page follows the try's run
   (`MishkaAutomation.Topics.run/1`) and reads it again once for each burst of its broadcasts
   (`LivePage.soon/2`), so the panel moves from running to its end with no polling. What was typed
-  stays in the form after a press. A master on All sites has no site to run it on: the button is
-  off, with the reason. A refusal (no project, no permission) is said in the window as a sentence.
+  stays in the form after a press. A master on All sites picks the site it runs on in the form.
+  A refusal (no project, no permission) is said in the window as a sentence.
 
   ## Parts
 
@@ -77,6 +77,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Hooks.StepTypePage
+  alias MishkaAutomation.Hub.Numbers, as: HubNumbers
   alias MishkaAutomation.StepType.Page.{Numbers, Record, TryForm, TryRun}
   alias MishkaAutomation.{StepTypeSwitch, Topics, Workflow}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
@@ -107,6 +108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         form_round: 0,
         may_switch: false,
         hook: nil,
+        try_site: nil,
         try_values: %{},
         try_workflow: nil,
         try_result: nil,
@@ -152,9 +154,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   end
 
   defp read(key, user) do
-    {:ok, used_by} = Numbers.used_by(key, user.site_id)
+    {:ok, used_by} = Numbers.used_by(key, scope(user))
     key |> Record.of(user.site_id, user) |> Map.put(:used_by, used_by)
   end
+
+  # The site's, or every site's for a master on All sites.
+  defp scope(user), do: HubNumbers.scope(user, user.site_id)
 
   defp put_record(socket, record) do
     user = socket.assigns.current_user
@@ -181,8 +186,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
 
   defp numbers(socket, false), do: read_numbers(socket)
 
-  defp read_numbers(%{assigns: %{record: %Record{} = record}} = socket),
-    do: Panel.read(socket, :numbers, fn -> Numbers.read(record.key, record.site_id) end)
+  defp read_numbers(%{assigns: %{record: %Record{key: key}, current_user: user}} = socket),
+    do: Panel.read(socket, :numbers, fn -> Numbers.read(key, scope(user)) end)
 
   defp read_numbers(socket), do: socket
 
@@ -291,6 +296,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
     {:noreply, new_socket}
   end
 
+  def handle_info({:site_picked, TryForm, site_id}, socket),
+    do: {:noreply, assign(socket, :try_site, site_id)}
+
   def handle_info({:form_cancelled, TryForm}, socket),
     do: {:noreply, Windows.close(socket, Actions.try_window_id())}
 
@@ -314,8 +322,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   end
 
   # The Used by count of the head and the open Used by tab's rows, read again.
-  defp used_again(%{assigns: %{record: %Record{site_id: site_id, key: key}}} = socket)
-       when is_binary(site_id) do
+  defp used_again(%{assigns: %{record: %Record{key: key}}} = socket) do
     send_update(MishkaGervaz.Table.Web.Live, id: "step-type-used-" <> key, gervaz_refresh: true)
     reload(socket)
   end
@@ -344,13 +351,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
     assign(socket, :try_values, values)
   end
 
-  defp run_try(%{assigns: %{record: %Record{site_id: nil}}} = socket, _form),
-    do: assign(socket, :try_error, gettext("Pick a site in the top bar to run it."))
+  # It runs on the page's own site; on All sites on the one a master picked in the form.
+  defp run_try(%{assigns: %{record: %Record{site_id: nil}}} = socket, %{site_id: nil}),
+    do: assign(socket, :try_error, gettext("Pick the site it runs on first."))
 
-  defp run_try(socket, form) do
-    started = TryRun.start(form, socket.assigns.try_workflow, try_opts(socket))
+  defp run_try(%{assigns: %{record: record}} = socket, form) do
+    on_site = assign(socket, :try_site, record.site_id || form.site_id)
+    started = TryRun.start(form, on_site.assigns.try_workflow, try_opts(on_site))
 
-    socket
+    on_site
     |> follow_try(nil)
     |> tried(started)
   end
@@ -386,7 +395,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   defp read_try(socket), do: socket
 
   defp try_opts(socket),
-    do: [actor: socket.assigns.current_user, tenant: socket.assigns.record.site_id]
+    do: [
+      actor: socket.assigns.current_user,
+      tenant: socket.assigns.record.site_id || socket.assigns.try_site
+    ]
 
   ## Drawing
 
@@ -461,14 +473,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         class="m-0 text-xs font-semibold text-[#6f6d68]"
         data-testid="step-type-all-sites"
       >
-        {gettext(
-          "Pick a site in the top bar to see its numbers and to turn this step type off there."
-        )}
+        {gettext("Pick a site in the top bar to turn this step type off there.")}
       </p>
 
       <Panel.panel
         :let={numbers}
-        :if={@record.site_id}
         async={@numbers}
         key={:numbers}
         rows={1}
@@ -493,6 +502,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         record={@record}
         round={@form_round}
         user={@current_user}
+        site_id={@record.site_id || @try_site}
         values={@try_values}
         result={@try_result}
         error={@try_error}
@@ -508,6 +518,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   attr(:record, Record, required: true)
   attr(:round, :integer, required: true)
   attr(:user, :map, required: true)
+
+  attr(:site_id, :string,
+    default: nil,
+    doc: "where it runs: the page's site, or the one picked in the form"
+  )
+
   attr(:values, :map, default: %{})
   attr(:result, :map, default: nil)
   attr(:error, :string, default: nil)
@@ -540,7 +556,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
           Map.merge(
             %{
               key: @record.key,
-              site_id: @record.site_id,
+              site_id: @site_id,
               actor: @user,
               name: @record.label,
               output: @record.key |> String.split(".") |> List.last(),
@@ -556,7 +572,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
           class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]"
           data-testid="step-type-try-note"
         >
-          {try_note(@record)}
+          {gettext(
+            "A run in the sandbox reaches no other server: every outside action, a web request that only reads too, is only written down, not done. Nothing is saved, and no workflow changes."
+          )}
         </p>
         <span class="flex-auto"></span>
         <button
@@ -587,8 +605,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
           form={@form_id <> "-form"}
           name="form[run]"
           value="true"
-          disabled={is_nil(@record.site_id)}
-          title={if is_nil(@record.site_id), do: gettext("Pick a site in the top bar to run it")}
           data-testid="step-type-try-run"
           class={[
             "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50",
@@ -603,18 +619,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
     </UIAdapter.window>
     """
   end
-
-  defp try_note(%Record{site_id: nil}),
-    do:
-      gettext(
-        "Pick a site in the top bar to run it. Checking the form saves nothing, and no workflow changes."
-      )
-
-  defp try_note(_record),
-    do:
-      gettext(
-        "A run in the sandbox reaches no other server: every outside action, a web request that only reads too, is only written down, not done. Nothing is saved, and no workflow changes."
-      )
 
   attr(:result, :map, default: nil)
   attr(:error, :string, default: nil)

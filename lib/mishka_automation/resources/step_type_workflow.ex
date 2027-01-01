@@ -10,23 +10,30 @@ defmodule MishkaAutomation.StepTypeWorkflow do
 
   It is its own resource because a resource has one gervaz table, and `MishkaAutomation.Workflow`'s
   is the Workflows list: its lanes, Board, bulk actions and numbered pages are not a card's list.
-  It keeps nothing: its read (`Ash.DataLayer.Simple`) runs `Workflow :holding_step_type` once, as
-  the person (their own policies) on the site they read, with the trigger, the project's name and
-  the shown state loaded in the same query, and hands the rows to the data layer, which pages them
-  (`:load_more`) in the LiveView's own process (gervaz's `read_in_process`). A site of nil (a master
-  on All sites) is never mounted: the tab asks for a site first.
+  It keeps nothing: its read (`Ash.DataLayer.Simple`) runs `Workflow :holding_step_type` for the page that
+  is asked for, as the person (their own policies), with the trigger, the project's name and the shown
+  state loaded in the same query, and hands the rows to the data layer in the LiveView's own process
+  (gervaz's `read_in_process`). For a master on All sites it runs `:master_holding_step_type`: every site's
+  workflows, each with its site's name, which the Site filter keeps to one site's.
   """
 
   use Ash.Resource,
     domain: MishkaAutomation,
     extensions: [MishkaGervaz.Resource],
-    primary_read_warning?: false
+    primary_read_warning?: false,
+    fragments: [MishkaAutomation.Resources.Fragments.SiteFilter]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
+  alias MishkaAutomation.Helpers.Reads
+  alias MishkaAutomation.Hub.Numbers
   alias MishkaAutomation.{Plugins, Workflow}
-  alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.{Helpers, Routes}
   alias MishkaAutomationWeb.StepType.UsageCells
+
+  @most 100
 
   mishka_gervaz do
     table do
@@ -51,7 +58,7 @@ defmodule MishkaAutomation.StepTypeWorkflow do
 
         column :name do
           static true
-          requires [:id, :name, :trigger]
+          requires [:id, :name, :trigger, :site_name]
           label fn -> dgettext("mishka_gervaz", "Workflow") end
           render &UsageCells.workflow_cell/1
 
@@ -124,23 +131,21 @@ defmodule MishkaAutomation.StepTypeWorkflow do
 
   actions do
     read :read do
-      description "The workflows of the site that hold one step type, newest change first."
+      description "The workflows that hold one step type, newest change first."
       primary? true
       argument :step_type, :string
+      argument :site, :uuid
 
       pagination offset?: true,
                  required?: false,
                  countable: false,
                  default_limit: 20,
-                 max_page_size: 100
+                 max_page_size: @most
+
+      prepare build(sort: [:position])
 
       prepare fn query, context ->
-        key = Ash.Query.get_argument(query, :step_type)
-
-        case __MODULE__.rows(key, context.actor, query.tenant) do
-          {:ok, rows} -> Ash.DataLayer.Simple.set_data(query, rows)
-          {:error, error} -> Ash.Query.add_error(query, error)
-        end
+        Ash.Query.before_action(query, &__MODULE__.read_page(&1, context.actor))
       end
     end
   end
@@ -157,6 +162,12 @@ defmodule MishkaAutomation.StepTypeWorkflow do
       public? true
     end
 
+    attribute :site_id, :uuid, public?: true
+
+    attribute :site_name, :string,
+      public?: true,
+      description: "Whose it is, where every site's are read."
+
     attribute :position, :integer, public?: true
     attribute :name, :string, public?: true
     attribute :level, :integer, public?: true
@@ -167,33 +178,55 @@ defmodule MishkaAutomation.StepTypeWorkflow do
   end
 
   @doc """
-  Every workflow of `site_id` that holds the step type `key`, `actor` allowing, newest change
-  first, as rows. No key or no site reads none. One query.
+  Reads the rows of the page `query` asks for as `actor`: the site's the query is of, or with none every
+  site's for a master, kept to one by its `:site`. No key, or no site for anyone else, reads none.
   """
-  @spec rows(String.t() | nil, map() | nil, String.t() | nil) ::
-          {:ok, [struct()]} | {:error, term()}
-  def rows(nil, _actor, _site_id), do: {:ok, []}
-  def rows(_key, _actor, nil), do: {:ok, []}
+  @spec read_page(Ash.Query.t(), map() | nil) :: Ash.Query.t()
+  def read_page(query, actor) do
+    %{step_type: key, site: site_id} = Map.merge(%{step_type: nil, site: nil}, query.arguments)
 
-  def rows(key, actor, site_id) do
+    Reads.page_rows(query, @most, fn offset, limit ->
+      key
+      |> holding(Numbers.scope(actor, query.tenant), actor)
+      |> of_site(site_id)
+      |> rows(key, offset, limit)
+    end)
+  end
+
+  defp holding(key, scope, _actor) when is_nil(key) or is_nil(scope), do: nil
+
+  defp holding(key, site_id, actor) when is_binary(site_id),
+    do:
+      Ash.Query.for_read(Workflow, :holding_step_type, %{key: key}, actor: actor, tenant: site_id)
+
+  defp holding(key, master, _actor) do
+    Workflow
+    |> Ash.Query.for_read(:master_holding_step_type, %{key: key}, actor: master)
+    |> Ash.Query.load(site: [:name])
+  end
+
+  defp of_site(query, site_id) when is_nil(query) or is_nil(site_id), do: query
+  defp of_site(query, site_id), do: Ash.Query.filter(query, site_id == ^site_id)
+
+  defp rows(nil, _key, _offset, _limit), do: []
+
+  defp rows(query, key, offset, limit) do
     missing? = Plugins.fetch(:step_types, key) == :error
 
-    Workflow
-    |> Ash.Query.for_read(:holding_step_type, %{key: key}, actor: actor, tenant: site_id)
+    query
     |> Ash.Query.load([:shown_state, :trigger, :project_name])
-    |> Ash.read(actor: actor, tenant: site_id)
-    |> case do
-      {:ok, workflows} ->
-        {:ok, workflows |> Enum.with_index() |> Enum.map(&row(&1, missing?))}
-
-      {:error, error} ->
-        {:error, error}
-    end
+    |> Ash.Query.sort(id: :asc)
+    |> Ash.read!(page: [offset: offset, limit: limit])
+    |> Map.fetch!(:results)
+    |> Enum.with_index()
+    |> Enum.map(&row(&1, missing?))
   end
 
   defp row({workflow, position}, missing?) do
     struct(__MODULE__,
       id: workflow.id,
+      site_id: workflow.site_id,
+      site_name: Helpers.site_name(workflow),
       position: position,
       name: workflow.name,
       level: workflow.level,

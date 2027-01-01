@@ -39,7 +39,7 @@ defmodule MishkaAutomationWeb.StepType.Actions do
   def open_try(socket, _params) do
     socket
     |> update(:form_round, &(&1 + 1))
-    |> assign(try_values: %{}, try_result: nil, try_error: nil)
+    |> assign(try_site: nil, try_values: %{}, try_result: nil, try_error: nil)
     |> Windows.open(@try_window)
   end
 

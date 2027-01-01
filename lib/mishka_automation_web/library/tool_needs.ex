@@ -19,9 +19,9 @@ defmodule MishkaAutomationWeb.Library.ToolNeeds do
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Needs, as: Story
 
-  @doc "Who needs the tool `name` on `site_id`; `MishkaAutomation.Engine.Needs.Waiters.none/0` with no site."
-  @spec read(String.t(), String.t() | nil) :: Waiters.t()
-  def read(name, site_id), do: Waiters.of(need(name), site_id)
+  @doc "Who needs the tool `name` in `scope`, one site's id or a master for every site (`MishkaAutomation.Hub.Numbers.scope/2`)."
+  @spec read(String.t(), MishkaAutomation.Hub.Numbers.scope()) :: Waiters.t()
+  def read(name, scope), do: Waiters.of(need(name), scope)
 
   @doc "Why the tool `name` does not run on `site_id`, for `viewer`; `[]` when it runs, with no query then."
   @spec said(String.t(), String.t() | nil, map() | nil) :: [WaitReason.Said.t()]

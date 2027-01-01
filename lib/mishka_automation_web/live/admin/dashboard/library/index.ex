@@ -53,7 +53,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Hub.{Catalog, Rules}
+  alias MishkaAutomation.Hub.{Catalog, Numbers, Rules}
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Library.SkillForm
   alias MishkaAutomation.Settings.StandIns
@@ -398,8 +398,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   defp seen(tool, _site_id), do: tool
 
   # The workflows whose new starts will wait for it, asked only when it stops running here.
-  defp waits(:never, %{name: name}, %{assigns: %{site_id: site_id}}) do
-    case ToolNeeds.read(name, site_id) do
+  defp waits(:never, %{name: name}, %{assigns: %{site_id: site_id, current_user: user}}) do
+    case ToolNeeds.read(name, Numbers.scope(user, site_id)) do
       %{live: 0} -> []
       needed -> [ToolNeeds.before(needed)]
     end
@@ -631,7 +631,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
           tq={@tq}
           user={@current_user}
           site={@site}
-          one_site?={not is_nil(@site_id)}
           uncallable={@uncallable}
           dropped={@dropped}
         />

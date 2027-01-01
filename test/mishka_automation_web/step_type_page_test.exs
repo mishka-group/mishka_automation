@@ -260,22 +260,51 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       %{master_conn: log_in(build_conn_for_host(), master)}
     end
 
-    test "is asked to pick a site on Recent runs, with no empty state", ctx do
-      {:ok, view, _html} = live(ctx.master_conn, "#{@root}/delay?tab=runs")
-      render_async(view)
+    test "sees every site's workflows and runs of it, each with its site, and filters by Site",
+         ctx do
+      there = automation_site(%{})
+      by = [actor: there.admin, tenant: there.site.id]
+      names = Enum.sort([ctx.site.name, there.site.name])
 
-      assert has_element?(view, "[data-testid=step-type-runs-pick-site]")
-      refute has_element?(view, "[id^=step-type-runs-]")
-      refute render(view) =~ "No run used it yet"
+      for {opts, project} <- [{ctx.opts, ctx.project}, {by, there.project}] do
+        workflow =
+          published_workflow!(
+            %{project_id: project.id, draft: draft("Pause", "delay", %{"seconds" => 60})},
+            opts
+          )
+
+        start_run!(%{workflow_id: workflow.id}, opts)
+      end
+
+      drain()
+
+      for {tab, label} <- [{"used", "step-type-used-site"}, {"runs", "step-type-run-site"}] do
+        {:ok, view, _html} = live(ctx.master_conn, "#{@root}/delay?tab=#{tab}")
+        settled(view)
+
+        assert sites(view, label) == names
+
+        view
+        |> element("[id^=search-select-step-type-#{tab}][id$=-site]")
+        |> render_hook("relation_select", %{
+          "filter" => "site",
+          "id" => there.site.id,
+          "label" => there.site.name
+        })
+
+        settled(view)
+        assert sites(view, label) == [there.site.name]
+      end
     end
 
-    test "is asked to pick a site on Used by, with no empty state", ctx do
-      {:ok, view, _html} = live(ctx.master_conn, "#{@root}/http?tab=used")
-      render_async(view)
-
-      assert has_element?(view, "[data-testid=step-type-used-pick-site]")
-      refute has_element?(view, "[id^=step-type-used-]")
-      refute render(view) =~ "No workflow uses it"
+    defp sites(view, label) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=#{label}]")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+      |> Enum.uniq()
+      |> Enum.sort()
     end
   end
 
@@ -675,17 +704,21 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       refute has_element?(view, "[data-testid=step-type-try-result]")
     end
 
-    test "a master on All sites sees the button off, with its reason", ctx do
-      view = open_try(ctx.conn, "health_check")
+    test "a master on All sites picks the site it runs on in the window", ctx do
+      master = create_admin("step-type-try@example.com")
+      view = open_try(log_in(build_conn_for_host(), master), "health_check")
+      refute has_element?(view, "[data-testid=step-type-try-run][disabled]")
 
-      assert has_element?(view, "[data-testid=step-type-try-run][disabled]")
+      view
+      |> element("[id^=search-select-step-type-try][id$=-site_id]")
+      |> render_hook("relation_select", %{
+        "filter" => "site_id",
+        "id" => ctx.site.id,
+        "label" => ctx.site.name
+      })
 
-      assert has_element?(
-               view,
-               ~s([data-testid=step-type-try-run][title="Pick a site in the top bar to run it"])
-             )
-
-      assert has_element?(view, "[data-testid=step-type-try-note]", "Pick a site in the top bar")
+      run_it(view, @ping)
+      refute has_element?(view, "[data-testid=step-type-try-refused]")
     end
   end
 

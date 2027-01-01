@@ -17,13 +17,15 @@ defmodule MishkaAutomation.StepType.Page.TryForm do
   The window's two buttons both submit the form, each naming itself in `run` (the submitter's
   `form[run]`): "Check the form" only checks; "Run it once in the sandbox" checks, and a form
   that passes is run once by the page (`MishkaAutomation.StepType.Page.TryRun`), so a refused
-  form never runs.
+  form never runs. A master on All sites picks in "Site" where it runs (`{:site_picked, TryForm, site_id}`
+  tells the page, which puts it in `defaults`). On one site the form has no such field.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   alias MishkaAutomation.Plugins
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.Helpers.SiteField
 
   @output ~r/^[a-z][a-z0-9_]*$/
 
@@ -44,6 +46,23 @@ defmodule MishkaAutomation.StepType.Page.TryForm do
 
       fields do
         field :key, :hidden
+
+        field :site_id, :relation do
+          resource MishkaCmsCore.Runtime.Site
+          restricted true
+          display_field :name
+          search_field :name
+          mode :search
+          load &MishkaAutomationWeb.Pickers.sites/2
+
+          ui do
+            label &SiteField.label/0
+
+            description fn ->
+              dgettext("mishka_gervaz", "Where it runs once, and whose connections it may pick.")
+            end
+          end
+        end
 
         field :name, :text do
           required true
@@ -99,6 +118,10 @@ defmodule MishkaAutomation.StepType.Page.TryForm do
         end
       end
 
+      hooks do
+        on_validate &MishkaAutomationWeb.Pickers.site_picked/2
+      end
+
       submit do
         create do
           label fn -> dgettext("mishka_gervaz", "Check the form") end
@@ -117,7 +140,7 @@ defmodule MishkaAutomation.StepType.Page.TryForm do
 
     create :check do
       description "Checks a try of a step type's form; nothing is saved."
-      accept [:key, :name, :settings, :output, :on_fail, :run]
+      accept [:key, :site_id, :name, :settings, :output, :on_fail, :run]
 
       validate match(:output, @output),
         message: dgettext_noop("errors", ~s(Small letters, digits and _ only, like "draft".))
@@ -131,6 +154,11 @@ defmodule MishkaAutomation.StepType.Page.TryForm do
     uuid_primary_key :id
 
     attribute :key, :string, allow_nil?: false, public?: true
+
+    attribute :site_id, :uuid do
+      public? true
+      description "The site a master on All sites runs it on; the page's own site otherwise."
+    end
 
     attribute :name, :string do
       allow_nil? false

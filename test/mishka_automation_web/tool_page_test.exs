@@ -702,33 +702,80 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     refute has_element?(view, "[data-testid=tool-used-empty]")
   end
 
-  test "a master on All sites is asked to pick a site to see who uses it, as the Library row says",
-       ctx do
-    master = create_user_with_permissions!(["admin:dashboard:*"])
-    master_conn = log_in(build_conn_for_host(), master)
-    run!(ctx, workflow!(ctx, @create))
+  describe "a master on All sites" do
+    setup ctx do
+      other = automation_site(%{})
+      for at <- [ctx, other], do: run!(at, workflow!(at, @create))
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      %{other: other, master_conn: log_in(build_conn_for_host(), master)}
+    end
 
-    {:ok, view, _html} = live(master_conn, Routes.tool_path(@create, "used"))
-    render_async(view)
+    defp opened(conn, tab, query \\ "") do
+      {:ok, view, _html} = live(conn, Routes.tool_path(@create, tab) <> query)
+      settled(view)
+    end
 
-    assert unmarked(tile(view, "used")) =~ "—"
-    assert unmarked(tile(view, "used")) =~ "Pick a site to see who uses it."
-    refute unmarked(tile(view, "used")) =~ "workflows"
-    refute has_element?(view, "[data-testid=record-tabs-used-count]")
+    defp sites_of(view, row),
+      do:
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=#{row}] [data-testid=tool-row-site]")
+        |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+        |> Enum.sort()
 
-    assert has_element?(
-             view,
-             "[data-testid=tool-used-pick-site]",
-             "Pick a site to see who uses it."
-           )
+    test "sees who uses it and its calls on every site, each row with its site", ctx do
+      names = Enum.sort([ctx.site.name, ctx.other.site.name])
+      view = opened(ctx.master_conn, "used")
 
-    refute has_element?(view, "[data-testid=tool-used-empty]")
-    refute view |> element("[data-testid=tool-used]") |> render() =~ "There it"
+      assert unmarked(tile(view, "used")) =~ ~r/Used by\s*2 workflows/
+      assert sites_of(view, "tool-used-row") == names
 
-    view |> element("[data-testid=tool-switch]") |> render_click()
-    asked = unmarked(render(view))
-    assert asked =~ "Pick a site to see who uses it."
-    refute asked =~ "nobody"
+      view |> element("[data-testid=tool-switch]") |> render_click()
+      assert unmarked(render(view)) =~ "Used by 2 workflows"
+
+      calls = opened(ctx.master_conn, "calls")
+      assert calls |> render() |> sites_in(names) == names
+    end
+
+    test "keeps the page to one site with its Site filter, and back", ctx do
+      view = opened(ctx.master_conn, "used")
+
+      view
+      |> with_target("#tool-site")
+      |> render_click("relation_select", %{"id" => ctx.other.site.id})
+
+      {path, _flash} = assert_redirect(view)
+      one = opened_at(ctx.master_conn, path)
+      assert unmarked(tile(one, "used")) =~ ~r/Used by\s*1 workflow\b/
+
+      one |> with_target("#tool-site") |> render_click("relation_select", %{"id" => "all"})
+      {path, _flash} = assert_redirect(one)
+      assert path == Routes.tool_path(@create, "used")
+    end
+
+    test "a site admin has no Site filter, and another site's id in the address gives them their own",
+         ctx do
+      own = opened(ctx.site_conn, "used", "&site=" <> ctx.other.site.id)
+      refute has_element?(own, "#tool-site")
+      assert unmarked(tile(own, "used")) =~ ~r/Used by\s*1 workflow\b/
+      refute render(own) =~ Routes.workflow_path(workflow_id(ctx.other))
+      assert render(own) =~ Routes.workflow_path(workflow_id(ctx))
+    end
+
+    defp opened_at(conn, path) do
+      {:ok, view, _html} = live(conn, path)
+      settled(view)
+    end
+
+    defp sites_in(html, names), do: Enum.filter(names, &(html =~ &1))
+
+    defp workflow_id(%{site: site, admin: admin}),
+      do:
+        MishkaAutomation.Workflow
+        |> Ash.read!(actor: admin, tenant: site.id)
+        |> hd()
+        |> Map.fetch!(:id)
   end
 
   test "a master on All sites reads Calls today, Asked and Refused of every site", ctx do

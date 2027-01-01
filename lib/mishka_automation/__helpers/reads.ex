@@ -91,6 +91,27 @@ defmodule MishkaAutomation.Helpers.Reads do
   end
 
   @doc """
+  `query`, a read over `Ash.DataLayer.Simple`, with the rows of the page it asks for: `read` is called once
+  with the page's offset and a limit, one row more than the page, which tells whether another follows
+  (`most` of them where the query names no page). Call it in a `before_action`, where the page is known. The
+  rows keep the order they were read in only by a field the query sorts by.
+  """
+  @spec page_rows(Ash.Query.t(), pos_integer(), (non_neg_integer(), pos_integer() -> [struct()])) ::
+          Ash.Query.t()
+  def page_rows(query, most, read) do
+    page = query.page || []
+    rows = read.(page[:offset] || 0, (page[:limit] || most) + 1)
+
+    query
+    |> Ash.DataLayer.Simple.set_data(rows)
+    |> from_first(page)
+  end
+
+  # The rows handed over start at the page that was asked for.
+  defp from_first(query, []), do: query
+  defp from_first(query, page), do: Ash.Query.page(query, Keyword.put(page, :offset, 0))
+
+  @doc """
   How many rows of `resource` an aggregate read finds `filter` true of, as a sum of 1 for each (nil
   of no rows). It is one of the read's own numbers whatever `filter` asks: a `:count` whose filter
   holds an `exists` is a query of its own.

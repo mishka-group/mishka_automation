@@ -27,7 +27,7 @@ defmodule MishkaAutomationWeb.Library.Page do
 
   require Ash.Query
 
-  alias MishkaAutomation.Hub.{Catalog, Rules}
+  alias MishkaAutomation.Hub.{Catalog, Numbers, Rules}
   alias MishkaAutomation.{PlainWords, Plugins, StepFamily, StepTypeSwitch, Tools, Workflow}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.Use
@@ -328,7 +328,7 @@ defmodule MishkaAutomationWeb.Library.Page do
   The tools of `site_id`, each with what it may do there (`policy`), whether it is `off?`, whether
   the site offers it (`offered?`, `MishkaAutomation.Hub.Catalog.on_site/2`: the set the MCP hub
   page counts) and how much it is used (`use`, its calls today, the workflows that call it and
-  the agents that called it through the hub, `MishkaAutomation.Tools.Use.library/3`, four queries): the tools that can be called and the
+  the agents that called it through the hub, on every site for a master on All sites, `MishkaAutomation.Tools.Use.library/3`, four queries): the tools that can be called and the
   site's outside servers' (`MishkaAutomation.Hub.Catalog.library/1`, one query, the set the MCP
   hub page counts) with the site's own choices (`chosen?`), and the rule that caps each for every caller
   (`cap`, `MishkaAutomation.Hub.Rules.cap/2`, no query) or nil. A site user `viewer` reads no
@@ -340,7 +340,7 @@ defmodule MishkaAutomationWeb.Library.Page do
     off = StandIns.tools_off(site_id)
     tools = site_id |> Catalog.library() |> Catalog.seen_by(viewer)
     offered = tools |> Catalog.on_site(site_id) |> MapSet.new(& &1.name)
-    uses = tools |> Enum.map(& &1.name) |> Use.library(site_id)
+    uses = tools |> Enum.map(& &1.name) |> Use.library(Numbers.scope(viewer, site_id))
     rules = Rules.of(site_id)
 
     for tool <- tools do

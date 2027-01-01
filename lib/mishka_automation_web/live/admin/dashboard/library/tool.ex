@@ -45,9 +45,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   (`MishkaAutomation.Tools.Use.merged/2`). A new or changed call of this tool, from a step or the
   hub, reads them again in place, once for a burst, and a new one is marked for a moment in Calls
   (`MishkaAutomation.Topics.tool_calls/1`, `MishkaAutomation.Topics.hub_calls/1`). A master on All
-  sites reads the numbers and the bars of every site at once
-  (`MishkaAutomation.Hub.Numbers.scope/2`), as the hub page counts them; Used by and Calls are one
-  site's, so there they ask for a site, never "nobody uses it".
+  sites reads all of it for every site at once (`MishkaAutomation.Hub.Numbers.scope/2`): each workflow,
+  agent, bot and call names its site, and what it does there is that site's own rule. The Site filter
+  opens the page on one of them (`?site=`), with its choices, its use and its calls.
 
   Its place on the MCP hub is real: the third way names the addresses of the hub's groups that
   hold it (`MishkaAutomation.Hub.Page.Facts.groups_of/1`, no query) and opens the hub. Try it of a
@@ -82,6 +82,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.library.tool")}}
   )
 
+  on_mount({MishkaAutomationWeb.RecordSite, :tool})
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{
@@ -91,6 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     People,
     PlainWords,
     Run,
+    Scope,
     SiteClock,
     Tools,
     Topics,
@@ -108,10 +110,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomation.Tools.{AsksWhen, Use}
   alias MishkaAutomationWeb.Bots.Words, as: BotWords
   alias MishkaAutomationWeb.{Components, Design, PageRead, Routes, UIAdapter, Undo}
+  alias MishkaAutomationWeb.Control.SitePick
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Hub.{ToolTry, Tried}
   alias MishkaAutomationWeb.Library.{Page, Parts, ToolChanges, ToolNeeds}
-  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
 
   import MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, only: [is_rules_message: 1]
@@ -142,18 +144,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   @impl true
   def mount(params, _session, socket) do
-    socket = on_its_site(socket, params)
     user = socket.assigns.current_user
 
     new_socket =
       socket
       |> assign(page_title: gettext("Tool"), site_id: user.site_id, site: site(user))
+      |> assign(which_site?: which_site?(socket.assigns, params))
+      |> assign(sites?: sites?(user, params))
       |> assign(scope: Numbers.scope(user, user.site_id))
       |> assign(site_name: site_name(user))
       |> assign(params: %{}, tab: "overview", filter: "all", tool: nil, call: nil, trying?: false)
       |> assign(confirming: nil, choosing: nil)
       |> assign(needed: Waiters.none(), said: [])
-      |> assign(use: Use.none(), used: @unused, calls: [], use_of: nil, fresh: [])
+      |> assign(use: Use.none(), used: @unused, calls: [], use_of: nil, fresh: [], there: %{})
       |> Ask.attach()
       |> Windows.attach()
       |> Leave.attach(params: ["tab"])
@@ -165,29 +168,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     {:ok, new_socket}
   end
 
-  # An outside server's tool is one site's, so a master on All sites reads and changes it as that
-  # site's admin (`AdminSite.acting/2`, no query); `which_site?` when several sites have it.
-  defp on_its_site(%{assigns: %{current_user: %{site_id: nil} = master}} = socket, params) do
-    case Servers.prefix(params["name"]) && Servers.tool_site(params["name"], asked(params)) do
-      nil ->
-        assign(socket, which_site?: false, whose: nil)
+  # On All sites the tool of an outside server that several sites have asks which one
+  # (`MishkaAutomationWeb.RecordSite` opened it for the one that has it).
+  defp which_site?(%{current_user: %{site_id: nil}}, %{"name" => name}),
+    do: Servers.prefix(name) != nil and Servers.tool_site(name, nil) == :several
 
-      :several ->
-        assign(socket, which_site?: true, whose: nil)
+  defp which_site?(_one_site, _params), do: false
 
-      site ->
-        assign(socket,
-          current_user: %{AdminSite.acting(master, site.id) | site: site},
-          all_sites: false,
-          which_site?: false,
-          whose: site.name
-        )
-    end
-  end
-
-  defp on_its_site(socket, _params), do: assign(socket, which_site?: false, whose: nil)
-
-  defp asked(params), do: Params.uuid(params["site"])
+  # A master with All sites picked keeps the page of a tool every site has to one of them.
+  defp sites?(user, %{"name" => name}),
+    do:
+      Servers.prefix(name) == nil and AdminSite.master?(user) and
+        AdminSite.chosen(user) == AdminSite.all()
 
   defp tool_topics(site_id),
     do:
@@ -234,7 +226,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     tool = Tools.of(name, site_id)
     policy = Page.policy(tool, StandIns.tool_policies(site_id))
     off? = MapSet.member?(StandIns.tools_off(site_id), tool.name)
-    blocked = blocked_by(tool, site_id, socket.assigns.current_user)
+    blocks = blocks(tool, socket.assigns.current_user)
     rules = Rules.of(site_id)
     here = Rules.here(rules, tool, socket.assigns.current_user)
 
@@ -245,7 +237,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       closed?: off? or here.agent.cap == :never
     }
 
-    assign(socket,
+    socket
+    |> assign(
       page_title: Tools.name_of(tool.name),
       tool: tool,
       policy: policy,
@@ -253,8 +246,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       confirmed_by: confirmed_by(tool, socket.assigns.current_user),
       off?: off?,
       said: ToolNeeds.said(tool.name, site_id, socket.assigns.current_user),
-      needed: ToolNeeds.read(tool.name, site_id),
-      blocked: blocked,
+      needed: ToolNeeds.read(tool.name, socket.assigns.scope),
+      blocks: blocks,
+      blocked: blocks[site_id],
       rules: Rules.on(rules, tool),
       cap: Rules.cap(rules, tool),
       here: here,
@@ -262,6 +256,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       parts: PageParts.all(Events.tool_page(), :panel, context),
       hub_groups: Facts.groups_of(tool.name, site_id)
     )
+    |> assign_there()
   end
 
   # Who said that an outside tool only reads, as this reader may see them: one query, only then.
@@ -270,31 +265,55 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   defp confirmed_by(_tool, _user), do: nil
 
-  # The pattern of the site's first block rule that refuses every call of `tool`, or nil: on All
-  # sites, for a tool no extension declares, or when the person may not read the blocklist.
-  defp blocked_by(%Tools{missing?: true}, _site_id, _user), do: nil
-  defp blocked_by(_tool, nil, _user), do: nil
+  # The pattern of the first block rule of each site the person reads that refuses every call of
+  # `tool`, by the site's id: none for a tool no extension declares, or when the person may not read
+  # the blocklist. One query.
+  defp blocks(%Tools{missing?: true}, _user), do: %{}
 
-  defp blocked_by(tool, site_id, user) do
+  defp blocks(tool, user) do
     step = %{"type" => "cms.tool_call", "settings" => %{"tool" => tool.name}}
+    action = if Scope.master?(user), do: :master_list, else: :list
 
     BlockRule
-    |> Ash.Query.for_read(:list, %{}, actor: user, tenant: site_id)
-    |> Ash.Query.select([:pattern])
+    |> Ash.Query.for_read(action, %{}, actor: user, tenant: user.site_id)
+    |> Ash.Query.select([:site_id, :pattern])
     |> Ash.read()
     |> case do
       {:ok, rules} ->
-        Enum.find_value(rules, &(BlockRule.blocks_step?(&1.pattern, step) && &1.pattern))
+        rules
+        |> Enum.filter(&BlockRule.blocks_step?(&1.pattern, step))
+        |> Enum.reduce(%{}, &Map.put_new(&2, &1.site_id, &1.pattern))
 
       {:error, _refused} ->
-        nil
+        %{}
+    end
+  end
+
+  # What a step does with the tool on each site whose workflows the page lists. No query.
+  defp assign_there(socket) do
+    %{tool: tool, used: used, blocks: blocks, current_user: user} = socket.assigns
+
+    there =
+      for site_id <- used.workflows |> Enum.map(& &1.site_id) |> Enum.uniq(),
+          into: %{},
+          do: {site_id, there(tool, site_id, blocks, user)}
+
+    assign(socket, :there, there)
+  end
+
+  defp there(_tool, site_id, blocks, _user) when is_map_key(blocks, site_id), do: :blocked
+
+  defp there(tool, site_id, _blocks, user) do
+    case MapSet.member?(StandIns.tools_off(site_id), tool.name) do
+      true -> :off
+      false -> site_id |> Rules.of() |> Rules.here(tool, user) |> then(& &1.step.cap)
     end
   end
 
   defp reread(socket), do: read(socket, socket.assigns.tool.name)
 
-  defp reread_needed(%{assigns: %{tool: tool, site_id: site_id}} = socket),
-    do: assign(socket, :needed, ToolNeeds.read(tool.name, site_id))
+  defp reread_needed(%{assigns: %{tool: tool, scope: scope}} = socket),
+    do: assign(socket, :needed, ToolNeeds.read(tool.name, scope))
 
   ## How much it is used
 
@@ -302,20 +321,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp start_use(%{assigns: %{tool: %{name: name}, use_of: name}} = socket), do: socket
 
   defp start_use(socket) do
-    %{tool: %{name: name}, site_id: site_id, scope: scope, current_user: viewer} = socket.assigns
+    %{tool: %{name: name}, scope: scope, current_user: viewer} = socket.assigns
 
     socket
     |> assign(:use_of, name)
-    |> PageRead.start(:use_read, fn -> read_use(name, site_id, scope, viewer) end)
+    |> PageRead.start(:use_read, fn -> read_use(name, scope, viewer) end)
   end
 
-  defp read_use(name, site_id, scope, viewer) do
+  defp read_use(name, scope, viewer) do
     with {:ok, numbers} <- Use.numbers(name, scope),
-         {:ok, used} <- Use.used_by(name, site_id),
-         {:ok, agents} <- Use.agents(name, site_id),
-         {:ok, bots} <- Use.bots(name, site_id, viewer),
-         {:ok, calls} <- Use.calls(name, site_id, viewer),
-         {:ok, hub_calls} <- Use.hub_calls(name, site_id, viewer) do
+         {:ok, used} <- Use.used_by(name, scope),
+         {:ok, agents} <- Use.agents(name, scope),
+         {:ok, bots} <- Use.bots(name, scope, viewer),
+         {:ok, calls} <- Use.calls(name, scope, viewer),
+         {:ok, hub_calls} <- Use.hub_calls(name, scope, viewer) do
       %{
         name: name,
         use: numbers,
@@ -333,15 +352,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   defp used_words(used), do: %{workflows: used.count, agents: used.agents_count}
 
-  # A tool's use is one site's: a master on All sites is asked to pick a site, as the Library
-  # row says, never told that nobody uses it.
-  defp off_text(nil, _used, _needed),
-    do:
-      gettext(
-        "No step, bot or agent can call it until it is turned on again. New starts of the workflows that can't run without it will wait, and a run under way waits at the step. What is live stays live, and a new version whose step uses it is not published. Nothing is deleted. Pick a site to see who uses it."
-      )
-
-  defp off_text(_site_id, used, needed) do
+  defp off_text(site_id, used, needed) do
     Enum.join(
       [
         gettext(
@@ -352,24 +363,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         gettext(
           "What is live stays live, and a new version whose step uses it is not published. Nothing is deleted."
         )
+        | own_choices(site_id)
       ],
       " "
     )
   end
 
-  defp used_now(nil, _used), do: pick_site_text()
+  # The choice for every site is the one of the sites that made none of their own.
+  defp own_choices(nil), do: [gettext("A site with a choice of its own keeps it.")]
+  defp own_choices(_site_id), do: []
 
-  defp used_now(_site_id, used),
+  defp used_now(used),
     do: gettext("Used by {$who} now.", who: used |> used_words() |> Parts.used_text())
-
-  defp pick_site_text, do: gettext("Pick a site to see who uses it.")
 
   # A call of this tool made or changed: read again in place, no skeleton.
   defp reread_use(socket) do
-    %{tool: %{name: name}, site_id: site_id, scope: scope, current_user: viewer} = socket.assigns
+    %{tool: %{name: name}, scope: scope, current_user: viewer} = socket.assigns
 
     MishkaGervaz.Messages.start_async(socket, :use_read, fn ->
-      read_use(name, site_id, scope, viewer)
+      read_use(name, scope, viewer)
     end)
   end
 
@@ -379,6 +391,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       socket
       |> assign(use: read.use, used: read.used, fresh: fresh(socket.assigns, read.calls))
       |> assign(:calls, read.calls)
+      |> assign_there()
       |> PageRead.ok(:use_read)
 
     {:noreply, new_socket}
@@ -542,7 +555,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           [
             lead,
             Page.policy_text(policy),
-            used_now(socket.assigns.site_id, used)
+            used_now(used)
             | if(policy == :never and needed.live > 0, do: [ToolNeeds.before(needed)], else: [])
           ],
           " "
@@ -573,7 +586,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           [
             follows_text(site_id, follows),
             Page.policy_text(follows),
-            used_now(site_id, used)
+            used_now(used)
           ],
           " "
         ),
@@ -706,6 +719,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       )
 
   @impl true
+  def handle_info({:site_picked, site_id}, %{assigns: %{sites?: true}} = socket) do
+    path = Routes.tool_on_path(socket.assigns.tool.name, socket.assigns.params["tab"], site_id)
+    {:noreply, push_navigate(socket, to: path)}
+  end
+
+  def handle_info({:site_picked, site_id}, socket) when is_binary(site_id) or is_nil(site_id),
+    do: {:noreply, socket}
+
   def handle_info({:site_picked, ToolSiteForm, site_id}, socket) do
     path = Routes.tool_path(socket.assigns.tool.name, socket.assigns.params["tab"], site_id)
     {:noreply, push_navigate(socket, to: path)}
@@ -900,6 +921,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         </:actions>
       </RecordPage.head>
       <LivePage.live_band held={@live_held} testid="page-live-band" />
+      <div :if={@sites?} class="flex items-center gap-2.5" data-testid="tool-site-filter">
+        <span class="text-[12.5px] font-bold text-[#3a382f]">{gettext("Site")}</span>
+        <.live_component
+          module={SitePick}
+          id="tool-site"
+          current_user={%{@current_user | site_id: nil}}
+          chosen={@site_id || AdminSite.all()}
+          told={true}
+          testid="tool-site-pick"
+        />
+      </div>
 
       <.band
         :if={@off? or @tool.missing? or @tool.down != nil}
@@ -924,8 +956,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             compact
             testid="tool-stat-used"
             label={gettext("Used by")}
-            value={(@site_id && used_value(@used)) || "—"}
-            note={(@site_id && used_note(@used)) || pick_site_text()}
+            value={(@scope && used_value(@used)) || "—"}
+            note={(@scope && used_note(@used)) || "—"}
           />
           <Frame.stat
             compact
@@ -987,16 +1019,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           fresh={@fresh}
           filter={@filter}
           use={@use}
-          site_id={@site_id}
+          every_site?={@site_id == nil}
         />
-        <.used
-          :if={@tab == "used"}
-          site_id={@site_id}
-          used={@used}
-          off?={@off?}
-          cap={@here.step.cap}
-          blocked={@blocked}
-        />
+        <.used :if={@tab == "used"} used={@used} there={@there} every_site?={@site_id == nil} />
       </Components.read_state>
       <.policy
         :if={@tab == "policy"}
@@ -1158,7 +1183,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       {"overview", gettext("Overview"), nil},
       {"calls", gettext("Calls"), length(assigns.calls)},
       {"used", gettext("Used by"),
-       assigns.site_id && assigns.used.count + assigns.used.agents_count},
+       assigns.scope && assigns.used.count + assigns.used.agents_count},
       {"policy", gettext("Policy"), nil}
     ]
     |> Enum.reject(fn {key, _label, _count} -> key == "policy" and assigns.tool.missing? end)
@@ -1590,25 +1615,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   attr(:fresh, :list, default: [], doc: "the ids of the calls that came while the page is open")
   attr(:filter, :string, required: true)
   attr(:use, :map, required: true)
-  attr(:site_id, :string, default: nil, doc: "the site, nil for a master on All sites")
 
-  defp calls(%{site_id: nil} = assigns) do
-    ~H"""
-    <Frame.part title={gettext("Calls, as they pass")} testid="tool-calls">
-      <div class="py-6 text-center" data-testid="tool-calls-pick-site">
-        <div class="text-sm font-bold text-[#17161a]">
-          {gettext(
-            ".input {$count :number}\n.match $count\none {{1 call today}}\n* {{{$count} calls today}}",
-            count: @use.calls
-          )}
-        </div>
-        <div class="mt-1 text-xs font-medium text-[#6f6d68]">
-          {gettext("A call is always one site's. Pick a site to see its calls.")}
-        </div>
-      </div>
-    </Frame.part>
-    """
-  end
+  attr(:every_site?, :boolean,
+    required: true,
+    doc: "a master on All sites: each call names its site"
+  )
 
   defp calls(assigns) do
     shown =
@@ -1692,6 +1703,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
                   {run_text(call)}
                 </span>
               </span>
+              <.row_site :if={@every_site?} row={call} />
             </span>
             <span class={["min-w-0", Components.card_mode(:cell)]}>
               <Components.card_label>{gettext("Acts as")}</Components.card_label>
@@ -1757,22 +1769,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   ## Used by
 
-  attr(:site_id, :string, default: nil, doc: "the site, nil for a master on All sites")
   attr(:used, :map, required: true)
-  attr(:off?, :boolean, required: true)
-  attr(:cap, :atom, required: true, doc: "what a workflow's step does with it here")
-  attr(:blocked, :string, default: nil, doc: "the block rule that refuses every call, if any")
 
-  defp used(%{site_id: nil} = assigns) do
-    ~H"""
-    <Frame.part title={gettext("Where it is used")} testid="tool-used">
-      <div class="py-6 text-center" data-testid="tool-used-pick-site">
-        <div class="text-sm font-bold text-[#17161a]">—</div>
-        <div class="mt-1 text-xs font-medium text-[#6f6d68]">{pick_site_text()}</div>
-      </div>
-    </Frame.part>
-    """
-  end
+  attr(:there, :map,
+    required: true,
+    doc: "by a site's id, what a workflow's step does with it there: a cap, `:off` or `:blocked`"
+  )
+
+  attr(:every_site?, :boolean,
+    required: true,
+    doc: "a master on All sites: each row names its site"
+  )
 
   defp used(assigns) do
     assigns =
@@ -1832,6 +1839,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               >
                 {user.name}
               </.link>
+              <.row_site :if={@every_site?} row={user} />
             </span>
             <span class={["text-xs font-medium text-[#5c5a54]", Components.card_mode(:cell)]}>
               <Components.card_label>{gettext("Kind")}</Components.card_label>
@@ -1848,7 +1856,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             <span class={Components.card_mode(:cell)}>
               <Components.card_label>{gettext("There it")}</Components.card_label>
               <.link
-                :if={@blocked}
+                :if={@there[user.site_id] == :blocked}
                 navigate={blocked_path()}
                 class="no-underline"
                 data-testid="tool-used-blocked"
@@ -1856,9 +1864,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
                 <Frame.pill tone={:bad} label={gettext("Blocked by a rule")} />
               </.link>
               <Frame.pill
-                :if={!@blocked}
-                tone={elem(mode((@off? && :off) || @cap), 0)}
-                label={elem(mode((@off? && :off) || @cap), 1)}
+                :if={@there[user.site_id] not in [nil, :blocked]}
+                tone={elem(mode(@there[user.site_id]), 0)}
+                label={elem(mode(@there[user.site_id]), 1)}
               />
             </span>
           </div>
@@ -1869,9 +1877,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           >
             <div class="text-sm font-bold text-[#17161a]">{gettext("Nothing uses it yet")}</div>
             <div class="mt-1 text-xs font-medium text-[#6f6d68]">
-              {gettext(
-                ~s(No workflow on this site calls this tool, no bot may, and no agent called it through the MCP hub in 30 days. Add a "Use a CMS tool" step to one in the builder.)
-              )}
+              {unused_text(@every_site?)}
             </div>
           </div>
         </div>
@@ -1906,6 +1912,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               >
                 {agent.name}
               </.link>
+              <.row_site :if={@every_site?} row={agent} />
             </span>
             <span class={["text-xs font-medium text-[#5c5a54]", Components.card_mode(:cell)]}>
               <Components.card_label>{gettext("Kind")}</Components.card_label>
@@ -1953,6 +1960,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               >
                 {bot.name}
               </.link>
+              <.row_site :if={@every_site?} row={bot} />
             </span>
             <span class={Components.card_mode(:cell)}>
               <Components.card_label>{gettext("Now")}</Components.card_label>
@@ -1969,6 +1977,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         {bots_count_text(length(@bots), @bots_count)}
       </p>
     </Frame.part>
+    """
+  end
+
+  defp unused_text(true),
+    do:
+      gettext(
+        ~s(No workflow on any site calls this tool, no bot may, and no agent called it through the MCP hub in 30 days. Add a "Use a CMS tool" step to one in the builder.)
+      )
+
+  defp unused_text(false),
+    do:
+      gettext(
+        ~s(No workflow on this site calls this tool, no bot may, and no agent called it through the MCP hub in 30 days. Add a "Use a CMS tool" step to one in the builder.)
+      )
+
+  attr(:row, :map, required: true, doc: "a row of `MishkaAutomation.Tools.Use`")
+
+  defp row_site(assigns) do
+    ~H"""
+    <Components.site_label
+      :if={@row.site}
+      name={@row.site.name}
+      class="max-w-full"
+      testid="tool-row-site"
+    />
     """
   end
 

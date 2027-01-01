@@ -575,11 +575,6 @@ defmodule MishkaAutomationWeb.Library.Parts do
   attr(:user, :map, required: true)
   attr(:site, :string, required: true, doc: "the site the policies are set for, in words")
 
-  attr(:one_site?, :boolean,
-    default: true,
-    doc: "whether one site is picked: on All sites who uses a tool is not counted"
-  )
-
   attr(:uncallable, :integer,
     default: 0,
     doc:
@@ -711,7 +706,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
         <span class="text-right">{gettext("Calls today")}</span>
       </div>
       <div data-testid="library-tool-rows">
-        <.tool_row :for={tool <- @items} tool={tool} one_site?={@one_site?} />
+        <.tool_row :for={tool <- @items} tool={tool} />
         <div
           :if={@total == 0}
           class="flex flex-col items-center gap-1.5 px-5 py-[30px] text-center"
@@ -796,7 +791,6 @@ defmodule MishkaAutomationWeb.Library.Parts do
     do: gettext("No tool named \"{$q}\" fits these filters.", q: tq)
 
   attr(:tool, :map, required: true)
-  attr(:one_site?, :boolean, required: true)
 
   defp tool_row(assigns) do
     {risk, risk_class} = Page.risk_pill(assigns.tool.risk)
@@ -914,13 +908,6 @@ defmodule MishkaAutomationWeb.Library.Parts do
         data-testid="library-tool-used"
       >
         <%= cond do %>
-          <% !@one_site? -> %>
-            <span
-              class="font-medium text-[#a8a5a0]"
-              title={gettext("Pick a site to see who uses it.")}
-            >
-              —
-            </span>
           <% @use.workflows == 0 and @use.agents == 0 -> %>
             <span class="font-medium text-[#a8a5a0]" data-testid="library-tool-unused">
               {gettext("Not used yet")}

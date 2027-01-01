@@ -4,7 +4,8 @@
 
 defmodule MishkaAutomation.StepType.Page.Numbers do
   @moduledoc """
-  The numbers of the One step type page (#63) for one site:
+  The numbers of the One step type page (#63), of one site or of every site for a master on All sites
+  (a *scope*, `MishkaAutomation.Hub.Numbers.scope/2`):
 
     * `used_by/2`: its workflows that hold a step of the type (`Workflow.step_types`, archived
       ones left out), one count, which the page reads with the record for its tab;
@@ -14,9 +15,9 @@ defmodule MishkaAutomation.StepType.Page.Numbers do
       and `failed_share` (the share of its steps that failed in the last 7 days, or nil before any
       ended).
 
-  The numbers are the site's, read as the system: they count steps and workflows and show none of
-  them, and the page opens only for the library or workflow area. A site of nil (a master on All
-  sites) has nothing to count.
+  One site's are read as the system, every site's through the reads held to masters: they count steps and
+  workflows and show none of them, and the page opens only for the library or workflow area. Nil has
+  nothing to count.
 
   ## Telemetry
 
@@ -27,6 +28,7 @@ defmodule MishkaAutomation.StepType.Page.Numbers do
   require Ash.Query
 
   alias MishkaAutomation.Helpers.Reads
+  alias MishkaAutomation.Hub.Numbers, as: HubNumbers
   alias MishkaAutomation.SiteClock
   alias MishkaAutomation.{StepRun, Workflow}
 
@@ -43,12 +45,12 @@ defmodule MishkaAutomation.StepType.Page.Numbers do
   @spec event() :: [atom()]
   def event, do: @event
 
-  @doc "The numbers of the step runs of the type `key` on `site_id`."
-  @spec read(String.t(), String.t() | nil) :: {:ok, t()} | {:error, term()}
+  @doc "The numbers of the step runs of the type `key` in `scope`."
+  @spec read(String.t(), HubNumbers.scope()) :: {:ok, t()} | {:error, term()}
   def read(_key, nil), do: {:ok, %{runs_today: 0, usual_ms: nil, failed_share: nil}}
 
-  def read(key, site_id) do
-    with {:ok, steps} <- steps(key, site_id) do
+  def read(key, scope) do
+    with {:ok, steps} <- steps(key, scope) do
       numbers = %{
         runs_today: steps.today || 0,
         usual_ms: Reads.whole(steps.usual),
@@ -57,26 +59,34 @@ defmodule MishkaAutomation.StepType.Page.Numbers do
 
       :telemetry.execute(@event, %{runs_today: numbers.runs_today}, %{
         key: key,
-        site_id: site_id
+        site_id: if(is_binary(scope), do: scope)
       })
 
       {:ok, numbers}
     end
   end
 
-  @doc "How many of `site_id`'s workflows hold the step type `key` (archived ones left out)."
-  @spec used_by(String.t(), String.t() | nil) :: {:ok, non_neg_integer()} | {:error, term()}
+  @doc "How many of the workflows in `scope` hold the step type `key` (archived ones left out)."
+  @spec used_by(String.t(), HubNumbers.scope()) :: {:ok, non_neg_integer()} | {:error, term()}
   def used_by(_key, nil), do: {:ok, 0}
 
-  def used_by(key, site_id) do
+  def used_by(key, scope) do
+    action = if is_binary(scope), do: :holding_step_type, else: :master_holding_step_type
+
     Workflow
-    |> Ash.Query.for_read(:holding_step_type, %{key: key}, tenant: site_id, authorize?: false)
-    |> Ash.count(tenant: site_id, authorize?: false)
+    |> Ash.Query.for_read(action, %{key: key}, read_as(scope))
+    |> Ash.count(read_as(scope))
   end
 
-  defp steps(key, site_id) do
+  defp read_as(site_id) when is_binary(site_id), do: [tenant: site_id, authorize?: false]
+  defp read_as(master), do: [actor: master, authorize?: false]
+
+  defp step_runs(site_id) when is_binary(site_id), do: Ash.Query.new(StepRun)
+  defp step_runs(master), do: Ash.Query.for_read(StepRun, :every_site, %{}, read_as(master))
+
+  defp steps(key, scope) do
     week = DateTime.add(DateTime.utc_now(), -7, :day)
-    today = SiteClock.day_start(site_id)
+    today = SiteClock.day_start(scope)
     of_week = Ash.Query.filter(StepRun, inserted_at >= ^week)
 
     aggregates = [
@@ -90,9 +100,10 @@ defmodule MishkaAutomation.StepType.Page.Numbers do
        query: Ash.Query.filter(of_week, state == :succeeded and run_ms > 0)}
     ]
 
-    StepRun
+    scope
+    |> step_runs()
     |> Ash.Query.filter(type == ^key)
-    |> Ash.aggregate(aggregates, tenant: site_id, authorize?: false)
+    |> Ash.aggregate(aggregates, read_as(scope))
   end
 
   defp share(_failed, 0), do: nil

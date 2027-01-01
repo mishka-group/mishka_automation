@@ -4,7 +4,8 @@
 
 defmodule MishkaAutomation.Tools.Use do
   @moduledoc """
-  How much a tool of the Library (`MishkaAutomation.Tools`) is used on one site, read from two logs:
+  How much a tool of the Library (`MishkaAutomation.Tools`) is used, on one site or on every site for a
+  master on All sites, read from two logs:
   the step runs of its "Use a CMS tool" steps (`cms.tool_call`), each with the tool it calls
   (`MishkaAutomation.StepRun` `tool`, `tool_of/1`), and the MCP hub's call log
   (`MishkaAutomation.HubCall`), the calls that passed the hub's door: agents' and pages', and those
@@ -35,8 +36,13 @@ defmodule MishkaAutomation.Tools.Use do
 
   A call is one step's visit: a call that waited for a person or was tried again goes on in a new
   row of the same piece (`MishkaAutomation.StepRun` `superseded?`), and only its last row counts.
-  The day is the site's (`MishkaAutomation.SiteClock`). `numbers/3` counts every site at once for a master on All sites; the others
-  read one site, and a site of nil has nothing to count there. Bots do not exist yet.
+  The day is the site's (`MishkaAutomation.SiteClock`).
+
+  ## Where they look
+
+  Each takes a *scope* (`MishkaAutomation.Hub.Numbers.scope/2`): one site's id, or a master for every site
+  at once, through the reads held to masters. Nil has nothing to read. A row says whose it is: its
+  `site_id`, and with every site its `site` with the name, read in one query more.
 
   ## Telemetry
 
@@ -50,6 +56,7 @@ defmodule MishkaAutomation.Tools.Use do
 
   alias MishkaAutomation.{Bot, Bots, HubCall, HubClient, People, StepRun, Workflow}
   alias MishkaAutomation.Helpers.Reads
+  alias MishkaAutomation.Hub.Numbers
   alias MishkaAutomation.SiteClock
   alias MishkaAutomation.StepType.Page.Numbers.Median
   alias MishkaAutomation.Workflow.Readable
@@ -58,6 +65,15 @@ defmodule MishkaAutomation.Tools.Use do
   @agent_days 30
   @event [:mishka_cms, :automation_tool, :used]
   @per 50
+
+  # Each log's or record's read of every site, which is held to masters.
+  @every_site %{
+    StepRun => :every_site,
+    HubCall => :master_numbers,
+    HubClient => :master_of_calls,
+    Bot => :master_list,
+    Workflow => :master_list
+  }
 
   @typedoc "A tool's numbers, see the moduledoc."
   @type numbers :: %{
@@ -124,40 +140,42 @@ defmodule MishkaAutomation.Tools.Use do
   def agent_days, do: @agent_days
 
   @doc """
-  Every tool in `names` on `site_id`: `%{name => %{calls: today, workflows: n, agents: n}}`, a
+  Every tool in `names` in `scope`, see the moduledoc: `%{name => %{calls: today, workflows: n, agents: n}}`, a
   tool nobody uses left out; its calls are its steps' and the hub's, its agents the MCP clients
   that called it through the hub in the last `agent_days/0` days. Four queries, whatever the number
   of tools.
   """
-  @spec library([String.t()], String.t() | nil, DateTime.t()) :: %{
+  @spec library([String.t()], Numbers.scope(), DateTime.t()) :: %{
           String.t() => %{
             calls: non_neg_integer(),
             workflows: non_neg_integer(),
             agents: non_neg_integer()
           }
         }
-  def library(names, site_id, now \\ DateTime.utc_now())
+  def library(names, scope, now \\ DateTime.utc_now())
   def library(_names, nil, _now), do: %{}
-  def library([], _site_id, _now), do: %{}
+  def library([], _scope, _now), do: %{}
 
-  def library(names, site_id, now) do
-    today = SiteClock.day_start(site_id, now)
+  def library(names, scope, now) do
+    today = SiteClock.day_start(scope, now)
 
     steps =
       StepRun
+      |> scoped(scope)
       |> Ash.Query.filter(tool in ^names and inserted_at >= ^today and not superseded?)
-      |> counts(names, site_id, &Ash.Query.filter(StepRun, tool == ^&1))
+      |> counts(names, scope, &Ash.Query.filter(StepRun, tool == ^&1))
 
     hub =
       HubCall
+      |> scoped(scope)
       |> Ash.Query.filter(tool in ^names and inserted_at >= ^today and counted?)
-      |> counts(names, site_id, &Ash.Query.filter(HubCall, tool == ^&1))
+      |> counts(names, scope, &Ash.Query.filter(HubCall, tool == ^&1))
 
     calls = Map.merge(steps, hub, fn _name, step_calls, hub_calls -> step_calls + hub_calls end)
 
-    workflows = counts(Workflow, names, site_id, &holding(&1, site_id))
+    workflows = Workflow |> scoped(scope) |> counts(names, scope, &holding(&1, scope))
 
-    agents = agent_counts(names, site_id, DateTime.add(now, -@agent_days, :day))
+    agents = agent_counts(names, scope, DateTime.add(now, -@agent_days, :day))
 
     for name <- names,
         use = %{
@@ -170,32 +188,30 @@ defmodule MishkaAutomation.Tools.Use do
         do: {name, use}
   end
 
-  # The workflows of the site that use a tool, by the one read of the Library's list and the tool's
-  # own page: archived ones and the ones bots keep for themselves are none of them.
-  defp holding(name, site_id),
-    do:
-      Ash.Query.for_read(Workflow, :holding_tool, %{name: name},
-        tenant: site_id,
-        authorize?: false
-      )
+  # The workflows that use a tool, by the one read of the Library's list and the tool's own page:
+  # archived ones and the ones bots keep for themselves are none of them.
+  defp holding(name, scope) do
+    action = if is_binary(scope), do: :holding_tool, else: :master_holding_tool
+    Ash.Query.for_read(Workflow, action, %{name: name}, read_as(scope))
+  end
 
   # The distinct MCP clients that called each tool through the hub since `since`, one query.
-  defp agent_counts(names, site_id, since) do
+  defp agent_counts(names, scope, since) do
     HubCall
+    |> scoped(scope)
     |> Ash.Query.filter(tool in ^names and inserted_at >= ^since and not is_nil(client_id))
-    |> counts(names, site_id, &Ash.Query.filter(HubCall, tool == ^&1),
+    |> counts(names, scope, &Ash.Query.filter(HubCall, tool == ^&1),
       field: :client_id,
       uniq?: true
     )
   end
 
   # One count of each tool in one query; `field:` and `uniq?:` count a field's distinct values.
-  defp counts(query, names, site_id, of, count \\ []) do
+  defp counts(query, names, scope, of, count \\ []) do
     query
     |> Ash.aggregate(
       Enum.map(names, &{&1, :count, [query: of.(&1)] ++ count}),
-      tenant: site_id,
-      authorize?: false
+      read_as(scope)
     )
     |> case do
       {:ok, counts} -> counts
@@ -208,7 +224,7 @@ defmodule MishkaAutomation.Tools.Use do
   every site at once (`MishkaAutomation.Hub.Numbers.scope/2`, through the logs' reads held to
   masters); nil counts nothing. Two queries.
   """
-  @spec numbers(String.t(), MishkaAutomation.Hub.Numbers.scope(), DateTime.t()) ::
+  @spec numbers(String.t(), Numbers.scope(), DateTime.t()) ::
           {:ok, numbers()} | {:error, term()}
   def numbers(name, scope, now \\ DateTime.utc_now())
   def numbers(_name, nil, _now), do: {:ok, none()}
@@ -222,15 +238,15 @@ defmodule MishkaAutomation.Tools.Use do
 
     steps =
       StepRun
-      |> scoped(:every_site, scope)
+      |> scoped(scope)
       |> Ash.Query.filter(tool == ^name and inserted_at >= ^from and not superseded?)
-      |> Ash.aggregate(aggregates(StepRun, today, week, first), counted_as(scope))
+      |> Ash.aggregate(aggregates(StepRun, today, week, first), read_as(scope))
 
     hub =
       HubCall
-      |> scoped(:master_numbers, scope)
+      |> scoped(scope)
       |> Ash.Query.filter(tool == ^name and inserted_at >= ^from and counted?)
-      |> Ash.aggregate(aggregates(HubCall, today, week, first), counted_as(scope))
+      |> Ash.aggregate(aggregates(HubCall, today, week, first), read_as(scope))
 
     case {steps, hub} do
       {{:ok, steps}, {:ok, hub}} ->
@@ -247,16 +263,23 @@ defmodule MishkaAutomation.Tools.Use do
     end
   end
 
-  # A site's rows on its tenant; a master's every site's rows, through the log's read held to
-  # masters.
-  defp scoped(resource, _master_read, site_id) when is_binary(site_id),
-    do: Ash.Query.new(resource)
+  # A site's rows on its tenant; a master's every site's rows, through the read held to masters.
+  defp scoped(resource, site_id) when is_binary(site_id), do: Ash.Query.new(resource)
 
-  defp scoped(resource, master_read, master),
-    do: Ash.Query.for_read(resource, master_read, %{}, actor: master, authorize?: false)
+  defp scoped(resource, master),
+    do: Ash.Query.for_read(resource, Map.fetch!(@every_site, resource), %{}, read_as(master))
 
-  defp counted_as(site_id) when is_binary(site_id), do: [tenant: site_id, authorize?: false]
-  defp counted_as(master), do: [actor: master, authorize?: false]
+  defp read_as(site_id) when is_binary(site_id), do: [tenant: site_id, authorize?: false]
+  defp read_as(master), do: [actor: master, authorize?: false]
+
+  # With every site, each row's site by name.
+  defp with_site(query, site_id) when is_binary(site_id), do: query
+  defp with_site(query, _master), do: Ash.Query.load(query, site: [:name])
+
+  defp whose(%{site_id: site_id, site: %{name: name}}) when is_binary(name),
+    do: %{site_id: site_id, site: %{name: name}}
+
+  defp whose(%{site_id: site_id}), do: %{site_id: site_id, site: nil}
 
   # The same numbers of each log: a step that failed or was cancelled is refused, as a hub call
   # refused or failed; a step answered when it succeeded, a hub call when it ran.
@@ -330,36 +353,39 @@ defmodule MishkaAutomation.Tools.Use do
   defp min_time(one, other), do: if(DateTime.before?(one, other), do: one, else: other)
 
   @doc """
-  The workflows of `site_id` whose steps may call the tool `name`, archived ones left out, the
+  The workflows in `scope` whose steps may call the tool `name`, archived ones left out, the
   latest changed `limit` of them, the busiest today first: `%{workflows: [used], count: n,
-  tool_steps: n, ai_steps: n}`. A `used` is a map of the workflow's `id`, `name`, `state`, its steps
+  tool_steps: n, ai_steps: n}`. A `used` is a map of the workflow's `id`, `name`, `state`, whose it is (`site_id`, `site`), its steps
   that name the tool (`steps`, their names) and its calls today (`calls`). `count` is every such
   workflow, `tool_steps` those that hold it in a "Use a CMS tool" step, `ai_steps` how many steps of
   their drafts list it for a model. One query, and one for the three counts.
   """
-  @spec used_by(String.t(), String.t() | nil, pos_integer(), DateTime.t()) ::
+  @spec used_by(String.t(), Numbers.scope(), pos_integer(), DateTime.t()) ::
           {:ok, used_by()} | {:error, term()}
-  def used_by(name, site_id, limit \\ 20, now \\ DateTime.utc_now())
+  def used_by(name, scope, limit \\ 20, now \\ DateTime.utc_now())
 
   def used_by(_name, nil, _limit, _now),
     do: {:ok, %{workflows: [], count: 0, tool_steps: 0, ai_steps: 0}}
 
-  def used_by(name, site_id, limit, now) do
-    today = SiteClock.day_start(site_id, now)
-    opts = [tenant: site_id, authorize?: false]
+  def used_by(name, scope, limit, now) do
+    today = SiteClock.day_start(scope, now)
+    opts = read_as(scope)
     of_today = Ash.Expr.expr(tool == ^name and inserted_at >= ^today)
-    query = holding(name, site_id)
+    query = holding(name, scope)
 
     with {:ok, counts} <- Ash.aggregate(query, held_in(name), opts),
          {:ok, %{results: workflows}} <-
            query
-           |> Ash.Query.select([:id, :name, :state, :draft])
+           |> Ash.Query.select([:id, :site_id, :name, :state, :draft])
            |> Ash.Query.unset([:load])
+           |> with_site(scope)
            |> Ash.Query.aggregate(:tool_calls_today, :count, [:runs, :step_runs],
-             query: [filter: of_today]
+             query: [filter: of_today],
+             multitenancy: :bypass
            )
            |> Ash.Query.aggregate(:hub_calls_today, :count, [:runs, :hub_calls],
-             query: [filter: Ash.Expr.expr(^of_today and counted?)]
+             query: [filter: Ash.Expr.expr(^of_today and counted?)],
+             multitenancy: :bypass
            )
            |> Ash.read([page: [limit: limit]] ++ opts) do
       used = workflows |> Enum.map(&used(&1, name)) |> Enum.sort_by(& &1.calls, :desc)
@@ -397,7 +423,9 @@ defmodule MishkaAutomation.Tools.Use do
   end
 
   defp used(workflow, name) do
-    %{
+    workflow
+    |> whose()
+    |> Map.merge(%{
       id: workflow.id,
       name: workflow.name,
       state: workflow.state,
@@ -405,68 +433,80 @@ defmodule MishkaAutomation.Tools.Use do
       calls:
         (workflow.aggregates[:tool_calls_today] || 0) +
           (workflow.aggregates[:hub_calls_today] || 0)
-    }
+    })
   end
 
   @doc """
-  The bots of `site_id` that may call the tool `name`, archived ones left out, by name, at most
-  `limit`: `%{bots: [%{id:, name:, state:}], count: n}`. A viewer who may not read bots is told how many,
+  The bots in `scope` that may call the tool `name`, archived ones left out, by name, at most
+  `limit`: `%{bots: [%{id:, name:, state:, site_id:, site:}], count: n}`. A viewer who may not read bots is told how many,
   not which. One query and its count.
   """
-  @spec bots(String.t(), String.t() | nil, map(), pos_integer()) ::
+  @spec bots(String.t(), Numbers.scope(), map(), pos_integer()) ::
           {:ok, %{bots: [map()], count: non_neg_integer()}} | {:error, term()}
-  def bots(name, site_id, viewer, limit \\ 20)
+  def bots(name, scope, viewer, limit \\ 20)
   def bots(_name, nil, _viewer, _limit), do: {:ok, %{bots: [], count: 0}}
 
-  def bots(name, site_id, viewer, limit) do
+  def bots(name, scope, viewer, limit) do
     query =
-      Ash.Query.filter(Bot, is_nil(archived_at) and fragment("? = ANY(?)", ^name, tools))
+      Bot
+      |> scoped(scope)
+      |> Ash.Query.filter(is_nil(archived_at) and fragment("? = ANY(?)", ^name, tools))
 
     case Bots.Page.may_read?(viewer) do
-      true -> named_bots(query, site_id, limit)
-      false -> counted_bots(query, site_id)
+      true -> named_bots(query, scope, limit)
+      false -> counted_bots(query, scope)
     end
   end
 
-  defp counted_bots(query, site_id) do
-    with {:ok, count} <- Ash.count(query, tenant: site_id, authorize?: false),
+  defp counted_bots(query, scope) do
+    with {:ok, count} <- Ash.count(query, read_as(scope)),
          do: {:ok, %{bots: [], count: count}}
   end
 
-  defp named_bots(query, site_id, limit) do
+  defp named_bots(query, scope, limit) do
     page = [limit: limit, offset: 0, count: true]
 
     with {:ok, %{results: bots, count: count}} <-
            query
-           |> Ash.Query.select([:id, :name])
+           |> Ash.Query.unset([:load, :sort])
+           |> Ash.Query.select([:id, :site_id, :name])
            |> Ash.Query.load(:state)
+           |> with_site(scope)
            |> Ash.Query.sort(name: :asc, id: :asc)
-           |> Ash.read(page: page, tenant: site_id, authorize?: false),
-         do: {:ok, %{bots: Enum.map(bots, &Map.take(&1, [:id, :name, :state])), count: count}}
+           |> Ash.read([page: page] ++ read_as(scope)),
+         do: {:ok, %{bots: Enum.map(bots, &bot/1), count: count}}
   end
 
+  defp bot(bot), do: bot |> whose() |> Map.merge(Map.take(bot, [:id, :name, :state]))
+
   @doc """
-  The agents (MCP clients, a key or an agent's sign-in) of `site_id` that called the tool `name`
+  The agents (MCP clients, a key or an agent's sign-in) in `scope` that called the tool `name`
   through the hub in the last `agent_days/0` days, the ones `library/3` counts, the busiest first,
   at most `limit`: `%{agents: [agent], count: n}`, each a map of the client's `id`, `name`, `kind`,
-  its `calls` in those days and its last call (`last_at`). One query and its count.
+  whose it is (`site_id`, `site`), its `calls` in those days and its last call (`last_at`). One query and its count.
   """
-  @spec agents(String.t(), String.t() | nil, pos_integer(), DateTime.t()) ::
+  @spec agents(String.t(), Numbers.scope(), pos_integer(), DateTime.t()) ::
           {:ok, %{agents: [map()], count: non_neg_integer()}} | {:error, term()}
-  def agents(name, site_id, limit \\ 20, now \\ DateTime.utc_now())
+  def agents(name, scope, limit \\ 20, now \\ DateTime.utc_now())
   def agents(_name, nil, _limit, _now), do: {:ok, %{agents: [], count: 0}}
 
-  def agents(name, site_id, limit, now) do
+  def agents(name, scope, limit, now) do
     since = DateTime.add(now, -@agent_days, :day)
     of_tool = [filter: Ash.Expr.expr(tool == ^name and inserted_at >= ^since)]
 
     HubClient
+    |> scoped(scope)
     |> Ash.Query.filter(exists(calls, tool == ^name and inserted_at >= ^since))
-    |> Ash.Query.select([:id, :name, :kind])
-    |> Ash.Query.aggregate(:tool_calls, :count, :calls, query: of_tool)
-    |> Ash.Query.aggregate(:last_call_at, :max, :calls, field: :inserted_at, query: of_tool)
+    |> Ash.Query.select([:id, :site_id, :name, :kind])
+    |> with_site(scope)
+    |> Ash.Query.aggregate(:tool_calls, :count, :calls, query: of_tool, multitenancy: :bypass)
+    |> Ash.Query.aggregate(:last_call_at, :max, :calls,
+      field: :inserted_at,
+      query: of_tool,
+      multitenancy: :bypass
+    )
     |> Ash.Query.sort(busiest_first(name, since))
-    |> Ash.read(page: [limit: limit, offset: 0, count: true], tenant: site_id, authorize?: false)
+    |> Ash.read([page: [limit: limit, offset: 0, count: true]] ++ read_as(scope))
     |> case do
       {:ok, %{results: clients, count: count}} ->
         {:ok, %{agents: Enum.map(clients, &agent/1), count: count}}
@@ -481,14 +521,16 @@ defmodule MishkaAutomation.Tools.Use do
     [
       {Ash.Sort.expr_sort(
          count(calls,
-           query: [filter: tool == ^name and inserted_at >= ^since]
+           query: [filter: tool == ^name and inserted_at >= ^since],
+           multitenancy: :bypass
          ),
          :integer
        ), :desc},
       {Ash.Sort.expr_sort(
          max(calls,
            field: :inserted_at,
-           query: [filter: tool == ^name and inserted_at >= ^since]
+           query: [filter: tool == ^name and inserted_at >= ^since],
+           multitenancy: :bypass
          ),
          :utc_datetime_usec
        ), :desc}
@@ -496,13 +538,15 @@ defmodule MishkaAutomation.Tools.Use do
   end
 
   defp agent(client) do
-    %{
+    client
+    |> whose()
+    |> Map.merge(%{
       id: client.id,
       name: client.name,
       kind: client.kind,
       calls: client.aggregates[:tool_calls] || 0,
       last_at: client.aggregates[:last_call_at]
-    }
+    })
   end
 
   @doc "The names of the steps of a draft that may call the tool `name` (`tools_of/1`)."
@@ -514,8 +558,8 @@ defmodule MishkaAutomation.Tools.Use do
   def steps(_draft, _name), do: []
 
   @doc """
-  The latest calls of the tool `name` on `site_id`, newest first, at most `per/0`: each a map of
-  its step run's `id`, when it started (`at`), its workflow (`workflow_id`, `workflow_name`), its
+  The latest calls of the tool `name` in `scope`, newest first, at most `per/0`: each a map of
+  its step run's `id`, whose it is (`site_id`, `site`), when it started (`at`), its workflow (`workflow_id`, `workflow_name`), its
   run (`run_id`, `run_number`), whom it acts as (`acts_as`, `{:person, name}` as
   `viewer` may read them (`MishkaAutomation.People.name/4`, a bot by its name), or what started the run), its `result` (`:answered`, `:asked` while a person has not answered yet, `:waits` while
   the tool does not run on the site, `:refused`
@@ -523,15 +567,17 @@ defmodule MishkaAutomation.Tools.Use do
   runs or waits), what it was sent (`sent`, its settings, secrets hidden) and what came back (`back`, its
   output or its error). One query, and one for the masters when a run acts as one.
   """
-  @spec calls(String.t(), String.t() | nil, map() | nil) :: {:ok, [map()]} | {:error, term()}
-  def calls(name, site_id, viewer \\ nil)
+  @spec calls(String.t(), Numbers.scope(), map() | nil) :: {:ok, [map()]} | {:error, term()}
+  def calls(name, scope, viewer \\ nil)
   def calls(_name, nil, _viewer), do: {:ok, []}
 
-  def calls(name, site_id, viewer) do
+  def calls(name, scope, viewer) do
     StepRun
+    |> scoped(scope)
     |> Ash.Query.filter(tool == ^name and not superseded?)
     |> Ash.Query.select([
       :id,
+      :site_id,
       :run_id,
       :inserted_at,
       :state,
@@ -552,9 +598,10 @@ defmodule MishkaAutomation.Tools.Use do
       :started_by_kind,
       :asked?
     ])
+    |> with_site(scope)
     |> Ash.Query.sort(inserted_at: :desc)
     |> Ash.Query.limit(@per)
-    |> Ash.read(tenant: site_id, authorize?: false)
+    |> Ash.read(read_as(scope))
     |> case do
       {:ok, step_runs} -> {:ok, step_runs |> Enum.map(&call/1) |> with_names(viewer)}
       {:error, error} -> {:error, error}
@@ -562,22 +609,24 @@ defmodule MishkaAutomation.Tools.Use do
   end
 
   @doc """
-  The latest calls of the tool `name` that passed the MCP hub's door on `site_id`
+  The latest calls of the tool `name` that passed the MCP hub's door in `scope`
   (`MishkaAutomation.HubCall`, a "Use a CMS tool" step's own left out: `calls/2` has it), newest
   first, at most `per/0`, in the shape of `calls/2`. One a run made (an AI agent step's, a
   script's) names its workflow and its run, `via: :run`. One of an agent or a page has the
   client's name where a workflow's would stand (`workflow_name`, nil for none), no run and
   `via: :hub`. One query, and one for the masters when a call acts as one.
   """
-  @spec hub_calls(String.t(), String.t() | nil, map() | nil) :: {:ok, [map()]} | {:error, term()}
-  def hub_calls(name, site_id, viewer \\ nil)
+  @spec hub_calls(String.t(), Numbers.scope(), map() | nil) :: {:ok, [map()]} | {:error, term()}
+  def hub_calls(name, scope, viewer \\ nil)
   def hub_calls(_name, nil, _viewer), do: {:ok, []}
 
-  def hub_calls(name, site_id, viewer) do
+  def hub_calls(name, scope, viewer) do
     HubCall
+    |> scoped(scope)
     |> Ash.Query.filter(tool == ^name and counted?)
     |> Ash.Query.select([
       :id,
+      :site_id,
       :inserted_at,
       :outcome,
       :ms,
@@ -595,9 +644,10 @@ defmodule MishkaAutomation.Tools.Use do
       client: [:name],
       user: [:email, :name]
     ])
+    |> with_site(scope)
     |> Ash.Query.sort(inserted_at: :desc)
     |> Ash.Query.limit(@per)
-    |> Ash.read(tenant: site_id, authorize?: false)
+    |> Ash.read(read_as(scope))
     |> case do
       {:ok, hub_calls} -> {:ok, hub_calls |> Enum.map(&hub_call/1) |> with_names(viewer)}
       {:error, error} -> {:error, error}
@@ -610,7 +660,9 @@ defmodule MishkaAutomation.Tools.Use do
     do: (steps ++ hub) |> Enum.sort_by(& &1.at, {:desc, DateTime}) |> Enum.take(@per)
 
   defp hub_call(hub_call) do
-    %{
+    hub_call
+    |> whose()
+    |> Map.merge(%{
       id: hub_call.id,
       at: hub_call.inserted_at,
       via: if(hub_call.run_number, do: :run, else: :hub),
@@ -624,7 +676,7 @@ defmodule MishkaAutomation.Tools.Use do
       ms: hub_call.ms,
       sent: pretty(hub_call.args),
       back: pretty(hub_call.answer)
-    }
+    })
   end
 
   # The account a call acts as: a site's reads find no master, who belongs to no site, so their id
@@ -653,7 +705,9 @@ defmodule MishkaAutomation.Tools.Use do
   defp hub_result(_refused_or_failed), do: :refused
 
   defp call(step_run) do
-    %{
+    step_run
+    |> whose()
+    |> Map.merge(%{
       id: step_run.id,
       at: step_run.inserted_at,
       workflow_id: step_run.workflow_id,
@@ -667,7 +721,7 @@ defmodule MishkaAutomation.Tools.Use do
       via: :workflow,
       sent: pretty(get_in(step_run.input || %{}, ["settings"])),
       back: pretty(step_run.error || step_run.output)
-    }
+    })
   end
 
   defp starter(step_run), do: %{email: step_run.acts_as_email, name: step_run.acts_as_name}
