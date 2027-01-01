@@ -28,9 +28,9 @@ defmodule MishkaAutomation.Learning.Lessons do
 
   alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.Knowledge.{Share, ShareForms}
-  alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, KnowledgeNoteVersion}
+  alias MishkaAutomation.{KnowledgeNote, KnowledgeNoteVersion}
   alias MishkaAutomation.{KnowledgeShareRequest, People}
-  alias MishkaAutomation.Learning.{Effect, LessonPick, Trial}
+  alias MishkaAutomation.Learning.{Effect, LessonPick, LessonPlaces, LessonReach, Trial}
   alias MishkaAutomation.{Project, Scope, Wait, Workflow}
   alias MishkaAutomation.Resources.Changes.KnowledgeShareUndo
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -58,14 +58,22 @@ defmodule MishkaAutomation.Learning.Lessons do
   @spec readers() :: [String.t()]
   def readers, do: @readers
 
-  @doc "Whether `actor` may read lessons."
-  @spec may_read?(map() | nil) :: boolean()
-  def may_read?(actor),
-    do: is_map(actor) and AccessPermissions.match?(actor, %{}, permissions: @readers)
+  @doc "Whether `actor` may read lessons, `context` that of the call, which says where it comes from."
+  @spec may_read?(map() | nil, map()) :: boolean()
+  def may_read?(actor, context \\ %{}),
+    do: is_map(actor) and AccessPermissions.match?(actor, context, permissions: @readers)
 
   @doc "Whether `actor` may approve or dismiss a lesson."
   @spec may_decide?(map() | nil) :: boolean()
   defdelegate may_decide?(actor), to: Share, as: :may_share?
+
+  @doc "The lessons whoever works at `place` reads, and the ones the limit left out: `MishkaAutomation.Learning.LessonReach.in_reach/2`."
+  @spec in_reach(LessonReach.place(), keyword()) :: LessonReach.found()
+  defdelegate in_reach(place, opts \\ []), to: LessonReach
+
+  @doc "The places a lesson may be given, the narrowest first, each with what it holds: `MishkaAutomation.Learning.LessonPlaces.places/2`."
+  @spec places(String.t() | map(), map()) :: [LessonPlaces.place()]
+  defdelegate places(lesson, actor), to: LessonPlaces
 
   @doc "How many lessons each of their tabs holds for `actor` on their site, of those `kept` leaves. One read."
   @spec counts(map(), LessonPick.kept()) :: %{tab() => non_neg_integer()}
@@ -230,41 +238,19 @@ defmodule MishkaAutomation.Learning.Lessons do
   # The site's own memory, one read for a page of them, and only when a lesson waits in another.
   defp site_memory(notes, site_id) do
     case Enum.any?(notes, &(&1.memory.kind != :shared)) do
-      true -> shared(site_id)
+      true -> LessonPlaces.site_memory_id(site_id)
       false -> nil
     end
-  end
-
-  defp shared(site_id) do
-    KnowledgeMemory
-    |> Ash.Query.filter(kind == :shared)
-    |> Ash.Query.select([:id])
-    |> Ash.Query.sort(inserted_at: :asc)
-    |> Ash.Query.limit(1)
-    |> Ash.read!(tenant: site_id, authorize?: false)
-    |> Enum.find_value(& &1.id)
   end
 
   defp place(target, note),
     do: %{
       value: Share.value(target),
-      name: named_place(target.scope, note),
+      name: LessonPlaces.name(target.scope, note),
       line: Share.ask_line(target.scope)
     }
 
-  defp reaches(note), do: named_place(note.scope, note)
-
-  defp named_place(:step, note), do: step(note) || Share.ask_name(:step)
-
-  defp named_place(:workflow, %{about_workflow: %{name: name}}) when is_binary(name), do: name
-  defp named_place(:project, %{project: %{name: name}}) when is_binary(name), do: name
-  defp named_place(scope, _note), do: Share.ask_name(scope)
-
-  defp step(%{about_workflow: %{draft: %{"steps" => steps}}, about_step_id: id})
-       when is_list(steps),
-       do: Enum.find_value(steps, &(&1["id"] == id && &1["name"]))
-
-  defp step(_note), do: nil
+  defp reaches(note), do: LessonPlaces.name(note.scope, note)
 
   defp approver(%{share_requests: [%{decided_by_id: id} | _older]}), do: id
   defp approver(_note), do: nil

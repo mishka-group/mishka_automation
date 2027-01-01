@@ -46,11 +46,12 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   alias MishkaAutomation.Hub.Error.Raised
 
-  alias MishkaAutomation.Knowledge.{Capture, StepNotes}
+  alias MishkaAutomation.Knowledge.Capture
 
   alias MishkaAutomation.Learning.{
     Effect,
     LessonPick,
+    LessonReach,
     Lessons,
     PromptForm,
     Prompts,
@@ -697,8 +698,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
             testid="checks-lessons-many"
           >
             {gettext(
-              "A step reads the {$count} newest lessons in its reach. Retire those it no longer needs.",
-              count: StepNotes.most_lessons()
+              "A step reads {$count} lessons at most, the nearest to it first. Retire those it no longer needs.",
+              count: LessonReach.most()
             )}
           </Components.drawer_note>
           <.live_component
@@ -1023,7 +1024,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   defp tab_name(:retired), do: gettext("Retired")
 
   defp many?(nil), do: false
-  defp many?(%{active: active}), do: active > StepNotes.most_lessons()
+  defp many?(%{active: active}), do: active > LessonReach.most()
 
   # A filter of the table is a word, as an address has it.
   defp url_state(tab, kept) do

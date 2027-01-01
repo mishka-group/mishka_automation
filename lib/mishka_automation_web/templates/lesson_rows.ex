@@ -287,6 +287,9 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
   defp reach(%{value: "step", name: name}), do: gettext("this step: {$name}", name: name)
   defp reach(%{value: "workflow", name: name}), do: gettext("this workflow: {$name}", name: name)
 
+  defp reach(%{value: "repository", name: name}),
+    do: gettext("this repository: {$name}", name: name)
+
   defp reach(%{value: "project" <> _id, name: name}),
     do: gettext("the project: {$name}", name: name)
 
