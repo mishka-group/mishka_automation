@@ -44,6 +44,9 @@ defmodule MishkaAutomation.Decisions.Notices do
   card `settle_reminders/1` says the new number in it, or takes it back once no card waits for them.
   A reminder that was read stays as it was.
 
+  The unread notices of a new card and of a card given to somebody are of that card
+  (`replace_key`, its id): `take_back/1` takes them away once it waits for nobody any more.
+
   ## By email
 
   When the site sends cards by email too ("Send cards to", `automation.cards.channels`,
@@ -86,6 +89,8 @@ defmodule MishkaAutomation.Decisions.Notices do
 
   @source "mishka_automation"
   @emailed [:mishka_cms, :automation_card, :emailed]
+  @new "automation:card:new"
+  @given "automation:card:given"
   @reminder "automation:card:reminder"
   # The one unread reminder a person has of a site.
   @reminder_key "decisions"
@@ -114,7 +119,7 @@ defmodule MishkaAutomation.Decisions.Notices do
 
     deliver(
       wait,
-      "automation:card:given",
+      @given,
       of_card(
         wait,
         title,
@@ -141,7 +146,7 @@ defmodule MishkaAutomation.Decisions.Notices do
     |> Enum.each(fn {body, part} ->
       # Whom the card names reads its words for them, never those for whoever a permission reaches too.
       except = if Keyword.has_key?(part, :users), do: [], else: named
-      deliver(wait, "automation:card:new", of_card(wait, title, body), part, nil, except)
+      deliver(wait, @new, of_card(wait, title, body), part, nil, except)
     end)
   end
 
@@ -272,6 +277,25 @@ defmodule MishkaAutomation.Decisions.Notices do
       link: @deck,
       open: gettext_noop("Open Decisions")
     }
+  end
+
+  @doc """
+  Takes back the unread notices of `wait`, a card that is no longer open: that it was made, and
+  that it was given to somebody. One that was read stays.
+  """
+  @spec take_back(map()) :: :ok
+  def take_back(%{id: id, site_id: site_id}) do
+    for type <- [@new, @given] do
+      case Notify.withdraw(type: type, replace_key: id, site_id: site_id) do
+        :ok ->
+          :ok
+
+        {:error, reason} ->
+          Logger.warning("The notices of a card could not be taken back: #{Raised.kinds(reason)}")
+      end
+    end
+
+    :ok
   end
 
   @doc """
@@ -422,7 +446,7 @@ defmodule MishkaAutomation.Decisions.Notices do
   defp deliver(_wait, _type, _said, [], _actor, _except), do: :ok
 
   defp deliver(wait, type, said, audience, actor, except) do
-    bell(wait, type, said, audience, actor, except)
+    bell(wait, type, said, audience ++ [replace_key: wait.id], actor, except)
 
     if email?(wait),
       do: email(wait, type, said, wait |> recipients(type, audience) |> but(except))

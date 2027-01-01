@@ -8,12 +8,16 @@ defmodule MishkaAutomation.Resources.Validations.AnswerShape do
   `"changes"` (words, one of the card's `back_to` steps, and `may_send_back`),
   and a refusal carries the person's words (`"note"`) and, when given, the kind of its reason
   (`"reason_kind"`: `wrong`, `not_now`, `should_not` or `other`); a question's answer is its
-  filled-in form, a map, or a refusal as an approval's. Another kind of decision (a group's
-  `recover`) is the step's own to check. The step checks the form itself when the run wakes.
+  filled-in form, a map, or a refusal as an approval's. The card of a failed group (`recover`) takes
+  one of its three ways (`MishkaAutomation.StepType.Recover.ways/0`), never an approval or a refusal.
+  Another kind of decision is the step's own to check. The step checks the form itself when the run
+  wakes.
   """
 
   use Ash.Resource.Validation
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.StepType.Recover
 
   @reasons ["wrong", "not_now", "should_not", "other"]
 
@@ -68,6 +72,14 @@ defmodule MishkaAutomation.Resources.Validations.AnswerShape do
   defp check("question", _answer),
     do: {:error, field: :answer, message: gettext("Pick one of the answers first.")}
 
+  defp check("recover", %{"answer" => way}) do
+    case way in Recover.ways() do
+      true -> :ok
+      false -> refuse(:answer, gettext("Pick one: try it again, carry on, or stop the run."))
+    end
+  end
+
+  defp check("recover", _answer), do: check("recover", %{"answer" => nil})
   defp check(kind, _answer) when kind not in ["approval", "question"], do: :ok
   defp check(_approval, %{"answer" => "approved"}), do: :ok
 

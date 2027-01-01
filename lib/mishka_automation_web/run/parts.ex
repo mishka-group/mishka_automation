@@ -54,10 +54,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
   attr(:lane, :list, required: true)
   attr(:user, :map, required: true)
   attr(:may, :map, required: true)
-  attr(:answer, :map, default: %{may?: false, approval?: false, who: nil})
+  attr(:answer, :map, default: %{may?: false, approval?: false, recover?: false, who: nil})
   attr(:held_by, :map, default: nil)
   attr(:outside, :list, default: [], doc: "of `MishkaAutomationWeb.Run.Page.outside/1`")
-  attr(:stopped_by, :string, default: nil, doc: "of `MishkaAutomationWeb.Run.Page.stopped_by/2`")
+  attr(:stopped_by, :any, default: nil, doc: "of `MishkaAutomationWeb.Run.Page.stopped_by/2`")
   attr(:needs, :list, default: [], doc: "why it waits (`MishkaAutomationWeb.Needs.of_run/2`)")
 
   attr(:guarded, :string,
@@ -161,6 +161,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
             />
           </div>
         </div>
+        <MishkaAutomationWeb.Decisions.Parts.asked_changes :if={@card} card={@card} class="mt-2.5" />
         <MishkaAutomationWeb.Decisions.Parts.handed_on :if={@card} card={@card} class="mt-2.5">
           <:all>
             <.link
@@ -213,6 +214,12 @@ defmodule MishkaAutomationWeb.Run.Parts do
           >
             {approve_label(@card)}
           </Components.action_button>
+          <MishkaAutomationWeb.Decisions.Parts.recover_ways
+            :if={@answer.may? and @answer.recover?}
+            card={@card}
+            guarded={Press.guarded?(@guarded, @card)}
+            testid="run-way"
+          />
         </:actions>
       </.panel_box>
 
@@ -714,10 +721,22 @@ defmodule MishkaAutomationWeb.Run.Parts do
         "The step that is running now is stopped. What is done stays done: a post that was published stays public. The run is marked as stopped by you, and this cannot be taken back."
       )
 
-  @doc "Who stopped a stopped run, `name` or the reader themselves, as the panel says it."
-  @spec stopped_why(map(), map(), String.t() | nil) :: String.t()
+  @doc """
+  Who stopped a stopped run, or stopped it by rejecting its card, `name` or the reader themselves, as
+  the panel says it. `by` is what `MishkaAutomationWeb.Run.Page.stopped_by/2` answers.
+  """
+  @spec stopped_why(
+          map(),
+          map(),
+          String.t() | {:rejected, String.t(), String.t() | nil} | nil
+        ) :: String.t()
   def stopped_why(%{stopped_by_id: id}, %{id: id}, _name) when is_binary(id),
     do: gettext("You stopped it")
+
+  def stopped_why(_run, %{id: id}, {:rejected, id, _name}), do: gettext("You rejected its card")
+
+  def stopped_why(_run, _user, {:rejected, _id, name}) when is_binary(name),
+    do: gettext("{$name} rejected its card", name: name)
 
   def stopped_why(_run, _user, name) when is_binary(name),
     do: gettext("Stopped by {$name}", name: name)

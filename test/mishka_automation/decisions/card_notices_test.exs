@@ -169,6 +169,28 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
     assert tones(ctx, card, "automation:card:given") == MapSet.new([:warn])
   end
 
+  test "once a card is answered its unread notices go, and a read one stays", ctx do
+    other = card!(ctx)
+    card = card!(ctx)
+
+    {:ok, _given} =
+      MishkaAutomation.Scope.update(card, :give, %{to_id: ctx.publisher.id}, ctx.admin)
+
+    :ok = Notify.mark_all_read(ctx.named)
+
+    {:ok, _answered} =
+      MishkaAutomation.Scope.update(
+        card,
+        :answer,
+        %{answer: %{"answer" => "approved"}},
+        ctx.admin
+      )
+
+    assert told(ctx, card, "automation:card:new") == ids([ctx.named])
+    assert told(ctx, card, "automation:card:given") == ids([])
+    assert ctx.publisher.id in told(ctx, other, "automation:card:new")
+  end
+
   test "a type the site turned off tells nobody; a person who turned it off is skipped", ctx do
     {:ok, false} =
       MishkaCmsCore.Settings.put(Notify.setting_key("automation:card:new"), false,

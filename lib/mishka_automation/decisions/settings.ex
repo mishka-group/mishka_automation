@@ -99,6 +99,24 @@ defmodule MishkaAutomation.Decisions.Settings do
     end)
   end
 
+  @doc """
+  Where each default of `site_id` (nil: every site's) comes from: `:site` when the site set it itself,
+  `:every_site` when it was set for all of them, else `:built_in`.
+  """
+  @spec sources(String.t() | nil) :: %{atom() => :site | :every_site | :built_in}
+  def sources(site_id) do
+    Map.new(@keys, fn {name, key} ->
+      cond do
+        is_binary(site_id) and set?(key, name, site_id) -> {name, :site}
+        set?(key, name, nil) -> {name, :every_site}
+        true -> {name, :built_in}
+      end
+    end)
+  end
+
+  defp set?(key, name, site_id),
+    do: key |> Settings.get_own(nil, site_id) |> valid(name, nil) |> is_nil() |> Kernel.not()
+
   @doc "Whether the people of `site_id`'s cards are told by email too, beside the admin's bell. No query."
   @spec email?(String.t() | nil) :: boolean()
   def email?(site_id), do: "email" in get(site_id).channels
