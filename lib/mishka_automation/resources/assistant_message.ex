@@ -23,7 +23,8 @@ defmodule MishkaAutomation.AssistantMessage do
   model (`MishkaAutomation.Builder.Changed`), and `parts`, as long as it, which part of the draft
   each sentence is about; `to_do` what still stops a publish, computed when it
   ends; `step_ids` the undo steps of the builder it made, one unless a person changed something in
-  between; `taken_back` that a person took them back, which the builder's own history forgets when
+  between; `pictures` the ones a question shows to pick from, and `no_picture` that it looked for one and
+  placed none (`MishkaAutomation.Resources.Actions.EndAnswer`); `taken_back` that a person took them back, which the builder's own history forgets when
   the page is closed; `cost` what its model calls cost in US dollars. A draft keeps what landed however
   the answer ends.
 
@@ -302,7 +303,7 @@ defmodule MishkaAutomation.AssistantMessage do
     update :finish do
       description "Its run ended: how, what the model wrote, what is still to do and what it cost."
       require_atomic? false
-      accept [:state, :text, :note, :tried, :next, :to_do, :cost]
+      accept [:state, :text, :note, :tried, :next, :to_do, :cost, :pictures, :no_picture]
       validate one_of(:state, @ended)
       change filter(expr(state == :working))
       change set_attribute(:ask, nil)
@@ -460,6 +461,22 @@ defmodule MishkaAutomation.AssistantMessage do
       default []
 
       description "What still stops a publish or needs a look: `level`, `message`, `holds` when a publish waits for it, `try` when it waits for the first try in the sandbox, and the `step`, `group` or `pipe` it is on."
+    end
+
+    attribute :pictures, {:array, :map} do
+      allow_nil? false
+      public? true
+      default []
+
+      description "The pictures of the media library its question shows to pick from: the `id`, the `name` and the address of the small `thumb` of each."
+    end
+
+    attribute :no_picture, :boolean do
+      allow_nil? false
+      public? true
+      default false
+
+      description "Whether it looked for a picture in the media library and placed or showed none."
     end
 
     attribute :step_ids, {:array, :uuid} do

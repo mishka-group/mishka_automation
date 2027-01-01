@@ -30,6 +30,11 @@
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
+- The assistant in the page editor places pictures of your media library, with the alt text and sizes kept there, and the
+  components of your site, and makes new parts in your own colours. When two or three pictures fit it shows them small and
+  you pick one; when none fits it says so and opens the media library. Without a permission for the library it places none.
+  An address of a picture nobody gave is refused. An agent connected to the site finds both with `media.find` and
+  `components.find`. Before, the assistant could place no picture and copied a component's markup.
 - "Raise anyway" on a workflow's Trust tab: a master or the site's owner raises it one level without its full evidence,
   with a reason and an end day (7 days unless you pick another, 3 months at most). The window says first what is missing
   and how many of its steps then run alone, those that only steer the run or write to the log too, and the message after
