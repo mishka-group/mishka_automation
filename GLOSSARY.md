@@ -555,9 +555,14 @@ for an answer from the network, as an agent for its model. Its type says which. 
 _Avoid_: queue (a lane is what the step needs, the queue is where its job stands), pool
 
 **Steps at once**:
-How many steps of one site's runs and branches run at the same time (`automation.runs.steps_at_once`,
+How many steps of the work lane of one site's runs and branches run at the same time (`automation.runs.steps_at_once`,
 4); a job that finds its site at it snoozes a few seconds and spends no attempt.
 _Avoid_: concurrency, parallel steps, runs at once (that is how many runs, not steps)
+
+**Model calls at once**:
+The same for the call lane (`automation.ai.calls_at_once`, 20): how many agents and AI steps of one site wait for a
+model at the same time. Each still counts as a run.
+_Avoid_: agents at once (a bot's own limit), parallel calls
 
 **Effect**:
 What a step changes outside its run, as its step type declares it (`effect:`): **none** (it only

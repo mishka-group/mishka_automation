@@ -6,14 +6,24 @@ defmodule MishkaAutomation.Test.Hooks.BlockingSteps do
   @moduledoc false
   def call(%{modules: modules} = data),
     do:
-      {:reply, %{data | modules: modules ++ [MishkaAutomation.Engine.QueueIsolationTest.Blocks]}}
+      {:reply,
+       %{
+         data
+         | modules:
+             modules ++
+               [
+                 MishkaAutomation.Engine.QueueIsolationTest.Blocks,
+                 MishkaAutomation.Engine.QueueIsolationTest.Thinks
+               ]
+       }}
 end
 
 defmodule MishkaAutomation.Engine.QueueIsolationTest do
   @moduledoc """
   More slow steps than `automation_runs` has slots: every slot holds a step that waits until the
   test lets it go, and meanwhile a schedule's tick, a wait's expiry and an alert's check run on
-  `automation`, because a run's steps never take its slots (#139).
+  `automation`, because a run's steps never take its slots (#139). And more agents than it has slots,
+  each waiting for its model on `automation_calls`, never hold up a run that only works (#417).
 
   Real queues, so the sandbox is off and the rows are committed: the test starts its own Oban
   instance with two slots per queue over the same jobs table, and deletes its site when it ends.
@@ -39,6 +49,7 @@ defmodule MishkaAutomation.Engine.QueueIsolationTest do
       summary: "Holds its slot until the test lets it go.",
       kind: :tool,
       effect: :none,
+      repeat: :harmless,
       outcomes: ["ok"]
 
     @impl Jido.Action
@@ -49,6 +60,22 @@ defmodule MishkaAutomation.Engine.QueueIsolationTest do
         :release -> {:ok, %{outcome: "ok", output: %{}}}
       end
     end
+  end
+
+  defmodule Thinks do
+    @moduledoc false
+    use MishkaAutomation.StepType,
+      key: "test.thinks",
+      label: "Thinks",
+      summary: "Waits in the call lane until the test lets it go.",
+      kind: :tool,
+      effect: :none,
+      repeat: :harmless,
+      lane: :call,
+      outcomes: ["ok"]
+
+    @impl Jido.Action
+    defdelegate run(params, context), to: MishkaAutomation.Engine.QueueIsolationTest.Blocks
   end
 
   setup_all do
@@ -93,8 +120,8 @@ defmodule MishkaAutomation.Engine.QueueIsolationTest do
     %{site: site, admin: admin, opts: [actor: admin, tenant: site.id]}
   end
 
-  defp slow_workflow!(ctx) do
-    project = create_project!(%{name: "Slow"}, ctx.opts)
+  defp workflow!(ctx, type) do
+    project = create_project!(%{name: type}, ctx.opts)
 
     draft = %{
       "meta" => %{"name" => "Slow"},
@@ -104,7 +131,7 @@ defmodule MishkaAutomation.Engine.QueueIsolationTest do
         %{
           "id" => "slow",
           "group" => "main",
-          "type" => "test.blocks",
+          "type" => type,
           "name" => "Slow",
           "retry" => %{"max_attempts" => 1}
         }
@@ -156,8 +183,54 @@ defmodule MishkaAutomation.Engine.QueueIsolationTest do
     |> MishkaAutomation.create_alert!(ctx.opts)
   end
 
+  defp start_queues!(queues) do
+    :ok = MishkaAutomation.Engine.ensure_started()
+
+    start_supervised!(
+      {Oban,
+       name: @oban,
+       repo: Repo,
+       testing: :disabled,
+       notifier: Oban.Notifiers.Isolated,
+       peer: Oban.Peers.Isolated,
+       plugins: false,
+       queues: queues,
+       stage_interval: 50}
+    )
+  end
+
+  test "a run that only works starts at once while more agents think than the run queue has slots",
+       ctx do
+    thinking = workflow!(ctx, "test.thinks")
+    plain = workflow!(ctx, "test.blocks")
+    agents = for _n <- 1..5, do: start_run!(%{workflow_id: thinking.id}, ctx.opts).id
+
+    advanced =
+      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_advance, :stop]])
+
+    on_exit(fn -> :telemetry.detach(advanced) end)
+    start_queues!(automation: 2, automation_runs: 2, automation_calls: 5)
+
+    steps =
+      for id <- agents do
+        assert_receive {:blocked, ^id, step}
+        step
+      end
+
+    # Five of them are out, over the run queue's two slots and the site's four steps at once.
+    %{id: id} = start_run!(%{workflow_id: plain.id}, ctx.opts)
+    assert_receive {:blocked, ^id, works}
+
+    for step <- [works | steps], do: send(step, :release)
+
+    for id <- [id | agents] do
+      assert_receive {[:mishka_cms, :automation_advance, :stop], ^advanced, _took,
+                      %{run_id: ^id, state: :succeeded}}
+    end
+  end
+
   test "a tick, a wait expiry and an alert check run while every step slot is held", ctx do
-    workflow = slow_workflow!(ctx)
+    workflow = workflow!(ctx, "test.blocks")
     runs = for _n <- 1..3, do: start_run!(%{workflow_id: workflow.id}, ctx.opts)
     ids = Enum.map(runs, & &1.id)
 
@@ -169,19 +242,7 @@ defmodule MishkaAutomation.Engine.QueueIsolationTest do
 
     on_exit(fn -> :telemetry.detach(advanced) end)
 
-    :ok = MishkaAutomation.Engine.ensure_started()
-
-    start_supervised!(
-      {Oban,
-       name: @oban,
-       repo: Repo,
-       testing: :disabled,
-       notifier: Oban.Notifiers.Isolated,
-       peer: Oban.Peers.Isolated,
-       plugins: false,
-       queues: [automation: 2, automation_runs: 2],
-       stage_interval: 50}
-    )
+    start_queues!(automation: 2, automation_runs: 2)
 
     assert_receive {:blocked, first, first_step}
     assert_receive {:blocked, second, second_step}

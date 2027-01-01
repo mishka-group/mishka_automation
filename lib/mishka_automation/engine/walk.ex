@@ -1980,6 +1980,7 @@ defmodule MishkaAutomation.Engine.Walk do
         attempt: piece.attempt,
         key: Piece.key(piece.scope, piece.step["id"], piece.visit),
         execution_id: Piece.execution_id(piece),
+        lane: Lane.of_step(piece.step),
         input: Map.get(piece, :input),
         risk_kind: Gate.kind(facts),
         risk_class: facts.risk_class,

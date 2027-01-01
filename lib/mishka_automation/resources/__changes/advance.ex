@@ -21,8 +21,8 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   run's end, so it never says an end that lost, no run ends without it, and both are told after the
   commit.
 
-  A job whose site already runs its "steps at once" walks nothing and snoozes
-  (`MishkaAutomation.Engine.Limits.steps_room/1`); a sandbox run is never held back.
+  A job whose site already runs its "steps at once" (or its "model calls at once") walks nothing and snoozes
+  (`MishkaAutomation.Engine.Limits.room/1`); a sandbox run is never held back.
   """
 
   use Ash.Resource.Change
@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   def change(changeset, _opts, context) do
     changeset
     |> Ash.Changeset.before_transaction(fn changeset ->
-      case room(changeset.data) do
+      case room(changeset) do
         :ok -> advance(changeset, context)
         {:error, snooze} -> Ash.Changeset.add_error(changeset, snooze)
       end
@@ -56,8 +56,15 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
     end)
   end
 
-  defp room(%{sandbox: true}), do: :ok
-  defp room(run), do: Limits.steps_room(%{site_id: run.site_id, run_id: run.id, branch_id: nil})
+  defp room(%{data: run, context: context}) do
+    Limits.room(%{
+      site_id: run.site_id,
+      run_id: run.id,
+      branch_id: nil,
+      sandbox: run.sandbox,
+      lane: context |> Lane.queue() |> Lane.of_queue()
+    })
+  end
 
   defp advance(%{data: run} = changeset, context) do
     opts = [actor: context.actor, tenant: run.site_id, context: %{private: %{ash_oban?: true}}]

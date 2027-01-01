@@ -20,7 +20,8 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Fix rounds after a failed check | `automation.checks.fix_rounds` | rounds | `MishkaAutomation.Engine.StepChecks` |
   | Longest run | `automation.runs.max_seconds` | hours, 0 is no limit | a run as it starts; caps a workflow's own |
   | Runs at once on this site ("on each site" on All sites) | `automation.runs.at_once` | runs | a run as it starts: over it, the run waits its turn (`held`) |
-  | Steps at once on this site ("on each site" on All sites) | `automation.runs.steps_at_once` | steps | a run's or a branch's job as it starts: over it, the job snoozes a few seconds (`MishkaAutomation.Engine.Limits.steps_room/1`) |
+  | Steps at once on this site ("on each site" on All sites) | `automation.runs.steps_at_once` | steps | a run's or a branch's job as it starts: over it, the job snoozes a few seconds (`MishkaAutomation.Engine.Limits.room/1`). A step that waits for a model is none of them |
+  | Model calls at once on this site ("on each site" on All sites) | `automation.ai.calls_at_once` | model calls, 1 to 500 | the same, for the agents and AI steps that wait for a model (`MishkaAutomation.Engine.Lane`) |
   | Workflows that start each other | `automation.runs.event_depth` | workflows in a row, 0 to 10 | a CMS event a run caused (`MishkaAutomation.Engine.Origin`): deeper, it starts nothing |
   | Refused calls before runs are skipped | `automation.runs.refused_before_skip` | refusals in a row, 1 to 100 | a connection refused to a workflow's runs (`MishkaAutomation.Connection.Skips`): that many in a row, its triggers' starts are skipped; a workflow's own wins |
   | A decision card ends after | `automation.cards.ends_after` | hours | a card as it is given (`MishkaAutomation.Decisions.Settings`) |
@@ -535,6 +536,21 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         order: 55
       },
       %Row{
+        name: "calls_at_once",
+        key: keys.calls_at_once,
+        type: :integer,
+        label: calls_at_once_label(site_id),
+        note:
+          gettext_noop(
+            "agents and AI steps that wait for a model; each still counts as a run of its workflow and of the site"
+          ),
+        unit: gettext_noop("model calls"),
+        min: 1,
+        max: 500,
+        default: shipped.runs.calls_at_once,
+        order: 56
+      },
+      %Row{
         name: "event_depth",
         key: keys.event_depth,
         type: :integer,
@@ -919,6 +935,9 @@ defmodule MishkaAutomation.Settings.SiteLimits do
 
   defp steps_at_once_label(nil), do: gettext_noop("Steps at once on each site")
   defp steps_at_once_label(_site_id), do: gettext_noop("Steps at once on this site")
+
+  defp calls_at_once_label(nil), do: gettext_noop("Model calls at once on each site")
+  defp calls_at_once_label(_site_id), do: gettext_noop("Model calls at once on this site")
 
   @doc "What each row holds for `site_id`, by name, in its unit: the set value, else its default."
   @spec values([Row.t()], String.t() | nil) :: %{String.t() => term()}
