@@ -193,11 +193,23 @@ defmodule MishkaAutomation.Engine.Limits do
   defp at_once(%{lane: :call, site_id: site_id}), do: Defaults.calls_at_once(site_id)
   defp at_once(%{site_id: site_id}), do: Defaults.steps_at_once(site_id)
 
-  defp running(%{site_id: site_id, run_id: run_id, branch_id: branch_id, lane: lane}) do
-    since = DateTime.add(DateTime.utc_now(), -get().attempt_max, :second)
+  @doc """
+  The step runs of `lane` that take a place of their site now: still `:running`, and no older than an attempt
+  may be.
+  """
+  @spec out(MishkaAutomation.Engine.Lane.t(), DateTime.t()) :: Ash.Query.t()
+  def out(lane, now \\ DateTime.utc_now()) do
+    since = DateTime.add(now, -get().attempt_max, :second)
 
-    MishkaAutomation.StepRun
-    |> Ash.Query.filter(state == :running and inserted_at >= ^since and lane == ^(lane || :work))
+    Ash.Query.filter(
+      MishkaAutomation.StepRun,
+      state == :running and inserted_at >= ^since and lane == ^lane
+    )
+  end
+
+  defp running(%{site_id: site_id, run_id: run_id, branch_id: branch_id, lane: lane}) do
+    (lane || :work)
+    |> out()
     |> Ash.aggregate!(
       [
         {:all, :count},
