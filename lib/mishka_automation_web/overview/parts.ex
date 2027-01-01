@@ -812,7 +812,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   defp axis([], _pulse), do: []
 
   defp axis(bars, "7d") do
-    days = bars |> Enum.chunk_every(4) |> Enum.map(&Calendar.strftime(hd(&1).at, "%a"))
+    days = bars |> Enum.chunk_every(4) |> Enum.map(&weekday(hd(&1).at))
     List.replace_at(days, -1, gettext("today"))
   end
 
@@ -826,7 +826,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
       case {bar.now?, pulse} do
         {true, "7d"} -> gettext("These 6 hours, so far")
         {true, _day} -> gettext("This hour, so far")
-        {false, "7d"} -> Calendar.strftime(bar.at, "%a %H:00")
+        {false, "7d"} -> weekday(bar.at) <> " " <> clock(bar.at)
         {false, _day} -> clock(bar.at)
       end
 
@@ -841,6 +841,9 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   end
 
   defp clock(at), do: Calendar.strftime(at, "%H:00")
+
+  # `at` is already on the site's clock, and a date is not moved again.
+  defp weekday(at), do: at |> DateTime.to_date() |> Localized.date(:E)
 
   ## The cards waiting
 
@@ -1225,7 +1228,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
           )}
         </.link>
         {gettext(
-          ".input {$count :number}\n.match $count\none {{with its evidence.}}\n* {{with their evidence.}}",
+          ".input {$count :number}\n.match $count\none {{with its run numbers.}}\n* {{with their run numbers.}}",
           count: @trust.asks
         )}
         <.link

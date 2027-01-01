@@ -967,17 +967,12 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
         field :level, :segmented do
           default "1"
-          options &WorkflowParts.new_level_options/0
+          options &WorkflowParts.new_level_options/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "How much may it do alone?") end
-
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "A new workflow starts at level 1 or 2. It can ask for more after enough runs finish well."
-              )
-            end
+            description &WorkflowParts.new_level_note/1
+            extra %{help: &WorkflowParts.level_help/0}
           end
         end
 

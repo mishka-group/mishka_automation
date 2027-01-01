@@ -10,7 +10,7 @@ defmodule MishkaAutomation.AI.JudgeRuleTest do
   """
   use ExUnit.Case, async: true
 
-  alias MishkaAutomation.AI.Evals.Material
+  alias MishkaAutomation.AI.Evals.{Agrees, Material}
   alias MishkaAutomation.AI.Judge.{Bench, Rule, Said}
 
   @outcome %{
@@ -45,7 +45,7 @@ defmodule MishkaAutomation.AI.JudgeRuleTest do
   defp judge(id, fields \\ %{}),
     do: %{
       provider: Map.merge(%{kind: "anthropic", base_url: nil}, fields),
-      model: %{id: "row-" <> id, model_id: id},
+      model: %{id: "row-" <> id, model_id: id, price_in: nil, price_out: nil},
       effort: :medium
     }
 
@@ -108,6 +108,11 @@ defmodule MishkaAutomation.AI.JudgeRuleTest do
     assert {:ok, %{model: %{model_id: "big"}}} = Bench.pick(bench, ["small", "haiku-20251001"])
     assert {:error, no_judge} = Bench.pick(bench, ["haiku", "big"])
     assert no_judge =~ "No judge may grade this model"
+
+    # Only the judge that answers counts as one with no price: neither has one here.
+    assert Agrees.unpriced(%{writers: ["small"]}, bench) == ["haiku"]
+    assert Agrees.unpriced(%{writers: ["haiku"]}, bench) == ["big"]
+    assert Agrees.unpriced(%{writers: ["haiku", "big"]}, bench) == []
   end
 
   test "its answer is typed: yes, no or cannot_tell, with a reason" do

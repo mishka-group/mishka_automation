@@ -238,7 +238,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
             <span class={["mt-1.5 text-[17px] font-semibold", Components.space_font()]}>
               {Page.level_name(level)}
             </span>
-            <span class="mt-0.5 text-xs font-bold">{Page.level_rule(level)}</span>
+            <span class="mt-0.5 text-xs font-bold">{Design.level(level).rule}</span>
             <span class={["mt-1 text-xs leading-[1.5] font-medium max-[640px]:hidden", dim(level)]}>
               {Page.level_text(level)}
             </span>

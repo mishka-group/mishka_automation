@@ -264,12 +264,8 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
 
       costs =
         for card <- [ctx.first, ctx.second | more] do
-          {_card, sources} =
-            MishkaAutomation.Test.Memory.queries_anywhere(fn ->
-              assert remind!(ctx, card, ctx.now).reminders_sent == 1
-            end)
-
-          length(sources)
+          {1, tables} = queries(fn -> remind!(ctx, card, ctx.now).reminders_sent end)
+          tables
         end
 
       assert [_one] = reminder(ctx, ctx.named)
@@ -278,7 +274,7 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
       # The ones with nobody left to tell ask for less than the first, and each the same.
       assert [told, _the_publisher | quiet] = costs
       assert [quiet] = Enum.uniq(quiet)
-      assert quiet < told
+      assert length(quiet) < length(told)
     end
 
     test "the emails go once the card's change is committed", ctx do
@@ -438,10 +434,8 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
 
     test "a reminder costs the same queries for three people as for one", ctx do
       cost = fn card ->
-        {_card, sources} =
-          MishkaAutomation.Test.Memory.queries_anywhere(fn -> remind!(ctx, card, ctx.now) end)
-
-        length(sources)
+        {_card, tables} = queries(fn -> remind!(ctx, card, ctx.now) end)
+        tables
       end
 
       MishkaCmsCore.Settings.put(Settings.keys().channels, ["admin"], site_id: ctx.site.id)

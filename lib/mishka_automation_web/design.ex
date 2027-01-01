@@ -37,7 +37,8 @@ defmodule MishkaAutomationWeb.Design do
           optional(:pulse) => String.t() | nil,
           optional(:icon) => String.t(),
           optional(:rule) => String.t(),
-          optional(:text) => String.t()
+          optional(:text) => String.t(),
+          optional(:example) => String.t()
         }
 
   @tones %{
@@ -185,7 +186,8 @@ defmodule MishkaAutomationWeb.Design do
   The four levels of autonomy, each with its own colour, the same on every Automation page: sand,
   green, lilac and near-black. `:bg` and `:fg` draw a level's pill, `:dot` is its strong colour (a
   bar, a dot), `:border` the edge of a tinted card. `:rule` is the short rule the pages print beside
-  the level, `:text` the sentence that explains it.
+  the level, `:text` the sentence that explains it as the engine's gate does it
+  (`MishkaAutomation.Trust.Gate`), `:example` the level at work on an email about a sale.
   """
   @spec levels() :: [1..4]
   def levels, do: [1, 2, 3, 4]
@@ -194,8 +196,12 @@ defmodule MishkaAutomationWeb.Design do
   def level(1) do
     %{
       label: gettext("Level {$n}", n: 1),
-      rule: gettext("Asks every time"),
-      text: gettext("Every step waits for a person."),
+      rule: gettext("Asks before every step"),
+      text: gettext("Every step that reads or changes something waits for a person."),
+      example:
+        gettext(
+          "An email about a sale: it waits for your yes before it reads the list, before it writes the draft and before it sends."
+        ),
       bg: "bg-[#f6efe1]",
       fg: "text-[#7a5a1e]",
       dot: "bg-[#d9b878]",
@@ -206,10 +212,14 @@ defmodule MishkaAutomationWeb.Design do
   def level(2) do
     %{
       label: gettext("Level {$n}", n: 2),
-      rule: gettext("Asks before outside actions"),
+      rule: gettext("Asks before outside or permanent steps"),
       text:
         gettext(
-          "Reads and changes it can undo run. Outside or permanent actions wait for a person."
+          "Reads and changes it can undo run alone. A step that reaches another system or cannot be undone waits for a person."
+        ),
+      example:
+        gettext(
+          "An email about a sale: it reads the list and writes the draft alone, then asks before it sends."
         ),
       bg: "bg-[#e8f5ee]",
       fg: "text-[#177a53]",
@@ -221,8 +231,12 @@ defmodule MishkaAutomationWeb.Design do
   def level(3) do
     %{
       label: gettext("Level {$n}", n: 3),
-      rule: gettext("Asks only when unsure"),
-      text: gettext("Waits only on low confidence, a risky path or a failed check."),
+      rule: gettext("Today the same as level 2"),
+      text:
+        gettext(
+          "It asks before outside or permanent steps, as level 2 does. Such a step runs alone only when a confidence plugin says it is sure, and none is installed by default."
+        ),
+      example: gettext("An email about a sale: today it asks before it sends, as level 2 does."),
       bg: "bg-[#eeedfb]",
       fg: "text-[#4f4bcc]",
       dot: "bg-[#8b87ea]",
@@ -234,7 +248,11 @@ defmodule MishkaAutomationWeb.Design do
     %{
       label: gettext("Level {$n}", n: 4),
       rule: gettext("Runs alone, reports after"),
-      text: gettext("Runs on its own and reports after. Risk classes still wait for a person."),
+      text:
+        gettext(
+          "Every step runs on its own and is reported after. Risk classes and Never allowed still hold."
+        ),
+      example: gettext("An email about a sale: it sends, and tells you after."),
       bg: "bg-[#17161a]",
       fg: "text-white",
       dot: "bg-[#17161a]",
@@ -291,9 +309,9 @@ defmodule MishkaAutomationWeb.Design do
 
   @doc "The words of an autonomy level (1 to 4) in the \"Level\" filter (#28)."
   @spec level_option(1..4) :: String.t()
-  def level_option(1), do: gettext("Level 1 · asks every time")
-  def level_option(2), do: gettext("Level 2 · asks before outside actions")
-  def level_option(3), do: gettext("Level 3 · asks only when unsure")
+  def level_option(1), do: gettext("Level 1 · asks before every step")
+  def level_option(2), do: gettext("Level 2 · asks before outside or permanent steps")
+  def level_option(3), do: gettext("Level 3 · today the same as level 2")
   def level_option(4), do: gettext("Level 4 · runs alone")
 
   @doc """

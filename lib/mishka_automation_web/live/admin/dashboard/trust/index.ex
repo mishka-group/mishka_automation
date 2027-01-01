@@ -563,7 +563,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     }
   end
 
-  defp model_part({:model, provider, model}),
+  defp model_part({:model, provider, _provider_id, model}),
     do: %{kind: :model, provider: provider, model: model}
 
   defp model_part(kind), do: %{kind: kind}
@@ -1362,7 +1362,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
               </h2>
               <p class="m-0 mt-[3px] text-xs font-medium text-[#6f6d68]">
                 {gettext(
-                  "A person reads the evidence, then decides. Those with every check on record come first, then the oldest."
+                  "A person reads how its runs went, then decides. Those with every check on record come first, then the oldest."
                 )}
               </p>
             </div>

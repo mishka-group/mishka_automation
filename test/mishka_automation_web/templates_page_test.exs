@@ -240,7 +240,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
     for {template, starts, made} <- [
           {"watch_site", "Level 2: " <> said, "a draft at level 2: " <> said},
-          {"check_addresses", "Level 1, asks every time",
+          {"check_addresses", "Level 1, asks before every step",
            "a draft at level 1: every step asks you"}
         ] do
       {window, _html} = open(ctx, "?template=#{template}&use=1")
@@ -335,21 +335,87 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     refute render(view) =~ "was created"
   end
 
-  test "the Use window says in which project the draft is made, and makes it there", ctx do
+  test "the Use window picks the project the draft is made in, and another may be picked", ctx do
     opts = [actor: ctx.admin, tenant: ctx.site.id]
-    create_project!(%{name: "Bloom Shop Blog"}, opts)
+    blog = create_project!(%{name: "Bloom Shop Blog"}, opts)
     general = create_project!(%{name: "General"}, opts)
+    form = "[data-testid=template-use-window] form[phx-submit=save]"
 
     {view, _html} = open(ctx, "?template=welcome_email&use=1")
-    said = view |> element("[data-testid=template-use-project]") |> render() |> unmarked()
-    assert said =~ "The draft is made in the project General."
-
-    view
-    |> element("[data-testid=template-use-window] form[phx-submit=save]")
-    |> render_submit(%{"form" => %{"name" => "Mine"}})
-
+    assert has_element?(view, ~s(#{form} [name="form[project_id]"][value="#{general.id}"]))
+    view |> element(form) |> render_submit(%{"form" => %{"name" => "Mine"}})
     assert [%{project_id: id}] = MishkaAutomation.list_workflows!(opts)
     assert id == general.id
+
+    {view, _html} = open(ctx, "?template=welcome_email&use=1")
+
+    view
+    |> element("[id^=search-select-template-use][id$=-project_id]")
+    |> render_hook("relation_select", %{
+      "filter" => "project_id",
+      "id" => blog.id,
+      "label" => "Bloom Shop Blog"
+    })
+
+    view |> element(form) |> render_submit(%{"form" => %{"name" => "For the blog"}})
+    made = MishkaAutomation.list_workflows!(opts)
+    assert Enum.find(made, &(unmarked(&1.name) == "For the blog")).project_id == blog.id
+  end
+
+  test "a try whose check does not go well says so, and never that it worked", ctx do
+    stub_net(&Plug.Conn.send_resp(&1, 500, "down"))
+    {view, _html} = open(ctx, "?template=watch_site&step=3")
+
+    view
+    |> element("[data-testid=template-questions] form")
+    |> render_submit(%{
+      "form" => %{"answers" => %{"address" => @public, "approver" => "user:" <> ctx.admin.id}}
+    })
+
+    view |> element("[data-testid=template-next]", "Run it once in the sandbox") |> render_click()
+    drain()
+
+    assert has_element?(view, "[data-testid=template-try-check][data-status=not_well]")
+    assert has_element?(view, "[data-testid=template-try-check]", "unhealthy")
+    assert has_element?(view, "[data-testid=template-try-unwell]", words("did not go well"))
+    refute has_element?(view, "[data-testid=template-try-worked]")
+
+    # The person its card asks goes by name, never by the key the step keeps.
+    asked = view |> element("[data-testid=template-try-tell]") |> render() |> unmarked()
+    assert asked =~ "It would ask: " <> MishkaAutomation.People.shown(ctx.admin, ctx.admin)
+    refute asked =~ "user:"
+  end
+
+  test "the digest picks its tool from the site's, and asks for one where the usual is missing",
+       ctx do
+    MishkaCmsCore.Test.Installer.register!(
+      MishkaAutomation.Test.Hooks.Tools,
+      MishkaCmsCore.Agent.Operation.event()
+    )
+
+    key = fn ->
+      %{actor: ctx.admin, site_id: ctx.site.id}
+      |> MishkaAutomation.Template.DailyDigest.setup_keys()
+      |> Enum.find(&(&1[:name] == :tool))
+    end
+
+    offered = Enum.map(key.()[:options], &elem(&1, 1))
+    assert "automation_test:project:read" in offered
+    refute "automation_test:project:create" in offered
+    refute "blog:blog_post:read" in offered
+    refute key.()[:more]
+
+    {view, _html} = open(ctx, "?template=daily_digest&use=1")
+    form = "[data-testid=template-use-window] form[phx-submit=save]"
+
+    view
+    |> element(form)
+    |> render_submit(%{
+      "form" => %{"name" => "Mine", "answers" => %{"to" => "team@example.org"}}
+    })
+
+    assert has_element?(view, "[data-testid=template-use-window]", "This is needed.")
+    assert [] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
   end
 
   test "This is needed. leaves a field as soon as it is filled", ctx do
@@ -1649,7 +1715,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(
              view,
              "[data-testid=template-try-tell] [data-testid=template-try-detail]",
-             words("It would ask role:editor.")
+             words("It would ask: Anyone in the project who is at least editor")
            )
 
     assert has_element?(view, "[data-testid=template-try-not-well-done]")

@@ -5,11 +5,11 @@
 defmodule MishkaAutomationWeb.Template.UseWindow do
   @moduledoc """
   "Use" on a card of the Templates page (#34, #108): a short window with the gervaz form of
-  `MishkaAutomation.Template.Page.UseForm` (the name, the template's name filled in, and its
+  `MishkaAutomation.Template.Page.UseForm` (the name, the template's name filled in, the project, and its
   questions, and for a master the Site last), the template's usual cost when it declares one
   (`Parts.begins/1`, #115), one line for each connection the site has not made (it warns,
   never blocks; an AI step whose job has no model there says so, and the form lets another job do
-  its work), the project the draft is made in, "Create and open in the builder" and "Set up step
+  its work), "Create and open in the builder" and "Set up step
   by step".
 
   A master picks the site in the form's Site field, filled with the site the page works in (the
@@ -61,7 +61,8 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   attr(:level, :integer, default: 1, doc: "`MishkaAutomation.Template.start_level/3`")
   attr(:lacking, :list, default: [], doc: "`MishkaAutomation.Template.lacking/3`'s sentences")
   attr(:context, :map, required: true)
-  attr(:project, :string, default: nil, doc: "the name of the project the draft is made in")
+  attr(:projects, :list, default: [], doc: "the projects it may be made in, as `{name, id}`")
+  attr(:project_id, :string, default: nil, doc: "the one picked when the form opens")
 
   attr(:typed, :map,
     required: true,
@@ -150,6 +151,8 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
               site_id: @context[:site_id],
               actor: @context.actor,
               name: @typed.meta["name"] || @entry.name,
+              projects: @projects,
+              project_id: @project_id,
               asks?: not is_nil(@entry.questions),
               instead: @instead,
               instead_keys: Need.keys(@needs),
@@ -158,13 +161,6 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
           }
           notify_dirty
         />
-        <p
-          :if={@project}
-          class="mt-3 mb-0 text-[11.5px] font-medium leading-normal text-[#6f6d68]"
-          data-testid="template-use-project"
-        >
-          {gettext("The draft is made in the project {$project}.", project: @project)}
-        </p>
         <:footer>
           <Components.action_button phx-click="step_by_step" data-testid="template-use-step-by-step">
             {gettext("Set up step by step")}

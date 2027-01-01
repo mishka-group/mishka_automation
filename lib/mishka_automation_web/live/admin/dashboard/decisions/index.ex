@@ -756,7 +756,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       d = card.decision || %{}
 
       confirm = [
-        title: gettext("Raise it without full evidence?"),
+        title: gettext("Raise it before its rule is met?"),
         body:
           Trust.missing_text(deck_missing(socket)) <>
             " " <> gettext("The history keeps your reason and these lines."),
@@ -2794,7 +2794,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               class="mt-5 rounded-xl border border-[#f1e2bf] bg-[#fdf8ec] px-[13px] py-[11px] text-[12.5px] font-medium text-[#3a382f]"
               data-testid="chosen-missing"
             >
-              {gettext("It cannot go up yet: a promotion needs every gate line on record.")}
+              {gettext("It cannot go up yet. Every check of its rule must be met first.")}
               {Trust.missing_text(@missing)}
               <.link
                 :if={@workflow_id}
@@ -2966,7 +2966,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
           <div :if={(@d["proof"] || []) != []} data-testid="chosen-proof">
             <div class="flex items-center justify-between">
-              <span class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Evidence")}</span>
+              <span class="text-[10.5px] font-bold text-[#6f6d68]">{if @card.purpose == :level,
+                do: gettext("Its runs"),
+                else: gettext("Evidence")}</span>
               <.link
                 :if={@workflow_id}
                 navigate={
@@ -3099,7 +3101,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp tired(card, streak) do
     rule =
       gettext(
-        "Tired of this card? When its last {$n} runs in a row finish well, the workflow can ask for a higher level, with the record as its evidence.",
+        "Tired of this card? When its last {$n} runs in a row finish well, the workflow can ask for a higher level.",
         n: Trust.rule(card.site_id).in_a_row
       )
 

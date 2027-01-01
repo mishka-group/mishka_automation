@@ -53,7 +53,10 @@ defmodule MishkaAutomationWeb.Projects.Cells do
 
   defp site(false, _record), do: nil
 
-  @doc "How many workflows of the project are not archived, and beside it how many are, when any is."
+  @doc """
+  How many workflows of the project are not archived, and beside it how many are, when any is. When only
+  archived ones are left, it says why there is still no Delete.
+  """
   @spec workflows(map()) :: Phoenix.LiveView.Rendered.t()
   def workflows(record) do
     open = record.open_workflow_count || 0
@@ -64,6 +67,13 @@ defmodule MishkaAutomationWeb.Projects.Cells do
       <span class="text-[12.5px] font-semibold text-[#3a382f]">{Localized.number(@open)}</span>
       <span :if={@archived > 0} class="text-[11.5px] font-medium text-[#6f6d68]">
         {gettext("{$count} archived", count: Localized.number(@archived))}
+      </span>
+      <span
+        :if={@archived > 0 and @open == 0}
+        class="basis-full text-[11.5px] font-medium text-[#6f6d68]"
+        data-testid="project-held"
+      >
+        {gettext("An archived workflow still belongs to it, so it cannot be deleted yet.")}
       </span>
     </span>
     """

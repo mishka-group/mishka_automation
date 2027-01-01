@@ -747,11 +747,11 @@ defmodule MishkaAutomation.Workflow.Trust do
 
       reason != "" ->
         {:error,
-         gettext("Only a master or the site's owner may raise a workflow without full evidence.")}
+         gettext("Only a master or the site's owner may raise a workflow before its rule is met.")}
 
       true ->
         {:error,
-         gettext("A promotion without evidence is refused. Not on record yet: {$lines}.",
+         gettext("It cannot go up yet. Still missing: {$lines}.",
            lines: Enum.map_join(missing, ", ", &name/1)
          )}
     end

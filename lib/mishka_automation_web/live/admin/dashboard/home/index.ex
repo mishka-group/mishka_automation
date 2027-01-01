@@ -98,6 +98,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   alias MishkaAutomationWeb.SidebarMenu
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Components.ExtensionInstallerPanel
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
 
@@ -646,5 +647,5 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   def opens?(opened, key), do: Enum.any?(opened, &(&1.key == key))
 
   @doc false
-  def month_name(today), do: Calendar.strftime(today, "%B")
+  def month_name(today), do: Localized.date(today, :MMMM)
 end

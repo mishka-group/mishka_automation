@@ -10,7 +10,7 @@ defmodule MishkaAutomation.CardClass.Level do
   use MishkaAutomation.CardClass,
     key: "level",
     label: "Asks to go up",
-    summary: "A workflow asks for more freedom, with its evidence.",
+    summary: "A workflow asks for more freedom, with its run numbers.",
     tone: :indigo,
     confirm: %{title: "Raise its level?", ok: "Raise it"}
 

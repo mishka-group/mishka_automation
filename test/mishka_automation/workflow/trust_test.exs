@@ -381,7 +381,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert {:error, error} =
                Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
 
-      assert Exception.message(error) =~ "A promotion without evidence is refused"
+      assert Exception.message(error) =~ "It cannot go up yet. Still missing:"
       assert Exception.message(error) =~ "A tested undo"
       assert fresh(ctx).level == 2
       assert request(ctx).state == :open
@@ -665,7 +665,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
 
       dropped = fresh(ctx)
       assert dropped.level == 2
-      assert unmarked(dropped.level_reason) == "By itself: the raise ended on 11 Dec."
+      assert unmarked(dropped.level_reason) == "By itself: the raise ended on Dec 11."
 
       # The Control room's log says so too, outside every run (#79).
       assert %{run_id: nil, about_workflow_id: about, message: message} =
@@ -720,7 +720,8 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       tick()
       assert stands(ctx) == %{level: 1, level_until: nil}
 
-      day = &MishkaAutomation.SiteClock.text(&1, "%-d %b", ctx.site.id)
+      zone = MishkaAutomation.SiteClock.zone(ctx.site.id)
+      day = &unmarked(MishkaCmsCore.Localized.date(&1, :MMMd, time_zone: zone))
 
       assert [%{kind: :dropped, from: 2} = last, %{kind: :dropped, from: 3} = one | _] =
                ledger(ctx)
@@ -814,7 +815,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       card = ask!(ctx)
 
       assert {:error, error} = approve_anyway(card, ctx.admin, "  ")
-      assert Exception.message(error) =~ "A promotion without evidence is refused"
+      assert Exception.message(error) =~ "It cannot go up yet. Still missing:"
 
       assert {:ok, _answered} = approve_anyway(card, ctx.admin, "  The launch needs it today ")
       assert fresh(ctx).level == 3

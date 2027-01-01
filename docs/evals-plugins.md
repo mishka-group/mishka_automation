@@ -93,7 +93,7 @@ optional callbacks serve such a check:
   what is read: a check must not ask one of them.
 - `version(options, prepared)` in place of `version:`, when the reading depends on the model it asks.
 - `worst(options, context)` is the most one reading may cost, in US dollars, for the run's "at most", and
-  `unpriced(prepared)` names the models whose price nobody knows.
+  `unpriced(options, prepared)` names the models that reading asks whose price nobody knows.
 - `Verdict.fail(sentence, counts: false)` says what was found and decides nothing: the page shows it as a
   warning, a publish goes on. Answer it until the model has shown that it agrees with people.
 

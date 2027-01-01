@@ -111,8 +111,7 @@ The people, their roles, what they made, the runs they started, the cards they a
 
 ## Overview
 
-The band's workflows, runs now, runs today, failed today and cards waiting, the floor with its chips and groups, the failing callout, the pulse with its tiles, Waiting on you, the workflow lanes with what a run costs, the Trust ladder and its notes, the band's Spend this month and Fuel for the month (spent, cap, the day line, the projection and the Models, Tools and Coding agents parts, from `UsageDay` and `Budget`) read real data, each a link to its page filtered. The rest is drawn from samples, each block marked with the "Sample" chip:
-
+The band's workflows, runs now, runs today, failed today and cards waiting, the floor with its chips and groups, the failing callout, the pulse with its tiles, Waiting on you, the workflow lanes with what a run costs, the Trust ladder and its notes, the band's Spend this month and Fuel for the month (spent, cap, the day line, the projection and the Models, Tools and Coding agents parts, from `UsageDay` and `Budget`) read real data, each a link to its page filtered.
 
 ## Control room
 

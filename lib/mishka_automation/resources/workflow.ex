@@ -1065,7 +1065,7 @@ defmodule MishkaAutomation.Workflow do
       public? true
       default 1
       constraints min: 1, max: 4
-      description "The autonomy level of the draft, 1 (asks every time) to 4 (runs alone)."
+      description "The autonomy level of the draft, 1 (asks before every step) to 4 (runs alone)."
     end
 
     attribute :draft, :map do

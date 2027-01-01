@@ -115,7 +115,11 @@
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
-- "Raise anyway" on a workflow's Trust tab: a master or the site's owner raises it one level without its full evidence,
+- The pages say plainly what each level does and what opens the next one. In New workflow, and in a new coding task,
+  levels 3 and 4 say "Opens after 30 runs at level 2, the last 20 all good. Then a person says yes.", in the numbers of the
+  site's own rule. Each card has an example, and a help under them tells what a good run is. Level 3 says that today it
+  asks as level 2 does. Before, the closed cards said "Needs evidence first".
+- "Raise anyway" on a workflow's Trust tab: a master or the site's owner raises it one level before its rule is met,
   with a reason and an end day (7 days unless you pick another, 3 months at most). The window says first what is missing
   and how many of its steps then run alone, those that only steer the run or write to the log too, and the message after
   it has Undo. Before, this was only in the panel of a request somebody had sent.
@@ -1155,6 +1159,50 @@
   moment.
 - "What changed" in the Publish window can be written by a model: the spark at the foot of the box compares the draft with
   the live version and fills the field. Nothing is published by it, "Put mine back" gives your own text again, and what you
-  type meanwhile stays. The gear beside it picks another model for this window. Settings, Models and providers has the job
+  type meanwhile stays; once you typed again or kept yours, only that counts. The note says when a workflow starts in
+  words, never as a cron line. The publish window of the workflow's own page has the same field, if you want to say it.
+  The gear beside it picks another model for this window. Settings, Models and providers has the job
   "What changed" for the model that writes it, and "Always this model" so nobody picks another. With no model, or the
   budget spent, the spark is pale and says why.
+- A project that only archived workflows hold says why it has no Delete. Its budget is counted in the question before a
+  delete and goes with it; before, it stayed on Autonomy levels.
+- A project's People say of each person whether its decision cards reach them and how far they may raise a level, and the
+  four roles are described there in the words of the page People. "Close" over a role that was picked and not saved asks
+  first.
+- Taking the only publisher of a project away says what that means: only a full admin of Automation or a master can then
+  publish there.
+- "Give access", "Add a role", a role's "Edit" and "Take this role away" are offered to a publisher in their own projects,
+  when they hold the CMS permission for projects; "Remove from Automation" and "Give the roles back" to a full admin of
+  Automation and a master. Before, others were offered them and refused.
+- People opened from an address with a project names it in the Project box. Before, the box said "All projects".
+- "By model" of the budgets has a line for each provider, with its name. Before, one model on two providers of the same
+  kind was one line. On All sites a model stays one line for a kind of provider.
+- Budgets has no "Teams" chip: a team cannot have a budget yet.
+- The New and Known counts of the findings, and the line that says how many runs they keep, follow the workflow or the
+  check the list is kept to. Before, they stayed those of the whole site.
+- The foot of the Limits says that a workflow's own "Refused calls before its runs are skipped" may also be higher than
+  the site's, as it always was.
+- "Save the role" in a project's People stays inside the person's card. Before, it floated over the next person.
+- The Library says that the tools only a person runs count under "A person's", not under "Never".
+- "Add a server" names the hosts that the app's config lets the hub call without https. Before, it always said "Only https".
+- A tool whose action asks for a permission names it on its Library page, in "Try it" and in "What I get". Before, the page
+  said "Needs: Signed in" and the other two said only that the tool is not offered.
+- A template's try names the people its card would ask ("It would ask: Ana Lee"). Before, it printed the key the step keeps.
+- A try whose check did not go well, such as a page that answered too slowly, says "not well" on that step and in the
+  last line. Before, the step said "done" and the line "It worked".
+- The window "Use" of a template has a Project box. Before, it only said which project the draft goes to. A saved
+  template starts with the project it was saved for.
+- A saved template asks for a connection only when one of its steps signs in with one.
+- "Daily digest" picks its tool from the site's own tools that read records, and asks for one where Mishka Blog is not
+  installed. Before, it was a text box that took a tool nobody has, and only publishing found out.
+- A suite that was only tried by hand says above its cases that "Not run yet" means its own runs, and opens the run of
+  that try. Before, its head said "6 of 6 pass" over six cases that had not run.
+- A suite says "What a run costs isn't known" only for a model that would answer. Before, a second judge with no price was
+  enough, also when the first one reads every answer.
+- The form of a case says when a judge is "proven" and what its "no result" means.
+- The page Coding agents shows "Find flaky tests" among its factory templates. It was only in the gallery.
+- "Finished well" on the Overview and on Runs is the share of the real runs that finished or failed, as a workflow's own
+  share. Before, a try in the sandbox, a stopped run or one that still waits lowered it.
+- "Capture a file" takes `refunds.md` also where the media library holds `refunds.csv`: it goes in as `refunds-md`.
+- The days in reminders of a connection, in raises of a level, on cards and in the words of an outside server and of
+  GitHub are written in the reader's language, and so are the month and the weekdays on the Overview.

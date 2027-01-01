@@ -88,7 +88,7 @@ defmodule MishkaAutomation.Project.PeopleForm do
         field :role, :choice_cards do
           required true
           default "runner"
-          options &__MODULE__.role_options/0
+          options &MishkaAutomation.People.AccessForm.role_options/0
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Their role in this project") end
@@ -161,33 +161,6 @@ defmodule MishkaAutomation.Project.PeopleForm do
     end
 
     attribute :added, :integer, public?: true, default: 0
-  end
-
-  @doc "The four roles, each with what it allows, lowest first, as choice cards."
-  @spec role_options() :: [keyword()]
-  def role_options do
-    [
-      [
-        value: "viewer",
-        label: dgettext("mishka_gervaz", "Viewer"),
-        description: dgettext("mishka_gervaz", "Sees its workflows and runs.")
-      ],
-      [
-        value: "runner",
-        label: dgettext("mishka_gervaz", "Runner"),
-        description: dgettext("mishka_gervaz", "Also starts a run and answers its cards.")
-      ],
-      [
-        value: "editor",
-        label: dgettext("mishka_gervaz", "Editor"),
-        description: dgettext("mishka_gervaz", "Also builds and changes drafts.")
-      ],
-      [
-        value: "publisher",
-        label: dgettext("mishka_gervaz", "Publisher"),
-        description: dgettext("mishka_gervaz", "Also publishes, and manages its people.")
-      ]
-    ]
   end
 
   defmodule Add do

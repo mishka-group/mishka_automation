@@ -435,6 +435,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Triggers.TriggerForm, "Trigger :add and :edit"},
     {MishkaAutomation.Workflow.Page.SettingsForm, "Workflow :update_settings"},
     {MishkaAutomation.Workflow.Page.LowerForm, "Workflow :lower_level"},
+    {MishkaAutomation.Workflow.Page.PublishForm, "Workflow :go_live"},
     {MishkaAutomation.Workflow.Page.AskForm, "Workflow :ask_level"},
     {MishkaAutomation.Workflow.Page.RaiseForm, "Workflow :raise_level"},
     {MishkaAutomation.Workflow.Page.MemoryCapForm, "Workflow :control_memory"},

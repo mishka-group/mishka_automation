@@ -119,7 +119,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
         plain(
           "default",
           gettext_noop(
-            "Going up needs a person who may raise levels, and a gate with all {$n} lines on record."
+            "Going up needs a person who may raise levels, and all {$n} checks of its rule met."
           ),
           n: length(Trust.required_lines(Trust.rule(workflow.site_id), to_level))
         ),
@@ -220,7 +220,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
   """
   @spec refusal(atom(), String.t() | nil) :: String.t()
   def refusal(:top, _site_id), do: gettext("It stands on the highest level already.")
-  def refusal(:draft, _site_id), do: gettext("A draft has no evidence yet. Publish it first.")
+  def refusal(:draft, _site_id), do: gettext("A draft has no runs yet. Publish it first.")
 
   def refusal(:paused, _site_id),
     do: gettext("A paused workflow cannot ask to go up. Turn it on again first.")

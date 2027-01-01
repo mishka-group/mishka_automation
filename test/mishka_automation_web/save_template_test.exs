@@ -59,6 +59,8 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
     assert unmarked(html) =~ "Everyone on this site"
     refute unmarked(html) =~ "Every site of this install"
     assert unmarked(html) =~ "Who answers cards"
+    # No step signs in, so its setup has no connection to ask for.
+    refute has_element?(view, "[data-testid=workflow-save-template] [value=connection]")
     refute has_element?(view, "[data-testid=workflow-save-template]", words("Budget"))
 
     view

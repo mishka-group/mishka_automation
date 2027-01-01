@@ -684,7 +684,9 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       {:ok, view, _html} = open(ctx.site_conn, @path <> "?pol=person" <> query)
       assert @locked in tools(view)
-      assert has_element?(view, "[data-testid=library-tools-persons]")
+
+      assert view |> element("[data-testid=library-tools-persons]") |> render() |> unmarked() =~
+               ~r/under .+A person(&#39;|')s.+, not under .+Never/
 
       {:ok, view, _html} = open(ctx.site_conn, @path <> "?pol=never" <> query)
       refute @locked in tools(view)

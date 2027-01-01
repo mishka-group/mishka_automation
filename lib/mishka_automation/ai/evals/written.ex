@@ -132,8 +132,8 @@ defmodule MishkaAutomation.AI.Evals.Written do
   def worst(_options, _context), do: Decimal.new(0)
 
   @impl true
-  def unpriced(%{judge: {:ok, judge}}), do: Bench.unpriced([judge])
-  def unpriced(_no_judge), do: []
+  def unpriced(_options, %{judge: {:ok, judge}}), do: Bench.unpriced([judge])
+  def unpriced(_options, _no_judge), do: []
 
   @impl true
   def expects(%{rule: rule}), do: rule

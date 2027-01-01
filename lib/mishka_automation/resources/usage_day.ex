@@ -46,6 +46,7 @@ defmodule MishkaAutomation.UsageDay do
 
     references do
       reference :site, on_delete: :delete
+      reference :model_provider, ignore?: true
     end
   end
 
@@ -163,6 +164,13 @@ defmodule MishkaAutomation.UsageDay do
       allow_nil? false
       attribute_public? false
       public? true
+    end
+
+    belongs_to :model_provider, MishkaAutomation.ModelProvider do
+      source_attribute :provider_id
+      define_attribute? false
+
+      description "The provider it was paid to, none once it is removed: no foreign key, so the spend stays."
     end
   end
 
