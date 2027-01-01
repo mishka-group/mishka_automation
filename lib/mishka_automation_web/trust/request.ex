@@ -11,8 +11,8 @@ defmodule MishkaAutomationWeb.Trust.Request do
   `summary/1` takes the card with its `decision` and its `workflow` (its `name`, `level` and
   `evidence`, `MishkaAutomation.Resources.Fragments.WorkflowTrust`) and says:
 
-    * what we measured, each with its target under the site's rule
-      (`MishkaAutomation.Workflow.Trust.rule/1`): `runs` ("24 of 30", finished runs only), `days`
+    * what we measured, each with its target under the workflow's rule
+      (`MishkaAutomation.Workflow.Trust.rule_of/1`; `own_rule?` when it is its own, not its site's): `runs` ("24 of 30", finished runs only), `days`
       (the days they spread over, `spread_days`), `in_a_row` ("18 of 20") and `failed` (failed runs
       in the site's window of days, none allowed);
     * the checklist: only the person lines this move needs (`MishkaAutomation.Trust.Checklist.required/2`),
@@ -50,6 +50,7 @@ defmodule MishkaAutomationWeb.Trust.Request do
           reason: String.t() | nil,
           numbers: map(),
           rule: map(),
+          own_rule?: boolean(),
           runs: %{have: non_neg_integer(), need: pos_integer()},
           days: %{have: non_neg_integer(), need: pos_integer()},
           in_a_row: %{have: non_neg_integer(), need: pos_integer()},
@@ -69,7 +70,7 @@ defmodule MishkaAutomationWeb.Trust.Request do
   def summary(card) do
     decision = card.decision || %{}
     workflow = Map.get(card, :workflow)
-    rule = Trust.rule(card.site_id)
+    rule = Trust.rule_of(workflow || %{site_id: card.site_id, trust_rule: nil})
     evidence = evidence(workflow)
     numbers = Trust.numbers(evidence)
     recorded = decision["evidence"] || %{}
@@ -93,6 +94,7 @@ defmodule MishkaAutomationWeb.Trust.Request do
       reason: decision["prompt"],
       numbers: numbers,
       rule: rule,
+      own_rule?: match?(%{trust_rule: %{}}, workflow),
       runs: %{have: numbers.runs, need: rule.runs},
       days: %{have: numbers.days, need: rule.spread_days},
       in_a_row: %{have: numbers.clean, need: rule.in_a_row},

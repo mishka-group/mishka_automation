@@ -460,6 +460,33 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
                |> Ash.read!(tenant: ctx.site.id, authorize?: false)
     end
 
+    test "a workflow's own rule is set only by a person, by any name and with any yes", ctx do
+      args = %{
+        "id" => ctx.runnable.id,
+        "input" => %{
+          "rule" => %{"runs" => 500, "in_a_row" => 500, "drop_after" => 1, "drop_checks" => 1}
+        }
+      }
+
+      names =
+        for %{resource: Workflow, name: name} = tool <- Catalog.tools(),
+            :set_trust_rule in [tool.action, tool.master_action],
+            do: name
+
+      assert "automation:workflow:set_trust_rule" in names
+
+      for {user, args} <- [{ctx.admin, args}, {ctx.master, Map.put(args, "site", ctx.site.id)}],
+          name <- names do
+        key = hub(user, ctx.site)
+        assert {:refused, {:person, _line}} = call_tool(key, name, args)
+        assert {:refused, {:person, _line}} = approved(key, name, args)
+        HubLua.assert_hidden(key, name)
+      end
+
+      assert Ash.get!(Workflow, ctx.runnable.id, tenant: ctx.site.id, authorize?: false).trust_rule ==
+               nil
+    end
+
     test "a workflow made with no project names the input to send", ctx do
       refused =
         ctx.admin
