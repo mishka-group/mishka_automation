@@ -13,7 +13,9 @@ defmodule MishkaAutomation.SandboxStandInTest do
 
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.{Run, StepRun}
+  alias MishkaAutomation.Engine.Sandbox
+  alias MishkaAutomation.{Plugins, Run, StepRun}
+  alias MishkaAutomation.StepType.{HealthCheck, Http}
 
   require Ash.Query
 
@@ -50,6 +52,9 @@ defmodule MishkaAutomation.SandboxStandInTest do
 
   defp step(steps, id), do: Enum.find(steps, &(&1.step_id == id))
 
+  defp for_real(%{"id" => "check"} = step), do: Map.put(step, "sandbox", %{"mode" => "run"})
+  defp for_real(step), do: step
+
   test "a read answers its stand-in, not the site, and the path for that answer runs", ctx do
     stub_net(fn _conn -> flunk("a stand-in step asked the site") end)
     workflow = make(ctx, "watch_site", %{"address" => @public, "approver" => "role:publisher"})
@@ -74,6 +79,45 @@ defmodule MishkaAutomation.SandboxStandInTest do
 
     assert_received {[:mishka_cms, :automation_sandbox, :stand_in], ^ref, %{},
                      %{step_id: "check", type: "health_check", outcome: "unhealthy"}}
+  end
+
+  test "a step type that asks an address of its settings reaches outside, so a sandbox writes it down" do
+    asks? = fn module ->
+      {:ok, {_module, [imports: calls]}} = module |> :code.which() |> :beam_lib.chunks([:imports])
+      {MishkaAutomation.StepType.Net, :request, 1} in calls
+    end
+
+    asking = Enum.filter(Plugins.all(:step_types), asks?)
+    assert HealthCheck in asking and Http in asking
+
+    for module <- asking do
+      assert %{key: key, effect: :outside, sandbox_runs: runs} = Plugins.values(module)
+      assert Sandbox.reaches(key) == :outside
+      assert runs == Sandbox.runs_for_real?(Plugins.values(module))
+    end
+  end
+
+  test "an address is only written down, and asked when its author picks that", ctx do
+    test = self()
+
+    stub_net(fn conn ->
+      send(test, {:asked, conn.host})
+      Plug.Conn.send_resp(conn, 200, "Ready")
+    end)
+
+    workflow = make(ctx, "watch_site", %{"address" => @public, "approver" => "role:publisher"})
+
+    {_run, steps} = try!(ctx, workflow, %{}, %{})
+    check = step(steps, "check")
+    assert check.outcome == "healthy" and check.recorded
+    assert %{"healthy" => true, "sample" => true, "would" => %{"url" => @public}} = check.output
+    refute_received {:asked, _host}
+
+    draft = Map.update!(workflow.draft, "steps", fn steps -> Enum.map(steps, &for_real/1) end)
+    workflow = MishkaAutomation.save_draft!(workflow, draft, ctx.opts)
+    {_run, steps} = try!(ctx, workflow, %{}, %{})
+    refute step(steps, "check").recorded
+    assert_received {:asked, "93.184.215.14"}
   end
 
   test "each item of a fan-out answers the stand-in of its step", ctx do

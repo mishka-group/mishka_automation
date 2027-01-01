@@ -34,7 +34,7 @@ defmodule MishkaAutomation.Guard.Ahead do
         is_map_key(read, id),
         at = %{given: given, read: read[id], steps: steps, site_id: site_id, ahead: true},
         [_one | _more] = marks <- [
-          step |> Floor.hold(Gate.of(step, site_id)) |> Floor.held(at)
+          step |> Floor.hold(Gate.of(step, site_id), site_id) |> Floor.held(at)
         ],
         into: %{},
         do: {id, marks}

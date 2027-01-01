@@ -84,8 +84,8 @@ defmodule MishkaAutomation.Engine.Step do
     end
   end
 
-  # A model gets what people outside wrote as a reader of it sees it.
-  defp for_model(data, :ai), do: Clean.given(data)
+  # A model and an agent get what people outside wrote as a reader of it sees it.
+  defp for_model(data, kind) when kind in [:ai, :agent], do: Clean.given(data)
   defp for_model(data, _asks_none), do: data
 
   # A chunk and a run in memory have no row of the step's own to write on; neither holds such a step

@@ -327,7 +327,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
     read = Words.read_by(step, given)
     vouched = Floor.vouched_at(state.data, if(place.branch_id, do: state.run.data))
-    hold = Floor.hold(step, facts)
+    hold = Floor.hold(step, facts, state.run.site_id)
 
     held =
       Floor.held(hold, %{

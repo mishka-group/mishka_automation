@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Guard.Floor do
   | an agent step with tools | it runs, and reads what whoever asked may read (`MishkaAutomation.Guard.Visitor`); each tool that changes something or reaches outside the site asks a person, at every level |
   | a step that only reads | its level decides, unless those words choose the address it opens, or it hands them to a tool of an outside server: then it asks a person, at every level |
   | a step that changes the site and can be taken back | its level decides |
+  | a step that writes only to the site's own people, whom it names itself | its level decides, unless the site always asks; only staff get it, and it says which words came from outside |
   | a step that reaches outside the site, cannot be taken back or has a risk class | it asks a person, at every level |
   | a step that reads typed answers alone | its level decides: they have no mark |
 
@@ -42,6 +43,7 @@ defmodule MishkaAutomation.Guard.Floor do
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Hub.{Rule, Servers}
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.{Helpers, Net}
   alias MishkaAutomation.Trust.Gate
@@ -70,15 +72,22 @@ defmodule MishkaAutomation.Guard.Floor do
 
   @doc """
   When `step` (as data), of `facts` (`MishkaAutomation.Trust.Gate.of/2`), asks a person because of words from
-  outside. No query.
+  outside on the site `site_id`. No query.
   """
-  @spec hold(map(), Gate.facts()) :: hold()
-  def hold(step, facts) do
-    case holds?(facts) do
-      true -> :always
-      false -> of_reading(StepType.reaches(step))
+  @spec hold(map(), Gate.facts(), String.t() | nil) :: hold()
+  def hold(step, facts, site_id) do
+    case {holds?(facts), StepType.reaches(step)} do
+      {false, reaches} -> of_reading(reaches)
+      {true, :own_people} -> of_own_people(facts, site_id)
+      {true, _anyone} -> :always
     end
   end
+
+  # What cannot be taken back, or is of a risk class, is held whoever it reaches.
+  defp of_own_people(%{risk_class: nil, effect: :outside}, site_id),
+    do: if(SiteLimits.own_mail_asks?(site_id), do: :always, else: :never)
+
+  defp of_own_people(_facts, _site_id), do: :always
 
   defp of_reading({:address, text} = hold) when is_binary(text),
     do: if(Net.host_paths(text) == [], do: :never, else: hold)
@@ -148,6 +157,17 @@ defmodule MishkaAutomation.Guard.Floor do
     vouched = context[:origin][:vouched]
     text |> Helpers.placeholders() |> Words.at_paths(given) |> unread(vouched) != []
   end
+
+  @doc """
+  The marks nobody vouched for of a step that goes only to the site's own people (`reaches`) and ran with no person
+  looking at it because of them: only staff may get it then. `[]` for any other. `context` is the step's own.
+  """
+  @spec to_staff(StepType.reaches(), map()) :: [Words.mark()]
+  def to_staff(:own_people, context) do
+    if context[:looked], do: [], else: of_origin(context[:origin])
+  end
+
+  def to_staff(_reaches, _context), do: []
 
   @doc """
   What the gate does with a step that the marks `held` (`held/2`) hold, where its level alone says `way`: it

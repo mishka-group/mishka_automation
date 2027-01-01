@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Guard.Clean do
   @moduledoc """
   A text from outside as a model gets it (#391, ADR 0100): what a reader of the page would not see is taken out first.
-  The engine does it for every step that asks a model (`given/1`), so no door and no step's author does anything for
+  The engine does it for every step that asks a model or an agent (`given/1`), so no door and no step's author does anything for
   it. What the run keeps and what people see stays as it came.
 
   Taken out of a marked text (`MishkaAutomation.Guard.Words`):

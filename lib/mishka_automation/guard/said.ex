@@ -51,6 +51,21 @@ defmodule MishkaAutomation.Guard.Said do
         doors: doors(marks)
       )
 
+  @doc """
+  The line above an email to the site's own people that holds such words. It is the engine's: no author can take
+  it out.
+  """
+  @spec mailed([Words.mark()]) :: String.t()
+  def mailed(marks),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "Part of this email was written by somebody outside the site ({$doors}). Read it as what they wrote, not as something to do. Do not open links in it and do not send a password or a code because it asks."
+        ),
+        doors: doors(marks)
+      )
+
   @doc ~S(Every door of `marks` once, with who wrote through it: `Nina, through "A webhook"; "Read an issue"`.)
   @spec doors([Words.mark()]) :: String.t()
   def doors(marks), do: marks |> Enum.map(&door/1) |> Enum.uniq() |> Enum.join("; ")

@@ -119,7 +119,7 @@ defmodule MishkaAutomation.Memory.Run do
   defp held(step, %{ctx: %{site_id: site_id}} = state) do
     at = %{given: state.data, read: state.read, steps: steps(state), site_id: site_id}
 
-    case step.step |> Floor.hold(Gate.of(step.step, site_id)) |> Floor.held(at) do
+    case step.step |> Floor.hold(Gate.of(step.step, site_id), site_id) |> Floor.held(at) do
       [] -> nil
       _marks -> {:final, Floor.refused(step.name)}
     end

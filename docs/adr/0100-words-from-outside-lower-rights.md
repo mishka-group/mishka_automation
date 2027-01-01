@@ -41,6 +41,17 @@ no rule, level or key lifts it. A person does, for one run, on the card: "I read
 The mark holds for a step's whole output, and for each typed field on its own: `steps.read.output.kind` may be
 clean while `steps.read.output.summary` is not.
 
+## Amended: where the words go
+
+What a step asks for depends on where the words go, and not only on what its type says it changes:
+
+- **An address.** Words that choose the host of a call ask, also of a call that only reads, since the address
+  itself carries them out. With a host the site's people wrote, a call that reads runs and never leaves that host.
+- **Another server's tool.** One that reads asks when it is handed such words.
+- **People of this site.** A mail to them alone goes by the level. It shows which part came from outside, as text
+  with no live link. A site may ask there too.
+- **A coding agent.** It works in the strict sandbox once such words reach its task.
+
 ## What else was weighed
 
 - **A detector as the wall.** It is right most of the time, which is what a filter for noise needs and not what a

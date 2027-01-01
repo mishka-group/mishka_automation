@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Guard.FloorTest do
   defp at(more \\ %{}),
     do: Map.merge(%{given: %{}, read: [@mark], steps: [], site_id: nil}, more)
 
-  defp held(step, facts, at), do: step |> Floor.hold(facts) |> Floor.held(at)
+  defp held(step, facts, at), do: step |> Floor.hold(facts, nil) |> Floor.held(at)
 
   defp get(url),
     do: %{"type" => "http", "settings" => %{"url" => url, "method" => "GET"}}

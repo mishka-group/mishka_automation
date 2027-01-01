@@ -69,7 +69,8 @@ defmodule MishkaAutomation.StepType do
     * `:reads_when`: the settings under which a step of it only reads, so its effect is `:none`
       whatever `:effect` says, as `%{setting => [values]}`, `nil` standing for a setting left
       out: an HTTP step reads when its `method` is GET or HEAD
-      (`%{method: [nil, "GET", "HEAD"]}`). `nil` when not given: every step has `:effect`.
+      (`%{method: [nil, "GET", "HEAD"]}`). `%{}` is for a type that always reads but asks an
+      address, so the sandbox writes it down. `nil` when not given: every step has `:effect`.
     * `:memory`: `true` when a step of it may run in a memory run (`MishkaAutomation.Memory`, ADR
       0017): it reads only its settings and its run's data, writes no row and never waits for a
       person, so it can run in a task with no database. `false` when not given, so an extension's
@@ -377,6 +378,10 @@ defmodule MishkaAutomation.StepType do
       `MishkaAutomation.Guard.Floor` asks when the step read words from outside the site:
 
         * `:anyone`, as a type that does not have it: an effect outside the site asks a person first;
+        * `:own_people`: only people of the site's staff that the step itself names get it, never an address. Its
+          level decides, unless the site always asks
+          (`MishkaAutomation.Settings.SiteLimits.own_mail_asks?/1`). The type leaves out who is not staff
+          (`MishkaAutomation.Guard.Floor.to_staff/2`);
         * `{:address, text}`: it opens this address, as its settings write it (`{{path}}` placeholders
           and all). A step that only reads asks first when words from outside choose the host;
         * `{:sends, paths}`: it only reads, and hands the values at these paths to another server, which
@@ -912,7 +917,7 @@ defmodule MishkaAutomation.StepType do
   end
 
   @typedoc "Where what a step sends goes (`c:reaches/1`)."
-  @type reaches :: :anyone | {:address, String.t()} | {:sends, [String.t()]}
+  @type reaches :: :anyone | :own_people | {:address, String.t()} | {:sends, [String.t()]}
 
   @doc "Where what `step` (a stored step) sends goes: its type's `c:reaches/1`, else `:anyone`."
   @spec reaches(map()) :: reaches()

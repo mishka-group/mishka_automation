@@ -26,7 +26,9 @@ defmodule MishkaAutomation.StepType.HealthCheck do
     label: "Check a web address",
     summary: "Asks a web address once, and goes on as healthy or unhealthy.",
     kind: :check,
-    effect: :none,
+    effect: :outside,
+    reads_when: %{},
+    sandbox_runs: true,
     repeat: :harmless,
     memory: true,
     outcomes: ["healthy", "unhealthy"],
@@ -189,6 +191,32 @@ defmodule MishkaAutomation.StepType.HealthCheck do
   def reaches(_settings), do: :anyone
 
   defp from(path), do: "{{" <> path <> "}}"
+
+  @impl MishkaAutomation.StepType
+  @doc "The address a sandbox run writes down in place of asking it, a secret hidden."
+  @spec preview(struct(), map()) :: map()
+  def preview(settings, context),
+    do: %{"url" => context[:data] |> Lines.received() |> asks(settings)}
+
+  @impl MishkaAutomation.StepType
+  @doc "The answer a sandbox run goes on with: the address is well."
+  @spec sample(struct(), map()) :: map()
+  def sample(settings, context) do
+    %{
+      "healthy" => true,
+      "url" => asks(context[:data], settings),
+      "status" => List.first(settings.expect_status) || 200,
+      "reason" => nil,
+      "latency_ms" => 0
+    }
+  end
+
+  defp asks(data, settings) do
+    case address(settings, data || %{}) do
+      {:ok, url} -> url
+      {:error, _no_address} -> nil
+    end
+  end
 
   @impl MishkaAutomation.StepType
   @doc "The address it would ask, as the card a person lets the step run on says it, a secret hidden."

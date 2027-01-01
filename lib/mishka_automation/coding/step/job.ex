@@ -42,6 +42,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
   alias MishkaAutomation.Coding.Checks.Found
   alias MishkaAutomation.Coding.Machines.{Named, Open}
   alias MishkaAutomation.Engine.{Lines, Origin}
+  alias MishkaAutomation.Guard.Floor
   alias MishkaAutomation.Spend.GroupCap
   alias MishkaAutomationWeb.Coding.MachineWords
   alias MishkaAutomationWeb.Routes
@@ -71,7 +72,8 @@ defmodule MishkaAutomation.Coding.Step.Job do
   (`MishkaAutomation.Coding.Machines.Named`); no task is made then.
 
     * `trusted`: whether any machine may have the task of a run somebody outside started;
-    * `outside`: whether its words come from outside whoever started the run;
+    * `outside`: whether its words come from outside whoever started the run. They do too when the step
+      read such words nobody vouched for (`MishkaAutomation.Guard.Floor.of_origin/1`);
     * `part`: which of its tasks it is, for a step that makes a second one in the same round.
   """
   @spec open(map(), map(), keyword()) ::
@@ -97,7 +99,9 @@ defmodule MishkaAutomation.Coding.Step.Job do
 
   defp make(key, work, context, opts) do
     with %{project_id: project_id, name: name} when is_binary(project_id) <- workflow(context),
-         outside = opts[:trusted] != true and (opts[:outside] == true or from_outside?(context)),
+         outside =
+           opts[:trusted] != true and
+             (opts[:outside] == true or read_outside?(context) or from_outside?(context)),
          work = Map.merge(work, %{project_id: project_id, outside: outside}),
          :ok <- Named.takes(work, context.site_id),
          {:ok, work} <- skilled(work, context),
@@ -162,6 +166,8 @@ defmodule MishkaAutomation.Coding.Step.Job do
     whole = Ash.get!(Connection, connection.id, tenant: connection.site_id, authorize?: false)
     with {:ok, %{sha: sha}} <- host.commit(whole, repository, branch), do: {:ok, sha}
   end
+
+  defp read_outside?(context), do: Floor.of_origin(context[:origin]) != []
 
   defp from_outside?(context),
     do: not inside?(context[:started_by_kind], context.run_id, context.site_id)

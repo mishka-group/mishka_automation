@@ -27,6 +27,11 @@ defmodule MishkaAutomation.StepType.SendEmail do
   written again once that is known (`answered/2`, `undelivered/3`): the provider took it, or why it
   was not sent.
 
+  An email that names only people of the site (`reaches/1`, no address and no value of the run) goes by the
+  workflow's level, also with words in it that somebody outside the site wrote (`MishkaAutomation.Guard.Floor`): then
+  only staff get it, and a line above its text says whose words those are. Its HTML is the same text with every
+  mark of it escaped, so no link, picture or form of theirs is drawn.
+
   It reaches outside the site (`effect: :outside`): a sandbox run writes the email down
   (`preview/2`) and sends nothing.
   """
@@ -47,6 +52,7 @@ defmodule MishkaAutomation.StepType.SendEmail do
   require Logger
 
   alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Guard.{Floor, Said}
   alias MishkaAutomation.Helpers.Email
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.StepRun
@@ -160,7 +166,7 @@ defmodule MishkaAutomation.StepType.SendEmail do
       handed:
         settings
         |> written(data)
-        |> Map.put("to", addresses(settings, data, context))
+        |> Map.put("to", settings |> found(data, context) |> addresses())
         |> Handed.seal()
     }
   end
@@ -170,7 +176,7 @@ defmodule MishkaAutomation.StepType.SendEmail do
   @spec dry_check(struct(), map()) :: MishkaAutomation.StepType.DryCheck.answer()
   def dry_check(settings, context) do
     data = context[:data] || %{}
-    found = Recipients.find(settings.to, data, context)
+    found = found(settings, data, context)
     wrong = Enum.find(found.recipients, &(not Recipients.address?(&1.address)))
     email = written(settings, data)
 
@@ -197,13 +203,22 @@ defmodule MishkaAutomation.StepType.SendEmail do
   @doc "Nothing beside the `{{path}}` texts of its settings."
   def reads(_settings), do: []
 
+  @impl MishkaAutomation.StepType
+  @doc "The site's own people, when its `to` names nobody by an address."
+  def reaches(settings),
+    do: if(Recipients.own_people?(settings["to"]), do: :own_people, else: :anyone)
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
-    found = Recipients.find(settings.to, data, context)
+    found = found(settings, data, context)
 
     case refused(found) do
       nil ->
-        email = settings |> written(data) |> Map.put("actor_id", actor_id(context[:actor]))
+        email =
+          settings
+          |> written(data)
+          |> Map.put("actor_id", actor_id(context[:actor]))
+          |> with_line(marks(settings, context))
 
         {:ok,
          %{
@@ -226,6 +241,12 @@ defmodule MishkaAutomation.StepType.SendEmail do
   defp refused(%{recipients: [], left_out: 0}),
     do: gettext("There is no address to send the email to.")
 
+  defp refused(%{recipients: [], staff_only: true}),
+    do:
+      gettext(
+        "Nobody it names is staff of this site with a confirmed address, and words from outside go only to them. No email was sent."
+      )
+
   defp refused(%{recipients: []}),
     do: gettext("Nobody it names has a confirmed address on this site, so no email was sent.")
 
@@ -244,7 +265,35 @@ defmodule MishkaAutomation.StepType.SendEmail do
   defp together(%{recipients: recipients}),
     do: Enum.map_join(recipients, ", ", &Recipients.shown/1)
 
+  # Who gets it; with words from outside nobody looked at, only staff.
+  defp found(settings, data, context),
+    do: Recipients.find(settings.to, data, context, staff_only?(settings, context))
+
+  defp staff_only?(settings, context),
+    do: %{"to" => settings.to} |> reaches() |> Floor.to_staff(context) != []
+
+  # The words from outside in an email to the site's own people.
+  defp marks(settings, context) do
+    case reaches(%{"to" => settings.to}) do
+      :own_people -> Floor.of_origin(context[:origin])
+      :anyone -> []
+    end
+  end
+
+  defp with_line(email, []), do: email
+  defp with_line(email, marks), do: Map.put(email, "above", Said.mailed(marks))
+
   defp left_out(%{left_out: 0}), do: []
+
+  defp left_out(%{left_out: count, staff_only: true}),
+    do: [
+      made(
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{1 person it names got no email: words from outside go only to staff of this site with a confirmed address}}\n* {{{$count} people it names got no email: words from outside go only to staff of this site with a confirmed address}}"
+        ),
+        count: count
+      )
+    ]
 
   defp left_out(%{left_out: count}),
     do: [
@@ -257,15 +306,12 @@ defmodule MishkaAutomation.StepType.SendEmail do
     ]
 
   defp filled(settings, data, context) do
-    to = settings.to |> Recipients.find(data, context) |> together()
+    to = settings |> found(data, context) |> together()
     settings |> written(data) |> Map.put("to", to)
   end
 
   # What a card was asked for, by address: in its words a master is only "a master".
-  defp addresses(settings, data, context) do
-    %{recipients: recipients} = Recipients.find(settings.to, data, context)
-    Enum.map(recipients, & &1.address)
-  end
+  defp addresses(%{recipients: recipients}), do: Enum.map(recipients, & &1.address)
 
   defp written(settings, data),
     do: %{
@@ -288,7 +334,7 @@ defmodule MishkaAutomation.StepType.SendEmail do
   """
   @spec deliver(map(), map()) :: :ok | {:error, term()}
   def deliver(payload, %{site_id: site_id, step_run_id: step_run_id, key: key}) do
-    body = payload["body"] || ""
+    body = [payload["above"], payload["body"]] |> Enum.reject(&is_nil/1) |> Enum.join("\n\n")
 
     site_id
     |> Mail.email(

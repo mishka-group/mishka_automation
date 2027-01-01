@@ -816,6 +816,11 @@ _Avoid_: trusted user, allow list
 A person's "I read it, go on" on a card: the words read so far lower nothing more in that one run.
 _Avoid_: trust, approve (approving a card lets one step run), whitelist
 
+**People of this site**:
+Who signs in to the site and works on it. Words from outside that go only to them go by the level, and the
+message says which part came from outside.
+_Avoid_: internal users, staff list
+
 **Group level**:
 A group's own autonomy level ("Level for this group"), the workflow's or lower; its steps and the
 steps of the groups inside it take the lower of it and the run's level.
