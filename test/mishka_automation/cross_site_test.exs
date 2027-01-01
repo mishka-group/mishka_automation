@@ -530,6 +530,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, opts)
 
     category = MishkaAutomation.add_skill_category!("Customer care", opts)
+    other_category = MishkaAutomation.add_skill_category!("Spare", opts)
     MishkaAutomation.arrange_skill_categories!(%{places: [category.id], hidden: []}, opts)
 
     Ash.create!(
@@ -963,6 +964,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       note: note,
       skill: Ash.load!(skill, :live, authorize?: false),
       category: category,
+      other_category: other_category,
       eval_suite: eval_suite,
       eval_case: eval_case,
       eval_run: eval_run,
@@ -1150,7 +1152,9 @@ defmodule MishkaAutomation.CrossSiteTest do
 
         case read(resource, action.name, given, opts) do
           {:ok, found} ->
-            assert found == [], "#{inspect(resource)} #{action.name} read another site's rows"
+            # A category without an id is no row: one Automation ships, which every site has.
+            rows = Enum.reject(found, &match?(%MishkaAutomation.SkillCategory{id: nil}, &1))
+            assert rows == [], "#{inspect(resource)} #{action.name} read another site's rows"
             assert {:ok, 0} = count(resource, action.name, given, opts)
 
           {:error, _refused} ->
@@ -1434,7 +1438,10 @@ defmodule MishkaAutomation.CrossSiteTest do
       {MishkaAutomation.SkillCategory, [:destroy, :master_destroy],
        "moves the skills of a category to one of another site",
        fn actor, home, there ->
-         Scope.destroy(home.category, :destroy, actor, %{move_to: there.category.id})
+         target = there.other_category
+
+         with :ok <- Scope.destroy(home.category, :destroy, actor, %{move_to: target.id}),
+              do: {:ok, target}
        end},
       {MishkaAutomation.Skill, [:new_version, :master_new_version],
        "writes a skill's draft from another site's version",

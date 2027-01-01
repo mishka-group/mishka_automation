@@ -1251,6 +1251,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       act(view, id, "rename")
 
       view
+      |> settled()
       |> form("#{row(id)} [data-testid=library-category-rename-form] form")
       |> render_submit(%{"form" => %{"name" => "Campaigns"}})
 
@@ -1267,7 +1268,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
              )
 
       view
-      |> element("[data-testid=library-category-move-form] [id^=search-select-]")
+      |> element("[data-testid=library-category-move-form] [phx-hook$=SearchSelect]")
       |> render_hook("relation_select", %{
         "field" => "move_to",
         "id" => "writing",
