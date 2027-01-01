@@ -736,7 +736,9 @@ defmodule MishkaAutomation.Skills do
     end
   end
 
-  defp no_version(name),
+  @doc "What a step that names the skill `name` says when its site has none of it that is live."
+  @spec no_version(String.t()) :: String.t()
+  def no_version(name),
     do: gettext("The skill {$name} is not on this site, or has no live version.", name: name)
 
   @doc """

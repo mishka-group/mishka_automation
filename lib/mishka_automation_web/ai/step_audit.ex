@@ -103,6 +103,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
     ai
     |> outside(draft)
     |> judged(Enum.filter(asking, &people_only?/1), Document.site_of(ctx), ctx)
+    |> Kernel.++(kept_skills(List.wrap(draft["steps"]), Document.site_of(ctx), ctx))
     |> Enum.map(&Map.merge(&1, %{level: :warning, editors: [WorkflowKind.key()], priority: 200}))
   end
 
@@ -121,7 +122,6 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
     Enum.flat_map(steps, &not_given/1) ++
       no_key(steps, site_id) ++
       left_out(steps, site_id) ++
-      kept_skills(steps, site_id, ctx) ++
       Enum.flat_map(steps, &judge(&1, site_id)) ++
       caps(agents, site_id) ++
       over_rounds(agents, SiteLimits.agent_rounds(site_id)) ++
@@ -240,9 +240,11 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
   ## A skill kept for other workflows that its live version uses already
 
+  # Of every step that takes skills, a coding agent's too.
+  defp kept_skills(_steps, site_id, _ctx) when not is_binary(site_id), do: []
+
   defp kept_skills(steps, site_id, ctx) do
-    for %{live?: true} = kept <-
-          steps |> Enum.map(& &1.step) |> Access.shut(ctx[:id], site_id, ctx[:actor]) do
+    for %{live?: true} = kept <- Access.shut(steps, ctx[:id], site_id, ctx[:actor]) do
       %{
         key: "ai-skill-kept-#{kept.step}-#{kept.slug}",
         rule: "ai_skill_kept",

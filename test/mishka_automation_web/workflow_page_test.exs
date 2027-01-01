@@ -1179,7 +1179,10 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         ai.("again", %{"prompt" => "Again", "model_id" => models["stand-in-large"].id}),
         ai.("later", %{"prompt" => "Later", "job" => "writing"}),
         ai.("mine", %{"prompt" => "Mine", "work" => "mine"}),
-        %{ai.("hand", %{"task" => "Read it", "agent" => "opencode"}) | "type" => "agent.session"}
+        %{
+          ai.("hand", %{"task" => "Read it", "agent" => "opencode", "skills" => ["shop-style"]})
+          | "type" => "agent.session"
+        }
       ]
 
       draft = Map.update!(@draft, "steps", &(&1 ++ steps))
@@ -1192,11 +1195,15 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       for name <- ["stand-in-small", "stand-in-large", "Writing (no model yet)" | agents],
           do: assert(has_element?(view, "[data-testid=uses-models]", words(name)), name)
 
-      assert has_element?(
-               view,
-               "[data-testid=uses-skills] [data-testid=uses-chip][href$='/skills/house-style']",
-               "house-style"
-             )
+      for skill <- ~w(house-style shop-style),
+          do:
+            assert(
+              has_element?(
+                view,
+                "[data-testid=uses-skills] [data-testid=uses-chip][href$='/skills/#{skill}']",
+                skill
+              )
+            )
 
       view |> element("[data-testid=lane-step-write]") |> render_click()
       assert has_element?(view, "[data-testid=step-drawer-prompt]", "Write about tea")

@@ -484,6 +484,13 @@ defmodule MishkaAutomation.SkillsTest do
               [%{slug: "refund-rules", skill_id: nil, instructions: "Check the order first."}]} =
                Skills.live(ctx.site.id, ["refund-rules"])
 
+      steps = [
+        %{"id" => "answer", "settings" => %{"skills" => ["refund-rules", "house-style"]}}
+      ]
+
+      assert %{missing: [%{step: "answer", slug: "house-style"}], shut: []} =
+               Skills.Access.judged(steps, nil, ctx.site.id, nil)
+
       assert %{source: :plugin, cat: "support"} =
                Enum.find(Skills.library(ctx.site.id).cards, &(&1.id == "refund-rules"))
     end
