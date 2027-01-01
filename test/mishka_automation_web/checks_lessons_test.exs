@@ -263,6 +263,18 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
       press(view, "checks-lessons-worse")
       assert length(lessons(view)) == 2
     end
+
+    test "none that got worse: the list says none matches, not that none is active", ctx do
+      {:ok, _yes} = Lessons.approve(share_request(ctx.lesson).id, "workflow", ctx.admin)
+
+      view = ctx.admin |> as() |> open("active")
+      press(view, "checks-lessons-pick-worse")
+      assert lessons(view) == []
+      assert has_element?(view, "[data-testid=lessons-none]")
+      refute has_element?(view, "[data-testid=lessons-empty]")
+      press(view, "lessons-none-every")
+      assert lessons(view) == [ctx.lesson.id]
+    end
   end
 
   defp lessons(view),

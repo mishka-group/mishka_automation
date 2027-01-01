@@ -1025,8 +1025,11 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   defp many?(nil), do: false
   defp many?(%{active: active}), do: active > StepNotes.most_lessons()
 
-  defp url_state(tab, kept),
-    do: %{filters: Map.merge(kept, %{tab: Atom.to_string(tab), worse: kept.worse || nil})}
+  # A filter of the table is a word, as an address has it.
+  defp url_state(tab, kept) do
+    worse = if kept.worse, do: "true"
+    %{filters: Map.merge(kept, %{tab: Atom.to_string(tab), worse: worse})}
+  end
 
   # What the list is not kept to yet. A step is one of a workflow's, so either one is enough.
   defp offers(chips) do
