@@ -104,6 +104,20 @@ defmodule MishkaAutomation.Settings.PluginSettings do
   end
 
   @doc """
+  `{:ok, kept}` when the values `kept` of the plugin `id`, each right on its own, fit together, else
+  `{:error, refused}`, a sentence by name: the Autonomy levels' (`MishkaAutomation.Workflow.Trust.refused/1`).
+  """
+  @spec together(String.t(), map()) :: {:ok, map()} | {:error, %{String.t() => String.t()}}
+  def together(id, kept) do
+    with ^id <- Trust.plugin(),
+         refused when refused != %{} <- Trust.refused(kept) do
+      {:error, refused}
+    else
+      _fits -> {:ok, kept}
+    end
+  end
+
+  @doc """
   What `site_id` (nil: All sites) holds for each of the plugin `id`'s fields, by name: the site's
   own saved value, else All sites', else the field's default. The plugin's own read.
   """

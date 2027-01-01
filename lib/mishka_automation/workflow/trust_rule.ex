@@ -46,11 +46,13 @@ defmodule MishkaAutomation.Workflow.TrustRule do
   @spec range(atom()) :: Range.t()
   def range(name), do: Map.fetch!(@ranges, name)
 
+  @doc "Why a rule, a workflow's own or its site's, is refused that asks for more runs in a row than runs."
+  @spec row_over_runs() :: String.t()
+  def row_over_runs, do: gettext("The runs in a row cannot be more than the runs.")
+
   @doc false
-  def check(%{runs: runs, in_a_row: in_a_row}) when in_a_row > runs do
-    message = gettext("The runs in a row cannot be more than the runs.")
-    {:error, %{field: :in_a_row, action: :main_validator, message: message}}
-  end
+  def check(%{runs: runs, in_a_row: in_a_row}) when in_a_row > runs,
+    do: {:error, %{field: :in_a_row, action: :main_validator, message: row_over_runs()}}
 
   def check(rule), do: {:ok, rule}
 

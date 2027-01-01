@@ -120,7 +120,8 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   @doc """
   Saves the plugin `id`'s own settings `values` for `site_id` as `actor`: a switch on or off, a
-  choice among its options, a whole number in its range, or `{:error, refused}` with a sentence for each
+  choice among its options, a whole number in its range, and values that fit together
+  (`MishkaAutomation.Settings.PluginSettings.together/2`), or `{:error, refused}` with a sentence for each
   refused key by its name and nothing saved. When it changes something, one line of the activity log keeps
   who did and what changed, kept with the values or not at all (`MishkaAutomation.ToolChange`'s
   `:plugin_settings`), and for the rule of one site's levels so does an entry of its level history
@@ -131,7 +132,8 @@ defmodule MishkaAutomation.Settings.StandIns do
   def save_plugin_settings(actor, site_id, id, values) do
     case PluginSettings.fields(id) do
       [_ | _] = keys ->
-        with {:ok, kept} <- checked_values(keys, values) do
+        with {:ok, kept} <- checked_values(keys, values),
+             {:ok, kept} <- PluginSettings.together(id, kept) do
           before = plugin_settings(%{id: id, settings: keys}, site_id)
           save = %{actor: actor, site_id: site_id, id: id, before: before, kept: kept}
           keep_plugin(save, changes(keys, before, kept))
@@ -159,17 +161,15 @@ defmodule MishkaAutomation.Settings.StandIns do
                  tenant: site_id,
                  authorize?: false
                ),
+             {:ok, _entry} <- level_history(save, reason),
              do: {:ok, kept}
       end)
-             {:ok, _entry} <- level_history(save, reason),
 
     :ok = Store.written(actor, site_id, plugin_key(id), outcome)
     if match?({:ok, _kept}, outcome), do: UnionSource.changed(site_id)
     outcome
   end
 
-  # What a save changes, a sentence each: "Runs at its level: 30 to 40."
-  defp changes(keys, before, kept) do
   # The rule of a site's levels is told in its level history too.
   defp level_history(%{id: @levels, site_id: site_id} = save, reason) when is_binary(site_id) do
     Ash.create(
@@ -184,6 +184,8 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   defp level_history(_save, _reason), do: {:ok, nil}
 
+  # What a save changes, a sentence each: "Runs at its level: 30 to 40."
+  defp changes(keys, before, kept) do
     for key <- keys,
         name = key[:name],
         before[name] != kept[name],

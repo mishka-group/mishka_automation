@@ -16,7 +16,10 @@ defmodule MishkaAutomationWeb.Trust.SiteRuleTest do
   require Ash.Query
 
   alias MishkaAutomation.{Scope, ToolChange}
-  alias MishkaAutomation.Workflow.Trust
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Workflow.{Trust, TrustRule}
+  alias MishkaAutomationWeb.People
+  alias MishkaAutomationWeb.Trust.{Page, SiteRule}
   alias MishkaCmsCore.Activity.Query
   alias MishkaCmsCore.Runtime.States.SettingsState
 
@@ -33,8 +36,8 @@ defmodule MishkaAutomationWeb.Trust.SiteRuleTest do
     %{admin: admin, workflow: workflow}
   end
 
-  defp open(conn) do
-    {:ok, view, _html} = live(conn, @path)
+  defp open(conn, path \\ @path) do
+    {:ok, view, _html} = live(conn, path)
     view
   end
 
@@ -96,6 +99,63 @@ defmodule MishkaAutomationWeb.Trust.SiteRuleTest do
              "The settings of Autonomy levels were changed. Runs at its level"
 
     assert entry.link =~ "settings/plugins/mishka_automation_trust"
+  end
+
+  test "more runs in a row than runs are refused in the words of a workflow's own rule, for both",
+       ctx do
+    for {conn, site_id} <- [{log_in(ctx.conn, ctx.admin), ctx.site.id}, {ctx.conn, nil}] do
+      before = Trust.rule(site_id)
+      view = conn |> open() |> drawer!() |> save(%{"runs" => "40", "clean" => "45"})
+
+      assert has_element?(
+               view,
+               @drawer <> " [data-key=clean] [role=alert]",
+               words(TrustRule.row_over_runs())
+             )
+
+      assert {Trust.rule(site_id), lines(site_id)} == {before, []}
+
+      save(view, %{"runs" => "40", "clean" => "40"})
+      assert %{runs: 40, in_a_row: 40} = Trust.rule(site_id)
+    end
+  end
+
+  test "each change of it stands in the level history, under Rule, as it happens", ctx do
+    conn = log_in(ctx.conn, ctx.admin)
+    view = conn |> open() |> drawer!()
+    save(view, %{"runs" => "45", "clean" => "12"})
+    view |> drawer!() |> save(%{"runs" => "50", "clean" => "12"})
+
+    history = open(conn, @path <> "?tab=history&kind=rule")
+    render_async(history)
+    assert has_element?(history, "[data-testid=trust-history-chip-rule][data-count='2']")
+
+    row = "#trust-history [data-testid=trust-history-row][data-kind=rule]"
+    assert has_element?(history, row, words("The site's rule"))
+    assert has_element?(history, row, words("before it may ask to go up: 45 to 50."))
+    assert has_element?(history, row, "By you")
+    assert has_element?(history, row, words("before it may ask to go up: 4 to 45."))
+
+    # Another's change comes in by itself, with who made it.
+    {:ok, _saved} =
+      StandIns.save_plugin_settings(
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id),
+        ctx.site.id,
+        Trust.plugin(),
+        Map.merge(SiteRule.values(ctx.admin), %{"runs" => 60})
+      )
+
+    render_async(history)
+    assert has_element?(history, row, words("before it may ask to go up: 50 to 60."))
+
+    other = create_site!(name: "shop")
+    person = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+    assert {:ok, %{counts: %{rule: 0}}} = Page.history_counts(person)
+
+    assert %{entries: entries} =
+             People.Page.activity(ctx.admin, ctx.site.id, "change", 0, ctx.admin)
+
+    assert Enum.count(entries, &(&1.text == "Changed the site's rule for levels")) == 2
   end
 
   test "a save that changes nothing leaves no line", ctx do
