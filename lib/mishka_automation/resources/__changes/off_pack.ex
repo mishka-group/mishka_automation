@@ -4,9 +4,9 @@
 
 defmodule MishkaAutomation.Resources.Changes.OffPack do
   @moduledoc """
-  Switches a `MishkaAutomation.CheckPack` off, with why and since when (`off: true`), or on again, whatever the page
+  Switches a `MishkaAutomation.CheckPack` off, with why and since when (`does: :off`), or on again (`:on`), whatever the page
   last read of it. Off takes a second person when the pack holds a check of security
-  (`MishkaAutomation.Evals.PackRule`): `ask: true` asks them, and the yes switches it off. On, and off by one
+  (`MishkaAutomation.Evals.PackRule`): `does: :ask` asks them, and the yes switches it off. On, and off by one
   person, end a question that waits.
   """
 
@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Resources.Changes.OffPack do
 
   @impl true
   def change(changeset, opts, %{actor: actor}) do
-    does = if opts[:ask], do: :ask, else: if(opts[:off], do: :off, else: :on)
+    does = Keyword.fetch!(opts, :does)
 
     changeset
     |> Changeset.before_action(fn changeset ->

@@ -268,7 +268,7 @@ defmodule MishkaAutomation.CheckPack do
       accept []
       argument :reason, :string, allow_nil?: false, constraints: [max_length: 200]
       validate {TenantContext, require_master: false}
-      change {OffPack, off: true}
+      change {OffPack, does: :off}
     end
 
     update :master_switch_off do
@@ -278,7 +278,7 @@ defmodule MishkaAutomation.CheckPack do
       accept []
       argument :reason, :string, allow_nil?: false, constraints: [max_length: 200]
       validate {TenantContext, require_master: true}
-      change {OffPack, off: true}
+      change {OffPack, does: :off}
     end
 
     update :ask_switch_off do
@@ -287,7 +287,7 @@ defmodule MishkaAutomation.CheckPack do
       accept []
       argument :reason, :string, allow_nil?: false, constraints: [max_length: 200]
       validate {TenantContext, require_master: false}
-      change {OffPack, ask: true}
+      change {OffPack, does: :ask}
     end
 
     update :master_ask_switch_off do
@@ -297,7 +297,7 @@ defmodule MishkaAutomation.CheckPack do
       accept []
       argument :reason, :string, allow_nil?: false, constraints: [max_length: 200]
       validate {TenantContext, require_master: true}
-      change {OffPack, ask: true}
+      change {OffPack, does: :ask}
     end
 
     update :switch_on do
@@ -305,7 +305,7 @@ defmodule MishkaAutomation.CheckPack do
       require_atomic? false
       accept []
       validate {TenantContext, require_master: false}
-      change {OffPack, off: false}
+      change {OffPack, does: :on}
     end
 
     update :master_switch_on do
@@ -314,7 +314,7 @@ defmodule MishkaAutomation.CheckPack do
       multitenancy :bypass
       accept []
       validate {TenantContext, require_master: true}
-      change {OffPack, off: false}
+      change {OffPack, does: :on}
     end
 
     destroy :destroy do
