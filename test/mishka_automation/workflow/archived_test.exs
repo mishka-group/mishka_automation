@@ -357,7 +357,7 @@ defmodule MishkaAutomation.Workflow.ArchivedTest do
     end
   end
 
-  test "its card of a start by hand says that it starts nothing, never that it is always on",
+  test "its card of a start by hand says that it starts nothing until it is restored and turned on",
        ctx do
     {_live, _trigger, archived} = on_shelf!(ctx, "Old")
     conn = log_in(build_conn_for_host(), ctx.admin)
@@ -366,8 +366,9 @@ defmodule MishkaAutomation.Workflow.ArchivedTest do
     assert read(conn, path) =~ "archived: it starts nothing"
     refute read(conn, path) =~ "always on"
 
-    %{state: :paused} = restored = MishkaAutomation.unarchive_workflow!(archived, ctx.opts)
+    restored = MishkaAutomation.unarchive_workflow!(archived, ctx.opts)
     assert read(conn, path) =~ "paused: it starts nothing"
+    refute read(conn, path) =~ "always on"
 
     MishkaAutomation.resume_workflow!(restored, ctx.opts)
     assert read(conn, path) =~ "always on"

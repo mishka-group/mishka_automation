@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Resources.Changes.PutSettings do
   def change(changeset, _opts, context) do
     draft = changeset.data.draft || %{}
     ids = other_people(Changeset.get_argument(changeset, :answered_by), draft)
-    name = Changeset.get_attribute(changeset, :name)
+    name = Map.fetch(changeset.attributes, :name)
 
     changeset
     |> Draft.put_newest(&(&1.draft |> told(name, changeset) |> answered(ids)))
@@ -95,8 +95,9 @@ defmodule MishkaAutomation.Resources.Changes.PutSettings do
     Map.put(draft, "meta", meta)
   end
 
-  defp named(meta, nil), do: meta
-  defp named(meta, name), do: Map.put(meta, "name", name)
+  # An emptied name goes in too, so the workflow's own is not put back and the save is refused.
+  defp named(meta, {:ok, name}), do: Map.put(meta, "name", name)
+  defp named(meta, :error), do: meta
 
   defp described(meta, {:ok, text}) when text in [nil, ""], do: Map.delete(meta, "description")
   defp described(meta, {:ok, text}), do: Map.put(meta, "description", text)
