@@ -353,7 +353,7 @@ defmodule MishkaAutomation.Evals.Packs do
       made: made,
       there?: false,
       runs: :step,
-      security: false
+      security: made["security"] == true
     }
 
   defp from("light", _profiles), do: :light

@@ -11,7 +11,8 @@
 - **What needs a person**: `Checks.Numbers` reads once for the page what the tiles, the tabs and the drawers show
   (`context.numbers`). `Evals.CheckHealth` counts a check's 30 days and says why it needs a look, `Evals.Repairs` in which
   round of a series a check passed (anything that asks "was it repaired" calls it), `CheckPack :set_check` and `:ask_check`
-  keep what a person set.
+  keep what a person set. `Evals.PackRule` alone says what takes a second person, for a check and for a whole pack, and
+  keeps the card; its `lost/3` says which security checks a draft no longer runs.
 - **What a check is called in an address**: `Evals.Packs.entry/2`, `content/text.alt_text`. Findings and step checks keep
   where they were asked in `asked_in`, both packs for a check that two ask. Rows older than the column have an empty one, so
   they are found by no check; on a site whose old findings matter, set it once by hand:

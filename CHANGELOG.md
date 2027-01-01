@@ -38,6 +38,9 @@
     same work, that are slow or costly, and that never fail. Each says why, and what you can do.
   - You can set one check of a pack for your site, a plugin's too: use it from Strict only, or let it only write down what
     it finds. It asks why, keeps it beside the check, and can be taken back. A security check needs a second person.
+  - A pack follows the rule of its checks: a second person agrees, on a card in Decisions, before a pack that holds a
+    security check is switched off or such a check leaves it. The Audit says before publishing when a step no longer runs
+    the security checks of a pack, and what a version changed names the pack.
   - A pack and a check show their last 30 days: how often they were asked, failed first, were repaired in the same run, were
     let pass by a person or gave no answer, and the time and money of it.
   - A finding says in which round its step repaired it, with what the check said in each round. "Make it an example" puts
