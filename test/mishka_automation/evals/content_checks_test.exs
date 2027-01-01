@@ -102,7 +102,7 @@ defmodule MishkaAutomation.Evals.ContentChecksTest do
   end
 
   defp parts(value),
-    do: for(part <- Texts.parts(value), do: %{part | where: unmarked(part.where)})
+    do: for(part <- value |> Texts.parts() |> elem(1), do: %{part | where: unmarked(part.where)})
 
   describe "Links resolve" do
     test "says which links lead nowhere, in which paragraph, and not what they were asked with" do
