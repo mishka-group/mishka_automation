@@ -225,7 +225,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       MishkaAutomation.create_skill!(
         %{
           title: "House style",
-          category: :writing,
+          category: "writing",
           files: [
             %{
               path: "SKILL.md",
