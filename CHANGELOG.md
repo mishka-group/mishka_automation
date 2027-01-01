@@ -1073,3 +1073,5 @@
   share. Before, a try in the sandbox, a stopped run or one that still waits lowered it.
 - "Bots on duty" on the Overview says that Automation has no bots yet. Before, it showed made-up teams and dollars.
 - "Capture a file" takes `refunds.md` also where the media library holds `refunds.csv`: it goes in as `refunds-md`.
+- The days in reminders of a connection, in raises of a level, on cards and in the words of an outside server and of
+  GitHub are written in the reader's language, and so is the month on the Overview.
