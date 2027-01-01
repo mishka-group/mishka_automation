@@ -15,14 +15,14 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   passed over.
 
   It is the section of the tab Prompts (`MishkaAutomationWeb.Checks.Section`), one site's own, and reads `prompt`
-  (`workflow:step`, the one published last when it names none) and `versions` (`all` for every one)
-  from the address.
+  (`workflow:step`, the one published last when it names none), `versions` (`all` for every one) and
+  `version` (the number of the one whose drawer is open, which a press puts there) from the address.
 
   ## Test ids
 
   `checks-versions`, `checks-versions-<pick|role|empty|error|loading|more|foot|set|worn|suite>`, each
   `checks-version` (`data-number`, `data-state`) with its `checks-version-<count|mark|track|says>`, and in the
-  drawer `checks-version-<drawer|lines|others|evals|shadow|shadow-start|shadow-stop|share|share-start|share-stop>`
+  drawer `checks-version-<drawer|gone|lines|others|evals|shadow|shadow-start|shadow-stop|share|share-start|share-stop>`
   and the windows `checks-shadow` and `checks-share` (`checks-share-<acts|steps|pace|over|over-press>`).
   """
 
@@ -86,6 +86,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
        assign(socket,
          read: nil,
          open: nil,
+         address: nil,
          shadow_of: nil,
          share_of: nil,
          round: 0,
@@ -107,9 +108,48 @@ defmodule MishkaAutomationWeb.Checks.Versions do
         evals?: opens?(context.actor, "automation.evals")
       )
       |> first()
+      |> opened()
 
     {:ok, new_socket}
   end
+
+  # The address names another version than before, or none (the browser's Back): its drawer opens, once the
+  # versions are read, or closes.
+  defp opened(%{assigns: %{reads?: true, context: %{params: params}, address: before}} = socket) do
+    case {connected?(socket), number(params["version"])} do
+      {false, _number} ->
+        socket
+
+      {true, ^before} ->
+        socket
+
+      {true, nil} ->
+        Section.window(:close, @drawer)
+        assign(socket, address: nil, open: nil)
+
+      {true, number} ->
+        socket |> assign(address: number, open: nil) |> drawn()
+    end
+  end
+
+  defp opened(socket), do: socket
+
+  defp number(given) when is_binary(given) do
+    case Integer.parse(given) do
+      {number, ""} when number in 1..999_999 -> number
+      _other_words -> nil
+    end
+  end
+
+  defp number(_none), do: nil
+
+  defp drawn(%{assigns: %{address: number, open: nil, read: %{versions: versions}}} = socket)
+       when is_integer(number) do
+    Section.drawer(@drawer)
+    assign(socket, :open, Enum.find(versions, :gone, &(&1.number == number)))
+  end
+
+  defp drawn(socket), do: socket
 
   defp opens?(actor, page),
     do: AccessPermissions.match?(actor, %{}, permissions: SidebarMenu.permissions(page))
@@ -132,13 +172,14 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   defp read(%{assigns: %{context: %{actor: actor, params: params}, evals?: evals?}}) do
     limit = if params["versions"] == "all", do: @all, else: @few
+    asked = number(params["version"])
 
     fn ->
       prompts = Prompts.prompts(actor)
       picked = picked(prompts, params["prompt"])
       suite = if evals? && picked, do: Prompts.suite(picked, actor)
       found = %{prompts: prompts, picked: picked, suite: suite, asked?: params["prompt"] != nil}
-      Map.merge(found, versions(picked, actor, limit))
+      Map.merge(found, versions(picked, actor, limit, asked))
     end
   end
 
@@ -146,12 +187,12 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   defp picked(prompts, nil), do: List.first(prompts)
   defp picked(prompts, id), do: Enum.find(prompts, &(&1.id == id))
 
-  defp versions(nil, _actor, _limit),
+  defp versions(nil, _actor, _limit, _asked),
     do: %{versions: [], more?: false, edits?: false, publishes?: false}
 
-  defp versions(prompt, actor, limit) do
+  defp versions(prompt, actor, limit, asked) do
     workflow = Prompts.workflow(prompt, actor)
-    {versions, more?} = Prompts.versions(workflow, prompt.step_id, limit)
+    {versions, more?} = with_asked(workflow, prompt, limit, asked)
 
     %{
       versions: named(versions, actor),
@@ -159,6 +200,15 @@ defmodule MishkaAutomationWeb.Checks.Versions do
       edits?: Prompts.edits?(workflow, actor),
       publishes?: Prompts.publishes?(workflow, actor)
     }
+  end
+
+  # An older one that the address names is read with every one before it.
+  defp with_asked(workflow, %{step_id: step_id}, limit, asked) do
+    {versions, more?} = newest = Prompts.versions(workflow, step_id, limit)
+
+    if more? and asked != nil and asked < List.last(versions).number,
+      do: Prompts.versions(workflow, step_id, @all),
+      else: newest
   end
 
   # Who published each version (`by`), and who ended or passed over its share of the runs (`share_by`), by name.
@@ -181,6 +231,13 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   # A person let the held page go and looks now.
   defp heard(%{assigns: %{started?: true}} = socket, {:moved, :all}),
     do: Refresh.refresh(socket, &read/1, now: true)
+
+  # The drawer closed, so the address names no version any more.
+  defp heard(%{assigns: %{address: number}} = socket, {:closed, @drawer})
+       when is_integer(number) do
+    Section.go_page(%{"version" => nil})
+    assign(socket, address: nil, open: nil)
+  end
 
   defp heard(socket, {:form_saved, :create, %ShadowForm{kept: shadow}}) do
     Section.window(:close, @window)
@@ -260,6 +317,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     new_socket =
       socket
       |> assign(read: read, failed?: false, open: again(socket.assigns.open, read))
+      |> drawn()
       |> Refresh.refreshed(&read/1)
 
     {:noreply, new_socket}
@@ -275,7 +333,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   end
 
   # The open drawer follows its version.
-  defp again(nil, _read), do: nil
+  defp again(open, _read) when open in [nil, :gone], do: nil
 
   defp again(%{number: number} = open, read),
     do: Enum.find(read.versions, open, &(&1.number == number))
@@ -285,9 +343,23 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     do: {:noreply, socket |> assign(:failed?, false) |> Refresh.refresh(&read/1, now: true)}
 
   def handle_event("open", %{"number" => number}, socket) do
-    open = Enum.find(socket.assigns.read.versions, &(to_string(&1.number) == number))
-    if open, do: Section.drawer(@drawer)
-    {:noreply, assign(socket, :open, open)}
+    %{read: %{versions: versions, picked: picked}, asked: asked} = socket.assigns
+
+    case Enum.find(versions, &(to_string(&1.number) == number)) do
+      nil ->
+        {:noreply, socket}
+
+      version ->
+        # The address names the prompt too: another may be published before the link is opened.
+        new_socket =
+          socket
+          |> assign(asked: Map.put(asked, "prompt", picked.id))
+          |> assign(address: version.number, open: nil)
+          |> drawn()
+          |> Section.go(%{"prompt" => picked.id, "version" => number})
+
+        {:noreply, new_socket}
+    end
   end
 
   def handle_event("shadow", _params, %{assigns: %{open: open, read: %{picked: picked}}} = socket)
@@ -369,6 +441,8 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   def render(assigns) do
     assigns =
       assign(assigns,
+        gone?: assigns.open == :gone,
+        open: if(assigns.open != :gone, do: assigns.open),
         live: assigns.read && Enum.find(assigns.read.versions, &(&1.state == :live)),
         picked: assigns.read && assigns.read.picked
       )
@@ -385,9 +459,10 @@ defmodule MishkaAutomationWeb.Checks.Versions do
           <div
             :if={@read && @read.prompts != []}
             class={[
-              "relative w-[230px] max-[640px]:w-full [&_label]:sr-only [&_[data-role=gervaz-field-error]]:hidden [&_form]:m-0 [&_.grid]:block [&_.grid]:gap-0",
+              "relative w-[min(400px,100%)] max-[640px]:w-full [&_label]:sr-only [&_[data-role=gervaz-field-error]]:hidden [&_form]:m-0 [&_.grid]:block [&_.grid]:gap-0",
               "[&_input]:h-[34px] [&_input]:rounded-[11px] [&_input]:border-[#ecebe6] [&_input]:text-xs [&_input]:font-semibold [&_input]:text-[#3a382f]"
             ]}
+            title={@picked && words(@picked)}
             data-testid="checks-versions-pick"
           >
             <.live_component
@@ -481,6 +556,13 @@ defmodule MishkaAutomationWeb.Checks.Versions do
         icon="clock"
         ui={UIAdapter}
       >
+        <p
+          :if={@gone?}
+          class="m-0 text-[13px] font-medium text-[#5c5a54]"
+          data-testid="checks-version-gone"
+        >
+          {gettext("This version is not there any more.")}
+        </p>
         <.details :if={@open} version={@open} live={@live} site_id={@context.site_id} />
         <:actions>
           <Components.action_button phx-click={Windows.ask_close("checks-version-drawer")}>
@@ -987,7 +1069,9 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     |> Enum.filter(& &1)
   end
 
-  defp choices(prompts), do: Enum.map(prompts, &{"#{&1.step} · #{&1.workflow}", &1.id})
+  defp choices(prompts), do: Enum.map(prompts, &{words(&1), &1.id})
+
+  defp words(prompt), do: "#{prompt.step} · #{prompt.workflow}"
 
   defp title(version, nil), do: "v#{version.number}"
   defp title(version, prompt), do: "#{prompt.step}, v#{version.number}"

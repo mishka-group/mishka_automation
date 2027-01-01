@@ -77,7 +77,7 @@ defmodule MishkaAutomation.Learning.PromptPick do
   @doc "The form's `on_validate` hook: the page goes to the prompt picked, its newest versions."
   @spec picked(map(), map()) :: map()
   def picked(%{"form" => %{"prompt" => prompt}} = params, _state) when is_binary(prompt) do
-    send(self(), {:checks_go, %{"prompt" => prompt, "versions" => nil}})
+    send(self(), {:checks_go, %{"prompt" => prompt, "versions" => nil, "version" => nil}})
     params
   end
 
