@@ -1027,6 +1027,15 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
 - **"Most cost" is 0.01 or more**, in the form, the settings and the Audit. A draft that holds less
   says so under the box each time the Prompt opens.
 
+### The line under an answer (#434)
+
+`MishkaAutomationWeb.AnsweredBy.line/1` is the one small line under an AI's answer: its model, the time, the cost and
+how long it worked, with the provider, the job, the tokens and the calls behind a press. It reads nothing: an answer
+keeps its facts as it ends, so a job whose model changes later changes no answer. `MishkaAutomation.Spend.AnsweredBy`
+makes them: `of/3` from a run and the turns of its step (`AssistantMessage.answered_by`, `BotItem.answered_by`),
+`asked/1` from an answer of `MishkaAutomation.ask/1`, `one/1` from what a place has of one call. A place that shows a
+model's answer draws this line, and adds no words of its own about the model.
+
 ## The template "A URL to a draft blog post, with approval" (#269)
 
 `MishkaAutomation.AI.Template.UrlToDraft`, on `"automation:templates"` through

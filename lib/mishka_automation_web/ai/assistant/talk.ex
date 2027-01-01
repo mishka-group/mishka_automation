@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
 
   A person's message is a violet bubble with their name and round initials beside it; an answer is a card
   with the round "AI", which says under a line what it changed: its revision, how many changes, Restore, and
-  each change in a sentence.
+  each change in a sentence. At its bottom one small line says which model wrote it, when, what it cost and
+  how long it took (`MishkaAutomationWeb.AnsweredBy`).
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -19,9 +20,8 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   alias MishkaAutomation.People
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Scope
-  alias MishkaAutomation.Spend.Words
+  alias MishkaAutomationWeb.{AnsweredBy, Components, Routes}
   alias MishkaAutomationWeb.Builder.NewComponent
-  alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Paths
@@ -262,9 +262,17 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
 
         <div :if={@answer != []} class="mt-2.5">{render_slot(@answer)}</div>
 
-        <p :if={@message.changed == [] and paid?(@message.cost)} class="mt-1.5 text-end">
-          <.cost cost={@message.cost} />
-        </p>
+        <AnsweredBy.line
+          :if={@message.state != :working}
+          id={"assistant-answered-by-#{@message.id}"}
+          by={@message.answered_by}
+          at={@message.ended_at || @message.inserted_at}
+          cost={@message.cost}
+          site_id={@message.site_id}
+          testid="assistant-by"
+          look={:builder}
+          class="mt-1.5"
+        />
       </div>
     </li>
     """
@@ -343,31 +351,6 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
 
   defp mark_look(:asks), do: "bg-(--pb-focus-soft-2) text-(--pb-focus)"
   defp mark_look(_state), do: "bg-(--pb-warning-soft) text-(--pb-warning)"
-
-  attr(:cost, :any, required: true)
-
-  # The sum alone is seen; what it is, is read aloud and stands on hover.
-  defp cost(assigns) do
-    assigns =
-      assign_new(assigns, :sum, fn ->
-        if paid?(assigns.cost), do: Words.cost(assigns.cost, 0, 3)
-      end)
-
-    ~H"""
-    <span
-      :if={@sum}
-      data-testid="assistant-cost"
-      title={gettext("This answer cost {$cost}", cost: @sum)}
-      class="whitespace-nowrap text-[10px] font-medium text-(--pb-text-hint)"
-    >
-      <span class="sr-only">{gettext("This answer cost {$cost}", cost: @sum)}</span>
-      <span aria-hidden="true">{@sum}</span>
-    </span>
-    """
-  end
-
-  defp paid?(%Decimal{} = cost), do: Decimal.positive?(cost)
-  defp paid?(_none), do: false
 
   ## What it does now
 
@@ -578,7 +561,6 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
               count: length(@lines)
             )}
           </span>
-          <.cost cost={@message.cost} />
         </span>
         <span
           :if={@undo == :undone}

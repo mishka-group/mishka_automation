@@ -206,6 +206,13 @@ defmodule MishkaAutomation.AssistantMessage do
 
     identity_wheres_to_sql one_working: "state = 'working'"
 
+    custom_statements do
+      statement :fill_answered_by do
+        up MishkaAutomation.Spend.AnsweredBefore.up()
+        down "SELECT 1"
+      end
+    end
+
     custom_indexes do
       index [:document_kind, :document_id, :id]
       index [:run_id], where: "run_id IS NOT NULL"
@@ -372,7 +379,21 @@ defmodule MishkaAutomation.AssistantMessage do
     update :finish do
       description "Its run ended: how, what the model wrote, what is still to do and what it cost."
       require_atomic? false
-      accept [:state, :text, :note, :tried, :next, :to_do, :cost, :pictures, :no_picture]
+
+      accept [
+        :state,
+        :text,
+        :note,
+        :tried,
+        :next,
+        :to_do,
+        :cost,
+        :pictures,
+        :no_picture,
+        :answered_by,
+        :ended_at
+      ]
+
       validate one_of(:state, @ended)
       change filter(expr(state == :working))
       change set_attribute(:ask, nil)
@@ -405,7 +426,10 @@ defmodule MishkaAutomation.AssistantMessage do
              :say,
              :answer,
              :landed,
+             :drafted,
+             :draft_back,
              :refused,
+             :try_out,
              :set_apart,
              :take_up,
              :stands,
@@ -577,6 +601,19 @@ defmodule MishkaAutomation.AssistantMessage do
       public? true
       constraints min: 0
       description "What its model calls cost, in US dollars; nil while it works."
+    end
+
+    attribute :answered_by, :map do
+      allow_nil? false
+      public? true
+      default %{}
+
+      description "Which model wrote it and what that took, kept as it ended (`MishkaAutomation.Spend.AnsweredBy`)."
+    end
+
+    attribute :ended_at, :utc_datetime_usec do
+      public? true
+      description "When it ended; nil while it works, and for an old one whose run is gone."
     end
 
     attribute :ask, :string do

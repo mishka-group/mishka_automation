@@ -64,7 +64,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   (`data-state`), `assistant-model`, `assistant-model-set`, `assistant-revision`, `assistant-loading`, `assistant-refused`, `assistant-missing`,
   `assistant-empty`, `assistant-earlier`, `assistant-message` (`data-role`, `data-state`),
   `assistant-changed`, `assistant-tried`, `assistant-apart`, `assistant-apart-yes`, `assistant-remember`, `assistant-pictures`, `assistant-picture`, `assistant-library`, `assistant-next`, `assistant-to-do`, `assistant-try`, `assistant-undo`,
-  `assistant-undo-sure`, `assistant-undone`, `assistant-draft`, `assistant-draft-undo`, `assistant-draft-back`, `assistant-budget`, `assistant-cost`, `assistant-doing`,
+  `assistant-undo-sure`, `assistant-undone`, `assistant-draft`, `assistant-draft-undo`, `assistant-draft-back`, `assistant-budget`, `assistant-by` with `assistant-by-model`, `assistant-by-more`, `assistant-by-time`, `assistant-by-cost`, `assistant-by-took` and `assistant-by-details`, `assistant-doing`,
   `assistant-slow`, `assistant-stop`, `assistant-card`, `assistant-card-yes`, `assistant-card-no`, `assistant-card-who`, `assistant-card-open`, `assistant-about`, `assistant-held`, `assistant-box`,
   `assistant-chip`, `assistant-room`, `assistant-send`, `assistant-clear`, `assistant-clear-sure`.
   """

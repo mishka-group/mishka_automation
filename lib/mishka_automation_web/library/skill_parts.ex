@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   alias MishkaAutomation.PlainWords
   alias MishkaAutomation.Skills
   alias MishkaAutomation.Spend.Words
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{AnsweredBy, Components, Routes}
   alias MishkaAutomationWeb.Evals.Words, as: Evals
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -1033,6 +1033,16 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
           <p :if={side.text} class="m-0 mt-1.5 text-[11.5px] font-medium text-[#6f6d68]">
             {side_note(side)}
           </p>
+          <AnsweredBy.line
+            :if={side.wrote}
+            id={"skill-trial-by-#{side.version || "none"}"}
+            by={side.wrote.by}
+            at={side.wrote.at}
+            cost={side.wrote.cost}
+            places={4}
+            site_id={@tried.site_id}
+            testid="skill-trial-by"
+          />
           <Components.drawer_note :if={side.error} tone={:warn}>{side.error}</Components.drawer_note>
         </div>
       </Components.drawer_section>
@@ -1056,9 +1066,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
       if side.files != [], do: gettext("it read {$files}", files: Enum.join(side.files, ", "))
 
     [
-      side.model,
       gettext("{$n} tokens", n: Localized.number(side.tokens)),
-      Words.cost(dollars(side.cost), side.unpriced, 4),
       files
     ]
     |> Enum.filter(& &1)
