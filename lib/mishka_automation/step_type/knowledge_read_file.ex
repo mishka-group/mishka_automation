@@ -76,6 +76,10 @@ defmodule MishkaAutomation.StepType.KnowledgeReadFile do
   @doc "The words of its Setup's fields."
   def labels, do: %{file: gettext("The file")}
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     with {:ok, made} <- RunReaders.for_step(context),

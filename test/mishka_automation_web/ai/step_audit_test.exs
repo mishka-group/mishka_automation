@@ -449,6 +449,50 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     end
   end
 
+  describe "words from outside given to an agent with tools" do
+    @asks %{"prompt" => "Help with {{input.text}}", "tools" => ["runtime:page:read"]}
+
+    defp told(steps, ctx, parts \\ %{"triggers" => [%{"type" => "webhook"}]}) do
+      steps
+      |> dumped(parts)
+      |> StepAudit.findings(ctx_of(ctx))
+      |> Enum.filter(&(&1.rule in ["ai_outside_words", "ai_outside_changes"]))
+    end
+
+    test "names the step and says what then holds, in place of the finding of its tools", ctx do
+      writes = Map.put(@asks, "tools", ["runtime:page:read", "runtime:page:update"])
+
+      assert [%{rule: "ai_outside_words", node: "ask", field: "tools", detail: detail}] =
+               told([agent(writes)], ctx)
+
+      assert unmarked(detail) =~ "A webhook"
+      assert unmarked(detail) =~ "at every level"
+      assert [%{rule: "ai_outside_words"}] = told([agent(@asks)], ctx)
+    end
+
+    test "is said of words a step before it fetched, and not of a typed answer", ctx do
+      page =
+        step("http", %{"url" => "https://example.com", "method" => "GET"})
+        |> Map.put("id", "page")
+
+      labels = [%{"key" => "bug", "means" => "A bug."}, %{"key" => "idea", "means" => "An idea."}]
+
+      sort =
+        step("ai.classify", %{"prompt" => "{{steps.page.output.body}}", "labels" => labels})
+        |> Map.put("id", "sort")
+
+      by_hand = %{"triggers" => [%{"type" => "manual"}]}
+      reads = &agent(Map.put(@asks, "prompt", &1))
+
+      assert [%{rule: "ai_outside_words"}] =
+               told([page, reads.("{{steps.page.output.body}}")], ctx, by_hand)
+
+      assert told([page, sort, reads.("A {{steps.sort.output.label}}")], ctx, by_hand) == []
+      assert told([reads.("{{input.text}}")], ctx, by_hand) == []
+      assert told([agent(Map.put(@asks, "tools", []))], ctx) == []
+    end
+  end
+
   describe "a start from outside and money" do
     defp unheld(steps, ctx, type, seen \\ %{}) do
       steps

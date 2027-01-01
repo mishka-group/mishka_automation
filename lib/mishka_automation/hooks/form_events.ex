@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Hooks.FormEvents do
   page, such as the contact form, find it by its words and read what the visitor typed under
   `input.values`, each under its field's name (`{{input.values.email}}`). `input.form` is the form's
   name and `input.page` the id of its page: the event is of every form of the site. A step that reads any other field is an error of the
-  Audit (`input_field`).
+  Audit (`input_field`). What a visitor typed is words from outside (`MishkaAutomation.Guard.Words`).
   """
 
   use MishkaInstaller.Event.Hook, event: "automation:trigger_events", initial: %{priority: 50}
@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Hooks.FormEvents do
     submitted = %{
       key: "page:form:submitted",
       label: gettext("Any form on a page is sent"),
-      fields: ["values", "form", "page"]
+      fields: ["values", "form", "page"],
+      words: :outside
     }
 
     {:reply, %{data | events: events ++ [submitted]}}
