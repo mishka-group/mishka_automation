@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Resources.Calculations.KnowledgeNoteFinds do
   How often search found each note on each of the last 14 days, the oldest first and today last, on its site's clock
   (`MishkaAutomation.KnowledgeNoteDay`): the small chart of a note card on Knowledge and the
   "Found" number of the Note page. A day nothing found it is 0. One query for every note of the
-  read, read as the system: the notes themselves were read as the person.
+  read, also when they are of several sites, read as the system: the notes themselves were read as the
+  person.
 
       calculate :finds, {:array, :integer}, MishkaAutomation.Resources.Calculations.KnowledgeNoteFinds
   """
@@ -33,22 +34,24 @@ defmodule MishkaAutomation.Resources.Calculations.KnowledgeNoteFinds do
   def calculate(records, _opts, context) do
     ids = Enum.map(records, & &1.id)
 
-    finds =
+    firsts =
       records
       |> Enum.map(&(context.tenant || &1.site_id))
       |> Enum.uniq()
-      |> Enum.flat_map(fn site_id ->
-        first = first(site_id)
+      |> Map.new(&{&1, first(&1)})
 
-        MishkaAutomation.KnowledgeNoteDay
-        |> Ash.Query.filter(note_id in ^ids and day >= ^first)
-        |> Ash.Query.select([:note_id, :day, :finds])
-        |> Ash.read!(tenant: site_id, authorize?: false)
-      end)
+    earliest = firsts |> Map.values() |> Enum.min(Date)
+
+    finds =
+      MishkaAutomation.KnowledgeNoteDay
+      |> Ash.Query.for_read(:engine_read, %{}, tenant: context.tenant, authorize?: false)
+      |> Ash.Query.filter(note_id in ^ids and day >= ^earliest)
+      |> Ash.Query.select([:note_id, :day, :finds])
+      |> Ash.read!(page: false)
       |> Map.new(&{{&1.note_id, &1.day}, &1.finds})
 
     Enum.map(records, fn note ->
-      first = first(context.tenant || note.site_id)
+      first = Map.fetch!(firsts, context.tenant || note.site_id)
       Enum.map(0..(@days - 1), &Map.get(finds, {note.id, Date.add(first, &1)}, 0))
     end)
   end

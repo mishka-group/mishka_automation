@@ -19,7 +19,7 @@ guide for a plugin's author is `docs/knowledge-plugins.md`.
   a test kit. A plugin developer never touches a model.
 - It works with no AI key (Postgres full text) and gets better when an embedder is set.
 - A search never answers a piece of a record its reader may not read. Scopes are site, project
-  and personal; a master reaches every site, one site at a time.
+  and personal; a master reaches every site, and all of them at once on All sites.
 - It is connected: MCP tools, Lua, a workflow step, later the AI step.
 - It is measured: an eval suite says how often the right note is found.
 - The pages are the design boards, built with mishka_gervaz, with real data.
@@ -585,8 +585,11 @@ system; the built-in one and a test-only reference store (`test/support`) both p
 One door, `MishkaAutomation.Knowledge.search/3`, as `Hub.Call.run/3` is for tools: the page, the
 step, the MCP tool and Lua all call it, so one place holds the rules, the log and the telemetry.
 
-1. **The reader.** The person, the site, and what a run adds. A master names one site; a search
-   never ranks across sites.
+1. **The reader.** The person, the site, and what a run adds. A run, a tool and a site admin search one
+   site. A master on All sites asks every site at once on Find by meaning (`Knowledge.Search.Everywhere`,
+   #448): the same arms and fusion over the pieces that master may read, one meaning arm for each
+   embedder model, since the vectors of two models cannot be compared (the three models with the most
+   vectors). The answer names the sites that were searched by words alone or not at all.
 2. **The filter, before ranking.** The memories the reader may read (one cached read), narrowed
    to the ones the step or the workflow picked; the scopes from the step out to the widest one
    allowed; pieces of fresh items only (an item that is `gone`, `stale`, `failed` or `skipped`

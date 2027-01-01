@@ -9,6 +9,9 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
   saved through `MishkaAutomation.Knowledge.Capture.start/4`. The answer is the capture,
   `capture`, whose five steps the page then follows.
 
+  A master on All sites picks the site it is kept on first (`site_id`); the capture, its note and a file
+  uploaded with it are that site's.
+
   A source's own check answers on the box it checks ("A link starts with https:// and names a
   site.", "Choose a file first.", "There is nothing to save yet.").
   """
@@ -19,6 +22,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Knowledge.Page.CaptureForm
   alias MishkaAutomation.Knowledge.Source
   alias MishkaAutomationWeb.{FormState, Pickers}
@@ -52,7 +56,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
 
       groups do
         group :capture do
-          fields [:source, :url, :text, :message, :media_id, :upload]
+          fields [:site_id, :source, :url, :text, :message, :media_id, :upload]
         end
       end
 
@@ -72,6 +76,20 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
       end
 
       fields do
+        field :site_id, :relation do
+          resource MishkaCmsCore.Runtime.Site
+          restricted true
+          show_on :create
+          display_field :name
+          search_field :name
+          mode :search
+          marks_dirty false
+
+          ui do
+            label &SiteField.label/0
+          end
+        end
+
         field :source, :segmented do
           default "link"
           options &CaptureForm.source_options/0
@@ -173,7 +191,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
     defaults [:read]
 
     create :save do
-      accept [:source, :url, :text, :message, :media_id]
+      accept [:site_id, :source, :url, :text, :message, :media_id]
       argument :upload, {:array, :map}
       manual MishkaAutomation.Knowledge.Page.CaptureForm.Save
     end
@@ -181,6 +199,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
 
   attributes do
     uuid_primary_key :id
+    attribute :site_id, :uuid, public?: true
 
     attribute :source, :string,
       allow_nil?: false,
@@ -279,8 +298,8 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
   @moduledoc """
   Saves `MishkaAutomation.Knowledge.Page.CaptureForm`: starts the capture of the picked source
   as the person on the page (`MishkaAutomation.Knowledge.Capture.start/4`). A refusal is put on
-  the box it is about. A link the person already reads a note of starts nothing: the answer's
-  `kept` names that note (`id`, `title`, `memory`, `url`), so the page offers Open it and Keep
+  the box it is about, and on Site while a master on All sites named none. A link the person already reads a note of starts nothing: the answer's
+  `kept` names that note (`id`, `site_id`, `title`, `memory`, `url`), so the page offers Open it and Keep
   another copy. While a capture of the person's runs or asks where it belongs, a Save starts
   nothing and is refused on the box ("Pick where it belongs first.", "It is being captured. One
   moment."), whatever sent it, so the one waiting can still be placed. Two reads before the
@@ -305,11 +324,23 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
 
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
+  alias MishkaAutomation.Helpers.FormSite
   alias MishkaAutomation.Knowledge.{Capture, Source}
+  alias MishkaAutomation.Scope
   alias MishkaCmsCore.Runtime.Media
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
+    case changeset |> Changeset.get_attribute(:site_id) |> FormSite.of(actor) do
+      {:ok, site_id} when is_binary(site_id) -> saved(changeset, Scope.on_site(actor, site_id))
+      _none -> {:error, InvalidAttribute.exception(field: :site_id, message: no_site(actor))}
+    end
+  end
+
+  defp no_site(%{site_id: nil}), do: gettext("Pick the site to keep it on.")
+  defp no_site(_site_person), do: gettext("It can only be kept on your own site.")
+
+  defp saved(changeset, actor) do
     source = Changeset.get_attribute(changeset, :source)
     input = input(changeset, source)
 
@@ -328,7 +359,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
   # One capture of the person's on the page at a time: while one runs or asks where it belongs, a
   # Save by any means (the button, Enter in the box) starts nothing, so the one waiting is never
   # left behind (`MishkaAutomation.Knowledge.Capture.current/2`).
-  defp free(%{site_id: site_id} = actor) when is_binary(site_id) do
+  defp free(%{site_id: site_id} = actor) do
     case Capture.current(actor, site_id) do
       nil -> :ok
       %{state: :asking} -> {:error, gettext("Pick where it belongs first.")}
@@ -336,15 +367,12 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
     end
   end
 
-  defp free(_actor), do: :ok
-
   # A link the person reads a note of already is not captured again at once: the page says so,
   # with Open it and Keep another copy (`MishkaAutomation.Knowledge.Capture.kept_link/4`).
-  defp kept("link", %{url: url}, %{site_id: site_id} = actor)
-       when is_binary(url) and is_binary(site_id) do
+  defp kept("link", %{url: url}, %{site_id: site_id} = actor) when is_binary(url) do
     case Capture.kept_link(url, actor, site_id, :any) do
       nil -> nil
-      note -> Map.put(note, :url, String.trim(url))
+      note -> Map.merge(note, %{url: String.trim(url), site_id: site_id})
     end
   end
 

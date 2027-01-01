@@ -24,6 +24,8 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeWaitingItems do
     features [:paginate]
   end
 
+  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Helpers, as: WebHelpers
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaAutomationWeb.Templates.KnowledgeMemoryPages
   alias MishkaCmsCoreWeb.TableTemplate
@@ -122,6 +124,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeWaitingItems do
     assigns =
       assigns
       |> assign(:new?, TableTemplate.just_arrived?(item))
+      |> assign(:site, WebHelpers.row_site(item, assigns.state))
       |> assign(:failed?, item.state == :failed)
       |> assign(:grid, @grid)
       |> assign(
@@ -140,7 +143,10 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeWaitingItems do
       data-testid="knowledge-waiting-item"
       data-state={@record.state}
     >
-      <span class="min-w-0 [overflow-wrap:anywhere]">{@record.title || gettext("An item")}</span>
+      <span class="min-w-0 [overflow-wrap:anywhere]">
+        {@record.title || gettext("An item")}
+        <Components.site_label :if={@site} name={@site} testid="knowledge-waiting-site" />
+      </span>
       <span class={(@failed? && "text-[#a23a52]") || "text-[#8a5a00]"}>
         {(@failed? && gettext("Failed")) || gettext("Waits")}
       </span>

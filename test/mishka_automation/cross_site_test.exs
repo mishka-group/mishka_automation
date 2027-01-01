@@ -1294,7 +1294,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       |> String.replace_prefix("master_get", "")
       |> String.trim_leading("_")
 
-    case Enum.find(reads(resource), &(Atom.to_string(&1.name) == twin)) do
+    case Enum.find(reads(resource), &(Atom.to_string(&1.name) == twin and not &1.get?)) do
       nil -> world.rows[resource]
       action -> Ash.read!(resource, action: action.name, tenant: world.site.id, authorize?: false)
     end

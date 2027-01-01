@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   @moduledoc """
   Knowledge (#39, #233, design board Knowledge) at
-  `/admin/dashboard/automation/knowledge?mem=&scope=&kind=&by=&q=&per=`: the second brain every
+  `/admin/dashboard/automation/knowledge?site=&mem=&scope=&kind=&by=&q=&per=`: the second brain every
   run can read. Its memories, five numbers, Find by meaning, the scopes from narrow to wide, the
   trail of replaced notes, the notes themselves and what runs read today.
 
@@ -18,7 +18,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   ## The address
 
-  The page owns its address (`MishkaCmsCoreWeb.Live.Admin.UrlNames`): `mem` (a memory card),
+  The page owns its address (`MishkaCmsCoreWeb.Live.Admin.UrlNames`): `site` (a master on All sites
+  narrows the page to one), `mem` (a memory card),
   `scope` (a ring), `kind` (`art`, `chat`, `file`, `les`), `by` (who added a note), `q` (Find by
   meaning's question) and `per` (how many notes show, 8, then 4 more at a time, at most 48).
   The notes' cards (`MishkaAutomation.KnowledgeNote`'s `:knowledge_notes`) and the memory cards
@@ -62,8 +63,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     * `?run=<id>` keeps the notes to those that run read (a run's "What it read"), with a chip
       that clears it.
 
-  A site admin sees their site; a master the site picked in the head (Knowledge is one site's: on
-  All sites the page asks for a site). Another site's notes are never read.
+  ## Whose notes
+
+  A site admin sees their site, and another site's notes are never read. A master sees the site picked in
+  the head, and on All sites every site's: each card, row and hit says its site, the numbers count them
+  all with the queries of one site (`MishkaAutomation.Scope.reading/3`), Find by meaning searches them all
+  (`MishkaAutomation.Knowledge.Search.Everywhere`), and the Site filter beside the head's buttons narrows
+  the page to one, which then is that site's page. Another person's own notes stay theirs, for a master
+  too. A window that adds something asks for the site, and what is done to a row is done on the row's site
+  (`MishkaAutomation.Scope.on_site/2`), whatever the browser sent.
 
   Live: it follows the site's notes, memories and searches (`MishkaAutomation.Topics.knowledge/1`):
   a new note or memory slides into its cards, a search of a run into Read by runs today, and the
@@ -75,7 +83,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   ## Test ids
 
   `automation-knowledge-page`, `knowledge-section-<key>`, `knowledge-head-<key>`,
-  `knowledge-pick-site`, `knowledge-memory-window`, `knowledge-memory-save`,
+  `knowledge-site` (the Site filter), `knowledge-memory-window`, `knowledge-memory-save`,
   `knowledge-note-window`, `knowledge-note-save`, `knowledge-system-drawer` (with
   `knowledge-system-drawer-<built-in|linked|store|plugin>`, `knowledge-system-pages`, `knowledge-system-notes`, `knowledge-system-plugin-note`,
   `knowledge-system-memory`, `knowledge-system-waiting`), `knowledge-capture-place-window`,
@@ -102,7 +110,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     Numbers,
     PageReads,
     Share,
-    Spaces,
     Systems
   }
 
@@ -113,15 +120,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     KnowledgeMemory,
     KnowledgeNote,
     KnowledgeSource,
+    Scope,
     Topics
   }
 
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Control.SitePick
   alias MishkaAutomationWeb.Knowledge.{Sections, ShareActions, SourceActions, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.RuntimePreview
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, PageParts, Panel, UrlNames, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -129,7 +139,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   alias Phoenix.LiveView.{AsyncResult, JS}
 
   @page MishkaAutomation.Events.knowledge_page()
-  @params ~w(mem scope kind by run q per)
+  @params ~w(site mem scope kind by run q per)
   @kinds NoteForm.kind_words()
   @memory_window "knowledge-memory-window"
   @note_window "knowledge-note-window"
@@ -149,6 +159,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     "admin:api:automation:knowledge:memory"
   ]
   @settings_area ["admin:dashboard:automation:settings"]
+  @shown_memories 50
   @write_area [
     "admin:dashboard:automation:knowledge:write",
     "admin:api:automation:knowledge:write"
@@ -162,6 +173,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     new_socket =
       socket
       |> assign(page_title: gettext("Knowledge"), reader: user, filters: %{}, started?: false)
+      |> assign(every_site?: is_nil(user.site_id), person: user)
       |> assign(numbers: AsyncResult.loading(), kinds: AsyncResult.loading())
       |> assign(trail: AsyncResult.loading(), find: AsyncResult.ok(nil))
       |> assign(evals: AsyncResult.loading(), evals_on?: Features.on?(:evals))
@@ -170,7 +182,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       |> assign(form_round: 0)
       |> assign(capture: AsyncResult.ok(nil), capture_error: nil, capture_round: 0)
       |> assign(capture_kept: nil, capture_source: "link")
-      |> assign(place_defaults: nil, source_drawer: nil, source_editing: nil)
+      |> assign(place_defaults: nil, placer: user, source_drawer: nil)
+      |> assign(source_editing: nil, source_editor: user)
       |> ShareActions.attach()
       |> assign(may: may(user), header_parts: PageParts.all(@page, :header_action, context))
       |> assign(sections: sections(context))
@@ -223,9 +236,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   def handle_params(params, uri, socket) do
     filters =
       params
-      |> Helpers.address(@params, ~w(mem by run))
+      |> Helpers.address(@params, ~w(site mem by run))
       |> Map.reject(fn {name, value} ->
-        value == "" or (name == "kind" and value not in @kinds)
+        value == "" or (name == "kind" and value not in @kinds) or
+          (name == "site" and not filterable?(socket, value))
       end)
 
     before = socket.assigns.filters
@@ -233,6 +247,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     new_socket =
       socket
       |> assign(filters: filters)
+      |> look_at(before["site"] != filters["site"])
       |> assign(notes_state: UrlNames.decode(filters, uri, KnowledgeNote, @notes))
       |> assign(
         memories_state:
@@ -245,10 +260,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     {:noreply, new_socket}
   end
 
+  # Only a master on All sites narrows the page to a site, and only to one there is.
+  defp filterable?(%{assigns: %{every_site?: every_site?}}, site_id),
+    do: every_site? and match?({:ok, _site}, SiteState.get(site_id))
+
+  # Who the page reads as: a master who narrowed it to a site is that site's admin from here on, in
+  # every read, table and window. What was read of the other sites is read again.
+  defp look_at(socket, false), do: socket
+
+  defp look_at(%{assigns: %{person: person, filters: filters}} = socket, true) do
+    reader = if site = filters["site"], do: Scope.on_site(person, site), else: person
+
+    socket
+    |> assign(reader: reader, started?: false, drawer: nil, source_drawer: nil)
+    |> assign(numbers: AsyncResult.loading(), kinds: AsyncResult.loading())
+    |> assign(trail: AsyncResult.loading(), find: AsyncResult.ok(nil))
+    |> assign(capture: AsyncResult.ok(nil), capture_error: nil, capture_kept: nil)
+    |> new_capture_form()
+  end
+
   defp read_first(%{assigns: %{started?: false}} = socket) do
-    case connected?(socket) and site_id(socket) != nil do
+    case connected?(socket) do
       true ->
-        socket |> assign(started?: true) |> read_blocks() |> read_kinds(true) |> read_capture()
+        socket
+        |> assign(started?: true)
+        |> read_blocks()
+        |> read_kinds(true)
+        |> read_capture()
+        |> read_find(true)
 
       false ->
         socket
@@ -267,11 +306,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     |> read_evals()
   end
 
+  # A suite is one site's, so All sites has no one result to show.
   defp read_evals(socket) do
     user = socket.assigns.reader
     site_id = site_id(socket)
 
-    case socket.assigns.evals_on? do
+    case socket.assigns.evals_on? and is_binary(site_id) do
       true -> Panel.read(socket, :evals, fn -> Eval.last_run(user, site_id) end)
       false -> socket
     end
@@ -347,7 +387,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   def handle_async(:capture_progress, {:exit, _reason}, socket), do: {:noreply, socket}
 
-  defp site_id(socket), do: socket.assigns.current_user.site_id
+  # The site the page shows: a person's own, the one a master picked or narrowed it to, nil for every site.
+  defp site_id(socket), do: socket.assigns.reader.site_id
+
+  defp on_site(socket, site_id), do: Scope.on_site(socket.assigns.reader, site_id)
 
   ## Presses
 
@@ -429,9 +472,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       )
       when is_binary(id) do
     new_socket =
-      socket
-      |> Windows.close(SourceActions.drawer_id())
-      |> open_source_form(id)
+      case SourceActions.read(socket, id) do
+        {:ok, source} ->
+          socket |> Windows.close(SourceActions.drawer_id()) |> open_source_form(source)
+
+        :error ->
+          Toast.push(socket, :warn, gettext("This source is gone."))
+      end
 
     {:noreply, new_socket}
   end
@@ -485,10 +532,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   def handle_event("knowledge_capture_again", _params, socket) do
     case socket.assigns.capture_kept do
-      %{url: url} ->
-        actor = socket.assigns.reader
-
-        case Capture.start("link", %{url: url}, actor, site_id: actor.site_id) do
+      %{url: url, site_id: site_id} ->
+        case Capture.start("link", %{url: url}, on_site(socket, site_id), site_id: site_id) do
           {:ok, capture} ->
             {:noreply,
              assign(socket,
@@ -507,7 +552,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   end
 
   def handle_event("knowledge_capture_remove", %{"id" => id}, socket) do
-    case Capture.dismiss(id, socket.assigns.reader, socket.assigns.current_user.site_id) do
+    case Capture.dismiss(id, socket.assigns.reader, site_id(socket)) do
       :ok -> {:noreply, socket}
       {:error, sentence} -> {:noreply, Toast.push(socket, :warn, sentence)}
     end
@@ -544,13 +589,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   end
 
   defp place(socket, capture, place) do
-    case Capture.place(capture, String.to_existing_atom(place), socket.assigns.reader) do
+    placer = on_site(socket, capture.site_id)
+
+    case Capture.place(capture, String.to_existing_atom(place), placer) do
       {:ok, placed} ->
         placed(socket, placed)
 
       {:error, :choose} ->
         socket
-        |> assign(place_defaults: %{capture_id: capture.id, place: place})
+        |> assign(place_defaults: %{capture_id: capture.id, place: place}, placer: placer)
         |> update(:form_round, &(&1 + 1))
         |> Windows.open(@place_window)
 
@@ -563,7 +610,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   end
 
   defp cancel(socket, capture) do
-    case Capture.cancel(capture, socket.assigns.reader) do
+    case Capture.cancel(capture, on_site(socket, capture.site_id)) do
       {:ok, cancelled} ->
         socket
         |> answered()
@@ -637,9 +684,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   defp placed_text(%{title: title}),
     do: gettext("\"{$title}\" is kept for you alone.", title: title)
 
-  defp open_source_form(socket, id) do
+  defp open_source_form(socket, source) do
+    editor = if source, do: on_site(socket, source.site_id), else: socket.assigns.reader
+
     socket
-    |> assign(source_editing: id)
+    |> assign(source_editing: source && source.id, source_editor: editor)
     |> update(:form_round, &(&1 + 1))
     |> Windows.open(@source_window)
   end
@@ -676,7 +725,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   end
 
   def handle_info({:form_saved, :create, %KnowledgeNote{} = note}, socket) do
-    reader = socket.assigns.current_user
+    reader = on_site(socket, note.site_id)
     request = note |> Ash.load!(:open_share_id, authorize?: false) |> NotePage.open_share(reader)
 
     new_socket =
@@ -715,6 +764,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
     {:noreply, new_socket}
   end
+
+  def handle_info({:site_picked, site_id}, socket),
+    do:
+      {:noreply,
+       patch(socket, %{
+         "site" => site_id,
+         "mem" => nil,
+         "by" => nil,
+         "run" => nil,
+         "per" => nil
+       })}
 
   def handle_info({:toast_undo, {:knowledge_source_back, id}}, socket),
     do: {:noreply, SourceActions.bring_back(socket, id)}
@@ -759,6 +819,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   def handle_info({:form_cancelled, KnowledgeSource}, socket),
     do: {:noreply, socket |> assign(source_editing: nil) |> Windows.close(@source_window)}
+
+  # A change of another site than the one the page shows.
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          topic: "automation:" <> _topic,
+          payload: %{data: %{site_id: of}}
+        },
+        %{assigns: %{reader: %{site_id: site_id}}} = socket
+      )
+      when is_binary(site_id) and is_binary(of) and of != site_id,
+      do: {:noreply, socket}
 
   def handle_info(
         %Phoenix.Socket.Broadcast{
@@ -867,12 +938,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       assigns
       |> assign(:context, %{
         actor: assigns.reader,
-        site_id: assigns.current_user.site_id,
+        site_id: assigns.reader.site_id,
         numbers: assigns.numbers,
         kinds: assigns.kinds,
         trail: assigns.trail,
         find: assigns.find,
-        meaning?: assigns.reader.site_id != nil and Spaces.live(assigns.reader.site_id) != nil,
+        meaning?: Numbers.meaning?(assigns.reader.site_id, numbers_of(assigns.numbers)),
         filters: assigns.filters,
         memory_name: memory_name(assigns.kinds),
         memory: memory(assigns.kinds),
@@ -912,10 +983,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           )}
         </:sub>
         <:actions>
-          <.evals_pill :if={@evals_on? and is_binary(@current_user.site_id)} evals={@evals} />
+          <.live_component
+            :if={@every_site?}
+            module={SitePick}
+            id="knowledge-site"
+            current_user={@person}
+            chosen={@filters["site"] || "all"}
+            told
+            testid="knowledge-site"
+          />
+          <.evals_pill :if={@evals_on? and is_binary(@reader.site_id)} evals={@evals} />
           <Components.action_button
             :for={part <- @header_parts}
-            :if={is_binary(@current_user.site_id) and not read_only?(part, @context.memory)}
+            :if={not read_only?(part, @context.memory)}
             variant={(Map.get(part, :tone) == :secondary && :secondary) || :primary}
             icon={part.icon}
             phx-click={"head_" <> part.key}
@@ -930,50 +1010,42 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         </:actions>
       </Components.page_head>
 
-      <Components.banner :if={is_nil(@current_user.site_id)} tone={:info} testid="knowledge-pick-site">
-        {gettext(
-          "Knowledge is one site's. Pick a site in the head to see its memories and notes, and to add to them."
-        )}
-      </Components.banner>
+      <.part_box :for={part <- Map.get(@areas, "top", [])} part={part} context={@context} />
 
-      <%= if @current_user.site_id do %>
-        <.part_box :for={part <- Map.get(@areas, "top", [])} part={part} context={@context} />
-
+      <div
+        :if={Map.get(@areas, "pair", []) != []}
+        class="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] items-stretch gap-4 max-[1100px]:grid-cols-1"
+      >
         <div
-          :if={Map.get(@areas, "pair", []) != []}
-          class="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] items-stretch gap-4 max-[1100px]:grid-cols-1"
+          :for={part <- Map.get(@areas, "pair", [])}
+          class={[
+            "min-w-0 [&>div]:h-full",
+            length(Map.get(@areas, "pair", [])) == 1 && "col-span-full"
+          ]}
         >
-          <div
-            :for={part <- Map.get(@areas, "pair", [])}
-            class={[
-              "min-w-0 [&>div]:h-full",
-              length(Map.get(@areas, "pair", [])) == 1 && "col-span-full"
-            ]}
-          >
-            <.part_box part={part} context={@context} />
-          </div>
+          <.part_box part={part} context={@context} />
         </div>
+      </div>
 
-        <div class="grid grid-cols-[340px_minmax(0,1fr)] items-start gap-4 max-[1100px]:grid-cols-1">
-          <div class="flex min-w-0 flex-col gap-4 max-[1100px]:order-2">
-            <.part_box :for={part <- Map.get(@areas, "side", [])} part={part} context={@context} />
-          </div>
-          <div class="flex min-w-0 flex-col gap-4">
-            <.part_box :for={part <- Map.get(@areas, "main", [])} part={part} context={@context} />
-          </div>
+      <div class="grid grid-cols-[340px_minmax(0,1fr)] items-start gap-4 max-[1100px]:grid-cols-1">
+        <div class="flex min-w-0 flex-col gap-4 max-[1100px]:order-2">
+          <.part_box :for={part <- Map.get(@areas, "side", [])} part={part} context={@context} />
         </div>
-
-        <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-4 max-[1100px]:grid-cols-1">
-          <div
-            :for={part <- Map.get(@areas, "foot", [])}
-            class={["min-w-0", length(Map.get(@areas, "foot", [])) == 1 && "col-span-full"]}
-          >
-            <.part_box part={part} context={@context} />
-          </div>
+        <div class="flex min-w-0 flex-col gap-4">
+          <.part_box :for={part <- Map.get(@areas, "main", [])} part={part} context={@context} />
         </div>
+      </div>
 
-        <.part_box :for={part <- Map.get(@areas, "other", [])} part={part} context={@context} />
-      <% end %>
+      <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-4 max-[1100px]:grid-cols-1">
+        <div
+          :for={part <- Map.get(@areas, "foot", [])}
+          class={["min-w-0", length(Map.get(@areas, "foot", [])) == 1 && "col-span-full"]}
+        >
+          <.part_box part={part} context={@context} />
+        </div>
+      </div>
+
+      <.part_box :for={part <- Map.get(@areas, "other", [])} part={part} context={@context} />
 
       <UIAdapter.window
         id={memory_window()}
@@ -984,12 +1056,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         class="sm:w-[min(760px,calc(100vw-48px))]"
       >
         <.live_component
-          :if={@current_user.site_id && @may.memory?}
+          :if={@may.memory?}
           module={MishkaGervaz.Form.Web.Live}
           id={"knowledge-memory-form-#{@form_round}"}
           resource={KnowledgeMemory}
           current_user={@reader}
-          defaults={%{site_id: @current_user.site_id}}
+          defaults={site_default(@reader.site_id)}
           navigation={:free}
           submit={:external}
           notify_dirty
@@ -1019,18 +1091,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         class="group/note sm:w-[min(760px,calc(100vw-48px))]"
       >
         <.live_component
-          :if={@current_user.site_id && @may.write?}
+          :if={@may.write?}
           module={MishkaGervaz.Form.Web.Live}
           id={"knowledge-note-form-#{@form_round}"}
           resource={KnowledgeNote}
           current_user={@reader}
-          defaults={note_defaults(@current_user.site_id, @filters)}
+          defaults={note_defaults(@reader.site_id, @filters["mem"], @context.memory)}
           navigation={:free}
           submit={:external}
           notify_dirty
         />
         <p
-          :if={@current_user.site_id && @may.write? && CaptureForm.uploads?(@reader)}
+          :if={@may.write? && CaptureForm.uploads?(@reader)}
           class="mt-3 hidden text-[12.5px] font-medium text-[#6f6d68] group-has-[[data-step=what]:not([hidden])_input[value=file]:checked]/note:block"
           data-testid="knowledge-note-upload"
         >
@@ -1071,7 +1143,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           module={MishkaGervaz.Form.Web.Live}
           id={"knowledge-capture-place-form-#{@form_round}"}
           resource={CapturePlaceForm}
-          current_user={@reader}
+          current_user={@placer}
           defaults={@place_defaults}
           navigation={:free}
           submit={:external}
@@ -1143,13 +1215,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         class="sm:w-[min(760px,calc(100vw-48px))]"
       >
         <.live_component
-          :if={@current_user.site_id && @may.write?}
+          :if={@may.write?}
           module={MishkaGervaz.Form.Web.Live}
           id={"knowledge-source-form-#{@form_round}"}
           resource={KnowledgeSource}
-          current_user={@reader}
+          current_user={@source_editor}
           record_id={@source_editing}
-          defaults={%{site_id: @current_user.site_id}}
+          defaults={site_default(@source_editor.site_id)}
           navigation={:free}
           submit={:external}
           notify_dirty
@@ -1178,6 +1250,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           :if={@source_drawer}
           drawer={@source_drawer}
           settings?={@may.settings?}
+          every_site?={is_nil(@reader.site_id)}
         />
         <:footer>
           <SourceActions.drawer_actions :if={@source_drawer} drawer={@source_drawer} />
@@ -1191,6 +1264,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     """
   end
 
+  defp shown_memories, do: @shown_memories
   defp memory_window, do: @memory_window
   defp note_window, do: @note_window
   defp drawer_id, do: @drawer
@@ -1255,11 +1329,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   defp read_only?(%{key: "automation.knowledge.add_note"}, %{system: %{linked: true}}), do: true
   defp read_only?(_part, _memory), do: false
 
-  # A new note starts in the memory the cards are kept to, when the person picked one.
-  defp note_defaults(site_id, %{"mem" => memory_id}),
+  # A form starts on the site the page shows; on All sites the person picks it in the form.
+  defp site_default(nil), do: %{}
+  defp site_default(site_id), do: %{site_id: site_id}
+
+  # A new note starts in the memory the cards are kept to, when the person picked one, and so on its site.
+  defp note_defaults(_site_id, memory_id, %{site_id: site_id}) when is_binary(memory_id),
     do: %{site_id: site_id, memory_id: memory_id}
 
-  defp note_defaults(site_id, _filters), do: %{site_id: site_id}
+  defp note_defaults(site_id, _memory_id, _memory), do: site_default(site_id)
 
   attr(:part, PageParts.Part, required: true)
   attr(:context, :map, required: true)
@@ -1365,6 +1443,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     <div class="flex flex-col gap-4" data-testid="knowledge-system-drawer-store">
       <div class="flex flex-wrap gap-1.5">
         <span
+          :if={length(@memories) < shown_memories()}
           class="rounded-[20px] bg-[#f2f1fc] px-2.5 py-[3px] text-[10.5px] font-bold text-[#4f4bcc]"
           data-testid="knowledge-system-notes"
         >
@@ -1395,11 +1474,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           >
             <span class="mt-[5px] size-2 flex-none rounded-full bg-[#1f9d6b]"></span>
             <span>
-              <span class="block text-[12.5px] font-bold text-[#17161a]">{memory.name}</span>
+              <span class="block text-[12.5px] font-bold text-[#17161a]">
+                {memory.name}
+                <Components.site_label
+                  :if={is_nil(@reader.site_id) && Words.site_name(memory.site_id)}
+                  name={Words.site_name(memory.site_id)}
+                  testid="knowledge-system-memory-site"
+                />
+              </span>
               <span class="block text-[11.5px] font-medium text-[#6f6d68]">
                 {Words.memory_kind_text(memory.kind)} · {Words.notes(memory.notes_count || 0)}
               </span>
             </span>
+          </li>
+          <li
+            :if={length(@memories) == shown_memories()}
+            class="text-[12px] font-medium text-[#6f6d68]"
+            data-testid="knowledge-system-more-memories"
+          >
+            {gettext("These are the first {$count}, by name.", count: shown_memories())}
           </li>
           <li :if={@memories == []} class="text-[12px] font-medium text-[#6f6d68]">
             {gettext(
@@ -1417,6 +1510,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     <div class="flex flex-col gap-4" data-testid="knowledge-system-drawer-linked">
       <div class="flex flex-wrap gap-1.5">
         <span
+          :if={length(@memories) < shown_memories()}
           class="rounded-[20px] bg-[#f2f1fc] px-2.5 py-[3px] text-[10.5px] font-bold text-[#4f4bcc]"
           data-testid="knowledge-system-pages"
         >
@@ -1445,11 +1539,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           >
             <span class="mt-[5px] size-2 flex-none rounded-full bg-[#1f9d6b]"></span>
             <span>
-              <span class="block text-[12.5px] font-bold text-[#17161a]">{memory.name}</span>
+              <span class="block text-[12.5px] font-bold text-[#17161a]">
+                {memory.name}
+                <Components.site_label
+                  :if={is_nil(@reader.site_id) && Words.site_name(memory.site_id)}
+                  name={Words.site_name(memory.site_id)}
+                  testid="knowledge-system-memory-site"
+                />
+              </span>
               <span class="block text-[11.5px] font-medium text-[#6f6d68]">
                 {Words.memory_kind_text(memory.kind)} · {Words.pages(memory.pages_count)}
               </span>
             </span>
+          </li>
+          <li
+            :if={length(@memories) == shown_memories()}
+            class="text-[12px] font-medium text-[#6f6d68]"
+            data-testid="knowledge-system-more-memories"
+          >
+            {gettext("These are the first {$count}, by name.", count: shown_memories())}
           </li>
           <li :if={@memories == []} class="text-[12px] font-medium text-[#6f6d68]">
             {gettext("No memory of this site reads it yet. Pick it as the system of a new memory.")}
@@ -1467,7 +1575,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     assigns =
       assign(assigns,
         numbers: numbers,
-        space: assigns.reader.site_id && Spaces.live(assigns.reader.site_id),
+        models: numbers && Numbers.models(assigns.reader.site_id, numbers.pieces),
         bytes: assigns.size.ok? && assigns.size.result
       )
 
@@ -1502,7 +1610,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         <dl class="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5 text-[12.5px]">
           <dt class="font-medium text-[#6f6d68]">{gettext("Model for embeddings")}</dt>
           <dd class="m-0 font-semibold text-[#17161a]" data-testid="knowledge-system-model">
-            {(@space && @space.model) || gettext("none, search is by words")}
+            {(@models == [] && gettext("none, search is by words")) || Enum.join(@models, ", ")}
           </dd>
           <dt class="font-medium text-[#6f6d68]">{gettext("Embedded")}</dt>
           <dd class="m-0 font-semibold text-[#17161a]" data-testid="knowledge-system-embedded">
@@ -1522,6 +1630,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
             <span :if={!@bytes} class="mk-skel inline-block h-3 w-12 rounded"></span>
           </dd>
         </dl>
+        <Components.drawer_note
+          :if={(@numbers.pieces[:failing] || 0) > 0}
+          tone={:warn}
+          testid="knowledge-system-failing"
+        >
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{On 1 site nothing new is embedded now. Narrow the page to it to read why; the model is in Settings, under Knowledge.}}\n* {{On {$count} sites nothing new is embedded now. Narrow the page to one to read why; the model is in Settings, under Knowledge.}}",
+            count: @numbers.pieces.failing
+          )}
+        </Components.drawer_note>
         <Components.drawer_note
           :if={@numbers.pieces[:failure]}
           tone={:warn}
@@ -1622,29 +1740,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     """
   end
 
-  # The memories of the site picked that read the linked system of the drawer, each with its pages,
-  # as the person may read them. One query, when the drawer opens.
-  defp linked_memories(%{site_id: site_id} = reader, %{linked: true, key: key})
-       when is_binary(site_id) do
-    KnowledgeMemory
-    |> Ash.Query.filter(system == ^key)
-    |> Ash.Query.select([:id, :name, :kind, :system])
-    |> Ash.Query.load(:pages_count)
-    |> Ash.Query.sort(name: :asc)
-    |> Ash.read!(actor: reader, tenant: site_id)
-  end
+  # The first 50 memories that read the system of the drawer, on the page's site or on every site, each
+  # with its pages or its notes, as the person may read them. One query, when the drawer opens.
+  defp linked_memories(reader, %{linked: true, key: key}),
+    do: memories_on(reader, key, :pages_count)
 
-  defp linked_memories(%{site_id: site_id} = reader, %{plugin: true, key: key})
-       when is_binary(site_id) do
-    KnowledgeMemory
-    |> Ash.Query.filter(system == ^key)
-    |> Ash.Query.select([:id, :name, :kind, :system])
-    |> Ash.Query.load(:notes_count)
-    |> Ash.Query.sort(name: :asc)
-    |> Ash.read!(actor: reader, tenant: site_id)
-  end
+  defp linked_memories(reader, %{plugin: true, key: key}),
+    do: memories_on(reader, key, :notes_count)
 
   defp linked_memories(_reader, _drawer), do: []
+
+  defp memories_on(reader, key, count) do
+    KnowledgeMemory
+    |> Scope.reading(reader, reader.site_id)
+    |> Ash.Query.filter(system == ^key)
+    |> Ash.Query.select([:id, :site_id, :name, :kind, :system])
+    |> Ash.Query.load(count)
+    |> Ash.Query.sort(name: :asc, id: :asc)
+    |> Ash.Query.limit(@shown_memories)
+    |> Ash.read!(page: false)
+  end
 
   defp plugged_note([]),
     do:

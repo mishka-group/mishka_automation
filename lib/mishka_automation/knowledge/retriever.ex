@@ -101,9 +101,10 @@ defmodule MishkaAutomation.Knowledge.Retriever do
       `hnsw.iterative_scan = relaxed_order`, so an index scan that a filter leaves short reads on,
       until it saw `hnsw.max_scan_tuples` vectors (20,000), whosever they are.
 
-  Three round trips: the transaction's start, one `set_config` of all three, its end.
+  With no site (a master's search of every site) the candidates are what every site has unless it set its
+  own. Three round trips: the transaction's start, one `set_config` of all three, its end.
   """
-  @spec planned(String.t(), (-> result)) :: result when result: term()
+  @spec planned(String.t() | nil, (-> result)) :: result when result: term()
   def planned(site_id, fun) do
     repo = Application.fetch_env!(:mishka_cms_core, :repo)
 

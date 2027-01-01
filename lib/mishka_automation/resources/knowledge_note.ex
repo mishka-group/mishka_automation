@@ -157,7 +157,7 @@ defmodule MishkaAutomation.KnowledgeNote do
   end
 
   archive do
-    exclude_read_actions([:engine_read, :with_archived, :of_version])
+    exclude_read_actions([:engine_read, :with_archived, :master_with_archived, :of_version])
     exclude_destroy_actions([:purge])
   end
 
@@ -266,6 +266,13 @@ defmodule MishkaAutomation.KnowledgeNote do
 
   actions do
     defaults [:read]
+
+    read :master_read do
+      description "The notes of every site a master may read: never another person's own."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
 
     read :list do
       description "The notes of the person's own site they may read, the last changed first, a page at a time; of one memory when it is named."
@@ -647,9 +654,9 @@ defmodule MishkaAutomation.KnowledgeNote do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:knowledge_note"
 
-    publish_all :create, [:site_id, "changed"]
-    publish_all :update, [:site_id, "changed"]
-    publish_all :destroy, [:site_id, "changed"]
+    publish_all :create, [[nil, :site_id], "changed"]
+    publish_all :update, [[nil, :site_id], "changed"]
+    publish_all :destroy, [[nil, :site_id], "changed"]
   end
 
   changes do
@@ -903,11 +910,13 @@ defmodule MishkaAutomation.KnowledgeNote do
   aggregates do
     first :memory_name, :memory, :name do
       public? true
+      multitenancy :bypass
       description "The name of the memory it is kept in, as `knowledge.save`'s answer names it."
     end
 
     first :open_share_id, :share_requests, :id do
       public? true
+      multitenancy :bypass
       authorize? false
       filter expr(state == :open and (owner_asked == true or note.scope != :personal))
 
@@ -916,6 +925,7 @@ defmodule MishkaAutomation.KnowledgeNote do
 
     count :runs_read, :reads do
       public? true
+      multitenancy :bypass
       field :run_id
       uniq? true
       filter expr(outcome == :read)
@@ -924,6 +934,7 @@ defmodule MishkaAutomation.KnowledgeNote do
 
     count :runs_read_month, :reads do
       public? true
+      multitenancy :bypass
       field :run_id
       uniq? true
       filter expr(outcome == :read and inserted_at >= ago(30, :day))

@@ -120,14 +120,14 @@ defmodule MishkaAutomation.Knowledge.EmbeddingTest do
       index!(ctx.site)
       [piece] = pieces(late)
 
-      assert Embedding.piece_states(ctx.site.id, [piece.id]) == %{piece.id => :waiting}
+      assert Embedding.piece_states([{ctx.site.id, piece.id}]) == %{piece.id => :waiting}
 
       result = search(ctx.admin, "parcels mondays")
       assert_found(result, late)
       assert %{share: %{words: 1.0}} = Enum.find(result.hits, &(&1.note_id == late.id))
 
       embed!(ctx.site)
-      assert Embedding.piece_states(ctx.site.id, [piece.id]) == %{piece.id => :embedded}
+      assert Embedding.piece_states([{ctx.site.id, piece.id}]) == %{piece.id => :embedded}
     end
 
     test "a site with no embedder searches by words alone", ctx do
@@ -144,7 +144,7 @@ defmodule MishkaAutomation.Knowledge.EmbeddingTest do
       result = search(ctx.admin, "refund days")
       assert result.mode == :words and result.arms == ["words"]
       assert_found(result, note)
-      assert Embedding.piece_states(ctx.site.id, [piece.id]) == %{piece.id => :words}
+      assert Embedding.piece_states([{ctx.site.id, piece.id}]) == %{piece.id => :words}
       assert %{mode: :words, live: nil, building: nil, pieces: 1} = Embedding.status(ctx.site.id)
     end
 

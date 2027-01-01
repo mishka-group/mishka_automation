@@ -186,6 +186,13 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
   actions do
     defaults [:read]
 
+    read :master_read do
+      description "The share requests of every site, for a master."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
     read :engine_read do
       description "The trigger's read: every site's requests when no tenant is given (its scheduler), one site's when it is (its worker)."
       multitenancy :allow_global
@@ -357,8 +364,8 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:knowledge_share"
 
-    publish_all :create, [:site_id, "changed"]
-    publish_all :update, [:site_id, "changed"]
+    publish_all :create, [[nil, :site_id], "changed"]
+    publish_all :update, [[nil, :site_id], "changed"]
   end
 
   multitenancy do
@@ -558,26 +565,31 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
   aggregates do
     first :title_of_note, :note, :title do
       public? false
+      multitenancy :bypass
       authorize? false
     end
 
     first :note_owner_id, :note, :owner_id do
       public? true
+      multitenancy :bypass
       authorize? false
     end
 
     first :note_scope, :note, :scope do
       public? true
+      multitenancy :bypass
       authorize? false
     end
 
     first :note_project_name, [:note, :project], :name do
       public? true
+      multitenancy :bypass
       authorize? false
     end
 
     first :to_memory_name, :to_memory, :name do
       public? true
+      multitenancy :bypass
       authorize? false
     end
   end

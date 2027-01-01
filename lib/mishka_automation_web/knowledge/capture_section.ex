@@ -45,7 +45,8 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   alias MishkaAutomation.Html
   alias MishkaAutomation.Knowledge.{Capture, Share}
   alias MishkaAutomation.Knowledge.Page.CaptureForm
-  alias MishkaAutomationWeb.Knowledge.Words
+  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Knowledge.{Sections, Words}
   alias MishkaGervaz.UIAdapters.Tailwind
 
   @h2 "m-0 text-[15px] font-semibold tracking-[-0.01em] text-[#17161a]"
@@ -112,7 +113,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
             id={"knowledge-capture-form-#{@round}"}
             resource={CaptureForm}
             current_user={@context.actor}
-            defaults={%{source: @source}}
+            defaults={capture_defaults(@source, @context.site_id)}
             navigation={:free}
             submit={:external}
             notify_dirty
@@ -218,6 +219,11 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
         <div class="text-[12.5px] font-bold text-[#17161a]">
           {gettext("Where does \"{$title}\" belong?", title: @under_way.title)}
         </div>
+        <Components.site_label
+          :if={is_nil(@context.site_id) && Words.site_name(@under_way.site_id)}
+          name={Words.site_name(@under_way.site_id)}
+          testid="knowledge-capture-site"
+        />
         <div class={[sub(), "mt-0.5 text-[11.5px]"]}>
           <span data-testid="knowledge-capture-told">
             {Capture.told(@under_way, progress(@under_way))}
@@ -257,7 +263,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
       <div class="mt-[7px]">
         <.live_component
           module={MishkaGervaz.Table.Web.Live}
-          id="knowledge-captures-table"
+          id={Sections.table_id("knowledge-captures-table", @context)}
           resource={MishkaAutomation.KnowledgeCapture}
           current_user={@context.actor}
         />
@@ -277,7 +283,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
       <div class="mt-[7px]">
         <.live_component
           module={MishkaGervaz.Table.Web.Live}
-          id="knowledge-sources-table"
+          id={Sections.table_id("knowledge-sources-table", @context)}
           resource={MishkaAutomation.KnowledgeSource}
           current_user={@context.actor}
         />
@@ -285,6 +291,9 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
     </section>
     """
   end
+
+  defp capture_defaults(source, nil), do: %{source: source}
+  defp capture_defaults(source, site_id), do: %{source: source, site_id: site_id}
 
   attr(:under_way, :any, required: true)
   attr(:asking?, :boolean, required: true)

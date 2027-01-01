@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   of one site's pieces that have no vector in the space, embedded by the space's embedder
   (`MishkaAutomation.Knowledge.Embedder`) and kept (`MishkaAutomation.KnowledgeVector`), and
   then the next batch queued while pieces wait. It also answers what a page shows of a site's
-  embeddings (`status/1`, `piece_states/2`) and what a start would cost (`estimate/4`).
+  embeddings (`status/1`, `piece_states/1`) and what a start would cost (`estimate/4`).
 
   ## One batch
 
@@ -600,25 +600,43 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   end
 
   @doc """
-  Whether each of `piece_ids` of `site_id` has its vector in the live space: `:embedded` or
-  `:waiting`, or `:words` for every piece when the site has no live space. One query.
+  Whether each of `pieces`, `{site_id, piece_id}`, has its vector in its site's live space:
+  `:embedded` or `:waiting`, or `:words` where the site has no live space. One query, for pieces of one
+  site, and one more for pieces of several.
   """
-  @spec piece_states(String.t(), [String.t()]) :: %{String.t() => :embedded | :waiting | :words}
-  def piece_states(site_id, piece_ids) do
-    case Spaces.live(site_id) do
-      nil ->
-        Map.new(piece_ids, &{&1, :words})
+  @spec piece_states([{String.t(), String.t()}]) :: %{
+          String.t() => :embedded | :waiting | :words
+        }
+  def piece_states(pieces) do
+    site_ids = pieces |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+    spaces = live_of(site_ids)
+    embedded = embedded_of(pieces, for({_site_id, %{id: id}} <- spaces, do: id), site_ids)
 
-      space ->
-        embedded =
-          KnowledgeVector
-          |> Ash.Query.filter(space_id == ^space.id and piece_id in ^piece_ids)
-          |> Ash.Query.select([:piece_id])
-          |> Ash.read!(tenant: site_id, authorize?: false)
-          |> MapSet.new(& &1.piece_id)
+    Map.new(pieces, fn {site_id, piece_id} ->
+      cond do
+        is_nil(spaces[site_id]) -> {piece_id, :words}
+        MapSet.member?(embedded, piece_id) -> {piece_id, :embedded}
+        true -> {piece_id, :waiting}
+      end
+    end)
+  end
 
-        Map.new(piece_ids, &{&1, if(MapSet.member?(embedded, &1), do: :embedded, else: :waiting)})
-    end
+  defp live_of([site_id]), do: %{site_id => Spaces.live(site_id)}
+  defp live_of([]), do: %{}
+  defp live_of(_several), do: Map.new(Spaces.every_live(), &{&1.site_id, &1})
+
+  defp embedded_of(_pieces, [], _site_ids), do: MapSet.new()
+
+  defp embedded_of(pieces, space_ids, site_ids) do
+    piece_ids = Enum.map(pieces, &elem(&1, 1))
+    tenant = if match?([_one], site_ids), do: hd(site_ids)
+
+    KnowledgeVector
+    |> Ash.Query.for_read(:engine_read, %{}, tenant: tenant, authorize?: false)
+    |> Ash.Query.filter(space_id in ^space_ids and piece_id in ^piece_ids)
+    |> Ash.Query.select([:piece_id])
+    |> Ash.read!(page: false)
+    |> MapSet.new(& &1.piece_id)
   end
 
   @doc """

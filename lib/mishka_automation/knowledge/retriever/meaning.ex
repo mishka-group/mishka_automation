@@ -87,20 +87,42 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
     with %{} = space <- options[:space] || Spaces.live(reader.site_id),
          {:ok, vector} <- options[:vector] || vector(space, question.text, Reader.who(reader)),
          own = apart(vector, Spaces.plain(space)),
-         {:ok, ranked} <- found(base, space, own, reader, limit, options[:widest] || :site) do
-      background = background(vector, Spaces.centre(space))
+         path = path(space, reader, options[:widest] || :site),
+         {:ok, ranked} <- found(path, base, room(space, reader), own, limit) do
       floor = SiteLimits.knowledge_meaning_floor(reader.site_id)
-
-      pieces =
-        for {piece, similarity} <- ranked,
-            strength = strength(similarity, background),
-            strength >= floor,
-            do: Ash.Resource.put_metadata(piece, :strength, strength)
-
-      {:ok, %{pieces: pieces, looked_in: nil}}
+      background = background(vector, Spaces.centre(space))
+      {:ok, %{pieces: strong(ranked, background, fn _piece -> floor end), looked_in: nil}}
     else
       nil -> {:ok, %{pieces: [], looked_in: nil}}
       {:error, error} -> {:error, error}
+    end
+  end
+
+  defp strong(ranked, background, floor) do
+    for {piece, similarity} <- ranked,
+        strength = strength(similarity, background),
+        strength >= floor.(piece),
+        do: Ash.Resource.put_metadata(piece, :strength, strength)
+  end
+
+  @doc """
+  The same over the live spaces of several sites, `spaces`, all of one model, for a master's search of
+  every site (`MishkaAutomation.Knowledge.Search.Everywhere`): their vectors are one room, so a
+  piece's closeness means the same whichever site it is of, and it is measured against the centre of
+  them all. `base` reads every site's pieces as `master`, each with its `site_id`: a piece has to be as
+  close as its own site asks. As many queries whatever the number of spaces.
+  """
+  @spec across(Ash.Query.t(), [map(), ...], [float()], map(), pos_integer()) ::
+          {:ok, Retriever.answer()} | {:error, term()}
+  def across(base, [space | _others] = spaces, vector, master, limit) do
+    whole = %{space | embedded: Enum.sum_by(spaces, & &1.embedded)}
+    own = apart(vector, Spaces.plain(whole))
+    path = if large?(whole), do: :index, else: :exact
+
+    with {:ok, ranked} <- found(path, base, room(spaces, master), own, limit) do
+      background = background(vector, Spaces.centre(spaces))
+      floor = &SiteLimits.knowledge_meaning_floor(&1.site_id)
+      {:ok, %{pieces: strong(ranked, background, floor), looked_in: nil}}
     end
   end
 
@@ -114,11 +136,14 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
   """
   @spec path(map(), Reader.t(), atom()) :: :index | :exact
   def path(space, reader, widest \\ :site) do
-    if KnowledgeVector.indexed?(space.dimensions) and (space.embedded || 0) > @exact_up_to and
+    if large?(space) and
          (not Reader.in_run?(reader) or widest in [:project, :site]),
        do: :index,
        else: :exact
   end
+
+  defp large?(space),
+    do: KnowledgeVector.indexed?(space.dimensions) and (space.embedded || 0) > @exact_up_to
 
   @doc """
   The strength of a piece at cosine `similarity` to a question whose similarity to an average
@@ -181,19 +206,42 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
   @spec exact_up_to() :: pos_integer()
   def exact_up_to, do: @exact_up_to
 
-  defp found(base, space, vector, reader, limit, widest) do
-    case path(space, reader, widest) do
-      :exact -> sorted(base, space, vector, reader, limit)
-      :index -> indexed(base, space, vector, reader, limit)
-    end
+  # What is ranked: the vectors of one site's space, or of several sites' spaces of one model.
+  defp room(%{dimensions: dimensions} = space, %Reader{site_id: site_id}) do
+    %{
+      dimensions: dimensions,
+      ef_search: SiteLimits.knowledge_ef_search(site_id),
+      vectors:
+        KnowledgeVector
+        |> Ash.Query.for_read(:read, %{}, authorize?: false, tenant: site_id)
+        |> Ash.Query.filter(
+          site_id == ^site_id and space_id == ^space.id and dimensions == ^dimensions
+        )
+    }
   end
+
+  defp room([%{dimensions: dimensions} | _others] = spaces, master) do
+    ids = Enum.map(spaces, & &1.id)
+
+    %{
+      dimensions: dimensions,
+      ef_search: SiteLimits.knowledge_ef_search(nil),
+      vectors:
+        KnowledgeVector
+        |> Ash.Query.for_read(:master_read, %{}, authorize?: false, actor: master)
+        |> Ash.Query.filter(space_id in ^ids and dimensions == ^dimensions)
+    }
+  end
+
+  defp found(:exact, base, room, vector, limit), do: sorted(base, room, vector, limit)
+  defp found(:index, base, room, vector, limit), do: indexed(base, room, vector, limit)
 
   # The pieces the reader may read whose vectors are the closest, sorted exactly: one query
   # with the reader's filter on each vector's piece, by a distance no index can answer.
-  defp sorted(base, space, vector, reader, limit) do
+  defp sorted(base, room, vector, limit) do
     ranked =
-      space
-      |> vectors(:distance, vector, reader)
+      room.vectors
+      |> closest(:distance, vector)
       |> Ash.Query.filter(exists(piece, ^base.filter))
       |> Ash.Query.limit(limit)
       |> Ash.read()
@@ -207,17 +255,19 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
   # reader's filter in that order. Fewer than `ef_search` means that the scan ended among other
   # sites' vectors, and fewer pieces than `limit` that the reader may not read the rest: both
   # leave out pieces that are there, so the exact sort answers instead.
-  defp indexed(base, space, vector, reader, limit) do
-    ef_search = SiteLimits.knowledge_ef_search(reader.site_id)
-    distance = KnowledgeVector.distance(space.dimensions)
+  defp indexed(base, %{ef_search: ef_search} = room, vector, limit) do
+    distance = KnowledgeVector.distance(room.dimensions)
 
     with {:ok, ranked} when length(ranked) == ef_search <-
-           space |> vectors(distance, vector, reader) |> Ash.Query.limit(ef_search) |> Ash.read(),
+           room.vectors
+           |> closest(distance, vector)
+           |> Ash.Query.limit(ef_search)
+           |> Ash.read(),
          {:ok, pieces} when length(pieces) >= limit <-
            Retriever.in_order(base, Enum.map(ranked, & &1.piece_id)) do
       {:ok, pieces |> similar(ranked, distance) |> Enum.take(limit)}
     else
-      {:ok, _too_few} -> sorted(base, space, vector, reader, limit)
+      {:ok, _too_few} -> sorted(base, room, vector, limit)
       {:error, error} -> {:error, error}
     end
   end
@@ -228,12 +278,8 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
     Enum.map(pieces, &{&1, by_piece[&1.id]})
   end
 
-  defp vectors(space, distance, vector, reader) do
-    KnowledgeVector
-    |> Ash.Query.for_read(:read, %{}, authorize?: false, tenant: reader.site_id)
-    |> Ash.Query.filter(
-      site_id == ^reader.site_id and space_id == ^space.id and dimensions == ^space.dimensions
-    )
+  defp closest(vectors, distance, vector) do
+    vectors
     |> Ash.Query.select([:id, :piece_id])
     |> Ash.Query.load([{distance, %{query: vector}}])
     |> Ash.Query.sort([{distance, {%{query: vector}, :asc}}, {:id, :asc}])

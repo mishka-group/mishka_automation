@@ -112,6 +112,13 @@ defmodule MishkaAutomation.KnowledgeMemory do
       pagination offset?: true, keyset?: true, countable: true, required?: false
     end
 
+    read :master_read do
+      description "The memories of every site a master may read: never another person's own."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
     read :linked do
       description "The memories of a linked system, of one site or of every site when no tenant is given: what the taps and the sweep follow (the system's own)."
       multitenancy :allow_global
@@ -266,9 +273,9 @@ defmodule MishkaAutomation.KnowledgeMemory do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:knowledge_memory"
 
-    publish_all :create, [:site_id, "changed"]
-    publish_all :update, [:site_id, "changed"]
-    publish_all :destroy, [:site_id, "changed"]
+    publish_all :create, [[nil, :site_id], "changed"]
+    publish_all :update, [[nil, :site_id], "changed"]
+    publish_all :destroy, [[nil, :site_id], "changed"]
   end
 
   multitenancy do
@@ -411,12 +418,14 @@ defmodule MishkaAutomation.KnowledgeMemory do
   aggregates do
     count :notes_count, :notes do
       public? true
+      multitenancy :bypass
       filter expr(is_nil(archived_at))
       description "Its notes that are not archived, as the reader may read them."
     end
 
     count :pages_count, :items do
       public? true
+      multitenancy :bypass
       filter expr(not is_nil(record_id) and state != :gone)
 
       description "For a memory of a linked system, the records it searches where they are: its items that are not gone."

@@ -59,6 +59,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
   alias MishkaAutomation.Knowledge.{Chunker, Enricher, Index, Parser, Source}
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeItem, KnowledgeNote, KnowledgePiece}
   alias MishkaAutomation.Resources.Changes.KnowledgeNoteHeld
+  alias MishkaAutomation.Scope
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -942,14 +943,22 @@ defmodule MishkaAutomation.Knowledge.Capture do
   end
 
   @doc """
-  Takes the failed or cancelled capture `id` off `actor`'s own list on `site_id`: `:ok`, also when
-  it is gone already, or `{:error, sentence}` for one that is under way or kept. A note stays.
+  Takes the failed or cancelled capture `id` off `actor`'s own list on `site_id`, nil for a master on
+  every site: `:ok`, also when it is gone already, or `{:error, sentence}` for one that is under way or kept. A note stays.
   """
-  @spec dismiss(String.t(), map(), String.t()) :: :ok | {:error, String.t()}
+  @spec dismiss(String.t(), map(), String.t() | nil) :: :ok | {:error, String.t()}
   def dismiss(id, actor, site_id) do
-    case Ash.get(KnowledgeCapture, id, actor: actor, tenant: site_id, not_found_error?: false) do
+    KnowledgeCapture
+    |> Scope.reading(actor, site_id)
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.read_one()
+    |> case do
       {:ok, %{state: state} = capture} when state in [:failed, :cancelled] ->
-        Ash.destroy(capture, action: :dismiss, actor: actor, tenant: site_id)
+        Ash.destroy(capture,
+          action: :dismiss,
+          actor: Scope.on_site(actor, capture.site_id),
+          tenant: capture.site_id
+        )
 
       {:ok, nil} ->
         :ok
@@ -965,7 +974,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
     with {:ok, note} <-
            Ash.get(KnowledgeNote, capture.note_id, actor: actor, tenant: capture.site_id),
          :ok <-
-           MishkaAutomation.Scope.destroy(note, :archive, actor, %{
+           Scope.destroy(note, :archive, actor, %{
              why: gettext("Its capture was cancelled.")
            }) do
       :ok
@@ -990,12 +999,15 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   @doc """
   The capture `actor` has under way on `site_id` today, still running or asking where it belongs,
-  with its `progress`, or `nil`. One read, and the three of `progress/1` when there is one.
+  with its `progress`, or `nil`; with no site, a master's on any site. One read, and the three of `progress/1` when there is one.
   """
-  @spec current(map(), String.t()) :: KnowledgeCapture.t() | nil
+  @spec current(map(), String.t() | nil) :: KnowledgeCapture.t() | nil
   def current(actor, site_id) do
     KnowledgeCapture
-    |> Ash.Query.for_read(:today, %{}, actor: actor, tenant: site_id)
+    |> Ash.Query.for_read(if(site_id, do: :today, else: :master_today), %{},
+      actor: actor,
+      tenant: site_id
+    )
     |> Ash.Query.filter(state in [:running, :asking] and is_nil(knowledge_source_id))
     |> Ash.Query.limit(1)
     |> Ash.read!(page: false)
@@ -1007,8 +1019,8 @@ defmodule MishkaAutomation.Knowledge.Capture do
   "Captured today": `%{capture_id => %{state:, embedded:, pieces:}}`, `state` one of
   `:indexing`, `:embedding`, `:embedded`, `:words` (no embedder is set), `:held`, `:failed`,
   `:archived`.
-  Three reads for any number of captures of one site: their items, their pieces and the vectors
-  of the site's live space. A note that left search may be archived, which one more read says
+  Three reads for any number of captures, of one site or of several: their items, their pieces and the
+  vectors of the sites' live spaces. A note that left search may be archived, which one more read says
   (`:archived`). A capture placed for the whole site also carries `share:`, the state
   of its note's newest share request (`:open`, `:approved`, `:kept_narrow`, `:taken_back`), and
   `shared_to:`, the place an approval picked, in one more read when the page has one.
@@ -1016,14 +1028,15 @@ defmodule MishkaAutomation.Knowledge.Capture do
   @spec progress([KnowledgeCapture.t()]) :: %{String.t() => map()}
   def progress([]), do: %{}
 
-  def progress([%{site_id: site_id} | _rest] = captures) do
+  def progress(captures) do
     note_ids = for %{note_id: id} <- captures, is_binary(id), do: id
 
     items =
       KnowledgeItem
+      |> behind(captures)
       |> Ash.Query.filter(note_id in ^note_ids)
       |> Ash.Query.select([:id, :note_id, :state, :pieces_count, :failure])
-      |> Ash.read!(tenant: site_id, authorize?: false)
+      |> Ash.read!(page: false)
       |> Map.new(&{&1.note_id, &1})
 
     pieces =
@@ -1035,20 +1048,22 @@ defmodule MishkaAutomation.Knowledge.Capture do
           item_ids = Enum.map(found, & &1.id)
 
           KnowledgePiece
+          |> behind(captures)
           |> Ash.Query.filter(item_id in ^item_ids)
-          |> Ash.Query.select([:id, :item_id])
-          |> Ash.read!(tenant: site_id, authorize?: false)
-          |> Enum.group_by(& &1.item_id, & &1.id)
+          |> Ash.Query.select([:id, :item_id, :site_id])
+          |> Ash.read!(page: false)
+          |> Enum.group_by(& &1.item_id, &{&1.site_id, &1.id})
       end
 
     states =
-      MishkaAutomation.Knowledge.Embedding.piece_states(
-        site_id,
-        pieces |> Map.values() |> List.flatten()
-      )
+      pieces
+      |> Map.values()
+      |> List.flatten()
+      |> MishkaAutomation.Knowledge.Embedding.piece_states()
 
-    shares = shares(site_id, captures)
-    archived = archived_notes(site_id, Enum.filter(note_ids, &out?(items[&1])))
+    pieces = Map.new(pieces, fn {item_id, own} -> {item_id, Enum.map(own, &elem(&1, 1))} end)
+    shares = shares(captures)
+    archived = archived_notes(captures, Enum.filter(note_ids, &out?(items[&1])))
 
     Map.new(captures, fn capture ->
       progress =
@@ -1061,15 +1076,26 @@ defmodule MishkaAutomation.Knowledge.Capture do
     end)
   end
 
+  # The system's read of what is behind `captures`: on their site, or past it when they are of several.
+  defp behind(resource, captures) do
+    tenant =
+      case Enum.uniq_by(captures, & &1.site_id) do
+        [%{site_id: site_id}] -> site_id
+        _several -> nil
+      end
+
+    Ash.Query.for_read(resource, :engine_read, %{}, tenant: tenant, authorize?: false)
+  end
+
   # A note that left search has no item yet, or one that is gone: old, archived or held.
   defp out?(nil), do: true
   defp out?(%{state: state}), do: state == :gone
 
-  defp archived_notes(_site_id, []), do: []
+  defp archived_notes(_captures, []), do: []
 
-  defp archived_notes(site_id, note_ids) do
+  defp archived_notes(captures, note_ids) do
     KnowledgeNote
-    |> Ash.Query.for_read(:engine_read, %{}, tenant: site_id, authorize?: false)
+    |> behind(captures)
     |> Ash.Query.filter(id in ^note_ids and state == :archived)
     |> Ash.Query.select([:id])
     |> Ash.read!(page: false)
@@ -1078,17 +1104,18 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   # The newest share request of each note a capture placed for the whole site: kept for its person
   # alone until someone answers (#235), so the pill follows the answer.
-  defp shares(site_id, captures) do
+  defp shares(captures) do
     case for(%{place: :site, note_id: id} <- captures, is_binary(id), do: id) do
       [] ->
         %{}
 
       note_ids ->
         MishkaAutomation.KnowledgeShareRequest
+        |> behind(captures)
         |> Ash.Query.filter(note_id in ^note_ids)
         |> Ash.Query.select([:id, :note_id, :state, :decided_scope, :inserted_at])
         |> Ash.Query.sort(inserted_at: :asc)
-        |> Ash.read!(tenant: site_id, authorize?: false)
+        |> Ash.read!(page: false)
         |> Map.new(&{&1.note_id, %{share: &1.state, shared_to: &1.decided_scope}})
     end
   end

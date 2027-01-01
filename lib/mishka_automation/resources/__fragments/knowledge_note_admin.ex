@@ -14,8 +14,8 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
   the page's filters: `memory_id` (a memory card), `scope` (a ring), `kind` (`"art"` is an
   article or a web page, then `"chat"`, `"file"`, `"les"`), `by` (who added it) and `run` (the
   notes that run read, a run's "What it read"). The page asks
-  for eight, then four more at each "Show 4 more" (its `per`, at most 48). A master reads the
-  site picked in the head: Knowledge is always one site's.
+  for eight, then four more at each "Show 4 more" (its `per`, at most 48). `:master_board` is the
+  same over every site, for a master on All sites.
 
   ## The forms
 
@@ -37,36 +37,51 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Helpers.SiteField
-  alias MishkaAutomation.Knowledge.NoteForm
+  alias MishkaAutomation.Knowledge.{NoteForm, NoteScope}
+  alias MishkaAutomation.Resources.Preparations.KnowledgeNoteBoard
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   actions do
     read :board do
       description "The notes of the person's own site they may read, the last changed first, a page at a time, kept to a memory, a scope, a kind, the person who added them or a run that read them when those are named."
       argument :memory_id, :uuid
-      argument :scope, :atom, constraints: [one_of: MishkaAutomation.Knowledge.NoteScope.scopes()]
+      argument :scope, :atom, constraints: [one_of: NoteScope.scopes()]
       argument :kind, :string, constraints: [max_length: 10]
       argument :by, :uuid
       argument :run, :uuid
 
-      filter expr(
-               (is_nil(^arg(:memory_id)) or memory_id == ^arg(:memory_id)) and
-                 (is_nil(^arg(:scope)) or scope == ^arg(:scope)) and
-                 (is_nil(^arg(:by)) or added_by_id == ^arg(:by)) and
-                 (is_nil(^arg(:run)) or exists(reads, run_id == ^arg(:run)))
-             )
-
-      prepare MishkaAutomation.Resources.Preparations.KnowledgeNoteKind
-
-      prepare build(
-                sort: [updated_at: :desc, id: :desc],
-                load: [:runs_read, :finds, memory: [:name], project: [:name], workflow: [:name]]
-              )
+      prepare KnowledgeNoteBoard
 
       pagination offset?: true,
                  countable: true,
                  default_limit: 8,
                  max_page_size: 48,
                  required?: false
+    end
+
+    read :master_board do
+      description "The same over every site, a page at a time: a master on All sites."
+      multitenancy :bypass_all
+      argument :memory_id, :uuid
+      argument :scope, :atom, constraints: [one_of: NoteScope.scopes()]
+      argument :kind, :string, constraints: [max_length: 10]
+      argument :by, :uuid
+      argument :run, :uuid
+      validate {TenantContext, require_master: true}
+      prepare KnowledgeNoteBoard
+
+      pagination offset?: true,
+                 countable: true,
+                 default_limit: 8,
+                 max_page_size: 48,
+                 required?: false
+    end
+
+    read :master_with_archived do
+      description "One note of any site a master may read, an archived one too."
+      get? true
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
     end
   end
 
@@ -79,7 +94,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
       source do
         actions do
           create {:master_add, :add}
-          read {:with_archived, :with_archived}
+          read {:master_with_archived, :with_archived}
         end
 
         access :update, false
@@ -317,8 +332,12 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
 
       source do
         actions do
-          read {:board, :board}
-          get {:with_archived, :with_archived}
+          read {:master_board, :board}
+          get {:master_with_archived, :with_archived}
+        end
+
+        preload do
+          master [:site]
         end
 
         archive do
@@ -393,7 +412,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
         pubsub MishkaCmsCore.PubSub
         prefix "automation:knowledge_note"
         events ["changed"]
-        visible fn record, user -> record.site_id == user.site_id end
+        visible fn record, user -> is_nil(user.site_id) or record.site_id == user.site_id end
       end
 
       pagination do

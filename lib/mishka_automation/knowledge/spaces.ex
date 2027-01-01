@@ -101,6 +101,20 @@ defmodule MishkaAutomation.Knowledge.Spaces do
   @spec live(String.t()) :: KnowledgeSpace.t() | nil
   def live(site_id), do: site_id |> active() |> Enum.find(&(&1.state == :live))
 
+  @doc """
+  The live space of every site that has one, in one read: what a master's numbers and search of every
+  site go by (`MishkaAutomation.Knowledge.Search.Everywhere`).
+  """
+  @spec every_live() :: [KnowledgeSpace.t()]
+  def every_live do
+    KnowledgeSpace
+    |> Ash.Query.for_read(:engine_read, %{}, authorize?: false)
+    |> Ash.Query.filter(state == :live)
+    |> Ash.Query.sort(inserted_at: :desc, id: :desc)
+    |> Ash.read!(page: false)
+    |> Enum.uniq_by(& &1.site_id)
+  end
+
   defp read(site_id, now) do
     spaces =
       KnowledgeSpace
@@ -193,34 +207,37 @@ defmodule MishkaAutomation.Knowledge.Spaces do
 
   @doc """
   The centre of `space` (see the moduledoc): a list of floats, or nil for a space of fewer than
-  20 vectors.
+  20 vectors. Of several spaces of one model, the centre of them all: one read for all of them, as many
+  vectors of each.
   """
-  @spec centre(map()) :: [float()] | nil
-  def centre(%{id: space_id} = space) do
+  @spec centre(map() | [map(), ...]) :: [float()] | nil
+  def centre(%{id: _id} = space), do: centre([space])
+
+  def centre(spaces) do
     now = System.monotonic_time(:millisecond)
-    embedded = Map.get(space, :embedded) || 0
-    key = {:centre, space_id}
+    embedded = Enum.sum_by(spaces, &(Map.get(&1, :embedded) || 0))
+    key = {:centre, spaces |> Enum.map(& &1.id) |> Enum.sort()}
 
     case :ets.lookup(@questions, key) do
       [{^key, centre, counted, at}] when now - at < @centre_ms and embedded <= counted * 1.1 ->
         centre
 
       _none ->
-        centre = if embedded < @centre_least, do: nil, else: read_centre(space)
+        centre = if embedded < @centre_least, do: nil, else: read_centre(spaces)
         :ets.insert(@questions, {key, centre, embedded, now})
         centre
     end
   end
 
-  defp read_centre(space) do
+  defp read_centre([%{dimensions: dimensions} | _others] = spaces) do
     %{rows: [[centre]]} =
       Application.fetch_env!(:mishka_cms_core, :repo).query!(
-        "SELECT avg(l2_normalize(v.embedding))::float4[] FROM (SELECT embedding FROM #{AshPostgres.DataLayer.Info.table(KnowledgeVector)} WHERE site_id = $1 AND space_id = $2 AND dimensions = $3 LIMIT $4) AS v",
+        "SELECT avg(l2_normalize(v.embedding))::float4[] FROM unnest($1::uuid[], $2::uuid[]) AS s(site_id, id) CROSS JOIN LATERAL (SELECT embedding FROM #{AshPostgres.DataLayer.Info.table(KnowledgeVector)} WHERE site_id = s.site_id AND space_id = s.id AND dimensions = $3 LIMIT $4) AS v",
         [
-          Ecto.UUID.dump!(space.site_id),
-          Ecto.UUID.dump!(space.id),
-          space.dimensions,
-          @centre_sample
+          Enum.map(spaces, &Ecto.UUID.dump!(&1.site_id)),
+          Enum.map(spaces, &Ecto.UUID.dump!(&1.id)),
+          dimensions,
+          max(1, div(@centre_sample, length(spaces)))
         ]
       )
 

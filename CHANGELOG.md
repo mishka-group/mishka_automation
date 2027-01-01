@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- **Knowledge on All sites** shows a master every site's memories, notes, sources, share requests, captures and numbers,
+  each with its site, and a Site filter that is in the address (#448). Find by meaning asks all the sites at once and
+  names those it searched by words alone. "New memory", "Capture" and "Add a note" have a site field, and a button on a
+  row works on that row's site. Another person's own notes stay hidden, as they are with one site picked.
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
 - A role picked under "Add people" of a project is gone after its drawer was closed with Discard.
 - The Overview says what it counts: today's share is of the runs that ended, as the pulse's is, a spend under a dollar

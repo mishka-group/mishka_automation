@@ -25,11 +25,29 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeSearchAdmin do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Resources.Preparations.OfToday
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
+
   actions do
     read :runs_today do
       description "The searches run steps of the person's own site made today, on the site's clock, the last first, a page at a time."
       filter expr(not is_nil(run_id))
-      prepare MishkaAutomation.Resources.Preparations.OfToday
+      prepare OfToday
+      prepare build(sort: [inserted_at: :desc, id: :desc], load: [run: [:workflow]])
+
+      pagination offset?: true,
+                 countable: true,
+                 default_limit: 5,
+                 max_page_size: 50,
+                 required?: false
+    end
+
+    read :master_runs_today do
+      description "The same over every site, today on the clock of the page: a master on All sites."
+      multitenancy :bypass_all
+      filter expr(not is_nil(run_id))
+      validate {TenantContext, require_master: true}
+      prepare OfToday
       prepare build(sort: [inserted_at: :desc, id: :desc], load: [run: [:workflow]])
 
       pagination offset?: true,
@@ -50,8 +68,12 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeSearchAdmin do
 
       source do
         actions do
-          read {:runs_today, :runs_today}
-          get {:read, :read}
+          read {:master_runs_today, :runs_today}
+          get {:master_read, :read}
+        end
+
+        preload do
+          master [:site]
         end
       end
 
@@ -73,7 +95,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeSearchAdmin do
         events ["logged"]
 
         visible fn record, user ->
-          record.site_id == user.site_id and not is_nil(record.run_id)
+          (is_nil(user.site_id) or record.site_id == user.site_id) and not is_nil(record.run_id)
         end
       end
 

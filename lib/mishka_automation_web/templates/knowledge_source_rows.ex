@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeSourceRows do
 
   alias MishkaAutomation.Knowledge.SourceForm
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Helpers, as: WebHelpers
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
@@ -101,6 +102,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeSourceRows do
     assigns =
       assigns
       |> assign(:new?, TableTemplate.just_arrived?(source))
+      |> assign(:site, WebHelpers.row_site(source, assigns.state))
       |> assign(:icon, icon(source.kind))
       |> assign(:sub, sub(source))
 
@@ -129,6 +131,9 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeSourceRows do
         <span class="min-w-0 flex-auto">
           <span class="block truncate text-[12.5px] font-bold text-[#17161a]">{@record.name}</span>
           <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">{@sub}</span>
+          <span :if={@site} class="block truncate">
+            <Components.site_label name={@site} testid="knowledge-source-site" />
+          </span>
         </span>
       </button>
       <Frame.switch

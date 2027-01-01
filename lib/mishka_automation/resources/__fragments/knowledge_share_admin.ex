@@ -21,24 +21,39 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeShareAdmin do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
+
+  @shown [
+    :asked_by_text,
+    :decider_text,
+    :note_title,
+    :decidable,
+    :note_owner_id,
+    :note_scope,
+    :note_project_name,
+    :to_memory_name
+  ]
+
   actions do
     read :open_list do
       description "The open share requests of the person's own site they may read, the newest first, a page at a time."
       filter expr(state == :open)
 
-      prepare build(
-                sort: [inserted_at: :desc, id: :desc],
-                load: [
-                  :asked_by_text,
-                  :decider_text,
-                  :note_title,
-                  :decidable,
-                  :note_owner_id,
-                  :note_scope,
-                  :note_project_name,
-                  :to_memory_name
-                ]
-              )
+      prepare build(sort: [inserted_at: :desc, id: :desc], load: @shown)
+
+      pagination offset?: true,
+                 countable: true,
+                 default_limit: 5,
+                 max_page_size: 50,
+                 required?: false
+    end
+
+    read :master_open_list do
+      description "The open share requests of every site, the newest first, a page at a time: a master on All sites."
+      multitenancy :bypass_all
+      filter expr(state == :open)
+      validate {TenantContext, require_master: true}
+      prepare build(sort: [inserted_at: :desc, id: :desc], load: @shown)
 
       pagination offset?: true,
                  countable: true,
@@ -58,8 +73,12 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeShareAdmin do
 
       source do
         actions do
-          read {:open_list, :open_list}
-          get {:open_list, :open_list}
+          read {:master_open_list, :open_list}
+          get {:master_open_list, :open_list}
+        end
+
+        preload do
+          master [:site]
         end
       end
 
@@ -103,7 +122,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeShareAdmin do
         pubsub MishkaCmsCore.PubSub
         prefix "automation:knowledge_share"
         events ["changed"]
-        visible fn record, user -> record.site_id == user.site_id end
+        visible fn record, user -> is_nil(user.site_id) or record.site_id == user.site_id end
       end
 
       pagination do

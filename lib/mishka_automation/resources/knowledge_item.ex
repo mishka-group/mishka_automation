@@ -181,6 +181,13 @@ defmodule MishkaAutomation.KnowledgeItem do
       pagination offset?: true, keyset?: true, countable: true, required?: false
     end
 
+    read :master_read do
+      description "The items of every site a master may read."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
     read :list do
       description "The items of the person's own site, of one memory or one source (`\"note\"`, a linked source's key) when named, in the `states` named; a page at a time."
       argument :memory_id, :uuid
@@ -194,6 +201,28 @@ defmodule MishkaAutomation.KnowledgeItem do
       filter expr(is_nil(^arg(:source)) or source == ^arg(:source))
       prepare build(sort: [updated_at: :desc, id: :desc])
       validate {TenantContext, require_master: false}
+
+      pagination offset?: true,
+                 keyset?: true,
+                 countable: true,
+                 default_limit: 20,
+                 required?: false
+    end
+
+    read :master_list do
+      description "The same over every site, a page at a time: a master on All sites."
+      multitenancy :bypass_all
+      argument :memory_id, :uuid
+      argument :source, :string, constraints: [max_length: 200]
+
+      argument :states, {:array, :atom},
+        constraints: [items: [one_of: [:fresh, :stale, :indexing, :failed, :gone, :skipped]]]
+
+      filter expr(is_nil(^arg(:memory_id)) or memory_id == ^arg(:memory_id))
+      filter expr(is_nil(^arg(:states)) or state in ^arg(:states))
+      filter expr(is_nil(^arg(:source)) or source == ^arg(:source))
+      prepare build(sort: [updated_at: :desc, id: :desc])
+      validate {TenantContext, require_master: true}
 
       pagination offset?: true,
                  keyset?: true,
@@ -416,8 +445,8 @@ defmodule MishkaAutomation.KnowledgeItem do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:knowledge_item"
 
-    publish_all :create, [:site_id, "changed"]
-    publish_all :update, [:site_id, "changed"]
+    publish_all :create, [[nil, :site_id], "changed"]
+    publish_all :update, [[nil, :site_id], "changed"]
   end
 
   multitenancy do

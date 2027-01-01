@@ -153,9 +153,30 @@ defmodule MishkaAutomation.KnowledgeSource do
       pagination offset?: true, keyset?: true, countable: true, required?: false
     end
 
+    read :master_read do
+      description "The sources of every site a master may read, removed ones too."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
     read :list do
       description "The sources of the person's own site that are not removed, the first added first: Sources that capture by themselves."
       filter expr(is_nil(archived_at))
+      prepare build(sort: [inserted_at: :asc, id: :asc], load: [:memory_name])
+
+      pagination offset?: true,
+                 countable: true,
+                 default_limit: 8,
+                 max_page_size: 50,
+                 required?: false
+    end
+
+    read :master_list do
+      description "The sources of every site that are not removed, the first added first: a master on All sites."
+      multitenancy :bypass_all
+      filter expr(is_nil(archived_at))
+      validate {TenantContext, require_master: true}
       prepare build(sort: [inserted_at: :asc, id: :asc], load: [:memory_name])
 
       pagination offset?: true,
@@ -285,9 +306,9 @@ defmodule MishkaAutomation.KnowledgeSource do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:knowledge_source"
 
-    publish_all :create, [:site_id, "changed"]
-    publish_all :update, [:site_id, "changed"]
-    publish_all :destroy, [:site_id, "changed"]
+    publish_all :create, [[nil, :site_id], "changed"]
+    publish_all :update, [[nil, :site_id], "changed"]
+    publish_all :destroy, [[nil, :site_id], "changed"]
   end
 
   multitenancy do

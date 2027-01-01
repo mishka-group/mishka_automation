@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Knowledge.SourceActions do
   @moduledoc """
   What the Knowledge page does with a source that captures by itself (#238, design board
-  Knowledge, the source drawer), as the person on the page on the site they picked:
+  Knowledge, the source drawer), as the person on the page, always on the source's own site:
 
     * a row's press opens its drawer (`open/2`): What it keeps, Where it goes (memory, reach, cap,
       the last one, the next run), Last run and Last week, with Remove, Edit, Run it now and
@@ -27,14 +27,16 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
   require Logger
 
   alias MishkaAutomation.Hub.Error.Raised
-  alias MishkaAutomation.SiteClock
+  alias MishkaAutomation.{Scope, SiteClock}
 
   alias MishkaAutomation.Knowledge.{SourceForm, Sources}
   alias MishkaAutomation.KnowledgeSource
-  alias MishkaAutomationWeb.Knowledge.CaptureSection
+  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Knowledge.{CaptureSection, Words}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
 
@@ -69,16 +71,21 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
 
   def heard(socket, _source), do: socket
 
-  defp read(socket, id) do
-    KnowledgeSource
-    |> Ash.get(id,
-      actor: socket.assigns.reader,
-      tenant: socket.assigns.current_user.site_id,
-      load: [:memory_name, memory: [:kind]]
-    )
-    |> case do
-      {:ok, source} -> {:ok, source}
-      {:error, _gone} -> :error
+  @doc "The source `id` as the person on the page may read it, on any site for a master on All sites, or `:error`."
+  @spec read(Phoenix.LiveView.Socket.t(), String.t()) :: {:ok, KnowledgeSource.t()} | :error
+  def read(socket, id) do
+    reader = socket.assigns.reader
+
+    with {:ok, uuid} <- Ecto.UUID.cast(id),
+         {:ok, %KnowledgeSource{} = source} <-
+           KnowledgeSource
+           |> Scope.reading(reader, reader.site_id)
+           |> Ash.Query.filter(id == ^uuid)
+           |> Ash.Query.load([:memory_name, memory: [:kind]])
+           |> Ash.read_one() do
+      {:ok, source}
+    else
+      _gone -> :error
     end
   end
 
@@ -174,7 +181,7 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
   defp write(socket, source, action, input) do
     source
     |> Ash.Changeset.for_update(action, input,
-      actor: socket.assigns.reader,
+      actor: Scope.on_site(socket.assigns.reader, source.site_id),
       tenant: source.site_id
     )
     |> Ash.update()
@@ -194,6 +201,7 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
 
   attr(:drawer, :map, required: true)
   attr(:settings?, :boolean, default: false)
+  attr(:every_site?, :boolean, default: false)
 
   @doc "The drawer's body: what the source keeps, where it goes, its last run and last week."
   def drawer(assigns) do
@@ -216,6 +224,11 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
         <span class="rounded-[20px] bg-[#eef1fb] px-2.5 py-[3px] text-[10.5px] font-bold text-[#3d55b8]">
           {@source.memory_name}
         </span>
+        <Components.site_label
+          :if={@every_site? && Words.site_name(@source.site_id)}
+          name={Words.site_name(@source.site_id)}
+          testid="knowledge-source-drawer-site"
+        />
       </div>
       <section>
         <h3 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("What it keeps")}</h3>

@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
 
   alias MishkaAutomation.Knowledge.Systems
   alias MishkaAutomationWeb.{Components, Pickers}
+  alias MishkaAutomationWeb.Helpers, as: WebHelpers
   alias MishkaAutomationWeb.Knowledge.Words
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
@@ -104,6 +105,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
     assigns =
       assigns
       |> assign(:new?, TableTemplate.just_arrived?(memory))
+      |> assign(:site, WebHelpers.row_site(memory, assigns.state))
       |> assign(:on?, picked == memory.id)
       |> assign(:look, Words.memory_kind(memory.kind))
       |> assign(:people, people(memory))
@@ -153,6 +155,9 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
           </span>
           <span class="block text-[11px] font-medium text-[#6f6d68]">
             {Systems.label(@system)}
+          </span>
+          <span :if={@site} class="block truncate">
+            <Components.site_label name={@site} testid="knowledge-memory-site" />
           </span>
         </span>
       </span>

@@ -48,8 +48,12 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeItemAdmin do
 
       source do
         actions do
-          read {:list, :list}
-          get {:read, :read}
+          read {:master_list, :list}
+          get {:master_read, :read}
+        end
+
+        preload do
+          master [:site]
         end
       end
 
@@ -159,7 +163,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeItemAdmin do
         pubsub MishkaCmsCore.PubSub
         prefix "automation:knowledge_item"
         events ["changed"]
-        visible fn record, user -> record.site_id == user.site_id end
+        visible fn record, user -> is_nil(user.site_id) or record.site_id == user.site_id end
       end
 
       pagination do

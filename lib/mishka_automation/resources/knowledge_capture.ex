@@ -123,6 +123,28 @@ defmodule MishkaAutomation.KnowledgeCapture do
                  required?: false
     end
 
+    read :master_read do
+      description "A master's own captures on every site."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
+    read :master_today do
+      description "A master's own captures of today on every site, today on the clock of the page, the last first, a page at a time."
+      multitenancy :bypass_all
+      filter expr(is_nil(knowledge_source_id))
+      validate {TenantContext, require_master: true}
+      prepare MishkaAutomation.Resources.Preparations.OfToday
+      prepare build(sort: [inserted_at: :desc, id: :desc], load: [:progress])
+
+      pagination offset?: true,
+                 countable: true,
+                 default_limit: 4,
+                 max_page_size: 40,
+                 required?: false
+    end
+
     read :engine_read do
       description "The trigger's read: every site's captures when no tenant is given, one site's when it is."
       multitenancy :allow_global
@@ -231,9 +253,9 @@ defmodule MishkaAutomation.KnowledgeCapture do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:knowledge_capture"
 
-    publish_all :create, [:site_id, "changed"]
-    publish_all :update, [:site_id, "changed"]
-    publish_all :destroy, [:site_id, "changed"]
+    publish_all :create, [[nil, :site_id], "changed"]
+    publish_all :update, [[nil, :site_id], "changed"]
+    publish_all :destroy, [[nil, :site_id], "changed"]
   end
 
   multitenancy do

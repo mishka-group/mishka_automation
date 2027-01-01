@@ -99,10 +99,16 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
     |> Ash.Resource.put_metadata(:found, {held, asked})
   end
 
-  @doc "The text search configurations a question is matched in for `options.reader`'s site."
+  @doc """
+  The text search configurations a question is matched in for `options.reader`'s site, or for the
+  `languages` the options name: a search of every site names all its sites' languages.
+  """
   @spec configs(map(), map()) :: [String.t()]
-  def configs(question, %{reader: reader}) do
-    (Enum.map(Languages.site(reader.site_id), &Language.search_config/1) ++
+  def configs(question, %{reader: reader}),
+    do: configs(question, %{languages: Languages.site(reader.site_id)})
+
+  def configs(question, %{languages: languages}) do
+    (Enum.map(languages, &Language.search_config/1) ++
        [Language.search_config(Language.of_script(question.text)), "simple"])
     |> Enum.uniq()
   end

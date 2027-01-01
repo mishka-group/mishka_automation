@@ -36,8 +36,12 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeCaptureAdmin do
 
       source do
         actions do
-          read {:today, :today}
-          get {:read, :read}
+          read {:master_today, :today}
+          get {:master_read, :read}
+        end
+
+        preload do
+          master [:site]
         end
       end
 
@@ -73,7 +77,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeCaptureAdmin do
         events ["changed"]
 
         visible fn record, user ->
-          record.site_id == user.site_id and record.by_id == user.id
+          (is_nil(user.site_id) or record.site_id == user.site_id) and record.by_id == user.id
         end
 
         also MishkaAutomation.KnowledgeShareRequest do

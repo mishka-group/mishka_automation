@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeNoteCards do
   end
 
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Helpers, as: WebHelpers
   alias MishkaAutomationWeb.Knowledge.Words
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
@@ -109,6 +110,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeNoteCards do
     assigns =
       assigns
       |> assign(:new?, TableTemplate.just_arrived?(note))
+      |> assign(:site, WebHelpers.row_site(note, assigns.state))
       |> assign(:kind, Words.kind(note.kind))
       |> assign(:pill, Words.state(note))
       |> assign(:bars, Words.bars(note.finds))
@@ -141,6 +143,9 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeNoteCards do
           </div>
           <div class={["truncate text-[10.5px] text-[#6f6d68]", Components.mono_font()]}>
             {@record.source || @kind.label}
+          </div>
+          <div :if={@site} class="truncate">
+            <Components.site_label name={@site} testid="knowledge-note-site" />
           </div>
         </div>
         <span class={[

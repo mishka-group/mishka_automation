@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeRunReads do
 
   alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Helpers, as: WebHelpers
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
@@ -95,6 +96,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeRunReads do
     assigns =
       assigns
       |> assign(:new?, TableTemplate.just_arrived?(search))
+      |> assign(:site, WebHelpers.row_site(search, assigns.state))
       |> assign(:workflow, workflow_name(search))
 
     ~H"""
@@ -109,10 +111,10 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeRunReads do
         navigate={Routes.run_path(@record.run_id, step: @record.step_id)}
         class={[line_class(), "mk-row"]}
       >
-        <.line record={@record} workflow={@workflow} />
+        <.line record={@record} workflow={@workflow} site={@site} />
       </.link>
       <div :if={!match?(%{run: %{id: _id}}, @record)} class={line_class()}>
-        <.line record={@record} workflow={@workflow} />
+        <.line record={@record} workflow={@workflow} site={@site} />
       </div>
     </div>
     """
@@ -123,6 +125,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeRunReads do
 
   attr(:record, :map, required: true)
   attr(:workflow, :string, required: true)
+  attr(:site, :string, default: nil)
 
   defp line(assigns) do
     ~H"""
@@ -132,6 +135,9 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeRunReads do
     ]}></span>
     <span class="min-w-0 flex-auto truncate font-semibold text-[#3a382f]">
       {Enum.join(Enum.reject([@workflow, @record.step_id], &(&1 in [nil, ""])), " · ")}
+      <span :if={@site} class="block truncate">
+        <Components.site_label name={@site} testid="knowledge-read-site" />
+      </span>
     </span>
     <span class="rounded-full border border-[#ecebe6] bg-[#faf9f6] px-2 py-0.5 text-[11px] font-semibold text-[#5c5a54]">
       {found(@record.hits)}

@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeShareRows do
   end
 
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Helpers, as: WebHelpers
   alias MishkaAutomationWeb.Knowledge.Words
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
@@ -104,6 +105,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeShareRows do
     assigns =
       assigns
       |> assign(:new?, TableTemplate.just_arrived?(request))
+      |> assign(:site, WebHelpers.row_site(request, assigns.state))
       |> assign(:decides?, request.decidable == true)
       |> assign(:asked?, request.asked_by_id == user_id(assigns.state.current_user))
       |> assign(:opens?, opens?(request, assigns.state.current_user))
@@ -139,6 +141,9 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeShareRows do
           data-testid="knowledge-share-title"
         >
           {@title}
+        </div>
+        <div :if={@site} class="truncate">
+          <Components.site_label name={@site} testid="knowledge-share-site" />
         </div>
         <div class="mt-0.5 text-[11.5px] font-medium leading-[1.5] text-[#6f6d68]">{@from}</div>
         <div

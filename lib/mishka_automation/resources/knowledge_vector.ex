@@ -32,6 +32,7 @@ defmodule MishkaAutomation.KnowledgeVector do
 
   alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @table "mishka_automation_knowledge_vectors"
   @sizes [384, 512, 768, 1024, 1536, 3072]
@@ -114,10 +115,22 @@ defmodule MishkaAutomation.KnowledgeVector do
   end
 
   actions do
+    read :engine_read do
+      description "The system's read behind records of several sites a person already read: which of their pieces hold a vector."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
+
     read :read do
       description "The vectors of the pieces of the person's own site they may read."
       primary? true
       pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
+    read :master_read do
+      description "The vectors of every site's pieces, for a master's search of every site."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
     end
 
     create :keep do
@@ -132,7 +145,7 @@ defmodule MishkaAutomation.KnowledgeVector do
   end
 
   policies do
-    policy action([:keep, :drop]) do
+    policy action([:engine_read, :keep, :drop]) do
       forbid_if always()
     end
 

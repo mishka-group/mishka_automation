@@ -9,8 +9,9 @@ defmodule MishkaAutomation.Knowledge.Reader do
   read, read once when the reader is made (`new/2`) and kept in it with the system each one is kept in,
   so a run that searches many times reads them once.
 
-  A search never ranks across sites: a site person reads their own site, and a master names one
-  (`site_id:`); a master with no site is refused. A reader of a run reads the run's scopes out to
+  A reader is of one site: a site person reads their own, and a master names one
+  (`site_id:`); a master with no site is refused. A master's search of every site on the Knowledge page is
+  its own (`MishkaAutomation.Knowledge.Search.Everywhere`). A reader of a run reads the run's scopes out to
   the widest one the search allows (`MishkaAutomation.Knowledge.search/3`, `:widest`); a reader
   with no run (a page, an agent over the hub) reads every scope its memories and the notes' own
   rules let it.
@@ -158,7 +159,9 @@ defmodule MishkaAutomation.Knowledge.Reader do
     |> Ash.read!(actor: actor, tenant: site_id)
   end
 
-  defp tags(actor) do
+  @doc "The reach tags `actor` holds: `public`, their own, and one for each permission."
+  @spec tags(map()) :: [String.t()]
+  def tags(actor) do
     held =
       for %{name: name} <-
             actor |> AccessPermissions.with_permissions() |> Map.get(:permissions) |> List.wrap(),

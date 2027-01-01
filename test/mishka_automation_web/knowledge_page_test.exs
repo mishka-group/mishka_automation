@@ -57,14 +57,6 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
     end
   end
 
-  test "a master on All sites is asked to pick a site", ctx do
-    :ok = MishkaCmsCore.Accounts.AdminSite.keep(ctx.master, "all")
-    conn = log_in(build_conn_for_host(), ctx.master)
-    {:ok, view, _html} = live(conn, "/admin/dashboard/automation/knowledge")
-    assert has_element?(view, "[data-testid=knowledge-pick-site]")
-    refute has_element?(view, "[data-testid=knowledge-notes-section]")
-  end
-
   test "the scope, the memory and the kind filters combine and clear", ctx do
     {:ok, other} =
       KnowledgeMemory

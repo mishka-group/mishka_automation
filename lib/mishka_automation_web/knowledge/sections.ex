@@ -80,6 +80,14 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   @doc "The page's cards' frame, its heading and its sentence."
   def card_class, do: @card
 
+  @doc """
+  The id of the table `id` for the page's `context`: its own while a master narrows a page of every site
+  to one (`?site=`), so its rows start over as that site's.
+  """
+  @spec table_id(String.t(), map()) :: String.t()
+  def table_id(id, %{filters: %{"site" => site_id}}), do: id <> "-" <> site_id
+  def table_id(id, _context), do: id
+
   ## The numbers
 
   @doc """
@@ -202,6 +210,13 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
 
   @doc "The words under Pieces: \"full text only\" until an embedder is set, and what waits for its model when that cannot be asked."
   @spec embedded(map()) :: String.t()
+  def embedded(%{failing: failing}) when failing > 0,
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{on 1 site the embedding model can't be asked now}}\n* {{on {$count} sites the embedding model can't be asked now}}",
+        count: failing
+      )
+
   def embedded(%{embedded: nil}), do: gettext("full text only")
   def embedded(%{count: 0}), do: gettext("none embedded yet")
 
@@ -258,7 +273,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       </div>
       <.live_component
         module={MishkaGervaz.Table.Web.Live}
-        id="knowledge-memories-table"
+        id={table_id("knowledge-memories-table", @context)}
         resource={MishkaAutomation.KnowledgeMemory}
         current_user={@context.actor}
         url_state={@context.memories_state}
@@ -314,7 +329,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         question: question,
         finding?: question != "" and find.loading != nil,
         result: result,
-        hits: (result && Enum.map(result.hits, &hit/1)) || [],
+        hits: (result && Enum.map(result.hits, &hit(&1, assigns.context.site_id))) || [],
         looked: looked(result),
         ms: result && result[:ms],
         said: result && result[:said]
@@ -442,6 +457,11 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
             </div>
             <div class="min-w-0 flex-auto">
               <div class="text-[12.5px] font-bold text-[#17161a]">{hit.title}</div>
+              <Components.site_label
+                :if={hit.site}
+                name={hit.site}
+                testid="knowledge-hit-site"
+              />
               <div class={[sub(), "mt-0.5 text-[11.5px]"]}>{hit.passage}</div>
             </div>
             <span class={chip()}>{Words.scope_name(hit.scope)}</span>
@@ -536,7 +556,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   # found it, else its score, how well it answers the question from 0.00 to 1.00
   # (`Search.fuse/2`, not its place); the part of its fused rank each arm gave, in
   # percent (a hit only meaning found is 100/0), and whether it is a weak match.
-  defp hit(hit) do
+  defp hit(hit, site_id) do
     found = Map.get(hit, :found)
     weak = Map.get(hit, :weak, false)
 
@@ -551,6 +571,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       title: hit.title,
       passage: List.first(hit.passages) || "",
       scope: hit.scope,
+      site: if(is_nil(site_id), do: Words.site_name(hit.site_id)),
       path: (hit.note_id && Routes.knowledge_note_path(hit.note_id)) || Routes.knowledge_path()
     }
   end
@@ -742,6 +763,11 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
               {note.title}
             </span>
             <span class={[sub(), "block text-[11.5px]"]}>{trail_line(note, index)}</span>
+            <Components.site_label
+              :if={is_nil(@context.site_id) && Words.site_name(note.site_id)}
+              name={Words.site_name(note.site_id)}
+              testid="knowledge-trail-site"
+            />
           </span>
         </.link>
         <div
@@ -864,7 +890,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       <.live_component
         :if={!@linked}
         module={MishkaGervaz.Table.Web.Live}
-        id="knowledge-notes-table"
+        id={table_id("knowledge-notes-table", @context)}
         resource={MishkaAutomation.KnowledgeNote}
         current_user={@context.actor}
         url_state={@context.notes_state}
@@ -1064,7 +1090,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       <div class="mt-3">
         <.live_component
           module={MishkaGervaz.Table.Web.Live}
-          id="knowledge-share-table"
+          id={table_id("knowledge-share-table", @context)}
           resource={MishkaAutomation.KnowledgeShareRequest}
           current_user={@context.actor}
         />
@@ -1114,7 +1140,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       <div class="mt-3">
         <.live_component
           module={MishkaGervaz.Table.Web.Live}
-          id="knowledge-reads-table"
+          id={table_id("knowledge-reads-table", @context)}
           resource={MishkaAutomation.KnowledgeSearch}
           current_user={@context.actor}
         />
@@ -1122,9 +1148,13 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       <div class="mt-3.5 flex items-start gap-2.5 rounded-xl border border-[#cfe9dc] bg-[#edf7f1] px-[13px] py-[11px] text-xs font-semibold text-[#177a53]">
         <Components.glyph name="shield" size={16} />
         <span>
-          {gettext(
-            "A user of another site cannot find these notes. Search is filtered by site before it ranks anything."
-          )}
+          {(@context.site_id &&
+              gettext(
+                "A user of another site cannot find these notes. Search is filtered by site before it ranks anything."
+              )) ||
+            gettext(
+              "Each run reads the notes of its own site alone. Search is filtered by site before it ranks anything."
+            )}
         </span>
       </div>
     </section>

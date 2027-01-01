@@ -31,6 +31,7 @@ defmodule MishkaAutomation.KnowledgeSearch do
 
   alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master, OwnRow}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @keep Application.compile_env(:mishka_automation, [__MODULE__, :keep_question_days], 30)
   @readers [
@@ -111,6 +112,13 @@ defmodule MishkaAutomation.KnowledgeSearch do
     read :read do
       description "The searches of the person's own site they may read."
       primary? true
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
+    read :master_read do
+      description "The searches of every site a master may read."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
       pagination offset?: true, keyset?: true, countable: true, required?: false
     end
 
@@ -199,7 +207,7 @@ defmodule MishkaAutomation.KnowledgeSearch do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:knowledge_search"
 
-    publish :log, [:site_id, "logged"]
+    publish :log, [[nil, :site_id], "logged"]
   end
 
   multitenancy do

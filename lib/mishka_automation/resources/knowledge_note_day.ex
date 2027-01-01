@@ -44,6 +44,12 @@ defmodule MishkaAutomation.KnowledgeNoteDay do
   end
 
   actions do
+    read :engine_read do
+      description "The system's read behind notes of several sites a person already read: how often each was found."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
+
     read :read do
       description "The finds per day of the notes of the person's own site they may read."
       primary? true
@@ -71,7 +77,7 @@ defmodule MishkaAutomation.KnowledgeNoteDay do
   end
 
   policies do
-    policy action(:count) do
+    policy action([:engine_read, :count]) do
       forbid_if always()
     end
 

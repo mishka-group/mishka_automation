@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Resources.Validations.KnowledgeMemoryName do
   notebook of another person never blocks a name, since nobody else sees it. It reads without
   authorization: a memory the person may not read still holds its name.
 
-  One query, only when the name is set or changed.
+  One query, only when the name is set or changed. With no site yet, a master's window before they picked
+  one, there is nothing to ask: the missing site is what the action refuses.
   """
 
   use Ash.Resource.Validation
@@ -21,14 +22,19 @@ defmodule MishkaAutomation.Resources.Validations.KnowledgeMemoryName do
 
   @impl true
   def validate(changeset, _opts, context) do
+    site_id = changeset.tenant || Changeset.get_attribute(changeset, :site_id)
+
     case Changeset.changing_attribute?(changeset, :name) and
            Changeset.get_attribute(changeset, :name) do
-      name when is_binary(name) and name != "" -> free(changeset, name, context.actor)
-      _unchanged -> :ok
+      name when is_binary(name) and name != "" and is_binary(site_id) ->
+        free(changeset, name, site_id, context.actor)
+
+      _unchanged ->
+        :ok
     end
   end
 
-  defp free(changeset, name, actor) do
+  defp free(changeset, name, site_id, actor) do
     lowered = String.downcase(name)
     own_id = actor && Map.get(actor, :id)
     self_id = changeset.data.id
@@ -37,10 +43,7 @@ defmodule MishkaAutomation.Resources.Validations.KnowledgeMemoryName do
     |> Ash.Query.filter(fragment("lower(?)", name) == ^lowered)
     |> taken_by(own_id)
     |> then(&if(self_id, do: Ash.Query.filter(&1, id != ^self_id), else: &1))
-    |> Ash.exists?(
-      tenant: changeset.tenant || Changeset.get_attribute(changeset, :site_id),
-      authorize?: false
-    )
+    |> Ash.exists?(tenant: site_id, authorize?: false)
     |> taken()
   end
 

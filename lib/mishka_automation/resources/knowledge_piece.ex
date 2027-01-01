@@ -45,6 +45,7 @@ defmodule MishkaAutomation.KnowledgePiece do
   alias MishkaAutomation.Knowledge.NoteScope
   alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @table "mishka_automation_knowledge_pieces"
   @readers [
@@ -153,9 +154,22 @@ defmodule MishkaAutomation.KnowledgePiece do
   end
 
   actions do
+    read :engine_read do
+      description "The system's read behind records of several sites a person already read: the pieces of their notes."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
+
     read :read do
       description "The pieces of the person's own site they may read."
       primary? true
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
+    read :master_read do
+      description "The pieces of every site a master may read."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
       pagination offset?: true, keyset?: true, countable: true, required?: false
     end
 
@@ -195,7 +209,7 @@ defmodule MishkaAutomation.KnowledgePiece do
   end
 
   policies do
-    policy action([:keep, :move, :restamp, :drop]) do
+    policy action([:engine_read, :keep, :move, :restamp, :drop]) do
       forbid_if always()
     end
 

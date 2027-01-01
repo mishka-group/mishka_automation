@@ -176,6 +176,7 @@ defmodule MishkaAutomation.Knowledge.Search do
   @typedoc "One hit: an item, its best passages and its citation."
   @type hit :: %{
           item_id: String.t(),
+          site_id: String.t(),
           note_id: String.t() | nil,
           record_id: String.t() | nil,
           title: String.t() | nil,
@@ -272,7 +273,13 @@ defmodule MishkaAutomation.Knowledge.Search do
     end)
   end
 
-  defp asked(question, reader, opts) do
+  @doc """
+  `question` and the options as the plugins of `before_event/0` leave them for `reader`, with the optional
+  plugins that were left out, or why they refuse it. Nothing is searched.
+  """
+  @spec asked(String.t(), Reader.t(), keyword()) ::
+          {:ok, Question.t(), map(), [module()]} | {:refused, refusal(), String.t()}
+  def asked(question, reader, opts) do
     options = options(opts, reader)
     data = %{question: to_string(question), reader: reader, options: options, refuse: nil}
 
@@ -517,9 +524,9 @@ defmodule MishkaAutomation.Knowledge.Search do
         plugin: inspect(plugin)
       )
 
-  # The arms' weights: meaning 1, words the site's weight beside it, three times as much for a
-  # question that names something exactly (`MishkaAutomation.Knowledge.Question`, `exact?`).
-  defp weights(question, site_id) do
+  @doc "The arms' weights for `question` on `site_id`, nil for a search of every site (see the moduledoc)."
+  @spec weights(Question.t(), String.t() | nil) :: %{String.t() => float()}
+  def weights(question, site_id) do
     words = SiteLimits.knowledge_words_weight(site_id)
     %{"meaning" => 1.0, "words" => if(question.exact?, do: words * 3, else: words)}
   end
@@ -674,15 +681,27 @@ defmodule MishkaAutomation.Knowledge.Search do
     KnowledgePiece
     |> Ash.Query.for_read(:read, %{}, actor: reader.actor, tenant: reader.site_id)
     |> Ash.Query.filter(memory_id in ^options.memory_ids)
-    |> Ash.Query.filter(item.state == :fresh)
-    |> Ash.Query.filter(
-      fragment("? = '{}'::text[]", reach) or fragment("? && ?::text[]", reach, ^reader.tags)
-    )
+    |> findable(reader.tags)
     |> ladder(reader, options.widest)
     |> own(reader)
     |> without(without, expr(is_nil(item.note_id) or item.note_id not in ^without))
+  end
+
+  @doc """
+  `query`, a read of pieces as a person, kept to what any search may find: the pieces of fresh items,
+  and of a linked record only with one of the person's reach `tags`. Each is read with what the arms
+  and a hit need.
+  """
+  @spec findable(Ash.Query.t(), [String.t()]) :: Ash.Query.t()
+  def findable(query, tags) do
+    query
+    |> Ash.Query.filter(item.state == :fresh)
+    |> Ash.Query.filter(
+      fragment("? = '{}'::text[]", reach) or fragment("? && ?::text[]", reach, ^tags)
+    )
     |> Ash.Query.select([
       :id,
+      :site_id,
       :item_id,
       :memory_id,
       :place,
@@ -841,12 +860,28 @@ defmodule MishkaAutomation.Knowledge.Search do
     Float.round(1 - missed, 2)
   end
 
-  # The pieces of one item folded into one hit, in the order of their best piece; a linked
-  # record's hit is kept only when its source's read, as the reader, still answers it, and the
-  # next best ones refill the answer, for at most three rounds.
-  defp hits([], _reader, _most), do: {[], []}
+  @doc """
+  The fused pieces (`fuse/2`) folded into `{hits, refused}`: the pieces of one item are one hit, in the
+  order of their best piece, each with its item's `site_id`. A linked record's hit is kept only when its
+  source's read, as `reader`, still answers it, and the next best ones refill the answer, for at most three
+  rounds. `most` is how many hits, and the most letters of each one's passage.
 
-  defp hits(scored, reader, most) do
+  `reader` is who searches one site, or `%{items: fun, allowed: fun}` for a search of every site
+  (`MishkaAutomation.Knowledge.Search.Everywhere`): `items` answers the items of ids by id and `allowed`
+  splits hits as `MishkaAutomation.Knowledge.Source.allowed/3` does.
+  """
+  @spec hits(
+          [{map(), float(), map(), float()}],
+          Reader.t() | map(),
+          {pos_integer(), pos_integer()}
+        ) ::
+          {[hit()], [hit()]}
+  def hits([], _reader, _most), do: {[], []}
+
+  def hits(scored, %Reader{} = reader, most),
+    do: hits(scored, %{items: &items(reader, &1), allowed: &Source.allowed(&1, reader)}, most)
+
+  def hits(scored, reads, most) do
     scored
     |> Enum.group_by(fn {piece, _fused, _share, _score} -> piece.item_id end)
     |> Enum.map(fn {item_id, [{best, fused, share, score} | _rest] = pieces} ->
@@ -855,25 +890,25 @@ defmodule MishkaAutomation.Knowledge.Search do
     |> Enum.sort_by(fn {_item_id, best, {fused, _score}, _share, _pieces} ->
       {-fused, tie(best)}
     end)
-    |> rounds(reader, most, {[], []}, @rounds)
+    |> rounds(reads, most, {[], []}, @rounds)
   end
 
-  defp rounds(_folded, _reader, _most, {kept, refused}, 0), do: {kept, refused}
-  defp rounds([], _reader, _most, {kept, refused}, _left), do: {kept, refused}
+  defp rounds(_folded, _reads, _most, {kept, refused}, 0), do: {kept, refused}
+  defp rounds([], _reads, _most, {kept, refused}, _left), do: {kept, refused}
 
-  defp rounds(folded, reader, {limit, passage} = most, {kept, refused}, left) do
+  defp rounds(folded, reads, {limit, passage} = most, {kept, refused}, left) do
     {window, rest} = Enum.split(folded, limit - length(kept))
-    {allowed, dropped} = window |> built(reader, passage) |> Source.allowed(reader)
+    {allowed, dropped} = window |> built(reads, passage) |> reads.allowed.()
     found = {kept ++ allowed, refused ++ dropped}
 
     case length(elem(found, 0)) < limit and dropped != [] do
-      true -> rounds(rest, reader, most, found, left - 1)
+      true -> rounds(rest, reads, most, found, left - 1)
       false -> found
     end
   end
 
-  defp built(folded, reader, most) do
-    items = items(reader, Enum.map(folded, &elem(&1, 0)))
+  defp built(folded, reads, most) do
+    items = folded |> Enum.map(&elem(&1, 0)) |> reads.items.()
 
     for {item_id, best, {_fused, score}, share, pieces} <- folded,
         item = items[item_id],
@@ -881,6 +916,7 @@ defmodule MishkaAutomation.Knowledge.Search do
       %{
         record_id: item.record_id,
         item_id: item_id,
+        site_id: item.site_id,
         note_id: item.note_id,
         title: item.title || best.title,
         source: item.source,
@@ -919,17 +955,33 @@ defmodule MishkaAutomation.Knowledge.Search do
 
   defp found(_best, _share), do: nil
 
-  # A question that names something exactly trusts its words, so none of its hits is weak.
-  defp weakened(hits, %{exact?: true}), do: Enum.map(hits, &Map.put(&1, :weak, false))
-  defp weakened(hits, _question), do: Enum.map(hits, &Map.put_new(&1, :weak, false))
-
-  defp items(_reader, []), do: %{}
+  @doc "`hits` with `weak` kept or set: a question that names something exactly trusts its words, so none of its hits is weak."
+  @spec weakened([hit()], Question.t()) :: [hit()]
+  def weakened(hits, %{exact?: true}), do: Enum.map(hits, &Map.put(&1, :weak, false))
+  def weakened(hits, _question), do: Enum.map(hits, &Map.put_new(&1, :weak, false))
 
   defp items(reader, ids) do
     KnowledgeItem
+    |> Ash.Query.for_read(:read, %{}, tenant: reader.site_id, authorize?: false)
+    |> items_of(ids)
+  end
+
+  @doc "The items of `ids`, by id, with what a hit says of them, read through `query`."
+  @spec items_of(Ash.Query.t(), [String.t()]) :: %{String.t() => KnowledgeItem.t()}
+  def items_of(query, ids) do
+    query
     |> Ash.Query.filter(id in ^ids)
-    |> Ash.Query.select([:id, :note_id, :record_id, :title, :source, :version_number, :address])
-    |> Ash.read!(tenant: reader.site_id, authorize?: false)
+    |> Ash.Query.select([
+      :id,
+      :site_id,
+      :note_id,
+      :record_id,
+      :title,
+      :source,
+      :version_number,
+      :address
+    ])
+    |> Ash.read!(page: false)
     |> Map.new(&{&1.id, &1})
   end
 
@@ -945,7 +997,15 @@ defmodule MishkaAutomation.Knowledge.Search do
     end
   end
 
-  defp plugged(hits, reader, question, base, refused) do
+  @doc """
+  `hits` as the plugins of `after_event/0` leave them for `reader`, with how many were dropped, the
+  `refused` ones with what they added and the reader may not read, and the optional plugins that were left
+  out; or why a plugin that failed refuses the search. A hit they added is read through `base`.
+  """
+  @spec plugged([hit()], Reader.t(), Question.t(), Ash.Query.t(), [hit()]) ::
+          {:ok, {[hit()], non_neg_integer(), [hit()]}, [module()]}
+          | {:refused, refusal(), String.t()}
+  def plugged(hits, reader, question, base, refused) do
     data = %{hits: hits, reader: reader, question: question.text}
 
     with {:ok, %{hits: answered}, left_out} <-

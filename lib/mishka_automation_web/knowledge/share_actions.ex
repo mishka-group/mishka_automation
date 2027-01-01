@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Knowledge.ShareActions do
   @moduledoc """
   What the share buttons of Knowledge and of one note do (#235), on either page's socket, each as
-  the person on the page so the request's policies and its card's audience decide:
+  the person on the page, on the request's own site, so its policies and its card's audience decide:
 
     * Ask to share it wider opens "Ask to share this note wider"
       (`MishkaAutomation.Knowledge.Page.ShareAskForm`): "Asked. <person> decides. It shows on
@@ -39,7 +39,7 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
 
   alias MishkaAutomation.Knowledge.Page.{ShareApproveForm, ShareAskForm}
   alias MishkaAutomation.Knowledge.{Share, ShareForms}
-  alias MishkaAutomation.{KnowledgeNote, KnowledgeShareRequest}
+  alias MishkaAutomation.{KnowledgeNote, KnowledgeShareRequest, Scope}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Knowledge.Words
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
@@ -190,7 +190,7 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
     answer = %{"answer" => "rejected", "note" => reason || ""}
     now = String.downcase(Words.share_now(request))
 
-    case ShareForms.answer(request, answer, socket.assigns.reader) do
+    case ShareForms.answer(request, answer, reader(socket, request)) do
       {:ok, decided} ->
         socket
         |> changed()
@@ -206,7 +206,7 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
   end
 
   defp take_back(socket, request) do
-    case step(request, :take_back, socket.assigns.reader) do
+    case step(request, :take_back, reader(socket, request)) do
       {:ok, _request} ->
         socket |> changed() |> Toast.push(:info, gettext("The request was taken back."))
 
@@ -216,7 +216,7 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
   end
 
   defp undo(socket, request) do
-    case step(request, :undo, socket.assigns.reader) do
+    case step(request, :undo, reader(socket, request)) do
       {:ok, _request} ->
         socket
         |> changed()
@@ -227,21 +227,20 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
     end
   end
 
-  defp step(request, action, actor),
-    do: MishkaAutomation.Scope.update(request, action, %{}, actor)
+  defp step(request, action, actor), do: Scope.update(request, action, %{}, actor)
+
+  # A master on All sites answers a request as its site's admin, as with that site picked.
+  defp reader(socket, request), do: Scope.on_site(socket.assigns.reader, request.site_id)
 
   ## Reads
 
   defp with_request(socket, id, fun) do
-    actor = socket.assigns.reader
+    reader = socket.assigns.reader
 
     case Ecto.UUID.cast(id) do
       {:ok, id} ->
         KnowledgeShareRequest
-        |> Ash.Query.for_read(:read, %{},
-          actor: actor,
-          tenant: socket.assigns.current_user.site_id
-        )
+        |> Scope.reading(reader, reader.site_id)
         |> Ash.Query.filter(id == ^id)
         |> Ash.Query.load([
           :note_title,
@@ -329,6 +328,12 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
   attr(:user, :map, required: true)
 
   def windows(assigns) do
+    assigns =
+      case assigns.opened do
+        %{note: %{site_id: site_id}} -> update(assigns, :user, &Scope.on_site(&1, site_id))
+        _none -> assigns
+      end
+
     ~H"""
     <.ask_window :if={@window == :ask} round={@round} user={@user} opened={@opened} />
     <.approve_window :if={@window == :approve} round={@round} user={@user} opened={@opened} />

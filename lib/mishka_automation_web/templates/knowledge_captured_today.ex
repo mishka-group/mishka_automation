@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
   alias MishkaAutomation.Knowledge.Share
   alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Helpers, as: WebHelpers
   alias MishkaAutomationWeb.Knowledge.Words
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
@@ -111,6 +112,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
     assigns =
       assigns
       |> assign(:new?, TableTemplate.just_arrived?(capture))
+      |> assign(:site, WebHelpers.row_site(capture, assigns.state))
       |> assign(:kind, Words.kind(capture.kind))
       |> assign(:pill, pill)
       |> assign(:tone, Map.fetch!(@tones, tone))
@@ -140,6 +142,9 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
             {title(@record)}
           </span>
           <span class="block truncate text-[11px] font-medium text-[#6f6d68]">{@sub}</span>
+          <span :if={@site} class="block truncate">
+            <Components.site_label name={@site} testid="knowledge-captured-site" />
+          </span>
         </span>
         <span class={[
           "flex-none whitespace-nowrap rounded-full px-2 py-[3px] text-[10.5px] font-bold",

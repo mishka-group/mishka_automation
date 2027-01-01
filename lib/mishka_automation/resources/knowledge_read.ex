@@ -23,6 +23,7 @@ defmodule MishkaAutomation.KnowledgeRead do
   alias MishkaAutomation.Knowledge.NoteScope
   alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master, OwnRow}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @readers [
     "admin:dashboard:automation:knowledge",
@@ -62,6 +63,13 @@ defmodule MishkaAutomation.KnowledgeRead do
     read :read do
       description "The reads of the person's own site they may see."
       primary? true
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
+    read :master_read do
+      description "The reads of every site a master may see."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
       pagination offset?: true, keyset?: true, countable: true, required?: false
     end
 

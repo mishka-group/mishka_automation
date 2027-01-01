@@ -38,11 +38,21 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin do
 
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Knowledge.MemoryForm
+  alias MishkaAutomation.Resources.Preparations.KnowledgeMemoryCards
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   actions do
     read :cards do
       description "The memories of the person's own site they may read, the site's first, then the projects', the made ones and the person's own, each with its notes counted."
-      prepare MishkaAutomation.Resources.Preparations.KnowledgeMemoryCards
+      prepare KnowledgeMemoryCards
+      pagination offset?: true, countable: true, default_limit: 24, required?: false
+    end
+
+    read :master_cards do
+      description "The same over every site, a page at a time: a master on All sites."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
+      prepare KnowledgeMemoryCards
       pagination offset?: true, countable: true, default_limit: 24, required?: false
     end
   end
@@ -56,7 +66,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin do
       source do
         actions do
           create {:master_create, :create}
-          read {:read, :read}
+          read {:master_read, :read}
         end
 
         access :update, false
@@ -262,8 +272,12 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin do
 
       source do
         actions do
-          read {:cards, :cards}
-          get {:read, :read}
+          read {:master_cards, :cards}
+          get {:master_read, :read}
+        end
+
+        preload do
+          master [:site]
         end
       end
 
@@ -307,7 +321,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin do
         pubsub MishkaCmsCore.PubSub
         prefix "automation:knowledge_memory"
         events ["changed"]
-        visible fn record, user -> record.site_id == user.site_id end
+        visible fn record, user -> is_nil(user.site_id) or record.site_id == user.site_id end
 
         also MishkaAutomation.KnowledgeNote do
           events ["changed"]
