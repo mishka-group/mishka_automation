@@ -13,7 +13,7 @@ defmodule MishkaAutomation.ProjectLossesTest do
   use MishkaAutomation.Test.Case, async: false
   use MishkaAutomation.Test.HubToolCase, module: MishkaAutomation.Hooks.CodingTools
 
-  import MishkaAutomation.Dev.Generator, only: [coding_task: 1, generate: 1]
+  import MishkaAutomation.Dev.Generator, only: [budget: 1, coding_task: 1, generate: 1]
   import MishkaAutomation.Test.StandInAgent, only: [agent!: 1, call!: 3]
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
@@ -39,6 +39,13 @@ defmodule MishkaAutomation.ProjectLossesTest do
     |> coding_task()
     |> generate()
   end
+
+  defp budget!(ctx, project),
+    do:
+      [scope: :project, scope_id: project.id]
+      |> Keyword.merge(opts(ctx))
+      |> budget()
+      |> generate()
 
   defp claimed!(ctx, opts) do
     task = task!(ctx, opts)
@@ -158,6 +165,36 @@ defmodule MishkaAutomation.ProjectLossesTest do
       assert :ok = MishkaAutomation.destroy_project(ctx.project, opts(ctx))
       refute there?(struct(KnowledgeNote, id: about.id), ctx.site)
       assert said(ctx.next) == "With it go for good: 1 coding task."
+    end
+
+    test "its budget is counted and goes with it, by a site's admin and by a master, no other's",
+         ctx do
+      staying = budget!(ctx, ctx.project)
+
+      for delete <- deletes(ctx) do
+        project = create_project!([name: "Fair"], opts(ctx))
+        going = budget!(ctx, project)
+
+        assert said(project) == "With it go for good: 1 budget."
+        assert :ok = delete.(project)
+        refute there?(going, ctx.site)
+        assert there?(staying, ctx.site)
+      end
+    end
+
+    test "a publisher who may not set a budget still deletes the project with it", ctx do
+      publisher =
+        create_user_with_permissions!(["admin:dashboard:automation:project"],
+          site_id: ctx.site.id
+        )
+
+      project = create_project!([name: "Fair"], actor: publisher, tenant: ctx.site.id)
+      budget = budget!(ctx, project)
+
+      assert :ok =
+               MishkaAutomation.destroy_project(project, actor: publisher, tenant: ctx.site.id)
+
+      refute there?(budget, ctx.site)
     end
 
     test "a template saved for it is counted once its workflow has moved", ctx do

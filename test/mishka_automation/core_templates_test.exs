@@ -132,20 +132,22 @@ defmodule MishkaAutomation.CoreTemplatesTest do
       asked = %{template: key, actor: ctx.opts[:actor], site_id: ctx.opts[:tenant]}
 
       {:ok, entry} = MishkaAutomation.Template.fetch(key, asked)
-      answers = MishkaAutomation.Template.default_answers(entry)
+      answers = MishkaAutomation.Template.default_answers(entry, asked)
 
       # What no default can answer opens empty and is refused so: an address, a repository or a
-      # channel only an example stands for.
+      # channel only an example stands for, and the digest's tool on a site with no Blog.
       examples =
         for question <- AnswersForm.keys(asked),
             question[:required] &&
               (to_string(question[:placeholder]) =~ "example.com" or
-                 question[:name] in [:repo, :channel]),
+                 question[:name] in [:repo, :channel, :tool]),
             do: question[:name]
 
       unpicked = for %{field: field} <- AnswersForm.unanswered(asked, answers), do: field
       assert {key, Enum.sort(unpicked)} == {key, Enum.sort(examples)}
-      assert {key, []} == {key, for(name <- examples, answers[to_string(name)], do: name)}
+
+      assert {key, []} ==
+               {key, for(name <- examples, answers[to_string(name)] not in [nil, ""], do: name)}
 
       for question <- AnswersForm.keys(asked), question[:required], name = question[:name] do
         open = AnswersForm.unanswered(asked, Map.delete(answers, to_string(name)))
@@ -562,7 +564,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
       assert {[{"Monitoring", _first}, {"Other", _other}], first} =
                MishkaAutomation.Resources.Changes.FromTemplate.projects(
                  ctx.site.id,
-                 "Monitoring",
+                 %{group: "Monitoring"},
                  ctx.admin
                )
 

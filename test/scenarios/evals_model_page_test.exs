@@ -76,6 +76,13 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
     assert text(view, id("eval-suite-banner-trial")) =~
              ~r/The model in use has not been tried yet\. stand-in-large was, .*: #{passing} of #{cases} cases passed/
 
+    # Its rows are of the suite's own runs: the tab says so, and opens the run that was tried.
+    assert text(view, id("eval-cases-tried")) =~
+             "the suite did not run by itself. What each case answered when stand-in-large was tried"
+
+    view |> element(id("eval-cases-tried-open")) |> render_click()
+    assert has_element?(view, "#eval-run-drawer", "stand-in-large")
+
     assert render(view) =~ "Model in use not tried"
 
     # Once each job is put on the model that was tried, the head says how it did, as the table does.

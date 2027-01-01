@@ -560,7 +560,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     }
   end
 
-  defp model_part({:model, provider, model}),
+  defp model_part({:model, provider, _provider_id, model}),
     do: %{kind: :model, provider: provider, model: model}
 
   defp model_part(kind), do: %{kind: kind}

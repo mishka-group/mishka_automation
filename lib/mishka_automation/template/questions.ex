@@ -526,13 +526,28 @@ defmodule MishkaAutomation.Template.Questions do
 
   @doc """
   The questions a saved template asks, from its row's `asks` (`MishkaAutomation.SavedTemplate`),
-  in the order the form shows them: the connection, then who answers its cards.
+  in the order the form shows them: the connection, only when a step of its `draft` signs in, then
+  who answers its cards.
   """
-  @spec asked([String.t()] | nil) :: [atom()]
-  def asked(asks) do
+  @spec asked([String.t()] | nil, map() | nil) :: [atom()]
+  def asked(asks, draft) do
     given = List.wrap(asks)
-    Enum.filter(@saved_asks, &(Atom.to_string(&1) in given))
+
+    Enum.filter(
+      @saved_asks,
+      &(Atom.to_string(&1) in given and (&1 != :connection or signs_in?(draft)))
+    )
   end
+
+  @doc "Whether a step of `draft` names a connection, so `put_connection/2` has a place for one."
+  @spec signs_in?(map() | nil) :: boolean()
+  def signs_in?(%{"steps" => steps}) when is_list(steps), do: Enum.any?(steps, &step_signs_in?/1)
+  def signs_in?(_draft), do: false
+
+  defp step_signs_in?(%{"settings" => %{"connection" => named}}),
+    do: is_binary(named) and named != ""
+
+  defp step_signs_in?(_step), do: false
 
   @doc """
   The draft a saved template makes from `draft` with the built `answers`: each question it `asks`
