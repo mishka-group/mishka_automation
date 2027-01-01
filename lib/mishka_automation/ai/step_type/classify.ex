@@ -306,10 +306,6 @@ defmodule MishkaAutomation.AI.StepType.Classify do
   defdelegate outside_told(task_ids, site_id), to: MishkaAutomation.Coding.Step.Job, as: :told
 
   @impl MishkaAutomation.StepType
-  @doc "Nothing beside the `{{path}}` texts of its settings."
-  def reads(_settings), do: []
-
-  @impl MishkaAutomation.StepType
   @doc "Its label, one of its own, and how sure it is."
   def typed(settings) do
     %{
@@ -317,6 +313,10 @@ defmodule MishkaAutomation.AI.StepType.Classify do
       "confidence" => %{"number" => [0, 100]}
     }
   end
+
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do

@@ -130,6 +130,20 @@ defmodule MishkaAutomation.Guard.WordsTest do
     assert Words.read_by(step("a.type.that.is.gone", %{}), data) == [@nina]
   end
 
+  test "what sent a step back is read by a model and an agent, not by a call a loop makes again" do
+    given = %{
+      "back" => %{"again" => %{"from" => "check"}},
+      "steps" => %{"check" => %{"output" => "No", "touched" => [Words.mark("webhook")]}}
+    }
+
+    step = fn type -> %{"id" => "again", "type" => type, "settings" => %{}} end
+
+    for type <- ["ai.generate", "ai.agent", "agent.session"],
+        do: assert([%{"door" => "webhook"}] = Words.read_by(step.(type), given))
+
+    assert Words.read_by(step.("http"), given) == []
+  end
+
   test "a typed field whose value is not of its kind keeps the mark" do
     step = transform(%{"n" => %{"length" => "input.text"}})
 

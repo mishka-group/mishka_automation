@@ -102,6 +102,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.FlakyTests do
     }
 
   @impl StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
+  @impl StepType
   @doc "The fields a record of `found` has."
   def lists(_settings), do: %{"found" => ~w(test job step workflow failed tries commits url)}
 
@@ -116,10 +120,6 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.FlakyTests do
   @impl StepType
   @doc "Why it cannot run now: the site switched its coding agents off."
   def cannot(_settings, context), do: Signed.cannot(context)
-
-  @impl StepType
-  @doc "Nothing beside the `{{path}}` texts of its settings."
-  def reads(_settings), do: []
 
   @impl Jido.Action
   def run(%{settings: settings}, context) do

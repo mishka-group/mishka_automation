@@ -163,10 +163,6 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.NewIssue do
   def cannot(_settings, context), do: Signed.cannot(context)
 
   @impl StepType
-  @doc "Nothing beside the `{{path}}` texts of its settings."
-  def reads(_settings), do: []
-
-  @impl StepType
   @doc "Who opened it wrote its words; an answer without them has none."
   def words_of(_settings, nil), do: :outside
   def words_of(_settings, %{"title" => _words} = issue), do: {:outside, issue["by"]}
@@ -182,6 +178,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.NewIssue do
       "waiting" => %{"number" => true}
     }
   end
+
+  @impl StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
 
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do

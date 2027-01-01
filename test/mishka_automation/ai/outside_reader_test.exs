@@ -49,6 +49,7 @@ defmodule MishkaAutomation.AI.OutsideReaderTest do
 
     @impl true
     def call(%{answer: nil, schema: %{}, messages: [%{content: text}]} = data) do
+      if text =~ "raise", do: raise("the reader is broken")
       label = if text =~ "fails", do: "bug", else: "angry"
       {:reply, %{data | answer: %{"label" => label, "why" => "It says so.", "confidence" => 90}}}
     end
@@ -231,6 +232,18 @@ defmodule MishkaAutomation.AI.OutsideReaderTest do
       )
 
       run = start!(ctx, flow!(ctx, [sort()]), %{"text" => "Hello?"})
+      assert run.data["steps"]["sort"]["output"]["label"] == "question"
+    end
+
+    test "that raises answers nothing, and the model is asked", ctx do
+      :ok = plug_in("automation:guard:reader", OwnReader)
+
+      AI.expect_call(
+        ctx.stand_in,
+        {:object, %{"label" => "question", "why" => "?", "confidence" => 70}}
+      )
+
+      run = start!(ctx, flow!(ctx, [sort()]), %{"text" => "Please raise it."})
       assert run.data["steps"]["sort"]["output"]["label"] == "question"
     end
 

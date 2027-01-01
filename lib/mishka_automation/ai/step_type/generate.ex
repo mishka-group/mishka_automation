@@ -137,6 +137,10 @@ defmodule MishkaAutomation.AI.StepType.Generate do
     }
 
   @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
+  @impl MishkaAutomation.StepType
   @doc "Run it for real calls the model and spends."
   def sandbox_warnings(_settings, context), do: Step.sandbox_warnings(context)
 
@@ -147,10 +151,6 @@ defmodule MishkaAutomation.AI.StepType.Generate do
   @impl MishkaAutomation.StepType
   @doc "Which machine has an own agent's task, and the task's page."
   defdelegate outside_told(task_ids, site_id), to: MishkaAutomation.Coding.Step.Job, as: :told
-
-  @impl MishkaAutomation.StepType
-  @doc "Nothing beside the `{{path}}` texts of its settings."
-  def reads(_settings), do: []
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do

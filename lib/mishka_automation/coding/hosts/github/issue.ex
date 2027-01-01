@@ -138,10 +138,6 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
   def cannot(_settings, context), do: Signed.cannot(context)
 
   @impl StepType
-  @doc "Nothing beside the `{{path}}` texts of its settings."
-  def reads(_settings), do: []
-
-  @impl StepType
   @doc "From outside unless everybody who wrote in it belongs to the repository."
   def words_of(_settings, %{"outside" => false}), do: :ours
   def words_of(_settings, _issue), do: :outside
@@ -150,6 +146,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
   @doc "Its number, and whether somebody outside wrote in it."
   def typed(_settings),
     do: %{"number" => %{"number" => true}, "outside" => %{"yes_no" => true}}
+
+  @impl StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
 
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do

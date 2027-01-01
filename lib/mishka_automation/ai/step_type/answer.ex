@@ -236,6 +236,10 @@ defmodule MishkaAutomation.AI.StepType.Answer do
     Fence.blocks(notes ++ [{gettext("The question"), Helpers.written(settings.question, data)}])
   end
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   # What the search step handed on: its hits, or its whole output. A step that did not run left none.
   defp sources(settings, data) do
     case Helpers.filled(%{"hits" => settings.sources}, data)["hits"] do
@@ -253,10 +257,6 @@ defmodule MishkaAutomation.AI.StepType.Answer do
   @impl MishkaAutomation.StepType
   @doc "Which machine has an own agent's task, and the task's page."
   defdelegate outside_told(task_ids, site_id), to: MishkaAutomation.Coding.Step.Job, as: :told
-
-  @impl MishkaAutomation.StepType
-  @doc "Nothing beside the `{{path}}` texts of its settings."
-  def reads(_settings), do: []
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do

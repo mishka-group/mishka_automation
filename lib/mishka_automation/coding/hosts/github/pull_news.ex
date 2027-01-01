@@ -156,10 +156,6 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullNews do
   def cannot(_settings, context), do: Signed.cannot(context)
 
   @impl StepType
-  @doc "Nothing beside the `{{path}}` texts of its settings."
-  def reads(_settings), do: []
-
-  @impl StepType
   @doc "Who commented wrote its words; an answer without them has none."
   def words_of(_settings, %{"why" => _nothing_new}), do: :passes
   def words_of(_settings, news), do: {:outside, news["by"]}
@@ -167,6 +163,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullNews do
   @impl StepType
   @doc "Its number."
   def typed(_settings), do: %{"number" => %{"number" => true}}
+
+  @impl StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
 
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do

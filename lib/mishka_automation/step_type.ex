@@ -366,6 +366,8 @@ defmodule MishkaAutomation.StepType do
       judges them as any path a step reads.
       A type that has it says that it reads nothing else of the run. One that does not may have read
       anything, so its answer keeps every mark of the run (`MishkaAutomation.Guard.Words`).
+      What sent the step back (`:sent_back` of its context) counts as read by a type that asks a model or an
+      agent; another one that uses it has no `reads/1`.
       """
 
     callback :words_of,

@@ -22,8 +22,8 @@ defmodule MishkaAutomation.Guard.Words do
 
     * **A step** hands on the marks of every value it read: the paths of its settings' `{{…}}` texts and
       those its type names (`c:MishkaAutomation.StepType.reads/1`). A type that names none may have read
-      anything the run holds, so it hands on every mark of it. A step a loop or a person sent back read its
-      own last answer and what sent it back too.
+      anything the run holds, so it hands on every mark of it. A step that asks a model or an agent and
+      that a loop or a person sent back read its own last answer and what sent it back too.
     * **The run's input, an item of a for-each and each step's answer** keep their marks beside them, in
       the run's data (`touched`), so they are stored, tried again, run again and resumed with it.
     * **Another run**: `MishkaAutomation.Engine.Origin` carries the marks of the step that writes, so a CMS
@@ -215,20 +215,25 @@ defmodule MishkaAutomation.Guard.Words do
     with {:ok, module} <- Plugins.fetch(:step_types, type),
          true <- function_exported?(module, :reads, 1) do
       settings = step["settings"] || %{}
-      Helpers.paths(settings) ++ module.reads(settings) ++ sent_back(step, given)
+
+      Helpers.paths(settings) ++
+        module.reads(settings) ++ sent_back(Plugins.values(module).kind, step, given)
     else
       _may_read_anything -> :all
     end
   end
 
-  # What sent the step back: the step that did, or what its own checks found in its last answer.
-  defp sent_back(%{"id" => id} = step, given) do
+  # What sent the step back, which a model and an agent are told: the step that did, or what its own checks found
+  # in its last answer.
+  defp sent_back(kind, %{"id" => id} = step, given) when kind in [:ai, :agent] do
     case given["back"] do
       %{^id => %{"from" => from}} -> ["steps.#{id}", "steps.#{from}"]
       %{^id => _found} -> ["steps.#{id}" | Helpers.paths(step["checks"])]
       _not_back -> []
     end
   end
+
+  defp sent_back(_asks_nobody, _step, _given), do: []
 
   @doc """
   What the answer of `step` holds of marks: those it `read`, its own when it is a door, and the names of

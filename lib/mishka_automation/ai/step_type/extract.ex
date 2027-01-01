@@ -581,10 +581,6 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   defdelegate outside_told(task_ids, site_id), to: MishkaAutomation.Coding.Step.Job, as: :told
 
   @impl MishkaAutomation.StepType
-  @doc "Nothing beside the `{{path}}` texts of its settings."
-  def reads(_settings), do: []
-
-  @impl MishkaAutomation.StepType
   @doc "Its numbers, yes or no answers, dates and the texts and lists that may be only its `choices`."
   def typed(%{"shape" => name}) when is_binary(name) and name != "" do
     case shaped(%{shape: name}) do
@@ -616,6 +612,10 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   defp kind("date", _none, _most), do: %{"date" => true}
   defp kind(kind, _none, _most) when kind in ["number", "whole_number"], do: %{"number" => true}
   defp kind(_text, _none, most), do: %{"text" => most || @longest}
+
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
