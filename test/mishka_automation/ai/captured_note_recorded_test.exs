@@ -53,7 +53,7 @@ defmodule MishkaAutomation.AI.CapturedNoteRecordedTest do
     capture = capture!(source, input, ctx.admin)
 
     assert ["Summary by the model", "Tagged by the model: " <> _tags] =
-             capture |> Capture.shown(nil) |> Enum.slice(1, 2) |> Enum.map(&unmarked(&1.said))
+             capture |> Capture.shown(nil) |> Enum.slice(2, 2) |> Enum.map(&unmarked(&1.said))
 
     note = Ash.get!(KnowledgeNote, capture.note_id, tenant: ctx.site.id, authorize?: false)
     assert String.length(note.summary) in 20..600
