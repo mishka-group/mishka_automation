@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Workflow.TrustRuleTest do
   alias MishkaAutomation.Trust.Checklist
   alias MishkaAutomation.Workflow.Page.OwnRuleForm
   alias MishkaAutomation.Workflow.{States, Trust, TrustRule}
-  alias MishkaAutomationWeb.Trust.History
+  alias MishkaAutomationWeb.Trust.{History, Request}
 
   doctest MishkaAutomation.Workflow.TrustRule
 
@@ -315,6 +315,11 @@ defmodule MishkaAutomation.Workflow.TrustRuleTest do
           |> Checklist.group()
 
         assert {card.state, card.standing} == {:open, to_string(said)}
+        summary = Request.summary(%{card | workflow: workflow})
+
+        assert {summary.own_rule?, summary.runs.need} ==
+                 {workflow.trust_rule != nil, Trust.rule_of(workflow).runs}
+
         said
       end
 

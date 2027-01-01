@@ -50,11 +50,11 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       at the end that level had (`MishkaAutomation.Workflow.RaiseBack.put_end/2`). Only AshOban runs it and its read
       (the bypass sits first among the resource's own policies, so no other policy hides a row).
     * `:drop_after_checks`: a check held one of its live steps (`:check_held`, after commit); when they held
-      its last runs at this level in a row as often as its site says (`drop_checks`), it drops one level by
+      its last runs at this level in a row as often as its rule says (`drop_checks`), it drops one level by
       itself with `:drop_for_checks` (`MishkaAutomation.Resources.Actions.DropAfterChecks`). Only the signal
       runs it.
     * `:drop_after_failures`: a run of it ended (`:run_ended`, after commit, `AshOban.Signals`);
-      when its last runs at this level ended failed in a row as often as its site says
+      when its last runs at this level ended failed in a row as often as its rule says
       (`MishkaAutomation.Workflow.Trust.rule_of/1`, `drop_after`), it drops one level by itself with
       `:drop_for_failures` (`MishkaAutomation.Resources.Actions.DropAfterFailures`). Only the
       signal runs it.
@@ -303,7 +303,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
     end
 
     action :drop_after_checks do
-      description "A check held one of its live steps (`:check_held`): it drops one level when they held its last runs in a row as often as its site says."
+      description "A check held one of its live steps (`:check_held`): it drops one level when they held its last runs in a row as often as its rule says."
       transaction? true
       argument :signal, MishkaAutomation.Engine.Signals.CheckHeld, allow_nil?: false
       run MishkaAutomation.Resources.Actions.DropAfterChecks
@@ -327,7 +327,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
     end
 
     action :drop_after_failures do
-      description "A run of it ended (`:run_ended`): it drops one level when its last runs at this level failed in a row as often as its site says."
+      description "A run of it ended (`:run_ended`): it drops one level when its last runs at this level failed in a row as often as its rule says."
       transaction? true
       argument :signal, MishkaAutomation.Engine.Signals.RunEnded, allow_nil?: false
       run MishkaAutomation.Resources.Actions.DropAfterFailures
