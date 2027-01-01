@@ -41,12 +41,6 @@ defmodule MishkaAutomationWeb.BotBoardsPageTest do
     settled(view)
   end
 
-  defp settled(view) do
-    _first = render_async(view)
-    _then = render_async(view)
-    view
-  end
-
   defp text(view, selector) do
     view
     |> render()
@@ -198,7 +192,7 @@ defmodule MishkaAutomationWeb.BotBoardsPageTest do
 
       settled(view)
       assert has_element?(view, "[data-testid=#{tab}-dirty]", "Changes not saved")
-      assert has_element?(view, "#automation-leave-guard[data-armed=true]")
+      assert has_element?(view, "#admin-leave-guard[data-armed=true]")
 
       press(view, "#{tab}-discard")
       settled(view)

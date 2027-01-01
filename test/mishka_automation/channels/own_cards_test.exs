@@ -262,7 +262,7 @@ defmodule MishkaAutomation.Channels.OwnCardsTest do
       hub_card!(ctx, ctx.admin)
       drain()
       assert %{text: text} = line = card_line(ctx)
-      assert "**Claude Code (access key claude-code) wants to change " <> _the_page = text
+      assert unmarked(text) =~ "Key claude-code (“Claude Code”) wants to change the page"
       assert text =~ "Blue mugs"
       assert text =~ "answered in the admin only"
       assert labels(line) -- ["Open it in the admin"] == []

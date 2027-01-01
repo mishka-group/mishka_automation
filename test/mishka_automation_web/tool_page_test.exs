@@ -676,7 +676,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
 
     desk = bot.("Desk bot")
     ended = bot.("Old bot")
-    ended |> Ash.Changeset.for_update(:archive, %{archive_note: "Done"}, opts) |> Ash.update!()
+    MishkaAutomation.archive_bot!(ended, %{archive_note: "Done"}, opts)
 
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path("knowledge.search", "used"))
     render_async(view)

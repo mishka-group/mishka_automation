@@ -33,6 +33,11 @@ defmodule MishkaAutomation.Bot do
   site. A person gives a bot only the tools they may use themselves
   (`MishkaAutomation.BotTool`, `MishkaAutomation.Bots.Tools.beyond/3`).
 
+  ## Archived
+
+  An archive is AshArchival's: `:archive` is a destroy that keeps the row and writes `archived_at`, and the
+  reads here answer archived bots too, so a page lists them last and `:restore` finds them.
+
   ## Real time
 
   Each write is told on the site's bots topic (`MishkaAutomation.Topics.bots/1`) as `bot`.
@@ -43,7 +48,7 @@ defmodule MishkaAutomation.Bot do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [AshOban, GuardedStruct.AshResource],
+    extensions: [AshArchival.Resource, AshOban, GuardedStruct.AshResource],
     notifiers: [
       Ash.Notifier.PubSub,
       MishkaAutomation.Resources.Notifiers.AskBotEvals,
@@ -129,6 +134,18 @@ defmodule MishkaAutomation.Bot do
       index [:archived_by_id], where: "archived_by_id IS NOT NULL", all_tenants?: true
       index [:next_wake_at], where: "next_wake_at IS NOT NULL", all_tenants?: true
     end
+  end
+
+  archive do
+    exclude_read_actions([
+      :read,
+      :by_account,
+      :read_any,
+      :engine_read,
+      :master_get,
+      :list,
+      :master_list
+    ])
   end
 
   oban do
@@ -358,21 +375,21 @@ defmodule MishkaAutomation.Bot do
       change BotSchedule
     end
 
-    update :archive do
+    destroy :archive do
       description "Ends a bot, with a reason: it never wakes, its account holds nothing and its agent keys are revoked. Its record and runs are kept."
       require_atomic? false
       accept [:archive_note]
       require_attributes [:archive_note]
       validate {TenantContext, require_master: false}
-      validate attribute_equals(:archived_at, nil), message: @archived
+      validate data_one_of(:archived_at, [nil]), message: @archived
       validate BotNotLead
-      change set_attribute(:archived_at, &DateTime.utc_now/0)
+      change filter(expr(is_nil(archived_at)))
       change relate_actor(:archived_by, allow_nil?: true)
       change {BotMoves, to: :archive}
       change BotEnds
     end
 
-    update :master_archive do
+    destroy :master_archive do
       description "Ends a bot of any site, with a reason: a master."
       require_atomic? false
       accept [:archive_note]
@@ -380,9 +397,9 @@ defmodule MishkaAutomation.Bot do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
-      validate attribute_equals(:archived_at, nil), message: @archived
+      validate data_one_of(:archived_at, [nil]), message: @archived
       validate BotNotLead
-      change set_attribute(:archived_at, &DateTime.utc_now/0)
+      change filter(expr(is_nil(archived_at)))
       change relate_actor(:archived_by, allow_nil?: true)
       change {BotMoves, to: :archive}
       change BotEnds
@@ -450,6 +467,12 @@ defmodule MishkaAutomation.Bot do
       accept [:level]
     end
 
+    update :timed do
+      description "Automation's own: when its schedule wakes it next, after its site's time zone changed."
+      require_atomic? false
+      accept [:next_wake_at]
+    end
+
     action :follow_level do
       description "The level of a workflow moved (`:level_changed`): the bot that runs as it works at that level, and the team it stands for follows."
       transaction? true
@@ -467,7 +490,7 @@ defmodule MishkaAutomation.Bot do
       authorize_if always()
     end
 
-    policy action([:by_account, :leveled, :follow_level, :engine_read, :on_schedule]) do
+    policy action([:by_account, :leveled, :timed, :follow_level, :engine_read, :on_schedule]) do
       forbid_if always()
     end
 
@@ -479,11 +502,11 @@ defmodule MishkaAutomation.Bot do
       authorize_if {AccessPermissions, permissions: @readers}
     end
 
-    policy action_type([:create, :update]) do
+    policy action_type([:create, :update, :destroy]) do
       authorize_if {AccessPermissions, permissions: @writers}
     end
 
-    policy action_type([:read, :update]) do
+    policy action_type([:read, :update, :destroy]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end
@@ -495,6 +518,7 @@ defmodule MishkaAutomation.Bot do
 
     publish_all :create, [[nil, :site_id], "bots"], event: "bot"
     publish_all :update, [[nil, :site_id], "bots"], event: "bot"
+    publish_all :destroy, [[nil, :site_id], "bots"], event: "bot"
   end
 
   validations do

@@ -31,7 +31,8 @@ defmodule MishkaAutomation.BotTeam do
   any site. The budget a new team starts with is set with it; from then on the budget's own rules say who
   may change it (`MishkaAutomation.Budget`).
 
-  An archived team never comes back: its bots work on their own again or are archived with it.
+  An archived team (AshArchival's soft destroy) never comes back: its bots work on their own again or are
+  archived with it. The reads here answer archived teams too.
 
   ## Real time
 
@@ -43,7 +44,7 @@ defmodule MishkaAutomation.BotTeam do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [GuardedStruct.AshResource],
+    extensions: [AshArchival.Resource, GuardedStruct.AshResource],
     notifiers: [Ash.Notifier.PubSub],
     fragments: [MishkaAutomation.Resources.Fragments.BotTeamAdmin]
 
@@ -91,6 +92,10 @@ defmodule MishkaAutomation.BotTeam do
       index [:lead_id], where: "lead_id IS NOT NULL", all_tenants?: true
       index [:archived_by_id], where: "archived_by_id IS NOT NULL", all_tenants?: true
     end
+  end
+
+  archive do
+    exclude_read_actions([:read, :read_any, :master_get, :list, :master_list])
   end
 
   guardedstruct do
@@ -242,7 +247,7 @@ defmodule MishkaAutomation.BotTeam do
       accept [:level]
     end
 
-    update :archive do
+    destroy :archive do
       description "Ends a team for good, with a reason: it takes no more work, and what waits in its mailbox is told, moved to another team or closed. Its bots go on alone, or end with it."
       require_atomic? false
       accept [:archive_note]
@@ -251,13 +256,13 @@ defmodule MishkaAutomation.BotTeam do
       argument :mail, :atom, default: :tell, constraints: [one_of: [:tell, :move, :close]]
       argument :to_team_id, :uuid
       validate {TenantContext, require_master: false}
-      validate attribute_equals(:archived_at, nil), message: @archived
-      change set_attribute(:archived_at, &DateTime.utc_now/0)
+      validate data_one_of(:archived_at, [nil]), message: @archived
+      change filter(expr(is_nil(archived_at)))
       change relate_actor(:archived_by, allow_nil?: true)
       change BotTeamEnds
     end
 
-    update :master_archive do
+    destroy :master_archive do
       description "Ends a team of any site for good: a master."
       require_atomic? false
       accept [:archive_note]
@@ -268,8 +273,8 @@ defmodule MishkaAutomation.BotTeam do
       argument :to_team_id, :uuid
       validate {TenantContext, require_master: true}
       change TenantFromSite
-      validate attribute_equals(:archived_at, nil), message: @archived
-      change set_attribute(:archived_at, &DateTime.utc_now/0)
+      validate data_one_of(:archived_at, [nil]), message: @archived
+      change filter(expr(is_nil(archived_at)))
       change relate_actor(:archived_by, allow_nil?: true)
       change BotTeamEnds
     end
@@ -284,11 +289,11 @@ defmodule MishkaAutomation.BotTeam do
       authorize_if {AccessPermissions, permissions: @readers}
     end
 
-    policy action_type([:create, :update]) do
+    policy action_type([:create, :update, :destroy]) do
       authorize_if {AccessPermissions, permissions: @writers}
     end
 
-    policy action_type([:read, :update]) do
+    policy action_type([:read, :update, :destroy]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end
@@ -300,6 +305,7 @@ defmodule MishkaAutomation.BotTeam do
 
     publish_all :create, [[nil, :site_id], "bots"], event: "team"
     publish_all :update, [[nil, :site_id], "bots"], event: "team"
+    publish_all :destroy, [[nil, :site_id], "bots"], event: "team"
   end
 
   validations do

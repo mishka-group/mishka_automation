@@ -39,12 +39,6 @@ defmodule MishkaAutomationWeb.BotTeamsPagesTest do
     settled(view)
   end
 
-  defp settled(view) do
-    _first = render_async(view)
-    _then = render_async(view)
-    view
-  end
-
   defp texts(view, selector) do
     view
     |> render()

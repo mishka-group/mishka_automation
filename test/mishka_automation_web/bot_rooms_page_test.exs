@@ -58,12 +58,6 @@ defmodule MishkaAutomationWeb.BotRoomsPageTest do
     settled(view)
   end
 
-  defp settled(view) do
-    _first = render_async(view)
-    _then = render_async(view)
-    view
-  end
-
   defp tab(conn, team), do: open(conn, Routes.team_path(team.id, "rooms"))
 
   defp text(view, testid) do
@@ -241,7 +235,7 @@ defmodule MishkaAutomationWeb.BotRoomsPageTest do
     before = ctx.conn |> open(Routes.bots_path()) |> text("bots-tiles")
     refute before =~ "archived"
 
-    {:ok, _bot} = Scope.update(now(alone), :archive, %{archive_note: "No more."}, ctx.admin)
+    {:ok, _bot} = Scope.archive(now(alone), %{archive_note: "No more."}, ctx.admin)
     assert ctx.conn |> open(Routes.bots_path()) |> text("bots-tiles") =~ "1 archived"
   end
 

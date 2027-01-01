@@ -243,7 +243,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       refute has_element?(view, "[data-testid=trust-level-2-bots]")
 
       bot = Generator.generate(Generator.bot(actor: owner, tenant: ctx.site.id, tools: []))
-      settle(view)
+      settled(view)
       assert has_element?(view, "[data-testid=trust-level-2-bots]", "1 bot")
       assert has_element?(view, "[data-testid=trust-level-3-bots]", "0 bots")
       assert has_element?(view, "[data-testid=trust-levels]", words("1 workflow and 1 bot, by"))
@@ -255,7 +255,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert none == %{1 => 0, 2 => 0, 3 => 0, 4 => 0}
       assert has_element?(open(ctx.conn), "[data-testid=trust-level-2-bots]", "1 bot")
 
-      {:ok, _ended} = Scope.update(bot, :archive, %{archive_note: "Not needed"}, owner)
+      {:ok, _ended} = Scope.archive(bot, %{archive_note: "Not needed"}, owner)
       refute has_element?(open(as(ctx.admin)), "[data-testid=trust-level-2-bots]")
     end
 

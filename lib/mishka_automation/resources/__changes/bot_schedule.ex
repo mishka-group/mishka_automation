@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Resources.Changes.BotSchedule do
   A bot's own schedule (`schedule` of `MishkaAutomation.Bot`, a cron line in the time zone of its site):
 
     * on a write of the bot, `next_wake_at` is the next time after now, so a time that passed while it was paused
-      or archived is not made up for;
+      or archived is not made up for (`MishkaAutomation.Resources.Actions.FollowZone` sets it again when the
+      site's zone changes);
     * with `due: true` (the bot's trigger `:on_schedule`) the time came: its job is put in its mailbox, with one reason
       for all of its times (`wake_key`), so two that wait are one wake, and the next time is set.
   """
@@ -18,7 +19,7 @@ defmodule MishkaAutomation.Resources.Changes.BotSchedule do
   alias Ash.Changeset
   alias MishkaAutomation.Bots.Mail
   alias MishkaAutomation.SiteClock
-  alias MishkaAutomation.Triggers.{Clock, Defaults}
+  alias MishkaAutomation.Triggers.Clock
 
   @doc "The reason of a wake its own schedule asked for."
   @spec wake_key() :: String.t()
@@ -44,8 +45,7 @@ defmodule MishkaAutomation.Resources.Changes.BotSchedule do
 
   defp next(changeset, cron) do
     site_id = Changeset.get_attribute(changeset, :site_id) || changeset.tenant
-    zone = SiteClock.schedule_zone(%{"timezone" => Defaults.get("timezone", site_id)}, site_id)
-    Clock.next(cron, zone)
+    Clock.next(cron, SiteClock.zone(site_id))
   end
 
   defp set(changeset, nil),

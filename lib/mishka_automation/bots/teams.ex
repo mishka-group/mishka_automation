@@ -226,7 +226,7 @@ defmodule MishkaAutomation.Bots.Teams do
   end
 
   defp left(bot, team, :archive, person),
-    do: Scope.update(bot, :archive, %{archive_note: team.archive_note}, person, ending())
+    do: Scope.archive(bot, %{archive_note: team.archive_note}, person, ending())
 
   defp left(bot, _team, _keep, person),
     do: Scope.update(bot, :move, %{team_id: nil}, person, ending())

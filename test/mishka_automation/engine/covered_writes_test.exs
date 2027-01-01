@@ -53,6 +53,7 @@ defmodule MishkaAutomation.Engine.CoveredWritesTest do
   alias MishkaAutomation.Engine.CoveredWrites
   alias MishkaAutomation.Engine.CoveredWritesTest.Marked
   alias MishkaAutomation.Hub.Rules
+  alias MishkaAutomation.Resources.Changes.KeepAnswer
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hooks.{HubLedgerActions, WorkSteps}
   alias MishkaAutomation.Test.HubLedger.Entry
@@ -356,6 +357,16 @@ defmodule MishkaAutomation.Engine.CoveredWritesTest do
 
       assert %{"save" => _mark} = CoveredWrites.let_by(card, ctx.admin)
       assert CoveredWrites.let_by(card, nil) == %{}
+    end
+
+    test "a yes given in a chat, whose card does not say the write, lets nothing through", ctx do
+      run = run!(ctx, [approval(), save()])
+      [card] = cards(ctx, run)
+      in_chat = [context: KeepAnswer.in_chat("telegram")] ++ opts(ctx, ctx.admin)
+      MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, in_chat)
+      drain()
+
+      asks_itself!(ctx, run)
     end
 
     test "a master, who could answer the tool's own card on any site, lets it run", ctx do

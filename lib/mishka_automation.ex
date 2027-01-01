@@ -149,7 +149,7 @@ defmodule MishkaAutomation do
       define :edit_bot, action: :edit
       define :pause_bot, action: :pause
       define :resume_bot, action: :resume
-      define :archive_bot, action: :archive
+      define :archive_bot, action: :archive, default_options: [return_destroyed?: true]
       define :restore_bot, action: :restore
       define :move_bot, action: :move
       define :ask_bot_up, action: :ask_up
@@ -186,7 +186,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.BotTeam do
       define :make_bot_team, action: :create
       define :edit_bot_team, action: :edit
-      define :archive_bot_team, action: :archive
+      define :archive_bot_team, action: :archive, default_options: [return_destroyed?: true]
       define :lower_bot_team, action: :lower
       define :ask_bot_team_up, action: :ask_up
     end

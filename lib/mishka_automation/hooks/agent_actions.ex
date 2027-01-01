@@ -756,7 +756,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {AssistantMessage, :all,
            "a person's talk with the assistant, written by it and read on the builder's page"},
           {Bot, [:read], @primary},
-          {Bot, [:by_account, :count_bots, :leveled, :follow_level], @engine},
+          {Bot, [:by_account, :count_bots, :leveled, :timed, :follow_level], @engine},
           {Bot, [:list], "the Bots page's list, with each bot's numbers; an agent reads :read"},
           {Bot, [:read_any], @every_site},
           {Bot, [:master_get], @one_row},

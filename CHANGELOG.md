@@ -17,6 +17,9 @@
   site stay in the admin. A card that changed or ended does so in the chat too. What an agent wants to change is said to the
   person it acts as alone, with the key or sign-in that asks; any other chat reads that an agent asks, and about what
   kind of record.
+- A yes given in a chat lets through the step that asked and no other. A card in the admin also lists what the steps
+  after it change; the chat does not show that, so each of them asks with its own card.
+- A bot with a schedule keeps its hour on the clock of its site, and moves with it when the site's time zone changes.
 - "Who can do what here" on the page of a chat says who may write to a bot, and for how many days the messages are
   kept. On Discord a rule can go by a role people have on the server.
 - The last step of connecting a chat picks the team of each room on the spot.

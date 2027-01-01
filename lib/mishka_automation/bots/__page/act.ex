@@ -46,12 +46,9 @@ defmodule MishkaAutomation.Bots.Page.Act do
              person
            ),
          {:ok, _done} <-
-           Scope.update(
-             record,
-             action(opts[:action], changeset),
-             params(opts[:params], changeset, record),
-             person
-           ),
+           opts[:action]
+           |> action(changeset)
+           |> run(record, params(opts[:params], changeset, record), person),
          do: {:ok, Ash.UUID.generate()}
   end
 
@@ -62,6 +59,9 @@ defmodule MishkaAutomation.Bots.Page.Act do
     with {:ok, made} <- Scope.create(resource, opts[:action], params, person, site_id),
          do: {:ok, made.id}
   end
+
+  defp run(:archive, record, params, person), do: Scope.archive(record, params, person)
+  defp run(action, record, params, person), do: Scope.update(record, action, params, person)
 
   # A form with a choice names its action by what was chosen.
   defp action(name, _changeset) when is_atom(name), do: name

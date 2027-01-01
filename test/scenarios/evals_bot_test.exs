@@ -173,7 +173,7 @@ defmodule MishkaAutomation.Scenarios.EvalsBotTest do
     assert Exception.message(refused) =~ "Pick what it is about."
 
     suite = suite_of(ctx)
-    {:ok, _ended} = Scope.update(ctx.bot, :archive, %{archive_note: "Not needed"}, ctx.admin)
+    {:ok, _ended} = Scope.archive(ctx.bot, %{archive_note: "Not needed"}, ctx.admin)
     assert offered.(ctx.admin) == []
     assert %{state: :failed, failure: "Its bot is archived."} = try!(suite, ctx.admin)
   end

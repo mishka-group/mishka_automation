@@ -27,7 +27,9 @@ else's service, so a card in it has left the site.
    as, or was given to, says the record's words and which key or sign-in asks; any other chat says that an agent asks, and
    about what kind of record. One about something only that person may read is in no other chat at all.
 4. **Who counts did not change.** The person a card was sent to, and in a room whoever may answer it, with the rights they
-   have at the press. A risky action, a higher level or cap, a hub call and a form of more than one field stay in the admin.
+   have at the press. The yes is to the step that asks, as far as the chat's card says it: a card that lists what the steps
+   after it change (ADR 0061, point 6) does not list it in a chat, so a yes given there lets none of them run, and each
+   asks with its own card. A risky action, a higher level or cap, a hub call and a form of more than one field stay in the admin.
 5. **A button that wants words gets them in one of two ways.** A platform with forms opens one, and the words come with the
    press. Elsewhere the bot asks, and only what the same person answers to that very message, or in the thread of the card,
    within an hour is taken. Nothing else they write is ever read as an answer. "Reject" always wants a reason, as in the

@@ -258,7 +258,7 @@ defmodule MishkaAutomation.Bots.TeamsTest do
                Scope.update(lead, :move, %{team_id: nil}, ctx.admin)
 
       assert {:error, _it_leads} =
-               Scope.update(lead, :archive, %{archive_note: "Gone"}, ctx.admin)
+               Scope.archive(lead, %{archive_note: "Gone"}, ctx.admin)
 
       stranger = bot!(ctx, %{name: "Alone"})
 
@@ -275,7 +275,7 @@ defmodule MishkaAutomation.Bots.TeamsTest do
       team = team!(ctx)
       lead = lead(team)
       item = say!(lead, ctx.admin, %{wake: false})
-      {:ok, ended} = Scope.update(team, :archive, %{archive_note: "One desk now"}, ctx.admin)
+      {:ok, ended} = Scope.archive(team, %{archive_note: "One desk now"}, ctx.admin)
 
       assert %DateTime{} = ended.archived_at
       assert %{state: :closed} = now(item)
@@ -294,10 +294,10 @@ defmodule MishkaAutomation.Bots.TeamsTest do
       told = %{archive_note: "One desk now", mail: :move, bots: :archive}
 
       assert {:error, %{errors: [%{field: :to_team_id}]}} =
-               Scope.update(team, :archive, told, ctx.admin)
+               Scope.archive(team, told, ctx.admin)
 
       lead = lead(team)
-      {:ok, _ended} = Scope.update(team, :archive, Map.put(told, :to_team_id, to.id), ctx.admin)
+      {:ok, _ended} = Scope.archive(team, Map.put(told, :to_team_id, to.id), ctx.admin)
       assert %{archived_at: %DateTime{}} = now(lead)
       answers(ctx, "Fourteen days.")
       drain()

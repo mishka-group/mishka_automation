@@ -234,7 +234,7 @@ defmodule MishkaAutomation.Bots.ChatTest do
 
       bot = bot!(ctx)
       lives!(ctx.room, %{bot_id: bot.id}, ctx.admin)
-      {:ok, _bot} = Scope.update(now(bot), :archive, %{archive_note: "No more."}, ctx.admin)
+      {:ok, _bot} = Scope.archive(now(bot), %{archive_note: "No more."}, ctx.admin)
       say(ctx.chat, "Still there?")
       drain()
       assert %{taken_by: nil} = log(ctx)

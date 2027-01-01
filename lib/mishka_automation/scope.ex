@@ -60,16 +60,23 @@ defmodule MishkaAutomation.Scope do
 
   @doc """
   Runs the twin of the destroy `action` on `record` as `actor`; `opts` are `Ash.destroy/2`'s, as
-  `return_notifications?: true` inside a transaction, which then answers `{:ok, notifications}`.
+  `return_notifications?: true` inside a transaction, which then answers `{:ok, notifications}`, and the
+  `context` its changeset is made with.
   """
   @spec destroy(Ash.Resource.Record.t(), atom(), map() | nil, map(), keyword()) ::
           :ok
           | {:ok, Ash.Resource.Record.t() | [Ash.Notifier.Notification.t()]}
           | {:error, term()}
   def destroy(record, action, actor, params \\ %{}, opts \\ []) do
+    {context, opts} = Keyword.pop(opts, :context, %{})
+
     record
     |> data(actor)
-    |> Ash.Changeset.for_destroy(action(actor, action), params, opts(actor, record.site_id))
+    |> Ash.Changeset.for_destroy(
+      action(actor, action),
+      params,
+      [context: context] ++ opts(actor, record.site_id)
+    )
     |> Ash.destroy(opts)
   end
 
@@ -79,10 +86,10 @@ defmodule MishkaAutomation.Scope do
 
       Scope.archive(workflow, %{reason: "Replaced"}, actor)
   """
-  @spec archive(Ash.Resource.Record.t(), map(), map() | nil) ::
+  @spec archive(Ash.Resource.Record.t(), map(), map() | nil, keyword()) ::
           {:ok, Ash.Resource.Record.t()} | {:error, term()}
-  def archive(record, params \\ %{}, actor),
-    do: destroy(record, :archive, actor, params, return_destroyed?: true)
+  def archive(record, params \\ %{}, actor, opts \\ []),
+    do: destroy(record, :archive, actor, params, [return_destroyed?: true] ++ opts)
 
   @doc """
   Runs the twin of the create `action` of `resource` as `actor` on the site `site_id`: a master's

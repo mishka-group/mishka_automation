@@ -70,6 +70,17 @@ defmodule MishkaAutomation.Bots.ScheduleTest do
       assert {:ok, %{next_wake_at: nil}} = Scope.update(bot, :edit, %{schedule: nil}, ctx.admin)
     end
 
+    test "keeps its hour on the clock of its site, and moves with it", ctx do
+      bot = bot!(ctx, %{schedule: @every_day})
+
+      for zone <- ["Asia/Tokyo", "America/Los_Angeles"] do
+        site_zone!(ctx, zone)
+        drain()
+        %{next_wake_at: at} = now(bot)
+        assert %{hour: 7, minute: 30} = DateTime.shift_zone!(at, zone)
+      end
+    end
+
     test "is not made up for after a pause", ctx do
       bot = bot!(ctx, %{schedule: @every_day})
       {:ok, bot} = Scope.update(bot, :pause, %{pause_note: "Later"}, ctx.admin)

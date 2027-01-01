@@ -63,6 +63,10 @@ defmodule MishkaAutomation.Resources.Fragments.BotTeamAdmin do
           read {:master_list, :list}
           get {:master_list, :list}
         end
+
+        archive do
+          enabled false
+        end
       end
 
       columns do

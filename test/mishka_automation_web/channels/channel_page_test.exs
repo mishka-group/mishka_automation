@@ -41,12 +41,6 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
   end
 
   # The page has heard what changed, then asked itself to read, then read.
-  defp settled(view) do
-    render(view)
-    render(view)
-    render_async(view)
-  end
-
   defp press(view, testid), do: view |> element("[data-testid=#{testid}]") |> render_click()
   defp line(text), do: ~s([data-testid=channel-log-line]) <> text
 
@@ -234,12 +228,10 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
     # Another tab makes the rule stricter.
     step(ctx.chat, :rule, ctx.writer, %{reply: "ask"})
     settled(view)
-    settled(view)
     assert has_element?(view, pill, "Asks first")
     refute has_element?(view, pill, "Replies alone")
 
     step(ctx.chat, :disconnect, ctx.writer, %{why: "Moved"})
-    settled(view)
     settled(view)
     assert has_element?(view, "[data-testid=channel-number-rooms]", "0")
     assert has_element?(view, "[data-testid=channel-number-people]", "0")

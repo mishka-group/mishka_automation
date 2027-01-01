@@ -280,7 +280,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
   defp act(%{assigns: %{may_write?: false}} = socket, _action, _params, _done), do: socket
 
   defp act(%{assigns: %{bot: bot, reader: user}} = socket, action, params, done) do
-    case Scope.update(bot, action, params, user) do
+    case written(bot, action, params, user) do
       {:ok, _bot} ->
         socket |> load() |> Toast.push(:ok, done)
 
@@ -288,6 +288,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
         socket |> load() |> Toast.push(:error, Raised.refusal(error, "a change of a bot"))
     end
   end
+
+  defp written(bot, :archive, params, user), do: Scope.archive(bot, params, user)
+  defp written(bot, action, params, user), do: Scope.update(bot, action, params, user)
 
   defp why(text) when is_binary(text) do
     case String.trim(text) do

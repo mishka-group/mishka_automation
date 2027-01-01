@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Bots.Quiet do
       iex> until(:night, ~U[2026-12-22 07:00:00Z], "Etc/UTC")
       nil
       iex> until(:weekend, ~U[2026-12-26 09:00:00Z], "Etc/UTC")
-      ~U[2026-12-28 00:00:00Z]
+      ~U[2026-12-28 00:00:00.000000Z]
       iex> until(:weekend, ~U[2026-12-28 09:00:00Z], "Etc/UTC")
       nil
       iex> until(:none, ~U[2026-12-26 23:00:00Z], "Etc/UTC")

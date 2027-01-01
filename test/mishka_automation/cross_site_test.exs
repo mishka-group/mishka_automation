@@ -1510,7 +1510,7 @@ defmodule MishkaAutomation.CrossSiteTest do
          told = %{archive_note: "Moved.", mail: :move, to_team_id: there.bot_team.id}
          made = %{name: "Old", job: "Answers.", lead_name: "Old lead"}
          {:ok, old} = Scope.create(BotTeam, :create, made, actor, home.site.id)
-         Scope.update(old, :archive, told, actor)
+         Scope.archive(old, told, actor)
        end},
       {BotHold, [:hold, :master_hold], "holds a team of another site",
        fn actor, home, there ->
