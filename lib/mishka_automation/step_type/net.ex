@@ -25,7 +25,9 @@ defmodule MishkaAutomation.StepType.Net do
       first. On another scheme, host or port it carries no sign-in (`:attach`) and only the headers
       `accept`, `accept-language` and `user-agent`, for that request and the ones after it. Any
       other method follows none, and neither does a request with `follow: false`: the 3xx is the
-      answer.
+      answer. With `stay` a redirect to another host is not followed: it is the answer (`:answer`), or
+      `{:refused, sentence}` with the sentence given. A request whose address holds words from outside the
+      site goes nowhere but to the host its author named (`MishkaAutomation.Guard.Floor.stays?/3`).
     * A signed request (`:attach`) goes over `https`, or to a host that may take a secret over
       plain `http` (`MishkaAutomation.Connection.Address`); any other is refused before it is sent.
     * An answer larger than the site's ceiling (`MishkaAutomation.Settings.Defaults.answer_bytes/1`,
@@ -71,7 +73,7 @@ defmodule MishkaAutomation.StepType.Net do
 
   @typedoc """
   What `request/1` asks. `site_id` is whose ceiling on an answer's size holds; `follow: false`
-  answers a redirect as it is; `most` is the most bytes an answer may have, in place of the
+  answers a redirect as it is; `stay` (nil for none) is what one that leaves the host comes to; `most` is the most bytes an answer may have, in place of the
   site's ceiling (a list Automation itself reads); `raw: true` answers the body as it came, with no
   JSON read out of it.
   """
@@ -85,7 +87,8 @@ defmodule MishkaAutomation.StepType.Net do
           optional(:site_id) => String.t() | nil,
           optional(:most) => pos_integer(),
           optional(:raw) => boolean(),
-          optional(:follow) => boolean()
+          optional(:follow) => boolean(),
+          optional(:stay) => :answer | String.t() | nil
         }
 
   @doc """
@@ -192,7 +195,7 @@ defmodule MishkaAutomation.StepType.Net do
   defp attached(req, %{attach: attach}) when is_function(attach, 1), do: attach.(req)
   defp attached(req, _request), do: req
 
-  defp followed(%{status: status} = response, request, hops)
+  defp followed(%{status: status} = response, %{url: url} = request, hops)
        when status in @redirects and hops != :none do
     case {Req.Response.get_header(response, "location"), hops} do
       {[], _hops} ->
@@ -202,11 +205,22 @@ defmodule MishkaAutomation.StepType.Net do
         {:error, gettext("The address sends the request on too many times.")}
 
       {[location | _more], hops} ->
-        with {:ok, next} <- next(request, location), do: sent(next, hops - 1)
+        with {:ok, next} <- next(request, location),
+             do: onward(host(next.url) == host(url), response, next, hops)
     end
   end
 
   defp followed(response, _request, _hops), do: {:ok, response}
+
+  defp onward(true, _response, next, hops), do: sent(next, hops - 1)
+  defp onward(false, response, next, hops), do: left(response, next, hops)
+
+  defp left(response, %{stay: :answer}, _hops), do: {:ok, response}
+
+  defp left(_response, %{stay: sentence}, _hops) when is_binary(sentence),
+    do: {:refused, sentence}
+
+  defp left(_response, next, hops), do: sent(next, hops - 1)
 
   # Where a redirect goes. What signs a request, and any header a value of the run may fill, is
   # for the server the person named.
@@ -330,8 +344,46 @@ defmodule MishkaAutomation.StepType.Net do
   defp outcome({:ok, %Req.Response{status: status}}), do: %{outcome: :answered, status: status}
   defp outcome({_refused_or_error, reason}), do: %{outcome: :failed, reason: reason}
 
-  defp host({:ok, ascii}), do: URI.parse(ascii).host
-  defp host({:error, _reason}), do: nil
+  @doc """
+  The host of `url` as `request/1` reads it, in small letters, or nil for no web address.
+
+      iex> MishkaAutomation.StepType.Net.host("https://Shop.example.com:8443/orders")
+      "shop.example.com"
+      iex> MishkaAutomation.StepType.Net.host("/orders")
+      nil
+  """
+  @spec host(term()) :: String.t() | nil
+  def host({:ok, ascii}), do: ascii |> URI.parse() |> Map.fetch!(:host) |> String.downcase()
+  def host({:error, _reason}), do: nil
+  def host(url), do: url |> web() |> host()
+
+  @doc """
+  The paths of `url`'s `{{path}}` placeholders that say where a request goes: those before its host and
+  port end. One in the path or the query goes to the host the author wrote.
+
+      iex> MishkaAutomation.StepType.Net.host_paths("https://{{input.shop}}.example.com/{{input.id}}")
+      ["input.shop"]
+      iex> MishkaAutomation.StepType.Net.host_paths("https://shop.example.com/{{input.id}}?q={{input.q}}")
+      []
+      iex> MishkaAutomation.StepType.Net.host_paths("/orders/{{input.id}}")
+      []
+      iex> MishkaAutomation.StepType.Net.host_paths("{{input.url}}")
+      ["input.url"]
+  """
+  @spec host_paths(String.t()) :: [String.t()]
+  def host_paths(url) when is_binary(url) do
+    url
+    |> String.trim_leading()
+    |> Helpers.parts()
+    |> Enum.reduce_while({"", []}, fn part, {before, paths} ->
+      case {before =~ ~r{\A(/|[a-z]+://[^/?#]*[/?#])}i, part} do
+        {true, _part} -> {:halt, {before, paths}}
+        {false, {:text, text}} -> {:cont, {before <> text, paths}}
+        {false, {:path, path, _written}} -> {:cont, {before <> "x", [path | paths]}}
+      end
+    end)
+    |> then(fn {_before, paths} -> Enum.reverse(paths) end)
+  end
 
   @doc """
   Refuses an address that is not http(s), or whose host resolves to an address inside this

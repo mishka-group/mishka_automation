@@ -282,6 +282,12 @@ Nothing else is needed: the engine marks the value and keeps the mark ([ADR 0100
   (`%{"kind" => %{"label" => ["bug", "question"]}}`), and the next step that reads it reads no mark;
 - a type that says nothing at all hands on what it read.
 
+Where such words go decides what the step may do by itself. A type whose step only reads and opens an address answers
+`reaches/1` with `{:address, text}`, the address as its settings write it (`"{{input.url}}"`): words from outside that
+choose the host ask a person first. One that hands values to another server answers `{:sends, paths}` and asks when one of
+them is from outside. A type that says nothing is held by its `effect` alone, so prove yours with a start of such words at
+level 4 and a card in `MishkaAutomation.Wait`.
+
 `words_of/2` is asked with `nil` for the output before any run, by the Audit: answer there what the step may bring.
 
 What the marks take away needs nothing of you either (`MishkaAutomation.Guard.Floor`): a step whose `effect` is `:outside` or
@@ -672,6 +678,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:models:test"` | `%{provider:, actor_id:, tested?: false}` | `tested?: true` once it ran the conformance test of the provider row (the AI folder's own runs it, `MishkaAutomation.AI.Hooks.ProviderTest`); nothing answering, "Test it" ends with "No plugin tests model providers now." It runs in the job of the `:conform` trigger | `ai/conformance_test.exs` |
 | `"automation:models:key_check"` | `%{kind:, wire:, base_url:, headers:, key:, checked: nil}` | `checked: :ok` (with `listed?: false` when the address gives no list of its models), `{:refused, sentence}` or `{:error, sentence}` before a typed key or address is saved, `key` nil for an address that has none (the AI folder's own makes one listing call, `MishkaAutomation.AI.Hooks.KeyCheck`); a refusal or an error keeps the Provider page's key window from saving anything, and nothing answering seals the key unchecked. It runs in the page's process; never keep or log `key` | `ai/key_check_test.exs` |
 | `"automation:ai:tool:before_call"` | `%{tool:, arguments:, site_id:, run_id:, step_id:, turn:, actor:, decision: :go}` | the data with `decision: {:refuse, sentence}` to refuse an agent step's tool call (the model is told the sentence) or `decision: :ask` to open a Tool review card first (`MishkaAutomation.AI.StepType.Agent.Tools`); it runs in the step's process | `scenarios/ai_agent_workflow_test.exs` |
+| `"automation:lessons:pick"` | `%{site_id:, place:, lessons:, limit:}`: the approved lessons of one `place` (`project_id`, `workflow_id`, `step_id`, `repository`), each `%{note_id:, version:, reach:, title:, text:, from:}`, in order, before the limit | the data with `lessons` dropped or reordered; one it adds or rewrites is ignored, and a plugin that raises changes nothing (`MishkaAutomation.Learning.LessonReach`); it runs in the caller's process | `learning/lesson_reach_test.exs` |
 | `"automation:guard:reader"` | `%{schema:, system:, messages:, site_id:, run_id:, step_id:, answer: nil}` | the data with `answer: map`, in the shape of `schema`, to answer in the model's place for a Classify or Extract step that reads words from outside (`MishkaAutomation.Guard.Reader`); it is checked as the model's is, and the model is asked when nothing answers or one raises; it runs in the step's process | `ai/outside_reader_test.exs` |
 | `"automation:ai:agent:before_end"` | `%{text:, turns:, times:, site_id:, run_id:, step_id:, actor:, more: nil}` | the data with `more: sentence` to have an agent step's model read the sentence and go on before the step ends (`MishkaAutomation.AI.StepType.Agent.Turn`), inside the step's caps; `times` counts how often that was so, so end it yourself; one that raises holds nothing; it runs in the step's process | `scenarios/ai_agent_workflow_test.exs` |
 

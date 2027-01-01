@@ -81,6 +81,16 @@ defmodule MishkaAutomation.Skills.AccessTest do
     }
   end
 
+  defp hand(names) do
+    %{
+      "id" => "hand",
+      "group" => "g",
+      "type" => "agent.session",
+      "name" => "Hand over",
+      "settings" => %{"task" => "Name a city", "skills" => names}
+    }
+  end
+
   # Tried once, so its skill is all that can hold it.
   defp workflow!(ctx, project) do
     workflow = create_workflow!(%{project_id: project.id, draft: draft()}, opts(ctx))
@@ -98,13 +108,13 @@ defmodule MishkaAutomation.Skills.AccessTest do
     |> Enum.find(&(&1.key == "skills"))
   end
 
-  defp audit(ctx, workflow) do
-    {:ok, graph} = draft() |> Document.to_graph() |> Graph.builder()
+  defp audit(ctx, workflow, draft \\ draft(), rule \\ "ai_skill_kept") do
+    {:ok, graph} = draft |> Document.to_graph() |> Graph.builder()
 
     graph
     |> Graph.dump()
     |> StepAudit.findings(%{actor: ctx.admin, site_id: ctx.site.id, id: workflow.id})
-    |> Enum.filter(&(&1.rule == "ai_skill_kept"))
+    |> Enum.filter(&(&1.rule == rule))
   end
 
   defp held(ctx, workflow) do
@@ -209,16 +219,6 @@ defmodule MishkaAutomation.Skills.AccessTest do
     file = [%{path: "SKILL.md", text: "---\nname: still-a-draft\ndescription: A.\n---\nB."}]
     MishkaAutomation.create_skill!(%{title: "Still a draft", files: file}, opts(ctx))
 
-    hand = fn names ->
-      %{
-        "id" => "hand",
-        "group" => "g",
-        "type" => "agent.session",
-        "name" => "Hand over",
-        "settings" => %{"task" => "Name a city", "skills" => names}
-      }
-    end
-
     made = fn steps ->
       draft = %{draft() | "steps" => steps}
       workflow = create_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
@@ -233,12 +233,12 @@ defmodule MishkaAutomation.Skills.AccessTest do
       |> Enum.find(&(&1.key == "skills_missing"))
     end
 
-    fine = made.([hand.(["house-style"])])
+    fine = made.([hand(["house-style"])])
     assert missing.(fine) == nil
     assert {:ok, _live} = publish(ctx, fine)
 
     broken =
-      made.([hand.(["house-style", "gone"]), %{hand.(["still-a-draft"]) | "id" => "two"}])
+      made.([hand(["house-style", "gone"]), %{hand(["still-a-draft"]) | "id" => "two"}])
 
     assert %{rule: "skill_missing", places: [gone, draft]} = item = missing.(broken)
     assert %{node: "hand", field: "skills", suggestion: suggestion} = gone
@@ -247,6 +247,38 @@ defmodule MishkaAutomation.Skills.AccessTest do
     assert suggestion =~ "Take the skill off the step"
     assert unmarked(item.detail) =~ "still-a-draft"
     assert {:error, _held} = publish(ctx, broken)
+  end
+
+  test "one that is turned off is no more picked; the Audit says runs go on without it, and the publish goes",
+       ctx do
+    skill = skill!(ctx, %{})
+    workflow = workflow!(ctx, ctx.project)
+    steps = draft()["steps"] ++ [hand(["house-style"])]
+    both = %{draft() | "steps" => steps}
+    assert audit(ctx, workflow, both, "skill_off") == []
+
+    MishkaAutomation.turn_skill_off!(skill, "Out of date", opts(ctx))
+
+    # Who may use it does not hide that it is off.
+    assert held(ctx, workflow) == :off
+    assert [write, hand] = audit(ctx, workflow, both, "skill_off")
+    assert {write.node, hand.node} == {"write", "hand"}
+
+    for finding <- [write, hand] do
+      assert %{level: :warning, field: "skills"} = finding
+      refute Publishing.holds?(finding)
+
+      assert unmarked(finding.message) ==
+               ~s(Its skill "House style" is turned off, so it works without those rules)
+    end
+
+    assert {:ok, _live} = publish(ctx, workflow)
+    at_level!(workflow, 4)
+    AI.expect_call(ctx.stand_in, {:text, "Short."})
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    drain()
+    assert %{state: :succeeded} = Ash.get!(Run, run.id, tenant: ctx.site.id, authorize?: false)
+    refute inspect(AI.assert_asked(ctx.stand_in).body["system"]) =~ "Be short."
   end
 
   test "costs one query while nobody is kept out, and the workflow's when somebody is", ctx do

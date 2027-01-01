@@ -47,6 +47,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Keep the Knowledge search log for | `automation.knowledge.search_days` | days, 30 to 730 | the nightly purge of `MishkaAutomation.KnowledgeSearch` |
   | Closest a meaning hit must be | `automation.knowledge.meaning_floor` | percent, 0 to 90 | the meaning arm: a piece less close is not a hit (`MishkaAutomation.Knowledge.Retriever.Meaning`) |
   | How much exact words count | `automation.knowledge.words_weight` | percent, 0 to 200 | search's fusion (`MishkaAutomation.Knowledge.Search`); three times as much for a question that names something exactly |
+  | Letters of lessons a step reads | `automation.learning.letters` | letters, 500 to 20,000 | an AI step before it asks and a coding task as it is made (`MishkaAutomation.Learning.LessonReach`) |
 
   ## Another extension's row
 
@@ -134,6 +135,9 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @meaning_floor_shipped 35
   @words_weight "automation.knowledge.words_weight"
   @words_weight_shipped 50
+  @lesson_letters "automation.learning.letters"
+  @lesson_letters_shipped 3_000
+  @lesson_letters_range 500..20_000
 
   defmodule Row do
     @moduledoc """
@@ -393,6 +397,20 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     case Settings.get(@words_weight, nil, site_id) do
       set when is_integer(set) and set >= 0 -> min(set, 200) / 100
       _unset -> @words_weight_shipped / 100
+    end
+  end
+
+  @doc """
+  The most letters of approved lessons one AI step or one coding task of `site_id` reads
+  (`MishkaAutomation.Learning.LessonReach`): 3,000 unless set.
+  """
+  @spec lesson_letters(String.t() | nil) :: pos_integer()
+  def lesson_letters(site_id) do
+    least..most//_ = @lesson_letters_range
+
+    case Settings.get(@lesson_letters, nil, site_id) do
+      set when is_integer(set) -> set |> max(least) |> min(most)
+      _unset -> @lesson_letters_shipped
     end
   end
 
@@ -919,6 +937,21 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: 200,
         default: @words_weight_shipped,
         order: 220
+      },
+      %Row{
+        name: "lesson_letters",
+        key: @lesson_letters,
+        type: :integer,
+        label: gettext_noop("Letters of lessons a step reads"),
+        note:
+          gettext_noop(
+            "of the approved lessons in its reach, the step's own first and the site's last; the ones that do not fit are named in its log"
+          ),
+        unit: gettext_noop("letters"),
+        min: @lesson_letters_range.first,
+        max: @lesson_letters_range.last,
+        default: @lesson_letters_shipped,
+        order: 230
       }
     ]
   end

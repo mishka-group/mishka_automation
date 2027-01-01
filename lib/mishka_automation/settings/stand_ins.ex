@@ -34,13 +34,16 @@ defmodule MishkaAutomation.Settings.StandIns do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.Rules.Names
-  alias MishkaAutomation.Settings.Store
-  alias MishkaAutomation.ToolChange
+  alias MishkaAutomation.{LevelChange, ToolChange}
+  alias MishkaAutomation.Settings.{PluginSettings, Store}
   alias MishkaCmsCore.Activity.Behaviours.UnionSource
   alias MishkaCmsCore.Runtime.Setting
 
   # The most characters of a line's why (`MishkaAutomation.ToolChange`'s `reason`).
   @line 500
+
+  # The plugin whose settings are the rule of a site's levels (`MishkaAutomation.Workflow.Trust.plugin/0`).
+  @levels "mishka_automation_trust"
 
   @tool_policy "automation.tools.policy"
   @tools_off "automation.tools.off"
@@ -117,19 +120,23 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   @doc """
   Saves the plugin `id`'s own settings `values` for `site_id` as `actor`: a switch on or off, a
-  choice among its options, a whole number in its range, or `{:error, refused}` with a sentence for each
+  choice among its options, a whole number in its range, and values that fit together
+  (`MishkaAutomation.Settings.PluginSettings.together/2`), or `{:error, refused}` with a sentence for each
   refused key by its name and nothing saved. When it changes something, one line of the activity log keeps
   who did and what changed, kept with the values or not at all (`MishkaAutomation.ToolChange`'s
-  `:plugin_settings`).
+  `:plugin_settings`), and for the rule of one site's levels so does an entry of its level history
+  (`MishkaAutomation.LevelChange`'s `:site_rule`).
   """
   @spec save_plugin_settings(map(), String.t() | nil, String.t(), map()) ::
           {:ok, map()} | {:error, term()}
   def save_plugin_settings(actor, site_id, id, values) do
-    case MishkaAutomation.Settings.PluginSettings.fields(id) do
+    case PluginSettings.fields(id) do
       [_ | _] = keys ->
-        with {:ok, kept} <- checked_values(keys, values) do
+        with {:ok, kept} <- checked_values(keys, values),
+             {:ok, kept} <- PluginSettings.together(id, kept) do
           before = plugin_settings(%{id: id, settings: keys}, site_id)
-          keep_plugin(actor, site_id, id, kept, changes(keys, before, kept))
+          save = %{actor: actor, site_id: site_id, id: id, before: before, kept: kept}
+          keep_plugin(save, changes(keys, before, kept))
         end
 
       [] ->
@@ -137,14 +144,16 @@ defmodule MishkaAutomation.Settings.StandIns do
     end
   end
 
-  defp keep_plugin(actor, site_id, id, kept, []), do: put(actor, site_id, plugin_key(id), kept)
+  defp keep_plugin(%{actor: actor, site_id: site_id, id: id, kept: kept}, []),
+    do: put(actor, site_id, plugin_key(id), kept)
 
-  defp keep_plugin(actor, site_id, id, kept, changes) do
-    line = %{tool: "plugin:" <> id, reason: changes |> Enum.join(" ") |> String.slice(0, @line)}
+  defp keep_plugin(%{actor: actor, site_id: site_id, id: id} = save, changes) do
+    reason = changes |> Enum.join(" ") |> String.slice(0, @line)
+    line = %{tool: "plugin:" <> id, reason: reason}
 
     outcome =
-      Ash.transact([ToolChange, Setting], fn ->
-        with {:ok, kept} <- Store.write(actor, site_id, plugin_key(id), kept),
+      Ash.transact([ToolChange, LevelChange, Setting], fn ->
+        with {:ok, kept} <- Store.write(actor, site_id, plugin_key(id), save.kept),
              {:ok, _line} <-
                Ash.create(ToolChange, line,
                  action: :plugin_settings,
@@ -152,6 +161,7 @@ defmodule MishkaAutomation.Settings.StandIns do
                  tenant: site_id,
                  authorize?: false
                ),
+             {:ok, _entry} <- level_history(save, reason),
              do: {:ok, kept}
       end)
 
@@ -159,6 +169,20 @@ defmodule MishkaAutomation.Settings.StandIns do
     if match?({:ok, _kept}, outcome), do: UnionSource.changed(site_id)
     outcome
   end
+
+  # The rule of a site's levels is told in its level history too.
+  defp level_history(%{id: @levels, site_id: site_id} = save, reason) when is_binary(site_id) do
+    Ash.create(
+      LevelChange,
+      %{reason: reason, evidence: %{"site_rule" => %{"from" => save.before, "to" => save.kept}}},
+      action: :site_rule,
+      actor: save.actor,
+      tenant: site_id,
+      authorize?: false
+    )
+  end
+
+  defp level_history(_save, _reason), do: {:ok, nil}
 
   # What a save changes, a sentence each: "Runs at its level: 30 to 40."
   defp changes(keys, before, kept) do

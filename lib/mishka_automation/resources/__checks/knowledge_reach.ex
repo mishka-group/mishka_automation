@@ -11,8 +11,8 @@ defmodule MishkaAutomation.Resources.Checks.KnowledgeReach do
     * **A memory** (`of: :memory`): a shared one is read by everyone who may read Knowledge on
       the site, a project's by the people of that project, a personal one by its owner alone.
     * **A note** (`of: :note`): its memory as above, and its scope: a note of the site is read
-      with its memory, a personal one by its owner alone, and a note of a project, a workflow, a
-      run or a step by the people of its project.
+      with its memory, a personal one by its owner alone, and a note of a project, a
+      repository, a workflow, a run or a step by the people of its project.
 
   A master and a person holding all of Automation (`admin:dashboard:automation:*` or its API
   twin) read every memory and note of the site but another person's own: a notebook and a
@@ -169,7 +169,7 @@ defmodule MishkaAutomation.Resources.Checks.KnowledgeReach do
   defp scope_read(by) do
     expr(
       scope == :site or ^own_scope(by) or
-        (scope in [:project, :workflow, :run, :step] and
+        (scope in [:project, :repository, :workflow, :run, :step] and
            exists(project.members, user_id == ^actor(:id)))
     )
   end

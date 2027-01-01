@@ -377,7 +377,7 @@ defmodule MishkaAutomationWeb.Library.Page do
   end
 
   defp policy_hit?(_tool, "all"), do: true
-  defp policy_hit?(%{policy: :ask}, "ask"), do: true
+  defp policy_hit?(%{policy: :ask} = tool, "ask"), do: not person?(tool)
   defp policy_hit?(tool, "person"), do: person?(tool)
   defp policy_hit?(%{policy: :never} = tool, "never"), do: not person?(tool)
   defp policy_hit?(_tool, _pol), do: false

@@ -44,7 +44,8 @@ defmodule MishkaAutomation.CodingTask do
   repository, its `files` (`MishkaAutomation.CodingFile`).
 
   `skills` are the rules of the site's Library its agent follows, by the version each was made with
-  (`MishkaAutomation.Coding.Tasks.Skills`).
+  (`MishkaAutomation.Coding.Tasks.Skills`). `lessons` are what people said of earlier work and somebody approved,
+  by the version each was made with too (`MishkaAutomation.Coding.Tasks.Lessons`).
 
   ## Who
 
@@ -78,6 +79,7 @@ defmodule MishkaAutomation.CodingTask do
     ForMachine,
     LetGo,
     Log,
+    PickLessons,
     PickSkills,
     Shape,
     Trim,
@@ -244,6 +246,15 @@ defmodule MishkaAutomation.CodingTask do
       field :version, integer(), enforce: true, derives: "validate(integer, min_len=1)"
       field :version_id, String.t(), derives: "validate(optional=[uuid])"
     end
+
+    sub_field :lessons, list(struct()), structs: true do
+      field :note_id, String.t(), enforce: true, derives: "validate(uuid)"
+      field :version, integer(), enforce: true, derives: "validate(integer, min_len=1)"
+
+      field :reach, atom(),
+        enforce: true,
+        derives: "validate(enum=Atom[step::workflow::repository::project::site])"
+    end
   end
 
   actions do
@@ -294,6 +305,7 @@ defmodule MishkaAutomation.CodingTask do
 
       change relate_actor(:made_by, allow_nil?: true)
       change PickSkills
+      change PickLessons
       change Branch
     end
 
@@ -319,6 +331,7 @@ defmodule MishkaAutomation.CodingTask do
 
       change relate_actor(:made_by, allow_nil?: true)
       change PickSkills
+      change PickLessons
       change Branch
     end
 
@@ -571,6 +584,7 @@ defmodule MishkaAutomation.CodingTask do
       accept @given ++
                [
                  :skills,
+                 :lessons,
                  :only_machine_id,
                  :run_id,
                  :step_id,
@@ -599,7 +613,7 @@ defmodule MishkaAutomation.CodingTask do
     update :next_round do
       description "Its step is run once more, in a later round of a loop: the same task is ready again on the same branch, with what is wanted now."
       require_atomic? false
-      accept [:title, :body, :input, :output_shape, :agent, :runs_on, :rounds, :visit]
+      accept [:title, :body, :input, :output_shape, :agent, :runs_on, :rounds, :visit, :lessons]
       argument :hint, :string, constraints: [max_length: 2000]
       change set_attribute(:fix_round, 0)
       change set_attribute(:asked_at, &DateTime.utc_now/0)
@@ -1056,6 +1070,14 @@ defmodule MishkaAutomation.CodingTask do
       default []
 
       description "The skills its agent follows, each the version it was made with (`MishkaAutomation.Coding.Tasks.Skills`)."
+    end
+
+    attribute :lessons, {:array, :map} do
+      allow_nil? false
+      public? true
+      default []
+
+      description "The approved lessons its agent is told, each the version it was made with and how far it reached (`MishkaAutomation.Coding.Tasks.Lessons`)."
     end
 
     attribute :answer, :string do

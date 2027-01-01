@@ -26,6 +26,21 @@ defmodule MishkaAutomation.AI.ProviderTest do
     end
   end
 
+  test "a model the catalog does not know is looked up with no warning in the log" do
+    warned =
+      ExUnit.CaptureIO.capture_io(:stderr, fn ->
+        assert MishkaAutomation.AI.Judge.canonical("nobody-knows-1", %{
+                 kind: "anthropic",
+                 wire: :anthropic
+               }) == nil
+
+        assert {:ok, %{id: "nobody-knows-2", provider: :anthropic}} =
+                 Provider.look("anthropic:nobody-knows-2")
+      end)
+
+    refute warned =~ "nobody-knows"
+  end
+
   # Every model call asks for its row's address, so the answer may not read the whole catalog again.
   test "a row's address is matched without reading the catalog's providers each time" do
     url = "https://models.example.com/v1"

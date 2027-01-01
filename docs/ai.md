@@ -459,8 +459,8 @@ also the budget gate's worst case for the call) and `skills` (`AI.StepType.CallF
 `prompt` (`{{path}}` placeholders, `AI.StepType.PromptFields`) where the author writes it. Generate,
 Extract and Classify also take a `picture`, the id of a file of the site's media library
 (`AI.StepType.PictureFields`, "A picture it looks at" below). Beside a
-`prompt` stand `notes` and `keep`, both off unless set ("Notes and lessons before, a note after"
-below). Every output also holds `model`,
+`prompt` stand `notes` and `keep` ("Notes and lessons before, a note after" below): the approved lessons are
+read unless `notes.lessons` is false, and the notes and the keeping are off unless set. Every output also holds `model`,
 `fell_back` (nil or `%{"from", "why", "said"}`), `usage` (tokens and the cost in dollars, every call of
 the step added up) and `card`.
 
@@ -610,6 +610,9 @@ section and write another skill's heading.
   workflow with its live version when a named skill is kept for some. In the same query
   (`Skills.Access.judged/4`): a skill the site does not have, or with no live version, holds the
   publish too (the to-do item `skills_missing`, rule `skill_missing`), for the step would fail.
+  One that is turned off holds nothing: a run goes on without its rules, in an AI step and in a
+  Coding agent's task alike. The Audit says so (rule `skill_off`), so does the step's list, and the
+  picker does not give it.
 - **Test it on a draft** (#65, `Skills.Trial`): a pasted text, or an AI step that ran asked again as
   a text answer, is answered with one version of the skill and, beside it, with another one or none.
   Both are private questions (`AI.Ask` with `skills`): no run, no `SkillUse`, nothing kept of the
@@ -1130,13 +1133,13 @@ has its own `sources`, and Compare neither. In the Builder they are under "Knowl
 
 - **`notes`** (Settings, Step pipeline: "Add notes and lessons"): before each try, Knowledge reads the
   approved lessons in the step's reach (its own, its workflow's, its project's and the site's, the
-  newest twenty) and, with `on`, searches for `about` (its placeholders
+  nearest first, twenty at most and no more letters than the site's limit, `Learning.LessonReach`) and, with `on`, searches for `about` (its placeholders
   filled; empty: the first 500 letters of the filled prompt), as the run's person, and puts both in
   `notes.given` of the step's settings for that call. The step sends them after its prompt, lessons
   first, each in a fence of its own (`Prompt.given/1`, `Fence.blocks/1`), under a sentence that says they
   are data.
 - **What a run shows.** The step's log says "Read before it asks. Notes: 2. Lessons: 1." or "No note was
-  found."; the run's page links what it read, and a note's "Used by runs" lists the run.
+  found.", and names the lessons the limit left out; the run's page links what it read, and a note's "Used by runs" lists the run.
 - **What it costs.** About 300 tokens a note in each call, counted by the budget gate before the call
   (it reads the whole request). No model is asked for it, but for a question's vector on a site that
   searches by meaning.

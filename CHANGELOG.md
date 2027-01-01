@@ -4,6 +4,18 @@
 
 - Initial version
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
+- A role picked under "Add people" of a project is gone after its drawer was closed with Discard.
+- The Overview says what it counts: today's share is of the runs that ended, as the pulse's is, a spend under a dollar
+  reads as Fuel writes it and not "$0", each day's name stands under its bars, and the card of the bots no longer says
+  that there are none.
+- A note shows a list inside a list with its spaces.
+- Another port of the site's host is another server: the Audit no longer says such a step calls the site itself.
+- Library: "Asks first" no longer lists a tool only a person runs, and the line above says how many of the listed
+  sources offer a tool.
+- A template that starts at level 1 says why, and what would let it start at level 2.
+- New workflow opened on "Start empty" or "Describe it" puts the focus in that way's field.
+- The builder's links to other pages load them at once, with no error in the log, and a model the catalog does not
+  know is looked up without a warning.
 - Checks and learning has four tabs under its loop: Checks, Findings, Lessons and Prompts (#420). Each tab, filter and open
   drawer is in the address, so a link opens the same thing and the browser's Back goes one step back. Only the tab you
   see is read.
@@ -14,6 +26,16 @@
     stands under New. A finding's drawer leads to its check, its pack, its workflow, its step and its run.
   - An empty list says which view and which filter is empty, with a button to the next place to look.
   - A plugin's section joins one of the tabs or has a tab of its own, and `"checks:sections"` is handed the tabs too.
+- A coding agent is told the approved lessons with its task (#422), as AI steps are: those of its step, its workflow, its
+  repository, its project and the site. The step "Coding agent" has the switch "Read approved lessons", on as shipped. The
+  page of the task lists them, and a retired one is not sent any more.
+  - A lesson that came from work on a repository can be approved for "This repository": only coding agents that work on it
+    in that project are told it.
+  - Settings, Limits has "Letters of lessons a step reads" (3,000 as shipped). The nearest lessons are read first, and the
+    step's log names what was left out. Before, the newest twenty were read however long they were.
+  - A plugin may drop or reorder the lessons before they are read (`"automation:lessons:pick"`).
+- A page's nesting is limited. Of a link, a file or a crawl's first page over the limit Knowledge says "This page is nested
+  too deeply to be read.", a crawl counts any other as failed, and a check that reads such a text has no result.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
     workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other
@@ -21,6 +43,9 @@
     took skills.
   - The Audit says when a step names a skill that is not on the site or has no live version, and holds the publish.
     Before, the run failed at that step.
+  - A skill that is turned off is no more picked for a step. A step that names one runs without its rules, and now its
+    list and the Audit say so, for AI steps and the Coding agent alike.
+  - The card of a step on the canvas names its skills.
   - A run knows which of its values somebody outside the site wrote: a webhook, a sent form, a visitor's comment, an
     issue, a page it read. Its page and the card in Decisions say so, with who wrote it when that is known ("This step
     read words from outside the site: Nina, through "Read an issue""), and the next workflow it starts knows it too. A
@@ -29,6 +54,10 @@
     card says why. "I read it, go on" on the card lets the rest of that run go by its level. An agent with tools that read
     such words asks before each tool that changes something or reaches outside, whatever the tool's rule, and when they
     started the run it reads only what a signed-out visitor of the site may.
+  - What counts is where such words go. A call that only reads asks a person first when they choose its address, and the
+    card shows that address. With the host written in the step and the words in its path or query it runs, and it stays
+    with that host: an address that moved to another site fails the step. A tool of an outside server that reads asks when
+    it is handed such words, and "Links resolve" opens only links of the site and of the hosts the workflow names.
   - The Audit says when a step gives words from outside to an agent with tools, and when a workflow that runs in memory would
     send them on.
   - Classify and Extract read words from outside by themselves with more care: an answer that does not fit is asked for once
@@ -91,6 +120,13 @@
   asks as level 2 does. Before, the closed cards said "Needs evidence first".
 - "Change the rule" on Autonomy levels opens the site's rule in a drawer on that page, with the workflows that have their
   own rule under it. A change of it, and of any plugin's settings, is a line of the activity log with what changed.
+  - It refuses more runs in a row than runs, in the same words as a workflow's own rule. Before, it saved them and went by
+    the smaller number without a word.
+  - Each change of a site's rule is in the level history too, under Rule, with who made it and the numbers before and
+    after. Hosts run `mix ash.codegen` and `mix ash.migrate`: a line of the history may have no level now.
+- A workflow's Trust tab says over how many days its runs must spread and since when none may have failed, and has the help
+  "What is a good run, and who says yes?", in the words of New workflow.
+- The level history says an easier rule as a sentence: "Easier than the site's rule: it may ask after 5 runs (site: 10)".
 - A workflow may have its own rule to go up and to drop, on its Trust tab: the runs before it may ask, the last ones in a
   row, and the failed or held runs that lower it. It wins over the site's. A publisher sets one as strict as the site's or
   stricter; an easier number takes a master or the site's owner, a reason, and a workflow that is not failing. The level

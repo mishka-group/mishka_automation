@@ -42,6 +42,9 @@ defmodule MishkaAutomation.Engine.Sandbox do
       `sandbox_runs`, or one with no effect that asks no person, may be picked so
       (`check_choice/2`).
 
+    * A step that only reads and that words from outside hold (`held/3`, `MishkaAutomation.Guard.Floor`) is written
+      down: nobody is asked in a sandbox.
+
   A trial of an eval suite (`MishkaAutomation.Engine.Trial`, `:trial` in the context) is a sandbox run
   too: the engine picks what answers each step of it, a step that only reads runs (mode `"read"`),
   and beside `"would"` a step with an effect says whether its action would take it
@@ -109,6 +112,9 @@ defmodule MishkaAutomation.Engine.Sandbox do
     end
   end
 
+  def instead(module, settings, %{sandbox: true, stand_in: %{"mode" => "write"}} = context),
+    do: answer(:effect, module, settings, context)
+
   def instead(_module, _settings, %{trial: id, stand_in: %{"mode" => "read"}}) when is_binary(id),
     do: :run
 
@@ -155,6 +161,18 @@ defmodule MishkaAutomation.Engine.Sandbox do
       plain("default", gettext_noop("Only written down: \"{$name}\" is not connected yet."),
         name: name
       )
+
+  @doc """
+  What a sandbox run does with a step (`stand_in`, `MishkaAutomation.Engine.Walk.stand_in/2`) that reads and that the
+  marks `held` hold for `hold` (`MishkaAutomation.Guard.Floor.held/2`): it writes it down, unless an answer stands
+  in for it.
+  """
+  @spec held(map() | nil, MishkaAutomation.Guard.Floor.hold(), [
+          MishkaAutomation.Guard.Words.mark()
+        ]) :: map() | nil
+  def held(%{"outcome" => _given} = stand_in, _hold, _held), do: stand_in
+  def held(_stand_in, {_reads, _where}, [_one | _more]), do: %{"mode" => "write"}
+  def held(stand_in, _hold, _held), do: stand_in
 
   @doc """
   Whether a step's sandbox choice (`MishkaAutomation.Workflow.Step.Sandbox`, or nil) fits its step

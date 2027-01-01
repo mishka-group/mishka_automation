@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Knowledge.System.Filter do
         }
 
   @ladder [:step, :run, :workflow, :project, :site]
-  @projects [:project, :workflow, :run, :step]
+  @projects [:project, :repository, :workflow, :run, :step]
 
   @doc """
   The filter of `reader` over `memory_ids`, out to the scope `widest` for a reader of a run. A
