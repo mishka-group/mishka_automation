@@ -112,7 +112,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
       pagination offset?: true, keyset?: true, countable: true, required?: false
     end
 
-    read :master_read do
+    read :every_site do
       description "The memories of every site a master may read: never another person's own."
       multitenancy :bypass_all
       validate {TenantContext, require_master: true}

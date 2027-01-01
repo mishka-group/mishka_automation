@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeCaptureAdmin do
       source do
         actions do
           read {:master_today, :today}
-          get {:master_read, :read}
+          get {:every_site, :read}
         end
 
         preload do

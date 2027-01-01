@@ -69,7 +69,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeSearchAdmin do
       source do
         actions do
           read {:master_runs_today, :runs_today}
-          get {:master_read, :read}
+          get {:every_site, :read}
         end
 
         preload do

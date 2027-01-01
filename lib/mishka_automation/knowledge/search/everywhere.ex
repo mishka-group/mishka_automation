@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Knowledge.Search.Everywhere do
 
   ## What it reads
 
-  The pieces are read through `:master_read` of `MishkaAutomation.KnowledgePiece`, as the master and under
+  The pieces are read through `:every_site` of `MishkaAutomation.KnowledgePiece`, as the master and under
   the same policy as on one site, so another person's own note is never found, counted or hinted at. Two
   queries find by words, whatever the number of sites, in the languages of all of them.
 

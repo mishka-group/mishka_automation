@@ -186,7 +186,7 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
   actions do
     defaults [:read]
 
-    read :master_read do
+    read :every_site do
       description "The share requests of every site, for a master."
       multitenancy :bypass_all
       validate {TenantContext, require_master: true}

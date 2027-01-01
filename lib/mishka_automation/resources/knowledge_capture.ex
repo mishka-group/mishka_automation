@@ -123,7 +123,7 @@ defmodule MishkaAutomation.KnowledgeCapture do
                  required?: false
     end
 
-    read :master_read do
+    read :every_site do
       description "A master's own captures on every site."
       multitenancy :bypass_all
       validate {TenantContext, require_master: true}

@@ -228,7 +228,7 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
       ef_search: SiteLimits.knowledge_ef_search(nil),
       vectors:
         KnowledgeVector
-        |> Ash.Query.for_read(:master_read, %{}, authorize?: false, actor: master)
+        |> Ash.Query.for_read(:every_site, %{}, authorize?: false, actor: master)
         |> Ash.Query.filter(space_id in ^ids and dimensions == ^dimensions)
     }
   end

@@ -127,7 +127,7 @@ defmodule MishkaAutomation.KnowledgeVector do
       pagination offset?: true, keyset?: true, countable: true, required?: false
     end
 
-    read :master_read do
+    read :every_site do
       description "The vectors of every site's pieces, for a master's search of every site."
       multitenancy :bypass_all
       validate {TenantContext, require_master: true}

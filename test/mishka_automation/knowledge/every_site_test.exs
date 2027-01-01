@@ -25,23 +25,23 @@ defmodule MishkaAutomation.Knowledge.EverySiteTest do
   @concepts [["refund", "money back"], ["shipping", "delivery"]]
 
   @every_site_reads [
-    {MishkaAutomation.KnowledgeNote, :master_read},
+    {MishkaAutomation.KnowledgeNote, :every_site},
     {MishkaAutomation.KnowledgeNote, :master_board},
     {MishkaAutomation.KnowledgeNote, :master_with_archived},
-    {MishkaAutomation.KnowledgeMemory, :master_read},
+    {MishkaAutomation.KnowledgeMemory, :every_site},
     {MishkaAutomation.KnowledgeMemory, :master_cards},
-    {MishkaAutomation.KnowledgeItem, :master_read},
+    {MishkaAutomation.KnowledgeItem, :every_site},
     {MishkaAutomation.KnowledgeItem, :master_list},
-    {MishkaAutomation.KnowledgePiece, :master_read},
-    {MishkaAutomation.KnowledgeVector, :master_read},
-    {MishkaAutomation.KnowledgeRead, :master_read},
-    {MishkaAutomation.KnowledgeSearch, :master_read},
+    {MishkaAutomation.KnowledgePiece, :every_site},
+    {MishkaAutomation.KnowledgeVector, :every_site},
+    {MishkaAutomation.KnowledgeRead, :every_site},
+    {MishkaAutomation.KnowledgeSearch, :every_site},
     {MishkaAutomation.KnowledgeSearch, :master_runs_today},
-    {MishkaAutomation.KnowledgeCapture, :master_read},
+    {MishkaAutomation.KnowledgeCapture, :every_site},
     {MishkaAutomation.KnowledgeCapture, :master_today},
-    {MishkaAutomation.KnowledgeShareRequest, :master_read},
+    {MishkaAutomation.KnowledgeShareRequest, :every_site},
     {MishkaAutomation.KnowledgeShareRequest, :master_open_list},
-    {MishkaAutomation.KnowledgeSource, :master_read},
+    {MishkaAutomation.KnowledgeSource, :every_site},
     {MishkaAutomation.KnowledgeSource, :master_list}
   ]
 
@@ -220,8 +220,7 @@ defmodule MishkaAutomation.Knowledge.EverySiteTest do
       stub_embedder(ctx.other, @concepts, model: "concepts.v2")
       for site <- [ctx.site, ctx.other], do: embed!(site)
 
-      groups = Everywhere.models(Knowledge.Spaces.every_live())
-      assert length(groups) == 2
+      assert [_one, _two] = Everywhere.models(Knowledge.Spaces.every_live())
 
       result = found(ctx.master, "money back")
       assert_found(result, ctx.here)

@@ -66,7 +66,7 @@ defmodule MishkaAutomation.KnowledgeRead do
       pagination offset?: true, keyset?: true, countable: true, required?: false
     end
 
-    read :master_read do
+    read :every_site do
       description "The reads of every site a master may see."
       multitenancy :bypass_all
       validate {TenantContext, require_master: true}

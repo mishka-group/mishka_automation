@@ -153,7 +153,7 @@ defmodule MishkaAutomation.KnowledgeSource do
       pagination offset?: true, keyset?: true, countable: true, required?: false
     end
 
-    read :master_read do
+    read :every_site do
       description "The sources of every site a master may read, removed ones too."
       multitenancy :bypass_all
       validate {TenantContext, require_master: true}

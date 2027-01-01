@@ -58,13 +58,24 @@ defmodule MishkaAutomation.Scope do
 
   @doc """
   The read of `query` (or a resource) that `actor` looks at: `:read` under the site `site_id`, or with no
-  site `:master_read`, every site's rows, which is held to a master. Both keep to the resource's
-  policies, so neither shows what the other would not.
+  site every site's rows, which is held to a master. Both keep to the resource's policies, so neither shows
+  what the other would not.
+
+  Every site's rows are read by `:every_site` where the resource has it, else by `:master_read`. A resource
+  names it `:every_site` when the agents' tools that change a record by its id stay on the call's site, for a
+  master too: a `:master_read` finds their record on any site (`MishkaAutomation.Hub.Tool.read_action/1`).
 
       MishkaAutomation.KnowledgeNote |> Scope.reading(actor, site_id) |> Ash.count!()
   """
   @spec reading(Ash.Query.t() | Ash.Resource.t(), map(), String.t() | nil) :: Ash.Query.t()
-  def reading(query, actor, nil), do: Ash.Query.for_read(query, :master_read, %{}, actor: actor)
+  def reading(query, actor, nil) do
+    %{resource: resource} = query = Ash.Query.new(query)
+
+    read =
+      if Ash.Resource.Info.action(resource, :every_site), do: :every_site, else: :master_read
+
+    Ash.Query.for_read(query, read, %{}, actor: actor)
+  end
 
   def reading(query, actor, site_id),
     do: Ash.Query.for_read(query, :read, %{}, actor: actor, tenant: site_id)

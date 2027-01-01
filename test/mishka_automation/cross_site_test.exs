@@ -1276,7 +1276,7 @@ defmodule MishkaAutomation.CrossSiteTest do
 
   # A master's get reads each row of the site by its key, the rows its site twin shows (the site's
   # rows, or `:archived` for `:master_get_archived`); a master's list on All sites holds every row
-  # the site's own twin shows.
+  # the site's own twin shows, and none of what is another person's own.
   defp assert_master_reads(resource, %{get?: true} = action, world, master) do
     rows = got(resource, action, world)
     assert rows != [], "#{inspect(resource)} #{action.name}: no row to get: make one in world!/0"
@@ -1295,8 +1295,15 @@ defmodule MishkaAutomation.CrossSiteTest do
     assert {:ok, shown} = read(resource, site_twin, given, world.opts)
     assert {:ok, all} = read(resource, action.name, given, actor: master)
 
-    assert MapSet.subset?(keys(shown), keys(all)),
-           "#{inspect(resource)} #{action.name}: a master on All sites misses a site's rows"
+    case resource in @personal do
+      true ->
+        assert MapSet.disjoint?(keys(shown), keys(all)),
+               "#{inspect(resource)} #{action.name}: a master on All sites reads what is another person's own"
+
+      false ->
+        assert MapSet.subset?(keys(shown), keys(all)),
+               "#{inspect(resource)} #{action.name}: a master on All sites misses a site's rows"
+    end
   end
 
   defp got(resource, %{name: name}, world) do

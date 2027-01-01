@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeItemAdmin do
       source do
         actions do
           read {:master_list, :list}
-          get {:master_read, :read}
+          get {:every_site, :read}
         end
 
         preload do

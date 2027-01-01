@@ -66,7 +66,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin do
       source do
         actions do
           create {:master_create, :create}
-          read {:master_read, :read}
+          read {:every_site, :read}
         end
 
         access :update, false
@@ -273,7 +273,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin do
       source do
         actions do
           read {:master_cards, :cards}
-          get {:master_read, :read}
+          get {:every_site, :read}
         end
 
         preload do
