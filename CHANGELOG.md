@@ -1027,6 +1027,8 @@
   Before, some showed "2282".
 - "Workflows made" of a person and the Makers of People count the workflows that are not archived, as the tab "Made by
   them" lists them. Before, the archived ones were in the number and not in the list.
+- While Automation is switched off for a site, a run that waits its turn is held until it is on again. Before, it could
+  begin when a place was free. The band and the question say that a run that has begun goes on to its end.
 - "What changed" in the Publish window can be written by a model: the spark at the foot of the box compares the draft with
   the live version and fills the field. Nothing is published by it, "Put mine back" gives your own text again, and what you
   type meanwhile stays. The gear beside it picks another model for this window. Settings, Models and providers has the job
