@@ -564,6 +564,34 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   @most_letters 160
   @most_lines 4
 
+  @doc """
+  On a card that asks again after "Ask for changes": what was asked to change, and who asked
+  (`changes` of `MishkaAutomation.Decisions.Card`). Test id: `card-changes`.
+  """
+  attr(:card, :map, required: true)
+  attr(:class, :any, default: nil)
+
+  def asked_changes(%{card: %{decision: %{"changes" => %{"note" => note} = asked}}} = assigns) do
+    assigns = assign(assigns, note: note, by: asked["by"] || gettext("someone"))
+
+    ~H"""
+    <div
+      class={["border-s-2 border-[#dcdbf5] ps-3 [overflow-wrap:anywhere]", @class]}
+      data-testid="card-changes"
+    >
+      <div class="text-[10.5px] font-bold text-[#6f6d68]">
+        {gettext("{$name} asked for changes", name: @by)}
+      </div>
+      <p
+        class="m-0 mt-1 whitespace-pre-line text-[12.5px] font-medium leading-[1.6] text-[#3a382f]"
+        phx-no-format
+      >{@note}</p>
+    </div>
+    """
+  end
+
+  def asked_changes(assigns), do: ~H""
+
   attr(:card, :map, required: true)
   attr(:class, :any, default: nil)
 
@@ -829,6 +857,22 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         placeholder: gettext("The shop it asks is closed today")
       ]
     ]
+
+  @doc """
+  What is asked before an answer with a date long past is sent: `past` holds the label and the date of
+  each (`MishkaAutomation.Decisions.AnswerForm.long_past/2`).
+  """
+  @spec past_question([{String.t(), String.t()}]) :: keyword()
+  def past_question(past) do
+    dates = Enum.map_join(past, ", ", fn {label, date} -> "#{label}: #{date}" end)
+
+    [
+      title: gettext("This date is long past"),
+      body: gettext("{$dates}. Is the year right?", dates: dates),
+      tone: :info,
+      confirm_label: gettext("Yes, answer with it")
+    ]
+  end
 
   @doc "The answer `way` of such a card as it is sent, with what the person wrote in `params`, if anything."
   @spec recover_answer(String.t(), map()) :: map()

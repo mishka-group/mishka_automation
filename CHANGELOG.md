@@ -1035,6 +1035,9 @@
 - A run that a refused card stopped names who rejected it ("You rejected its card"). A run another workflow started says so
   under "Trigger". A card says a picture or a file the run started with by its name or its size, no more by its content.
 - The page of a draft with an AI step opens when its eval suites cannot be read, without them.
+- A card that asks again after "Ask for changes" shows that note and who wrote it. "Reminders and end times" says under
+  each field whether its value is this site's, every site's or built in. An answer with a date more than a year past asks
+  "Is the year right?" first. Once a card is answered or ended its unread notices leave the bell.
 - "What changed" in the Publish window can be written by a model: the spark at the foot of the box compares the draft with
   the live version and fills the field. Nothing is published by it, "Put mine back" gives your own text again, and what you
   type meanwhile stays. The gear beside it picks another model for this window. Settings, Models and providers has the job

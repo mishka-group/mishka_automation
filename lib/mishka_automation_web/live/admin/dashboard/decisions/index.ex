@@ -835,14 +835,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_event("card_action", %{"key" => key} = params, socket),
     do: {:noreply, PageParts.handle(socket.assigns.card_actions, key, socket, params)}
 
+  def handle_event("do_answer", %{"id" => id, "answer" => %{} = form}, socket),
+    do: with_card(socket, id, &answer(socket, &1, form))
+
   ## Reminders and end times
 
   def handle_event("open_rules", _params, socket) do
-    rules = Settings.get(socket.assigns.current_user.site_id)
+    %{site_id: site_id} = socket.assigns.current_user
+    rules = site_id |> Settings.get() |> RulesForm.defaults()
 
     new_socket =
       socket
-      |> assign(:rules, RulesForm.defaults(rules))
+      |> assign(:rules, Map.put(rules, :sources, Settings.sources(site_id)))
       |> update(:round, &(&1 + 1))
       |> Windows.open(@rules)
 
@@ -902,8 +906,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     {:noreply, Leave.open(socket, address(picks, %{"tab" => tab}))}
   end
 
-  def handle_info({:form_saved, :create, %AnswerForm{card_id: id, answer: form}}, socket),
-    do: with_card(socket, id, &answer(socket, &1, form))
+  # A date long past may be a slip of the year: the answer is held until the person says it is meant.
+  def handle_info({:form_saved, :create, %AnswerForm{card_id: id, answer: form}}, socket) do
+    with_card(socket, id, fn card ->
+      case AnswerForm.long_past(card, form) do
+        [] ->
+          answer(socket, card, form)
+
+        past ->
+          params = %{"id" => id, "answer" => form}
+          Ask.ask(socket, Parts.past_question(past), card, "do_answer", params)
+      end
+    end)
+  end
 
   def handle_info({:form_saved, :create, %RejectForm{} = done}, socket) do
     words = rejected_text(socket.assigns.window_card)
@@ -2607,6 +2622,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               data-testid="chosen-picture"
             />
             <Parts.veiled card={@card} class="mt-2" />
+            <Parts.asked_changes card={@card} class="mt-3" />
             <Parts.handed_on card={@card} class="mt-3">
               <:all><.look_button card={@card} /></:all>
             </Parts.handed_on>

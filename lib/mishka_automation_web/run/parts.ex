@@ -161,6 +161,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
             />
           </div>
         </div>
+        <MishkaAutomationWeb.Decisions.Parts.asked_changes :if={@card} card={@card} class="mt-2.5" />
         <MishkaAutomationWeb.Decisions.Parts.handed_on :if={@card} card={@card} class="mt-2.5">
           <:all>
             <.link
