@@ -1213,6 +1213,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp settle_ms, do: Application.get_env(:mishka_automation, :decision_settle_ms, @settle_ms)
 
+  # The fold's own time, and a little for the browser to end it.
+  defp fold_ms,
+    do: Application.get_env(:mishka_automation, :decision_fold_ms, Parts.fold_ms() + 40)
+
   # The card shown its answer long enough: it fades and folds out of the list in its place (its
   # row's `leaving`), and when it was the one open beside it the page opens the next waiting card
   # at once, or says nothing waits. Its side keeps the answer (`done`) until the deck is read again
@@ -1223,7 +1227,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     chosen? = id in [socket.assigns.held, chosen_id(socket)]
     entry = if chosen?, do: Map.put(entry, :done, true), else: entry
 
-    Process.send_after(self(), {:folded, id}, Parts.fold_ms() + 40)
+    Process.send_after(self(), {:folded, id}, fold_ms())
 
     socket
     |> update(:settling, &Map.put(&1, id, %{entry | phase: :leaving}))
