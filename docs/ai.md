@@ -1447,9 +1447,9 @@ assistant works on is a `Builder.Subject`, named by the key of its editor: `Subj
 `Subject.Section`. A subject says who may open it, which tools a wish uses, what is still to do and each
 sentence an answer ends with, so nothing else asks which editor it is.
 
-- **Its tools** are `builder:document:read`, `builder:document:apply`, `media.find` and `components.find`, its
-  skill `editing-a-page`. "This" is the element the person has chosen. It never publishes, uploads, makes a
-  component, or touches another page, a menu, a title or an address. Without one of the last two, by the
+- **Its tools** are `builder:document:read`, `builder:document:apply`, `media.find`, `components.find` and
+  `page.details`, its skill `editing-a-page`. "This" is the element the person has chosen. It never publishes,
+  uploads, makes a component, or touches another page, a menu or an address. Without one of the last three, by the
   person's permissions or a rule of the site, it still works, and says what it may not do.
 - **A picture** (#412) comes from the site's media library and is named `media:<id>` (`Builder.Pictures`).
   The model writes that alone; our code writes the address, the sizes and the alt text as the editor's own
@@ -1460,6 +1460,11 @@ sentence an answer ends with, so nothing else asks which editor it is.
   answers it (`AssistantMessage.pictures`); when none was found, or nothing changed, a button opens the library
   (`no_picture`). No id reaches an answer: a question loses its list of them, and one in a sentence is said by the
   picture's words or left out.
+- **The title, the description and the share picture** of a page (`page.details`, `Builder.PageDetails`) are not in
+  the document but in the page's draft, so they are written there (`Builder.OpenDraft`), as the person who asks. A page
+  with a title of its own for search engines gets that one changed too. They are no undo step of the editor: the answer
+  keeps what stood there (`AssistantMessage.drafts`), and "Take it back" puts back each field that nobody changed since.
+  Only this assistant is offered the tool (`only_in: :page_editor`).
 - **A component** is placed by its call, as the palette places it (`Builder.PageComponents`): the best three
   for the words are told with their attributes and slots, the others by name.
 - **The look** is free within the site's own colours, which the prompt names from the theme
@@ -1486,6 +1491,7 @@ sentence an answer ends with, so nothing else asks which editor it is.
 - **It is there** on a site with Automation on.
 
 Tests: `scenarios/assistant_page_edit_test.exs`, `scenarios/assistant_page_parts_test.exs`,
+`scenarios/assistant_page_details_test.exs`,
 `scenarios/assistant_card_test.exs`, `builder/pictures_test.exs`, `builder/picture_sizes_test.exs`,
 `builder/page_changed_test.exs`, `hub/page_parts_test.exs`, `builder/assistant_page_tab_test.exs`.
 

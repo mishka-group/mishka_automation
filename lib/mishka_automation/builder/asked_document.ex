@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Builder.AskedDocument do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.AssistantMessage
-  alias MishkaAutomation.Builder.{Door, PageChanged, Pictures, Subject}
+  alias MishkaAutomation.Builder.{Door, PageChanged, Pictures}
   alias MishkaAutomation.Hub.{AnswerData, Error}
 
   @document MishkaCmsBuilder.AgentDocument
@@ -138,19 +138,8 @@ defmodule MishkaAutomation.Builder.AskedDocument do
 
   defp answer(
          %{context: %{shared: %{automation_origin: %{run_id: run_id}}}, actor: actor} = context
-       )
-       when is_binary(run_id) do
-    site_id = Map.get(actor || %{}, :site_id) || context.tenant
-
-    with true <- is_binary(site_id),
-         %{state: :working, document_kind: kind} = answer <-
-           AssistantMessage.of_run(run_id, site_id),
-         true <- kind in Subject.Section.kinds() do
-      answer
-    else
-      _not_the_assistants -> nil
-    end
-  end
+       ),
+       do: AssistantMessage.on_a_page(run_id, Map.get(actor || %{}, :site_id) || context.tenant)
 
   defp answer(_context), do: nil
 

@@ -166,6 +166,9 @@ alt text of the library. A picture the person may not use, or of another site, r
 The assistant of the page editor is not an agent from outside: it finds pictures for whoever can pick one from the
 editor's Assets sheet by hand, also without the media library's permission (`Builder.Pictures.by_hand?/2`, the
 one place of the rule). A rule "Never allowed" on `media.find` holds in both.
+`page.details`, which writes the title, the description and the share picture of the page a person has open, is offered
+to that assistant alone (`only_in: :page_editor`): no other caller has an open page. An agent outside writes a page with
+the page's own tools.
 
 ```json
 {"kind": "insert", "index": 0, "template": "<img src=\"media:0199c1e2-0000-7000-8000-000000000001\" class=\"w-full\" />"}

@@ -497,7 +497,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
     do:
       "h-[30px] flex-none rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-3 text-[11.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle) max-md:h-11"
 
-  @changes ["workflows.apply", "builder:document:apply"]
+  @changes ["workflows.apply", "builder:document:apply", "page.details"]
 
   # One line for each thing it did, two alike in a row once.
   defp doing(turns) do
@@ -514,6 +514,9 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   defp did(%{"tool" => "media.find"}), do: gettext("Looked for a picture in the media library")
   defp did(%{"tool" => "components.find"}), do: gettext("Looked for a component of the site")
   defp did(%{"tool" => "workflows.check"}), do: gettext("Checked the draft")
+
+  defp did(%{"tool" => "page.details", "arguments" => %{"input" => none}}) when none == %{},
+    do: gettext("Read the title and the description")
 
   defp did(%{"tool" => "workflows.try", "state" => "started"}), do: gettext("Tries the draft")
   defp did(%{"tool" => "workflows.try"}), do: gettext("Tried the draft in the sandbox")
@@ -586,6 +589,13 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
         </button>
       </div>
       <.lines lines={@lines} target={@target} />
+      <.draft
+        :for={draft <- @message.drafts}
+        draft={draft}
+        message={@message}
+        may_undo?={@may_undo? and @message.state != :working}
+        target={@target}
+      />
       <div
         :if={sure?(@sure, @message)}
         data-testid="assistant-undo-sure"
@@ -614,6 +624,42 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
         </div>
       </div>
     </section>
+    """
+  end
+
+  attr(:draft, :map, required: true)
+  attr(:message, :map, required: true)
+  attr(:may_undo?, :boolean, required: true)
+  attr(:target, :any, required: true)
+
+  # What it wrote beside the document has no undo step there, so it is taken back by itself.
+  defp draft(assigns) do
+    ~H"""
+    <div
+      data-testid="assistant-draft"
+      class="mt-1.5 flex items-center gap-2 border-t border-(--pb-divider) pt-1.5 text-[11.5px] font-medium text-(--pb-text-2)"
+    >
+      <span class="min-w-0 flex-1">{gettext("Title, description and share picture, in the draft")}</span>
+      <span
+        :if={@draft["taken_back"]}
+        data-testid="assistant-draft-back"
+        class="flex-none rounded-[20px] border border-(--pb-border) px-2.5 py-0.5 text-[10.5px] font-bold text-(--pb-text-3)"
+      >
+        {gettext("Taken back")}
+      </span>
+      <button
+        :if={@may_undo? and not (@draft["taken_back"] == true)}
+        type="button"
+        phx-click="draft_back"
+        phx-value-id={@message.id}
+        phx-value-draft={@draft["draft_id"]}
+        phx-target={@target}
+        data-testid="assistant-draft-undo"
+        class={[quiet(), "inline-flex items-center gap-[5px]"]}
+      >
+        <Panels.icon name={:undo} size={11} /> {gettext("Take it back")}
+      </button>
+    </div>
     """
   end
 

@@ -59,7 +59,8 @@ defmodule MishkaAutomation.AI.Skill.EditingPage do
   Rules
   - Keep what is inside {...} and every :if, :for and phx- attribute as it is, unless the person asks about it.
   - Never invent an address, a phone number, a price, an opening hour, a name or the address of a picture. When the wish needs one you do not have, ask for it, or leave that part out and say so.
-  - The title, the address and the SEO of a page, its menu, its layout and other pages are not in this document. Say that when the wish is about them.
+  - The title, the description and the share picture of a page are set with page.details: send only what the wish names. Call it with nothing first when the wish is about the words that are there.
+  - The address of a page, its menu, its layout and other pages are not in this document. Say that when the wish is about them.
   - When a wish has two meanings that need different changes, change nothing and ask one short question.
   - When the wish is clear, do it. Do not ask to be allowed to.
   """

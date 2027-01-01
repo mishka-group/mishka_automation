@@ -44,6 +44,8 @@ defmodule MishkaAutomation.Hooks.HubTools do
     * `media.find`: pictures of the media library, found by words
       (`MishkaAutomation.Builder.Pictures`);
     * `components.find`: the site's components with the call that places each
+    * `page.details`: the title, the description and the share picture of the open page, for the page editor's
+      assistant alone
       (`MishkaAutomation.Builder.PageComponents`).
 
   Themes (#215), in the group `content`, the two reads also in `read`:
@@ -328,6 +330,17 @@ defmodule MishkaAutomation.Hooks.HubTools do
         needs: @pages,
         summary:
           "Finds components of the site by words or by name: the best three with the call that places each in builder:document:apply, its attributes and slots, and the names of the others."
+      },
+      %{
+        name: "page.details",
+        resource: PageParts,
+        action: :write_details,
+        default: :alone,
+        only_in: :page_editor,
+        group: "content",
+        needs: @pages,
+        summary:
+          "Sets the title, the description or the share picture (media:<id>) of the page the person has open, in its draft. Send only what changes; with nothing it answers how they stand."
       },
       %{
         name: "themes.export",
