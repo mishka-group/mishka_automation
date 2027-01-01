@@ -366,7 +366,11 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
     refute has_element?(view, "#{form} textarea[name='form[judged]']")
     view |> element(form) |> render_change(%{"form" => %{"grader" => "judge"}})
     assert has_element?(view, "#{form} textarea[name='form[judged]']")
-    assert text(view, form) =~ "A new rule only warns"
+
+    assert text(view, form) =~
+             "A new rule only warns. It counts once the judge is \"proven\" on it"
+
+    assert text(view, form) =~ "\"no result\": neither a pass nor a fail"
     refute has_element?(view, "#{form} [name='form[judged_must]']")
 
     view |> element(form) |> render_submit(%{"form" => judged.(" ")})

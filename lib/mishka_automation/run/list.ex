@@ -400,8 +400,8 @@ defmodule MishkaAutomation.Run.List do
   filter by itself (`"running"`, `"waiting"`, `"failed"`, `"finished"`, `"stopped"`, `"sandbox"`,
   `"well"`, `"asked"`, `"warned"`) and every run (`""`), with `"failed_workflows"` (the workflows the failed
   ones are of) and `"soonest_until"` (when the soonest open decision card of the runs waiting for
-  a person ends, `Run.card_until`) in one aggregate read, `"well_share"` (finished of all, nil
-  with none), and the `"workflows"` in view in a read of its own. `context` is the one the table's `apply` functions get:
+  a person ends, `Run.card_until`) in one aggregate read, `"well_share"` (finished of the
+  ones that ended, as `run_counts/3`, nil with none), and the `"workflows"` in view in a read of its own. `context` is the one the table's `apply` functions get:
   its `current_user` reads, its `filter_values` give the `range` and the `workflow`.
 
   Emits `[:mishka_cms, :automation_runs, :tiles]` (see the moduledoc).
@@ -441,7 +441,7 @@ defmodule MishkaAutomation.Run.List do
       |> Map.merge(%{
         "" => runs.all,
         "failed_workflows" => runs.failed_workflows,
-        "well_share" => if(runs.all > 0, do: runs.finished / runs.all),
+        "well_share" => share(runs.finished, runs.finished + runs.warned + runs.failed),
         "soonest_until" => counted[:soonest_until],
         "workflows" => workflows(user, workflow_id)
       })
@@ -482,7 +482,9 @@ defmodule MishkaAutomation.Run.List do
   in `range` (`ranges/0`), of one workflow when `workflow_id` is given: `:running` and `:waiting` (for
   a person) now, whatever the range, `:total`, `:failed` and `:failed_workflows` (sandbox runs aside, as in every way a run ended), `:well` (finished with no warning, a person asked or not,
   as the Finished filter keeps them), `:asked` (finished after asking a person, the shown state
-  `:asked`), `:sandbox` (every sandbox run, however it ended, as the Sandbox filter keeps them), and `:well_share` (`:well` of `:total`, nil with none). One aggregate
+  `:asked`), `:sandbox` (every sandbox run, however it ended, as the Sandbox filter keeps them), `:ended` (those
+  that finished, warned or not, or failed) and `:well_share` (`:well` of `:ended`, nil with none, as
+  the share of a workflow: a run that waits, was stopped or ran in the sandbox lowers it not). One aggregate
   read of the runs of the range and those still going, never the whole history (the runs'
   `(site_id, inserted_at)` and `(site_id, state)` indexes); the Overview reads its band from it.
   """
@@ -502,6 +504,7 @@ defmodule MishkaAutomation.Run.List do
       {:failed, :count, query: failed},
       {:failed_workflows, :count, query: failed, field: :workflow_id, uniq?: true},
       {:well, :count, query: well},
+      {:ended, :count, query: Ash.Query.filter(real, state in [:succeeded, :failed])},
       {:asked, :count, query: Ash.Query.filter(well, asked)},
       {:sandbox, :count, query: Ash.Query.filter(in_range, sandbox)}
     ]
@@ -515,8 +518,11 @@ defmodule MishkaAutomation.Run.List do
       |> Reads.counted()
 
     runs = Map.new(aggregates, fn {name, _kind, _opts} -> {name, Map.get(counts, name) || 0} end)
-    Map.put(runs, :well_share, if(runs.total > 0, do: runs.well / runs.total))
+    Map.put(runs, :well_share, share(runs.well, runs.ended))
   end
+
+  defp share(_well, 0), do: nil
+  defp share(well, ended), do: well / ended
 
   @doc """
   The open decision cards `user` reads (every site's for a master on All sites) through `read`

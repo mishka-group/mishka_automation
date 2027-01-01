@@ -168,6 +168,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
       |> tiles(numbers)
       |> assign(projects: projects, max_runs: max_runs, manager?: manager?)
 
+    name_project(socket.assigns.project)
     {:noreply, new_socket}
   end
 
@@ -190,6 +191,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   def handle_async(:refresh, {:exit, _reason}, socket),
     do: {:noreply, Refresh.refreshed(socket, &read_again/1)}
+
+  # A project of the address was picked before the list that names it was read, so the select is given
+  # it again once it can say its name.
+  defp name_project(nil), do: :ok
+
+  defp name_project(id),
+    do: MishkaGervaz.Form.Web.Live.put_values("people-project-form", %{project: id})
 
   # The newest numbers of the site win: a page's own first ones may land after a shared one.
   defp tiles(%{assigns: %{numbers: %{at: kept}}} = socket, %{at: at}) when at < kept, do: socket

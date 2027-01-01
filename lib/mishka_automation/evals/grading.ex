@@ -113,13 +113,13 @@ defmodule MishkaAutomation.Evals.Grading do
         do: (sum -> Decimal.add(sum, grader.worst(check.options, %{prepared: check.prepared})))
   end
 
-  @doc "The models whose price nobody knows that the checks of `prepared/2` ask, each once."
-  @spec unpriced(%{optional(String.t()) => term()}) :: [String.t()]
-  def unpriced(prepared) do
-    for {key, ready} <- prepared,
-        {:ok, grader} <- [Plugins.fetch(:checks, key)],
-        function_exported?(grader, :unpriced, 1),
-        model <- grader.unpriced(ready),
+  @doc "The models whose price nobody knows that `checks` ask, each once: one nobody asks is not among them."
+  @spec unpriced([t()]) :: [String.t()]
+  def unpriced(checks) do
+    for %{grader: grader} = check <- checks,
+        paid?(check),
+        function_exported?(grader, :unpriced, 2),
+        model <- grader.unpriced(check.options, check.prepared),
         uniq: true,
         do: model
   end

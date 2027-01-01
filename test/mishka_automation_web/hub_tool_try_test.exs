@@ -16,9 +16,10 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
   import MishkaAutomation.ConnCase, only: [after_submit: 2, attribute_words: 3]
 
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, TriedCard}
+  alias MishkaAutomation.Hub.Page.McpPage
   alias MishkaAutomation.{HubCall, HubServer, Scope, Tools, Wait}
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomation.Test.OutsideServer
+  alias MishkaAutomation.Test.{Hub, OutsideServer}
   alias MishkaAutomationWeb.Hub.ToolTry
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
@@ -523,6 +524,41 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
     nobody = said.(ctx.site_admin_conn, "outside:docs:no_such_tool")
     assert nobody == "It is not a tool you may use here."
     assert said.(ctx.site_admin_conn, master_only) == nobody
+  end
+
+  test "a tool whose action asks for a permission names it on its page, in Try it and in What I get",
+       ctx do
+    reads? = &(&1.derived and &1.risk == :read and &1.needs == [] and Tools.asked_for(&1) != [])
+    tool = Enum.find(Catalog.seen_by(Catalog.tools(), ctx.site_admin), reads?)
+    permissions = Tools.asked_for(tool)
+    needs = Tools.needs_words(permissions)
+
+    person =
+      create_user_with_permissions!(
+        ["admin:dashboard:automation:library", "admin:dashboard:automation:hub:keys"],
+        site_id: ctx.site.id
+      )
+
+    conn = log_in(build_conn_for_host(), person)
+
+    {:ok, page, _html} = live(conn, Routes.tool_path(tool.name))
+    assert has_element?(page, "[data-testid=tool-need]", words(needs))
+    refute has_element?(page, "[data-testid=tool-facts]", "Signed in")
+
+    view = try_named(conn, tool.name)
+    why = view |> element("[data-testid=hub-tryout-why]") |> render() |> unmarked()
+    assert why =~ "It needs #{needs}, and you do not hold it."
+
+    Hub.hub_mcp!(
+      key: "shop",
+      name: "Shop helper",
+      tools: [tool.name],
+      actor: ctx.site_admin,
+      tenant: ctx.site.id
+    )
+
+    {:ok, view} = McpPage.read(ctx.site_admin, "shop")
+    assert [%{gets: :no, why: {:needs, ^permissions}}] = McpPage.what_gets(view, person)
   end
 
   defp tool(ctx, name), do: Tools.of(name, ctx.site.id)

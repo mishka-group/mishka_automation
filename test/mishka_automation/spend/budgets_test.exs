@@ -160,9 +160,9 @@ defmodule MishkaAutomation.Spend.BudgetsTest do
       assert length(tables(sources)) == 3
       [haiku, gpt | rest] = models.parts
       assert haiku.jobs == [] and gpt.jobs == []
-      assert haiku.key == {:model, "anthropic", "claude-haiku-4-5"} and haiku.calls == 2
+      assert haiku.key == {:model, "anthropic", nil, "claude-haiku-4-5"} and haiku.calls == 2
       assert Decimal.equal?(haiku.cost, 4) and haiku.share == 33.3
-      assert gpt.key == {:model, "openai", "gpt-4o-mini"} and Decimal.equal?(gpt.cost, 2)
+      assert gpt.key == {:model, "openai", nil, "gpt-4o-mini"} and Decimal.equal?(gpt.cost, 2)
 
       assert [
                %{key: :knowledge, calls: 1} = knowledge,
@@ -246,8 +246,44 @@ defmodule MishkaAutomation.Spend.BudgetsTest do
       %{parts: parts} = Budgets.models(ctx.site.id, ctx.admin)
 
       for {kind, job} <- Enum.zip(kinds, jobs) do
-        assert %{jobs: [^job]} = Enum.find(parts, &(&1.key == {:model, kind, "model-" <> job}))
+        assert %{jobs: [^job]} =
+                 Enum.find(parts, &(&1.key == {:model, kind, nil, "model-" <> job}))
       end
+    end
+
+    test "one model of two providers of a kind is a line for each, with its name; All sites has one",
+         ctx do
+      base = [actor: ctx.admin, tenant: ctx.site.id]
+
+      [work, home] =
+        for name <- ["Work account", "Home account"],
+            do:
+              [kind: "anthropic", name: name]
+              |> Kernel.++(base)
+              |> Generator.model_provider()
+              |> Generator.generate()
+
+      haiku = [provider: "anthropic", model: "claude-haiku-4-5"]
+      usage!(ctx.site, [provider_id: work.id, cost: "3"] ++ haiku)
+      usage!(ctx.site, [provider_id: home.id, cost: "2"] ++ haiku)
+      usage!(ctx.site, [cost: "1"] ++ haiku)
+
+      {%{parts: parts}, sources} = queries(fn -> Budgets.models(ctx.site.id, ctx.admin) end)
+      assert length(tables(sources)) == 3
+
+      lines = for %{kind: :model} = part <- parts, do: {part.provider_name, part.cost}
+      assert [{"Work account", three}, {"Home account", two}, {nil, one}] = lines
+      assert Enum.map([three, two, one], &Decimal.to_integer(Decimal.round(&1))) == [3, 2, 1]
+
+      for {%{kind: :model} = part, {_name, cost}} <- Enum.zip(parts, lines),
+          do: assert(Decimal.equal?(Budgets.model(ctx.site.id, ctx.admin, part.key).rest, cost))
+
+      master = %MishkaCmsCore.Accounts.User{id: Ecto.UUID.generate(), site_id: nil}
+
+      assert [%{key: {:model, _kind, :any, _model} = key, cost: all}] =
+               Enum.filter(Budgets.models(nil, master).parts, &(&1.kind == :model))
+
+      assert Decimal.equal?(all, 6) and Decimal.equal?(Budgets.model(nil, master, key).rest, 6)
     end
 
     test "a model's drawer splits it by project, in three queries", ctx do
@@ -262,7 +298,7 @@ defmodule MishkaAutomation.Spend.BudgetsTest do
 
       {model, sources} =
         queries(fn ->
-          Budgets.model(ctx.site.id, ctx.admin, {:model, "anthropic", "claude-haiku-4-5"})
+          Budgets.model(ctx.site.id, ctx.admin, {:model, "anthropic", nil, "claude-haiku-4-5"})
         end)
 
       assert length(tables(sources)) == 3

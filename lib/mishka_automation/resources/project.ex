@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Project do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [MishkaAutomation.Resources.Fragments.ProjectAdmin]
 
-  alias MishkaAutomation.Resources.Changes.{CloseShares, StillAsOpened}
+  alias MishkaAutomation.Resources.Changes.{CloseShares, DropBudgets, StillAsOpened}
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaAutomation.Resources.Validations.{NoTaskAtWork, NoWorkflows, ProjectName}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -135,17 +135,18 @@ defmodule MishkaAutomation.Project do
     end
 
     destroy :destroy do
-      description "Deletes a project of the person's own site that has no workflows and no coding task at work; its other tasks, notes and saved templates go with it."
+      description "Deletes a project of the person's own site that has no workflows and no coding task at work; its other tasks, notes, saved templates and budget go with it."
       primary? true
       require_atomic? false
       validate {TenantContext, require_master: false}
       validate NoWorkflows
       validate NoTaskAtWork
       change {CloseShares, of: :project}
+      change DropBudgets
     end
 
     destroy :master_destroy do
-      description "Deletes a project of any site that has no workflows and no coding task at work; its other tasks, notes and saved templates go with it: a master."
+      description "Deletes a project of any site that has no workflows and no coding task at work; its other tasks, notes, saved templates and budget go with it: a master."
       require_atomic? false
       multitenancy :bypass
       validate {TenantContext, require_master: true}
@@ -153,6 +154,7 @@ defmodule MishkaAutomation.Project do
       validate NoWorkflows
       validate NoTaskAtWork
       change {CloseShares, of: :project}
+      change DropBudgets
     end
   end
 
@@ -233,6 +235,12 @@ defmodule MishkaAutomation.Project do
     # What goes with it when it is deleted (`MishkaAutomation.Project.Losses`).
     has_many :coding_tasks, MishkaAutomation.CodingTask
     has_many :saved_templates, MishkaAutomation.SavedTemplate
+
+    has_many :budgets, MishkaAutomation.Budget do
+      destination_attribute :scope_id
+      filter expr(scope == :project)
+    end
+
     has_many :memories, MishkaAutomation.KnowledgeMemory
 
     has_many :log_lines, MishkaAutomation.RunEvent do
@@ -306,6 +314,7 @@ defmodule MishkaAutomation.Project do
     count :coding_task_count, :coding_tasks, authorize?: false
     count :saved_template_count, :saved_templates, authorize?: false
     count :log_line_count, :log_lines, authorize?: false
+    count :budget_count, :budgets, authorize?: false
 
     count :made_memory_count, :memories do
       filter expr(origin == :made)

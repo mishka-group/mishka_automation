@@ -50,6 +50,16 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.split() |> Enum.join(" ")))
   end
 
+  defp words_of(view, selector),
+    do:
+      view
+      |> element(selector)
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> unmarked()
+      |> String.trim()
+
   defp rows(view) do
     [names(view), texts(view, "project-workflows"), texts(view, "project-people")]
     |> Enum.zip()
@@ -160,7 +170,7 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
 
     old = MishkaAutomation.archive_workflow!(old, %{reason: "Done"}, opts(ctx))
     settled(view)
-    assert rows(view)["Content"] == {"0 1 archived", "1 person"}
+    assert {"0 1 archived" <> _held, "1 person"} = rows(view)["Content"]
 
     refute has_element?(
              view,
@@ -362,6 +372,114 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     refute asks?(view)
   end
 
+  test "a role picked and not saved is asked about before its form closes or another one opens",
+       ctx do
+    [one, two] =
+      for role <- [:runner, :editor] do
+        user = create_user!(site_id: ctx.site.id)
+        params = %{project_id: ctx.project.id, user_id: user.id, role: role}
+        MishkaAutomation.add_member!(params, opts(ctx))
+      end
+
+    view = row_action(open(ctx.admin_conn), "project_people", ctx.project)
+
+    change = fn member ->
+      view
+      |> element("[data-member='#{member.id}'] [data-testid=project-member-change]")
+      |> render_click()
+
+      render_async(view)
+    end
+
+    open? = &has_element?(view, "[data-member='#{&1.id}'] [data-testid=project-member-role-form]")
+
+    change.(one)
+
+    # Its Save stays in the card: a drawer's sticky bar would float over the next person.
+    assert view |> element("[data-testid=project-member-role-form]") |> render() =~
+             "[&amp;_[data-role=gervaz-form-submit]]:!static"
+
+    change.(one)
+    refute asks?(view)
+    refute open?.(one)
+
+    change.(one)
+    picked = %{"form" => %{"role" => "viewer"}}
+    view |> form("[id^=project-role-form] form") |> render_change(picked)
+
+    for member <- [one, two] do
+      change.(member)
+      assert asks?(view)
+
+      assert has_element?(
+               view,
+               "[data-role=gervaz-question]",
+               "The role you picked is not saved."
+             )
+
+      render_click(view, "question_cancel", %{})
+      assert open?.(one)
+    end
+
+    change.(two)
+    render_click(view, "question_confirm", %{})
+    render_async(view)
+    refute open?.(one)
+    assert open?.(two)
+    assert Ash.reload!(one, authorize?: false).role == :runner
+
+    # The pick that was discarded is not asked about again.
+    change.(two)
+    refute asks?(view)
+    refute open?.(two)
+  end
+
+  test "People says what a role allows in the words of the page People, whether cards reach a person and how far they may raise",
+       ctx do
+    besides = fn role, extra ->
+      user = create_user!(site_id: ctx.site.id)
+      params = Map.merge(%{project_id: ctx.project.id, user_id: user.id, role: role}, extra)
+      member = MishkaAutomation.add_member!(params, opts(ctx))
+      {member.id, role}
+    end
+
+    {answers, _role} = besides.(:editor, %{may_answer: true})
+    {quiet, _role} = besides.(:runner, %{may_answer: false})
+    {raises, _role} = besides.(:publisher, %{raise_to: 3})
+    {stays, _role} = besides.(:publisher, %{})
+
+    view = row_action(open(ctx.admin_conn), "project_people", ctx.project)
+    said = &words_of(view, "[data-member='#{&1}'] [data-testid=project-member-besides]")
+
+    assert said.(answers) == "May answer the project's decision cards"
+    assert said.(quiet) == "Cards of this project reach them only when a card names them"
+    assert said.(raises) =~ "May raise a workflow up to level 3"
+    assert said.(stays) =~ "Cannot raise a level"
+
+    for %{name: name, text: text} <- MishkaAutomationWeb.People.Page.roles() do
+      assert view |> texts("project-people-part") |> hd() =~ unmarked(name)
+      assert view |> texts("project-people-part") |> hd() =~ unmarked(text)
+    end
+  end
+
+  test "taking a project's only publisher out says what it means, another publisher not", ctx do
+    lonely = create_project!(%{name: "Lonely"}, opts(ctx))
+    second = create_user!(site_id: ctx.site.id)
+    params = %{project_id: ctx.project.id, user_id: second.id, role: :publisher}
+    MishkaAutomation.add_member!(params, opts(ctx))
+
+    for {project, warned?} <- [{lonely, true}, {ctx.project, false}] do
+      view = row_action(open(ctx.admin_conn), "project_people", project)
+      member = role(ctx, project, ctx.admin)
+
+      view
+      |> element("[data-testid=project-member-remove][phx-value-member='#{member.id}']")
+      |> render_click()
+
+      assert view |> render() |> unmarked() =~ "the only publisher of #{project.name}" == warned?
+    end
+  end
+
   test "a master on All sites gives, changes and takes roles through the master's actions", ctx do
     ann = create_user!(site_id: ctx.site.id, email: "ann@site.test")
     view = row_action(open(ctx.conn), "project_people", ctx.project)
@@ -441,6 +559,17 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
 
     assert has_element?(view, "#gervaz-toasts", words(~s("Content" was deleted.)))
     assert {:error, _gone} = Ash.get(Project, ctx.project.id, opts(ctx))
+  end
+
+  test "a project that holds only archived workflows says why it has no Delete", ctx do
+    workflow = workflow!(ctx, "Old")
+    held = "[data-testid=project-held]"
+    refute has_element?(open(ctx.admin_conn), held)
+
+    MishkaAutomation.archive_workflow!(workflow, %{reason: "Done"}, opts(ctx))
+    view = open(ctx.admin_conn)
+    assert has_element?(view, held, "An archived workflow still belongs to it")
+    refute has_element?(view, "[phx-value-event=project_delete]")
   end
 
   test "Delete says what goes with it for good, and asks again when that is more by now", ctx do

@@ -5,9 +5,10 @@
 defmodule MishkaAutomationWeb.Projects.People do
   @moduledoc """
   The people of one project, the Projects page's own `:panel` part (`people`, area `project`) of
-  its drawer: each person with a role in it and what that role allows, "Change the role", which
-  opens the member's own gervaz form under them
-  (`MishkaAutomation.Resources.Fragments.ProjectMemberAdmin`), and Remove, which asks first; under
+  its drawer: each person with a role in it, what that role allows, whether the project's cards reach
+  them and how far they may raise a level, "Change the role", which opens the member's own gervaz
+  form under them (`MishkaAutomation.Resources.Fragments.ProjectMemberAdmin`), and Remove, which
+  asks first and says when they are the project's only publisher; under
   them "Add people", the gervaz form of `MishkaAutomation.Project.PeopleForm`, which adds many
   people of the site at once, picked in a searchable combobox, each then given its own role.
 
@@ -23,7 +24,8 @@ defmodule MishkaAutomationWeb.Projects.People do
   `reload: true` after a form saved, which closes a role being changed; and `members_changed:
   true` when the project's people changed in another tab, which reads them again and keeps a
   form that is open. Removing asks through the page:
-  `send(self(), {:projects_ask, confirm, fun})`.
+  `send(self(), {:projects_ask, confirm, fun})`. So does closing a role form, or opening another, over
+  a role that was picked and not saved: `{:projects_leave_form, form_id, lost, fun}`.
   """
 
   use Phoenix.LiveComponent
@@ -31,9 +33,11 @@ defmodule MishkaAutomationWeb.Projects.People do
 
   require Ash.Query
 
+  alias MishkaAutomation.People.Roster
   alias MishkaAutomation.Project.PeopleForm
   alias MishkaAutomation.ProjectMember
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.People.Page
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaGervaz.Toast
 
@@ -50,6 +54,9 @@ defmodule MishkaAutomationWeb.Projects.People do
 
   @impl true
   def update(%{members_changed: true}, socket), do: {:ok, read(socket)}
+
+  def update(%{editing: member_id}, socket),
+    do: {:ok, socket |> forget_role() |> assign(:editing, member_id)}
 
   def update(%{reload: true}, socket) do
     new_socket =
@@ -84,9 +91,21 @@ defmodule MishkaAutomationWeb.Projects.People do
   end
 
   @impl true
-  def handle_event("change_role", %{"member" => id}, socket) do
-    editing = if socket.assigns.editing == id, do: nil, else: id
-    {:noreply, socket |> forget_role() |> assign(:editing, editing)}
+  def handle_event("change_role", %{"member" => id}, %{assigns: %{editing: nil}} = socket),
+    do: {:noreply, assign(socket, :editing, id)}
+
+  def handle_event("change_role", %{"member" => id}, %{assigns: assigns} = socket) do
+    %{editing: open, round: round, id: part} = assigns
+    next = if open == id, do: nil, else: id
+
+    change = fn page ->
+      Phoenix.LiveView.send_update(__MODULE__, id: part, editing: next)
+      page
+    end
+
+    lost = gettext("The role you picked is not saved.")
+    send(self(), {:projects_leave_form, role_form_id(%{id: open}, round), lost, change})
+    {:noreply, socket}
   end
 
   def handle_event("remove", %{"member" => id}, socket) do
@@ -119,9 +138,14 @@ defmodule MishkaAutomationWeb.Projects.People do
     confirm = [
       title: gettext("Take {$person} out of {$project}?", person: person, project: project.name),
       body:
-        gettext(
-          "They lose what their role gave them in this project at once. What they made stays."
-        ),
+        [
+          gettext(
+            "They lose what their role gave them in this project at once. What they made stays."
+          ),
+          Page.last_publisher_text(last_publisher_in(socket.assigns, member))
+        ]
+        |> Enum.reject(&is_nil/1)
+        |> Enum.join(" "),
       tone: :danger,
       confirm_label: gettext("Take them out")
     ]
@@ -141,6 +165,15 @@ defmodule MishkaAutomationWeb.Projects.People do
     socket
   end
 
+  # The project's name when `member` is its only publisher, as `Page.last_publisher_in/2` answers it.
+  defp last_publisher_in(%{members: members, project: project}, member) do
+    members
+    |> Enum.map(
+      &%{role: &1.role, user_id: &1.user_id, project_id: project.id, project: project.name}
+    )
+    |> Page.last_publisher_in(member.user_id)
+  end
+
   defp read_opts(%{site_id: nil} = actor, _project), do: [action: :master_read, actor: actor]
   defp read_opts(actor, project), do: [actor: actor, tenant: project.site_id]
 
@@ -156,15 +189,29 @@ defmodule MishkaAutomationWeb.Projects.People do
   def name(member), do: WorkflowParts.person_name(member.user)
 
   @doc "What `role` allows, in one line."
-  @spec allows(atom() | String.t()) :: String.t()
-  def allows(role) do
-    value = to_string(role)
+  @spec allows(atom()) :: String.t()
+  def allows(role), do: Page.role_name(role) <> " · " <> Page.role_text(role)
 
-    case Enum.find(PeopleForm.role_options(), &(&1[:value] == value)) do
-      nil -> value
-      option -> option[:label] <> " · " <> option[:description]
+  @doc """
+  Whether the project's cards reach `member` through their role, and how far a publisher may raise a
+  workflow of it, each in one line.
+  """
+  @spec besides(ProjectMember.t()) :: [String.t()]
+  def besides(member), do: Enum.reject([cards(member), raises(member)], &is_nil/1)
+
+  defp cards(member) do
+    case Roster.answers?(member) do
+      true -> gettext("May answer the project's decision cards")
+      false -> gettext("Cards of this project reach them only when a card names them")
     end
   end
+
+  defp raises(%{role: :publisher, raise_to: nil}), do: gettext("Cannot raise a level")
+
+  defp raises(%{role: :publisher, raise_to: level}),
+    do: gettext("May raise a workflow up to level {$level}", level: level)
+
+  defp raises(_member), do: nil
 
   @impl true
   def render(assigns) do
@@ -190,6 +237,12 @@ defmodule MishkaAutomationWeb.Projects.People do
               <span class="text-[11.5px] font-medium text-[#6f6d68]" data-testid="project-member-role">
                 {allows(member.role)}
               </span>
+              <span
+                class="text-[11.5px] font-medium text-[#6f6d68]"
+                data-testid="project-member-besides"
+              >
+                {Enum.join(besides(member), " · ")}
+              </span>
             </span>
             <Components.action_button
               phx-click="change_role"
@@ -212,7 +265,11 @@ defmodule MishkaAutomationWeb.Projects.People do
               <span class="sr-only">{gettext("Take them out")}</span>
             </button>
           </div>
-          <div :if={@editing == member.id} data-testid="project-member-role-form">
+          <div
+            :if={@editing == member.id}
+            class="[&_[data-role=gervaz-form-submit]]:!static [&_[data-role=gervaz-form-submit]]:!mx-0 [&_[data-role=gervaz-form-submit]]:!mt-3 [&_[data-role=gervaz-form-submit]]:!border-0 [&_[data-role=gervaz-form-submit]]:!bg-transparent [&_[data-role=gervaz-form-submit]]:!p-0 [&_[data-role=gervaz-form-submit]]:after:!hidden"
+            data-testid="project-member-role-form"
+          >
             <.live_component
               module={MishkaGervaz.Form.Web.Live}
               id={role_form_id(member, @round)}

@@ -1895,6 +1895,10 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       armed = "#admin-leave-guard[data-armed=true]"
       typed = %{"form" => %{"limits" => %{"loop_items" => "20"}}}
 
+      # A workflow's own number of refused calls wins, higher or lower (`Defaults`).
+      assert view |> render() |> unmarked() =~
+               ~r/never a looser one. Only its .+Refused calls before its runs are skipped.+ may also be higher./
+
       view |> form("#site-limits-0-form", typed) |> render_change()
       assert has_element?(view, armed)
 

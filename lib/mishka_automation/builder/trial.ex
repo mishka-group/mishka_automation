@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Builder.Trial do
   | `done` | it ran |
   | `written` | an outside action, written down and not done |
   | `answered` | a person's step, answered by the sandbox |
+  | `not_well` | it ran and went the way its type counts as not well, as a check of an address that is down |
   | `failed` | it failed; `detail` says why |
   | `waits` | it runs, or waits for a time |
   | `skipped` | the run did not reach it |
@@ -98,7 +99,8 @@ defmodule MishkaAutomation.Builder.Trial do
   defp steps(_run), do: []
 
   defp step({%{"id" => id} = step, last}, ended?, lacking) do
-    found = Try.found(last, step["settings"] || %{}, ended?)
+    # A model may read what is told here, so a person its card asks goes unnamed.
+    found = Try.found(last, step["settings"] || %{}, ended?, %{})
 
     %{
       "step" => id,

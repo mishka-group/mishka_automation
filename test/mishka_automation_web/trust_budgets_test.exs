@@ -227,7 +227,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       settled(view)
       assert attrs(view, "[data-testid=trust-budget-row]", "data-kind") == ["project"]
 
-      view |> element("[data-testid=trust-budget-chip-team]") |> render_click()
+      view |> element("[data-testid=trust-budget-chip-person]") |> render_click()
       settled(view)
       assert text(view, "[data-testid=trust-budget-empty]") =~ "No budget of this kind"
 
@@ -496,7 +496,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       view = open(ctx.admin, @path <> "?view=model")
 
       view
-      |> element("[data-testid=trust-model][data-key='model:openai:gpt-4o-mini']")
+      |> element("[data-testid=trust-model][data-key='model:openai::gpt-4o-mini']")
       |> render_click()
 
       settled(view)
@@ -563,7 +563,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
     test "a model says the jobs it does, those it is the fallback of, or both" do
       note = fn jobs, fallback_of ->
         part = %{
-          key: {:model, "none", "one"},
+          key: {:model, "none", nil, "one"},
           kind: :model,
           provider: "none",
           model: "one",
@@ -1187,6 +1187,35 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
         assert text(view, "[data-testid=trust-today-spender]") =~ ctx.workflow.name
         assert text(view, "[data-testid=trust-today-spender]") =~ "$0.30"
       end
+    end
+
+    test "By model names the provider of each line on one site, and its drawer opens", ctx do
+      haiku = [provider: "anthropic", model: "claude-haiku-4-5"]
+
+      for {name, cost} <- [{"Work account", "3"}, {"Home account", "2"}] do
+        provider =
+          [kind: "anthropic", name: name, actor: ctx.admin, tenant: ctx.site.id]
+          |> MishkaAutomation.Dev.Generator.model_provider()
+          |> MishkaAutomation.Dev.Generator.generate()
+
+        usage!(ctx.site, [provider_id: provider.id, cost: cost] ++ haiku)
+      end
+
+      view = open(ctx.admin, @path <> "?view=model")
+      rows = texts(view, "[data-testid=trust-model]")
+      assert [work] = Enum.filter(rows, &(&1 =~ "Work account · No job uses it now"))
+      assert [home] = Enum.filter(rows, &(&1 =~ "Home account · No job uses it now"))
+      assert work =~ "$3.00" and home =~ "$2.00"
+
+      view |> element("[data-testid=trust-model]", "Home account") |> render_click()
+      settled(view)
+      assert text(view, "#trust-model-drawer [data-testid=trust-model-rest]") =~ "$2.00"
+    end
+
+    test "Show offers no chip for teams, which can have no budget", ctx do
+      view = open(ctx.admin)
+      assert has_element?(view, "[data-testid=trust-budget-chips]", "Projects")
+      refute has_element?(view, "[data-testid=trust-budget-chips]", "Teams")
     end
 
     test "By model shows Knowledge as a row of its own, never in a model's", ctx do

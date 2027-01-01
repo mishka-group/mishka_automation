@@ -231,12 +231,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
             label fn -> dgettext("mishka_gervaz", "Address") end
             placeholder "https://mcp.example.com/mcp"
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Only https. The hub never calls an address inside your own network."
-              )
-            end
+            description &Facts.address_text/0
           end
         end
 

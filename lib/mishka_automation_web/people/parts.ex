@@ -584,8 +584,9 @@ defmodule MishkaAutomationWeb.People.Parts do
 
   ## One person
 
-  @doc "The red line of a person removed from Automation, with Give the roles back."
+  @doc "The red line of a person removed from Automation, with Give the roles back for who may."
   attr(:name, :string, required: true)
+  attr(:gives_back?, :boolean, required: true)
 
   def gone(assigns) do
     ~H"""
@@ -601,6 +602,7 @@ defmodule MishkaAutomationWeb.People.Parts do
         )}
       </span>
       <button
+        :if={@gives_back?}
         type="button"
         phx-click="give_back"
         class={b2("h-8 text-xs")}
@@ -655,7 +657,12 @@ defmodule MishkaAutomationWeb.People.Parts do
   """
   attr(:person, :map, required: true)
   attr(:extras, :list, required: true)
-  attr(:may_manage?, :boolean, required: true)
+
+  attr(:managed, :any,
+    required: true,
+    doc: "the projects whose roles the reader gives (`MishkaAutomationWeb.People.Page.managed/2`)"
+  )
+
   attr(:may_add?, :boolean, default: true, doc: "whether Add a role is offered")
 
   attr(:cms_users?, :boolean,
@@ -683,7 +690,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           </div>
         </div>
         <button
-          :if={@may_manage? and @may_add?}
+          :if={@managed != [] and @may_add?}
           type="button"
           phx-click="add_role"
           class={b2("h-8 text-xs")}
@@ -738,7 +745,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           </span>
           <span class="flex shrink-0 flex-col items-end gap-1 whitespace-nowrap @max-[620px]:col-start-2 @max-[620px]:row-start-1">
             <button
-              :if={@may_manage? and role.key != :owner}
+              :if={managed?(@managed, role)}
               type="button"
               phx-click="edit_role"
               phx-value-id={role.id}
@@ -748,7 +755,7 @@ defmodule MishkaAutomationWeb.People.Parts do
               {gettext("Edit")}
             </button>
             <button
-              :if={@may_manage? and role.key != :owner}
+              :if={managed?(@managed, role)}
               type="button"
               phx-click="remove_role"
               phx-value-id={role.id}
@@ -874,6 +881,10 @@ defmodule MishkaAutomationWeb.People.Parts do
 
   defp full_row(_other),
     do: {nil, gettext("Full access"), gettext("Every part of Automation in every project."), nil}
+
+  defp managed?(_managed, %{key: :owner}), do: false
+  defp managed?(:all, _role), do: true
+  defp managed?(projects, role), do: role.project_id in projects
 
   defp full_reason({:error, reason}), do: reason
   defp full_reason(_ok), do: nil

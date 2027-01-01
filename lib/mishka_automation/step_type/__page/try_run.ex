@@ -16,7 +16,7 @@ defmodule MishkaAutomation.StepType.Page.TryRun do
   action is only written down, a person's step is answered by the sandbox.
 
   `result/2` reads the run and its step (two queries) as the window's panel: how the run ended
-  (`Try.outcome/1`), what the step did and found in the Templates try's words (`Try.found/3`:
+  (`Try.outcome/1`), what the step did and found in the Templates try's words (`Try.found/4`:
   "Status 200 in 35 ms."), its outcome and error, and the address of the run's page opened on the
   step, where its log is.
 
@@ -92,7 +92,7 @@ defmodule MishkaAutomation.StepType.Page.TryRun do
   @doc """
   What the try's run `run_id` did, read with `opts` (`actor`, `tenant`): `%{run_id:, state:,
   step_id:, status:, outcome:, detail:, error:, path:}`, `state` as `Try.outcome/1` says it and
-  `status` as `Try.found/3`. Nil when the run is gone.
+  `status` as `Try.found/4`. Nil when the run is gone.
   """
   @spec result(String.t(), keyword()) :: map() | nil
   def result(run_id, opts) do
@@ -106,7 +106,8 @@ defmodule MishkaAutomation.StepType.Page.TryRun do
     step = List.first((run.definition || %{})["steps"] || []) || %{}
     step_id = step["id"]
     latest = run |> Try.step_runs(opts) |> Map.get(step_id, []) |> List.last()
-    found = Try.found(latest, step["settings"] || %{}, Try.ended?(run))
+    settings = step["settings"] || %{}
+    found = Try.found(latest, settings, Try.ended?(run), Try.named([settings], opts[:actor]))
 
     Map.merge(found, %{
       run_id: run.id,

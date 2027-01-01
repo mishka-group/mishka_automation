@@ -620,7 +620,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
     says =
       dgettext(
         "mishka_gervaz",
-        "One a line, {$most} at most. Another model than the writer reads the answer against each of them.",
+        "One a line, {$most} at most. Another model than the writer reads the answer against each of them. What it cannot tell is \"no result\": neither a pass nor a fail.",
         most: Judged.most()
       )
 
@@ -639,7 +639,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
     do:
       dgettext(
         "mishka_gervaz",
-        "A new rule only warns: it counts once the judge agreed with enough answers your people marked."
+        "A new rule only warns. It counts once the judge is \"proven\" on it: it agreed with enough answers your people marked."
       )
 
   @doc "Who decides: a rule, or a verifier or a judge beside the rules; one that is not installed is pale."

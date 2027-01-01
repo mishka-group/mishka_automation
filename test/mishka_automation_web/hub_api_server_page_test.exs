@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.HubApiServerPageTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  alias MishkaAutomation.Hub.Servers
   alias MishkaAutomation.HubServer
   alias MishkaAutomation.Test.{Engine, OutsideApi}
 
@@ -84,6 +85,18 @@ defmodule MishkaAutomationWeb.HubApiServerPageTest do
   end
 
   describe "Add a server" do
+    test "says which addresses it takes, with the hosts the app's config allows", ctx do
+      said = ctx.site_admin_conn |> add_form() |> render() |> unmarked()
+      assert said =~ "Only https, and http too for localhost, which the setup of this app allows."
+
+      before = Application.fetch_env!(:mishka_automation, Servers)
+      on_exit(fn -> Application.put_env(:mishka_automation, Servers, before) end)
+      Application.put_env(:mishka_automation, Servers, private_hosts: [])
+
+      said = ctx.site_admin_conn |> add_form() |> render() |> unmarked()
+      assert said =~ "Only https. The hub never calls an address inside your own network."
+    end
+
     test "asks an API for its file and offers no sign-in of each person", ctx do
       view = add_form(ctx.site_admin_conn)
       refute has_element?(view, "[name='form[spec]']")

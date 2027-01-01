@@ -68,7 +68,7 @@ defmodule MishkaAutomation.Tools do
 
   alias Ash.Resource.Info
   alias MishkaAutomation.{Events, PlainWords, RiskClass, Triggers}
-  alias MishkaAutomation.Hub.{Catalog, Servers}
+  alias MishkaAutomation.Hub.{Catalog, Reach, Servers}
   alias MishkaAutomation.Hub.Page.ToolInputs
   alias MishkaAutomation.Hub.Tool, as: HubTool
   alias MishkaCmsCore.Agent.Operation
@@ -557,6 +557,20 @@ defmodule MishkaAutomation.Tools do
   def risk_name(:outside), do: gettext("Outside action")
   def risk_name(:permanent), do: gettext("Permanent change")
   def risk_name(risk), do: risk_label(risk)
+
+  @doc """
+  The permissions one of which the caller of `tool` must hold: the ones it names (`needs`), else the
+  ones its action's own policies ask for (`MishkaAutomation.Hub.Reach.missing/2`), `[]` when they
+  ask for none. No query.
+  """
+  @spec asked_for(map()) :: [String.t()]
+  def asked_for(%{needs: [_one | _more] = needs}), do: needs
+
+  def asked_for(%{resource: resource, action: action})
+      when is_atom(resource) and not is_nil(resource),
+      do: resource |> Reach.plan(action) |> Reach.missing(nil)
+
+  def asked_for(_tool), do: []
 
   @doc """
   The permissions a tool asks for (`needs`, any one of them is enough) in words, for a person: each
