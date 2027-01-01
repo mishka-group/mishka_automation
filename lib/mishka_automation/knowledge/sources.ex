@@ -394,7 +394,7 @@ defmodule MishkaAutomation.Knowledge.Sources do
         %{text: read.text, what_changed: gettext("The page changed.")},
         actor: actor,
         tenant: source.site_id,
-        context: %{captured: true}
+        context: %{captured: true, from_outside: read.words == :outside}
       )
       |> Ash.update()
     end

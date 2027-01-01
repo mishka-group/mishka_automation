@@ -42,6 +42,8 @@ defmodule MishkaAutomation.Activity.TriggerChanges do
   def sentences,
     do: [
       {"trigger_secret_replaced", gettext("A webhook got a new secret")},
+      {"trigger_trusted", gettext("A webhook is trusted")},
+      {"trigger_untrusted", gettext("A webhook is not trusted any more")},
       {"workflow_settings_changed", gettext("A workflow's settings were changed")}
     ]
 
@@ -50,7 +52,7 @@ defmodule MishkaAutomation.Activity.TriggerChanges do
     resource = "(CASE c.kind WHEN 'settings_changed' THEN '#{@workflow}' ELSE '#{@resource}' END)"
 
     action =
-      "(CASE c.kind WHEN 'settings_changed' THEN 'workflow_settings_changed' ELSE 'trigger_secret_replaced' END)"
+      "(CASE c.kind WHEN 'settings_changed' THEN 'workflow_settings_changed' ELSE 'trigger_' || c.kind END)"
 
     table = AshPostgres.DataLayer.Info.table(MishkaAutomation.TriggerChange)
 
@@ -75,8 +77,8 @@ defmodule MishkaAutomation.Activity.TriggerChanges do
 
   def union_branch(_read), do: nil
 
-  defp kind_clause("info"), do: " AND kind = 'settings_changed'"
-  defp kind_clause("warn"), do: " AND kind = 'secret_replaced'"
+  defp kind_clause("info"), do: " AND kind IN ('settings_changed', 'untrusted')"
+  defp kind_clause("warn"), do: " AND kind IN ('secret_replaced', 'trusted')"
   defp kind_clause(nil), do: ""
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
@@ -105,26 +107,50 @@ defmodule MishkaAutomation.Activity.TriggerChanges do
   end
 
   def entry_from_row(row) do
-    payload = row["payload"] || %{}
+    title = (row["payload"] || %{})["title"]
 
-    %{
+    row["action"]
+    |> turned(title)
+    |> Map.merge(%{
       id: "automation-trigger-" <> to_string(row["event_id"]),
       resource_label: gettext("Automation trigger"),
-      action: :trigger_secret_replaced,
-      severity: :warn,
       tone: nil,
-      badge_label: gettext("SECRET"),
-      badge_tone: :amber,
       inserted_at: Helpers.to_datetime(row["inserted_at"]),
       source_id: row["source_id"],
       site_id: row["site_id"],
       user_id: row["user_id"],
-      link: MishkaAutomationWeb.Routes.workflow_path(row["source_id"], "triggers"),
+      link: MishkaAutomationWeb.Routes.workflow_path(row["source_id"], "triggers")
+    })
+  end
+
+  defp turned("trigger_trusted", title),
+    do: %{
+      action: :trigger_trusted,
+      severity: :warn,
+      badge_label: gettext("TRUST"),
+      badge_tone: :amber,
+      message: gettext("{$title}: what it sends counts as the site's own words.", title: title)
+    }
+
+  defp turned("trigger_untrusted", title),
+    do: %{
+      action: :trigger_untrusted,
+      severity: :info,
+      badge_label: gettext("TRUST"),
+      badge_tone: :indigo,
+      message: gettext("{$title}: the site does not trust it any more.", title: title)
+    }
+
+  defp turned(_secret_replaced, title),
+    do: %{
+      action: :trigger_secret_replaced,
+      severity: :warn,
+      badge_label: gettext("SECRET"),
+      badge_tone: :amber,
       message:
         gettext(
           "{$title}: a new secret was made. The old address and signature stopped.",
-          title: payload["title"]
+          title: title
         )
     }
-  end
 end

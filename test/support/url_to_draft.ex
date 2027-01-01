@@ -16,8 +16,9 @@ defmodule MishkaAutomation.Test.UrlToDraft do
   require Ash.Query
 
   alias MishkaAutomation.Dev.Generator
-  alias MishkaAutomation.{Run, Wait}
+  alias MishkaAutomation.{Run, Scope, Wait}
   alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Triggers.Secret
 
   @key "url_to_draft"
   @url "http://93.184.215.14/news/mugs"
@@ -142,6 +143,33 @@ defmodule MishkaAutomation.Test.UrlToDraft do
 
     drain()
     reload(ctx, run)
+  end
+
+  @doc "A signed webhook of `workflow`, added as on the Triggers tab, that the site trusts, with the `:secret` of its signature."
+  @spec trusted_webhook!(map(), struct()) :: %{trigger: struct(), secret: String.t()}
+  def trusted_webhook!(ctx, workflow) do
+    added =
+      MishkaAutomation.add_trigger!(
+        %{workflow_id: workflow.id, type: "webhook", settings: %{"verify" => "hmac_sha256"}},
+        opts(ctx)
+      )
+
+    {:ok, trusted} = Scope.update(added, :trust, ctx.admin)
+    %{trigger: trusted, secret: added.__metadata__.secret}
+  end
+
+  @doc "`conn` with the headers of a call of `body` signed with `secret`, as a sender makes them."
+  @spec signed(Plug.Conn.t(), String.t(), String.t()) :: Plug.Conn.t()
+  def signed(conn, secret, body) do
+    at = to_string(System.system_time(:second))
+
+    conn
+    |> Plug.Conn.put_req_header("content-type", "application/json")
+    |> Plug.Conn.put_req_header("x-mishka-timestamp", at)
+    |> Plug.Conn.put_req_header(
+      "x-mishka-signature",
+      "sha256=" <> Secret.signature(secret, at, body)
+    )
   end
 
   @doc """

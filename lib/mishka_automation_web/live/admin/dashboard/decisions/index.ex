@@ -1963,17 +1963,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   attr(:me, :string, required: true)
 
   defp drawer_body(%{drawer: {:look, card}} = assigns) do
-    assigns = assign(assigns, card: card, look: (card.decision || %{})["look"] || %{})
+    decision = card.decision || %{}
+
+    assigns =
+      assign(assigns,
+        card: card,
+        look: decision["look"] || %{},
+        links?: (decision["touched"] || []) == []
+      )
 
     ~H"""
     <div class="flex flex-col gap-[18px]" data-testid="drawer-look">
-      <Draft.draft :if={@look["text"]} text={@look["text"]} />
+      <Draft.draft :if={@look["text"]} text={@look["text"]} links?={@links?} />
       <Components.drawer_section
         :for={row <- @look["rows"] || []}
         title={row["name"]}
         testid="drawer-look-row"
       >
-        <Draft.draft :if={@look["on_card"]} text={row["value"]} />
+        <Draft.draft :if={@look["on_card"]} text={row["value"]} links?={@links?} />
         <p
           :if={!@look["on_card"]}
           class="m-0 whitespace-pre-wrap text-[12.5px] font-medium leading-5 text-[#3a382f] [overflow-wrap:anywhere]"

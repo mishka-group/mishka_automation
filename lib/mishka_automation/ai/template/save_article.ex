@@ -23,7 +23,7 @@ defmodule MishkaAutomation.AI.Template.SaveArticle do
     key: "save_article",
     label: "Save an article to the second brain",
     summary:
-      "Share a link. It keeps a summary, tags and the source for later runs. A link that comes by a webhook waits for a person's yes before it is opened.",
+      "Share a link. It keeps a summary, tags and the source for later runs. A link that comes by a webhook waits for a person's yes before it is opened, unless you trust the webhook on the Triggers tab.",
     settings: MishkaAutomation.AI.Template.SecondBrain.Keeps,
     group: "Second brain",
     source: "Knowledge",

@@ -110,7 +110,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.{Lines, Needs, Origin}
-  alias MishkaAutomation.Guard.Words
+  alias MishkaAutomation.Guard.{Trusted, Words}
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{Plugins, Run, Signal}
   alias MishkaAutomation.Settings.{Defaults, Switch}
@@ -654,7 +654,14 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     payload = given[:payload] || %{}
 
     touched =
-      Words.of_start(module, trigger.type, trigger.settings, payload, Words.carried(given))
+      Words.of_start(
+        module,
+        trigger.type,
+        trigger.settings,
+        payload,
+        Words.carried(given),
+        Trusted.name(trigger)
+      )
 
     %{workflow_id: workflow.id, input: payload, sandbox: given[:sandbox] == true}
     |> MishkaAutomation.start_run(
