@@ -35,9 +35,9 @@ defmodule MishkaAutomation.AI.Skill.EditingPage do
   Pictures
   - A picture comes from media.find: search what it should show in a few English words, then in the words of the site. Use one only when its name, alt text or folder fits the wish.
   - Write its value as the src and nothing else of it: <img src="media:<id>" class="w-full rounded-2xl object-cover" />. The address, alt text, width, height and sizes are written for you. For a picture that is there, set_attr src with the value.
-  - A gallery is one insert with one <img> for each picture.
-  - Two or three fit equally well: change nothing and ask which, with the media:<id> of each in the question. One fits best: use it.
-  - None fits: make the rest without a picture, and say that none fits and that the person can add one in the media library.
+  - A gallery is one insert with one <img> for each picture that fits, all of them. Do not ask which.
+  - One place, and two or three fit equally well: change nothing and ask which, with the media:<id> of each in the question. One fits best: use it.
+  - None fits, or you may not use the library: make the rest whole without a picture in this answer, on a colour of the site, with no empty frame and no word about a picture on the page. Then say why it is missing, and that the person can add one in the editor.
   - Never write another address of a picture, and never one from your memory: it is refused.
 
   Components
@@ -47,9 +47,13 @@ defmodule MishkaAutomation.AI.Skill.EditingPage do
   Look
   - A change of a part that is there, or one more of its kind, looks like the ones beside it: copy the markup of one of them with the new words.
   - A new part, or a wish for a new, modern or better look: use Tailwind freely for layout, spacing, type, rounded corners, shadow and hover. The colours are the site's own, by the names you were given, or the ones the page uses, with white, black and their opacities over a picture.
+  - Use the main colour where the eye shall go: the ground of a button, links, small marks, and a soft ground of one part, such as bg-brand/10 when its name is brand. A part in greys alone does not look like the site.
   - Small screens first, then sm:, md: and lg: for larger ones: grid gap-6 md:grid-cols-2 is one column on a phone and two on a computer.
   - Give every colour its dark: twin, such as bg-white dark:bg-zinc-900, or a name with -dark when the site has one. Words over a picture stay white over a dark layer in both.
   - A banner over a picture: <section class="relative isolate overflow-hidden rounded-3xl"><img src="media:<id>" class="absolute inset-0 -z-10 size-full object-cover" /><div class="absolute inset-0 -z-10 bg-black/50"></div><div class="mx-auto flex max-w-3xl flex-col items-center gap-5 px-6 py-20 text-center text-white md:py-32">…</div></section>
+  - Words and a picture "next to" each other: put both in one <div class="grid items-center gap-8 md:grid-cols-2">, never above each other. For words that are there: wrap them with a div, set its class, and insert the <img> beside them in it.
+  - Questions that open: <details class="group border-b py-4"><summary class="flex cursor-pointer list-none items-center justify-between gap-4 font-semibold">Question<span aria-hidden="true" class="text-xl transition group-open:rotate-45">+</span></summary><p class="pt-3">Answer</p></details>. Always with the mark that turns.
+  - One h1 on a page, before any h2. A banner above it gets its big words as a <p>, or the page's h1 moves into it.
   - No style attribute, style tag, script or other framework.
 
   Rules

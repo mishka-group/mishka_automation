@@ -78,7 +78,10 @@ defmodule MishkaAutomation.Decisions.Card do
       `"card"` never says it;
     * `sandbox_for`: on a card a sandbox try opened because its starter asked to answer people's
       steps themselves (`MishkaAutomation.StepType.Human.decision/4`), that person's id: the deck
-      shows it to them alone and only they answer it.
+      shows it to them alone and only they answer it;
+    * `assistant_for` and `about`: on a card the page editor's assistant waits on
+      (`MishkaAutomation.AI.Assistant.Card`), the person whose message it answers and the record that
+      person has open.
 
   An Approval or Question step says its card's `title`, `subject`, `body`, `look`, `proof` and
   `risk` itself, in
@@ -318,6 +321,16 @@ defmodule MishkaAutomation.Decisions.Card do
       derives: "validate(optional=[string, max_len=40])",
       doc:
         "On a card a sandbox try opened for the person who started it: their id; only they see and answer it."
+
+    field :assistant_for, String.t(),
+      derives: "validate(optional=[string, max_len=40])",
+      doc:
+        "On a card the page editor's assistant asks (`MishkaAutomation.AI.Assistant.Card`): the id of the person whose message it answers."
+
+    field :about, map(),
+      derives: "validate(optional=[map])",
+      doc:
+        "The record such a card is about (`MishkaAutomation.Hub.Asked.about/3`), with its editor's address."
   end
 
   @doc """
@@ -913,11 +926,12 @@ defmodule MishkaAutomation.Decisions.Card do
   @doc """
   Whether the reason given on the card `wait` may be kept as a lesson: only a run's own card, whose
   workflow would read it. Never a cap's, which no step runs by, nor a sandbox try's, which judges
-  no real draft, nor a card of no run (an MCP hub call, a share request, a level, an alert).
+  no real draft, nor the page editor's assistant's, which reads none, nor a card of no run (an MCP hub call, a share request, a level, an alert).
   """
   @spec lesson?(map()) :: boolean()
   def lesson?(%{run_id: nil}), do: false
   def lesson?(%{decision: %{"sandbox_for" => id}}) when is_binary(id), do: false
+  def lesson?(%{decision: %{"assistant_for" => id}}) when is_binary(id), do: false
   def lesson?(%{decision: decision}), do: not match?({"cap", _to, _rule}, on_reject(decision))
 
   @doc "The Reject button of the card `decision`: it names stopping the run only when it does."
