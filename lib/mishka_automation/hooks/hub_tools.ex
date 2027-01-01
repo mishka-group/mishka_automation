@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
       its id and the latest ones (`MishkaAutomation.Receipts.Agent`, #83). They are in `read` and in
       `content` too, since the changes they speak of are the content tools'.
 
-    * `checks.packs`, `checks.findings`, `checks.finding`, `checks.week` and `lessons.read`: what the
+    * `checks.packs`, `checks.findings`, `checks.finding`, `checks.week`, `lessons.active` and `lessons.read`: what the
       checks of the site are, what they found and how each was fixed, the learning loop's numbers and one
       lesson (`MishkaAutomation.Checks.Agent`, #420), in the group `checks`. `lessons.propose` keeps a lesson that
       waits for a person; approving one, marking a finding as known and weakening a check are a
@@ -228,6 +228,16 @@ defmodule MishkaAutomation.Hooks.HubTools do
         needs: ChecksAgent.readers(),
         summary:
           "The learning loop in numbers, this week and the week before: step runs, first tries that passed every check, refused answers, lessons and prompt versions."
+      },
+      %{
+        name: "lessons.active",
+        resource: ChecksAgent,
+        action: :read_active,
+        group: "checks",
+        needs: ChecksAgent.readers(),
+        example: %{"input" => %{"workflow_id" => "5b0e…", "step_id" => "write"}},
+        summary:
+          "The approved lessons whoever works at a place reads, the nearest first: of a step (workflow_id and step_id), a workflow, a repository in its project, a project, or the whole site. The same words an AI step and a coding agent are given, within the site's limit."
       },
       %{
         name: "lessons.read",

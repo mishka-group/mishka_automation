@@ -9,13 +9,14 @@ defmodule MishkaAutomation.Resources.Actions.ChecksAgent do
   `Ash.Error.Query.NotFound`.
   """
   use Ash.Resource.Actions.Implementation
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
   alias Ash.Error.Action.InvalidArgument
   alias Ash.Error.Query.NotFound
   alias MishkaAutomation.Evals.{CheckHealth, Packs}
-  alias MishkaAutomation.{Finding, KnowledgeNote, Run}
+  alias MishkaAutomation.{Finding, KnowledgeNote, Project, Run, Workflow}
   alias MishkaAutomation.Knowledge.{AgentWords, Lesson}
   alias MishkaAutomation.Learning.{Lessons, Week}
   alias MishkaAutomation.Scope
@@ -82,6 +83,23 @@ defmodule MishkaAutomation.Resources.Actions.ChecksAgent do
     {:ok, %{this_week: now, week_before: before}}
   end
 
+  defp answer(:active, args, actor, site_id) do
+    with {:ok, place} <- place(args, Scope.opts(actor, site_id)) do
+      %{read: read, left: left, limit: limit} =
+        place
+        |> Map.merge(%{site_id: site_id, step_id: args[:step_id], repository: args[:repository]})
+        |> Lessons.in_reach(actor: actor)
+
+      {:ok,
+       %{
+         lessons: Enum.map(read, &active/1),
+         left_out: Enum.map(left, & &1.note_id),
+         limit: limit,
+         note: AgentWords.data_note()
+       }}
+    end
+  end
+
   defp answer(:lesson, %{id: id}, actor, site_id) do
     with {:ok, %{} = note} <- lesson(id, actor, site_id),
          {tab, state} <- stands(note),
@@ -109,6 +127,47 @@ defmodule MishkaAutomation.Resources.Actions.ChecksAgent do
 
   defp proposed({:error, field, sentence}),
     do: {:error, InvalidArgument.exception(field: field, message: sentence)}
+
+  # A place is one the person may read: a workflow with its project, a project, or the site alone.
+  defp place(%{workflow_id: id}, opts) when is_binary(id) do
+    Workflow
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.select([:id, :project_id])
+    |> Ash.read_one(opts)
+    |> case do
+      {:ok, %{} = workflow} -> {:ok, %{workflow_id: id, project_id: workflow.project_id}}
+      _none -> missing(Workflow, id)
+    end
+  end
+
+  defp place(%{step_id: step_id}, _opts) when is_binary(step_id),
+    do:
+      {:error,
+       InvalidArgument.exception(
+         field: :workflow_id,
+         message: gettext("Name the workflow of the step.")
+       )}
+
+  defp place(%{project_id: id}, opts) when is_binary(id) do
+    Project
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.select([:id])
+    |> Ash.read_one(opts)
+    |> case do
+      {:ok, %{}} -> {:ok, %{project_id: id}}
+      _none -> missing(Project, id)
+    end
+  end
+
+  defp place(%{repository: name}, _opts) when is_binary(name),
+    do:
+      {:error,
+       InvalidArgument.exception(
+         field: :project_id,
+         message: gettext("Name the project the repository is worked on in.")
+       )}
+
+  defp place(_site, _opts), do: {:ok, %{}}
 
   defp missing(resource, id),
     do: {:error, NotFound.exception(resource: resource, primary_key: %{id: id})}
@@ -184,6 +243,9 @@ defmodule MishkaAutomation.Resources.Actions.ChecksAgent do
     |> Ash.Query.select([:id, :title, :state, :about_step_id])
     |> Ash.read_one()
   end
+
+  defp active(lesson),
+    do: %{id: lesson.note_id, version: lesson.version, reach: lesson.reach, text: lesson.text}
 
   defp stands(%{state: :needs_approval}), do: {:proposed, :proposed}
   defp stands(%{state: :fresh}), do: {:active, :active}

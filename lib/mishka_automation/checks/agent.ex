@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Checks.Agent do
   @moduledoc """
-  Checks and learning for an agent over the MCP hub (#420): six generic actions behind the tools of
+  Checks and learning for an agent over the MCP hub (#420): seven generic actions behind the tools of
   `MishkaAutomation.Hooks.HubTools`, in the group `checks`, run as the person the agent acts for on the
   call's site (`MishkaAutomation.Resources.Actions.ChecksAgent`).
 
@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Checks.Agent do
   | `:read_findings` | `checks.findings` | what the checks found, kept to what is asked |
   | `:read_finding` | `checks.finding` | one of them, with its rounds and what a person said of it |
   | `:read_week` | `checks.week` | the learning loop's numbers, this week and the one before |
+  | `:read_active` | `lessons.active` | the approved lessons whoever works at a place reads, in their order |
   | `:read_lesson` | `lessons.read` | one lesson, what came of it and what its trial found |
   | `:propose_lesson` | `lessons.propose` | keeps a lesson that waits for a person |
 
@@ -116,6 +117,25 @@ defmodule MishkaAutomation.Checks.Agent do
       run {Run, step: :week}
     end
 
+    action :read_active, :map do
+      description "The approved lessons whoever works at a place reads, the nearest first, within the site's limit of letters: of a step with workflow_id and step_id, of a workflow, of a repository in its project, of a project. With none of them, those of the whole site."
+
+      argument :workflow_id, :uuid, description: "Its project is read from it."
+
+      argument :step_id, :string,
+        constraints: [max_length: 40],
+        description: "A step of workflow_id."
+
+      argument :project_id, :uuid, description: "For a place outside a workflow."
+
+      argument :repository, :string,
+        constraints: [max_length: 200],
+        description:
+          "owner/name, as a coding task names it, with its project_id or its workflow_id."
+
+      run {Run, step: :active}
+    end
+
     action :read_lesson, :map do
       description "One lesson: its text, its state (proposed, active, retired), the step it is about, what its trial on the examples found, and the answers approved before it was active and since."
       argument :id, :uuid, allow_nil?: false
@@ -154,7 +174,14 @@ defmodule MishkaAutomation.Checks.Agent do
       authorize_if {AccessPermissions, permissions: @writers}
     end
 
-    policy action([:read_packs, :read_findings, :read_finding, :read_week, :read_lesson]) do
+    policy action([
+             :read_packs,
+             :read_findings,
+             :read_finding,
+             :read_week,
+             :read_active,
+             :read_lesson
+           ]) do
       authorize_if Master
       authorize_if {AccessPermissions, permissions: @readers}
     end

@@ -1074,7 +1074,7 @@ no question.
 
 **A lesson's note and its page (built, #420).** The note of a lesson says above its text that it is one and where it
 stands, with "Open the lesson" for whoever may open Checks and learning. There, a lesson has "Open the note" and the
-list "Open in Knowledge". An agent reads one with `lessons.read` and proposes one with `lessons.propose`
+list "Open in Knowledge". An agent reads those of a place with `lessons.active`, one with `lessons.read`, and proposes one with `lessons.propose`
 (`MishkaAutomation.Checks.Agent`).
 
 **A lesson in the prompt (built, #339).** "Make it part of the prompt" on an active lesson

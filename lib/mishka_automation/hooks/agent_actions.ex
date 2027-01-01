@@ -507,7 +507,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {MishkaAutomation.Receipts.Agent, :all,
            "the receipts' own tools, hand-written: receipts.read and receipts.recent"},
           {MishkaAutomation.Checks.Agent, :all,
-           "Checks and learning's own tools, hand-written: checks.packs, .findings, .finding and .week, lessons.read and .propose"},
+           "Checks and learning's own tools, hand-written: checks.packs, .findings, .finding and .week, lessons.active, .read and .propose"},
           {MishkaAutomation.Theme.Agent, :all,
            "a theme's copy, hand-written: themes.export, .compare, .import, .publish and .undo"},
           {MishkaAutomation.ThemeImport, :all,

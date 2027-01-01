@@ -165,6 +165,10 @@ time. A list that goes on names its `next`, which the next call takes as `from`.
   `fixed_in_round` is the round that passed.
 - **`checks.finding`** `{"input": {"id": "…"}}`: one, with what its check said in each of the `rounds`.
 - **`checks.week`**: the learning loop's numbers, `this_week` and `week_before`.
+- **`lessons.active`** `{"input": {"workflow_id": "…", "step_id": "write"}}`: the approved lessons whoever works there reads,
+  the nearest first, in the same words and within the same limit as an AI step and a coding agent get them
+  (`Learning.Lessons.in_reach/2`). Or of a `workflow_id`, of a `repository` in its `project_id`, of a `project_id`; with none
+  of them those of the whole site. `left_out` names the ids the limit kept out.
 - **`lessons.read`** `{"input": {"id": "…"}}`: one lesson with its state, what its trial found, and the answers approved the
   first time before it was active and since.
 - **`lessons.propose`** `{"input": {"run_id": "…", "step_id": "write", "text": "…", "why": "…"}}`: proposes a lesson from what the

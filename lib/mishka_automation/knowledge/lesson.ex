@@ -209,7 +209,8 @@ defmodule MishkaAutomation.Knowledge.Lesson do
         ),
       added_in_run_id: run.id,
       about_workflow_id: run.workflow_id,
-      about_step_id: step_id
+      about_step_id: step_id,
+      about_repository: repository(run.id, step_id, site(run))
     }
 
   defp refused(error, step_id) do

@@ -13,6 +13,9 @@ defmodule MishkaAutomation.Hub.ChecksToolsTest do
   use MishkaAutomation.Test.Case, async: false
   use MishkaAutomation.Test.HubToolCase
 
+  import MishkaAutomation.Test.Knowledge, only: [share_request: 1]
+
+  alias MishkaAutomation.CodingTask
   alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.KnowledgeNote
   alias MishkaAutomation.Learning.Lessons
@@ -20,7 +23,8 @@ defmodule MishkaAutomation.Hub.ChecksToolsTest do
   alias MishkaAutomation.Test.AI
   alias MishkaCmsCore.Install.Extensions
 
-  @reads ~w(checks.finding checks.findings checks.packs checks.week lessons.read)
+  @reads ~w(checks.finding checks.findings checks.packs checks.week lessons.active lessons.read)
+  @shop "octo/shop"
   @short %{"check" => "rule.length", "options" => %{"path" => "output.text", "most" => 10}}
   @lesson "Write two words at most, as the box of the page holds no more."
   @why "The long text failed the check of the length, the short one passed."
@@ -143,6 +147,71 @@ defmodule MishkaAutomation.Hub.ChecksToolsTest do
 
     note = Ash.get!(KnowledgeNote, id, opts(ctx))
     assert note.state == :needs_approval
+  end
+
+  test "the lessons of a place are read in the words its steps get, once a person approved them",
+       ctx do
+    at_step = %{"workflow_id" => ctx.workflow.id, "step_id" => "write"}
+
+    reads = fn place ->
+      for l <- told(ctx.admin, ctx, "lessons.active", place)["lessons"], do: l["text"]
+    end
+
+    %{"id" => of_shop} = worked_on!(ctx, @shop) && ctx.admin |> propose(ctx) |> assert_allowed()
+    for_all = "Name the shop as the site does, in every text."
+    %{"id" => of_all} = ctx.admin |> propose(ctx, %{"text" => for_all}) |> assert_allowed()
+    assert reads.(at_step) == []
+
+    # It came from work on a repository, so it may be approved for that alone.
+    approve!(ctx, of_shop, :repository)
+    approve!(ctx, of_all, :project)
+
+    assert %{"lessons" => [only], "left_out" => [], "limit" => %{"letters" => _most}} =
+             told(ctx.admin, ctx, "lessons.active", at_step)
+
+    assert %{"id" => ^of_all, "version" => 1, "reach" => "project", "text" => ^for_all} = only
+    assert reads.(%{}) == []
+
+    for place <- [%{"workflow_id" => ctx.workflow.id}, %{"project_id" => ctx.project.id}],
+        do: assert(reads.(Map.put(place, "repository", @shop)) == [@lesson, for_all])
+
+    # A place that is not there, or is only half named, is said so.
+    for place <- [
+          %{"workflow_id" => Ash.UUID.generate()},
+          %{"project_id" => Ash.UUID.generate()},
+          %{"step_id" => "write"},
+          %{"repository" => @shop}
+        ],
+        do: assert({:failed, _why} = ask(ctx.admin, ctx, "lessons.active", place))
+
+    page_only = person(ctx, ["admin:dashboard:automation:checks"])
+    assert {:failed, _not_found} = ask(page_only, ctx, "lessons.active", at_step)
+  end
+
+  defp approve!(ctx, id, scope) do
+    place = id |> Lessons.places(ctx.admin) |> Enum.find(&(&1.scope == scope))
+    request = share_request(%{id: id, site_id: ctx.site.id})
+    {:ok, _yes} = Lessons.approve(request.id, place.value, ctx.admin)
+  end
+
+  # The step's work as a coding agent's, on a repository.
+  defp worked_on!(ctx, repository) do
+    CodingTask
+    |> Ash.Changeset.for_create(
+      :for_step,
+      %{
+        title: "Write it",
+        project_id: ctx.project.id,
+        repository: repository,
+        run_id: ctx.run.id,
+        step_id: "write",
+        step_key: "write",
+        visit: 1
+      },
+      tenant: ctx.site.id,
+      authorize?: false
+    )
+    |> Ash.create!()
   end
 
   test "a lesson needs a live run and its step, and room among those that wait", ctx do

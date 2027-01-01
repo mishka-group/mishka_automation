@@ -71,7 +71,7 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
         for tool <- Catalog.tools(), tool.app == :mishka_automation, not tool.derived, do: tool
 
       assert Enum.map(ours, & &1.name) |> Enum.sort() ==
-               ~w(checks.finding checks.findings checks.packs checks.week components.find knowledge.add_source knowledge.ask knowledge.save knowledge.search lessons.propose lessons.read machines.pair media.find receipts.read receipts.recent runs.answer runs.read runs.start tasks.ask tasks.claim tasks.context tasks.list tasks.progress tasks.release tasks.skill tasks.submit themes.compare themes.export themes.import themes.publish themes.undo workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.step_types workflows.try workflows.undo)
+               ~w(checks.finding checks.findings checks.packs checks.week components.find knowledge.add_source knowledge.ask knowledge.save knowledge.search lessons.active lessons.propose lessons.read machines.pair media.find receipts.read receipts.recent runs.answer runs.read runs.start tasks.ask tasks.claim tasks.context tasks.list tasks.progress tasks.release tasks.skill tasks.submit themes.compare themes.export themes.import themes.publish themes.undo workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.step_types workflows.try workflows.undo)
 
       for %Tool{resource: resource, action: action} <- ours,
           do:
@@ -96,6 +96,7 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
                 {MishkaAutomation.Checks.Agent, :read_findings},
                 {MishkaAutomation.Checks.Agent, :read_finding},
                 {MishkaAutomation.Checks.Agent, :read_week},
+                {MishkaAutomation.Checks.Agent, :read_active},
                 {MishkaAutomation.Checks.Agent, :read_lesson},
                 {MishkaAutomation.Checks.Agent, :propose_lesson},
                 {Run, :start},
