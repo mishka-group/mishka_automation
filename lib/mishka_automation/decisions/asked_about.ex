@@ -17,12 +17,13 @@ defmodule MishkaAutomation.Decisions.AskedAbout do
   What a step shows is its type's to say (`c:MishkaAutomation.StepType.card_values/1`). A group's end
   (`join`) shows a value for each of its branches, as the branch's last step would show it. A value that is
   a secret is hidden (`MishkaAutomation.Tools.Handed`). The id of a record said by its title or name stands
-  behind "Show all" only.
+  behind "Show all" only. The content of a picture or a file is said by its name, or by its size.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   import MishkaCmsCore.Localized, only: [plain: 3]
+  import MishkaCmsCore.Runtime.RuntimePreview, only: [format_bytes: 1]
 
   alias MishkaAutomation.Engine.Data
   alias MishkaAutomation.{Plugins, StepType}
@@ -30,6 +31,7 @@ defmodule MishkaAutomation.Decisions.AskedAbout do
   alias MishkaAutomation.Tools.Handed
   alias MishkaAutomation.Workflow.Definition
 
+  @long 256
   @doc """
   The card's `look`, shown on the card itself, or nil when its words show a value already or nothing is
   there. `run` holds its branch's steps beside its own, and `branch` is nil outside one.
@@ -37,7 +39,9 @@ defmodule MishkaAutomation.Decisions.AskedAbout do
   @spec look(Human.t(), Definition.t(), String.t(), map(), map() | nil) :: map() | nil
   def look(settings, definition, step_id, run, branch \\ nil) do
     with false <- Human.shows_run?(settings),
-         {title, [_one | _more] = values} <- found(definition, step_id, run, branch) do
+         {title, [_one | _more] = found} <- found(definition, step_id, run, branch) do
+      values = said_files(found)
+
       values
       |> Handed.listed(gettext("Show all"))
       |> Map.update!("rows", &id_aside(&1, values))
@@ -58,6 +62,39 @@ defmodule MishkaAutomation.Decisions.AskedAbout do
   end
 
   defp names?({name, value}), do: name in ["title", "name"] and is_binary(value)
+
+  # A picture or a file that came as its content (base64) is letters nobody can read: the name that
+  # stands beside it says it, or its size.
+  defp said_files(values) do
+    name = Enum.find_value(values, &file_name/1)
+    Enum.map(values, fn {key, value} -> {key, said_file(value, name)} end)
+  end
+
+  defp said_file(value, name) when is_binary(value) and byte_size(value) >= @long do
+    case content?(value) do
+      true -> name || plain("default", gettext_noop("a file, {$size}"), size: size(value))
+      false -> value
+    end
+  end
+
+  defp said_file(%{} = value, _name) when not is_struct(value),
+    do: value |> Map.to_list() |> said_files() |> Map.new()
+
+  defp said_file([_one | _more] = value, name), do: Enum.map(value, &said_file(&1, name))
+  defp said_file(value, _name), do: value
+
+  defp file_name({key, value}) when is_binary(value) and byte_size(value) in 1..255 do
+    if key in ["filename", "file_name", "name", "title"], do: value
+  end
+
+  defp file_name(_other), do: nil
+
+  defp content?("data:" <> _rest = value),
+    do: value |> binary_part(0, 200) |> String.contains?(";base64,")
+
+  defp content?(value), do: String.match?(value, ~r/\A[A-Za-z0-9+\/\r\n]+={0,2}\s*\z/)
+
+  defp size(value), do: value |> byte_size() |> Kernel.*(3) |> div(4) |> format_bytes()
 
   defp found(definition, step_id, run, branch) do
     done = get_in(run.data || %{}, ["steps"]) || %{}

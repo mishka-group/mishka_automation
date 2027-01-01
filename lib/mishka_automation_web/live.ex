@@ -176,7 +176,9 @@ defmodule MishkaAutomationWeb.Live do
     <Components.banner :if={@off} tone={:bad} icon="pause" testid="page-off-band">
       <strong>{gettext("Automation is off on {$site}", site: site_name(@site_id))}</strong>
       <span class="block font-medium">
-        {gettext("Nothing starts here. Runs that were going finish, and nothing was deleted.")}
+        {gettext(
+          "Nothing starts here. Runs that had begun go on to their end, and nothing was deleted."
+        )}
       </span>
       <span :if={line = Frame.why_line(@off)} class="block font-medium">{line}</span>
       <:actions>
