@@ -84,13 +84,18 @@ defmodule MishkaAutomation.Engine.Restart do
   def stops?(queue), do: Oban |> began(queue) |> is_struct(DateTime)
 
   @doc """
-  When the queue `queue` of the Oban `name` was told to stop, by what it said in the last second, or nil. `ask`
-  is called by one of all who look at the same moment.
+  When the queue `queue` of the Oban `name` was told to stop, by what it said in the second before `now`, or nil.
+  `ask` is called by one of all who look at the same moment.
   """
-  @spec began(atom(), String.t(), (atom(), keyword() -> map() | nil)) :: DateTime.t() | nil
-  def began(name, queue, ask \\ &Oban.check_queue/2) do
+  @spec began(atom(), String.t(), integer(), (atom(), keyword() -> map() | nil)) ::
+          DateTime.t() | nil
+  def began(
+        name,
+        queue,
+        now \\ System.monotonic_time(:millisecond),
+        ask \\ &Oban.check_queue/2
+      ) do
     key = {name, queue}
-    now = System.monotonic_time(:millisecond)
 
     case :ets.lookup(@looks, key) do
       [{^key, at, began}] when now - at < @look -> began

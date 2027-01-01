@@ -288,20 +288,19 @@ defmodule MishkaAutomation.Engine.RestartTest do
     queue = "calls_#{System.unique_integer([:positive])}"
     began = DateTime.utc_now()
 
-    looks =
-      for _job <- 1..50 do
-        Task.async(fn ->
-          Restart.began(Oban, queue, fn Oban, queue: ^queue ->
-            send(test, :asked)
-            %{shutdown_started_at: began}
-          end)
-        end)
-      end
+    look = fn now ->
+      Restart.began(Oban, queue, now, fn Oban, queue: ^queue ->
+        send(test, {:asked, now})
+        %{shutdown_started_at: began}
+      end)
+    end
 
-    assert began in Task.await_many(looks)
-    assert Restart.began(Oban, queue, fn _name, _queue -> send(test, :asked) end) == began
-    assert_received :asked
-    refute_received :asked
+    for now <- [0, 1_000] do
+      1..50 |> Enum.map(fn _job -> Task.async(fn -> look.(now) end) end) |> Task.await_many()
+      assert look.(now + 999) == began
+      assert_received {:asked, ^now}
+      refute_received {:asked, _now}
+    end
   end
 
   test "a call gets the whole grace, a step that works 8 seconds of it" do
