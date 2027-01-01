@@ -1129,8 +1129,14 @@ the note, never an instruction.
   or a reason that looks private. A held-back example of a suite teaches nothing.
 - **What was repaired is read too** (`Learning.Writer`, [ADR 0107](adr/0107-a-repair-becomes-a-lesson-that-waits.md), #423): a
   check that failed in one round and passed in a later one is read once by the model of the job `lesson_writer`, which answers
-  nothing, a new lesson, the same as one there is, or one that takes the place of another. So far this is asked for coding tasks
-  ([coding.md](coding.md), "What a repair teaches").
+  nothing, a new lesson, the same as one there is, or one that takes the place of another. It is asked for coding tasks
+  ([coding.md](coding.md), "What a repair teaches") and for the checks of a step.
+  - **After a run** (`MishkaAutomation.Run :teach`, `Learning.RunRepairs`): a job on `knowledge_eval`, queued with the end of
+    a live run that has a step with a check. It reads at most five repaired checks (`Evals.Repairs`), first those that hold
+    the step. A run that is a held-back example, or starts as one, teaches nothing (`Evals.Sealed.of_runs/2`).
+  - **A finding and its lesson lead to each other** (`Learning.Basis`): `of_findings/2` answers the lessons of a page of
+    findings in one read, `findings/3` the findings of a lesson, `evidence/3` what it rests on and `reviews/3` what came of each
+    question, all paged and read as the person, a master every site's. `Finding :write_lesson` keeps one in a person's own words.
   - **Every lesson waits for a person**, whoever wrote it: the writer, the night, an agent or a run, whatever the memory says.
   - **What it rests on is kept** (`LessonEvidence`): the answers and the repairs, added to and never changed. `outside` marks
     work that had read words from outside the site, and a lesson with one such row stays marked (`Learning.Evidence.outside/2`).

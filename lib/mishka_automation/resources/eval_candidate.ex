@@ -9,7 +9,8 @@ defmodule MishkaAutomation.EvalCandidate do
   them (`MishkaAutomation.Evals.OfRun`), and it goes with them.
 
   `why` says how it came: `:run`, the person asked to read the workflow's runs ("Read your runs");
-  `:check`, a check found something in it (`MishkaAutomation.Evals.Candidates.of_finding/2`, #420);
+  `:check`, a check found something in it (`MishkaAutomation.Evals.Candidates.of_finding/2`, #420) or had it repaired
+  (`MishkaAutomation.Evals.Source.Repairs`, #423), and `check` names it;
   `:rejected` and `:changes`, a card was refused or sent back because the answer was wrong; `:picked`,
   an approval that fell in the random pick, the only ones a rate may be counted from
   (`MishkaAutomation.Evals.Source.Answers`).
@@ -94,10 +95,10 @@ defmodule MishkaAutomation.EvalCandidate do
 
     create :offer do
       description "Notes that a run may become an example, once for a run; a card's answer counts more than the run alone while it waits: its source's own."
-      accept [:suite_id, :run_id, :card_id, :source, :why, :lesson]
+      accept [:suite_id, :run_id, :card_id, :source, :why, :lesson, :check]
       upsert? true
       upsert_identity :one_of_run
-      upsert_fields [:card_id, :source, :why, :lesson]
+      upsert_fields [:card_id, :source, :why, :lesson, :check]
       upsert_condition expr(state == :waiting and why == :run)
     end
 
@@ -228,6 +229,12 @@ defmodule MishkaAutomation.EvalCandidate do
       constraints one_of: [:run, :check, :rejected, :changes, :picked]
 
       description "How it came: from the workflow's runs, what a check found in one, a refused or returned card, or the random pick of the approved ones."
+    end
+
+    attribute :check, :string do
+      public? true
+      constraints max_length: 160
+      description "The name of the check that found something, for one that came by it."
     end
 
     attribute :lesson, :boolean do

@@ -256,6 +256,28 @@ defmodule MishkaAutomation.Run do
         worker_module_name(MishkaAutomation.Engine.Workers.ForgetPieces)
         scheduler_module_name(MishkaAutomation.Engine.Schedulers.ForgetPieces)
       end
+
+      # Queued with the run's end (`MishkaAutomation.Resources.Changes.Advance`) and apart from the engine's work, as
+      # it asks a model. Asked once: a lesson is worth no second question.
+      trigger :teach do
+        action :teach
+        read_action :engine_read
+        use_tenant_from_record?(true)
+
+        where expr(
+                state in [:succeeded, :failed] and not sandbox and is_nil(trial_of_id) and
+                  mode == :durable
+              )
+
+        queue(:knowledge_eval)
+        scheduler_queue(:automation)
+        scheduler_cron(false)
+        worker_priority(5)
+        lock_for_update?(false)
+        max_attempts(1)
+        timeout &Limits.job_timeout/1
+        worker_module_name(MishkaAutomation.Engine.Workers.Teach)
+      end
     end
 
     scheduled_actions do
@@ -510,6 +532,17 @@ defmodule MishkaAutomation.Run do
       change Changes.ForgetPieces
     end
 
+    update :teach do
+      description "Has the lesson writer read what the checks of an ended run had repaired (`MishkaAutomation.Learning.RunRepairs`): the engine's own."
+      require_atomic? false
+      accept []
+
+      change after_transaction(fn _changeset, result, _context ->
+               with {:ok, run} <- result, do: MishkaAutomation.Learning.RunRepairs.teach(run)
+               result
+             end)
+    end
+
     destroy :drop_with_workflow do
       description "Deletes it with its workflow, so open pages hear it go: only the workflow's delete calls it (`MishkaAutomation.Resources.Changes.DropRuns`)."
     end
@@ -609,6 +642,7 @@ defmodule MishkaAutomation.Run do
         :ask,
         :forget_pieces,
         :forget_again,
+        :teach,
         :fail,
         :left_waiting,
         :release_all_held,
@@ -646,6 +680,7 @@ defmodule MishkaAutomation.Run do
              :spare_held,
              :forget_pieces,
              :forget_again,
+             :teach,
              :drop_with_workflow,
              :wake,
              :fail,

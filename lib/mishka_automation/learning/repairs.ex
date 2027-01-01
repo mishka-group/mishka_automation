@@ -15,19 +15,25 @@ defmodule MishkaAutomation.Learning.Repairs do
   alias MishkaAutomation.Engine.Hooks
   alias MishkaAutomation.Events
   alias MishkaAutomation.Learning.{Repair, Writer}
+  alias MishkaAutomation.LessonReview
 
   @most 10
 
-  @doc "Has the lesson writer of `site_id` read `repairs`; nothing for none."
-  @spec read([Repair.t()], String.t()) :: :ok
-  def read([], _site_id), do: :ok
+  @doc "Has the lesson writer of `site_id` read `repairs`, and answers what came of each; nothing for none."
+  @spec read([Repair.t()], String.t()) :: [LessonReview.t()]
+  def read([], _site_id), do: []
 
   def read([%{project_id: project_id} | _more] = repairs, site_id) do
     repairs
     |> picked(site_id)
     |> Enum.filter(&match?(%Repair{site_id: ^site_id, project_id: ^project_id}, &1))
     |> Enum.take(@most)
-    |> Enum.each(&Writer.review/1)
+    |> Enum.flat_map(fn repair ->
+      case Writer.review(repair) do
+        {:ok, review} -> [review]
+        :there -> []
+      end
+    end)
   end
 
   defp picked(repairs, site_id) do

@@ -18,12 +18,14 @@ defmodule MishkaAutomation.Evals.Sealed do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import Ash.Expr, only: [expr: 1]
   import MishkaAutomation.Evals.Why, only: [is_tried: 1]
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Query
 
   alias MishkaAutomation.{EvalCase, EvalResult, EvalRun}
+  alias MishkaAutomation.Evals.Clean
 
   @worn 10
 
@@ -52,6 +54,52 @@ defmodule MishkaAutomation.Evals.Sealed do
   end
 
   def decided(_other_run), do: :ok
+
+  @doc """
+  Which of `runs` (`id`, `workflow_id`, `input`) are held-back examples, or start as one does: no lesson learns from
+  what the suite is to be judged by. One read, none for no run.
+  """
+  @spec of_runs(
+          [
+            %{
+              required(:id) => String.t(),
+              required(:workflow_id) => String.t(),
+              required(:input) => map(),
+              optional(atom()) => term()
+            }
+          ],
+          String.t()
+        ) :: MapSet.t(String.t())
+  def of_runs([], _site_id), do: MapSet.new()
+
+  def of_runs(runs, site_id) do
+    workflows = runs |> Enum.map(& &1.workflow_id) |> Enum.uniq()
+
+    held =
+      EvalCase
+      |> Ash.Query.filter(
+        held and (from_run_id in ^Enum.map(runs, & &1.id) or suite.workflow_id in ^workflows)
+      )
+      |> Ash.Query.select([:id, :from_run_id, :input])
+      |> Ash.Query.calculate(:workflow_id, :uuid, expr(suite.workflow_id))
+      |> Ash.read!(tenant: site_id, authorize?: false)
+
+    ids = MapSet.new(held, & &1.from_run_id)
+    starts = MapSet.new(held, &{&1.calculations.workflow_id, &1.input["start"]})
+
+    for run <- runs,
+        run.id in ids or Enum.any?(starts(run, site_id), &({run.workflow_id, &1} in starts)),
+        into: MapSet.new(),
+        do: run.id
+  end
+
+  # An example keeps its start without its private details, so a run is compared with both.
+  defp starts(%{input: input}, site_id) do
+    case Clean.value(input, %{site_id: site_id, people: []}) do
+      {:ok, cleaned} -> [input, cleaned]
+      {:error, _cleaner} -> [input]
+    end
+  end
 
   @doc "Splits `results`, read with their `held`, into those of open examples and those of held-back ones."
   @spec split([map()]) :: {[map()], [map()]}

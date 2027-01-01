@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Coding.ChecksTab do
   @moduledoc """
   The Checks tab of a coding task's page (#70, design board Task): what the server's checks say of the work
-  that was handed in last, the evidence, the fix rounds, and `drawer/1`, one check in full.
+  that was handed in last, the evidence, the fix rounds with what they taught, and `drawer/1`, one check in full.
 
   A task with no repository says so instead (`job-no-repository`).
 
@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTab do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding.Checks
+  alias MishkaAutomationWeb.Checks.Taught
   alias MishkaAutomationWeb.Coding.{ChecksWords, Parts}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaCmsCoreWeb.Live.Admin.Windows
@@ -162,6 +163,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTab do
                 <div class="mt-[3px] text-[12.5px] font-bold text-[#17161a]">{round.text}</div>
               </div>
             </div>
+            <Taught.lines lines={@context[:taught] || []} class="px-5 pb-5" />
           </Components.block>
         </div>
       </div>

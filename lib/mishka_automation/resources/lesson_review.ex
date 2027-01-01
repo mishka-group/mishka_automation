@@ -21,7 +21,8 @@ defmodule MishkaAutomation.LessonReview do
   | `:replaces` | a lesson that waits and would take the place of one (`note`) |
   | `:dropped` | what the model wrote could not be kept |
 
-  One check of one coding task makes one review, so two jobs at the same moment ask once.
+  One check of one coding task makes one review, and so does one check of one step of a run, so two jobs at the same
+  moment ask once.
 
   Whoever may see the project it is of reads it. Only the site itself writes it. It goes with its run or its task.
   """
@@ -30,10 +31,13 @@ defmodule MishkaAutomation.LessonReview do
     otp_app: :mishka_automation,
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
-    authorizers: [Ash.Policy.Authorizer]
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub]
 
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
+  alias MishkaAutomation.Resources.Preparations.LessonReviewRows
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
@@ -50,7 +54,8 @@ defmodule MishkaAutomation.LessonReview do
       reference :note, on_delete: :nilify
     end
 
-    identity_wheres_to_sql one_of_task: "task_id IS NOT NULL"
+    identity_wheres_to_sql one_of_task: "task_id IS NOT NULL",
+                           one_of_step: "kind = 'check' AND run_id IS NOT NULL"
 
     custom_indexes do
       index [:site_id, :inserted_at]
@@ -74,6 +79,39 @@ defmodule MishkaAutomation.LessonReview do
                  required?: false
     end
 
+    read :rows do
+      description "Each time the lesson writer was asked or would have been, the newest first, a page at a time, kept to a run, a coding task, a lesson, a workflow, a state or words of its check."
+      argument :run_id, :uuid
+      argument :step_id, :string, constraints: [max_length: 200]
+      argument :task_id, :uuid
+      argument :note_id, :uuid
+      argument :workflow_id, :uuid
+      argument :state, :atom, constraints: [one_of: [:asked, :done, :skipped]]
+      argument :q, :string, constraints: [max_length: 120]
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      prepare LessonReviewRows
+    end
+
+    read :master_rows do
+      description "The same of every site, each with its site: a master on All sites."
+      multitenancy :bypass
+      argument :run_id, :uuid
+      argument :step_id, :string, constraints: [max_length: 200]
+      argument :task_id, :uuid
+      argument :note_id, :uuid
+      argument :workflow_id, :uuid
+      argument :state, :atom, constraints: [one_of: [:asked, :done, :skipped]]
+      argument :q, :string, constraints: [max_length: 120]
+      validate {TenantContext, require_master: true}
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      prepare LessonReviewRows
+    end
+
+    read :engine_read do
+      description "Counts them on one site, or on every site for a master on All sites: the week's numbers' own (`MishkaAutomation.Learning.Week`)."
+      multitenancy :allow_global
+    end
+
     create :open do
       description "The lesson writer is asked about one piece of work, or would have been: its own."
 
@@ -87,6 +125,7 @@ defmodule MishkaAutomation.LessonReview do
         :step_id,
         :repository_key,
         :check,
+        :check_name,
         :came,
         :why,
         :model,
@@ -104,7 +143,7 @@ defmodule MishkaAutomation.LessonReview do
   end
 
   policies do
-    policy action([:open, :finish]) do
+    policy action([:open, :finish, :engine_read]) do
       forbid_if always()
     end
 
@@ -120,6 +159,24 @@ defmodule MishkaAutomation.LessonReview do
       authorize_if Master
       authorize_if expr(site_id == ^actor(:site_id))
     end
+  end
+
+  # The page of its run and that of its coding task read it again.
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation"
+    transform &__MODULE__.told/1
+
+    publish_all :create, ["run", :run_id], event: "lesson"
+    publish_all :update, ["run", :run_id], event: "lesson"
+
+    publish_all :create, [[nil, :site_id], "agents"],
+      event: "lesson",
+      filter: &__MODULE__.of_task?/1
+
+    publish_all :update, [[nil, :site_id], "agents"],
+      event: "lesson",
+      filter: &__MODULE__.of_task?/1
   end
 
   multitenancy do
@@ -155,6 +212,13 @@ defmodule MishkaAutomation.LessonReview do
 
     attribute :check, :string, public?: true, constraints: [max_length: 120]
 
+    attribute :check_name, :string do
+      public? true
+      constraints max_length: 160
+
+      description "The name the step's list gave the check: two rules of one kind are two checks."
+    end
+
     attribute :came, :atom do
       public? true
       constraints one_of: [:nothing, :new, :same, :replaces, :dropped]
@@ -188,13 +252,24 @@ defmodule MishkaAutomation.LessonReview do
     end
 
     belongs_to :project, MishkaAutomation.Project, allow_nil?: false, public?: true
-    belongs_to :workflow, MishkaAutomation.Workflow, public?: true
-    belongs_to :run, MishkaAutomation.Run, public?: true
+    belongs_to :workflow, MishkaAutomation.Workflow, public?: true, read_action: :read_any
+    belongs_to :run, MishkaAutomation.Run, public?: true, read_action: :read_any
     belongs_to :task, MishkaAutomation.CodingTask, public?: true
     belongs_to :note, MishkaAutomation.KnowledgeNote, public?: true
   end
 
   identities do
     identity :one_of_task, [:task_id, :check], where: expr(not is_nil(task_id))
+
+    identity :one_of_step, [:run_id, :step_id, :check, :check_name],
+      where: expr(kind == :check and not is_nil(run_id))
   end
+
+  @doc "What a page hears of a change: of which work it is and its state, never why."
+  @spec told(Ash.Notifier.Notification.t()) :: %{data: map()}
+  def told(%{data: review}),
+    do: %{data: Map.take(review, [:id, :site_id, :run_id, :task_id, :state])}
+
+  @doc false
+  def of_task?(%{data: %{task_id: task_id}}), do: task_id != nil
 end

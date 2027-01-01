@@ -324,7 +324,8 @@ tried and never switched from there. `MishkaAutomation.Evals.UseModel` says who 
 A person reads a run and says what it was before it is an example (#331). Two optional callbacks and
 one part reach that:
 
-- `candidates/1` of a source names runs a person may read, each `%{run_id:, why:}`. It copies nothing:
+- `candidates/1` of a source names runs a person may read, each `%{run_id:, why:}`, with `check:`, the name of the check, when one
+  found something in it (`workflow.repairs`). It copies nothing:
   the row waits as a `MishkaAutomation.EvalCandidate` until it is read, and a run is offered once.
 - `examples/0` of a template (`MishkaAutomation.Template`) ships the first examples of a workflow made
   from it, so its suite has something to run before its first run.

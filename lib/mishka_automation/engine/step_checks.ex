@@ -474,12 +474,17 @@ defmodule MishkaAutomation.Engine.StepChecks do
   defp named(check, :fail), do: label(check)
 
   # A check that names each place it found something says them, at most ten.
-  defp places(%{evidence: %{"problems" => [_one | _more] = problems}}) do
-    said = for %{"said" => said} = problem <- Enum.take(problems, @said), do: place(problem, said)
+  defp places(%{evidence: evidence}) do
+    said = places_of(evidence)
     if said == [], do: [], else: [" ", Enum.join(said, "; ")]
   end
 
-  defp places(_verdict), do: []
+  @doc "The places the `evidence` of a check names, each with what it found there, at most ten."
+  @spec places_of(map() | nil) :: [String.t()]
+  def places_of(%{"problems" => [_one | _more] = problems}),
+    do: for(%{"said" => said} = problem <- Enum.take(problems, @said), do: place(problem, said))
+
+  def places_of(_none), do: []
 
   defp place(%{"where" => where}, said) when is_binary(where) and where != "",
     do: "#{where}: #{said}"
@@ -489,6 +494,11 @@ defmodule MishkaAutomation.Engine.StepChecks do
   @doc "The name of `check` as a person reads it (`MishkaAutomation.Evals.Findings.name/1`)."
   @spec label(map()) :: String.t()
   def label(check), do: Findings.name(check)
+
+  @doc "The name of the check a row of `MishkaAutomation.StepCheck` is of."
+  @spec named(StepCheck.t()) :: String.t()
+  def named(%{name: name}) when is_binary(name) and name != "", do: name
+  def named(%{check: key}), do: label(%{"check" => key})
 
   defp card(read, step, done, state, round) do
     found = found(read)

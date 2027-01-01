@@ -207,8 +207,8 @@ defmodule MishkaAutomation.Learning.Writer do
   ## One repair
 
   @doc """
-  Keeps what comes of `repair`, see the moduledoc: the review, or `:there` when this check of this task has one.
-  Six queries at most besides the question and what it writes.
+  Keeps what comes of `repair`, see the moduledoc: the review, or `:there` when this check of this task, or of this
+  step of this run, has one. Six queries at most besides the question and what it writes.
   """
   @spec review(Repair.t()) :: {:ok, LessonReview.t()} | :there
   def review(%Repair{} = repair) do
@@ -281,7 +281,9 @@ defmodule MishkaAutomation.Learning.Writer do
     do: "#{name}: #{found}" |> one_line() |> String.slice(0, @longest)
 
   # The lessons of this work, also those that wait or were dismissed, each with what it rests on of this check.
-  defp notes(%{check: check} = repair) do
+  defp notes(%{check: check, name: name} = repair) do
+    name = Repair.cut(name)
+
     KnowledgeNote
     |> Ash.Query.for_read(:engine_read, %{}, authorize?: false)
     |> Ash.Query.filter(kind == :lesson and state in [:fresh, :needs_approval])
@@ -292,7 +294,9 @@ defmodule MishkaAutomation.Learning.Writer do
       :current_version,
       :share_requests,
       lesson_evidence:
-        LessonEvidence |> Ash.Query.filter(check == ^check) |> Ash.Query.select([:id, :note_id])
+        LessonEvidence
+        |> Ash.Query.filter(check == ^check and check_name == ^name)
+        |> Ash.Query.select([:id, :note_id])
     ])
     |> Ash.read!(tenant: repair.site_id, authorize?: false)
   end
@@ -327,7 +331,8 @@ defmodule MishkaAutomation.Learning.Writer do
 
     repairs =
       LessonReview
-      |> Ash.Query.filter(check == ^repair.check and inserted_at > ^since)
+      |> Ash.Query.filter(check == ^repair.check and check_name == ^Repair.cut(repair.name))
+      |> Ash.Query.filter(inserted_at > ^since)
       |> Ash.Query.filter(^reviews_of_work(repair))
 
     today =
@@ -366,6 +371,7 @@ defmodule MishkaAutomation.Learning.Writer do
       :repository_key,
       :check
     ])
+    |> Map.put(:check_name, Repair.cut(repair.name))
     |> Map.merge(opening(step))
     |> create(repair.site_id)
     |> case do
@@ -535,7 +541,7 @@ defmodule MishkaAutomation.Learning.Writer do
   defp kept(repair, review, {:same, %{id: id}}, said) do
     written(review, said, fn ->
       note = %{id: id, site_id: repair.site_id}
-      with :ok <- Evidence.keep(note, [Repair.evidence(repair)]), do: {:ok, :same, note}
+      with :ok <- rests_on(note, repair), do: {:ok, :same, note}
     end)
   end
 
@@ -552,9 +558,15 @@ defmodule MishkaAutomation.Learning.Writer do
 
       with {:ok, came, note} <-
              there_or_new(repair, came, text, %{model: said[:model], replaces_id: replaces_id}),
-           :ok <- Evidence.keep(note, [Repair.evidence(repair)]),
+           :ok <- rests_on(note, repair),
            do: {:ok, came, note}
     end)
+  end
+
+  # What the lesson rests on, and the findings that were repaired name it.
+  defp rests_on(note, repair) do
+    with {:ok, [evidence]} <- Evidence.keep(note, [Repair.evidence(repair)]),
+         do: Evidence.tie(evidence, repair.site_id)
   end
 
   defp there_or_new(repair, came, text, written) do
@@ -569,7 +581,7 @@ defmodule MishkaAutomation.Learning.Writer do
     repo = Application.fetch_env!(:mishka_cms_core, :repo)
 
     repo.query!("SELECT pg_advisory_xact_lock(hashtext($1))", [
-      "automation:lesson:#{repair.project_id}:#{work}:#{repair.check}"
+      "automation:lesson:#{repair.project_id}:#{work}:#{repair.check}:#{repair.name}"
     ])
 
     :ok

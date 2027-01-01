@@ -1867,11 +1867,12 @@ night, and writes one short lesson. It only proposes.
 _Avoid_: teacher, judge (that one says whether an answer is good)
 
 **Repaired check**:
-A check that failed in one round of some work and passed in a later one (`Learning.Repair`).
+A check that failed in one round of some work and passed in a later one (`Evals.Repairs` for a run, `Learning.Repair` as
+the lesson writer reads it).
 _Avoid_: fix (that is the change), finding (that is one thing a check found)
 
 **Evidence (of a lesson)**:
-What a lesson rests on: the answers people refused and the repaired checks (`LessonEvidence`). It is only ever added to, and
+What a lesson rests on: the answers people refused, the repaired checks and the findings (`LessonEvidence`). It is only ever added to, and
 says whether the work had read words from outside the site.
 _Avoid_: source, proof, example
 

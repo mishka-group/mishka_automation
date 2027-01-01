@@ -431,14 +431,14 @@ defmodule MishkaAutomation.Learning.WriterTest do
     plug_in(Events.lessons_evidence(), Fewer)
     for _ask <- 1..2, do: says!(ctx.stand_in, %{})
     repairs = [repair(ctx), repair(ctx, %{check: "format", name: "Format"})]
-    assert :ok = Repairs.read(repairs, ctx.site.id)
+    assert [_test, _own] = Repairs.read(repairs, ctx.site.id)
     assert reviewed(ctx) == ["test", "house-style"]
   end
 
   test "a plugin that breaks changes nothing", ctx do
     plug_in(Events.lessons_evidence(), Broken)
     says!(ctx.stand_in, %{})
-    assert :ok = Repairs.read([repair(ctx)], ctx.site.id)
+    assert [%{check: "test"}] = Repairs.read([repair(ctx)], ctx.site.id)
     assert reviewed(ctx) == ["test"]
   end
 

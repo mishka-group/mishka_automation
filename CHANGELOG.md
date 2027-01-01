@@ -82,8 +82,14 @@
   - Settings, Limits has "Letters of lessons a step reads" (3,000 as shipped). The nearest lessons are read first, and the
     step's log names what was left out. Before, the newest twenty were read however long they were.
   - A plugin may drop or reorder the lessons before they are read (`"automation:lessons:pick"`).
-- What was repaired becomes a lesson (#423). When a check of a coding agent's work failed and passed after a fix round, a model
-  reads what was wrong and what mended it, and may write one short lesson. It waits for a person, as every lesson does.
+- What was repaired becomes a lesson (#423). When a check of a step or of a coding agent's work failed and passed after a fix
+  round, a model reads what was wrong and what mended it, and may write one short lesson. It waits for a person, as every
+  lesson does. This happens after the run is over, so no run waits for it.
+  - The record of the step in a run, and the Checks tab of a coding task, say what came of each repair, with a link to the
+    lesson, or why there is none.
+  - A finding and its lesson lead to each other.
+  - A run in which a check was repaired waits as an example of its workflow's suite, at most five a week.
+  - Under the loop stand the lessons proposed from repairs and the runs that read one, each beside the week before.
   - Settings, Models has the job **Lesson writer**. With no model of its own, the one of "Fast and cheap" writes. The night's
     proposals ask the same job. A site with no model at all is proposed the check's own words the second time.
   - Settings, Limits has "Writing lessons may spend at most a month": $2 as shipped, and 0 switches it off.

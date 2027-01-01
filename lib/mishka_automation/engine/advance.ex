@@ -320,6 +320,14 @@ defmodule MishkaAutomation.Engine.Advance do
         warned: final == :succeeded and warned?(state),
         finished_at: DateTime.utc_now()
       })
+      |> Map.put(:teach, teaches?(state))
+
+  # What its checks had repaired may be a lesson (`MishkaAutomation.Learning.RunRepairs`): said with no query, so
+  # a run without a check queues nothing.
+  defp teaches?(%{run: %{sandbox: true}}), do: false
+
+  defp teaches?(%{steps: steps}),
+    do: Enum.any?(steps, fn {_id, step} -> StepChecks.of(step) != [] end)
 
   # It ended on an outcome nothing follows, went on over a check that did not pass, or its last step wrote its
   # line as a warning or an error.

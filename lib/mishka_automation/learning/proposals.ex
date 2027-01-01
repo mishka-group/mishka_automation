@@ -23,8 +23,8 @@ defmodule MishkaAutomation.Learning.Proposals do
     * a reason kept by hand ("Keep this as a lesson") that still waits joins the proposal, and its
       own note is archived with that said.
 
-  The answers of a run that is a held-back example are left out, so no lesson learns from what the
-  suite is to be judged by.
+  The answers of a run that is a held-back example, or that starts as one does, are left out, so no lesson learns from
+  what the suite is to be judged by (`MishkaAutomation.Evals.Sealed.of_runs/2`).
 
   ## Its words
 
@@ -46,10 +46,10 @@ defmodule MishkaAutomation.Learning.Proposals do
   require Ash.Query
 
   alias MishkaAutomation.Decisions.Card
-  alias MishkaAutomation.{EvalCase, KnowledgeNote, Wait}
-  alias MishkaAutomation.Evals.Night
+  alias MishkaAutomation.Evals.{Night, Sealed}
   alias MishkaAutomation.Knowledge.Enricher.PrivateShapes
   alias MishkaAutomation.Knowledge.Lesson
+  alias MishkaAutomation.{KnowledgeNote, Wait}
   alias MishkaAutomation.Learning.{Judged, Writer}
 
   @wrong [:wrong, :should_not]
@@ -127,26 +127,14 @@ defmodule MishkaAutomation.Learning.Proposals do
     cards =
       now
       |> said_wrong()
-      |> Ash.Query.load(run: [:id, :workflow_id])
+      |> Ash.Query.load(run: [:id, :workflow_id, :input])
       |> Ash.Query.sort(answered_at: :desc, id: :desc)
       |> Ash.Query.limit(@most_cards)
       |> Ash.read!(tenant: site_id, authorize?: false)
       |> Enum.filter(&(Card.lesson?(&1) and Lesson.reason(&1.answer) != nil))
 
-    held = held(site_id, cards)
+    held = cards |> Enum.map(& &1.run) |> Enum.uniq_by(& &1.id) |> Sealed.of_runs(site_id)
     Enum.reject(cards, &(&1.run_id in held))
-  end
-
-  defp held(_site_id, []), do: []
-
-  defp held(site_id, cards) do
-    runs = cards |> Enum.map(& &1.run_id) |> Enum.uniq()
-
-    EvalCase
-    |> Ash.Query.filter(held and from_run_id in ^runs)
-    |> Ash.Query.select([:id, :from_run_id])
-    |> Ash.read!(tenant: site_id, authorize?: false)
-    |> Enum.map(& &1.from_run_id)
   end
 
   defp notes(_site_id, []), do: %{}
@@ -173,6 +161,8 @@ defmodule MishkaAutomation.Learning.Proposals do
   # The answers of a step a proposal may be made of, with the waiting notes it takes in; none when
   # there are too few, or while one of the step waits.
   defp fresh(cards, notes, now) do
+    # What came of a repaired check, or from an agent, says nothing of these answers.
+    notes = Enum.filter(notes, &(&1.from_card_id != nil or &1.from_card_ids != []))
     {proposals, kept} = Enum.split_with(notes, &(&1.from_card_id == nil))
     {waiting, decided} = Enum.split_with(kept, &waits?/1)
     decided = Enum.map(decided, & &1.from_card_id) ++ Enum.flat_map(proposals, & &1.from_card_ids)

@@ -12,6 +12,8 @@ defmodule MishkaAutomation.Evals.Candidates do
       (`MishkaAutomation.Evals.Source.Answers.of_card/2`);
     * `of_finding/2` takes the run a check found something in ("Make it an example", #420), and
       `about/2` says what became of it;
+    * `of_repair/2` takes an ended run in which a check was repaired
+      (`MishkaAutomation.Evals.Source.Repairs`, #423);
     * `next/2` is the one to read now, `waiting/1` how many wait, and `kinds/1` the kinds of problem
       named so far.
   """
@@ -19,7 +21,7 @@ defmodule MishkaAutomation.Evals.Candidates do
   require Ash.Query
 
   alias MishkaAutomation.{EvalCandidate, Evals, EvalSuite, Events, Plugins, Run}
-  alias MishkaAutomation.Evals.Source.{Answers, Runs}
+  alias MishkaAutomation.Evals.Source.{Answers, Repairs, Runs}
   alias MishkaAutomation.Helpers.Chain
 
   @kinds 40
@@ -110,10 +112,7 @@ defmodule MishkaAutomation.Evals.Candidates do
   def about(%{last_run_id: nil}, _actor), do: nil
 
   def about(%{workflow_id: workflow_id, site_id: site_id} = finding, actor) do
-    suite =
-      EvalSuite
-      |> Ash.Query.filter(kind == :workflow and workflow_id == ^workflow_id)
-      |> Ash.read_one!(tenant: site_id, authorize?: false)
+    suite = of_workflow(workflow_id, site_id)
 
     if suite && Ash.can?({suite, :configure}, actor, tenant: site_id),
       do: about_run(suite, finding)
@@ -138,12 +137,39 @@ defmodule MishkaAutomation.Evals.Candidates do
   def of_finding(finding, actor) do
     case about(finding, actor) do
       %{may?: true, suite: suite} ->
-        :ok = noted([%{run_id: finding.last_run_id, why: :check}], suite, Plugins.key(Runs))
+        found =
+          Repairs.of_run(finding.last_run_id, finding.check_name, finding.evidence_id != nil)
+
+        :ok = noted([found], suite, Plugins.key(Runs))
         {:ok, suite}
 
       _not_now ->
         :none
     end
+  end
+
+  @doc """
+  Notes the ended `run` in which `check` was repaired for its workflow's suite, `lesson` saying that a lesson came of it:
+  `:none` without a suite, over the week's number, or when no model answered in it. Three queries at most and one insert.
+  """
+  @spec of_repair(Run.t(), %{check: String.t(), lesson: boolean()}) :: :ok | :none
+  def of_repair(%{id: id, site_id: site_id, workflow_id: workflow_id}, %{
+        check: check,
+        lesson: lesson?
+      }) do
+    with %EvalSuite{} = suite <- of_workflow(workflow_id, site_id),
+         true <- Repairs.room?(suite),
+         true <- answered?(%{run_id: id, site_id: site_id}) do
+      noted([Repairs.of_run(id, check, lesson?)], suite, Plugins.key(Repairs))
+    else
+      _none -> :none
+    end
+  end
+
+  defp of_workflow(workflow_id, site_id) do
+    EvalSuite
+    |> Ash.Query.filter(kind == :workflow and workflow_id == ^workflow_id)
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
   end
 
   @doc "How many runs of `suite` wait to be read, as `actor` may read them."

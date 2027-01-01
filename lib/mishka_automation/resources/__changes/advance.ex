@@ -23,6 +23,9 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
 
   A job whose site already runs its "steps at once" (or its "model calls at once") walks nothing and snoozes
   (`MishkaAutomation.Engine.Door`); a sandbox run is never held back.
+
+  A live run that ended and had a check queues one job more, `:teach`, which reads what was repaired once the run is
+  over (`MishkaAutomation.Learning.RunRepairs`). Nothing of the run waits for it.
   """
 
   use Ash.Resource.Change
@@ -51,6 +54,8 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
             lane: lane
           )
 
+      if changeset.context[:teach], do: AshOban.run_trigger(run, :teach, tenant: run.site_id)
+
       :ok = told(run)
       with {:ok, run} <- ended(changeset, run), do: parked(run)
     end)
@@ -78,10 +83,12 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   defp stopped_at({:ok, attributes}, changeset) do
     {branches, attributes} = Map.pop(attributes, :branches, [])
     {yield, attributes} = Map.pop(attributes, :yield)
+    {teach, attributes} = Map.pop(attributes, :teach, false)
 
     changeset
     |> Ash.Changeset.put_context(:branches, branches)
     |> Ash.Changeset.put_context(:yield, yield)
+    |> Ash.Changeset.put_context(:teach, teach)
     |> Ash.Changeset.force_change_attributes(attributes)
   end
 

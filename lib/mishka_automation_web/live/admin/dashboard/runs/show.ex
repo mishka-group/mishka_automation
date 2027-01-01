@@ -94,6 +94,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.StepType.Recover
   alias MishkaAutomation.Triggers.Gather
+  alias MishkaAutomationWeb.Checks.Taught
   alias MishkaAutomationWeb.{Components, Design, RecordSite, UIAdapter}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Decisions.{Press, RejectWindow}
@@ -132,6 +133,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         items_receipts: %{},
         verdicts: [],
         verdicts_of: nil,
+        taught: [],
         step: nil,
         picked: false,
         tabs: [],
@@ -251,6 +253,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     |> read_cost(run, step)
     |> read_named(run, step)
     |> read_verdicts(run, step)
+    |> read_taught(run, step)
   end
 
   defp items_receipts(run, step, user) do
@@ -277,6 +280,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   end
 
   defp read_verdicts(socket, _run, _step), do: assign(socket, verdicts: [], verdicts_of: nil)
+
+  # What the repairs of the shown step led to, once its run is over: a step read once repaired nothing.
+  defp read_taught(%{assigns: %{verdicts: [_last, _before | _more]}} = socket, run, %{id: id})
+       when run.state in [:succeeded, :failed] and not run.sandbox,
+       do:
+         assign(
+           socket,
+           :taught,
+           Taught.read(%{run_id: run.id, step_id: id}, socket.assigns.current_user)
+         )
+
+  defp read_taught(socket, _run, _step), do: assign(socket, :taught, [])
 
   # The names of the people the step's settings ask, or that what it received and handed on names,
   # read while its Config or its Input and output tab is open, once for the same people.

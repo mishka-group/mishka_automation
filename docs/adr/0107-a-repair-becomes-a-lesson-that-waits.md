@@ -24,7 +24,13 @@ written: the writer's, the night's, an agent's over the MCP hub and a run's, wha
 that changes the words of an approved lesson, or brings back one a person put away, makes it wait again.
 
 **It says what it rests on** (`LessonEvidence`): the answers people refused and the checks that were repaired, each with its run
-or task. The same mistake again adds to the lesson there is, and asks nobody.
+or task. The same mistake again adds to the lesson there is, and asks nobody. The finding of a repaired check names it too, so a
+finding leads to its lesson and back. A person may write a lesson from any finding, in their own words.
+
+**A run waits for none of it.** The checks of a run are looked at by a job of their own once the run is over
+(`MishkaAutomation.Run :teach`), and only a run with a check has one. At most five checks of a run are read. A sandbox try,
+a try of an example and a memory run teach nothing, and neither does a run that is a held-back example or starts as one:
+what the suite is judged by must stay unknown. The run is offered as an open example instead, and a person decides.
 
 **A mark stays.** Work that read words from outside the site marks what the lesson rests on, and nothing takes the
 mark away, also not later work that read none. The card says so to whoever decides. The title of such a lesson holds

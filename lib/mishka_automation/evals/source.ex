@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Evals.Source do
       end
 
   A source may also offer runs a person has to read first (`candidates/1`, #331): the core's
-  `workflow.runs` and `workflow.answers`. Each names a run and copies nothing; it waits as a
+  `workflow.runs`, `workflow.answers` and `workflow.repairs`. Each names a run and copies nothing; it waits as a
   `MishkaAutomation.EvalCandidate` until a person says what it is
   (`MishkaAutomation.Evals.Candidates`):
 

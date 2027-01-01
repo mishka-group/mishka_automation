@@ -41,7 +41,10 @@ defmodule MishkaAutomation.Coding.Tasks.Repairs do
   @doc "Has the lesson writer read each repaired check of `task`. One read of its rounds, and one of its run and one
   a patch when something was repaired."
   @spec teach(CodingTask.t()) :: :ok
-  def teach(task), do: task |> of_task() |> Repairs.read(task.site_id)
+  def teach(task) do
+    _reviews = task |> of_task() |> Repairs.read(task.site_id)
+    :ok
+  end
 
   @doc "The repaired checks of `task`, see the moduledoc."
   @spec of_task(CodingTask.t()) :: [Repair.t()]

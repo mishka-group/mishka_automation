@@ -73,6 +73,11 @@ defmodule MishkaAutomation.KnowledgeRead do
       pagination offset?: true, countable: true, default_limit: 50, required?: false
     end
 
+    read :engine_read do
+      description "Counts them on one site, or on every site for a master on All sites: the week's numbers' own (`MishkaAutomation.Learning.Week`)."
+      multitenancy :allow_global
+    end
+
     create :keep do
       description "Keeps what a step read: search's own, in one insert a search."
 
@@ -96,7 +101,7 @@ defmodule MishkaAutomation.KnowledgeRead do
   end
 
   policies do
-    policy action(:keep) do
+    policy action([:keep, :engine_read]) do
       forbid_if always()
     end
 

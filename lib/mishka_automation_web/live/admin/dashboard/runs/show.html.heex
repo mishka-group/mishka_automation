@@ -157,6 +157,7 @@
           class="mt-3"
         />
         <StepVerdicts.verdicts read={@verdicts} />
+        <Taught.lines lines={@taught} class="mt-2.5" />
         <StepVerdicts.good_answer
           :if={@may.edit and StepVerdicts.good_answer?(definition(@run, @step), @step.step_run)}
           href={MishkaAutomationWeb.Routes.builder_path(@run.workflow_id, step: @step.id)}

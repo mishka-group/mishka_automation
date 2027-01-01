@@ -34,6 +34,8 @@ defmodule MishkaAutomation.Resources.Preparations.FindingRows do
       :keeps,
       :stands,
       :repair,
+      :lesson_id,
+      :lesson,
       last_run: [:number, :state],
       workflow: [:name, :owner_id],
       known_by: [:name, :email],

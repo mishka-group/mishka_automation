@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
   alias MishkaAutomation.{Coding, CodingTask, Topics}
   alias MishkaAutomation.Coding.{Checks, Job}
   alias MishkaAutomation.Coding.Tasks.JobForm
+  alias MishkaAutomationWeb.Checks.Taught
   alias MishkaAutomationWeb.Coding.{ChecksTab, ChecksWords, JobHead, JobPress, JobTabs, JobWords}
   alias MishkaAutomationWeb.Coding.{Pairing, Parts, TaskParts, TaskWords}
   alias MishkaAutomationWeb.{Components, Live, RecordSite, Routes, UIAdapter}
@@ -60,7 +61,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
       socket
       |> assign(page_title: gettext("Task"), current_user: user, at: Helpers.uuid(id))
       |> assign(on?: Coding.on?(user.site_id), may_write?: Pairing.may_write?(user))
-      |> assign(tab: nil, file: 0, diff: nil, place?: true, check: nil)
+      |> assign(tab: nil, file: 0, diff: nil, place?: true, check: nil, taught: [])
       |> JobPress.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round, inline: [JobTabs.form()])
@@ -139,9 +140,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
   end
 
   defp tab_own(%{assigns: %{task: task, tab: %{key: "checks"}}} = socket),
-    do: assign(socket, diff: nil, place?: Checks.place(task.site_id) != nil)
+    do:
+      assign(socket,
+        diff: nil,
+        place?: Checks.place(task.site_id) != nil,
+        taught: taught(task, socket.assigns.current_user)
+      )
 
   defp tab_own(socket), do: assign(socket, :diff, nil)
+
+  # What its repairs led to, once the lesson writer looked at it.
+  defp taught(%{taught_at: nil}, _user), do: []
+  defp taught(%{id: id}, user), do: Taught.read(%{task_id: id}, user)
 
   ## Presses
 
@@ -238,6 +248,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
             :diff,
             :file,
             :place?,
+            :taught,
             :job,
             :say_round
           ])

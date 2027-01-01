@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
   `checks-loop`, each `checks-loop-<steps|rejected|proposed|approved|versions|evals|shadow|promoted>`
   (`data-role="value"`, `"note"` and `"before"`, `data-kind`),
   `checks-loop-loading`, `checks-loop-error`, `checks-loop-since` with `checks-loop-better`,
-  `checks-loop-still`, `checks-loop-also` and each `checks-loop-also-<repaired|retired>`.
+  `checks-loop-still`, `checks-loop-also` and each `checks-loop-also-<repaired|proposed|read|retired>` (`data-role="before"`, the week before).
   """
 
   use Phoenix.LiveComponent
@@ -227,7 +227,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
         <h3 class="m-0 text-[11.5px] font-bold text-[#6f6d68]">{gettext("Also this week")}</h3>
         <div class="mt-1.5 flex flex-wrap gap-2">
           <.link
-            :for={{key, words, tone, to} <- @also}
+            :for={{key, words, before, tone, to} <- @also}
             patch={to}
             class={[
               "inline-flex items-center rounded-full px-2.5 py-1 text-[11.5px] font-bold no-underline hover:underline max-[640px]:min-h-11",
@@ -236,6 +236,13 @@ defmodule MishkaAutomationWeb.Checks.Loop do
             data-testid={"checks-loop-also-" <> key}
           >
             {words}
+            <span
+              :if={before > 0}
+              class="ms-1.5 font-semibold opacity-80"
+              data-role="before"
+            >
+              {gettext("last week {$n}", n: Localized.number(before))}
+            </span>
           </.link>
         </div>
       </div>
@@ -265,11 +272,17 @@ defmodule MishkaAutomationWeb.Checks.Loop do
     Enum.filter(
       [
         finds? && numbers.repaired > 0 &&
-          {"repaired", repaired(numbers.repaired), "bg-[#edf7f1] text-[#177a53]",
-           Section.tab_path("findings", %{"findings" => "fixed"})},
+          {"repaired", repaired(numbers.repaired), numbers.before.repaired,
+           "bg-[#edf7f1] text-[#177a53]", Section.tab_path("findings", %{"findings" => "fixed"})},
+        numbers.from_repairs > 0 &&
+          {"proposed", from_repairs(numbers.from_repairs), numbers.before.from_repairs,
+           "bg-[#fdf3dc] text-[#8a5a00]", Section.tab_path("lessons", %{"lessons" => "proposed"})},
+        numbers.readers > 0 &&
+          {"read", readers(numbers.readers), numbers.before.readers,
+           "bg-[#f2f1fc] text-[#4f4bcc]", Section.tab_path("lessons", %{"lessons" => "active"})},
         numbers.retired > 0 &&
-          {"retired", retired(numbers.retired), "bg-[#f2f1ec] text-[#5c5a54]",
-           Section.tab_path("lessons", %{"lessons" => "retired"})}
+          {"retired", retired(numbers.retired), numbers.before.retired,
+           "bg-[#f2f1ec] text-[#5c5a54]", Section.tab_path("lessons", %{"lessons" => "retired"})}
       ],
       & &1
     )
@@ -279,6 +292,20 @@ defmodule MishkaAutomationWeb.Checks.Loop do
     do:
       gettext(
         ".input {$count :number}\n.match $count\none {{1 step repaired its work in its run}}\n* {{{$count} steps repaired their work in their run}}",
+        count: count
+      )
+
+  defp from_repairs(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 lesson proposed from a repair}}\n* {{{$count} lessons proposed from repairs}}",
+        count: count
+      )
+
+  defp readers(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 run read a lesson}}\n* {{{$count} runs read a lesson}}",
         count: count
       )
 

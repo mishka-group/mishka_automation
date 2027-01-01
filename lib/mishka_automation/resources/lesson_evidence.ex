@@ -96,6 +96,7 @@ defmodule MishkaAutomation.LessonEvidence do
         :card_id,
         :step_id,
         :check,
+        :check_name,
         :said,
         :failed_round,
         :passed_round,
@@ -146,6 +147,13 @@ defmodule MishkaAutomation.LessonEvidence do
       description "The key of the check that failed and passed."
     end
 
+    attribute :check_name, :string do
+      public? true
+      constraints max_length: 160
+
+      description "The name the step's list gave the check: two rules of one kind are two checks."
+    end
+
     attribute :said, :string do
       # A check prints what the work holds, so no agent of the hub is told it: a page reads it.
       public? false
@@ -184,5 +192,11 @@ defmodule MishkaAutomation.LessonEvidence do
     belongs_to :run, MishkaAutomation.Run, public?: true
     belongs_to :task, MishkaAutomation.CodingTask, public?: true
     belongs_to :card, MishkaAutomation.Wait, public?: true
+
+    has_many :findings, MishkaAutomation.Finding do
+      public? true
+      destination_attribute :evidence_id
+      description "The findings of the repair it is, or the one a person wrote the lesson from."
+    end
   end
 end

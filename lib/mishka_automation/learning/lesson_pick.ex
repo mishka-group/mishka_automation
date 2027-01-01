@@ -11,6 +11,8 @@ defmodule MishkaAutomation.Learning.LessonPick do
   | `q` | each word of it is in the lesson or in where it came from |
   | `workflow` | those of one workflow's answers, by its id |
   | `step` | those of one step's answers, as `step/2` writes it |
+  | `check` | those that rest on one check, by its key (`MishkaAutomation.LessonEvidence`) |
+  | `kind` | those that rest on one kind of evidence, such as `:check` or `:answer` |
   | `worse` | active ones since which a smaller part was approved (`MishkaAutomation.Learning.Effect`) |
   """
 
@@ -24,6 +26,8 @@ defmodule MishkaAutomation.Learning.LessonPick do
           optional(:q) => String.t() | nil,
           optional(:workflow) => String.t() | nil,
           optional(:step) => String.t() | nil,
+          optional(:check) => String.t() | nil,
+          optional(:kind) => atom() | nil,
           optional(:worse) => boolean()
         }
 
@@ -39,6 +43,8 @@ defmodule MishkaAutomation.Learning.LessonPick do
     |> said(kept[:q])
     |> of_workflow(kept[:workflow])
     |> of_step(kept[:step] && parts(kept.step))
+    |> of_check(kept[:check])
+    |> of_kind(kept[:kind])
     |> worse(kept[:worse] == true, actor)
   end
 
@@ -122,6 +128,16 @@ defmodule MishkaAutomation.Learning.LessonPick do
 
   defp of_step(query, {workflow_id, step_id}),
     do: query |> of_workflow(workflow_id) |> Ash.Query.filter(about_step_id == ^step_id)
+
+  defp of_check(query, nil), do: query
+
+  defp of_check(query, check),
+    do: Ash.Query.filter(query, exists(lesson_evidence, check == ^check))
+
+  defp of_kind(query, nil), do: query
+
+  defp of_kind(query, kind),
+    do: Ash.Query.filter(query, exists(lesson_evidence, kind == ^kind))
 
   defp worse(query, false, _actor), do: query
 

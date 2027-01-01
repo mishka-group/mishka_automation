@@ -27,6 +27,9 @@ defmodule MishkaAutomation.Finding do
   work stays known, with why, who and when, also after the run: only a finding nobody judged ends with
   it. One that is over is kept, so Checks and learning still says what was repaired.
 
+  A repaired one that led to a lesson names what that lesson rests on (`evidence`), its newest repair, and so does one
+  a person wrote a lesson from (`MishkaAutomation.Learning.Evidence.tie/2`, #423).
+
   Only the engine writes one (`note`, `MishkaAutomation.Evals.Findings`), never of a sandbox run. Who may
   read its workflow reads it, and who may publish that workflow marks it. A run's own goes with the run.
   """
@@ -42,8 +45,8 @@ defmodule MishkaAutomation.Finding do
       MishkaAutomation.Resources.Fragments.FindingAdmin
     ]
 
-  alias MishkaAutomation.Resources.Calculations.FindingRepair
-  alias MishkaAutomation.Resources.Changes.{AskKnown, KnowFinding}
+  alias MishkaAutomation.Resources.Calculations.{FindingLesson, FindingRepair}
+  alias MishkaAutomation.Resources.Changes.{AskKnown, KnowFinding, LessonOfFinding}
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -57,7 +60,9 @@ defmodule MishkaAutomation.Finding do
     :ask_known,
     :master_ask_known
   ]
-  @engine [:note, :over, :agreed, :asked_of_run, :run_stopped]
+  @engine [:note, :over, :agreed, :asked_of_run, :run_stopped, :tie]
+  @lessons [:write_lesson, :master_write_lesson]
+  @writers ["admin:dashboard:automation:knowledge:write", "admin:api:automation:knowledge:write"]
   @live [:queued, :running, :waiting]
   @noted [
     :mark,
@@ -98,6 +103,7 @@ defmodule MishkaAutomation.Finding do
       reference :last_run, on_delete: :nilify
       reference :known_by, on_delete: :nilify
       reference :asked_by, on_delete: :nilify
+      reference :evidence, on_delete: :nilify
     end
 
     custom_indexes do
@@ -110,6 +116,7 @@ defmodule MishkaAutomation.Finding do
       index [:workflow_id], all_tenants?: true
       index [:known_by_id], where: "known_by_id IS NOT NULL", all_tenants?: true
       index [:asked_by_id], where: "asked_by_id IS NOT NULL", all_tenants?: true
+      index [:evidence_id], where: "evidence_id IS NOT NULL", all_tenants?: true
     end
   end
 
@@ -193,6 +200,30 @@ defmodule MishkaAutomation.Finding do
       change set_attribute(:asked_by_id, nil)
       change set_attribute(:state, :over)
       change set_attribute(:over_at, &DateTime.utc_now/0)
+    end
+
+    update :tie do
+      description "Names the lesson it led to, by what that lesson rests on: the lesson writer's own, or a lesson a person wrote from it."
+      accept [:evidence_id]
+    end
+
+    update :write_lesson do
+      description "Keeps a lesson in the person's own words from a finding of their own site, for the step it was met in. It waits until somebody approves it."
+      require_atomic? false
+      accept []
+      argument :text, :string, allow_nil?: false, constraints: [min_length: 10, max_length: 300]
+      validate {TenantContext, require_master: false}
+      change LessonOfFinding
+    end
+
+    update :master_write_lesson do
+      description "Keeps a lesson in a master's own words from a finding of any site, for that site."
+      require_atomic? false
+      multitenancy :bypass
+      accept []
+      argument :text, :string, allow_nil?: false, constraints: [min_length: 10, max_length: 300]
+      validate {TenantContext, require_master: true}
+      change LessonOfFinding
     end
 
     update :know do
@@ -281,7 +312,19 @@ defmodule MishkaAutomation.Finding do
       authorize_if {ProjectRole, role: :publisher, through: [:workflow]}
     end
 
-    policy action(@people) do
+    # Who may read the finding and write in Knowledge.
+    policy action(@lessons) do
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @writers}
+    end
+
+    policy action(@lessons) do
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :viewer, through: [:workflow]}
+    end
+
+    policy action(@people ++ @lessons) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end
@@ -468,6 +511,11 @@ defmodule MishkaAutomation.Finding do
       read_action :related
     end
 
+    belongs_to :evidence, MishkaAutomation.LessonEvidence do
+      public? true
+      description "What the lesson it led to rests on: its newest repair, or the finding itself."
+    end
+
     belongs_to :site, MishkaCmsCore.Runtime.Site do
       domain MishkaCmsCore.Runtime
       read_action :read_any
@@ -504,6 +552,16 @@ defmodule MishkaAutomation.Finding do
               expr(stands and seen == :new and when_fails != :note and last_run.state == :waiting) do
       public? true
       description "It keeps the run that met it from going on."
+    end
+
+    calculate :lesson_id, :uuid, expr(evidence.note_id) do
+      public? true
+
+      description "The lesson it led to, which who may read it reads as a note (`MishkaAutomation.Learning.FindingLessons`)."
+    end
+
+    calculate :lesson, :map, FindingLesson do
+      description "The lesson it led to, for who may read it: a page's own."
     end
 
     calculate :repair, :map, FindingRepair do

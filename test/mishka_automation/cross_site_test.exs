@@ -2369,6 +2369,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     # What a check found, and the answer of the second person, which a hook hears (#337).
     {Finding, :note},
     {Finding, :over},
+    {Finding, :tie},
     {Finding, :agreed},
     {CheckPack, :check_agreed},
     # The rows of a bulk action are kept by its own start.

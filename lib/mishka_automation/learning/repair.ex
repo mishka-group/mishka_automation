@@ -61,6 +61,10 @@ defmodule MishkaAutomation.Learning.Repair do
         "Whether the work had read words somebody outside the site wrote; true when nobody said."
   end
 
+  @doc "The check's name as it is kept."
+  @spec cut(String.t()) :: String.t()
+  def cut(name), do: String.slice(name, 0, 160)
+
   @doc "The repair as what a lesson rests on (`MishkaAutomation.LessonEvidence`)."
   @spec evidence(t()) :: map()
   def evidence(%__MODULE__{} = repair) do
@@ -75,6 +79,6 @@ defmodule MishkaAutomation.Learning.Repair do
       :passed_round,
       :outside
     ])
-    |> Map.put(:said, repair.found)
+    |> Map.merge(%{said: repair.found, check_name: cut(repair.name)})
   end
 end

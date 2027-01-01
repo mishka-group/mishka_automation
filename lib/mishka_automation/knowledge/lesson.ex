@@ -36,6 +36,9 @@ defmodule MishkaAutomation.Knowledge.Lesson do
   `repaired/3` keeps what the lesson writer wrote of a repaired check (`MishkaAutomation.Learning.Writer`): it has no
   person as its writer either, says which model wrote it, and asks for the repository or the step it came from.
 
+  `of_finding/3` keeps the one a person writes from what a check found (`MishkaAutomation.Finding :write_lesson`), with
+  that person as its writer.
+
   What a lesson rests on is kept with it (`MishkaAutomation.LessonEvidence`): each answer it was made of.
 
   Each says what it is about: the workflow and the step whose answer was judged, and the step whose
@@ -62,6 +65,7 @@ defmodule MishkaAutomation.Knowledge.Lesson do
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Knowledge.{StepMemories, Systems}
   alias MishkaAutomation.Learning.{Evidence, Judged, Repair}
+  alias MishkaAutomation.{StepRun, Workflow}
   alias MishkaAutomationWeb.Run.Words
 
   @least 10
@@ -127,7 +131,7 @@ defmodule MishkaAutomation.Knowledge.Lesson do
     KnowledgeNote
     |> Ash.transact(fn ->
       with {:ok, note} <- learn(lesson, site_id, actor),
-           :ok <- Evidence.keep(note, rows),
+           {:ok, _kept} <- Evidence.keep(note, rows),
            do: {:ok, note}
     end)
     |> case do
@@ -263,7 +267,7 @@ defmodule MishkaAutomation.Knowledge.Lesson do
              asked.site_id,
              nil
            ),
-         :ok <- Evidence.keep(note, rows),
+         {:ok, _kept} <- Evidence.keep(note, rows),
          :ok <- taken_in(waiting, asked.site_id),
          {:ok, _review} <- reviewed(asked, run, note),
          do: {:ok, note}
@@ -324,6 +328,84 @@ defmodule MishkaAutomation.Knowledge.Lesson do
       )
     end
   end
+
+  @doc """
+  Keeps the lesson `text` that `actor` wrote from `finding`, in the caller's transaction, and answers what it rests on. It
+  waits, and asks for the step the finding was met in. A sentence when it could not be kept (logged, never with its words).
+  """
+  @spec of_finding(map(), String.t(), map()) ::
+          {:ok, MishkaAutomation.LessonEvidence.t()} | {:error, String.t()}
+  def of_finding(%{site_id: site_id, step_id: step_id} = finding, text, actor) do
+    text = String.trim(text)
+    outside? = outside?(finding)
+
+    row = %{
+      kind: :finding,
+      run_id: finding.last_run_id,
+      step_id: step_id,
+      check: finding.check,
+      check_name: finding.check_name,
+      said: finding.said,
+      outside: outside?
+    }
+
+    with {:ok, run} <- met_in(finding),
+         {:ok, memory} <- memory(run),
+         {:ok, note} <-
+           learn(
+             %{
+               memory_id: memory.id,
+               workflow_id: finding.workflow_id,
+               title: title(text),
+               text: text,
+               source: finding |> from_finding(run) |> with_mark(outside?),
+               added_in_run_id: finding.last_run_id,
+               about_workflow_id: finding.workflow_id,
+               about_step_id: step_id,
+               about_repository: finding.last_run_id && repository(run.id, step_id, site_id),
+               asks: :step
+             },
+             site_id,
+             actor
+           ),
+         {:ok, [evidence]} <- Evidence.keep(note, [row]) do
+      {:ok, evidence}
+    else
+      {:error, error} ->
+        Logger.warning("The lesson of the finding #{finding.id} was not kept: #{why(error)}")
+        {:error, gettext("The lesson could not be kept.")}
+    end
+  end
+
+  # Its run may be deleted, and then only its workflow says where it is kept.
+  defp met_in(%{last_run_id: nil, site_id: site_id} = finding) do
+    with {:ok, workflow} <-
+           Ash.get(Workflow, finding.workflow_id, tenant: site_id, authorize?: false),
+         do: {:ok, %{version: nil, workflow: workflow}}
+  end
+
+  defp met_in(%{last_run_id: id, site_id: site_id}), do: run(id, site_id)
+
+  # Nobody can say any more what a run that is gone had read.
+  defp outside?(%{last_run_id: nil}), do: true
+
+  defp outside?(%{last_run_id: run_id, step_id: step_id, site_id: site_id}) do
+    StepRun
+    |> Ash.Query.filter(run_id == ^run_id and step_id == ^step_id)
+    |> Ash.Query.select([:id, :touched])
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> Enum.any?(&(&1.touched != []))
+  end
+
+  defp from_finding(%{check_name: name}, %{number: _number} = run),
+    do:
+      plain("default", gettext_noop("From what a check found: {$check}, run {$number}"),
+        check: name,
+        number: Words.number(run)
+      )
+
+  defp from_finding(%{check_name: name}, _no_run),
+    do: plain("default", gettext_noop("From what a check found: {$check}"), check: name)
 
   defp run_of(%{run_id: nil} = repair),
     do: {:ok, %{version: nil, workflow: Map.take(repair, [:project_id, :site_id])}}

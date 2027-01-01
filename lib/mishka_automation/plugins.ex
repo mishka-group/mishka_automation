@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Plugins do
   | `:knowledge_embedders` | `"knowledge:embedders"` | `MishkaAutomation.Knowledge.Embedder` | `req_llm` |
   | `:knowledge_rerankers` | `"knowledge:rerankers"` | `MishkaAutomation.Knowledge.Reranker` | `req_llm` (off until a site picks a model) |
   | `:eval_subjects` | `"automation:eval:subjects"` | `MishkaAutomation.Evals.Subject` | `knowledge.search` |
-  | `:eval_sources` | `"automation:eval:sources"` | `MishkaAutomation.Evals.Source` | `knowledge.shipped`, `automation.shipped`, `workflow.runs`, `workflow.answers`, `judge.marked` |
+  | `:eval_sources` | `"automation:eval:sources"` | `MishkaAutomation.Evals.Source` | `knowledge.shipped`, `automation.shipped`, `workflow.runs`, `workflow.answers`, `workflow.repairs`, `judge.marked` |
   | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within`, `cms.receipt`, `text.links`, `text.spelling`, `text.alt_text`, `text.secrets`, the `rule.*` ones |
   | `:check_packs` | `"automation:checks:packs"` | `MishkaAutomation.Evals.Pack` | `content`, `cms`, `elixir`, `js` |
   | `:eval_cleaners` | `"automation:eval:clean"` | `MishkaAutomation.Evals.Cleaner` | `eval.keys`, `eval.emails`, `eval.profiles`, `eval.numbers`, `eval.phones`, `eval.names` |
@@ -121,7 +121,7 @@ defmodule MishkaAutomation.Plugins do
   alias MishkaAutomation.Coding.{Agent, Box, Checks, Host}
   alias MishkaAutomation.Coding.Hosts.GitHub
   alias MishkaAutomation.Evals.{Check, Clean, Gate, Grader, Pack, Proofreader, Report, Subject}
-  alias MishkaAutomation.Evals.Source.{Answers, Runs}
+  alias MishkaAutomation.Evals.Source.{Answers, Repairs, Runs}
 
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
 
@@ -360,7 +360,7 @@ defmodule MishkaAutomation.Plugins do
     eval_sources: %{
       event: Events.eval_sources(),
       behaviour: MishkaAutomation.Evals.Source,
-      core: [Eval.Source, Runs, Answers]
+      core: [Eval.Source, Runs, Answers, Repairs]
     },
     eval_cleaners: %{
       event: Events.eval_clean(),

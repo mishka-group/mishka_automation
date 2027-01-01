@@ -12,6 +12,8 @@ defmodule MishkaAutomation.Learning.Week do
     * `rejected`: the cards of real runs a person refused or sent back;
     * `proposed`: the lessons that came, and `waiting`, those the Lessons tab lists as
       proposed (`MishkaAutomation.Learning.Lessons`), whatever their age, and `retired`;
+    * `from_repairs`: the lessons the lesson writer proposed from repairs, of runs and of coding tasks
+      (`MishkaAutomation.LessonReview`), and `readers`, the real runs that read a lesson;
     * `approved`: the lessons a person let runs read;
     * `promoted`: the versions a person published in which a step asks its model something else than in the
       version before; the first version of a workflow is none;
@@ -28,11 +30,13 @@ defmodule MishkaAutomation.Learning.Week do
       round of the same series (`MishkaAutomation.Evals.Repairs`).
 
   `before` holds the same counts of the seven days before, of what came in them: `steps`, `rejected`,
-  `proposed`, `approved`, `versions`, `tried`, `shadows`, `shares`, `promoted` and `first`.
+  `proposed`, `approved`, `retired`, `repaired`, `from_repairs`, `readers`, `versions`, `tried`, `shadows`, `shares`,
+  `promoted` and `first`.
 
   They are plain counts, as the Control room's are: whoever may open the page reads them, and a
   lesson's words are read apart, as the person (`MishkaAutomation.Resources.Checks.KnowledgeReach`).
-  Six aggregate reads and one of the week's tried drafts, whatever the site holds.
+  Eight aggregate reads and one of the week's tried drafts, whatever the site holds: `from_repairs` and `readers` take
+  one each.
   """
 
   import Ash.Expr, only: [expr: 1]
@@ -42,7 +46,9 @@ defmodule MishkaAutomation.Learning.Week do
   alias MishkaAutomation.{
     EvalRun,
     KnowledgeNote,
+    KnowledgeRead,
     KnowledgeShareRequest,
+    LessonReview,
     PromptShadow,
     StepCheck,
     StepRun,
@@ -71,6 +77,8 @@ defmodule MishkaAutomation.Learning.Week do
           sharing: non_neg_integer(),
           promoted: non_neg_integer(),
           retired: non_neg_integer(),
+          from_repairs: non_neg_integer(),
+          readers: non_neg_integer(),
           repaired: non_neg_integer(),
           first: first(),
           before: %{
@@ -78,6 +86,10 @@ defmodule MishkaAutomation.Learning.Week do
             rejected: non_neg_integer(),
             proposed: non_neg_integer(),
             approved: non_neg_integer(),
+            retired: non_neg_integer(),
+            repaired: non_neg_integer(),
+            from_repairs: non_neg_integer(),
+            readers: non_neg_integer(),
             versions: non_neg_integer(),
             tried: non_neg_integer(),
             shadows: non_neg_integer(),
@@ -96,6 +108,10 @@ defmodule MishkaAutomation.Learning.Week do
     rejected: :rejected_before,
     proposed: :proposed_before,
     approved: :approved_before,
+    retired: :retired_before,
+    repaired: :repaired_before,
+    from_repairs: :from_repairs_before,
+    readers: :readers_before,
     shadows: :shadows_before,
     shares: :shares_before,
     promoted: :promoted_before,
@@ -103,7 +119,7 @@ defmodule MishkaAutomation.Learning.Week do
     passed: :passed_before
   }
 
-  @came ~w(steps rejected proposed approved versions tried shadows shares promoted first)a
+  @came ~w(steps rejected proposed approved retired repaired from_repairs readers versions tried shadows shares promoted first)a
 
   @doc "The numbers for the page of `user`: their site's, or every site's for a master on All sites."
   @spec numbers(map()) :: t()
@@ -116,6 +132,8 @@ defmodule MishkaAutomation.Learning.Week do
         steps(site_id, opts),
         rejected(opts),
         approved(opts),
+        from_repairs(opts),
+        readers(opts),
         beside(PromptShadow, {:shadows, :shadowing}, opts),
         beside(Ash.Query.filter(VersionShare, not is_nil(version_id)), {:shares, :sharing}, opts)
       ]
@@ -157,14 +175,39 @@ defmodule MishkaAutomation.Learning.Week do
     |> Ash.Query.filter(kind == :lesson)
     |> Ash.aggregate!(
       [
-        {:waiting, :count, query: Lessons.on(KnowledgeNote, :proposed)},
-        {:retired, :count,
-         query: KnowledgeNote |> Lessons.on(:retired) |> Ash.Query.filter(old_at > ago(7, :day))}
-        | twice(:proposed, KnowledgeNote, :inserted_at)
+        {:waiting, :count, query: Lessons.on(KnowledgeNote, :proposed)}
+        | twice(:retired, Lessons.on(KnowledgeNote, :retired), :old_at) ++
+            twice(:proposed, KnowledgeNote, :inserted_at)
       ],
       opts
     )
-    |> pairs([:proposed])
+    |> pairs([:proposed, :retired])
+  end
+
+  defp from_repairs(opts) do
+    LessonReview
+    |> Ash.Query.for_read(:engine_read, %{}, opts)
+    |> Ash.Query.filter(
+      inserted_at > ago(14, :day) and kind in [:check, :coding] and came in [:new, :replaces]
+    )
+    |> Ash.aggregate!(twice(:from_repairs, LessonReview, :inserted_at), opts)
+    |> pairs([:from_repairs])
+  end
+
+  defp readers(opts) do
+    KnowledgeRead
+    |> Ash.Query.for_read(:engine_read, %{}, opts)
+    |> Ash.Query.filter(
+      inserted_at > ago(14, :day) and outcome == :read and note.kind == :lesson and
+        not run.sandbox
+    )
+    |> Ash.aggregate!(
+      for {name, :count, of} <- twice(:readers, KnowledgeRead, :inserted_at) do
+        {name, :count, [field: :run_id, uniq?: true] ++ of}
+      end,
+      opts
+    )
+    |> pairs([:readers])
   end
 
   defp prompts({promoted, promoted_before} = both, tried) do
@@ -274,7 +317,7 @@ defmodule MishkaAutomation.Learning.Week do
     |> Ash.Query.for_read(if(site_id, do: :read, else: :every_site), %{}, opts)
     |> Ash.Query.filter(inserted_at > ago(14, :day) and not run.sandbox)
     |> Ash.aggregate!(checks_of_steps(), opts)
-    |> pairs([:steps, :of, :passed])
+    |> pairs([:steps, :repaired, :of, :passed])
     |> firsts()
   end
 
@@ -288,16 +331,17 @@ defmodule MishkaAutomation.Learning.Week do
         not exists(StepCheck, step_run_id == parent(id) and round == 1 and status == :fail)
       )
 
+    repaired =
+      Ash.Query.filter(
+        first,
+        exists(StepCheck, step_run_id == parent(id) and round == 1 and repaired)
+      )
+
     [
       {:checked, :count,
-       query: Ash.Query.filter(week, exists(StepCheck, step_run_id == parent(id)))},
-      {:repaired, :count,
-       query:
-         Ash.Query.filter(
-           week,
-           exists(StepCheck, step_run_id == parent(id) and round == 1 and repaired)
-         )}
+       query: Ash.Query.filter(week, exists(StepCheck, step_run_id == parent(id)))}
     ] ++
+      twice(:repaired, repaired, :inserted_at) ++
       twice(:steps, StepRun, :inserted_at) ++
       twice(:of, first, :inserted_at) ++ twice(:passed, passed, :inserted_at)
   end

@@ -1327,7 +1327,8 @@ Tests: `change_note_test.exs`, `builder/change_note_test.exs`.
 
 ## The lesson writer
 
-The job `lesson_writer` (low effort) writes one short lesson of what people refused or what was repaired
+The job `lesson_writer` (low effort) writes one short lesson of what people refused or what was repaired, in a run once it is
+over or in a coding task
 ([knowledge.md](knowledge.md), "Lessons on Checks and learning"). It is a private question, so it has no tool, and its usage
 rows name the job. A job may name another that stands in for it (`stands_in` of `MishkaAutomation.AI.Job`): this one names
 `fast_cheap`, so a site that set it no model is answered by that one's, then by `default`'s (`ModelJob.chain/1`).
