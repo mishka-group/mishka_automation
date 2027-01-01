@@ -67,6 +67,9 @@
   - An agent reads the checks over the MCP hub: `checks.packs`, `checks.findings`, `checks.finding`, `checks.week`,
     `lessons.active` (what a step, a workflow, a repository or a project reads now) and `lessons.read`, in the new group `checks`. With `lessons.propose` it proposes a lesson, which waits for a person. Approving
     a lesson, marking a finding as known and weakening a check stay a person's.
+- A source of Knowledge whose address nobody answers is read again after 10 minutes, then 30, then 60, and then at its next
+  time; its row says when ("could not be read, tries again at 05:20"). Before, it waited for the next night. A robots.txt that
+  could not be read is called that, no longer a site that does not allow it, and a page that answers 503 is not taken as gone.
 - Markdown is read by MDEx on every server. Its fast native parser is a dependency of its own now, which
   `mix mishka_automation.install` adds (or the line `{:mdex_native, "~> 0.5"}`); without it the pure Elixir one reads the same,
   slower.

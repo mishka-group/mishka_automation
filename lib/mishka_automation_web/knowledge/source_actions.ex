@@ -371,10 +371,10 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
        gettext("It runs at its next time, or now with Run it now."), :mute}
     ]
 
-  defp last_run(%{last_run: %{"sentence" => sentence}} = source),
+  defp last_run(%{last_run: %{"sentence" => sentence} = run} = source),
     do: [
-      {gettext("It could not run"),
-       sentence <> " · " <> SiteClock.full(source.last_run_at, source), :bad}
+      {could_not(run, source), sentence <> " · " <> SiteClock.full(source.last_run_at, source),
+       :bad}
     ]
 
   defp last_run(%{last_run: run} = source) do
@@ -413,6 +413,14 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
     ]
     |> Enum.reject(&is_nil/1)
   end
+
+  defp could_not(%{"tries" => _tries}, %{on: true, next_run_at: %DateTime{} = at} = source),
+    do:
+      gettext("It could not be read, it tries again at {$time}",
+        time: SiteClock.text(at, "%H:%M", source)
+      )
+
+  defp could_not(_run, _source), do: gettext("It could not run")
 
   defp line(run, key, tone, text) do
     case Map.get(run, key, 0) do

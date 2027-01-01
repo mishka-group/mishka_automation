@@ -22,7 +22,8 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
   A page with text becomes one entry, keyed by its address and its text's hash, which the run
   captures (`MishkaAutomation.Knowledge.Sources`) through this module's `fetch/2`: the text was
   read once, by the crawl, and is not fetched again. A run that read every page it found without
-  reaching a cap is `complete`, so a page it no longer finds is gone.
+  reaching a cap is `complete`, so a page it no longer finds is gone; a page nobody answered for
+  (`MishkaAutomation.Knowledge.Source.Away`) is not gone, so that run is not.
 
       config :mishka_automation, MishkaAutomation.Knowledge.Source.Crawl,
         delay: 1_000, max_pages: 500, max_bytes: 50_000_000
@@ -44,7 +45,7 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
 
   alias MishkaAutomation.Html
   alias MishkaAutomation.Knowledge.{Capture, Parser}
-  alias MishkaAutomation.Knowledge.Source.{Link, Robots}
+  alias MishkaAutomation.Knowledge.Source.{Away, Link, Robots}
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaCmsCore.Runtime.SafeFetch
 
@@ -120,7 +121,7 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
 
   def entries(_source, _context), do: {:error, gettext("The source names no address.")}
 
-  defp answered(%{failure: sentence}) when is_binary(sentence), do: {:error, sentence}
+  defp answered(%{failure: sentence}) when is_binary(sentence), do: Away.told({:error, sentence})
 
   defp answered(state),
     do:
@@ -153,8 +154,14 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
 
   defp page(state, url, level, walk) do
     %URI{host: host} = uri = URI.parse(url)
-    {state, {rules, delay}} = robots(state, host)
 
+    case robots(state, host) do
+      {state, {:ok, rules}} -> page(state, uri, url, level, rules, walk)
+      {state, {:error, sentence}} -> unread(state, url == walk.start, sentence)
+    end
+  end
+
+  defp page(state, uri, url, level, {rules, delay}, walk) do
     case Robots.allowed?(rules, path(uri)) do
       false ->
         refused(walk, :robots)
@@ -166,7 +173,7 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
 
       true ->
         state
-        |> paced(host, delay, walk.options)
+        |> paced(uri.host, delay, walk.options)
         |> read(url, level, walk)
     end
   end
@@ -213,7 +220,13 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
 
   defp unread(state, true, sentence) when is_binary(sentence), do: %{state | failure: sentence}
   defp unread(state, true, _posix), do: %{state | failure: gettext("The page could not be read.")}
-  defp unread(state, false, _reason), do: bump(state, :failed)
+
+  defp unread(state, false, reason) do
+    case Away.told({:error, reason}) do
+      {:away, _sentence} -> bump(%{state | complete: false}, :failed)
+      _no -> bump(state, :failed)
+    end
+  end
 
   # A page that only sends its reader on is no entry: where it points is one more page to read, held to
   # the crawl's own rules like a link on the page.

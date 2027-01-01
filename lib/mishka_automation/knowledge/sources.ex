@@ -29,6 +29,10 @@ defmodule MishkaAutomation.Knowledge.Sources do
     5. **Gone.** A run that read all of its site (`complete`) marks what it no longer found
        `:gone`; the notes stay, since a captured note is the truth.
 
+  **Nobody answers.** When the address cannot be reached now (`{:away, sentence}`,
+  `MishkaAutomation.Knowledge.Source.Away`) the run comes back after 10 minutes, then 30, then 60,
+  and after that at the source's next time; `last_run` counts them as `tries`.
+
   Its answer is written on the row (`last_run`, `last_run_at`, `next_run_at`), which the page
   follows by the row's broadcast.
 
@@ -64,6 +68,7 @@ defmodule MishkaAutomation.Knowledge.Sources do
   @snoozed [:mishka_cms, :automation_knowledge, :source, :snoozed]
   @busy 20
   @snooze_minutes 10
+  @again_minutes [10, 30, 60]
   @crons %{hour: "0 * * * *", night: "0 3 * * *", week: "0 3 * * 1"}
 
   @doc "The moment a run reached its day's cap (see the moduledoc)."
@@ -154,8 +159,27 @@ defmodule MishkaAutomation.Knowledge.Sources do
         :telemetry.execute(@capped, %{count: 0}, meta(source))
         {:capped, %{"capped" => true, "waiting" => waiting_count(source)}, next_day(source, now)}
 
+      {:away, sentence} ->
+        away(source, sentence, now)
+
       {:error, sentence} ->
         {:failed, %{"sentence" => sentence}, next_run(source.every, source.site_id, now)}
+    end
+  end
+
+  defp away(source, sentence, now) do
+    tries = Map.get(source.last_run || %{}, "tries", 0)
+    planned = next_run(source.every, source.site_id, now)
+
+    case Enum.at(@again_minutes, tries) do
+      nil ->
+        {:failed, %{"sentence" => sentence}, planned}
+
+      minutes ->
+        soon = DateTime.add(now, minutes, :minute)
+
+        {:failed, %{"sentence" => sentence, "tries" => tries + 1},
+         Enum.min([soon, planned], DateTime)}
     end
   end
 

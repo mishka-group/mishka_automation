@@ -29,7 +29,7 @@ defmodule MishkaAutomation.Knowledge.Source.Feed do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Knowledge.Source.{Crawl, Link}
+  alias MishkaAutomation.Knowledge.Source.{Away, Crawl, Link}
   alias MishkaCmsCore.Runtime.SafeFetch
 
   @max_entries 200
@@ -106,6 +106,7 @@ defmodule MishkaAutomation.Knowledge.Source.Feed do
          refused: 0
        }}
     end
+    |> Away.told()
   end
 
   def entries(_source, _context), do: {:error, gettext("The source names no address.")}

@@ -231,9 +231,9 @@ defmodule MishkaAutomation.Knowledge.Source do
 
     callback :entries,
              [source :: struct(), context :: map()],
-             {:ok, map()} | {:error, String.t()},
+             {:ok, map()} | {:error, String.t()} | {:away, String.t()},
              doc:
-               "A source that captures by itself: what it finds on one run of the `MishkaAutomation.KnowledgeSource` row, as `context.actor` on `context.site_id`: `%{entries: [%{key:, title:, hash:, source:, input:}], complete: boolean}`, and `failed` and `refused` counts.",
+               "A source that captures by itself: what it finds on one run of the `MishkaAutomation.KnowledgeSource` row, as `context.actor` on `context.site_id`: `%{entries: [%{key:, title:, hash:, source:, input:}], complete: boolean}`, and `failed` and `refused` counts. `{:away, sentence}` when nobody answers now: it is run again after some minutes.",
              optional: true
   end
 

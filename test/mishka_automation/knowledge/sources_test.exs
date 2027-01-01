@@ -257,6 +257,109 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
     end
   end
 
+  describe "an address nobody answers" do
+    test "is read again after 10, 30 and 60 minutes, then at its next night", ctx do
+      source = source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml")
+      serve_site(%{"/feed.xml" => :no_connection})
+
+      {last, at} =
+        for {minutes, tries} <- [{10, 1}, {30, 2}, {60, 3}],
+            reduce: {source, ~U[2026-12-20 10:00:00Z]} do
+          {source, now} ->
+            ran = run_source!(source, now: now)
+
+            assert %{"sentence" => "The address could not be reached.", "tries" => ^tries} =
+                     ran.last_run
+
+            assert DateTime.diff(ran.next_run_at, now, :minute) == minutes
+            {ran, ran.next_run_at}
+        end
+
+      ran = run_source!(last, now: at)
+      assert ran.last_run == %{"sentence" => "The address could not be reached."}
+      assert DateTime.compare(ran.next_run_at, ~U[2026-12-21 03:00:00Z]) == :eq
+
+      assert %{"tries" => 1} = run_source!(ran, now: ran.next_run_at).last_run
+    end
+
+    test "is read as ever once it answers", ctx do
+      source = source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml")
+      serve_site(%{"/feed.xml" => 503})
+      away = run_source!(source, now: ~U[2026-12-20 10:00:00Z])
+      assert away.last_run["tries"] == 1
+
+      serve_site(%{"/feed.xml" => feed([{"a", "Refunds", "14 days."}])})
+      ran = run_source!(away, now: away.next_run_at)
+      assert %{"kept" => 1} = ran.last_run
+      refute ran.last_run["tries"]
+      assert DateTime.compare(ran.next_run_at, ~U[2026-12-21 03:00:00Z]) == :eq
+    end
+
+    test "never comes back later than its own next time", ctx do
+      source =
+        source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml", every: :hour)
+
+      serve_site(%{"/feed.xml" => :no_answer})
+
+      ran = run_source!(source, now: ~U[2026-12-20 10:55:00Z])
+      assert DateTime.compare(ran.next_run_at, ~U[2026-12-20 11:00:00Z]) == :eq
+    end
+
+    test "is not one that answered no", ctx do
+      source = source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml")
+
+      for status <- [404, 410] do
+        serve_site(%{"/feed.xml" => status})
+        ran = run_source!(source, now: ~U[2026-12-20 10:00:00Z])
+        refute ran.last_run["tries"]
+        assert DateTime.compare(ran.next_run_at, ~U[2026-12-21 03:00:00Z]) == :eq
+      end
+    end
+
+    test "says of a robots.txt that it could not be read, not that it does not allow", ctx do
+      source =
+        source!(ctx.memory, ctx.admin, kind: "crawl", address: "https://docs.example.com/docs")
+
+      for robots <- [:no_connection, :no_answer, 500] do
+        serve_site(%{"/robots.txt" => robots, "/docs" => page("Docs", "Start here.")})
+        ran = run_source!(source)
+
+        assert %{"sentence" => "The site's robots.txt could not be read.", "tries" => 1} =
+                 ran.last_run
+
+        assert served() == ["/robots.txt"]
+      end
+
+      serve_site(%{"/robots.txt" => {"text/plain", "User-agent: *\nDisallow: /"}})
+      refused = run_source!(source)
+      assert refused.last_run["sentence"] =~ "does not allow this page to be read"
+      refute refused.last_run["tries"]
+    end
+
+    test "in the middle of a crawl is not gone from the site", ctx do
+      pages = %{
+        "/docs" => page("Docs", "Start here.", ["/docs/refunds", "/docs/shipping"]),
+        "/docs/refunds" => page("Refunds", "Refunds take 14 days."),
+        "/docs/shipping" => page("Shipping", "We ship in two days.")
+      }
+
+      serve_site(pages)
+
+      source =
+        source!(ctx.memory, ctx.admin, kind: "crawl", address: "https://docs.example.com/docs")
+
+      ran = run_source!(source)
+      assert ran.last_run["kept"] == 3
+
+      serve_site(%{pages | "/docs/refunds" => 503})
+      ran = run_source!(ran)
+      assert %{"found" => 2, "failed" => 1, "gone" => 0} = ran.last_run
+
+      serve_site(%{pages | "/docs/refunds" => 404})
+      assert %{"failed" => 1, "gone" => 1} = run_source!(ran).last_run
+    end
+  end
+
   describe "the cap" do
     test "holds, the rest waits and is kept the next day", ctx do
       serve_site(%{

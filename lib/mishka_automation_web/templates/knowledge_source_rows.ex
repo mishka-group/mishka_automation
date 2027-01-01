@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeSourceRows do
   end
 
   alias MishkaAutomation.Knowledge.SourceForm
+  alias MishkaAutomation.SiteClock
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Templates.Helpers
@@ -163,6 +164,13 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeSourceRows do
   defp schedule(%{every: every}), do: SourceForm.every_text(every)
 
   defp last(%{last_run_at: nil}), do: gettext("nothing kept yet")
+
+  defp last(%{last_run: %{"tries" => _tries}, next_run_at: %DateTime{} = at} = source),
+    do:
+      gettext("could not be read, tries again at {$time}",
+        time: SiteClock.text(at, "%H:%M", source)
+      )
+
   defp last(%{last_run: %{"sentence" => sentence}}) when is_binary(sentence), do: sentence
 
   defp last(%{last_run: %{} = run}) do

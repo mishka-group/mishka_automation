@@ -229,12 +229,16 @@ and one the site no longer has is marked gone, its note kept. Past the day's cap
 and the next run is the next day's start (`[:mishka_cms, :automation_knowledge, :source,
 :capped]`); 20 captures of one source still running snooze it ten minutes (`:snoozed`). A run is
 the capture span with `source_id`. Its captures are not the person's Captured today.
+An address nobody answers (no such host, no connection, no answer in time, a 5xx, `MishkaAutomation.Knowledge.Source.Away`) is
+read again after 10 minutes, then 30, then 60, then at the source's next time; the row says when. A plugin source asks for
+it with `{:away, sentence}`. A page in the middle of a crawl that nobody answers for is not gone.
 A source that fills a personal memory is its owner's alone: its name, its address and what it
 remembers are read by nobody else, a master among them, and counted for nobody else.
 
 A crawl fetches each page through `SafeFetch` (https only, no address inside the network, 5 MB a
 page), reads `robots.txt` per host (RFC 9309: our group or `*`, the longest rule wins,
-`Crawl-delay` up to 10 s; a 4xx allows everything, a 5xx or no answer nothing), waits at least a
+`Crawl-delay` up to 10 s; a 4xx allows everything, with a 5xx or no answer nothing is read and the source says that the
+file could not be read), waits at least a
 second between two pages of a host, honours `noindex`/`nofollow`, stays on its site unless the
 source allows others, and stops at 500 pages or 50 MB; what it leaves out is told by
 `[:mishka_cms, :automation_knowledge, :source, :refused]` (`reason: :robots | :other_site |
