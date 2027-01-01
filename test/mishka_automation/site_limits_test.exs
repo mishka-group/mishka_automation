@@ -344,6 +344,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
                "hub_waiting_person",
                "starts",
                "count_waiting",
+               "own_mail",
                "scripts_on",
                "script_seconds",
                "script_memory",
@@ -356,6 +357,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
                "knowledge_meaning_floor",
                "knowledge_words_weight",
                "lesson_letters",
+               "learning_month",
                "page_bytes"
              ]
 

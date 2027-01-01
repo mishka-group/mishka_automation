@@ -924,6 +924,7 @@ defmodule MishkaAutomation.Knowledge.Search do
         score: score,
         share: share,
         weak: weak?(best, share, score),
+        from_outside: item.from_outside,
         found: found(best, share),
         heading_path: best.heading_path,
         passages:
@@ -979,7 +980,8 @@ defmodule MishkaAutomation.Knowledge.Search do
       :title,
       :source,
       :version_number,
-      :address
+      :address,
+      :from_outside
     ])
     |> Ash.read!(page: false)
     |> Map.new(&{&1.id, &1})

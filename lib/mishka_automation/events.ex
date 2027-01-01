@@ -73,6 +73,7 @@ defmodule MishkaAutomation.Events do
   | `ai_tool_before_call/0` | `"automation:ai:tool:before_call"` | an agent step's tool call: a plugin refuses it or has a person asked first |
   | `guard_reader/0` | `"automation:guard:reader"` | `MishkaAutomation.Guard.Reader`: a plugin answers in the model's place for a Classify or Extract step that reads words from outside |
   | `lessons_pick/0` | `"automation:lessons:pick"` | `MishkaAutomation.Learning.LessonReach`: the approved lessons an AI step or a coding agent is about to read, before the limit: a plugin drops or reorders them |
+  | `lessons_evidence/0` | `"automation:lessons:evidence"` | `MishkaAutomation.Learning.Repairs`: the repaired checks of one piece of work, before the lesson writer reads them: a plugin drops one or adds its own |
   | `ai_agent_before_end/0` | `"automation:ai:agent:before_end"` | an agent step whose model gave its last answer: a plugin has it look at one more thing first |
   | `budget_held/0` | `"automation:budget:held"` | the budget gate: a budget stopped a call, told once a period |
   | `budget_near/0` | `"automation:budget:near"` | the budget gate: a budget reached its warning line, told once a period |
@@ -334,6 +335,14 @@ defmodule MishkaAutomation.Events do
   """
   @spec lessons_pick() :: String.t()
   def lessons_pick, do: "automation:lessons:pick"
+
+  @doc """
+  The repaired checks of one piece of work, before the lesson writer reads them: `"automation:lessons:evidence"`, given
+  `%{site_id:, repairs:}`, each a `MishkaAutomation.Learning.Repair` (`MishkaAutomation.Learning.Repairs`). A plugin
+  answers `repairs` with some dropped or its own added; one that raises changes nothing.
+  """
+  @spec lessons_evidence() :: String.t()
+  def lessons_evidence, do: "automation:lessons:evidence"
 
   @doc "The budget gate stopped a call: `%{budget:, site_id:, spent:, share:}`."
   @spec budget_held() :: String.t()

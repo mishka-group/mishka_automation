@@ -827,6 +827,17 @@ _Avoid_: trusted user, allow list
 A person's "I read it, go on" on a card: the words read so far lower nothing more in that one run.
 _Avoid_: trust, approve (approving a card lets one step run), whitelist
 
+**Trusted source**:
+A connection or a webhook whose words somebody of the site said count as the site's own. Their mark stays and
+names it, and a step that cannot be taken back asks all the same. A webhook can be one only while it checks a
+signature.
+_Avoid_: safe source, allow list, known writer (that is a person outside)
+
+**People of this site**:
+Who signs in to the site and works on it. Words from outside that go only to them go by the level, and the
+message says which part came from outside.
+_Avoid_: internal users, staff list
+
 **Group level**:
 A group's own autonomy level ("Level for this group"), the workflow's or lower; its steps and the
 steps of the groups inside it take the lower of it and the run's level.
@@ -1855,10 +1866,29 @@ _Avoid_: promotion, publish request, approval (that is a decision card's)
 
 **Lesson**:
 A note of the kind Lesson: a reviewer's reason, kept from a rejected or sent back draft when "Keep
-this as a lesson" was on (`Knowledge.Lesson`). It waits for a person, and until then nobody is given it. An
+this as a lesson" was on (`Knowledge.Lesson`), or one sentence the lesson writer made of what was refused or repaired.
+It waits for a person, and until then nobody is given it. An
 approved one is read by every AI step and coding task in its reach that does not turn lessons off, the nearest first, twenty
 at most and no more letters than the site's limit (`Learning.LessonReach`).
 _Avoid_: feedback, learning, rule, instruction
+
+**Lesson writer**:
+The model job `lesson_writer`, and what asks it (`Learning.Writer`): it reads a repaired check, or what people said at the
+night, and writes one short lesson. It only proposes.
+_Avoid_: teacher, judge (that one says whether an answer is good)
+
+**Repaired check**:
+A check that failed in one round of some work and passed in a later one (`Learning.Repair`).
+_Avoid_: fix (that is the change), finding (that is one thing a check found)
+
+**Evidence (of a lesson)**:
+What a lesson rests on: the answers people refused and the repaired checks (`LessonEvidence`). It is only ever added to, and
+says whether the work had read words from outside the site.
+_Avoid_: source, proof, example
+
+**Review (of the lesson writer)**:
+One question to the lesson writer, or one that was not asked, with what came of it and why (`LessonReview`).
+_Avoid_: check, grading
 
 **Reach (of a lesson)**:
 Where a lesson is read: its step, its workflow, the repository it came from, its project or the whole site. It is the note's

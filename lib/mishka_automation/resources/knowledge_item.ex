@@ -94,7 +94,8 @@ defmodule MishkaAutomation.KnowledgeItem do
     :owner_id,
     :summary,
     :tags,
-    :language
+    :language,
+    :from_outside
   ]
   @engine [:engine_read, :track, :follow, :withdraw, :restamp, :index, :give_up, :sweep]
   @people [
@@ -529,6 +530,13 @@ defmodule MishkaAutomation.KnowledgeItem do
     attribute :language, :string do
       public? true
       constraints max_length: 16
+    end
+
+    attribute :from_outside, :boolean do
+      allow_nil? false
+      public? true
+      default false
+      description "Words of somebody outside the site are in it, as its note says."
     end
 
     attribute :tags, {:array, :string} do

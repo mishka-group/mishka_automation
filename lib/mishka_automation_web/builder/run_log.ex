@@ -1031,7 +1031,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
       (`MishkaAutomationWeb.Trust.Rules.kinds/0`, and a step of a risk class), in the words of the
       Trust page (`MishkaAutomationWeb.Trust.Parts.cell_word/1`), one list for each;
     * "Steps here that will ask": the steps of the draft whose type asks at this level, with why
-      (`MishkaAutomationWeb.Builder.Guard.held/3`);
+      (`MishkaAutomationWeb.Builder.Guard.held/3`, `with_outside/2`);
     * the newest three entries of its level history (one read, async);
     * "Lower it", for a publisher of its project (`meta.may_lower?`): the Trust tab's form
       (`MishkaAutomation.Workflow.Page.LowerForm`) right in the drawer. Once it lowers the
@@ -1045,7 +1045,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomationWeb.Builder.{Guard, Live, Parts, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{Document, Guard, Live, Parts, TriggerPart}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Workflow.Parts, as: WorkflowParts
 
@@ -1109,7 +1109,10 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
           into: %{},
           do: {node.id, Guard.facts(info(node.type), node.data, site_id)}
 
-    assign(socket, facts: facts, facts_for: nodes)
+    outside =
+      session.document |> Document.to_draft() |> Guard.outside(site_id, session.resource_id)
+
+    assign(socket, facts: facts, outside: outside, facts_for: nodes)
   end
 
   defp facts(socket), do: socket
@@ -1168,7 +1171,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
       assign(assigns,
         level: level,
         column: column(level),
-        asking: asking(assigns.session.document, assigns.facts, level),
+        asking: asking(assigns.session.document, assigns.facts, assigns.outside, level),
         may_lower?: (assigns.session.meta || %{})[:may_lower?] == true,
         form_id: "#{assigns.id}-lower-#{assigns.round}"
       )
@@ -1362,15 +1365,18 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   end
 
   # The steps of the draft that ask at `level`, or are always a person's, with why.
-  defp asking(%{nodes: nodes}, facts, level) do
+  defp asking(%{nodes: nodes}, facts, outside, level) do
     for node <- nodes,
         not TriggerPart.trigger?(node),
-        {way, reason} = Guard.held(level, info(node.type), facts[node.id]),
+        {way, reason} =
+          level
+          |> Guard.held(info(node.type), facts[node.id])
+          |> Guard.with_outside(outside[node.id]),
         way in [:asks, :person],
         do: {node, way, reason}
   end
 
-  defp asking(_document, _facts, _level), do: []
+  defp asking(_document, _facts, _outside, _level), do: []
 
   defp info(type) when is_binary(type) do
     case Plugins.fetch(:step_types, type) do

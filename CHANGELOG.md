@@ -7,6 +7,11 @@
   each with its site, and a Site filter that is in the address (#448). Find by meaning asks all the sites at once and
   names those it searched by words alone. "New memory", "Capture" and "Add a note" have a site field, and a button on a
   row works on that row's site. Another person's own notes stay hidden, as they are with one site picked.
+- People are named by their name in every people picker and filter: two of one name on a site are "Name" and
+  "Name (2)", and a master also reads where another of the name is. The search still finds a person by address.
+- People: the Project box lists the projects a person may see.
+- "Run now" of a paused workflow says before the press that it starts nothing, with "Turn it on" for who may, and the
+  box of a refused save is small and stands apart from the fields, in every form.
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
 - A role picked under "Add people" of a project is gone after its drawer was closed with Discard.
 - The Overview says what it counts: today's share is of the runs that ended, as the pulse's is, a spend under a dollar
@@ -86,6 +91,18 @@
   - Settings, Limits has "Letters of lessons a step reads" (3,000 as shipped). The nearest lessons are read first, and the
     step's log names what was left out. Before, the newest twenty were read however long they were.
   - A plugin may drop or reorder the lessons before they are read (`"automation:lessons:pick"`).
+- What was repaired becomes a lesson (#423). When a check of a coding agent's work failed and passed after a fix round, a model
+  reads what was wrong and what mended it, and may write one short lesson. It waits for a person, as every lesson does.
+  - Settings, Models has the job **Lesson writer**. With no model of its own, the one of "Fast and cheap" writes. The night's
+    proposals ask the same job. A site with no model at all is proposed the check's own words the second time.
+  - Settings, Limits has "Writing lessons may spend at most a month": $2 as shipped, and 0 switches it off.
+  - The same mistake again is added to the lesson there is, and nobody is asked twice. After a person dismissed a lesson it
+    takes three more repairs.
+  - A lesson may take the place of another: once it is approved, the old one is retired. Undo brings it back.
+  - The card says when the work had read words from outside the site.
+  - A plugin may leave out a repaired check or add its own before the writer reads it (`"automation:lessons:evidence"`).
+- A lesson that an agent or a workflow writes, rewrites or brings back always waits for a person.
+- Repositories of the same name on two code hosts no longer share their lessons.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
     workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other
@@ -108,6 +125,23 @@
     card shows that address. With the host written in the step and the words in its path or query it runs, and it stays
     with that host: an address that moved to another site fails the step. A tool of an outside server that reads asks when
     it is handed such words, and "Links resolve" opens only links of the site and of the hosts the workflow names.
+  - An email with such words that goes only to people of this site goes by the level, and says which part was written
+    outside. Settings, Limits, has a switch to ask there too. Such words are shown as text, with no live link, on a card, in
+    the bell and in the mail.
+  - A coding task that was handed such words runs in the strict sandbox. An event no extension described counts as from
+    outside.
+  - A connection or a webhook that checks a signature can be trusted by a person who manages it: its words then count as
+    the site's own, and only a step that cannot be taken back still asks. The button is in the connection's "Danger zone"
+    and beside the webhook in Triggers; changing where it leads, or how it is checked, takes the trust away. The Audit
+    names a workflow that starts by one.
+  - A note of Knowledge remembers that its text came from outside: a link, a page of a source, or a run that read such
+    words. A run or an agent that finds it asks as if it had read them itself.
+  - The Guard tab of a step says what words from outside change for it: that it asks at every level, what would let it run
+    alone, or why its level still decides.
+  - "Check a web address" is only written down in the sandbox, as every web request is, unless its step is set to run for
+    real there. The run's log says when a person read the words from outside and let the run go on, and the Audit names the
+    steps that will ask because of such words.
+  - A code block in a text from outside reaches the model as it was written, with its markup.
   - The Audit says when a step gives words from outside to an agent with tools, and when a workflow that runs in memory would
     send them on.
   - Classify and Extract read words from outside by themselves with more care: an answer that does not fit is asked for once

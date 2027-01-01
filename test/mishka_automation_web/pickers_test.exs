@@ -9,8 +9,8 @@ defmodule MishkaAutomationWeb.PickersTest do
   `MishkaAutomation.Builder.AskSetup.people/2`) read
   `MishkaCmsCore.Accounts.User`'s `:picker_read`, which no tenant narrows: `:read` with the form's
   site as its tenant leaves out every master (they belong to no site), so a master picked in a
-  form of one site showed as a raw id. Each picker of people tells two of one name apart and
-  finds them by the words of their name or address.
+  form of one site showed as a raw id. Each picker of people says a person by their name, tells two
+  of one name apart and finds them by the words of their name or address.
   """
   use ExUnit.Case, async: true
 
@@ -40,12 +40,15 @@ defmodule MishkaAutomationWeb.PickersTest do
       %{id: "b", site_id: nil, email: "master@two.test", first_name: "Master", last_name: nil}
     ]
 
-    test "tells two masters of one name apart for a master" do
-      labels =
-        Enum.map(@masters, &Pickers.person_label(&1, %{current_user: %{id: "c", site_id: nil}}))
+    test "says a name, and what tells two of one name apart, never the address" do
+      master = %{current_user: %{id: "c", site_id: nil}}
+      [first, second] = @masters
 
-      assert labels == Enum.uniq(labels)
-      assert Enum.map(labels, &(&1 =~ "@")) == [true, true]
+      second =
+        Map.put(second, :calculations, %{namesakes_before: 1, namesake_elsewhere: true})
+
+      assert Enum.map([first, second], &Pickers.person_label(&1, master)) ==
+               ["Master", "Master (2) · master"]
     end
 
     test "keeps a master's name and address from a site's own people" do
@@ -71,7 +74,7 @@ defmodule MishkaAutomationWeb.PickersTest do
     assert Enum.reject(pickers, &match?({_resource, _name, true}, &1)) == []
   end
 
-  test "no picker of people says only a name" do
+  test "every picker of people says the name, numbered for a second one, never the address" do
     says =
       for resource <- Ash.Domain.Info.resources(MishkaAutomation),
           %{resource: MishkaCmsCore.Accounts.User} = field <- Form.fields(resource),
@@ -80,23 +83,23 @@ defmodule MishkaAutomationWeb.PickersTest do
 
     assert Enum.any?(says, &match?({MishkaAutomation.Builder.AskSetup, :answered_by, _says}, &1))
 
-    # Asked of what each says, whichever function says it: two people of one name are told apart by
-    # their address, for a master and for the site's own admin.
     people =
-      for address <- ["ada@one.test", "ada@two.test"],
-          do: %{id: address, site_id: "site", email: address, name: "Ada Okafor"}
+      for {address, before} <- [{"ada@one.test", 0}, {"ada@two.test", 1}],
+          do: %{
+            id: address,
+            site_id: "site",
+            email: address,
+            name: "Ada Okafor",
+            calculations: %{namesakes_before: before, opens_decisions: true}
+          }
 
-    only_a_name =
+    otherwise =
       for {resource, name, says} <- says,
           viewer <- [%{id: "m", site_id: nil}, %{id: "a", site_id: "site"}],
           labels = Enum.map(people, &says.(&1, %{current_user: viewer})),
-          not (labels
-               |> Enum.zip(people)
-               |> Enum.all?(fn {label, %{email: address}} ->
-                 label =~ "Ada Okafor" and label =~ address
-               end)),
+          labels != ["Ada Okafor", "Ada Okafor (2)"],
           do: {resource, name, labels}
 
-    assert only_a_name == []
+    assert otherwise == []
   end
 end

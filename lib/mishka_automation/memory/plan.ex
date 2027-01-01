@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Memory.Plan do
 
   require Ash.Query
 
-  alias MishkaAutomation.Guard.Ahead
+  alias MishkaAutomation.Guard.{Ahead, Trusted}
   alias MishkaAutomation.{Plugins, Schema, Script, StepType}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Trust.Gate
@@ -107,7 +107,8 @@ defmodule MishkaAutomation.Memory.Plan do
   @doc """
   What in `definition` (a dumped definition, string keys) may not run in memory on `site_id`
   (`findings/2`'s table). `opts`: `:level`, the workflow's level (the definition's when not
-  given), and `:retry`, a map of a step id to its own retry as the draft keeps it.
+  given), `:retry`, a map of a step id to its own retry as the draft keeps it, and `:workflow_id`, whose trusted webhooks
+  count (`MishkaAutomation.Guard.Trusted`).
   """
   @spec findings(map(), String.t() | nil, keyword()) :: [finding()]
   def findings(definition, site_id, opts \\ []) do
@@ -118,12 +119,12 @@ defmodule MishkaAutomation.Memory.Plan do
     triggers(definition) ++
       groups(steps, definition) ++
       Enum.flat_map(steps, &step(&1, limits, level, site_id, opts[:retry] || %{})) ++
-      outside_words(steps, definition, site_id) ++
+      outside_words(steps, definition, site_id, opts[:workflow_id]) ++
       loops(definition, limits)
   end
 
-  defp outside_words(steps, definition, site_id) do
-    held = Ahead.held(definition, site_id)
+  defp outside_words(steps, definition, site_id, workflow_id) do
+    held = Ahead.held(definition, site_id, Trusted.of(definition, site_id, workflow_id))
 
     for %{"id" => id} = step <- steps,
         is_map_key(held, id),

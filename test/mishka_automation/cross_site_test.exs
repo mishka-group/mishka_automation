@@ -73,6 +73,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     KnowledgeNoteVersion,
     KnowledgeSource,
     KnowledgeSourceEntry,
+    LessonEvidence,
+    LessonReview,
     LevelChange,
     LogExport,
     ProjectMember,
@@ -931,6 +933,16 @@ defmodule MishkaAutomation.CrossSiteTest do
       tenant: site.id,
       authorize?: false
     )
+
+    # What a lesson rests on and a question to its writer (`MishkaAutomation.Learning.Writer`).
+    Ash.Seed.seed!(LessonEvidence, %{
+      site_id: site.id,
+      note_id: note.id,
+      kind: :coding,
+      outside: false
+    })
+
+    Ash.Seed.seed!(LessonReview, %{site_id: site.id, project_id: project.id, kind: :coding})
 
     %{
       site: site,
@@ -2485,6 +2497,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     {EvalResult, :keep},
     # A shadow keeps what each run came to itself (`MishkaAutomation.Learning.Shadow`).
     {PromptShadowAnswer, :keep},
+    # What a lesson rests on and what came of a question to its writer (`MishkaAutomation.Learning.Writer`).
+    {LessonEvidence, :keep},
+    {LessonReview, :open},
+    {LessonReview, :finish},
     # A source's run keeps what it found of each page and captures it as the person who added
     # the source (`MishkaAutomation.Knowledge.Sources`).
     {KnowledgeSourceEntry, :keep},
