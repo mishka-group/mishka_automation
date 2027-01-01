@@ -44,6 +44,7 @@ defmodule MishkaAutomation.Activity.TriggerChanges do
       {"trigger_secret_replaced", gettext("A webhook got a new secret")},
       {"trigger_trusted", gettext("A webhook is trusted")},
       {"trigger_untrusted", gettext("A webhook is not trusted any more")},
+      {"trigger_limits_changed", gettext("A trigger's limits were changed")},
       {"workflow_settings_changed", gettext("A workflow's settings were changed")}
     ]
 
@@ -77,7 +78,7 @@ defmodule MishkaAutomation.Activity.TriggerChanges do
 
   def union_branch(_read), do: nil
 
-  defp kind_clause("info"), do: " AND kind IN ('settings_changed', 'untrusted')"
+  defp kind_clause("info"), do: " AND kind IN ('settings_changed', 'untrusted', 'limits_changed')"
   defp kind_clause("warn"), do: " AND kind IN ('secret_replaced', 'trusted')"
   defp kind_clause(nil), do: ""
 
@@ -139,6 +140,18 @@ defmodule MishkaAutomation.Activity.TriggerChanges do
       badge_label: gettext("TRUST"),
       badge_tone: :indigo,
       message: gettext("{$title}: the site does not trust it any more.", title: title)
+    }
+
+  defp turned("trigger_limits_changed", title),
+    do: %{
+      action: :trigger_limits_changed,
+      severity: :info,
+      badge_label: gettext("LIMITS"),
+      badge_tone: :indigo,
+      message:
+        gettext("{$title}: how much somebody outside the site may start through it was changed.",
+          title: title
+        )
     }
 
   defp turned(_secret_replaced, title),

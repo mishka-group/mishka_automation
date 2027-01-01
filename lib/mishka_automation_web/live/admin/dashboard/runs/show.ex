@@ -702,6 +702,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     {:noreply, new_socket}
   end
 
+  def handle_event("let_begin", _params, %{assigns: %{run: run}} = socket) do
+    toast =
+      case Scope.update(run, :let_begin, socket.assigns.current_user) do
+        {:ok, _run} -> {:ok, gettext("It begins in its turn now.")}
+        {:error, %Ash.Error.Invalid{}} -> {:warn, gettext("It does not wait any more.")}
+        {:error, _refused} -> {:error, gettext("You may not let this run begin.")}
+      end
+
+    {kind, text} = toast
+    {:noreply, socket |> Toast.push(kind, text) |> refresh()}
+  end
+
   def handle_event("run_again", params, %{assigns: %{run: run}} = socket) do
     refusal =
       Starts.start_refusal(

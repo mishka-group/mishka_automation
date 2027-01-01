@@ -16,6 +16,7 @@ defmodule MishkaAutomation.LastWritesTest do
 
   alias MishkaAutomation.{
     Connection,
+    GuardCount,
     LastWrites,
     Memory,
     MemoryStat,
@@ -87,6 +88,7 @@ defmodule MishkaAutomation.LastWritesTest do
 
     assert %{
              turned_away: [3],
+             counted: %{"all" => 1},
              deep_stops: 1,
              used?: true,
              receipts: [_receipt],
@@ -95,6 +97,13 @@ defmodule MishkaAutomation.LastWritesTest do
              queued: :succeeded
            } = %{
              turned_away: for(row <- rows(StartCount, ctx), do: row.turned_away),
+             counted:
+               for(
+                 %{door: door, count: count, name: name} when count > 0 <- rows(GuardCount, ctx),
+                 door == trigger.id,
+                 into: %{},
+                 do: {name, count}
+               ),
              deep_stops: Ash.reload!(trigger, tenant: ctx.site.id, authorize?: false).deep_stops,
              used?:
                not is_nil(

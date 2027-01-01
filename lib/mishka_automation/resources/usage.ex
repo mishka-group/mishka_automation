@@ -134,6 +134,7 @@ defmodule MishkaAutomation.Usage do
         :groups,
         :started_by_id,
         :started_by_kind,
+        :trigger_id,
         :person_id,
         :bot_id,
         :team_id,
@@ -235,6 +236,12 @@ defmodule MishkaAutomation.Usage do
       public? true
       constraints one_of: @started_by
       description "How the run was started, as `MishkaAutomation.Run` keeps it."
+    end
+
+    attribute :trigger_id, :uuid do
+      public? true
+
+      description "The trigger that started the run, whose money for the day it counts in (`MishkaAutomation.Guard.Limits`)."
     end
 
     attribute :person_id, :uuid do

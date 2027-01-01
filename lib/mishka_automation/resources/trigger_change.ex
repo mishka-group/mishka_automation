@@ -12,6 +12,8 @@ defmodule MishkaAutomation.TriggerChange do
       secret, sealed or not.
     * `trusted` and `untrusted`: a person of the site trusted a signed webhook or took that back, or it fell by
       itself with nobody named (`MishkaAutomation.Resources.Changes.Trust`).
+    * `limits_changed`: how much somebody outside the site may start through a trigger in a day was set
+      (`MishkaAutomation.Resources.Changes.TriggerLimits`). It keeps which limits changed (`fields`), never their values.
     * `settings_changed`: a workflow's settings were saved. It keeps the workflow, its name at that
       moment and which settings changed (`fields`), never their values.
 
@@ -53,7 +55,7 @@ defmodule MishkaAutomation.TriggerChange do
     defaults [:read]
 
     create :record do
-      description "Keeps one line of the history; only the trigger's `:new_secret` and its trust, and the workflow's `:update_settings` write it."
+      description "Keeps one line of the history; only the trigger's `:new_secret`, its trust and its limits, and the workflow's `:update_settings` write it."
       accept [:trigger_id, :workflow_id, :title, :kind, :fields, :by_id]
     end
   end
@@ -95,7 +97,14 @@ defmodule MishkaAutomation.TriggerChange do
       allow_nil? false
       public? true
       default :secret_replaced
-      constraints one_of: [:secret_replaced, :trusted, :untrusted, :settings_changed]
+
+      constraints one_of: [
+                    :secret_replaced,
+                    :trusted,
+                    :untrusted,
+                    :limits_changed,
+                    :settings_changed
+                  ]
     end
 
     attribute :fields, {:array, :string} do

@@ -58,6 +58,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.Needs
   alias MishkaAutomation.Engine.Needs.Notice
+  alias MishkaAutomation.Guard.Held
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.{Run, Workflow}
   alias MishkaAutomation.Settings.{Defaults, Switch}
@@ -78,6 +79,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
 
   def run(%{action: %{name: :release_all_held}, tenant: site_id}, _opts, _context)
       when is_binary(site_id) do
+    :ok = Held.due(site_id)
     :ok = Waiting.sweep(site_id)
     :ok = Gather.wake(site_id)
     release(site_id, net?: true)
@@ -168,7 +170,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
 
     Run
     |> Ash.Query.filter(
-      workflow_id in ^ids and state == :held and held_for != :needs and
+      workflow_id in ^ids and state == :held and held_for not in [:needs, :guard] and
         fragment("? <> '{}'", needs)
     )
     |> Ash.Query.select([:workflow_id, :needs])
@@ -307,7 +309,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
     do:
       Ash.Query.filter(
         Run,
-        workflow_id == ^workflow.id and state == :held and held_for != :needs
+        workflow_id == ^workflow.id and state == :held and held_for not in [:needs, :guard]
       )
 
   defp read(_query, 0, _workflow), do: []

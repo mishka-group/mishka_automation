@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       actor but AshOban's jobs and the engine's signals by policy, so a tool for one could only
       fail; the rest are the engine's own reads and counts.
       `Effect`, `Branch`, `StepRun`'s writes, `DurableRecord`, `MemoryStat`, `RefusedStreak`,
-      `AnswerChange`, `StartCount`, `Arrival` and `GatheredEvent` are the engine's whole; `HubClaim` is the hub door's.
+      `AnswerChange`, `StartCount`, `Arrival`, `GuardCount` and `GatheredEvent` are the engine's whole; `HubClaim` is the hub door's.
     * **The reads across every site** (`read_any`, `every_site`, `engine_read`, the hub's
       `live`, `sign_in_with_api_key`, `get_by_subject`, `by_sign_in`, `of_people`, `by_pending`): the core's site check, a
       master's All sites rows and the jobs read through them; a master reads a site through the
@@ -259,6 +259,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     EvalSuite,
     Finding,
     GatheredEvent,
+    GuardCount,
+    GuardWriter,
     HubCall,
     HubClaim,
     HubClient,
@@ -413,6 +415,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Project.PeopleForm, "ProjectMember :add"},
     {MishkaAutomation.Template.Page.UseForm, "Workflow :create_from_template"},
     {MishkaAutomation.Triggers.TriggerForm, "Trigger :add and :edit"},
+    {MishkaAutomation.Triggers.DayLimitsForm, "Trigger :set_limits"},
     {MishkaAutomation.Workflow.Page.SettingsForm, "Workflow :update_settings"},
     {MishkaAutomation.Workflow.Page.LowerForm, "Workflow :lower_level"},
     {MishkaAutomation.Workflow.Page.PublishForm, "Workflow :go_live"},
@@ -523,6 +526,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {AnswerChange, :all, "the engine's note of a service that answers another way"},
           {StartCount, :all, "the engine's counts of the starts turned away or waited out"},
           {Arrival, :all, "the engine's count of what came to a workflow's door in a day"},
+          {GuardCount, :all, "the engine's count of the words from outside a door took in a day"},
           {GatheredEvent, :all,
            "the events that wait for one run, written and taken by the engine"},
           {HubOAuthCode, :all, @sign_in},
@@ -1102,7 +1106,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {Channel, [:destroy]},
     {ChannelAccount,
      [:connect, :check, :set_up, :next, :back, :listen, :start_over, :resume, :disconnect]},
-    {Trigger, [:new_secret, :trust, :untrust]},
+    {Trigger, [:new_secret, :trust, :untrust, :set_limits]},
+    {GuardWriter, [:add, :remove]},
+    {Run, [:let_begin]},
     {Project, [:destroy]},
     {KnowledgeMemory, [:destroy]},
     {KnowledgeNote, [:approve, :keep_mine]},
