@@ -101,7 +101,11 @@ defmodule MishkaAutomation.Triggers.Gather do
   @spec path() :: String.t()
   def path, do: @path
 
-  @doc "Makes this node's table; its owner is `MishkaAutomation.Triggers.TurnedAway`."
+  @doc """
+  Makes this node's table; its owner is `MishkaAutomation.Triggers.TurnedAway`. It is made for many
+  readers: once a trigger's inbox is full a call only reads it, and one that writes it writes a
+  database row too.
+  """
   @spec table() :: :ok
   def table do
     :ets.new(@table, [

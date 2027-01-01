@@ -218,6 +218,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
             type="button"
             phx-click={"#{@id}-body" |> Windows.send_typing() |> JS.push("not_now", target: @myself)}
             data-testid="builder-roll-back-cancel"
+            data-pb-cancel
             class="h-8 rounded-[9px] border border-(--pb-border) bg-(--pb-float) px-3 text-[11.5px] font-bold"
           >
             {gettext("Cancel")}

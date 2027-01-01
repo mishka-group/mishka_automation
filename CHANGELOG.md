@@ -4,6 +4,8 @@
 
 - Initial version
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
+  - Escape in the "Roll back" box of the editor's History closes that box alone, as Cancel does, and asks first once a
+    note is typed. Before, the whole of History closed. It needs the mishka_cms_builder after 0.0.6-alpha.4.
   - Each search for people finds them by the words of their name or address ("lena fischer"): who is told, who answers,
     who is asked instead, an alert, a budget, a role, the owner of a workflow. Before, some searched the address alone.
   - A loop set to fail the run after its last round says so on the canvas and in the Outline: "Redo, at most 3 runs,
