@@ -108,7 +108,10 @@ defmodule MishkaAutomationWeb.ComponentsTest do
     html = render_component(&C.level_pill/1, level: 2, show_rule: true)
 
     assert text(html, "[data-testid=level] > span:first-child") == "L2"
-    assert attr_of(html, "[data-testid=level]", "title") == ["Asks before outside actions"]
+
+    assert attr_of(html, "[data-testid=level]", "title") == [
+             "Asks before outside or permanent steps"
+           ]
   end
 
   test "a button with navigate is a link, without it a button that keeps phx-click" do

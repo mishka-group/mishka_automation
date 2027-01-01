@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.Spend.Words
+  alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Builder.Parts, as: BuilderParts
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
@@ -1612,6 +1613,16 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     }
   end
 
+  defp lower_words(%{site_id: site_id}) do
+    rule = Trust.rule(site_id)
+
+    gettext(
+      ".input {$row :number}\n.match $row\none {{It takes effect at once. To go up again it needs {$runs} runs at the lower level, the last one good.}}\n* {{It takes effect at once. To go up again it needs {$runs} runs at the lower level, the last {$row} in a row good.}}",
+      runs: rule.runs,
+      row: rule.in_a_row
+    )
+  end
+
   @doc "\"Lower the level of …\" (#56): the new level, one below the current by default, and why."
   attr(:workflow, :map, required: true)
   attr(:form_id, :string, required: true)
@@ -1625,7 +1636,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       id={@id}
       icon="shield"
       title={gettext("Lower the level of \"{$name}\"", name: @workflow.name)}
-      sub={gettext("It takes effect at once. Going up again needs evidence.")}
+      sub={lower_words(@workflow)}
       request_close={Windows.ask_close(@id)}
       class="sm:w-[min(640px,calc(100vw-48px))]"
     >
@@ -1675,7 +1686,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   @spec ask_defaults(map()) :: map()
   def ask_defaults(%{id: id, site_id: site_id} = workflow) do
     raisers =
-      MishkaAutomation.Workflow.Trust.raisers(site_id, workflow.project_id, workflow.level + 1)
+      Trust.raisers(site_id, workflow.project_id, workflow.level + 1)
 
     people = for person <- raisers, do: {raiser_label(person), person.id}
 
@@ -1693,7 +1704,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       )
 
   defp raiser_label(%{email: email} = person) do
-    case MishkaAutomation.Workflow.Trust.raiser?(person) do
+    case Trust.raiser?(person) do
       true ->
         gettext("{$name} · site owner", name: MishkaAutomation.People.display(email))
 
@@ -1725,7 +1736,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           n: @workflow.level + 1
         )
       }
-      sub={gettext("A person who may raise levels decides. The evidence goes with the request.")}
+      sub={gettext("A person who may raise levels decides. Its run numbers go with the request.")}
       request_close={Windows.ask_close(@id)}
       class="sm:w-[min(640px,calc(100vw-48px))]"
     >

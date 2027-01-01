@@ -756,6 +756,10 @@ defmodule MishkaAutomationWeb.UIAdapter do
   A field whose `ui` names `extra %{look: :pills}` is drawn as the design's segments instead
   (`MishkaAutomationWeb.Components.segmented/1`): one grey track, the chosen one white and
   raised, as Capture on the Knowledge page draws its four kinds.
+
+  An option's description may have more than one line, each drawn on its own. A field whose `ui` names
+  `extra %{help: fun}` has a help under its choices that opens on a press or a key, closed at first;
+  `fun` answers its `:title` and `:text`.
   """
   def segmented_control(%{extra: %{look: :pills}} = assigns) do
     assigns = choice_assigns(assigns)
@@ -794,7 +798,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
   end
 
   def segmented_control(assigns) do
-    assigns = choice_assigns(assigns)
+    assigns = assigns |> choice_assigns() |> assign(:help, choice_help(assigns))
 
     ~H"""
     <div class="@container">
@@ -835,15 +839,31 @@ defmodule MishkaAutomationWeb.UIAdapter do
           <span
             :if={option.description}
             data-role="gervaz-choice-description"
-            class="mt-0.5 block text-[11px] leading-[15px] font-medium text-[#6f6d68]"
+            class="mt-0.5 flex flex-col gap-1.5 text-[11px] leading-[15px] font-medium text-[#6f6d68]"
           >
-            {option.description}
+            <span :for={line <- String.split(option.description, "\n")} class="block">{line}</span>
           </span>
         </label>
       </div>
+      <details
+        :if={@help}
+        id={"#{@id}-help"}
+        phx-mounted={JS.ignore_attributes(["open"])}
+        class="mt-2"
+        data-testid="choice-help"
+      >
+        <summary class="inline-flex min-h-6 cursor-pointer items-center text-[11.5px] font-bold text-[#4f4bcc] max-[640px]:min-h-11">
+          {@help.title}
+        </summary>
+        <p class="m-0 mt-1 text-[11.5px] leading-[1.55] font-medium text-[#3a382f]">{@help.text}</p>
+      </details>
     </div>
     """
   end
+
+  # The help under a field's choices, given in words by its `ui` `extra %{help: fun}`.
+  defp choice_help(%{extra: %{help: help}}) when is_function(help, 0), do: help.()
+  defp choice_help(_assigns), do: nil
 
   @doc """
   A box of a `:multi_select` (its name ends in `[]`) as the design's chip: the person's name,

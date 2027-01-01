@@ -124,7 +124,7 @@ defmodule MishkaAutomation.Workflow.Definition do
       field :level, integer(),
         default: 1,
         derives: "validate(integer, min_len=1, max_len=4)",
-        doc: "The autonomy level, 1 (asks every time) to 4 (runs alone)."
+        doc: "The autonomy level, 1 (asks before every step) to 4 (runs alone)."
 
       field :max_run_seconds, integer(),
         derives: "validate(optional=[integer, min_len=0, max_len=2592000])",

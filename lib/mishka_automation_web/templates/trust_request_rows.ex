@@ -105,7 +105,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
         ]}>
           <span>{gettext("Workflow")}</span>
           <span>{gettext("Move")}</span>
-          <span>{gettext("Evidence")}</span>
+          <span>{gettext("Its runs")}</span>
           <span>{gettext("Status")}</span>
         </div>
 

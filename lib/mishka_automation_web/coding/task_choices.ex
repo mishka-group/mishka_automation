@@ -20,8 +20,10 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
   alias MishkaAutomation.Coding.Template.IssueToPr
   alias MishkaAutomation.{CodingMachine, CodingTask, Connection, Plugins}
   alias MishkaAutomation.Resources.Actions.Sign
+  alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Coding.MachineWords
   alias MishkaAutomationWeb.{Design, FormState, Pickers}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
 
   @anyone "any"
   @same "same"
@@ -108,16 +110,17 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
 
   @doc """
   The levels a new task may have: at 1 and 2 a person says yes before a pull request, and 3 and 4
-  are closed, since no coding task has earned them.
+  are closed, since no coding task has earned them, with what opens them on the form's site.
   """
-  @spec levels() :: [keyword()]
-  def levels do
+  @spec levels(map()) :: [keyword()]
+  def levels(state) do
+    rule = state |> Pickers.site_id() |> Trust.rule()
+
     for level <- Design.levels() do
       [
         value: to_string(level),
         label: gettext("Level {$level}", level: level),
-        description:
-          if(level <= 2, do: Design.level(level).rule, else: gettext("Needs evidence first")),
+        description: level |> WorkflowParts.opens(rule) |> List.first(Design.level(level).rule),
         disabled: level > 2
       ]
     end

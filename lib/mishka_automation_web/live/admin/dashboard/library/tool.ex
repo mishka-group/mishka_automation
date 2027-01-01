@@ -107,7 +107,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.{AsksWhen, Use}
   alias MishkaAutomationWeb.Bots.Words, as: BotWords
-  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter, Undo}
+  alias MishkaAutomationWeb.{Components, Design, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Hub.{ToolTry, Tried}
   alias MishkaAutomationWeb.Library.{Page, Parts, ToolChanges, ToolNeeds}
@@ -2482,14 +2482,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp step_beside(_name), do: nil
 
   defp levels(here, off?) do
-    rules = [
-      gettext("Asks every time"),
-      gettext("Asks before outside actions"),
-      gettext("Asks only when unsure"),
-      gettext("Runs alone, reports after")
-    ]
-
-    for {{rule, does}, n} <- Enum.with_index(Enum.zip(rules, here.levels), 1),
-        do: {gettext("Level {$n}", n: n), rule, mode((off? && :off) || does)}
+    for {does, n} <- Enum.with_index(here.levels, 1),
+        level = Design.level(n),
+        do: {level.label, level.rule, mode((off? && :off) || does)}
   end
 end

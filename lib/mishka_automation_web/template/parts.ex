@@ -97,7 +97,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
     """
   end
 
-  defp starts_at(1), do: gettext("Level 1, asks every time")
+  defp starts_at(1), do: gettext("Level 1, asks before every step")
 
   defp starts_at(_level),
     do: gettext("Level 2: its own approval step asks you before anything is saved or sent")

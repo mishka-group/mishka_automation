@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Workflow.Page.Lanes
+  alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomation.Workflow.Unreadable
   alias MishkaAutomationWeb.{Design, FormState, Live, Needs, Pickers, Routes}
   alias MishkaAutomationWeb.Run.{Costs, Words}
@@ -701,21 +702,77 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   end
 
   @doc """
-  The four levels as cards: a new workflow may start at 1 or 2, and 3 and 4 are shown closed,
-  since a workflow earns them with runs that finish well.
+  The four levels as cards: a new workflow may start at 1 or 2, and 3 and 4 are shown closed, with
+  what opens them on the site the form works in (`opens/2`), since a workflow earns them with runs
+  that finish well. Each says its rule and the level at work, a line each.
   """
-  @spec new_level_options() :: [keyword()]
-  def new_level_options do
-    for level <- 1..4 do
+  @spec new_level_options(map()) :: [keyword()]
+  def new_level_options(state) do
+    rule = state |> Pickers.site_id() |> Trust.rule()
+
+    for level <- Design.levels() do
+      %{label: label, rule: says, example: example} = Design.level(level)
+
       [
-        label: gettext("Level {$level}", level: level),
+        label: label,
         value: to_string(level),
-        description:
-          if(level <= 2, do: Design.level(level).rule, else: gettext("Needs evidence first")),
+        description: Enum.join([says | opens(level, rule)] ++ [example], "\n"),
         disabled: level > 2
       ]
     end
   end
+
+  @doc """
+  What opens a level that is shown closed, under the site's `rule`
+  (`MishkaAutomation.Workflow.Trust.rule/1`), as a list of one sentence; none for levels 1 and 2.
+  """
+  @spec opens(1..4, map()) :: [String.t()]
+  def opens(3, %{runs: runs, in_a_row: row}),
+    do: [
+      gettext(
+        ".input {$row :number}\n.match $row\none {{Opens after {$runs} runs at level 2, the last one good. Then a person says yes.}}\n* {{Opens after {$runs} runs at level 2, the last {$row} all good. Then a person says yes.}}",
+        runs: runs,
+        row: row
+      )
+    ]
+
+  def opens(4, %{runs: runs, in_a_row: row}),
+    do: [
+      gettext(
+        ".input {$row :number}\n.match $row\none {{Level 3 comes first. Then {$runs} more runs at level 3, the last one good, and a person says yes.}}\n* {{Level 3 comes first. Then {$runs} more runs at level 3, the last {$row} all good, and a person says yes.}}",
+        runs: runs,
+        row: row
+      )
+    ]
+
+  def opens(_open, _rule), do: []
+
+  @doc "The line under the level cards of a new workflow: when it may ask for more on the form's site."
+  @spec new_level_note(map()) :: String.t()
+  def new_level_note(state) do
+    rule = state |> Pickers.site_id() |> Trust.rule()
+
+    gettext(
+      ".input {$row :number}\n.match $row\none {{A new workflow starts at level 1 or 2. It can ask for the next level after {$runs} runs at its level over at least {$spread}, the last one good, and none failed in the last {$days}.}}\n* {{A new workflow starts at level 1 or 2. It can ask for the next level after {$runs} runs at its level over at least {$spread}, the last {$row} in a row good, and none failed in the last {$days}.}}",
+      runs: rule.runs,
+      row: rule.in_a_row,
+      spread: days(rule.spread_days),
+      days: days(rule.days)
+    )
+  end
+
+  defp days(n), do: MishkaAutomationWeb.Workflow.Tabs.Settings.duration(n * 86_400)
+
+  @doc "The help beside the level cards: what a good run is, and who says yes."
+  @spec level_help() :: %{title: String.t(), text: String.t()}
+  def level_help,
+    do: %{
+      title: gettext("What is a good run, and who says yes?"),
+      text:
+        gettext(
+          "A good run finished with no warning. Cancelled and test runs count for neither side. When the numbers are met the workflow may ask, and a person who may raise levels says yes and writes down a few checks. One level at a time. After publishing, a master or the site's owner can also use \"Raise anyway\" with a reason."
+        )
+    }
 
   @doc "How long a card waits: the site's default first (empty), then the workflow's own."
   @spec card_wait_options() :: [{String.t(), String.t()}]

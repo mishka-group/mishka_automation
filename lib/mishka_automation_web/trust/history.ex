@@ -87,7 +87,7 @@ defmodule MishkaAutomationWeb.Trust.History do
   def title(%{kind: :raised, anyway: anyway, from: from, level: level})
       when is_binary(anyway) and anyway != "",
       do:
-        gettext("Raised from level {$from} to level {$to} without full evidence",
+        gettext("Raised from level {$from} to level {$to} before its rule was met",
           from: from,
           to: level
         )
@@ -124,7 +124,7 @@ defmodule MishkaAutomationWeb.Trust.History do
 
   def note(%{kind: :raised, anyway: anyway} = entry, me)
       when is_binary(anyway) and anyway != "" do
-    gettext("Raised without full evidence: {$reason}. Not on record: {$lines}. By {$who}.",
+    gettext("Raised before its rule was met: {$reason}. Missing then: {$lines}. By {$who}.",
       reason: String.trim_trailing(anyway, "."),
       lines: missing_text(Map.get(entry, :evidence)),
       who: anyway_who(entry, me)
@@ -224,7 +224,7 @@ defmodule MishkaAutomationWeb.Trust.History do
   def workflow_name(%{workflow_name: name}) when is_binary(name), do: name
   def workflow_name(_entry), do: gettext("A workflow")
 
-  @doc ~s(What the evidence kept with a raise said, in a sentence; "No evidence was kept with it.")
+  @doc ~s(What the evidence kept with a raise said, in a sentence; "No numbers were kept with it.")
   @spec evidence_text(map() | nil) :: String.t()
   def evidence_text(%{"runs" => runs, "clean" => clean}) when is_integer(runs),
     do:
@@ -233,5 +233,5 @@ defmodule MishkaAutomationWeb.Trust.History do
         clean: clean
       )
 
-  def evidence_text(_evidence), do: gettext("No evidence was kept with it.")
+  def evidence_text(_evidence), do: gettext("No numbers were kept with it.")
 end

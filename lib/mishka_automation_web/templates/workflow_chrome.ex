@@ -367,7 +367,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
       </button>
       <span class="flex-auto"></span>
       <span class="text-[11.5px] font-semibold text-[#c9c7d1]">
-        {gettext("Raising a level always needs its evidence. Lowering is instant.")}
+        {gettext("Going up takes good runs and a person's yes. Lowering is instant.")}
       </span>
       <button
         type="button"

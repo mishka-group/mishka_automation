@@ -252,7 +252,7 @@ defmodule MishkaAutomation.Workflow.RaiseCeilingTest do
                )
 
       assert Exception.message(error) =~
-               "Only a master or the site's owner may raise a workflow without full evidence."
+               "Only a master or the site's owner may raise a workflow before its rule is met."
 
       assert fresh(ctx).level == 2
     end
