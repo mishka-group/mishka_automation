@@ -407,17 +407,17 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
       refute has_element?(view, "[data-testid=checks-new-pack-save]")
     end
 
-    test "on All sites one line says what is one site's, and Findings is there", ctx do
-      AdminSite.keep(ctx.master, AdminSite.all())
-      view = open(as(ctx.master))
-      assert has_element?(view, "[data-testid=checks-all-sites]")
-      assert shown(view) == ~w(loop needs)
-      view |> element("[data-testid=checks-pick-site] a") |> render_click()
-      assert view |> settled() |> shown() == ~w(loop needs findings)
-
-      for tab <- ~w(lessons prompts) do
+    test "on All sites every tab has the sections it has on a site, and a Site filter", ctx do
+      for tab <- ~w(checks findings lessons prompts) do
+        AdminSite.keep(ctx.master, ctx.site.id)
         view = open(as(ctx.master), Routes.checks_path(tab: tab))
-        assert has_element?(view, "[data-testid=checks-pick-site]")
+        refute has_element?(view, "[data-testid=checks-site]")
+        on_a_site = shown(view)
+
+        AdminSite.keep(ctx.master, AdminSite.all())
+        view = open(as(ctx.master), Routes.checks_path(tab: tab))
+        assert has_element?(view, "[data-testid=checks-site]")
+        assert shown(view) == on_a_site
       end
     end
   end

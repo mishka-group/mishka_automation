@@ -11,12 +11,15 @@ defmodule MishkaAutomationWeb.Checks.Find do
   hands what was typed on with `typed/2`, when it hears `{:checks_find, text}`. The box keeps what a
   person types; it is drawn anew only when the address says other words (Back, a link).
 
+  A box that finds a site (`:sites` in a pack's drawer, `:judges` among the rules for a judge) is no part of the
+  address: its section hears `{:checks_find_site, text}` or `{:checks_find_judge, text}`.
+
   `box/1` draws the box, `picks/1` the buttons ("+ Check") and, for the one that is pressed, its
   searchable picker: a press sends the section `pick` with the `key` of the address.
 
   ## Test ids
 
-  `checks-find-<packs|findings|lessons>`, `checks-pick-<key>`, `checks-picker`.
+  `checks-find-<packs|findings|lessons|prompts|sites|judges>`, `checks-pick-<key>`, `checks-picker`.
   """
 
   use Phoenix.Component
@@ -36,7 +39,7 @@ defmodule MishkaAutomationWeb.Checks.Find do
     case assigns do
       %{typed: ^q} -> assign(socket, :q, q)
       %{find_round: round} -> assign(socket, q: q, typed: q, find_round: round + 1)
-      _first -> assign(socket, q: q, typed: q, find_round: 0)
+      _first -> assign(socket, q: q, typed: q, find_round: System.unique_integer([:positive]))
     end
   end
 
@@ -62,8 +65,12 @@ defmodule MishkaAutomationWeb.Checks.Find do
     q |> String.downcase() |> String.split() |> Enum.all?(&String.contains?(text, &1))
   end
 
-  attr(:of, :atom, required: true, values: [:packs, :findings, :lessons])
-  attr(:q, :string, required: true)
+  attr(:of, :atom,
+    required: true,
+    values: [:packs, :findings, :lessons, :prompts, :sites, :judges]
+  )
+
+  attr(:q, :any, required: true)
   attr(:round, :integer, required: true)
   attr(:user, :map, required: true)
 

@@ -9,7 +9,10 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
   marked answers for, how many good ones it accepted and how many bad ones it caught, and what it still
   needs before its word may stop anything (`MishkaAutomation.Evals.Bench`).
 
-  A section of the tab Checks (`MishkaAutomationWeb.Checks.Section`), one site's own. "Change"
+  For a master who shows every site it has one row a site with who writes and who judges there, ten at a time and
+  searched by their names, each with its own "Change"; the name of a site keeps the tab to it, where the rest stands.
+
+  A section of the tab Checks (`MishkaAutomationWeb.Checks.Section`). "Change"
   (`MishkaAutomation.Evals.Page.JudgeForm`) shows for a person who may set both the models and Automation's
   settings.
 
@@ -18,7 +21,8 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
   `checks-judge`, `checks-judge-writer`, `checks-judge-model`, `checks-judge-change`,
   `checks-judge-read` (one a rule, `data-state` `counts` or `warns`) with `checks-judge-mark`, `checks-judge-apart` (one a
   marked answer the judge read otherwise, for who holds all of Automation), `checks-judge-suite`,
-  `checks-judge-window`, `checks-judge-save`, `checks-judge-error`.
+  `checks-judge-window`, `checks-judge-save`, `checks-judge-error`; for every site each `checks-judge-site`
+  (`data-site`) with `checks-judge-site-open` and `checks-judge-change`, and `checks-judge-more`.
   """
 
   use Phoenix.LiveComponent
@@ -27,30 +31,44 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
   alias MishkaAutomation.Evals.Bench
   alias MishkaAutomation.Evals.Page.JudgeForm
   alias MishkaAutomation.Evals.Record
-  alias MishkaAutomation.Meanwhile
+  alias MishkaAutomation.{Meanwhile, Scope}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.Checks.Section
+  alias MishkaAutomationWeb.Checks.{Find, Section}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Knowledge.Words, as: Knowledge
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Layouts.SiteSwitcher
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
   @window "checks-judge-window"
   @shown 4
   @apart 3
+  # How many sites are shown at once.
+  @sites 10
 
   @impl true
-  def mount(socket),
-    do: {:ok, assign(socket, bench: nil, failed?: false, refresh_due: nil, form: nil, round: 0)}
+  def mount(socket) do
+    {:ok,
+     assign(socket,
+       bench: nil,
+       every: nil,
+       most: @sites,
+       words: nil,
+       find_round: System.unique_integer([:positive]),
+       failed?: false,
+       refresh_due: nil,
+       form: nil,
+       setter: nil,
+       round: 0
+     )}
+  end
 
   @doc "The topics that move it: the site's evals and its models' jobs."
   @spec topics(String.t()) :: [String.t()]
   def topics(site_id), do: Topics.evals(site_id) ++ ["automation:model_job:#{site_id}:created"]
-
-  @doc "A judge is one site's."
-  @spec one_site?() :: true
-  def one_site?, do: true
 
   @impl true
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
@@ -82,10 +100,25 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
     end
   end
 
-  defp read(%{assigns: %{context: %{site_id: site_id}}}), do: fn -> Bench.of(site_id) end
+  defp read(%{assigns: %{context: %{site_id: nil, actor: actor}, most: most, words: words}}) do
+    fn ->
+      term = words || ""
+      ids = SiteSwitcher.search_ids(term, actor, Routes.checks_path())
+      page = SiteSwitcher.page(term, nil, 0, most, ids)
+      set = page.sites |> Enum.map(& &1.id) |> Bench.across()
+
+      sites =
+        for %{id: id, name: name} <- page.sites, do: Map.merge(set[id], %{id: id, name: name})
+
+      %{every: %{sites: sites, more?: page.more?}}
+    end
+  end
+
+  defp read(%{assigns: %{context: %{site_id: site_id}}}),
+    do: fn -> %{bench: Bench.of(site_id)} end
 
   defp heard(%{assigns: %{context: %{site_id: site_id}}} = socket, {:moved, topics}) do
-    case Section.moved?(topics, topics(site_id)) do
+    case Section.moved?(topics, &topics/1, site_id) do
       true -> Refresh.refresh(socket, &read/1)
       false -> socket
     end
@@ -99,6 +132,12 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
     socket |> assign(form: nil) |> Refresh.refresh(&read/1, now: true)
   end
 
+  defp heard(%{assigns: %{every: %{}}} = socket, {:checks_find_judge, text}) do
+    socket
+    |> assign(words: Helpers.search_text(text), most: @sites)
+    |> Refresh.refresh(&read/1, now: true)
+  end
+
   defp heard(socket, {:form_cancelled, JudgeForm}) do
     Section.window(:close, @window)
     assign(socket, form: nil)
@@ -107,15 +146,15 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
   defp heard(socket, _message), do: socket
 
   @impl true
-  def handle_async(:refresh, {:ok, bench}, socket) do
-    new_socket = socket |> assign(bench: bench, failed?: false) |> Refresh.refreshed(&read/1)
+  def handle_async(:refresh, {:ok, read}, socket) do
+    new_socket = socket |> assign(read) |> assign(failed?: false) |> Refresh.refreshed(&read/1)
     {:noreply, new_socket}
   end
 
   def handle_async(:refresh, {:exit, _reason}, socket) do
     new_socket =
       socket
-      |> assign(failed?: is_nil(socket.assigns.bench))
+      |> assign(failed?: is_nil(socket.assigns.bench) and is_nil(socket.assigns.every))
       |> Refresh.refreshed(&read/1)
 
     {:noreply, new_socket}
@@ -127,9 +166,31 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
     {:noreply, new_socket}
   end
 
-  def handle_event("judge_change", _params, %{assigns: %{may?: true, bench: %{}}} = socket) do
-    %{bench: bench, context: %{site_id: site_id}, round: round} = socket.assigns
+  def handle_event("more", _params, socket),
+    do: {:noreply, socket |> update(:most, &(&1 + @sites)) |> Refresh.refresh(&read/1, now: true)}
 
+  def handle_event("judge_change", _params, %{assigns: %{may?: true, bench: %{}}} = socket) do
+    %{bench: bench, context: %{site_id: site_id, actor: actor}} = socket.assigns
+    {:noreply, change(socket, bench, site_id, actor)}
+  end
+
+  # On the row's own site, with its rules read now.
+  def handle_event(
+        "judge_change",
+        %{"site" => site},
+        %{assigns: %{may?: true, every: %{}}} = socket
+      ) do
+    site_id = Helpers.uuid(site)
+
+    case Scope.at(socket.assigns.context.actor, site_id) do
+      nil -> {:noreply, socket}
+      there -> {:noreply, change(socket, Bench.of(site_id), site_id, there)}
+    end
+  end
+
+  def handle_event("judge_change", _params, socket), do: {:noreply, socket}
+
+  defp change(%{assigns: %{round: round}} = socket, bench, site_id, actor) do
     kept = JudgeForm.kept(bench.judge_id, bench.fallback_id, bench.rules)
 
     form =
@@ -139,10 +200,8 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
       })
 
     Section.window(:open, @window)
-    {:noreply, assign(socket, form: form, round: round + 1)}
+    assign(socket, form: form, setter: actor, round: round + 1)
   end
-
-  def handle_event("judge_change", _params, socket), do: {:noreply, socket}
 
   @impl true
   def render(assigns) do
@@ -170,7 +229,19 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
           target={@myself}
           testid="checks-judge-error"
         />
-        <div :if={!@failed?} aria-busy={is_nil(@bench) && "true"}>
+        <.sites
+          :if={!@failed? and @context.all_sites}
+          every={@every}
+          words={@words}
+          round={@find_round}
+          context={@context}
+          may?={@may?}
+          myself={@myself}
+        />
+        <div
+          :if={!@failed? and !@context.all_sites}
+          aria-busy={is_nil(@bench) && "true"}
+        >
           <div class="mt-3.5 grid grid-cols-[minmax(0,1fr)_34px_minmax(0,1fr)] items-center gap-2">
             <.model
               label={gettext("Writer")}
@@ -277,7 +348,7 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
         id={@window}
         icon="spark"
         title={gettext("Rules for a judge")}
-        sub={gettext("Who judges, and from when its word counts.")}
+        sub={judges_for(@setter, @context)}
         request_close={Windows.ask_close(@window)}
         class="sm:w-[min(700px,calc(100vw-48px))]"
       >
@@ -285,7 +356,7 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
           module={MishkaGervaz.Form.Web.Live}
           id={"checks-judge-form-#{@round}"}
           resource={JudgeForm}
-          current_user={@context.actor}
+          current_user={@setter}
           submit={:external}
           notify_dirty
           defaults={@form}
@@ -308,6 +379,88 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
           </Components.action_button>
         </:footer>
       </UIAdapter.window>
+    </div>
+    """
+  end
+
+  defp judges_for(%{site_id: site_id}, %{site_id: site_id}),
+    do: gettext("Who judges, and from when its word counts.")
+
+  defp judges_for(%{site_id: site_id}, _every_site),
+    do:
+      gettext("Who judges on {$site}, and from when its word counts.",
+        site: Knowledge.site_name(site_id)
+      )
+
+  attr(:every, :any, required: true, doc: "the sites, nil while they are read")
+  attr(:words, :string, default: nil)
+  attr(:round, :integer, required: true)
+  attr(:context, :map, required: true)
+  attr(:may?, :boolean, required: true)
+  attr(:myself, :any, required: true)
+
+  # Who writes and who judges on each site.
+  defp sites(assigns) do
+    ~H"""
+    <div class="mt-3" aria-busy={is_nil(@every) && "true"}>
+      <Find.box
+        :if={@words || (@every && @every.more?)}
+        of={:judges}
+        q={@words}
+        round={@round}
+        user={@context.actor}
+      />
+      <span :if={is_nil(@every)} class="mk-late mk-skel block h-24 rounded-lg"></span>
+      <p
+        :if={@every && @every.sites == []}
+        class="m-0 mt-2 text-[12.5px] font-medium text-[#5c5a54]"
+      >
+        {gettext("No site has \"{$words}\" in its name.", words: @words || "")}
+      </p>
+      <ul :if={@every} class="m-0 flex list-none flex-col p-0">
+        <li
+          :for={site <- @every.sites}
+          class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-[#f0efea] py-2.5 first:border-t-0"
+          data-testid="checks-judge-site"
+          data-site={site.id}
+        >
+          <span class="min-w-0 flex-[1_1_180px]">
+            <.link
+              patch={Section.path(@context, %{"site" => site.id})}
+              title={gettext("Show this site alone, with how far its judge may be trusted")}
+              class="inline-flex max-w-full text-[13px] font-bold text-[#17161a] no-underline hover:underline max-[640px]:min-h-11 max-[640px]:items-center"
+              data-testid="checks-judge-site-open"
+            >
+              <span class="truncate">{site.name}</span>
+            </.link>
+            <span class="block text-[11.5px] font-medium text-[#6f6d68] [overflow-wrap:anywhere]">
+              {gettext("Writer: {$writer} · Judge: {$judge}",
+                writer: site.writer || gettext("Not set"),
+                judge: site.judge || gettext("Not set")
+              )}
+            </span>
+          </span>
+          <Components.action_button
+            :if={@may?}
+            phx-click="judge_change"
+            phx-value-site={site.id}
+            phx-target={@myself}
+            aria-label={gettext("Change the judge of {$site}", site: site.name)}
+            data-testid="checks-judge-change"
+          >
+            {(site.judge && gettext("Change")) || gettext("Set a judge")}
+          </Components.action_button>
+        </li>
+      </ul>
+      <Components.action_button
+        :if={@every && @every.more?}
+        class="mt-2"
+        phx-click="more"
+        phx-target={@myself}
+        data-testid="checks-judge-more"
+      >
+        {gettext("Show more sites")}
+      </Components.action_button>
     </div>
     """
   end

@@ -16,7 +16,15 @@ defmodule MishkaAutomation.Helpers.FormSite do
     * a master a page or the hub hands as one site's admin
       (`MishkaCmsCore.Accounts.AdminSite.acting/2`) saves for that site;
     * a master on All sites saves for every site (`nil`), or for the tenant they name.
+
+  A form that makes something has the site as a field instead (`MishkaAutomation.Helpers.SiteField`), and is
+  saved as who the person is there (`there/2`).
   """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias Ash.Error.Changes.InvalidAttribute
+  alias MishkaAutomation.Scope
 
   @doc """
   The site `actor` saves for under `tenant`, or `:error` when `actor` may not act there.
@@ -31,4 +39,19 @@ defmodule MishkaAutomation.Helpers.FormSite do
   def of(site_id, %{site_id: site_id}), do: {:ok, site_id}
   def of(tenant, %{site_id: nil}) when is_binary(tenant), do: {:ok, tenant}
   def of(_tenant, _actor), do: :error
+
+  @doc "Who `actor` is on the site the form was saved for: the one that was picked or handed, or their own."
+  @spec there(Ash.Changeset.t(), map()) :: {:ok, map()} | {:error, Ash.Error.t()}
+  def there(changeset, actor) do
+    site_id = Ash.Changeset.get_attribute(changeset, :site_id) || actor.site_id
+
+    case Scope.at(actor, site_id) do
+      nil ->
+        {:error,
+         InvalidAttribute.exception(field: :site_id, message: dgettext("errors", "Pick a site."))}
+
+      there ->
+        {:ok, there}
+    end
+  end
 end

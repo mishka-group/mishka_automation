@@ -13,20 +13,22 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm do
   (`MishkaCmsCoreWeb.Forms.GuardedKeys`). No command is typed here: a verifier, which runs something
   real, comes from a plugin, and the kind is offered once one is there.
 
-  Its window hands `packs` (`{name, key}`) in the defaults. Saved through `MishkaAutomation.CheckPack
-  :add_check` as the person.
+  Its window hands the site and its `packs` (`{name, key}`) in the defaults. A master who shows every site
+  picks the site first (`MishkaAutomation.Helpers.SiteField`), and the packs are read then. Saved through
+  `MishkaAutomation.CheckPack :add_check` as the person.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.StepChecks
+  alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Evals.Page.{PackCheckForm, RuleRows}
   alias MishkaAutomation.Evals.Profile
-  alias MishkaAutomation.Helpers.AsIs
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Helpers.{AsIs, SiteField}
+  alias MishkaAutomation.{Plugins, Scope}
   alias MishkaAutomation.StepType.Condition
-  alias MishkaAutomationWeb.FormState
+  alias MishkaAutomationWeb.{FormState, Pickers}
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
   mishka_gervaz do
@@ -49,8 +51,24 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm do
       end
 
       fields do
+        field :site_id, :relation do
+          resource MishkaCmsCore.Runtime.Site
+          restricted true
+          show_on :create
+          readonly &SiteField.handed?/1
+          display_field :name
+          search_field :name
+          mode :search
+
+          ui do
+            span 2
+            label &SiteField.label/0
+          end
+        end
+
         field :pack, :select do
           required true
+          depends_on :site_id
           options &PackCheckForm.packs/1
 
           ui do
@@ -179,13 +197,28 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm do
 
     create :save do
       description "Adds the check the form says to its pack through `CheckPack :add_check`, as the person."
-      accept [:pack, :name, :kind, :check, :path, :value, :options, :timeout, :from, :when_fails]
+
+      accept [
+        :site_id,
+        :pack,
+        :name,
+        :kind,
+        :check,
+        :path,
+        :value,
+        :options,
+        :timeout,
+        :from,
+        :when_fails
+      ]
+
       manual __MODULE__.Save
     end
   end
 
   attributes do
     uuid_primary_key :id
+    attribute :site_id, :uuid, public?: true
     attribute :pack, :string, public?: true, allow_nil?: false
     attribute :name, :string, public?: true, constraints: [max_length: 60]
 
@@ -204,9 +237,18 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm do
     attribute :kept, :term, public?: true
   end
 
-  @doc "The packs of the site the window opened on."
+  @doc "The packs of the form's site: those its window handed, or one read of the site a master picked, and none before."
   @spec packs(map()) :: [{String.t(), String.t()}]
-  def packs(state), do: Map.get(state.defaults || %{}, :packs, [])
+  def packs(%{defaults: %{packs: packs}}) when is_list(packs), do: packs
+
+  def packs(state) do
+    with site_id when is_binary(site_id) <- Pickers.site_id(state),
+         %{} <- Scope.at(state.current_user, site_id) do
+      for pack <- Packs.all(site_id), do: {pack.name, pack.key}
+    else
+      _no_site -> []
+    end
+  end
 
   @doc "The kinds of check, one that no plugin brings yet not to be picked."
   @spec kinds() :: [keyword()]
@@ -335,8 +377,8 @@ end
 
 defmodule MishkaAutomation.Evals.Page.PackCheckForm.Save do
   @moduledoc """
-  Saves `MishkaAutomation.Evals.Page.PackCheckForm` through `MishkaAutomation.CheckPack :add_check`
-  (`:master_add_check`), as the person on the page; the site's row of a plugin's pack is made the
+  Saves `MishkaAutomation.Evals.Page.PackCheckForm` through `MishkaAutomation.CheckPack :add_check`, as the
+  person on the page, on the site of the form; the site's row of a plugin's pack is made the
   first time.
   """
 
@@ -347,6 +389,7 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm.Save do
   alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.Evals.{Judged, Packs}
   alias MishkaAutomation.Evals.Page.RuleRows
+  alias MishkaAutomation.Helpers.FormSite
   alias MishkaAutomation.{Plugins, Scope}
 
   @impl true
@@ -354,8 +397,9 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm.Save do
     typed = &Changeset.get_attribute(changeset, &1)
 
     with :ok <- said(typed),
-         {:ok, pack} <- Packs.row(typed.(:pack), actor),
-         {:ok, saved} <- Scope.update(pack, :add_check, %{check: check(typed)}, actor) do
+         {:ok, there} <- FormSite.there(changeset, actor),
+         {:ok, pack} <- Packs.row(typed.(:pack), there),
+         {:ok, saved} <- Scope.update(pack, :add_check, %{check: check(typed)}, there) do
       {:ok,
        struct(changeset.resource, %{id: saved.id, kept: %{pack: saved, name: typed.(:name)}})}
     end

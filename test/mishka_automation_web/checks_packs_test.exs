@@ -326,6 +326,7 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
                  :options,
                  :pack,
                  :path,
+                 :site_id,
                  :timeout,
                  :value,
                  :when_fails
@@ -398,19 +399,15 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
       assert ChecksWords.when_fails(:rule, "ask") == "A person is asked"
     end
 
-    test "on All sites no pack is there, and its head buttons open nothing", ctx do
+    test "on All sites both head buttons open their window, which asks for the site", ctx do
       AdminSite.keep(ctx.master, AdminSite.all())
-      view = page(ctx.master_conn)
-      refute has_element?(view, "[data-testid=checks-packs]")
 
-      for key <- ["new_pack", "new_check"],
-          do:
-            assert(
-              has_element?(view, "[data-testid='checks-head-automation.checks.#{key}'][disabled]")
-            )
-
-      render_click(view, "head", %{"key" => "automation.checks.new_pack"})
-      refute view |> settled() |> has_element?("[data-testid=checks-new-pack-save]")
+      for {key, save} <- [{"new_pack", "pack"}, {"new_check", "check"}] do
+        view = page(ctx.master_conn)
+        press(view, "checks-head-automation.checks.#{key}")
+        assert has_element?(view, "[data-testid=checks-new-#{save}-save]")
+        assert has_element?(view, "[id^='search-select-checks-packs-form-'][id$='site_id']")
+      end
     end
 
     test "who only reads the page changes no pack", ctx do
@@ -656,12 +653,13 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
       assert has_element?(view, "[data-testid=checks-check-drawer]")
       assert has_element?(view, "[data-testid=checks-check-finding]", finding.said)
 
-      # A master on All sites has no pack to open, so these two are words there.
+      # A master on All sites comes to the check as the finding's own site has it.
       AdminSite.keep(ctx.master, AdminSite.all())
       view = page(ctx.master_conn, tab: "findings", finding: finding.id)
-      assert has_element?(view, "[data-testid=checks-finding-drawer]", finding.check_name)
-      refute has_element?(view, to.("check"))
-      refute has_element?(view, to.("pack"))
+      assert has_element?(view, to.("pack"))
+      view |> element(to.("check")) |> render_click()
+      assert assert_patch(view) =~ "at=#{ctx.site.id}"
+      assert view |> settled() |> has_element?("[data-testid=checks-check-drawer]")
     end
 
     test "one of a security check asks a second person, who finds it in Decisions", ctx do

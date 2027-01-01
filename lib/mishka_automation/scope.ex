@@ -22,12 +22,38 @@ defmodule MishkaAutomation.Scope do
       Scope.update(workflow, :pause, %{reason: "Redesign"}, actor)
       Scope.destroy(workflow, :destroy, actor)
       Scope.create(MishkaAutomation.Workflow, :duplicate, %{workflow_id: id}, actor, site_id)
+
+  A page that shows a master every site acts on the site of the row that was pressed: `at/2` is who
+  they are there, and `everywhere/1` reads one record whatever site the page has in its head.
   """
+
+  alias MishkaCmsCore.Accounts.AdminSite
 
   @doc "Whether `actor` is a master: a user of no site."
   @spec master?(map() | nil) :: boolean()
   def master?(%{site_id: nil}), do: true
   def master?(_actor), do: false
+
+  @doc """
+  Who `actor` is on the site `site_id`: a master as that site's admin
+  (`MishkaCmsCore.Accounts.AdminSite.acting/2`), anybody else themselves on their own site. Nil where they
+  have no say, which reads as a record that is not there. No query.
+  """
+  @spec at(map() | nil, String.t() | nil) :: map() | nil
+  def at(%{site_id: site_id} = actor, site_id) when is_binary(site_id), do: actor
+
+  def at(actor, site_id) when is_binary(site_id),
+    do: if(AdminSite.master?(actor), do: AdminSite.acting(actor, site_id))
+
+  def at(_actor, _every_site), do: nil
+
+  @doc """
+  `actor` as who reads one record by its id, whatever site is picked: a master as one on All sites,
+  anybody else themselves.
+  """
+  @spec everywhere(map()) :: map()
+  def everywhere(actor),
+    do: if(AdminSite.master?(actor), do: %{actor | site_id: nil}, else: actor)
 
   @doc "The twin of `action` that `actor` runs: `:master_<action>` for a master, else `action`."
   @spec action(map() | nil, atom()) :: atom()

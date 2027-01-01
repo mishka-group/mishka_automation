@@ -79,6 +79,13 @@ defmodule MishkaAutomation.CheckPack do
                  required?: false
     end
 
+    read :master_read do
+      description "What every site changed on its packs of checks: a master on All sites."
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      pagination keyset?: true, offset?: true, required?: false
+    end
+
     create :make do
       description "Makes a pack of checks of the site, empty: its checks are added with `add_check`."
       accept @said

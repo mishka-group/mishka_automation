@@ -8,12 +8,15 @@ defmodule MishkaAutomationWeb.Checks.EvalSet do
   starts a run of every suite of the site (`MishkaAutomation.EvalFullRun :start`), as "Run every suite"
   on Evals does. While one goes on it says how far it is and leads to Evals.
 
-  It is pale with its reason on All sites and on a site with no example to run, and not drawn for a
+  For a master who shows every site the press opens a window that asks for the site
+  (`MishkaAutomation.Evals.Page.FullRunForm`).
+
+  It is pale with its reason on a site with no example to run, and not drawn for a
   person who may not start a run or while Evals is switched off (`MishkaAutomation.Settings.Features`).
   Two reads off the paint, again when a full run changes. It speaks with the page as a section does
   (`MishkaAutomationWeb.Checks.Section`).
 
-  Its test id is `checks-eval-set`.
+  Its test ids are `checks-eval-set` and, in the window, `checks-eval-set-save`.
   """
 
   use Phoenix.LiveComponent
@@ -21,20 +24,24 @@ defmodule MishkaAutomationWeb.Checks.EvalSet do
 
   alias MishkaAutomation.{EvalFullRun, Scope}
   alias MishkaAutomation.Evals.{FullRuns, Overview}
+  alias MishkaAutomation.Evals.Page.FullRunForm
   alias MishkaAutomation.Settings.Features
-  alias MishkaAutomationWeb.Checks.Section
+  alias MishkaAutomationWeb.Checks.{FormWindow, Section}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Evals.{Parts, Words}
+  alias MishkaAutomationWeb.Knowledge.Words, as: Knowledge
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaGervaz.Toast
 
+  @window "checks-eval-set-window"
+
   @doc "What it hears beside the page's own topics: a run of every suite that changed."
-  @spec topics(String.t() | nil) :: [String.t()]
-  def topics(nil), do: []
+  @spec topics(String.t()) :: [String.t()]
   def topics(site_id), do: ["automation:eval_full_run:#{site_id}:changed"]
 
   @impl true
-  def mount(socket), do: {:ok, assign(socket, full: nil, count: nil, refresh_due: nil)}
+  def mount(socket),
+    do: {:ok, assign(socket, full: nil, count: nil, refresh_due: nil, window: nil)}
 
   @impl true
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
@@ -64,7 +71,7 @@ defmodule MishkaAutomationWeb.Checks.EvalSet do
   ## What it hears
 
   defp heard(%{assigns: %{started?: true}} = socket, {:moved, topics}) do
-    case Section.moved?(topics, topics(socket.assigns.context.site_id)) do
+    case Section.moved?(topics, &topics/1, socket.assigns.context.site_id) do
       true -> refresh(socket)
       false -> socket
     end
@@ -76,10 +83,7 @@ defmodule MishkaAutomationWeb.Checks.EvalSet do
   defp heard(%{assigns: %{context: context}} = socket, {:answer, "eval_set", _params}) do
     case Scope.create(EvalFullRun, :start, %{}, context.actor, context.site_id) do
       {:ok, _full} ->
-        Toast.send_toast(:ok, gettext("The eval set runs now."),
-          navigate: Routes.evals_path(),
-          link_label: gettext("Follow it")
-        )
+        runs(gettext("The eval set runs now."))
 
       {:error, _error} ->
         Toast.send_toast(:warn, gettext("It could not start. Try again."))
@@ -88,7 +92,20 @@ defmodule MishkaAutomationWeb.Checks.EvalSet do
     refresh(socket)
   end
 
+  defp heard(socket, {:form_saved, :create, %FullRunForm{site_id: site_id}}) do
+    Section.window(:close, @window)
+    runs(gettext("The eval set of {$site} runs now.", site: Knowledge.site_name(site_id)))
+    assign(socket, :window, nil)
+  end
+
   defp heard(socket, _message), do: socket
+
+  defp runs(text),
+    do:
+      Toast.send_toast(:ok, text,
+        navigate: Routes.evals_path(),
+        link_label: gettext("Follow it")
+      )
 
   @impl true
   def handle_event("run", _params, %{assigns: %{full: %{state: :running}}} = socket) do
@@ -98,6 +115,11 @@ defmodule MishkaAutomationWeb.Checks.EvalSet do
     )
 
     {:noreply, socket}
+  end
+
+  def handle_event("run", _params, %{assigns: %{may?: true, context: %{site_id: nil}}} = socket) do
+    Section.window(:open, @window)
+    {:noreply, assign(socket, :window, System.unique_integer([:positive]))}
   end
 
   def handle_event("run", _params, %{assigns: %{may?: true, count: %{cases: cases}}} = socket)
@@ -137,7 +159,8 @@ defmodule MishkaAutomationWeb.Checks.EvalSet do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :cannot, cannot(assigns))
+    every? = is_nil(assigns.context.site_id)
+    assigns = assign(assigns, cannot: cannot(assigns), every?: every?, id_of_window: @window)
 
     ~H"""
     <span id={@id} class="contents">
@@ -148,22 +171,33 @@ defmodule MishkaAutomationWeb.Checks.EvalSet do
           icon_size={13}
           phx-click="run"
           phx-target={@myself}
-          disabled={!running?(@full) and (is_nil(@count) or is_binary(@cannot))}
+          disabled={!@every? and !running?(@full) and (is_nil(@count) or is_binary(@cannot))}
           class="h-10! max-[640px]:h-11!"
           data-testid="checks-eval-set"
         >
           {text(@full)}
         </Components.action_button>
       </span>
+      <FormWindow.window
+        :if={@window}
+        id={@id_of_window}
+        form={"checks-eval-set-form-#{@window}"}
+        user={@context.actor}
+        resource={FullRunForm}
+        icon="play"
+        title={gettext("Run the eval set")}
+        sub={gettext("Every suite of one site, one after the other.")}
+        width="sm:w-[min(520px,calc(100vw-48px))]"
+        note={gettext("It costs what the models cost. Follow it on Evals.")}
+        submit={gettext("Run them")}
+        save="checks-eval-set-save"
+      />
     </span>
     """
   end
 
   defp running?(%{state: :running}), do: true
   defp running?(_over), do: false
-
-  defp cannot(%{context: %{site_id: nil}}),
-    do: gettext("Pick a site in the head to run its suites")
 
   defp cannot(%{count: %{cases: 0}}), do: gettext("No suite has a case to run")
   defp cannot(_ready), do: nil

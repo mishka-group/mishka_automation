@@ -18,8 +18,9 @@ defmodule MishkaAutomation.Learning.LessonPick do
 
   require Ash.Query
 
-  alias MishkaAutomation.{KnowledgeNote, Workflow}
   alias MishkaAutomation.Learning.{Effect, Lessons}
+  alias MishkaAutomation.Workflow
+  alias MishkaAutomationWeb.Knowledge.Words
 
   @typedoc "What a list is kept to. A part that is nil or not there keeps it to nothing."
   @type kept :: %{
@@ -77,19 +78,28 @@ defmodule MishkaAutomation.Learning.LessonPick do
     end
   end
 
-  @doc "The workflows or the steps the lessons of `tab` come from, `{name, value}` each, as `actor` reads them. Two reads."
+  @doc "The workflows or the steps the lessons of `tab` come from, `{name, value}` each, as `actor` reads them, with the site of each for a master on All sites. Two reads."
   @spec choices(:workflow | :step, Lessons.tab(), map()) :: [{String.t(), String.t()}]
   def choices(:workflow, tab, actor) do
-    for %{about_workflow: %{id: id, name: name}} <- sources([:about_workflow_id], tab, actor),
-        do: {name, id}
+    for %{about_workflow: %{id: id, name: name}, site_id: site_id} <-
+          sources([:about_workflow_id], tab, actor),
+        do: {at_site(name, site_id, actor), id}
   end
 
   def choices(:step, tab, actor) do
-    for %{about_workflow: %{id: id} = workflow, about_step_id: step_id} <-
+    for %{about_workflow: %{id: id} = workflow, about_step_id: step_id, site_id: site_id} <-
           sources([:about_workflow_id, :about_step_id], tab, actor),
-        is_binary(step_id),
-        do: {"#{step_name(workflow, step_id) || step_id} · #{workflow.name}", step(id, step_id)}
+        is_binary(step_id) do
+      name = "#{step_name(workflow, step_id) || step_id} · #{workflow.name}"
+      {at_site(name, site_id, actor), step(id, step_id)}
+    end
   end
+
+  # Workflows of two sites may have one name.
+  defp at_site(name, site_id, %{site_id: nil}),
+    do: [name, Words.site_name(site_id)] |> Enum.filter(& &1) |> Enum.join(" · ")
+
+  defp at_site(name, _their_own, _actor), do: name
 
   @doc "The name of a step in its workflow's draft, nil when it is not there."
   @spec step_name(map() | nil, String.t()) :: String.t() | nil
@@ -98,10 +108,10 @@ defmodule MishkaAutomation.Learning.LessonPick do
 
   def step_name(_workflow, _step_id), do: nil
 
-  defp sources(fields, tab, %{site_id: site_id} = actor) do
-    KnowledgeNote
-    |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
-    |> Ash.Query.filter(kind == :lesson and not is_nil(about_workflow_id))
+  defp sources(fields, tab, actor) do
+    actor
+    |> Lessons.read()
+    |> Ash.Query.filter(not is_nil(about_workflow_id))
     |> Lessons.on(tab)
     |> Ash.Query.distinct(fields)
     |> Ash.Query.select([:id, :site_id | fields])
@@ -148,9 +158,9 @@ defmodule MishkaAutomation.Learning.LessonPick do
 
   # Whether a lesson got worse is counted from the answers, so it is asked of the active ones first.
   defp worse(%{site_id: site_id} = actor) do
-    KnowledgeNote
-    |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
-    |> Ash.Query.filter(kind == :lesson and not is_nil(about_ask_id))
+    actor
+    |> Lessons.read()
+    |> Ash.Query.filter(not is_nil(about_ask_id))
     |> Lessons.on(:active)
     |> Ash.Query.select([:id, :site_id, :about_ask_id, :about_workflow_id, :active_since])
     |> Ash.Query.sort(active_since: :desc_nils_last, id: :desc)

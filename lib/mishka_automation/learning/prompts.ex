@@ -34,6 +34,7 @@ defmodule MishkaAutomation.Learning.Prompts do
   require Ash.Sort
 
   alias MishkaAutomation.Evals.{Month, Provide, Publish, Trial}
+  alias MishkaAutomation.Helpers.{Reads, Value}
 
   alias MishkaAutomation.{
     EvalCandidate,
@@ -41,6 +42,7 @@ defmodule MishkaAutomation.Learning.Prompts do
     Plugins,
     PromptShadow,
     Run,
+    Scope,
     Version,
     VersionShare,
     Workflow
@@ -57,13 +59,16 @@ defmodule MishkaAutomation.Learning.Prompts do
   @back 200
   @texts ~w(instructions prompt question)
 
-  @typedoc "A step that asks a model; `id` names it in the page's address."
+  @typedoc "A step that asks a model; `id` names it in the page's address, `number` is the live version's."
   @type prompt :: %{
           id: String.t(),
           step: String.t(),
           workflow: String.t(),
           workflow_id: String.t(),
-          step_id: String.t()
+          step_id: String.t(),
+          site_id: String.t(),
+          number: pos_integer(),
+          published_at: DateTime.t() | nil
         }
 
   @typedoc "What a version changed against the one before it: the lines its words gained (`:ins`) and lost (`:del`), and the settings beside them by their label."
@@ -93,18 +98,82 @@ defmodule MishkaAutomation.Learning.Prompts do
   workflow, those of the workflow published last first, of the newest #{@most} workflows. One query.
   """
   @spec prompts(map()) :: [prompt()]
-  def prompts(%{site_id: site_id} = actor) when is_binary(site_id) do
-    live =
-      Version
-      |> Ash.Query.select([:id])
-      |> Ash.Query.calculate(:asking, :map, asking(Provide.step_types()))
+  def prompts(%{site_id: site_id} = actor) when is_binary(site_id),
+    do: Workflow |> asked(actor) |> newest(@most, 0)
 
+  @doc """
+  The prompts of every site, for a master on All sites: those of the page `page` of `size` workflows, the one
+  published last first, that have each word of `q` in their name or in the name of a step, and how many
+  workflows there are. Two queries.
+  """
+  @spec every(map(), String.t() | nil, pos_integer(), pos_integer()) ::
+          {[prompt()], non_neg_integer()}
+  def every(%{site_id: nil} = actor, q, page, size) do
+    found = Workflow |> Reads.every_site() |> asked(actor) |> Reads.words(q, &named/2)
+    {newest(found, size, (page - 1) * size), Ash.count!(found)}
+  end
+
+  @doc "Who `actor` is on the site of the prompt `id`, whatever site a master picked; nil for one they can't read. One query for a master, none for anybody else."
+  @spec there(String.t(), map()) :: map() | nil
+  def there(id, actor) do
+    case {Scope.everywhere(actor), id} do
+      {%{site_id: nil} = everyone, <<workflow_id::binary-size(36), ":", _step::binary>>} ->
+        with {:ok, workflow_id} <- Ecto.UUID.cast(workflow_id),
+             %{site_id: site_id} <- of_any_site(workflow_id, everyone) do
+          Scope.at(actor, site_id)
+        else
+          _gone -> nil
+        end
+
+      {%{site_id: nil}, _other_words} ->
+        nil
+
+      _of_a_site ->
+        actor
+    end
+  end
+
+  defp of_any_site(id, everyone) do
     Workflow
+    |> Reads.every_site()
+    |> Ash.Query.for_read(:read, %{}, actor: everyone)
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.select([:id, :site_id])
+    |> Ash.read_one!()
+  end
+
+  # The workflows whose live version asks a model.
+  defp asked(workflows, %{site_id: site_id} = actor) do
+    workflows
     |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
     |> Ash.Query.filter(listed and state != :archived and live_version.ai_step_count > 0)
-    |> Ash.Query.select([:id, :name])
+  end
+
+  defp named(word, query) do
+    like = "%" <> Value.escape_like(word) <> "%"
+
+    Ash.Query.filter(
+      query,
+      ilike(name, ^like) or
+        fragment(
+          "EXISTS (SELECT 1 FROM jsonb_array_elements(?->'steps') AS step WHERE step->>'name' ILIKE ?)",
+          live_version.definition,
+          ^like
+        )
+    )
+  end
+
+  defp newest(workflows, limit, offset) do
+    live =
+      Version
+      |> Ash.Query.select([:id, :number, :published_at])
+      |> Ash.Query.calculate(:asking, :map, asking(Provide.step_types()))
+
+    workflows
+    |> Ash.Query.select([:id, :name, :site_id])
     |> Ash.Query.sort([{Ash.Sort.expr_sort(live_version.published_at), :desc}, id: :asc])
-    |> Ash.Query.limit(@most)
+    |> Ash.Query.limit(limit)
+    |> Ash.Query.offset(offset)
     |> Ash.Query.load(live_version: live)
     |> Ash.read!()
     |> Enum.flat_map(&steps/1)
@@ -127,7 +196,10 @@ defmodule MishkaAutomation.Learning.Prompts do
         step: step["name"] || step["id"],
         workflow: workflow.name,
         workflow_id: workflow.id,
-        step_id: step["id"]
+        step_id: step["id"],
+        site_id: workflow.site_id,
+        number: live.number,
+        published_at: live.published_at
       }
     end
   end

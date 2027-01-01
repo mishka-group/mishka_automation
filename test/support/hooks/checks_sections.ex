@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Test.Hooks.ChecksSection do
   defp moved(_socket, :all), do: "everything"
 
   defp moved(%{assigns: %{context: %{site_id: site_id}}}, topics),
-    do: if(Section.moved?(topics, topics(site_id)), do: "mine", else: "other")
+    do: if(Section.moved?(topics, &topics/1, site_id), do: "mine", else: "other")
 
   defp heard(socket, text), do: update(socket, :heard, &(&1 ++ [text]))
 
