@@ -367,7 +367,8 @@ defmodule MishkaAutomation.Workflow.ArchivedTest do
     refute read(conn, path) =~ "always on"
 
     MishkaAutomation.unarchive_workflow!(archived, ctx.opts)
-    assert read(conn, path) =~ "always on"
+    # Restored it is paused, until a person resumes it.
+    assert read(conn, path) =~ "paused: it starts nothing"
   end
 
   test "a press on a page that was open when it was archived says why it did nothing", ctx do
