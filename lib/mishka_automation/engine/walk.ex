@@ -332,7 +332,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
     {way, state} = way_now(state, step, facts, answer, {visit, resume})
 
-    {way, reply} = replied(way, state, step, %{facts: facts, given: given, unread: unread})
+    {way, reply} = replied(way, state, step, %{facts: facts, given: given})
 
     way =
       way

@@ -13,10 +13,8 @@ defmodule MishkaAutomation.Channels.Reply do
     2. it is text: no button, and no longer than the rule's `letters` or one message of the platform;
     3. a link in it leads to one of the site's own hosts, unless the rule's `links` is `any`;
     4. nothing it was made from is more than whoever asked may read (`MishkaAutomation.Channels.Asker`);
-    5. it was made from no other words from outside the site than the message that asked
-       (`MishkaAutomation.Guard.Words`), unless a person vouched for them;
-    6. the run answered by itself fewer times than the rule's `a_run`;
-    7. no plugin on `"automation:channel:reply"` holds it.
+    5. the run answered by itself fewer times than the rule's `a_run`;
+    6. no plugin on `"automation:channel:reply"` holds it.
 
   A workflow's answer is the step "Send a message to a channel" with the chat that started the run
   (`of_step/3`), at level 2 or higher. A bot's is asked with `way/3` before it is sent.
@@ -42,7 +40,6 @@ defmodule MishkaAutomation.Channels.Reply do
   alias MishkaAutomation.{ChannelRoom, Events, StepRun}
   alias MishkaAutomation.Channels.{Accounts, Asker, Marks, Rules}
   alias MishkaAutomation.Engine.{Hooks, Origin}
-  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.StepType.SendMessage
   alias MishkaAutomation.StepType.SendMessage.Room
 
@@ -62,14 +59,12 @@ defmodule MishkaAutomation.Channels.Reply do
 
   @typedoc """
   What asked for the answer: the run, how often it `answered` by itself before, whether it `read_more?`
-  than whoever asked may, whether `other_words?` from outside the site are in it than the message that asked, and the
-  `writer` a plugin is told of.
+  than whoever asked may, and the `writer` a plugin is told of.
   """
   @type asked :: %{
           optional(:run_id) => String.t() | nil,
           optional(:answered) => non_neg_integer(),
           optional(:read_more?) => boolean(),
-          optional(:other_words?) => boolean(),
           optional(:writer) => map()
         }
 
@@ -114,8 +109,11 @@ defmodule MishkaAutomation.Channels.Reply do
       rules.links == "site" and leaves?(answer.text, room.site_id) ->
         {:ask, gettext("This answer waits because it has a link that leaves the site.")}
 
-      why = made_from(asked) ->
-        {:ask, why}
+      asked[:read_more?] == true ->
+        {:ask,
+         gettext(
+           "This answer waits because it was made from something that whoever asked may not read."
+         )}
 
       (asked[:answered] || 0) >= rules.a_run ->
         {:ask,
@@ -127,20 +125,6 @@ defmodule MishkaAutomation.Channels.Reply do
         :alone
     end
   end
-
-  defp made_from(%{read_more?: true}),
-    do:
-      gettext(
-        "This answer waits because it was made from something that whoever asked may not read."
-      )
-
-  defp made_from(%{other_words?: true}),
-    do:
-      gettext(
-        "This answer waits because it was made from other words from outside the site, not only from what was asked."
-      )
-
-  defp made_from(_asked), do: nil
 
   defp longest(account) do
     case Accounts.platform(account) do
@@ -202,15 +186,14 @@ defmodule MishkaAutomation.Channels.Reply do
   @doc """
   How the step `step` of `run` answers the chat that started it, before the level gate is asked: nil when
   it is no such answer, and the gate decides. `at` holds what the engine knows of the step: its `level`,
-  its `facts` (`MishkaAutomation.Trust.Gate.of/2`), the run's data it is `given`, the run's `steps`
-  by their id, and the marks of words from outside it read that nobody vouched for (`unread`).
+  its `facts` (`MishkaAutomation.Trust.Gate.of/2`), the run's data it is `given`, and the run's `steps`
+  by their id.
   """
   @spec of_step(map(), map(), %{
           :level => 1..4,
           :facts => map(),
           :given => map(),
           :steps => %{String.t() => map()},
-          optional(:unread) => [Words.mark()],
           optional(atom()) => term()
         }) :: way() | nil
   def of_step(%{started_by_kind: :chat} = run, %{"type" => @send} = step, at) do
@@ -247,7 +230,6 @@ defmodule MishkaAutomation.Channels.Reply do
       run_id: run.id,
       answered: Enum.count(done, &(&1.type == @send and &1.level_gate == :alone)),
       read_more?: Asker.read_more?(asker, {done, at.steps, run.site_id}),
-      other_words?: (at[:unread] || []) -- input_marks(run) != [],
       writer: %{
         name: run.input["from"],
         external_id: run.input["from_id"],
@@ -255,7 +237,4 @@ defmodule MishkaAutomation.Channels.Reply do
       }
     }
   end
-
-  defp input_marks(%{data: %{"touched" => %{"input" => marks}}}), do: marks
-  defp input_marks(_run), do: []
 end

@@ -57,8 +57,8 @@ clean while `steps.read.output.summary` is not.
 ## What follows
 
 - **A chat message is such a text, and its run reads for whoever wrote it** (ADR 0090): a guest as a visitor, a linked
-  person in a private chat as themselves. Its answer in that chat is the one step that may go out by itself, since it
-  goes back to whose words they are, and only while no other words from outside are in it.
+  person in a private chat as themselves. Its answer in that chat is the one exception to the floor: inside the limits
+  of ADR 0090 it goes out by itself, whatever door its words came through.
 - **A bot's wake is a run like any other.** What a chat, a signal from outside or a workflow with such words gave it
   starts it with the mark, so its tools ask, and it reads what a visitor may unless a chat asked. What it read from
   outside on its own way stays with its work and goes on with its answer to the workflow that waits for it.

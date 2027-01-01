@@ -96,8 +96,7 @@
     such words asks before each tool that changes something or reaches outside, whatever the tool's rule, and when they
     started the run it reads only what a signed-out visitor of the site may.
   - A bot holds to the same: a message of a chat, and a signal or a workflow that brings such words, start its work with
-    them. An answer in the chat that asked waits for a person when other words from outside are in it, such as a page that
-    was fetched.
+    them. An answer in the chat that asked still goes out by itself inside that chat's rules.
   - The Audit says when a step gives words from outside to an agent with tools, and when a workflow that runs in memory would
     send them on.
   - Classify and Extract read words from outside by themselves with more care: an answer that does not fit is asked for once
