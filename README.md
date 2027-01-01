@@ -57,22 +57,29 @@ no place of a step that does work. Settings, Limits has the numbers:
 | Model calls at once on a site | 20 | the site, or All sites |
 | Model calls at once on each server | 50 | All sites, a master |
 
-**How many a server carries.** A call that is out takes up to 4 MB of memory and no database connection, but each
-turn of an agent asks the database about 160 things around it. So go by the database's `pool_size`: 10 calls a connection
-run well (100 with a pool of 10), and the page warns past 20. For more, raise `pool_size` too. The new limit
-holds at once, on every server.
+**How many a server carries.** As shipped 50, and a site 20: leave it so on a small server. Count 10 calls for each
+connection of the database's `pool_size` (100 with a pool of 10), and about 5 MB of memory for each (3 to 4.5 measured):
+50 calls are 0.25 GB, 100 are 0.5 GB, 500 are 2.5 GB. Settings warns past 20 a connection; for more, raise `pool_size` too.
+The new limit holds at once, on every server.
 
-**Many at the same moment,** as after a deploy, begin one after another: twice `pool_size` a second, so pages and
-other runs stay fast. An agent alone never waits. A developer may set another number:
+**Agents no longer hold back other runs:** beside 500 agents on one server a run of one step took 0.15 s at most, on a quiet
+machine. On a machine whose processor is already full every run is slow, with or without agents.
+
+**Many at the same moment,** as after a deploy, begin one after another: 20 turns a second with a pool of 10, two for each
+connection. Counted in any one second 21 to 27 begin, 29 on a busy machine. The last of 500 begins within 30 seconds, and 99 in
+100 of them are out together. That is meant: it keeps the pages and other runs fast. An agent alone never waits. A
+developer may set another number:
 
 ```elixir
 config :mishka_automation, engine: [call_starts_per_second: 40]
 ```
 
-**At a deploy** a model call gets all the time Oban gives its jobs, less two seconds, to answer. One that is cut
-is asked again by the next server, and the run says so ([docs/when-a-step-runs-twice.md](docs/when-a-step-runs-twice.md)).
+**At a deploy with one server** nothing runs while it stops, up to 13 seconds when calls are out: a call gets all the time
+Oban gives its jobs, less two seconds, to answer. One that is cut is asked again and may be paid twice, and the run says so on that
+turn. Two servers that take turns, or a longer grace, avoid it
+([docs/when-a-step-runs-twice.md](docs/when-a-step-runs-twice.md)).
 
-**A model server of your own, inside your network,** answers at most 8 calls of a server at a time, whatever the limits say
+**A model server of your own, inside your network,** carries 8 calls of a server at once for now, whatever the limits say
 ([#429](https://github.com/mishka-group/mishka_automation/issues/429)). A public provider has no such bound.
 
 See `MishkaAutomation.Engine`, "Queues".

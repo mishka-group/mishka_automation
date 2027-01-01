@@ -933,7 +933,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         label: gettext_noop("Model calls at once on each server"),
         note:
           gettext(
-            "of every site together, 4 MB of memory each. Advised here: {$advised}, ten for each database connection; above {$most} they wait for the database",
+            "of every site together, about 5 MB of memory each. Advised here: {$advised}, ten for each database connection; above {$most} they wait for the database",
             advised: CallCap.advised(),
             most: CallCap.most()
           ),

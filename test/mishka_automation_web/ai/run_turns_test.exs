@@ -125,12 +125,12 @@ defmodule MishkaAutomationWeb.AI.RunTurnsTest do
 
     AIStandIn.release(first)
     assert_receive {:ai_stand_in_held, _port, second}
-    assert has_element?(view, waiting, words("Turn 2: waiting for the model"))
+    assert view |> settled() |> has_element?(waiting, words("Turn 2: waiting for the model"))
     assert has_element?(view, "[data-testid=run-turn-call]", "hub_test:project:read")
 
     AIStandIn.release(second)
     Task.await(jobs)
-    assert render(view) =~ "Read them."
+    assert view |> settled() |> render() =~ "Read them."
     refute has_element?(view, waiting)
   end
 

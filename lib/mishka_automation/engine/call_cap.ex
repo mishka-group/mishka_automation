@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Engine.CallCap do
   server (`"setting:updated"`), and each minute, since a queue that was started again has its first limit
   again. A lower limit cuts no call: the jobs over it end, and none begins until there is room.
 
-  Each call out holds about 4 MB, and a turn of an agent asks the database about 160 times, so what a server
+  Each call out holds 3 to 4.5 MB, and a turn of an agent asks the database about 160 times, so what a server
   carries follows from its pool (`MishkaAutomation.Settings.Defaults.connections/0`): `advised/0` is ten calls
   for each connection, and past `most/0`, twenty, the calls wait for the database and no longer for the model.
   """
