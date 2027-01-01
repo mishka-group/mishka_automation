@@ -165,6 +165,12 @@ defmodule MishkaAutomation.People.CmsAccess do
     end
   end
 
+  @doc "The id of the CMS permission that gives all of Automation, nil when the CMS has none."
+  @spec all_permission_id() :: String.t() | nil
+  def all_permission_id do
+    with %{id: id} <- permission(@all), do: id
+  end
+
   defp permission(name) do
     Permission
     |> Ash.Query.filter(name == ^name)

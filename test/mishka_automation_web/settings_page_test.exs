@@ -1332,6 +1332,19 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
   defp as(user), do: log_in(build_conn_for_host(), user)
 
+  # What the full admins' "Users" button asks of the CMS's Users page.
+  defp full_admins_address(view) do
+    [href] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=settings-role-owner-users]")
+      |> LazyHTML.attribute("href")
+
+    assert %{path: "/admin/dashboard/account/users", query: query} = URI.parse(href)
+    URI.decode_query(query)
+  end
+
   defp person!(ctx, names), do: create_user_with_permissions!(names, site_id: ctx.site.id)
 
   defp granter!(ctx),
@@ -1745,10 +1758,10 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       assert has_element?(view, "[data-testid=settings-role-owner]", "3")
 
-      assert has_element?(
-               view,
-               ~s([data-testid=settings-role-owner-users][href="/admin/dashboard/account/users"])
-             )
+      assert full_admins_address(view) == %{
+               "users_filter_holds" => MishkaAutomation.People.CmsAccess.all_permission_id(),
+               "users_filter_site_id" => ctx.site.id
+             }
 
       view |> element("[data-testid=settings-role-runner-edit]") |> render_click()
       assert has_element?(view, "[data-testid=settings-role-window-elsewhere]", "May raise")
@@ -1758,6 +1771,21 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
                "[data-testid=settings-role-window-elsewhere] [title='admin:dashboard:automation:settings']",
                words("Automation settings")
              )
+    end
+
+    test "on All sites the full admins are the masters, and Users opens those alone", ctx do
+      create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+      masters = MishkaAutomation.Settings.Roles.holders("admin:dashboard:automation:*", :masters)
+
+      every = open(ctx.conn, @path <> "?section=who")
+
+      assert has_element?(every, "[data-testid=settings-role-owner]", "#{masters.count}")
+      assert has_element?(every, "[data-testid=settings-role-owner]", "Masters with every part")
+      assert full_admins_address(every)["users_filter_site_id"] == "__nil__"
+      assert MishkaAutomationWeb.Settings.Roles.people(nil)["owner"] == masters.count
+
+      assert masters.count <
+               MishkaAutomation.Settings.Roles.holders("admin:dashboard:automation:*", nil).count
     end
 
     test "a role's window saves what the policies read", ctx do
