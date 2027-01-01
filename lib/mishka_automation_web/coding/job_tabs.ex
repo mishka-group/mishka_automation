@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
   ## Test ids
 
   `job-log`, `job-work`, `job-work-link`, `job-copy-branch`, `job-handed-in`, `job-file`, `job-facts`,
-  `job-machine`, `job-skill`, `job-maker`, `job-workspace`, `job-host`, `job-talk`, `job-said` (with `data-side`),
+  `job-machine`, `job-skill`, `job-lesson`, `job-lessons-all`, `job-maker`, `job-workspace`, `job-host`, `job-talk`, `job-said` (with `data-side`),
   `job-earlier`, `job-say`, `job-say-send`, `job-say-note`, `job-requests`, `job-request`,
   `job-no-requests`.
   """
@@ -26,8 +26,11 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
   alias MishkaAutomationWeb.{Components, Design, PersonLink, Routes}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
+  alias Phoenix.LiveView.JS
 
   @form "job-say-"
+  # The lessons the Overview shows before "Show all".
+  @first 10
 
   @doc "What the ids of the form under the conversation start with."
   @spec form() :: String.t()
@@ -56,7 +59,7 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
         <.work task={@record} />
       </div>
       <div class="flex min-w-0 flex-col gap-4">
-        <.facts task={@record} viewer={@context.actor} />
+        <.facts task={@record} viewer={@context.actor} lessons={@context.job.lessons} />
         <.workspace :if={@record.repository} task={@record} />
       </div>
     </div>
@@ -149,8 +152,11 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
 
   attr(:task, :map, required: true)
   attr(:viewer, :map, required: true)
+  attr(:lessons, :list, required: true)
 
   defp facts(assigns) do
+    assigns = assign(assigns, :first, @first)
+
     ~H"""
     <Components.block title={gettext("Facts")} testid="job-facts">
       <div class="px-5 pb-3.5">
@@ -167,6 +173,23 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
           >
             {gettext("{$skill}, version {$number}", skill: skill.title, number: skill.version)}
           </.link>
+        </.fact>
+        <.fact :if={@lessons != []} name={gettext("Lessons")}>
+          <.lesson :for={lesson <- Enum.take(@lessons, @first)} lesson={lesson} />
+          <div :if={length(@lessons) > @first}>
+            <div id="job-lessons-rest" class="hidden">
+              <.lesson :for={lesson <- Enum.drop(@lessons, @first)} lesson={lesson} />
+            </div>
+            <button
+              id="job-lessons-all"
+              type="button"
+              class="mt-1 cursor-pointer border-0 bg-transparent p-0 text-[12px] font-bold text-[#4f4bcc]"
+              phx-click={JS.show(to: "#job-lessons-rest") |> JS.hide(to: "#job-lessons-all")}
+              data-testid="job-lessons-all"
+            >
+              {gettext("Show all {$count}", count: length(@lessons))}
+            </button>
+          </div>
         </.fact>
         <.fact name={gettext("Runs on")}>
           <.link
@@ -206,6 +229,36 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
     </Components.block>
     """
   end
+
+  attr(:lesson, :map, required: true)
+
+  defp lesson(assigns) do
+    ~H"""
+    <div class="mb-1 last:mb-0" data-testid="job-lesson">
+      <.link
+        navigate={Routes.knowledge_note_path(@lesson.note_id)}
+        class="line-clamp-2 text-[#4f4bcc] no-underline"
+      >
+        {@lesson.text}
+      </.link>
+      <span class="font-medium text-[#6f6d68]">{given(@lesson)}</span>
+    </div>
+    """
+  end
+
+  defp given(%{version: version, reach: reach, sent?: sent?}) do
+    said = gettext("Version {$number}, {$place}.", number: version, place: reached(reach))
+
+    if sent?,
+      do: said,
+      else: said <> " " <> gettext("It was retired or moved since, so its agent is not told it.")
+  end
+
+  defp reached(:step), do: gettext("this step")
+  defp reached(:workflow), do: gettext("this workflow")
+  defp reached(:repository), do: gettext("this repository")
+  defp reached(:project), do: gettext("this project")
+  defp reached(_site), do: gettext("the whole site")
 
   defp maker(%{run_id: id}) when is_binary(id), do: gettext("A workflow, by itself")
   defp maker(_task), do: gettext("Somebody who is gone")

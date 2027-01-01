@@ -18,6 +18,9 @@ defmodule MishkaAutomation.Coding.Step.Session do
       too. Keys and passwords in them are hidden;
     * `skills`: skills of the site's Library, by name, whose rules the agent follows
       (`MishkaAutomation.Coding.Tasks.Skills`): the versions that are live when the run starts;
+    * `lessons`: whether it is told the approved lessons of this step, its workflow, its repository, its project and
+      the site (`MishkaAutomation.Coding.Tasks.Lessons`): on as shipped. They are read when the task is made and when
+      a later round asks anew;
     * `fields`: the values its answer must have (`MishkaAutomation.Schema`). An answer that does not
       fit goes back to the agent, `rounds` times at most;
     * `repository`: the code it works on, with the `connection` that reaches it. The site names a branch
@@ -71,6 +74,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
   alias MishkaAutomation.Coding.Step.{Choices, Job, SessionCard, SessionSetup}
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Evals.Packs
+  alias MishkaAutomation.Learning.LessonReach
   alias MishkaAutomation.StepType.{Helpers, Made}
   alias MishkaAutomation.Tools.Handed
   alias MishkaAutomationWeb.Routes
@@ -133,6 +137,11 @@ defmodule MishkaAutomation.Coding.Step.Session do
         default: [],
         derives: "sanitize(uniq) validate(list, max_len=20, each=[string, max_len=120])",
         doc: "The skills of the Library its agent follows, by name."
+
+      field :lessons, boolean(),
+        default: true,
+        derives: "validate(boolean)",
+        doc: "Whether its agent is told the approved lessons in its reach."
 
       field :connection, String.t(),
         derives: "sanitize(trim) validate(optional=[string, max_len=40])",
@@ -312,6 +321,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
       input: gettext("Values it works with"),
       fields: gettext("The fields of its answer"),
       skills: gettext("Skills"),
+      lessons: gettext("Read approved lessons"),
       connection: gettext("Connection"),
       repository: gettext("Repository"),
       from: gettext("Starts from the branch"),
@@ -423,8 +433,11 @@ defmodule MishkaAutomation.Coding.Step.Session do
          {:ok, task} <-
            settings |> work(data, context) |> chosen_over(chosen) |> Job.open(context, opts) do
       case Job.stand(task, settings.hours) do
-        {:over, task, outcome} -> {:ok, %{outcome: outcome, output: handed_on(task)}}
-        {:waits, wait} -> {:ok, %{wait: %{outside: wait}}}
+        {:over, task, outcome} ->
+          {:ok, %{outcome: outcome, output: handed_on(task), log: learned(task)}}
+
+        {:waits, wait} ->
+          {:ok, %{wait: %{outside: wait}, log: learned(task)}}
       end
     else
       # The machine the step names takes no work of it, so its path for nobody there is taken at once.
@@ -432,6 +445,24 @@ defmodule MishkaAutomation.Coding.Step.Session do
       refused -> refused
     end
   end
+
+  # Said where the lessons were read, as the task was made or asked anew, and not when the step looks again.
+  defp learned(%{__metadata__: %{lessons: %{read: read, left: left} = found}} = task)
+       when read != [] or left != [] do
+    counted =
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{Its agent is told 1 approved lesson.}}\n* {{Its agent is told {$count} approved lessons.}}"
+        ),
+        count: length(read)
+      )
+
+    message = [counted, LessonReach.left_out(found)] |> Enum.reject(&is_nil/1) |> Enum.join(" ")
+    [%{key: "lessons:#{task.id}:#{task.visit}", level: "info", message: message}]
+  end
+
+  defp learned(_looked_again), do: []
 
   defp nothing(why),
     do: %{"answer" => "", "output" => %{}, "files" => [], "rounds" => 0, "why" => why}
@@ -476,6 +507,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
       body: String.slice(body, 0, 50_000),
       input: input(settings.input, data),
       skills: settings.skills,
+      lessons: settings.lessons != false,
       output_shape: Job.shape(settings.fields),
       agent: if(settings.machine in [nil, ""], do: settings.agent),
       rounds: settings.rounds,
