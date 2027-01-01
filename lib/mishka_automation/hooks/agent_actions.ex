@@ -804,6 +804,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :for_step,
              :for_eval,
              :next_round,
+             :holding_skill,
              :drop,
              :given,
              :tell_step,

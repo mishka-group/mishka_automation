@@ -35,7 +35,7 @@ defmodule MishkaAutomation.SkillUse do
     "admin:dashboard:automation:library",
     "admin:api:automation:library"
   ]
-  @system [:record, :counts]
+  @system [:record, :file_read, :counts]
 
   postgres do
     table "mishka_automation_skill_uses"
@@ -91,6 +91,21 @@ defmodule MishkaAutomation.SkillUse do
       upsert_fields [:version, :state, :files_read, :tokens]
       upsert_condition expr(upsert_conflict(:tokens) > tokens)
     end
+
+    update :file_read do
+      description "Adds one file of the skill that was read, once, with its tokens: a coding agent's own, which reads them one by one."
+      accept []
+      argument :path, :string, allow_nil?: false
+      argument :more, :integer, allow_nil?: false
+      change filter(expr(fragment("NOT (? = ANY(?))", ^arg(:path), files_read)))
+
+      change atomic_update(
+               :files_read,
+               expr(fragment("array_append(?, ?)", files_read, ^arg(:path)))
+             )
+
+      change atomic_update(:tokens, expr(tokens + ^arg(:more)))
+    end
   end
 
   policies do
@@ -117,6 +132,7 @@ defmodule MishkaAutomation.SkillUse do
     prefix "automation:skill_use"
 
     publish :record, [[nil, :site_id], "recorded"]
+    publish :file_read, [[nil, :site_id], "recorded"]
   end
 
   multitenancy do

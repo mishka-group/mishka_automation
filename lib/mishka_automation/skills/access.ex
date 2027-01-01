@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Skills.Access do
   name it. Every one of the site is the default; else those of the projects it names, or those its
   owner owns. A global skill reads the same on each site, and a plugin's is everybody's.
 
-  It holds where a skill is picked and where a workflow is published, never in a run: a workflow
+  It holds where a skill is picked, where a workflow is published and where a person makes a coding task
+  (`kept_from/3`), never in a run: a workflow
   whose live version names the skill goes on using it, and its Audit says so. `shut/3` tells the
   two apart.
   """
@@ -69,6 +70,14 @@ defmodule MishkaAutomation.Skills.Access do
       kept -> refused(named, kept, workflow(workflow_id, site_id, viewer))
     end
   end
+
+  @doc """
+  The titles of the skills `slugs` that work of `of` on `site_id` may not start to use: a coding task a
+  person makes, which has no live version that names one already. One query, none for `[]`.
+  """
+  @spec kept_from([String.t()], String.t(), of()) :: [String.t()]
+  def kept_from(slugs, site_id, of),
+    do: for({_slug, skill} <- kept(site_id, slugs), not open?(skill, of), do: skill.title)
 
   defp named(%{"settings" => %{"skills" => slugs}}) when is_list(slugs), do: slugs
   defp named(_step), do: []
