@@ -12,7 +12,9 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
   messages One run hands to the open tab (`heard:`), so a kept turn appears as it is saved and
   the text of the turn the model is writing grows as it arrives. It reads the turns once when
   the tab opens or its step changes, as the person who looks (their site's turns only), and
-  never again for a message it heard.
+  never again for a message it heard. A turn whose model is asked says so with the seconds that took so far
+  (it looks at the clock once a second while it does), and one whose call was cut off says that
+  (`MishkaAutomation.AI.StepType.Agent.Asked`).
 
   A call the CMS kept a receipt of (#341) says what it found (`MishkaAutomationWeb.Run.ReceiptLine`),
   read with the turns in one query more, only when a call names one, and again when that receipt is
@@ -29,7 +31,7 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
   require Ash.Query
 
   alias MishkaAutomation.{AgentTurn, Receipt, Receipts, RunEvent, Topics}
-  alias MishkaAutomation.AI.StepType.Agent.LeftOut
+  alias MishkaAutomation.AI.StepType.Agent.{Asked, LeftOut}
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Components
@@ -45,12 +47,17 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
        read_for: nil,
        followed: nil,
        left_out: nil,
-       told_for: nil
+       told_for: nil,
+       now: DateTime.utc_now(),
+       ticks?: false
      )}
   end
 
   @impl true
-  def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
+  def update(%{heard: message}, socket), do: {:ok, socket |> heard(message) |> ticks()}
+
+  def update(%{tick: now}, socket),
+    do: {:ok, socket |> assign(now: now, ticks?: false) |> ticks()}
 
   def update(assigns, socket) do
     new_socket =
@@ -59,9 +66,29 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
       |> follow()
       |> read()
       |> told()
+      |> ticks()
 
     {:ok, new_socket}
   end
+
+  # A second later, while a model is asked.
+  defp ticks(%{assigns: %{ticks?: false, id: id} = assigns} = socket) do
+    case connected?(socket) and Enum.any?(assigns.turns, &calling?(&1, assigns.record.step)) do
+      true ->
+        now = DateTime.utc_now()
+        send_update_after(__MODULE__, [id: id, tick: DateTime.add(now, 1)], 1_000)
+        assign(socket, now: now, ticks?: true)
+
+      false ->
+        socket
+    end
+  end
+
+  defp ticks(socket), do: socket
+
+  # A mark its step left behind is no call that is out.
+  defp calling?(%{state: :calling}, step), do: stands(step) == :running
+  defp calling?(_kept, _step), do: false
 
   @doc "Whether One run of `context` shows the tab: its run has an agent step."
   @spec shown?(map()) :: boolean()
@@ -157,6 +184,13 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
   defp visit(%{step_run: %{visit: visit}}), do: visit
   defp visit(_step), do: 1
 
+  # The mark of a call that ended with no turn went.
+  defp heard(socket, %Phoenix.Socket.Broadcast{
+         event: "take_back",
+         payload: %{data: %AgentTurn{id: id}}
+       }),
+       do: update(socket, :turns, fn turns -> Enum.reject(turns, &(&1.id == id)) end)
+
   defp heard(socket, %Phoenix.Socket.Broadcast{payload: %{data: %AgentTurn{} = turn}}) do
     case mine?(socket, turn.step_id, turn.visit) do
       true ->
@@ -228,13 +262,23 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
       </p>
       <ol class="m-0 flex list-none flex-col gap-2.5 p-0">
         <li
-          :for={turn <- @turns}
+          :for={turn <- Enum.reject(@turns, &(&1.state in [:calling, :cut]))}
           id={"run-turn-#{turn.turn}"}
           class="rounded-xl border border-[#f0efea] bg-[#faf9f6] p-3"
           data-testid="run-turn"
         >
           <div class="flex items-center justify-between gap-2 text-[11px] font-bold text-[#6f6d68]">
-            <span>{gettext("Turn {$number}", number: turn.turn)}</span>
+            <span>
+              {gettext("Turn {$number}", number: turn.turn)}
+              <span
+                :if={turn.cut > 0}
+                title={Asked.text(turn.turn)}
+                class="ml-1.5 text-[#8a5a00]"
+                data-testid="run-turn-again"
+              >
+                {gettext("asked again")}
+              </span>
+            </span>
             <span class={Components.mono_font()} data-testid="run-turn-spent">
               {spent(turn)}
             </span>
@@ -280,6 +324,13 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
           </ul>
         </li>
         <li
+          :for={turn <- Enum.filter(@turns, &(&1.state in [:calling, :cut] and is_nil(@live)))}
+          class="rounded-xl border border-[#e4e2ff] bg-[#f6f5ff] p-3 text-[11px] font-bold text-[#4f4bcc]"
+          data-testid="run-turn-calling"
+        >
+          {calling(turn, calling?(turn, @record.step), @now)}
+        </li>
+        <li
           :if={@live}
           class="rounded-xl border border-[#e4e2ff] bg-[#f6f5ff] p-3"
           data-testid="run-turn-live"
@@ -296,6 +347,16 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
     </div>
     """
   end
+
+  defp calling(turn, true, now) do
+    gettext("Turn {$number}: waiting for the model, {$time}",
+      number: turn.turn,
+      time: MishkaAutomationWeb.Run.Words.duration(%{inserted_at: turn.updated_at}, now)
+    )
+  end
+
+  defp calling(turn, false, _now),
+    do: gettext("Turn {$number}: cut off before the model's answer was kept", number: turn.turn)
 
   # The same tokens and cost as the turn's call on the Cost tab (`MishkaAutomationWeb.AI.Run.Calls`).
   defp spent(turn) do

@@ -27,6 +27,8 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       ways round;
     * the engine stopped after a tool acted and before the turn was saved, in the tool, or before
       it: the tool never runs twice (#273), and the run says when a call's end is not known;
+    * the engine stopped while the model was asked (#417): it is asked again, the turn and the log say so, and
+      the call that was cut off has one usage row of its own;
     * a skill's file is read as a loop tool: counted under the cap, three in the whole step, each
       once and only by its exact path, with one use row for the step.
 
@@ -52,7 +54,10 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     Usage
   }
 
+  alias MishkaAutomation.AI.StepType.Agent.Asked
   alias MishkaAutomation.Settings.{Installed, Pipeline, SiteLimits, StandIns}
+  alias MishkaAutomation.Spend
+  alias MishkaAutomation.Spend.Cut
   alias MishkaAutomation.Test.{AI, Knowledge, Memory, OutsideServer}
   alias MishkaAutomation.Test.Hooks.{HubLedgerActions, HubOperations}
   alias MishkaAutomation.Test.HubLedger.Entry
@@ -1849,6 +1854,81 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       port = ctx.stand_in.port
       refute_received {:ai_stand_in, ^port, _more}
       assert length(usages(ctx, run)) == 2
+    end
+  end
+
+  describe "the engine stopped while its model was asked" do
+    setup ctx do
+      AI.expect_call(ctx.stand_in, {:hold, {:text, "Never kept."}})
+      AI.expect_call(ctx.stand_in, {:text, "Here they are."})
+      Map.put(ctx, :heard, watch_telemetry([Asked.again_event(), Spend.recorded_event()]))
+    end
+
+    defp asks!(ctx) do
+      run = start_run!(%{workflow_id: workflow!(ctx).id, input: %{"name" => "x"}}, opts(ctx))
+      steps = MishkaAutomation.Engine.Steps
+
+      {:ok, _job} =
+        Task.Supervisor.start_child(steps, fn ->
+          MishkaAutomation.Engine.Advance.run(run, ctx.admin)
+        end)
+
+      assert_receive {:ai_stand_in_held, _port, _call}
+      assert [%{turn: 1, state: :calling, model: "stand-in-small"}] = turns(ctx, run)
+      run
+    end
+
+    defp end_all!(supervisor) do
+      watched = for pid <- Task.Supervisor.children(supervisor), do: {Process.monitor(pid), pid}
+      for {_ref, pid} <- watched, do: Process.exit(pid, :kill)
+      for {ref, pid} <- watched, do: assert_receive({:DOWN, ^ref, :process, ^pid, _reason})
+    end
+
+    defp goes_on!(%{heard: heard} = ctx, run) do
+      stop_engine!()
+      drain(scheduled: true)
+      assert %{state: :succeeded} = reload(ctx, run)
+
+      again = Asked.again_event()
+      assert_receive {^again, ^heard, %{count: 1}, %{turn: 1, run_id: id}} when id == run.id
+
+      # The turn is one, asked twice, and its log says so once.
+      assert [%{turn: 1, state: :answered, cut: 1, text: "Here they are."}] = turns(ctx, run)
+      line = "Agent: " <> unmarked(Asked.text(1))
+
+      assert MishkaAutomation.RunEvent
+             |> Ash.Query.filter(run_id == ^run.id)
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+             |> Enum.count(&(unmarked(&1.message) == line)) == 1
+
+      # The answered call is paid as ever, and the one cut off has one row that says its cost is not known.
+      rows = Enum.sort_by(usages(ctx, run), &(&1.key =~ Cut.suffix()))
+
+      assert [
+               %{tokens_in: read},
+               %{tokens_in: 0, cost_from: :none, model: "stand-in-small"} = cut
+             ] = rows
+
+      assert read > 0
+      assert {cut.run_id, cut.turn} == {run.id, 1}
+      assert cut.key =~ Cut.suffix()
+    end
+
+    test "with its whole server: the next one asks again, and keeps the row nobody was left to keep",
+         ctx do
+      run = asks!(ctx)
+      end_all!(Cut.tasks())
+      end_all!(MishkaAutomation.Engine.Steps)
+      assert usages(ctx, run) == []
+      goes_on!(ctx, run)
+    end
+
+    test "by a deploy: the row its call left is the only one", %{heard: heard} = ctx do
+      run = asks!(ctx)
+      end_all!(MishkaAutomation.Engine.Steps)
+      recorded = Spend.recorded_event()
+      assert_receive {^recorded, ^heard, %{tokens_in: 0}, %{cost_from: :none}}
+      goes_on!(ctx, run)
     end
   end
 

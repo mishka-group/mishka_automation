@@ -284,12 +284,33 @@ defmodule MishkaAutomation.AI.Call do
   calls, tool results and reasoning, sent as they are after `system`) and its `tools`, streamed.
   Everything a call does holds for it (the model, the plugins and the budget gate, the keys, the
   usage row, the telemetry). `on_chunk` in `opts`, when given, is called with each piece of text
-  as it arrives. The answer also keeps what the provider streamed, in `replay`
+  as it arrives, and `on_asked` with the model's `:model_id` (its row), `:model` and `:provider`
+  (its slug) each time a provider is about to be asked. The answer also keeps what the provider streamed, in `replay`
   (`%{chunks:, metadata:, message:}`), so the caller's loop reads the very chunks, and the
   assistant's message as the model that answered builds it, reasoning and tool calls included.
   """
   @spec turn(Request.t() | map(), keyword()) :: result()
   def turn(request, opts \\ []), do: call(:turn, request, opts)
+
+  @doc """
+  Keeps the usage row of a turn's call that was cut off with its server, when nobody was left to keep it
+  (`MishkaAutomation.Spend.Cut`): `request` is what it was asked with, `model_id` the model's row, and `part` ends the
+  row's key, so it is kept once. Nothing for a model the site has no more.
+  """
+  @spec cut_off(Request.t() | map(), String.t(), String.t()) :: :ok
+  def cut_off(request, model_id, part) do
+    with {:ok, asked} <- built(request, :turn),
+         {:ok, chosen} <- Models.for_model(asked.site_id, model_id, started_by: started_by(asked)) do
+      recorded(
+        read_usage(%{}),
+        %{kind: :turn, request: asked, chosen: chosen, call: 0, cut: true},
+        false,
+        Cut.suffix() <> part
+      )
+    end
+
+    :ok
+  end
 
   @doc """
   The ReqLLM model `request` is sent to now: its job's model, or the one it names, on its
@@ -668,7 +689,8 @@ defmodule MishkaAutomation.AI.Call do
         abilities:
           Provider.model_abilities(plugin, ModelProvider.as_map(provider), model.model_id),
         on_chunk: Keyword.get(opts, :on_chunk),
-        on_failed: Keyword.get(opts, :on_failed)
+        on_failed: Keyword.get(opts, :on_failed),
+        on_asked: Keyword.get(opts, :on_asked)
       }
 
       keyed(sent, keys(chosen))
@@ -696,6 +718,8 @@ defmodule MishkaAutomation.AI.Call do
   defp keyed(sent, [name | others]) do
     case Auth.secret(sent.request.site_id, name, sent.base[:base_url]) do
       {:ok, secret, connection} ->
+        asked_now(sent)
+
         sent
         |> cut()
         |> Cut.watched(fn -> with_key(sent, secret) end)
@@ -706,6 +730,12 @@ defmodule MishkaAutomation.AI.Call do
         next({:key_refused, sentence}, sent, name, others)
     end
   end
+
+  defp asked_now(%{on_asked: on_asked, chosen: %{model: model, provider: provider}})
+       when is_function(on_asked, 1),
+       do: on_asked.(%{model_id: model.id, model: model.model_id, provider: provider.slug})
+
+  defp asked_now(_sent), do: :ok
 
   defp with_key(sent, secret) do
     {waited, result} = Auth.timed(secret, fn -> sent(sent, secret) end)
