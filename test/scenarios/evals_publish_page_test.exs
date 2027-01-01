@@ -328,7 +328,7 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
     render_async(view)
 
     assert has_element?(view, "[data-testid=publish-examples][data-said=open]")
-    press(view, "publish-go")
+    view |> form("[data-testid=publish-asked] form") |> render_submit()
     assert unmarked(render(view)) =~ "is live as version 1."
   end
 
@@ -442,7 +442,7 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
     press(view, "workflow-publish")
     assert text(view, "publish-left-out") =~ said
     press(view, "publish-examples-unchecked")
-    press(view, "publish-go")
+    view |> form("[data-testid=publish-asked] form") |> render_submit()
     assert unmarked(render(view)) =~ "is live as version 1."
   end
 end

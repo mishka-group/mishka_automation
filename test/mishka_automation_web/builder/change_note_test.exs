@@ -105,11 +105,51 @@ defmodule MishkaAutomationWeb.Builder.ChangeNoteTest do
   defp let_go(view, held) do
     AIStandIn.release(held)
     wrapper = view |> render_async() |> wrapper()
+    assert_asked_back(view, wrapper)
+    view |> with_target("#" <> wrapper) |> render_hook("put", %{})
+    assert_cursor_back(view, wrapper)
+    render(view)
+  end
+
+  defp assert_asked_back(view, wrapper) do
     assert_push_event(view, "gervaz:exec-js", %{target: ^wrapper, js: js})
     assert [["focus", %{"to" => focus}], ["push", %{"event" => "put"}]] = JSON.decode!(js)
     assert focus =~ ":has(textarea:focus)"
-    view |> with_target("#" <> wrapper) |> render_hook("put", %{})
-    render(view)
+  end
+
+  # A field that gave its cursor away for the text to be drawn gets it back after.
+  defp assert_cursor_back(view, wrapper) do
+    assert_push_event(view, "gervaz:exec-js", %{target: ^wrapper, js: js})
+    assert [["focus", %{"to" => focus}]] = JSON.decode!(js)
+    assert focus == "##{wrapper}:has([data-role=change-note-said]:focus) textarea"
+  end
+
+  # The pieces of the bar up to the icon: a new one among them makes the browser move the button, which
+  # takes the focus from it.
+  defp before_icon(view) do
+    [{_div, _attrs, pieces}] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=change-note-bar]")
+      |> LazyHTML.to_tree()
+
+    pieces
+    |> Enum.filter(&is_tuple/1)
+    |> Enum.take_while(fn {tag, _attrs, _in} -> tag != "button" end)
+    |> Enum.map(fn {tag, attrs, _in} -> {tag, List.keyfind(attrs, "id", 0)} end)
+  end
+
+  defp focus_of(view, at) do
+    [press] =
+      view
+      |> element(at)
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.attribute("phx-click")
+
+    assert [["focus", %{"to" => to}], ["push", _event]] = JSON.decode!(press)
+    to
   end
 
   # The id of the writer on the page `html`, which the browser sends its `put` from.
@@ -136,11 +176,14 @@ defmodule MishkaAutomationWeb.Builder.ChangeNoteTest do
     assert title(view) == why
     refute has_element?(view, @gear)
     models = Routes.settings_path("models")
-    assert has_element?(view, "[data-testid=change-note-set-up][href='#{models}']")
+    # The builder and Settings are of two live sessions, so the way there loads the page.
+    way = "[href='#{models}']:not([data-phx-link])"
+    assert has_element?(view, "[data-testid=change-note-set-up]" <> way)
     refute has_element?(view, @said, why)
 
     press(view, @write)
     assert has_element?(view, @said <> "[role=alert]", why)
+    assert has_element?(view, @said <> " a" <> way, "Set a model in Settings")
     refute has_element?(view, @write <> "[aria-busy=true]")
     refute_received {:ai_stand_in, _port, _seen}
   end
@@ -202,6 +245,53 @@ defmodule MishkaAutomationWeb.Builder.ChangeNoteTest do
     refute has_element?(view, @undo)
   end
 
+  test "once a person typed or kept their own, the old text has no way back", ctx do
+    ctx = with_models(ctx)
+    view = window(ctx)
+    type(view, "My first words")
+    wrote!(ctx, view, "Waits a second.")
+    assert has_element?(view, @undo)
+    type(view, "My second words")
+    refute has_element?(view, @undo)
+
+    held = press_held(ctx, view, "Waits one second.")
+    type(view, "My second words, and more")
+    AIStandIn.release(held)
+    render_async(view)
+    refute has_element?(view, @undo)
+    press(view, "[data-testid=change-note-leave]")
+    refute has_element?(view, @undo)
+    assert note(view) == "My second words, and more"
+
+    wrote!(ctx, view, "Waits a second, then ends.")
+    press(view, @undo)
+    assert note(view) == "My second words, and more"
+  end
+
+  test "the icon keeps the focus while a model writes and after, and both are said", ctx do
+    ctx = with_models(ctx)
+    view = window(ctx)
+    busy = "[data-testid=change-note-busy][role=status]"
+    bar = before_icon(view)
+    assert has_element?(view, busy)
+    refute has_element?(view, busy, "A model writes it")
+
+    type(view, "Mine")
+    held = press_held(ctx, view, "Waits a second.")
+    assert before_icon(view) == bar
+    assert has_element?(view, busy, "A model writes it")
+    assert has_element?(view, @write <> "[aria-disabled=true][aria-busy=true]")
+    refute has_element?(view, @write <> "[disabled]")
+
+    let_go(view, held)
+    assert before_icon(view) == bar
+    refute has_element?(view, busy, "A model writes it")
+    assert has_element?(view, @write <> "[aria-disabled=false]")
+    assert has_element?(view, @said <> "[role=status]", "A model wrote it.")
+    # The button that goes with its press hands the focus on.
+    assert focus_of(view, @undo) =~ ~r/-write\z/
+  end
+
   test "an empty field leaves nothing to put back", ctx do
     ctx = with_models(ctx)
     view = window(ctx)
@@ -224,6 +314,8 @@ defmodule MishkaAutomationWeb.Builder.ChangeNoteTest do
     assert has_element?(view, @offer, "Waits a second.")
     refute has_element?(view, @window <> " textarea[phx-debounce='0']")
 
+    assert focus_of(view, "[data-testid=change-note-take]") =~ ~r/-write\z/
+    assert focus_of(view, "[data-testid=change-note-leave]") =~ ~r/ textarea\z/
     press(view, "[data-testid=change-note-take]")
     assert note(view) == "Waits a second."
     refute has_element?(view, @offer)
@@ -237,9 +329,11 @@ defmodule MishkaAutomationWeb.Builder.ChangeNoteTest do
     held = press_held(ctx, view, "Waits a second.")
     AIStandIn.release(held)
     wrapper = view |> render_async() |> wrapper()
+    assert_asked_back(view, wrapper)
     type(view, "L")
     view |> with_target("#" <> wrapper) |> render_hook("put", %{})
     assert note(view) == "L"
+    assert_cursor_back(view, wrapper)
     assert has_element?(view, @offer, "Waits a second.")
     press(view, "[data-testid=change-note-leave]")
     refute has_element?(view, @offer)
