@@ -181,6 +181,7 @@ defmodule MishkaAutomationWeb.Builder.GitHubSetupTest do
 
       card = skills <> "[data-testid=ai-pick-card][data-name='house-style']"
       assert view |> element(card) |> render() |> unmarked() =~ "tokens with the task"
+      assert has_element?(view, "[data-step=open]", words("skill: house-style"))
 
       # Another field that is typed leaves it, and it can be taken off.
       type!(view, %{"task" => "Name two cities"})
@@ -191,7 +192,6 @@ defmodule MishkaAutomationWeb.Builder.GitHubSetupTest do
     end
   end
 
-  test "the checks of JavaScript take the folder of its project and the most its bundle may weigh",
   test "a skill that is off, or only a draft, is not picked, and a step that names it says what a run does",
        ctx do
     made =
@@ -249,6 +249,7 @@ defmodule MishkaAutomationWeb.Builder.GitHubSetupTest do
     end
   end
 
+  test "the checks of JavaScript take the folder of its project and the most its bundle may weigh",
        ctx do
     stand!(%{"GET /user/repos" => [repository("octo-org/shop")]})
     code = %{"task" => "Fix it", "connection" => "Code", "repository" => "octo-org/shop"}
