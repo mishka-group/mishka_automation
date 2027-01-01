@@ -104,7 +104,7 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
 
       {_well, {:ok, recorded}} ->
         measured
-        |> Trust.missing(recorded, Trust.rule(workflow.site_id), level)
+        |> Trust.missing(recorded, Trust.rule_of(workflow), level)
         |> check(changeset, actor)
 
       {_well, {:error, message}} ->
@@ -151,11 +151,15 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
     end
   end
 
+  # Asked again of the newest workflow: one that was lowered or paused meanwhile does not go up.
   defp raise_to(changeset, level, until) do
-    draft = Draft.in_block(changeset.data.draft, "limits", "level", level)
-
     changeset
-    |> Draft.put(draft)
+    |> Draft.put_newest(fn workflow ->
+      case refusal(workflow, level, until) do
+        nil -> Draft.in_block(workflow.draft, "limits", "level", level)
+        message -> {:error, :level, message}
+      end
+    end)
     |> Changeset.force_change_attributes(%{
       level: level,
       level_reason: Changeset.get_argument(changeset, :reason),

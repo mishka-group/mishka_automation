@@ -451,17 +451,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   # The approvals in a row of the chosen card's workflow, for "Tired of this card?": one read of
-  # its evidence (`MishkaAutomation.Workflow.Trust.numbers/1`), none for a level card.
+  # its evidence (`MishkaAutomation.Workflow.Trust.numbers/1`) and its rule, none for a level card.
   defp streak(%{purpose: purpose, decision: %{"workflow_id" => id}} = card, opts)
        when purpose != :level and is_binary(id) do
     MishkaAutomation.Workflow
     |> Ash.Query.filter(id == ^id)
-    |> Ash.Query.select([:id])
+    |> Ash.Query.select([:id, :site_id, :trust_rule])
     |> Ash.Query.load(:evidence)
     |> Ash.read_one(actor: opts[:actor], tenant: card.site_id)
     |> case do
-      {:ok, %{evidence: evidence}} -> Trust.numbers(evidence).streak
-      _not_read -> nil
+      {:ok, %{evidence: evidence} = workflow} ->
+        %{approved: Trust.numbers(evidence).streak, needs: Trust.rule_of(workflow).in_a_row}
+
+      _not_read ->
+        nil
     end
   end
 
@@ -476,12 +479,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
        when is_binary(id) do
     MishkaAutomation.Workflow
     |> Ash.Query.filter(id == ^id)
-    |> Ash.Query.select([:id])
+    |> Ash.Query.select([:id, :site_id, :trust_rule])
     |> Ash.Query.load(:evidence)
     |> Ash.read_one(actor: opts[:actor], tenant: card.site_id)
     |> case do
-      {:ok, %{evidence: evidence}} ->
-        Trust.missing(evidence, d["evidence"], Trust.rule(card.site_id), d["to"] || 2)
+      {:ok, %{evidence: evidence} = workflow} ->
+        Trust.missing(evidence, d["evidence"], Trust.rule_of(workflow), d["to"] || 2)
 
       _not_read ->
         []
@@ -2464,7 +2467,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   attr(:card, :map, required: true)
   attr(:site, :string, default: nil, doc: "the card's site's name, shown to a master")
   attr(:people, :list, default: [])
-  attr(:streak, :integer, default: nil)
+
+  attr(:streak, :map,
+    default: nil,
+    doc: "The approvals in a row of its workflow, and the runs in a row its rule needs."
+  )
 
   attr(:missing, :list,
     default: [],
@@ -3140,11 +3147,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     rule =
       gettext(
         "Tired of this card? When its last {$n} runs in a row finish well, the workflow can ask for a higher level.",
-        n: Trust.rule(card.site_id).in_a_row
+        n: (streak && streak.needs) || Trust.rule(card.site_id).in_a_row
       )
 
     case streak do
-      n when is_integer(n) and n > 0 ->
+      %{approved: n} when n > 0 ->
         gettext(
           ".input {$count :number}\n.match $count\none {{Its last card was approved.}}\n* {{Its last {$count} cards were approved in a row.}}",
           count: n

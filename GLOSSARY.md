@@ -854,15 +854,22 @@ and nobody while the workflow is failing.
 _Avoid_: force raise, override
 
 **Level history**:
-Every raise, drop, refusal, Undo, closed and expired request of a site, as `MishkaAutomation.LevelChange`
+Every raise, drop, refusal, Undo, closed and expired request, and every change of an own rule, of a site, as `MishkaAutomation.LevelChange`
 keeps them; the History tab of Autonomy levels and of a workflow's Trust tab.
 _Avoid_: trust log, audit (the ledger is the entity's older name in code)
 
 **Trust rule**:
 What a workflow must show to ask for the next level (runs at its level, the last ones in a row
 finished well, where a run that finished with a warning breaks the row, no failed run in 7 days) and
-when it drops one, as its site sets them in the Autonomy levels plugin's settings (`MishkaAutomation.Workflow.Trust.rule/1`).
+when it drops one, as its site sets them ("Change the rule" on Autonomy levels, `MishkaAutomation.Workflow.Trust.rule/1`),
+with the workflow's own rule over it when it has one (`rule_of/1`).
 _Avoid_: thresholds, promotion rule
+
+**Own rule**:
+The four numbers of the trust rule one workflow sets itself (`MishkaAutomation.Workflow.TrustRule`): runs, runs in a
+row, failed runs and held runs that drop it. They win over the site's. A number easier than the site's takes who may
+raise anyway, a reason, and a workflow that is not failing; the Level history keeps each change as `rule`.
+_Avoid_: override, custom threshold
 
 **Permanent change** (a tool's risk class):
 A tool that changes something no declared operation takes back (`MishkaAutomation.Tools`, risk

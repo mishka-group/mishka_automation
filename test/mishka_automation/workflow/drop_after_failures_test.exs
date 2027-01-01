@@ -67,6 +67,25 @@ defmodule MishkaAutomation.Workflow.DropAfterFailuresTest do
     MishkaAutomation.get_workflow!(workflow.id, opts(ctx))
   end
 
+  # The end of a run of `workflow`, heard (again) by the action itself.
+  defp ended!(ctx, workflow) do
+    :ok =
+      MishkaAutomation.Workflow
+      |> Ash.ActionInput.for_action(
+        :drop_after_failures,
+        %{
+          signal: %{
+            signal_id: Ash.UUIDv7.generate(),
+            run_id: Ash.UUID.generate(),
+            workflow_id: workflow.id
+          }
+        },
+        authorize?: false,
+        tenant: ctx.site.id
+      )
+      |> Ash.run_action()
+  end
+
   defp drops(ctx, workflow) do
     LevelChange
     |> Ash.Query.filter(workflow_id == ^workflow.id and kind == :dropped)
@@ -98,23 +117,7 @@ defmodule MishkaAutomation.Workflow.DropAfterFailuresTest do
     workflow = workflow!(ctx, 3)
     assert ran!(ctx, workflow, "rrr").level == 2
 
-    for _again <- 1..2 do
-      :ok =
-        MishkaAutomation.Workflow
-        |> Ash.ActionInput.for_action(
-          :drop_after_failures,
-          %{
-            signal: %{
-              signal_id: Ash.UUIDv7.generate(),
-              run_id: Ash.UUID.generate(),
-              workflow_id: workflow.id
-            }
-          },
-          authorize?: false,
-          tenant: ctx.site.id
-        )
-        |> Ash.run_action()
-    end
+    for _again <- 1..2, do: ended!(ctx, workflow)
 
     assert MishkaAutomation.get_workflow!(workflow.id, opts(ctx)).level == 2
     assert [_one] = drops(ctx, workflow)
@@ -169,5 +172,40 @@ defmodule MishkaAutomation.Workflow.DropAfterFailuresTest do
 
     workflow = workflow!(ctx, 3)
     assert ran!(ctx, workflow, "rr").level == 2
+  end
+
+  describe "a workflow with its own rule" do
+    defp own!(ctx, workflow, drop_after) do
+      rule = %{runs: 30, in_a_row: 20, drop_after: drop_after, drop_checks: 3}
+      why = %{rule: rule, reason: "It is watched"}
+      {:ok, set} = MishkaAutomation.Scope.update(workflow, :set_trust_rule, why, ctx.admin)
+      set
+    end
+
+    test "drops after its own count, sooner or later than the site says", ctx do
+      quick = own!(ctx, workflow!(ctx, 3), 1)
+      assert ran!(ctx, quick, "g").level == 3
+      assert ran!(ctx, quick, "r").level == 2
+      assert [%{evidence: evidence}] = drops(ctx, quick)
+      refute evidence["rule"]
+
+      slow = own!(ctx, workflow!(ctx, 3), 5)
+      assert ran!(ctx, slow, "rrrr").level == 3
+      assert ran!(ctx, slow, "r").level == 2
+    end
+
+    test "a run that ended well costs one read, a failed one reads its rule too", ctx do
+      workflow = own!(ctx, workflow!(ctx, 3), 5)
+      ran!(ctx, workflow, "g")
+      assert reads(ctx, workflow) == ["mishka_automation_runs"]
+
+      ran!(ctx, workflow, "r")
+      assert reads(ctx, workflow) == ["mishka_automation_runs", "mishka_automation_workflows"]
+    end
+
+    defp reads(ctx, workflow) do
+      {_done, sources} = queries(fn -> ended!(ctx, workflow) end)
+      Enum.reject(sources, &is_nil/1)
+    end
   end
 end

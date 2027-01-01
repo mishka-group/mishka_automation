@@ -281,6 +281,7 @@ defmodule MishkaAutomation do
       define :lower_workflow_level, action: :lower_level, args: [:level, :reason]
       define :ask_to_raise_level, action: :ask_level, args: [:to_id, :reason]
       define :raise_workflow_level, action: :raise_level
+      define :set_workflow_rule, action: :set_trust_rule, args: [:rule]
       define :destroy_workflow, action: :destroy
       define :update_workflow_settings, action: :update_settings
       define :control_workflow_memory, action: :control_memory
@@ -572,6 +573,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Settings.OpenLimitsForm
     resource MishkaAutomation.Workflow.Page.AskForm
     resource MishkaAutomation.Workflow.Page.RaiseForm
+    resource MishkaAutomation.Workflow.Page.OwnRuleForm
     resource MishkaAutomation.Trust.RecordForm
     resource MishkaAutomation.Trust.ExpiryForm
     resource MishkaAutomation.Trust.BudgetForm
