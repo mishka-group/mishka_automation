@@ -366,7 +366,10 @@ defmodule MishkaAutomation.Workflow.ArchivedTest do
     assert read(conn, path) =~ "archived: it starts nothing"
     refute read(conn, path) =~ "always on"
 
-    MishkaAutomation.unarchive_workflow!(archived, ctx.opts)
+    %{state: :paused} = restored = MishkaAutomation.unarchive_workflow!(archived, ctx.opts)
+    assert read(conn, path) =~ "paused: it starts nothing"
+
+    MishkaAutomation.resume_workflow!(restored, ctx.opts)
     assert read(conn, path) =~ "always on"
   end
 
