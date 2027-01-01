@@ -38,7 +38,11 @@
   - An agent or a step that makes or changes a page, a layout, a component or a redirect visitors see asks a person first,
     whatever the Library says. One that is not active, and the words of a draft, are changed at once.
   - A person's agents are signed out each time that person's password is changed, set, reset or removed, whoever does it.
-- "Raise anyway" on a workflow's Trust tab: a master or the site's owner raises it one level without its full evidence,
+- The pages say plainly what each level does and what opens the next one. In New workflow, and in a new coding task,
+  levels 3 and 4 say "Opens after 30 runs at level 2, the last 20 all good. Then a person says yes.", in the numbers of the
+  site's own rule. Each card has an example, and a help under them tells what a good run is. Level 3 says that today it
+  asks as level 2 does. Before, the closed cards said "Needs evidence first".
+- "Raise anyway" on a workflow's Trust tab: a master or the site's owner raises it one level before its rule is met,
   with a reason and an end day (7 days unless you pick another, 3 months at most). The window says first what is missing
   and how many of its steps then run alone, those that only steer the run or write to the log too, and the message after
   it has Undo. Before, this was only in the panel of a request somebody had sent.
@@ -1056,7 +1060,9 @@
   moment.
 - "What changed" in the Publish window can be written by a model: the spark at the foot of the box compares the draft with
   the live version and fills the field. Nothing is published by it, "Put mine back" gives your own text again, and what you
-  type meanwhile stays. The gear beside it picks another model for this window. Settings, Models and providers has the job
+  type meanwhile stays; once you typed again or kept yours, only that counts. The note says when a workflow starts in
+  words, never as a cron line. The publish window of the workflow's own page has the same field, if you want to say it.
+  The gear beside it picks another model for this window. Settings, Models and providers has the job
   "What changed" for the model that writes it, and "Always this model" so nobody picks another. With no model, or the
   budget spent, the spark is pale and says why.
 - A project that only archived workflows hold says why it has no Delete. Its budget is counted in the question before a

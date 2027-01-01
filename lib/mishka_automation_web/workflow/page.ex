@@ -1289,7 +1289,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp held(:failing, %{open_request_id: id}) when is_binary(id),
     do:
       gettext(
-        "Its latest run failed. Its request to go up stays open, but its evidence is not ready: fix it, then run it again."
+        "Its latest run failed. Its request to go up stays open, but its rule is not met now: fix it, then run it again."
       )
 
   defp held(:failing, _workflow),
@@ -1415,7 +1415,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp ready(%{level: level, site_id: site_id}, numbers),
     do:
       gettext(
-        "Evidence for level {$next}: {$runs} runs at this level, the last {$clean} in a row finished well, and no run failed in the last {$days} days.",
+        "Ready to ask for level {$next}: {$runs} runs at this level, the last {$clean} in a row good, and no run failed in the last {$days} days.",
         next: level + 1,
         runs: numbers.runs,
         clean: numbers.clean,

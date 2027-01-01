@@ -12,10 +12,12 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.{Publishing, WhatChanged}
+  alias MishkaAutomation.Builder.{Publishing, PublishNote, WhatChanged}
   alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.Spend.Words
+  alias MishkaAutomation.Workflow.Page.PublishForm
+  alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Builder.Parts, as: BuilderParts
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
@@ -1046,17 +1048,26 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   The publish drawer (#56): every to-do item, done or still open; while one is open only Close,
   and when all are done "Publish version <n>". What is open and never stops a publish
   (`MishkaAutomationWeb.Workflow.Page.advice/1`: eval cases, checks, a budget) stands under them, a
-  line each with the way to it. For a workflow that is live it lists what changed since, and each open
+  line each with the way to it. Once all are done it asks what changed, as the builder's window does
+  (`MishkaAutomation.Workflow.Page.PublishForm`), for who wants to say it; the form is drawn when the
+  drawer opens, so the page reads nothing for it. For a workflow that is live it lists what changed since, and each open
   item has its own button, since the page of a live one draws no to-do list.
   """
   attr(:workflow, :map, required: true)
   attr(:user, :map, required: true)
   attr(:may, :map, required: true)
   attr(:ready?, :boolean, default: true)
-  attr(:tell?, :boolean, default: true)
+  attr(:note?, :boolean, default: false, doc: "Once it was opened: only then is the note asked.")
+
+  attr(:given, :map,
+    default: %{},
+    doc: "The note and who is told, of a publish that was refused."
+  )
+
   attr(:round, :integer, default: 0)
 
   def publish_drawer(assigns) do
+    form_id = "workflow-publish-form-#{assigns.round}"
     items = assigns.workflow.to_do || []
     open = Enum.count(items, &(not &1.done))
     live? = WorkflowParts.unpublished?(assigns.workflow)
@@ -1070,7 +1081,9 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         changes: if(live?, do: Publishing.changes(assigns.workflow), else: []),
         advice:
           if(live?, do: [], else: assigns.workflow |> Page.advice() |> Enum.reject(& &1.done)),
-        id: @publish_drawer
+        id: @publish_drawer,
+        form_id: form_id,
+        writer: PublishNote.Writer.writer(assigns.workflow, form_id, assigns.user)
       )
 
     ~H"""
@@ -1163,28 +1176,17 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           on_choice={fn choice -> send(self(), {:publish_choice, choice}) end}
         />
       </div>
-      <button
-        :if={@open == 0}
-        type="button"
-        role="switch"
-        aria-checked={to_string(@tell?)}
-        phx-click="publish_tell"
-        class="mt-3 flex w-full cursor-pointer items-center gap-3 rounded-[12px] border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5 text-start"
-        data-testid="publish-tell"
-      >
-        <span class={[
-          "relative h-[22px] w-[38px] flex-none rounded-[12px] transition-colors",
-          (@tell? && "bg-[#5b57d6]") || "bg-[#d6d3cb]"
-        ]}>
-          <span class={[
-            "absolute top-0.5 size-[18px] rounded-full bg-white shadow-[0_1px_3px_rgba(30,28,24,0.25)] transition-[left]",
-            (@tell? && "left-[18px]") || "left-0.5"
-          ]}></span>
-        </span>
-        <span class="text-[12.5px] leading-[1.4] font-bold text-[#17161a]">
-          {gettext("Tell the owner and the people who answer its cards")}
-        </span>
-      </button>
+      <div :if={@open == 0 and @note?} class="mt-4" data-testid="publish-asked">
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={@form_id}
+          resource={PublishForm}
+          current_user={@user}
+          submit={:external}
+          notify_dirty
+          defaults={Map.put(@given, :writer, @writer)}
+        />
+      </div>
       <:actions>
         <Components.action_button phx-click={Windows.ask_close(@id)} data-testid="publish-close">
           {gettext("Close")}
@@ -1192,7 +1194,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         <Components.action_button
           :if={@open == 0}
           variant={:primary}
-          phx-click="go_live"
+          type="submit"
+          form={@form_id <> "-form"}
           disabled={!@ready?}
           data-testid="publish-go"
         >
@@ -1612,6 +1615,16 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     }
   end
 
+  defp lower_words(%{site_id: site_id}) do
+    rule = Trust.rule(site_id)
+
+    gettext(
+      ".input {$row :number}\n.match $row\none {{It takes effect at once. To go up again it needs {$runs} runs at the lower level, the last one good.}}\n* {{It takes effect at once. To go up again it needs {$runs} runs at the lower level, the last {$row} in a row good.}}",
+      runs: rule.runs,
+      row: rule.in_a_row
+    )
+  end
+
   @doc "\"Lower the level of …\" (#56): the new level, one below the current by default, and why."
   attr(:workflow, :map, required: true)
   attr(:form_id, :string, required: true)
@@ -1625,7 +1638,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       id={@id}
       icon="shield"
       title={gettext("Lower the level of \"{$name}\"", name: @workflow.name)}
-      sub={gettext("It takes effect at once. Going up again needs evidence.")}
+      sub={lower_words(@workflow)}
       request_close={Windows.ask_close(@id)}
       class="sm:w-[min(640px,calc(100vw-48px))]"
     >
@@ -1675,7 +1688,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   @spec ask_defaults(map()) :: map()
   def ask_defaults(%{id: id, site_id: site_id} = workflow) do
     raisers =
-      MishkaAutomation.Workflow.Trust.raisers(site_id, workflow.project_id, workflow.level + 1)
+      Trust.raisers(site_id, workflow.project_id, workflow.level + 1)
 
     people = for person <- raisers, do: {raiser_label(person), person.id}
 
@@ -1693,7 +1706,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       )
 
   defp raiser_label(%{email: email} = person) do
-    case MishkaAutomation.Workflow.Trust.raiser?(person) do
+    case Trust.raiser?(person) do
       true ->
         gettext("{$name} · site owner", name: MishkaAutomation.People.display(email))
 
@@ -1725,7 +1738,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           n: @workflow.level + 1
         )
       }
-      sub={gettext("A person who may raise levels decides. The evidence goes with the request.")}
+      sub={gettext("A person who may raise levels decides. Its run numbers go with the request.")}
       request_close={Windows.ask_close(@id)}
       class="sm:w-[min(640px,calc(100vw-48px))]"
     >

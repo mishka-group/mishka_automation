@@ -726,7 +726,7 @@ defmodule MishkaAutomationWeb.Builder.Picks do
   defp level_words(3),
     do:
       gettext(
-        "At level 3 an outside action, or one that cannot be taken back, asks first unless the step is sure of it."
+        "At level 3 an outside action, or one that cannot be taken back, asks first today, as at level 2."
       )
 
   defp level_words(1), do: gettext("At level 1 every tool asks first, whatever is set here.")

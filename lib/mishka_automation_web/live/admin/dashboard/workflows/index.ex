@@ -974,7 +974,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp bulk_sub(%{kind: "lower_level", workflows: workflows}),
     do:
-      gettext("Lowering is instant. Going up again needs evidence.") <>
+      gettext("Lowering is instant. Going up again takes good runs and a person's yes.") <>
         in_background_sentence(workflows)
 
   defp bulk_sub(%{kind: "move", workflows: workflows}),

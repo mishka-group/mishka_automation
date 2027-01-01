@@ -36,7 +36,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
   alias MishkaAutomation.Repo
   alias MishkaAutomation.Resources.Calculations.VersionChanges
-  alias MishkaAutomation.Test.{Leaving, StaleVersion}
+  alias MishkaAutomation.Test.{AI, Leaving, StaleVersion}
   alias MishkaAutomationWeb.Workflow.Page
   alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Test.Installer
@@ -252,9 +252,24 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     view |> element("[data-testid=workflow-publish]") |> render_click()
     assert has_element?(view, "[data-testid=publish-note]", words("version 1 live"))
 
-    view |> element("[data-testid=publish-go]") |> render_click()
+    publish(view)
     assert unmarked(render(view)) =~ "is live as version 1."
     assert has_element?(view, "[data-testid=workflow-version-chip]", words("v1 live"))
+  end
+
+  defp attr_of(view, at, name) do
+    [value] =
+      view |> element(at) |> render() |> LazyHTML.from_fragment() |> LazyHTML.attribute(name)
+
+    value
+  end
+
+  # The button under the drawer sends the form in it.
+  defp publish(view, asked \\ %{}) do
+    at = "#workflow-publish-drawer [data-testid=publish-asked] form"
+    button = "[data-testid=publish-go][type=submit][form='#{attr_of(view, at, "id")}']"
+    assert has_element?(view, button)
+    view |> form(at, %{"form" => asked}) |> render_submit()
   end
 
   describe "a live workflow with changes that are not published" do
@@ -312,11 +327,58 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         view |> element("[data-testid=workflow-publish]") |> render_click()
         assert drawer_text(view, "publish-note") =~ "makes version 2 live: new runs use it"
 
-        view |> element("[data-testid=publish-go]") |> render_click()
+        publish(view)
         assert unmarked(render(view)) =~ "is live as version 2."
         refute has_element?(view, "[data-testid=workflow-unpublished]")
         refute has_element?(view, "[data-testid=workflow-publish]")
       end
+    end
+
+    for who <- [:site_admin, :master] do
+      test "keeps the note of what changed that a model wrote for a #{who}, and needs none",
+           ctx do
+        stand_in = AI.stand_in!()
+        AI.provider!(stand_in, ctx.opts)
+        start_run!(%{workflow_id: ctx.workflow.id, sandbox: true}, ctx.opts)
+        conn = if unquote(who) == :master, do: master_conn(ctx), else: ctx.conn
+
+        view = open(conn, ctx.workflow)
+        # The page reads nothing for the note before its window is opened.
+        refute has_element?(view, "[data-testid=change-note]")
+        view |> element("[data-testid=workflow-publish]") |> render_click()
+        render_async(view)
+        asked = "[data-testid=publish-asked] "
+        refute has_element?(view, asked <> "textarea[required]")
+        assert has_element?(view, asked <> "[data-testid=change-note-write][aria-disabled=false]")
+
+        AI.expect_call(stand_in, {:object, %{"note" => "Fetches the news now."}})
+        view |> element(asked <> "[data-testid=change-note-write]") |> render_click()
+        render_async(view)
+        writer = attr_of(view, asked <> "[data-testid=change-note]", "id")
+        view |> with_target("#" <> writer) |> render_hook("put", %{})
+        assert has_element?(view, asked <> "textarea", "Fetches the news now.")
+
+        publish(view, %{"tell" => "false"})
+        assert unmarked(render(view)) =~ "is live as version 2."
+
+        assert %{number: 2, note: "Fetches the news now."} =
+                 Ash.load!(ctx.workflow, :live_version, [reuse_values?: false] ++ ctx.opts).live_version
+      end
+    end
+
+    test "a publish that is refused keeps what was written in its window", ctx do
+      start_run!(%{workflow_id: ctx.workflow.id, sandbox: true}, ctx.opts)
+      view = open(ctx.conn, ctx.workflow)
+      view |> element("[data-testid=workflow-publish]") |> render_click()
+
+      # Its try in the sandbox is no more, and the page was not told.
+      Repo.query!("UPDATE mishka_automation_runs SET sandbox = false WHERE workflow_id = $1", [
+        Ecto.UUID.dump!(ctx.workflow.id)
+      ])
+
+      publish(view, %{"note" => "Fetches the news", "tell" => "false"})
+      refute unmarked(render(view)) =~ "is live as version"
+      assert has_element?(view, "[data-testid=publish-asked] textarea", "Fetches the news")
     end
 
     test "stays paused when it is published while it is paused", ctx do
@@ -325,7 +387,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view = open(ctx.conn, ctx.workflow)
       view |> element("[data-testid=workflow-publish]") |> render_click()
       assert drawer_text(view, "publish-note") =~ "The workflow stays paused."
-      view |> element("[data-testid=publish-go]") |> render_click()
+      publish(view)
       assert has_element?(view, "[data-testid=workflow-state]", "Paused")
     end
 
@@ -2922,7 +2984,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=trust-level]",
-               words("Level 2: Asks before outside actions")
+               words("Level 2: Asks before outside or permanent steps")
              )
 
       assert has_element?(view, "[data-testid=trust-ladder-2][data-current=true]")
@@ -3174,13 +3236,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "#{history} [data-testid=trust-history-title]",
-               words("Raised from level 2 to level 3 without full evidence, until #{day}")
+               words("Raised from level 2 to level 3 before its rule was met, until #{day}")
              )
 
       assert has_element?(
                view,
                "#{history} [data-testid=trust-history-why]",
-               words(why <> " Not on")
+               words(why <> " Missing then")
              )
 
       refute has_element?(view, "#{history} [class*=line-clamp]")
@@ -3223,7 +3285,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         assert has_element?(
                  view,
                  "[data-testid=trust-raise-anyway-who]",
-                 words("Only a master or the site's owner may raise it without full evidence.")
+                 words("Only a master or the site's owner may raise it before its rule is met.")
                )
 
         render_click(view, "raise_anyway", %{})
@@ -3516,7 +3578,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=trust-evidence][data-tone=ok]",
-               words("Evidence for level 3")
+               words("Ready to ask for level 3")
              )
 
       refute has_element?(view, "[data-testid=trust-raise][title]")
@@ -3567,7 +3629,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=trust-evidence][data-tone=bad]",
-               words("Its request to go up stays open, but its evidence is not ready")
+               words("Its request to go up stays open, but its rule is not met now")
              )
 
       refute unmarked(render(view)) =~ "It can&#39;t ask to go up while its latest run failed"

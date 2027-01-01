@@ -1296,7 +1296,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
           data-testid="builder-level-lower-form"
         >
           <p class="m-0 mb-2 text-[12px] font-medium text-(--pb-text-hint)">
-            {gettext("It takes effect at once. Going up again needs evidence.")}
+            {gettext("It takes effect at once. Going up again takes good runs and a person's yes.")}
           </p>
           <Parts.form_ground>
             <.live_component

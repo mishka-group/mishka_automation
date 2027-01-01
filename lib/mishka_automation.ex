@@ -564,6 +564,7 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.Workflow.Page.SettingsForm
     resource MishkaAutomation.Workflow.Page.LowerForm
+    resource MishkaAutomation.Workflow.Page.PublishForm
     resource MishkaAutomation.Workflow.Page.MemoryCapForm
     resource MishkaAutomation.Workflow.Page.MemoryLimitsForm
     resource MishkaAutomation.Settings.NodeCapForm

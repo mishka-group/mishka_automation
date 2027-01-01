@@ -72,7 +72,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomation.{Project, Run, Scope, Signal, Topics}
   alias MishkaAutomation.Settings.{StandIns, Switch}
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
-  alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, RaiseForm, SettingsForm}
+  alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, PublishForm, RaiseForm, SettingsForm}
   alias MishkaAutomation.Workflow.{Readable, Trust}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Memory, as: ControlMemory
@@ -107,7 +107,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         banners: [],
         params: %{},
         publish: %{missing: nil},
-        tell?: true,
+        note?: false,
+        given: %{},
         form_round: 0,
         run_sandbox: false,
         run_input: %{},
@@ -354,12 +355,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     do: {:noreply, socket |> Actions.archive(id, reason) |> reload()}
 
   def handle_event("publish", _params, socket),
-    do: {:noreply, Windows.open(socket, Parts.publish_drawer_id(), :drawer)}
-
-  def handle_event("publish_tell", _params, socket),
-    do: {:noreply, update(socket, :tell?, &(not &1))}
-
-  def handle_event("go_live", _params, socket), do: {:noreply, go_live(socket)}
+    do:
+      {:noreply,
+       socket |> assign(:note?, true) |> Windows.open(Parts.publish_drawer_id(), :drawer)}
 
   def handle_event("part", %{"kind" => "menu_item", "key" => key} = params, socket),
     do: {:noreply, socket.assigns.menu |> PageParts.handle(key, socket, params) |> reload()}
@@ -606,17 +604,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   defp last_input(%{run: %{input: %{} = input}}), do: input
   defp last_input(_banner), do: %{}
 
-  defp go_live(%{assigns: %{workflow: workflow}} = socket) do
+  # A refused one leaves what the person wrote in the form.
+  defp go_live(%{assigns: %{workflow: workflow}} = socket, given) do
     opts = Actions.opts(socket, workflow)
-
-    choice =
-      socket.assigns.publish |> Map.delete(:missing) |> Map.put(:tell, socket.assigns.tell?)
+    choice = socket.assigns.publish |> Map.delete(:missing) |> Map.merge(given)
 
     case Scope.update(workflow, :go_live, choice, opts[:actor]) do
       {:ok, live} ->
         number = Ash.load!(live, [live_version: [:number]], opts).live_version.number
 
         socket
+        |> assign(:given, %{})
         |> Windows.close(Parts.publish_drawer_id())
         |> Toast.push(
           :ok,
@@ -625,7 +623,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         |> reload()
 
       {:error, error} ->
-        Actions.refused(socket, error)
+        socket |> assign(:given, given) |> Actions.refused(error)
     end
   end
 
@@ -651,6 +649,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   def handle_info({:form_saved, :create, %SettingsForm{changed: changed}}, socket),
     do: {:noreply, settings_saved(socket, changed)}
+
+  def handle_info({:form_saved, :create, %PublishForm{note: note, tell: tell}}, socket),
+    do: {:noreply, go_live(socket, %{note: note, tell: tell})}
 
   def handle_info({:form_saved, :create, %LowerForm{level: level}}, socket) do
     new_socket =
@@ -964,7 +965,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         may={@may}
         user={@current_user}
         ready?={@publish.missing == nil}
-        tell?={@tell?}
+        note?={@note?}
+        given={@given}
         round={@form_round}
       />
       <Parts.lower_window
