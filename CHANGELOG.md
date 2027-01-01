@@ -17,8 +17,12 @@
 - Markdown is read by MDEx on every server. Its fast native parser is a dependency of its own now, which
   `mix mishka_automation.install` adds (or the line `{:mdex_native, "~> 0.5"}`); without it the pure Elixir one reads the same,
   slower.
-- A page's nesting is limited. Of a link, a file or a crawl's first page over the limit Knowledge says "This page is nested
-  too deeply to be read.", a crawl counts any other as failed, and a check that reads such a text has no result.
+- A page's nesting, size and attributes are limited by the parser's own limits. Of a link, a file or a crawl's first page over a
+  limit Knowledge says which one ("This page is nested too deeply to be read."), a crawl counts any other as failed, and a
+  check that reads such a text has no result.
+- Settings, Limits has "Largest web page to read": 1000 KB as shipped (1 MB), 500 to 5000, for each site. A page over it says its
+  size, the limit and the setting, with the way there for who may change it.
+- "Every image has alt text" reads an image however its tag is written (`<IMG>` too).
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
     workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other

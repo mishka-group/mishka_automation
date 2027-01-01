@@ -13,6 +13,9 @@ This says which library reads each format now, and what keeps a library from tak
 2. **CSV: `nimble_csv`**, pure Elixir. Two things stay ours: the guess of the separator, and a quote inside a field
    (`5" pipe`), which the library refuses and people write.
 3. **HTML: `lazy_html` and our own walk stay.** The library does the hard part; which words are a page's own is our rule.
+   A page's nesting, attributes, memory and time are limited by the parser's own limits, the same for every site; its size by the
+   site's limit "Largest web page to read" (1 MB, 0.5 to 5 MB). All of it is in `MishkaAutomation.Html`, and nothing else
+   hands a page to the library.
 4. **Plain text and PDF stay as they are.** PDF readers are #254, a later version.
 5. **One library for one format**, behind `MishkaAutomation.Knowledge.Parser`. One library for all formats answers a text
    and not blocks, and puts every format behind one native crash.

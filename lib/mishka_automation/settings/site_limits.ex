@@ -44,6 +44,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Candidates the meaning index looks at | `automation.knowledge.ef_search` | candidates, 40 to 1,000 | the meaning arm's HNSW scan (`hnsw.ef_search`, `MishkaAutomation.Knowledge.Retriever.Meaning`) |
   | Keep the Knowledge search log for | `automation.knowledge.search_days` | days, 30 to 730 | the nightly purge of `MishkaAutomation.KnowledgeSearch` |
   | Closest a meaning hit must be | `automation.knowledge.meaning_floor` | percent, 0 to 90 | the meaning arm: a piece less close is not a hit (`MishkaAutomation.Knowledge.Retriever.Meaning`) |
+  | Largest web page to read | `automation.knowledge.page_bytes` | KB, 500 to 5,000 | each page a person, a source or a step reads as HTML (`MishkaAutomation.Html`), once a run |
   | How much exact words count | `automation.knowledge.words_weight` | percent, 0 to 200 | search's fusion (`MishkaAutomation.Knowledge.Search`); three times as much for a question that names something exactly |
 
   ## Another extension's row
@@ -81,6 +82,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Html
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Settings.Defaults
   alias MishkaCmsCore.Runtime.Setting
@@ -131,6 +133,9 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @meaning_floor_shipped 35
   @words_weight "automation.knowledge.words_weight"
   @words_weight_shipped 50
+  @page_bytes "automation.knowledge.page_bytes"
+  # What a page is fetched with at most (`MishkaAutomation.Knowledge.Source.Link`).
+  @page_bytes_top 5_000_000
 
   defmodule Row do
     @moduledoc """
@@ -390,6 +395,18 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     case Settings.get(@words_weight, nil, site_id) do
       set when is_integer(set) and set >= 0 -> min(set, 200) / 100
       _unset -> @words_weight_shipped / 100
+    end
+  end
+
+  @doc """
+  How many bytes a web page or an uploaded one may have to be read for `site_id` (`MishkaAutomation.Html`): 1 MB unless
+  set, never more than 5 MB. Asked once for a run or a crawl, not for each page.
+  """
+  @spec page_bytes(String.t() | nil) :: pos_integer()
+  def page_bytes(site_id) do
+    case Settings.get(@page_bytes, nil, site_id) do
+      bytes when is_integer(bytes) and bytes > 0 -> min(bytes, @page_bytes_top)
+      _unset -> Html.most_bytes()
     end
   end
 
@@ -901,6 +918,22 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: 200,
         default: @words_weight_shipped,
         order: 220
+      },
+      %Row{
+        name: "page_bytes",
+        key: @page_bytes,
+        type: :integer,
+        label: gettext_noop("Largest web page to read"),
+        note:
+          gettext_noop(
+            "1000 KB is 1 MB; a longer page takes more of the server's work, so raise it only for sites you know"
+          ),
+        unit: gettext_noop("KB"),
+        scale: 1000,
+        min: 500,
+        max: div(@page_bytes_top, 1000),
+        default: div(Html.most_bytes(), 1000),
+        order: 230
       }
     ]
   end

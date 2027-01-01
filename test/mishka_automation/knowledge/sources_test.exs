@@ -33,6 +33,7 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
     KnowledgeSourceEntry
   }
 
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaCmsCore.Accounts.AdminSite
 
   setup :automation_site
@@ -184,6 +185,27 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
       serve_site(%{ctx.site | "/docs" => deep})
       ran = ran |> Ash.reload!(authorize?: false) |> run_source!()
       assert ran.last_run["sentence"] == "This page is nested too deeply to be read."
+    end
+
+    test "a page over the size its site reads could not be read, and is read once the site raises it",
+         ctx do
+      long = page("Refunds", String.duplicate("They take 14 days. ", 80_000))
+      serve_site(%{ctx.site | "/docs" => long})
+
+      ran =
+        ctx.memory
+        |> source!(ctx.admin, kind: "crawl", address: "https://docs.example.com/docs")
+        |> run_source!()
+
+      assert ran.last_run["sentence"] ==
+               ~s(This page is 1.6 MB, and at most 1 MB is read. The setting is "Largest web page to read" in Settings, under Limits.)
+
+      site_id = ctx.memory.site_id
+      raised = %{"page_bytes" => 2_000}
+      assert {:ok, _saved} = SiteLimits.save(ctx.admin, site_id, SiteLimits.rows(site_id), raised)
+
+      ran = ran |> Ash.reload!(authorize?: false) |> run_source!()
+      assert %{"found" => 1, "kept" => 1, "failed" => 0} = ran.last_run
     end
 
     test "a page that only sends its reader on is never kept: its target is read in its place",

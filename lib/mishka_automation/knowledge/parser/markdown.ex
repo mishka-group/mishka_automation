@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Knowledge.Parser.Markdown do
     summary: "Reads Markdown's headings, paragraphs, lists, tables and code.",
     media_types: ["text/markdown", "text/x-markdown"]
 
+  alias MishkaAutomation.Html
   alias MishkaAutomation.Knowledge.Parser
   alias MishkaAutomation.Knowledge.Parser.Text
   alias MishkaAutomation.Markdown
@@ -155,14 +156,20 @@ defmodule MishkaAutomation.Knowledge.Parser.Markdown do
   end
 
   # What stands behind a comment on its last line is of the same block.
-  defp block(%MDEx.HtmlBlock{literal: "<!--" <> comment}, _source, blocks) do
-    words = comment |> String.split("-->", parts: 2) |> Enum.drop(1) |> Enum.join()
-    [%{type: :paragraph, text: words} | blocks]
+  defp block(%MDEx.HtmlBlock{literal: html} = node, source, blocks) do
+    with {:ok, page} <- Html.fragment(html),
+         [{:comment, _hidden} | _rest] <- LazyHTML.to_tree(page) do
+      [%{type: :paragraph, text: LazyHTML.text(page)} | blocks]
+    else
+      _no_comment -> typed_block(node, source, blocks)
+    end
   end
 
   defp block(%MDEx.ThematicBreak{}, _source, blocks), do: blocks
 
-  defp block(%{sourcepos: %{start: from, end: to}}, source, blocks) do
+  defp block(node, source, blocks), do: typed_block(node, source, blocks)
+
+  defp typed_block(%{sourcepos: %{start: from, end: to}}, source, blocks) do
     words = Regex.replace(~r/\A(\d{0,9})\\(?=[[:punct:]])/, typed(from, to, source), "\\1")
     [%{type: :paragraph, text: words} | blocks]
   end
