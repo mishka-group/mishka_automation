@@ -90,7 +90,7 @@ defmodule MishkaAutomation.Scenarios.EvalsWrongTest do
 
     :ok = Shipped.in_step(ctx.suite)
 
-    assert %{wrong_at: nil, wrong_why: nil, input: %{"words" => "start a workflow"}} =
+    assert %{wrong_at: nil, wrong_why: nil, input: %{"words" => "list workflows"}} =
              kase(ctx.suite)
   end
 

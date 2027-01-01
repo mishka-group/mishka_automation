@@ -129,7 +129,7 @@ defmodule MishkaAutomation.Builder.Pictures do
     |> Ash.Query.filter(^holds(words))
     |> Ash.Query.select([:id, :name, :description, :dimensions, :media_category_id])
     |> Ash.Query.load(media_category: [:name])
-    |> Ash.Query.sort(id: :desc)
+    |> Ash.Query.sort(inserted_at: :desc, id: :desc)
     |> Ash.Query.limit(@read)
   end
 

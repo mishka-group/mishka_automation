@@ -103,12 +103,18 @@ defmodule MishkaAutomation.Hooks.HubTools do
   @receipts ["admin:dashboard:agent:receipts", "admin:api:agent:receipts"]
   @media ["admin:dashboard:runtime:media", "admin:api:runtime:media"]
   # Who may open the page editor on one of its sections, in the admin or through the API.
-  @pages ["admin:dashboard:code", "admin:api:code"] ++
-           for(
-             area <- ~w(page layout error_page component),
-             surface <- ~w(dashboard api),
-             do: "admin:#{surface}:runtime:#{area}"
-           )
+  @pages [
+    "admin:dashboard:code",
+    "admin:dashboard:runtime:page",
+    "admin:dashboard:runtime:layout",
+    "admin:dashboard:runtime:error_page",
+    "admin:dashboard:runtime:component",
+    "admin:api:code",
+    "admin:api:runtime:page",
+    "admin:api:runtime:layout",
+    "admin:api:runtime:error_page",
+    "admin:api:runtime:component"
+  ]
   @knowledge_writers [
     "admin:dashboard:automation:knowledge:write",
     "admin:api:automation:knowledge:write"
