@@ -1,4 +1,4 @@
-# 101. A coding agent gets its skills with its task, not as files on its machine
+# 104. A coding agent gets its skills with its task, not as files on its machine
 
 - Status: accepted
 - Date: 2027-01-01

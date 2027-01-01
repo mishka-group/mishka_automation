@@ -595,7 +595,7 @@ only to a machine with a strict sandbox. A claim locks the machine, then the tas
 
 ### Its skills
 
-A task may have skills of the Library (`MishkaAutomation.Coding.Tasks.Skills`, [ADR 0101](adr/0101-a-coding-agent-gets-skills-with-its-task.md)):
+A task may have skills of the Library (`MishkaAutomation.Coding.Tasks.Skills`, [ADR 0104](adr/0104-a-coding-agent-gets-skills-with-its-task.md)):
 up to 20, picked in the step "Coding agent" or, for one task without a workflow, on the tab "Rules" of "New task". They are
 words the agent follows and never a right: what it may call stays what its task and its key let it.
 
