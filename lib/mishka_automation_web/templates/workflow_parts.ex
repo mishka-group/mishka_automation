@@ -214,8 +214,19 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   def state(%{shown_state: state}) when state in [:archived, nil],
     do: Design.workflow_state(:paused)
 
-  def state(%{shown_state: state} = workflow),
-    do: Needs.look(workflow) || Design.workflow_state(state)
+  def state(%{shown_state: state} = workflow) do
+    Needs.look(workflow) ||
+      Design.workflow_state(if never_ran?(workflow), do: :never_ran, else: state)
+  end
+
+  @doc """
+  Whether a live `workflow` has no run yet, so nothing says that it is healthy. One that runs in memory keeps
+  no run of its own, so it is never said of it.
+  """
+  @spec never_ran?(map()) :: boolean()
+  def never_ran?(%{live_mode: :memory}), do: false
+  def never_ran?(%{shown_state: :healthy, latest_run: nil}), do: true
+  def never_ran?(_workflow), do: false
 
   @doc "Whether the workflow moves now: a run is going, or one waits for a person."
   @spec moving?(map()) :: boolean()

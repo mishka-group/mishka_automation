@@ -104,11 +104,7 @@ defmodule MishkaAutomationWeb.Builder.ChangeNoteTest do
   # The browser sends what is still on its way from the keyboard, then asks for the text.
   defp let_go(view, held) do
     AIStandIn.release(held)
-    render_async(view)
-
-    [wrapper] =
-      view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query(@writer) |> ids()
-
+    wrapper = view |> render_async() |> wrapper()
     assert_push_event(view, "gervaz:exec-js", %{target: ^wrapper, js: js})
     assert [["focus", %{"to" => focus}], ["push", %{"event" => "put"}]] = JSON.decode!(js)
     assert focus =~ ":has(textarea:focus)"
@@ -116,7 +112,13 @@ defmodule MishkaAutomationWeb.Builder.ChangeNoteTest do
     render(view)
   end
 
-  defp ids(nodes), do: LazyHTML.attribute(nodes, "id")
+  # The id of the writer on the page `html`, which the browser sends its `put` from.
+  defp wrapper(html) do
+    [id] =
+      html |> LazyHTML.from_fragment() |> LazyHTML.query(@writer) |> LazyHTML.attribute("id")
+
+    id
+  end
 
   defp wrote!(ctx, view, text), do: let_go(view, press_held(ctx, view, text))
 
@@ -234,8 +236,7 @@ defmodule MishkaAutomationWeb.Builder.ChangeNoteTest do
     view = window(ctx)
     held = press_held(ctx, view, "Waits a second.")
     AIStandIn.release(held)
-    render_async(view)
-    [wrapper] = view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query(@writer) |> ids()
+    wrapper = view |> render_async() |> wrapper()
     type(view, "L")
     view |> with_target("#" <> wrapper) |> render_hook("put", %{})
     assert note(view) == "L"

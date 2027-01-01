@@ -76,7 +76,12 @@ defmodule MishkaAutomation.StepType.HealthCheck do
     @doc false
     def check(%{url_from: from} = attrs) when is_binary(from) and from != "", do: {:ok, attrs}
 
-    def check(%{url: url} = attrs) when is_binary(url) and url != "", do: Net.url_setting(attrs)
+    def check(%{url: url} = attrs) when is_binary(url) and url != "" do
+      case url =~ "{{" do
+        true -> {:error, %{field: :url, action: :url, message: no_value()}}
+        false -> Net.url_setting(attrs)
+      end
+    end
 
     def check(_attrs) do
       {:error,
@@ -86,6 +91,12 @@ defmodule MishkaAutomation.StepType.HealthCheck do
          message: gettext("Give the address, or the path of the data that holds it.")
        }}
     end
+
+    defp no_value,
+      do:
+        gettext(
+          "An address here takes no \\{\\{value\\}\\}. Write the value's path, such as input.page, in \"Address from an earlier step\"."
+        )
   end
 
   defmodule Output do
