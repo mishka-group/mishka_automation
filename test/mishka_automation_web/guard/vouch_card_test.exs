@@ -94,6 +94,25 @@ defmodule MishkaAutomationWeb.Guard.VouchCardTest do
     assert MishkaAutomation.get_run!(run.id, opts(ctx)).state == :succeeded
   end
 
+  test "the run's page says whose words began it, and which step read them", ctx do
+    page = fn run ->
+      address = "/admin/dashboard/automation/runs/#{run.id}?step=one"
+      {:ok, view, _html} = build_conn_for_host() |> log_in(ctx.admin) |> live(address)
+      render_async(view)
+      view
+    end
+
+    {run, _card} = waits!(ctx, {:outside, "Nina"}, 4)
+    view = page.(run)
+    assert view |> element("[data-testid=run-words]") |> render() =~ "Nina"
+    assert view |> element("[data-testid=run-step-words]") |> render() =~ "Nina"
+
+    {run, _card} = waits!(ctx, :ours, 1)
+    view = page.(run)
+    refute has_element?(view, "[data-testid=run-words]")
+    refute has_element?(view, "[data-testid=run-step-words]")
+  end
+
   test "draws markup of those words as text: no link, no picture, on the card and behind it",
        ctx do
     text =
