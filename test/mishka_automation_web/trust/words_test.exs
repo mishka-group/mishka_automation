@@ -83,7 +83,7 @@ defmodule MishkaAutomationWeb.Trust.WordsTest do
       rule!(ctx, %{"runs" => 12, "clean" => 7, "spread_days" => 1, "window_days" => 9})
 
       assert unmarked(WorkflowParts.new_level_note(ctx.state)) =~
-               "after 12 runs at its level over at least 1 day, the last 7 in a row good, and none failed in the last 9 days."
+               "after 12 runs at its level, the last 7 in a row good. The runs must spread over at least 1 day, and none may have failed in the last 9 days."
     end
   end
 

@@ -610,6 +610,9 @@ section and write another skill's heading.
   workflow with its live version when a named skill is kept for some. In the same query
   (`Skills.Access.judged/4`): a skill the site does not have, or with no live version, holds the
   publish too (the to-do item `skills_missing`, rule `skill_missing`), for the step would fail.
+  One that is turned off holds nothing: a run goes on without its rules, in an AI step and in a
+  Coding agent's task alike. The Audit says so (rule `skill_off`), so does the step's list, and the
+  picker does not give it.
 - **Test it on a draft** (#65, `Skills.Trial`): a pasted text, or an AI step that ran asked again as
   a text answer, is answered with one version of the skill and, beside it, with another one or none.
   Both are private questions (`AI.Ask` with `skills`): no run, no `SkillUse`, nothing kept of the
