@@ -13,8 +13,8 @@ defmodule MishkaAutomation.Hub.Caller do
     * `open`: `true` for nobody, a stranger on an open MCP (`MishkaAutomation.Hub.Open`): it is
       never staff, belongs to the site of the request's host and nothing else, reads only the
       tools open to anyone, and every call runs with `actor: nil`;
-    * `visitor`: `true` for a bot's wake for a guest of a chat: it reads only what a signed-out visitor may
-      (`MishkaAutomation.Bots.Guests`);
+    * `visitor`: `true` for a run that somebody outside the site asked for, a guest of a chat too: it reads only what a
+      signed-out visitor may (`MishkaAutomation.Guard.Visitor`);
     * `site_id`: the site of the request's host, the same as the client's;
     * `client_id`: the `MishkaAutomation.HubClient` it signed in with, and `client_name` its name,
       which a tool's action reads as `context.shared.hub.client_name` (the builder's History);

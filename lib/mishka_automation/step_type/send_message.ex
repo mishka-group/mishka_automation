@@ -256,6 +256,10 @@ defmodule MishkaAutomation.StepType.SendMessage do
         do: {name, value}
   end
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   # The room answers nobody (`MishkaAutomation.Channels.Reply`), and the run goes on without it.
   def run(%{settings: %{channel: "room." <> _which} = settings}, %{

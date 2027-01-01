@@ -76,6 +76,10 @@ defmodule MishkaAutomation.StepType.Answer do
         "Only these values leave the run. A secret among them is hidden, and what the run read or did is never told. For a start on something that waits for a yes or no, hand out allow (yes or no) and reason, the sentence the person reads."
       )
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, _context) do
     answer = settings.values |> Helpers.filled(Lines.received(data)) |> Shapes.to_data() |> said()

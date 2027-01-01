@@ -48,6 +48,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
   alias MishkaAutomation.Bots.Signals
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Memory.Fire, as: MemoryFire
   alias MishkaAutomation.Memory.Triggers, as: MemoryTriggers
   alias MishkaAutomation.Resources.Actions.Fire
@@ -59,8 +60,9 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   @doc """
   Sends the named signal `name` on `site_id`: every trigger of the site that listens on it gets a
   `:hear` job with `payload` and `event_id` (`opts`), and so starts its workflow, and every bot that wakes on it gets it
-  in its mailbox. Answers how many triggers and bots heard it. `outside: false` says that no stranger's words are in it. An `:origin` (`MishkaAutomation.Engine.Origin`) makes what it starts the next
-  in that run's chain.
+  in its mailbox. Answers how many triggers and bots heard it. An `:origin` (`MishkaAutomation.Engine.Origin`) makes
+  what it starts the next in that run's chain. `:words` says whose words `payload` holds (`:ours`, `:outside` or
+  `{:outside, writer}`, `MishkaAutomation.Guard.Words`); a bot takes one that says nothing as from outside.
   """
   @spec signal(String.t(), String.t(), map(), keyword()) :: non_neg_integer()
   def signal(site_id, name, payload \\ %{}, opts \\ []) do
@@ -73,7 +75,8 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
         event_id: opts[:event_id],
         depth: opts[:depth] || (origin && Origin.next_depth(origin)),
         origin: origin,
-        outside: opts[:outside] != false
+        outside: opts[:words] != :ours,
+        touched: Words.handed(opts[:words], "signal")
       },
       tenant: site_id,
       context: @engine
@@ -99,7 +102,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
   @doc """
   Queues the `:hear` job of each trigger of `site_id` in `trigger_ids` that still listens, with
-  `arguments` (`:event_id`, `:payload`, `:depth`, `:once`, `:origin`). One read; answers how many
+  `arguments` (`:event_id`, `:payload`, `:depth`, `:once`, `:origin`, `:touched`). One read; answers how many
   were queued.
   """
   @spec hear(String.t(), [String.t()], map()) :: non_neg_integer()
@@ -152,6 +155,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
       MemoryFire.fire(entry, arguments[:event_id], arguments[:payload] || %{},
         started_by_kind: :event,
         origin: arguments[:origin],
+        touched: arguments[:touched],
         depth: arguments[:depth]
       )
 
@@ -197,8 +201,8 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
     action_arguments =
       arguments
-      |> Map.take([:event_id, :payload, :depth, :once, :origin])
-      |> Map.reject(fn {_name, value} -> is_nil(value) end)
+      |> Map.take([:event_id, :payload, :depth, :once, :origin, :touched])
+      |> Map.reject(fn {_name, value} -> value in [nil, []] end)
 
     Enum.each(room, &AshOban.run_trigger(&1, :hear, action_arguments: action_arguments))
     room

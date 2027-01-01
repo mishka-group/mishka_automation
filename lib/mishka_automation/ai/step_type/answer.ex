@@ -236,6 +236,10 @@ defmodule MishkaAutomation.AI.StepType.Answer do
     Fence.blocks(notes ++ [{gettext("The question"), Helpers.written(settings.question, data)}])
   end
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   # What the search step handed on: its hits, or its whole output. A step that did not run left none.
   defp sources(settings, data) do
     case Helpers.filled(%{"hits" => settings.sources}, data)["hits"] do

@@ -16,8 +16,11 @@ defmodule MishkaAutomation.Bots.SignalsTest do
 
   alias MishkaAutomation.{BotItem, Provision, Scope, Signal}
   alias MishkaAutomation.Bots.Signals
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Resources.Actions.SignalTriggers
   alias MishkaAutomation.StepType.Signal, as: Step
+  alias MishkaAutomation.Test.OutsideServer
+  alias MishkaAutomation.Tools
   alias MishkaAutomation.Triggers.Bridges
 
   require Ash.Query
@@ -33,6 +36,12 @@ defmodule MishkaAutomation.Bots.SignalsTest do
   defp log(ctx),
     do: Signal |> Ash.Query.sort(id: :asc) |> Ash.read!(tenant: ctx.site.id, authorize?: false)
 
+  # The marks of words from outside its run began with.
+  defp woke_with(ctx, item) do
+    run = Ash.get!(MishkaAutomation.Run, item.run_id, opts(ctx))
+    get_in(run.data, ["touched", "input"]) || []
+  end
+
   defp paid(ctx, payload \\ %{"id" => 7}, opts \\ []),
     do: SignalTriggers.signal(ctx.site.id, "order.paid", payload, opts)
 
@@ -47,6 +56,7 @@ defmodule MishkaAutomation.Bots.SignalsTest do
     Provision.install(other.site.id, other.admin)
     bot!(other, %{signals: ["order.paid"], tools: []})
 
+    searches(ctx)
     answers(ctx, "Thanked.")
     assert paid(ctx, %{"id" => 7, "api_key" => "very-secret"}) == 1
     drain()
@@ -66,6 +76,49 @@ defmodule MishkaAutomation.Bots.SignalsTest do
 
     assert [%{outcome: :woke, trigger_title: "order.paid", note: note}] = log(ctx)
     assert note =~ "Desk bot"
+    assert [%{"door" => "signal"}] = woke_with(ctx, item)
+
+    # A stranger may have written it, so the bot finds what a visitor finds, and no note of the site.
+    refute told() =~ "fourteen days"
+  end
+
+  test "whose words are the site's own asks for no more care, unless a mark came with them",
+       ctx do
+    bot!(ctx, %{signals: ["order.paid"]})
+    for _wake <- 1..2, do: answers(ctx, "Thanked.")
+
+    assert paid(ctx, %{"id" => 7}, words: :ours) == 1
+    drain()
+    assert [%{outside: false} = ours] = items(ctx.site.id)
+    assert woke_with(ctx, ours) == []
+
+    bots = Signals.listening(ctx.site.id, "order.paid")
+    came = %{name: "order.paid", payload: %{"id" => 8}, outside: false}
+    marks = [Words.mark("webhook")]
+    assert Signals.wake(ctx.site.id, bots, Map.put(came, :touched, marks)) == 1
+    drain()
+    assert [_ours, %{outside: true}] = items(ctx.site.id)
+  end
+
+  test "what an outside server may have told the bot meanwhile stays with the item", ctx do
+    outside = OutsideServer.start!(tools: [OutsideServer.tool("list", read: true)])
+
+    MishkaAutomation.HubServer
+    |> Ash.Changeset.for_create(
+      :add,
+      %{name: "Issues", url: outside.url, auth: "none", prefix: "issues"},
+      opts(ctx)
+    )
+    |> Ash.create!()
+
+    drain()
+    tool = Tools.of("outside:issues:list", ctx.site.id)
+    bot!(ctx, %{signals: ["order.paid"], tools: ["knowledge.search", tool.name]})
+
+    answers(ctx, "Thanked.")
+    assert paid(ctx, %{"id" => 7}, words: :ours) == 1
+    drain()
+    assert [%{state: :answered, outside: false, read_outside: true}] = items(ctx.site.id)
   end
 
   test "the same event is one wake, also after it was read, and another one is another", ctx do

@@ -421,6 +421,7 @@ defmodule MishkaAutomation.BotItem do
         :guest_name,
         :room,
         :outside,
+        :read_outside,
         :chain,
         :for_run_id,
         :max_cost
@@ -464,6 +465,12 @@ defmodule MishkaAutomation.BotItem do
       description "Automation's own: the step that gave it knows how it ended, or needs to know no more."
       accept []
       change set_attribute(:read_at, &DateTime.utc_now/0)
+    end
+
+    update :heard_outside do
+      description "The engine: a wake for it read words from outside the site of its own accord, as an outside server's tool answers."
+      accept []
+      change set_attribute(:read_outside, true)
     end
 
     update :handed do
@@ -917,6 +924,7 @@ defmodule MishkaAutomation.BotItem do
              :for_step,
              :tell_step,
              :step_read,
+             :heard_outside,
              :to_person,
              :pass,
              :to_team,
@@ -1030,6 +1038,14 @@ defmodule MishkaAutomation.BotItem do
       default false
 
       description "Whether a stranger's words started what gave it: a tool that changes something then asks first."
+    end
+
+    attribute :read_outside, :boolean do
+      allow_nil? false
+      public? true
+      default false
+
+      description "Whether a wake for it, or for a part of it, read more words from outside the site (`MishkaAutomation.Guard.Words`)."
     end
 
     attribute :chain, :integer do

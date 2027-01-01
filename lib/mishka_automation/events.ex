@@ -75,6 +75,7 @@ defmodule MishkaAutomation.Events do
   | `ai_before_call/0` | `"automation:ai:before_call"` | the model call, Knowledge's embeds, reranks and recordings too: a plugin stops or changes a call before it is sent |
   | `ai_after_call/0` | `"automation:ai:after_call"` | the model call: a plugin reads its answer and usage |
   | `ai_tool_before_call/0` | `"automation:ai:tool:before_call"` | an agent step's tool call: a plugin refuses it or has a person asked first |
+  | `guard_reader/0` | `"automation:guard:reader"` | `MishkaAutomation.Guard.Reader`: a plugin answers in the model's place for a Classify or Extract step that reads words from outside |
   | `ai_agent_before_end/0` | `"automation:ai:agent:before_end"` | an agent step whose model gave its last answer: a plugin has it look at one more thing first |
   | `budget_held/0` | `"automation:budget:held"` | the budget gate: a budget stopped a call, told once a period |
   | `budget_near/0` | `"automation:budget:near"` | the budget gate: a budget reached its warning line, told once a period |
@@ -320,6 +321,15 @@ defmodule MishkaAutomation.Events do
   """
   @spec ai_agent_before_end() :: String.t()
   def ai_agent_before_end, do: "automation:ai:agent:before_end"
+
+  @doc """
+  Where a plugin answers in the model's place for a step that reads words from outside the site:
+  `"automation:guard:reader"`, given `%{schema:, system:, messages:, site_id:, run_id:, step_id:, answer: nil}`
+  (`MishkaAutomation.Guard.Reader`). It answers `answer: map` in the shape of `schema`, which is checked as a model's is; the
+  model is asked when none does or one raises.
+  """
+  @spec guard_reader() :: String.t()
+  def guard_reader, do: "automation:guard:reader"
 
   @doc "The budget gate stopped a call: `%{budget:, site_id:, spent:, share:}`."
   @spec budget_held() :: String.t()

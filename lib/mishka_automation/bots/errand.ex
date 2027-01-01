@@ -68,7 +68,7 @@ defmodule MishkaAutomation.Bots.Errand do
           team_id: team_id,
           text: String.slice(text, 0, 4_000),
           from_id: actor.id,
-          outside: Job.from_outside?(context),
+          outside: Job.from_outside?(context) or Origin.touched(origin) != [],
           chain: depth,
           for_run_id: context.run_id,
           step_key: key,

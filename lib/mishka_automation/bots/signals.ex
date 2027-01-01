@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Bots.Signals do
     * **Not more than 20 of one signal wait.** What comes over them is one item with the newest words and how often it
       came.
     * **From outside:** what a stranger may have started, so everything but a step of a run that a person or a schedule of
-      the site started, says so (`outside`), and a tool that changes something then asks a person first.
+      the site started, says so (`outside`), and what holds a mark of words from outside
+      (`MishkaAutomation.Guard.Words`) too. A tool that changes something then asks a person first.
     * **Its place in the chain** is the signal's, so a bot and a workflow that wake each other stop where the site says.
 
   Each signal that woke one is kept in the site's log of signals as `:woke`.
@@ -45,7 +46,7 @@ defmodule MishkaAutomation.Bots.Signals do
   @waiting 20
   @brought 2_500
 
-  @typedoc "One signal as it came: `:name`, `:payload`, and what is known of `:event_id`, `:depth` and `:outside`."
+  @typedoc "One signal as it came: `:name`, `:payload`, and what is known of `:event_id`, `:depth`, `:outside` and its marks (`:touched`)."
   @type came :: %{
           required(:name) => String.t(),
           required(:payload) => map(),
@@ -107,7 +108,7 @@ defmodule MishkaAutomation.Bots.Signals do
           kind: :work,
           wake_key: if(waiting(bot, came.name) < @waiting, do: key, else: @prefix <> came.name),
           chain: depth,
-          outside: came[:outside] != false
+          outside: came[:outside] != false or came[:touched] not in [nil, []]
         }
 
         reached?(Mail.hear(bot.site_id, said), bot, came)

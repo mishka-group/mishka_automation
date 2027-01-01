@@ -187,4 +187,22 @@ defmodule MishkaAutomation.Bots.ErrandTest do
     {:ok, _waits} = Handoffs.hand_on(item, ["Checker: Check it."], nil)
     assert [_item, %{kind: :handoff, outside: true, chain: 0, step_key: nil}] = items(ctx)
   end
+
+  test "what the team read from outside goes on with its answer, and its run's own words alone do not",
+       ctx do
+    marks = fn read? ->
+      run = ctx |> start!() |> asks()
+      item = List.last(items(ctx))
+
+      if read?,
+        do: Ash.bulk_update!([item], :heard_outside, %{}, tenant: ctx.site.id, authorize?: false)
+
+      answers(ctx, "Fourteen days.")
+      drain()
+      reload(ctx, run).data["steps"]["ask"]["touched"]
+    end
+
+    assert marks.(false) == nil
+    assert [%{"door" => "team.give"}] = marks.(true)
+  end
 end

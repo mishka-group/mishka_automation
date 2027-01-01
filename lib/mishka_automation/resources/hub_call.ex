@@ -12,7 +12,7 @@ defmodule MishkaAutomation.HubCall do
       `reason` what made it ask: `library` (the tool's default), `policy:site` or `policy:all`
       (the Library choice of the site or of All sites), `policy:changed` (the site let it run alone and
       its server changed it since), `rule:<source>` (a rule's source, such
-      as `rule:site` or `rule:plugin`), `check` (a `"hub:checks"` plugin), or `waiting` for the
+      as `rule:site`, `rule:plugin` or `rule:outside`, for a run that read words from outside), `check` (a `"hub:checks"` plugin), or `waiting` for the
       same call again while its card waits),
       `:refused` (with `reason`, a short word: `not_found`, `never`, `check`, `slow_down`,
       `rejected`, `expired`, `taken_back` (the agent took its question back), `server_removed`

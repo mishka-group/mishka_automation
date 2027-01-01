@@ -24,6 +24,8 @@ step read for a guest what the owner may read.
    - it is text in one message, with no button, no longer than the rule says;
    - its links lead to the site's own hosts, unless the rule says any;
    - it was made from nothing that whoever asked may not read;
+   - it was made from no other words from outside the site than the message that asked (ADR 0100), such as a page a step
+     fetched or what an outside server's tool answered. A bot's answer is held to the same;
    - the run answered fewer than three times by itself.
 2. **Everything else a chat starts still asks** (`MishkaAutomation.Trust.Gate.at/3` is as it was): another room, another
    person, every tool, a risk class, and a step whose author wants a person to look before.

@@ -21,6 +21,9 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
   workflow" step started (`started_by: :workflow`) keeps the run that waits for it
   (`parent_run_id`, `MishkaAutomation.StepType.Subflow`).
 
+  The marks of the words its input holds from outside (`touched:`, `MishkaAutomation.Guard.Words`) are kept in
+  the run's data, with those of the run that started it, whichever way it did.
+
   A start of a workflow that skips its runs while a connection is refused (`skipped:` with the
   sentence, ADR 0020) makes the run `skipped`, already ended, with the sentence as its `error`.
   """
@@ -28,6 +31,8 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
   use Ash.Resource.Change
 
   alias Ash.Changeset
+  alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Guard.Words
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -47,11 +52,27 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
           parent_run_id: given[:parent_run_id],
           gathered: given[:gathered]
         })
+        |> touched(given[:touched])
         |> skipped(given[:skipped])
         |> Changeset.set_context(%{held_spell: spell})
 
       _by_hand ->
+        touched(changeset, changeset.context[:automation_touched])
+    end
+  end
+
+  # The marks of its input: those it was handed, and those of the run that started it.
+  defp touched(changeset, given) do
+    given
+    |> Words.from()
+    |> Words.union(changeset.context |> Origin.of_context() |> Origin.touched())
+    |> case do
+      [] ->
         changeset
+
+      marks ->
+        data = changeset |> Changeset.get_attribute(:data) |> Words.begun(marks)
+        Changeset.force_change_attribute(changeset, :data, data)
     end
   end
 

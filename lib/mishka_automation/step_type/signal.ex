@@ -54,6 +54,8 @@ defmodule MishkaAutomation.StepType.Signal do
 
   alias MishkaAutomation.Bots.Signals
   alias MishkaAutomation.Coding.Step.Job
+  alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Resources.Actions.SignalTriggers
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.Helpers
@@ -132,6 +134,10 @@ defmodule MishkaAutomation.StepType.Signal do
 
   def sandbox_warnings(_settings, _context), do: []
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     with {:ok, run} <- run_of(context[:run_id]),
@@ -207,7 +213,8 @@ defmodule MishkaAutomation.StepType.Signal do
           "name" => name,
           "outside" => bots != [] and Job.from_outside?(context),
           "data" => payload,
-          "depth" => depth
+          "depth" => depth,
+          "touched" => context[:origin] |> Origin.from() |> Origin.touched()
         }
       }
     ]
@@ -225,6 +232,7 @@ defmodule MishkaAutomation.StepType.Signal do
         event_id: key,
         payload: payload["data"] || %{},
         depth: payload["depth"],
+        touched: Words.from(payload["touched"]),
         once: true
       })
 
@@ -240,7 +248,8 @@ defmodule MishkaAutomation.StepType.Signal do
         payload: payload["data"] || %{},
         event_id: key,
         depth: payload["depth"],
-        outside: payload["outside"]
+        outside: payload["outside"],
+        touched: payload["touched"]
       })
 
     :ok

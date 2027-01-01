@@ -22,9 +22,11 @@ defmodule MishkaAutomation.Channels.ReplyTest do
   alias MishkaAutomation.{ChannelRoom, Events, Plugins, Project, Run, Scope, StepRun, Wait}
   alias MishkaAutomation.Channels.{Asker, Reply, Rooms, Rules}
   alias MishkaAutomation.Channels.Practice.World
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.Test.{AI, BotDesk}
   alias MishkaAutomation.Test.Hooks.HubOperations
+  alias MishkaAutomation.Trust.Gate
   alias MishkaCmsCore.Agent.Operation
 
   require Ash.Query
@@ -218,6 +220,37 @@ defmodule MishkaAutomation.Channels.ReplyTest do
       ctx |> room() |> Scope.update(:arrange, %{paused: false}, ctx.admin)
       drain()
       assert said(ctx) == ["We look at 12"]
+    end
+
+    test "waits when other words from outside are in it, and goes when it holds the message alone",
+         ctx do
+      room = Rooms.key(ctx.room)
+      chat = Words.mark("chat")
+
+      run = %Run{
+        id: Ash.UUID.generate(),
+        site_id: ctx.site.id,
+        started_by_kind: :chat,
+        data: Words.begun(%{}, [chat]),
+        input: %{"room" => room, "from" => "Lena Fischer"}
+      }
+
+      at = fn unread ->
+        step = answer()
+
+        Reply.of_step(run, step, %{
+          level: 4,
+          facts: Gate.of(step, ctx.site.id),
+          given: %{"input" => run.input},
+          steps: %{"answer" => step},
+          unread: unread
+        })
+      end
+
+      assert at.([chat]) == :alone
+      assert at.([]) == :alone
+      assert {:ask, why} = at.([chat, Words.mark("http", nil, "page")])
+      assert why =~ "other words from outside"
     end
 
     test "is said once when the chat tells the same message twice", ctx do

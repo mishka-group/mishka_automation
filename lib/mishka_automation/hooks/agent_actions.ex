@@ -795,6 +795,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :to_person,
              :to_team,
              :lost,
+             :heard_outside,
              :taken,
              :put_off,
              :finish,

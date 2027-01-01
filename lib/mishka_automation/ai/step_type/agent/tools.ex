@@ -55,6 +55,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
        cannot run, refuse the call too, with a sentence that names the plugin, even for a call
        that would have asked: the call never goes through on a plugin's failure.
 
+  ## Words from outside
+
+  Once the step read words from outside (`MishkaAutomation.Guard.Words`), or a tool of an outside server answered it,
+  each call that changes something or reaches outside the site asks a person, at every level and under a rule that
+  lets the tool run alone; one that is Never stays so (`MishkaAutomation.Guard.Floor`). When such words started the run,
+  it reads for whoever wrote them: what a signed-out visitor may (`MishkaAutomation.Guard.Visitor`).
+
   A call that would ask is first put to its action (`MishkaAutomation.Hub.Call.askable/3`, or the
   hub's door when the hub asks): one that certainly cannot work, such as a name over the longest the
   action takes, is refused with the action's sentence, told to the model, and nobody is asked.
@@ -92,7 +99,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   alias MishkaAutomation.Engine.{Hooks, Lines}
   alias MishkaAutomation.Evals.Trial
   alias MishkaAutomation.Events
-  alias MishkaAutomation.Hub.{Asked, Call, Caller, Catalog, Error, Tool}
+  alias MishkaAutomation.Guard.{Clean, Floor, Visitor, Words}
+  alias MishkaAutomation.Hub.{Asked, Call, Caller, Catalog, Error, Open, Tool}
   alias MishkaAutomation.Knowledge.RunReaders
   alias MishkaAutomation.Receipts.ToolReceipt
   alias MishkaAutomation.Trust.Gate
@@ -106,6 +114,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   @capped {__MODULE__, :capped}
   @given {__MODULE__, :given}
   @reads {__MODULE__, :reads}
+  @heard {__MODULE__, :heard_outside}
   @answer "give_answer"
   @result_most 20_000
   # The tools that look in Knowledge, by themselves or from a script.
@@ -120,6 +129,11 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
           called: [String.t()],
           level: 1..4 | nil,
           started_by: atom() | nil,
+          visitor: boolean(),
+          unread: [Words.mark()],
+          outside: Words.mark(),
+          heard: boolean(),
+          vouched: [Words.mark()],
           sandbox: boolean(),
           told: %{optional(String.t()) => String.t()},
           ask_before: [String.t()],
@@ -151,8 +165,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     case caller(context) do
       {:ok, caller} ->
         calls = Enum.flat_map(turns, & &1.calls)
-        {tools, missing, left_out} = offered(caller, context.actor, settings.tools)
-        caller = kept_to_memories(caller, tools, context)
+        visitor? = context[:visitor] == true
+
+        {tools, missing, left_out} =
+          caller |> offered(context.actor, settings.tools) |> for_visitor(visitor?)
+
+        caller =
+          kept_to_memories(%{caller | visitor: caller.visitor or visitor?}, tools, context)
 
         {:ok,
          %{
@@ -163,6 +182,11 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
            called: calls |> Enum.map(& &1["wire"]) |> Enum.uniq(),
            level: context[:level],
            started_by: context[:started_by_kind],
+           visitor: visitor?,
+           unread: Floor.of_origin(context[:origin]),
+           outside: Words.mark("ai.agent", nil, context[:step_id]),
+           heard: Enum.any?(calls, &heard?/1),
+           vouched: vouched(context[:origin]),
            sandbox: context[:sandbox] == true,
            told: told(context),
            ask_before: settings.ask_before,
@@ -190,6 +214,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
         {:error, gettext("An agent step runs only as a person of this site.")}
     end
   end
+
+  defp vouched(%{vouched: marks}), do: marks
+  defp vouched(_none), do: []
 
   # What a try of an eval case before this one read (`MishkaAutomation.Evals.Trial`).
   defp told(%{sandbox: true, trial: id, stand_in: %{"reads" => %{} = reads}}) when is_binary(id),
@@ -303,6 +330,35 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   defp may?(_asked_for_them, owner, tool),
     do: BotTools.may_use?(tool, AccessPermissions.with_permissions(owner))
 
+  # Somebody outside asked for the run, so what it reads is what a visitor may read.
+  defp for_visitor(offered, false), do: offered
+
+  defp for_visitor({tools, missing, left_out}, true) do
+    {kept, beyond} = Map.split_with(tools, fn {_wire, entry} -> Visitor.may?(entry.tool) end)
+    names = Map.new(beyond, fn {wire, entry} -> {wire, entry.name} end)
+
+    {kept, Map.merge(missing, names),
+     left_out ++ for({_wire, name} <- names, do: {name, :visitor})}
+  end
+
+  # A tool of an outside server that answered: what it said is not the site's.
+  defp heard?(%{"tool" => "outside:" <> _tool, "state" => state}),
+    do: state not in ["asked", "denied", "refused", "blocked", "capped"]
+
+  defp heard?(_call), do: false
+
+  @doc """
+  The marks nobody vouched for that the calls of `plan` go by now (see "Words from outside"): what the step read, and
+  the step's own once a tool of an outside server answered it.
+  """
+  @spec unread(plan()) :: [Words.mark()]
+  def unread(%{unread: unread, outside: own} = plan) do
+    case plan.heard or Process.get(@heard, false) do
+      true -> Words.union(unread, [own] -- plan.vouched)
+      false -> unread
+    end
+  end
+
   @doc """
   The name a provider takes for the hub tool `name`: letters, digits, `_` and `-` only, at most 64
   letters, unique among `taken`.
@@ -337,12 +393,19 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
         {ReqLLM.Tool.new!(
            name: wire,
            description: described(entry.tool),
-           parameter_schema: Tool.schema(entry.tool),
+           parameter_schema: schema(plan, entry.tool),
            callback: &unused/1
          ), fn args, _ctx -> run(plan, entry, args) end}
       end)
 
     offered ++ Enum.map(plan.missing, &missing_tool/1) ++ skill_tool(plan) ++ answer_tool(plan)
+  end
+
+  defp schema(plan, tool) do
+    case plan.caller.visitor and Visitor.open?(tool) do
+      true -> Open.schema(tool)
+      false -> Tool.schema(tool)
+    end
   end
 
   # Known to the loop so its call is answered with why, never sent to the model (`hidden/1`).
@@ -559,6 +622,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   defp gated(_call, plan, entry) do
     cond do
       entry.name in plan.ask_before -> :ask
+      held?(plan, entry) -> :ask
       is_nil(plan.level) -> :go
       waits?(plan, Gate.of_tool(entry.tool)) -> :ask
       true -> :go
@@ -567,6 +631,12 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   defp waits?(plan, facts),
     do: Gate.cell(Gate.at(plan.level, plan.started_by, facts), facts) in [:wait, :unsure]
+
+  # A read of an outside server hands it what the model wrote, so it reaches outside too.
+  defp held?(plan, %{tool: tool, effect: effect}) do
+    outside? = is_binary(Map.get(tool, :server_id))
+    (effect != :none or outside?) and (unread(plan) != [] or (plan.visitor and outside?))
+  end
 
   defp asked(decision, call, plan, entry, args) do
     data = %{
@@ -651,7 +721,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   @doc "Forgets what the fence counted in this process, before a piece starts."
   @spec forget() :: :ok
   def forget do
-    Enum.each([@call, @states, @made, @capped, @given, @reads], &Process.delete/1)
+    Enum.each([@call, @states, @made, @capped, @given, @reads, @heard], &Process.delete/1)
     :ok
   end
 
@@ -723,10 +793,14 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   defp through(plan, entry, args, %{id: id, asked: asked?}) do
     key = "#{plan.key}:#{id}"
-    started = System.monotonic_time(:millisecond)
+    started = System.monotonic_time()
 
-    caller = Guests.caller(plan.caller, entry.tool)
     args = arguments(args)
+
+    caller =
+      if plan.caller.visitor,
+        do: Visitor.caller(plan.caller, entry.tool),
+        else: plan.caller
 
     answer =
       Call.run(caller, entry.name, args,
@@ -736,13 +810,19 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
         most: @result_most - 1_000
       )
 
-    # A read made as nobody is still a call of the run's own account in the hub's log.
+    # A read made as nobody is still a call of the run's own person in the hub's log.
     if caller.open,
       do: Call.log(plan.caller, entry.name, elem(answer, 0), %{args: args, started: started})
 
-    logged(answer, plan, entry, %{key: key, ms: System.monotonic_time(:millisecond) - started})
-    handed(answer, id)
+    if is_binary(Map.get(entry.tool, :server_id)), do: Process.put(@heard, true)
+    ms = System.convert_time_unit(System.monotonic_time() - started, :native, :millisecond)
+    logged(answer, plan, entry, %{key: key, ms: ms})
+    answer |> as_read(entry.tool) |> handed(id)
   end
+
+  # What an outside server answers reaches the model as a reader of it sees it.
+  defp as_read({:ok, answer}, %{server_id: id}) when is_binary(id), do: {:ok, Clean.value(answer)}
+  defp as_read(answer, _tool), do: answer
 
   # The call's line in the step's log. One that waits for a person has a card, and its line later.
   defp logged({:asked, _card}, _plan, _entry, _call), do: :ok

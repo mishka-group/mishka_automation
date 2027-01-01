@@ -454,6 +454,12 @@ defmodule MishkaAutomation.Trigger do
         description "The run whose change fired the CMS event (`MishkaAutomation.Engine.Origin`); nil for a person's own change."
       end
 
+      argument :touched, {:array, :map} do
+        default []
+
+        description "The marks of words from outside its data holds (`MishkaAutomation.Guard.Words`)."
+      end
+
       argument :once, :boolean do
         default false
 
@@ -521,6 +527,7 @@ defmodule MishkaAutomation.Trigger do
       argument :once, :boolean, default: false
       argument :origin, :map
       argument :label, :string, constraints: [max_length: 200]
+      argument :touched, {:array, :map}, default: []
       run Actions.Fire
     end
 
@@ -585,6 +592,12 @@ defmodule MishkaAutomation.Trigger do
         default true
 
         description "Whether a stranger may have started it, so a bot it wakes asks a person before a tool that changes something."
+      end
+
+      argument :touched, {:array, :map} do
+        default []
+
+        description "The marks of words from outside its data holds (`MishkaAutomation.Guard.Words`)."
       end
 
       run Actions.SignalTriggers

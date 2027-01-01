@@ -286,11 +286,17 @@ defmodule MishkaAutomation.Trust.Gate do
   """
   @spec covered?(String.t(), %{String.t() => map()}, [map()], %{String.t() => map()}) ::
           boolean()
-  def covered?(id, steps, edges, done) do
-    Enum.any?(steps, fn {human, step} ->
-      approved?(step, get_in(done, [human, "outcome"])) and
-        id in after_of(human, steps, edges, &human?/1)
-    end)
+  def covered?(id, steps, edges, done), do: approvals(id, steps, edges, done) != []
+
+  @doc "The approvals `covered?/4` finds for step `id`, each `{its id, the steps it let through}`."
+  @spec approvals(String.t(), %{String.t() => map()}, [map()], %{String.t() => map()}) ::
+          [{String.t(), [String.t()]}]
+  def approvals(id, steps, edges, done) do
+    for {human, step} <- steps,
+        approved?(step, get_in(done, [human, "outcome"])),
+        later = after_of(human, steps, edges, &human?/1),
+        id in later,
+        do: {human, later}
   end
 
   @doc """

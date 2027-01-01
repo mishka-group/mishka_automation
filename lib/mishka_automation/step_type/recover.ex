@@ -63,6 +63,10 @@ defmodule MishkaAutomation.StepType.Recover do
   @doc "Nobody answering in time fails the step."
   def timeout_outcome(_settings), do: :error
 
+  @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
   @impl Jido.Action
   def run(_params, %{resume: %{"answer" => answer} = resume})
       when answer in ["again", "carry_on"],

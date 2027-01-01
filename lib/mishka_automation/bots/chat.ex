@@ -290,6 +290,7 @@ defmodule MishkaAutomation.Bots.Chat do
       run_id: item.run_id,
       answered: 0,
       read_more?: false,
+      other_words?: item.read_outside,
       writer: %{name: item.guest_name, external_id: external_id(item), person: item.from_id}
     })
   end
@@ -348,7 +349,7 @@ defmodule MishkaAutomation.Bots.Chat do
   @doc "Tells the chat of `item` a fixed sentence once for `what`, when the room lets an answer go by itself."
   @spec aside(BotItem.t(), String.t(), String.t()) :: :ok
   def aside(item, text, what) do
-    if way(item, text) == :alone, do: put(item, text, what)
+    if way(%{item | read_outside: false}, text) == :alone, do: put(item, text, what)
     :ok
   end
 

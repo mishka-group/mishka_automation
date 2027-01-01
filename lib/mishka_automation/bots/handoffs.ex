@@ -252,6 +252,7 @@ defmodule MishkaAutomation.Bots.Handoffs do
         guest_name: item.guest_name,
         room: item.room,
         outside: item.outside,
+        read_outside: item.read_outside,
         chain: item.chain,
         for_run_id: item.for_run_id,
         max_cost: item.max_cost

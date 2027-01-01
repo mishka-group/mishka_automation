@@ -67,7 +67,8 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   defp emit(_changeset, wait, _person), do: {:ok, wait}
 
   defp wake(changeset, wait, person) do
-    {signal, fields} = ended(wait, wait |> payload() |> with_lets(wait, person))
+    {signal, fields} =
+      ended(wait, wait |> payload() |> with_lets(wait, person) |> with_vouched(wait))
 
     with :ok <- Ash.Signals.emit(changeset, Signals, signal, fields),
          :ok <- spare(wait) do
@@ -149,6 +150,27 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   end
 
   defp spare(_wait), do: :ok
+
+  # The marks a yes vouches for are those its card named, never what an answer says of itself.
+  defp with_vouched(payload, %{
+         decision: %{"may_vouch" => true, "touched" => marks},
+         answer: answer
+       }) do
+    case answer do
+      %{"answer" => "approved", "vouch" => true} ->
+        in_answer(payload, &Map.put(&1, "vouched", marks))
+
+      _no_vouch ->
+        in_answer(payload, &Map.delete(&1, "vouched"))
+    end
+  end
+
+  defp with_vouched(payload, _wait), do: in_answer(payload, &Map.delete(&1, "vouched"))
+
+  defp in_answer(%{"level_gate" => %{} = answer}, change), do: %{"level_gate" => change.(answer)}
+  defp in_answer(%{"review" => %{} = answer}, change), do: %{"review" => change.(answer)}
+  defp in_answer(%{} = answer, change), do: change.(answer)
+  defp in_answer(none, _change), do: none
 
   defp payload(%{purpose: :retry}), do: nil
   defp payload(%{purpose: :needs, state: :expired}), do: %{"need" => "late"}

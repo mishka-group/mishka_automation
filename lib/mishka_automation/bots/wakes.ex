@@ -68,6 +68,7 @@ defmodule MishkaAutomation.Bots.Wakes do
   }
 
   alias MishkaAutomation.Engine.Actor
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.SiteClock
@@ -266,8 +267,24 @@ defmodule MishkaAutomation.Bots.Wakes do
     )
     # A chain of workflows and teams that start each other ends where the site says.
     |> Changeset.force_change_attribute(:signal_depth, item.chain)
+    |> Changeset.force_change_attribute(:data, Words.begun(%{}, touched(item)))
     |> Ash.create()
   end
+
+  # The marks of what it wakes for, so the floor of the guard holds its run as any other
+  # (`MishkaAutomation.Guard.Floor`).
+  defp touched(item) do
+    for {true, mark} <- [
+          {chat_asked?(item), Words.mark("chat")},
+          {item.outside, Words.mark(door(item))},
+          {item.read_outside, Words.mark("ai.agent", nil, Body.step_id())}
+        ],
+        do: mark
+  end
+
+  defp chat_asked?(item), do: is_binary(item.room) or is_binary(item.guest)
+
+  defp door(item), do: if(Signals.named(item), do: "signal", else: "team.give")
 
   defp writer(%{for_run_id: id, parent_id: nil} = item) when is_binary(id), do: workflow(item)
   defp writer(%{kind: :handoff} = item), do: item |> hander() |> Map.fetch!(:name)
@@ -479,8 +496,30 @@ defmodule MishkaAutomation.Bots.Wakes do
       )
 
     case run.state in @ended do
-      true -> came(item, run |> how() |> Map.put(:cost, sum(item.cost, run.cost)))
-      false -> {:ok, item}
+      true ->
+        item |> heard(run) |> came(run |> how() |> Map.put(:cost, sum(item.cost, run.cost)))
+
+      false ->
+        {:ok, item}
+    end
+  end
+
+  # What its wake read from outside beside what it woke for stays with it, and with what it is a part of.
+  defp heard(%{read_outside: true} = item, _run), do: item
+
+  defp heard(item, %{data: data}) do
+    case Words.everything(data) -- (get_in(data, ["touched", "input"]) || []) do
+      [] ->
+        item
+
+      _more ->
+        ids = Enum.reject([item.id, item.parent_id], &is_nil/1)
+
+        BotItem
+        |> Ash.Query.filter(id in ^ids)
+        |> Ash.bulk_update!(:heard_outside, %{}, tenant: item.site_id, authorize?: false)
+
+        %{item | read_outside: true}
     end
   end
 

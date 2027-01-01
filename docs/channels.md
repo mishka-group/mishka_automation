@@ -131,7 +131,8 @@ the first unfinished row of the room, then starts the next one (`MishkaAutomatio
   account, and the words the message begins with. The run reads `{{input.text}}`, what came after the
   first words (`{{input.rest}}`) and who wrote (`{{input.from}}`). A room that hears "only what is meant for it" starts nothing with its other messages.
 - **A run that a chat started asks a person before every step that writes**, whatever the level of the
-  workflow is (`MishkaAutomation.Trust.Gate.at/3`): what a chat says is a stranger's text. The one exception is an
+  workflow is (`MishkaAutomation.Trust.Gate.at/3`): what a chat says is a stranger's text, and it carries the mark of words
+  from outside (`MishkaAutomation.Guard.Words`). The one exception is an
   answer in the same chat, below.
 - **It reads for whoever wrote** (`MishkaAutomation.Channels.Asker`): agent steps and Knowledge give a guest, and anybody in
   a room others read, what a signed-out visitor may read, and a linked person in a private chat what they may read

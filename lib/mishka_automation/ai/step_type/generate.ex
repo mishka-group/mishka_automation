@@ -137,6 +137,10 @@ defmodule MishkaAutomation.AI.StepType.Generate do
     }
 
   @impl MishkaAutomation.StepType
+  @doc "Nothing beside the `{{path}}` texts of its settings."
+  def reads(_settings), do: []
+
+  @impl MishkaAutomation.StepType
   @doc "Run it for real calls the model and spends."
   def sandbox_warnings(_settings, context), do: Step.sandbox_warnings(context)
 

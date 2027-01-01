@@ -10,7 +10,8 @@ defmodule MishkaAutomation.TriggerType.Chat do
 
   `MishkaAutomation.Hooks.ChatStarts` fires it. The run it starts holds what a stranger may have
   written, so every step of it that changes something asks a person first
-  (`MishkaAutomation.Trust.Gate.at/3`).
+  (`MishkaAutomation.Trust.Gate.at/3`), and it carries the mark of words from outside
+  (`MishkaAutomation.Guard.Words`), without the writer's name: who asks to be forgotten stands in no mark.
   """
   use MishkaAutomation.TriggerType,
     key: "chat",
@@ -20,7 +21,8 @@ defmodule MishkaAutomation.TriggerType.Chat do
     icon: "chat",
     started_by: :chat,
     source: "chat",
-    example: "/order"
+    example: "/order",
+    words: :outside
 
   use Gettext, backend: MishkaCmsCore.Gettext
 

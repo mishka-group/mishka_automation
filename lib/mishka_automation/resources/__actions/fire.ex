@@ -110,6 +110,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.{Lines, Needs, Origin}
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{Plugins, Run, Signal}
   alias MishkaAutomation.Settings.{Defaults, Switch}
@@ -139,7 +140,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   @impl Ash.Resource.Actions.Implementation
   def run(%{action: %{name: :fire}, arguments: %{trigger: trigger} = given}, _opts, _context) do
-    module = type_or_manual(trigger.type)
+    module = type(trigger.type)
     workflow = workflow(trigger)
     source = given[:source] || module.info().source
 
@@ -176,7 +177,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   """
   @spec send_test(MishkaAutomation.Trigger.t(), map()) :: {:ok, Signal.t()} | {:error, term()}
   def send_test(trigger, actor) do
-    module = type_or_manual(trigger.type)
+    module = type(trigger.type)
     workflow = workflow(trigger)
 
     given = %{
@@ -282,12 +283,13 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   end
 
   defp gathered(trigger, workflow, events, asked) do
-    module = type_or_manual(trigger.type)
+    module = type(trigger.type)
     count = length(events)
 
     given = %{
       source: module.info().source,
       payload: %{"items" => Enum.map(events, & &1.payload)},
+      touched: Enum.reduce(events, [], &Words.union(&2, &1.touched)),
       depth: events |> Enum.map(& &1.depth) |> Enum.max(),
       label: "#{trigger.title} · #{Gather.held(count)}",
       hold: asked.hold,
@@ -357,7 +359,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   @spec unstarted(map(), :skipped | :repeated, String.t(), map()) ::
           {:ok, Signal.t()} | {:error, term()}
   def unstarted(trigger, outcome, note, given) do
-    source = given[:source] || type_or_manual(trigger.type).info().source
+    source = given[:source] || type(trigger.type).info().source
     store(trigger, %{id: trigger.workflow_id}, source, outcome, note, nil, given)
   end
 
@@ -397,7 +399,9 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   defp lock_key(site_id), do: :erlang.phash2(site_id, 2_147_483_647)
 
-  defp type_or_manual(key) do
+  @doc "The module of the start type `key`; a start of a type that is gone is a start by hand."
+  @spec type(String.t()) :: module()
+  def type(key) do
     case Plugins.fetch(:trigger_types, key) do
       {:ok, module} -> module
       :error -> MishkaAutomation.TriggerType.Manual
@@ -668,6 +672,9 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   defp start(workflow, trigger, module, actor, given) do
     payload = given[:payload] || %{}
 
+    touched =
+      Words.of_start(module, trigger.type, trigger.settings, payload, Words.carried(given))
+
     %{workflow_id: workflow.id, input: payload, sandbox: given[:sandbox] == true}
     |> MishkaAutomation.start_run(
       actor: given[:actor] || actor,
@@ -682,7 +689,8 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
           skipped: given[:skipped],
           given_up: given[:given_up],
           gathered: given[:gathered],
-          signal_depth: given[:depth]
+          signal_depth: given[:depth],
+          touched: touched
         }
       }
     )

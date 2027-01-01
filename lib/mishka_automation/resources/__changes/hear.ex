@@ -33,7 +33,8 @@ defmodule MishkaAutomation.Resources.Changes.Hear do
       depth: Changeset.get_argument(changeset, :depth),
       once: Changeset.get_argument(changeset, :once),
       origin: Changeset.get_argument(changeset, :origin),
-      label: Changeset.get_argument(changeset, :label)
+      label: Changeset.get_argument(changeset, :label),
+      touched: Changeset.get_argument(changeset, :touched)
     }
 
     case MishkaAutomation.fire_trigger(trigger, given, tenant: trigger.site_id, context: @engine) do

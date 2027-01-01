@@ -16,6 +16,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.LeftOut do
   | another rule, or the Library's choice, that keeps it from agents or for a person | so, with the reason a person wrote |
   | turned off in the Library | so |
   | no tool of the site now | so |
+  | the run was asked for by somebody outside, and no signed-out visitor may read it | so |
 
   The sentences are kept in the run's rows, so they are plain text.
   """
@@ -82,6 +83,16 @@ defmodule MishkaAutomation.AI.StepType.Agent.LeftOut do
   defp reason(:no_right, tools),
     do:
       plain("default", gettext_noop("The person this run acts as may not use {$tools}."),
+        tools: tools
+      )
+
+  defp reason(:visitor, tools),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "Somebody outside the site asked for this run, and a signed-out visitor may not read with {$tools}."
+        ),
         tools: tools
       )
 
