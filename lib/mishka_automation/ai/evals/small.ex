@@ -40,6 +40,7 @@ defmodule MishkaAutomation.AI.Evals.Small do
   alias MishkaAutomation.{EvalCase, Evals, Project, Workflow}
   alias MishkaAutomation.Evals.{Baseline, Example, Shipped, Trial}
   alias MishkaAutomation.Evals.Check.Read
+  alias MishkaAutomation.Html
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Routes
@@ -437,8 +438,12 @@ defmodule MishkaAutomation.AI.Evals.Small do
   def asks(_input), do: gettext("Started with nothing")
 
   # The words of a page, one block after the other.
-  defp text(said),
-    do: said |> LazyHTML.from_fragment() |> Enum.map_join(" ", &LazyHTML.text/1)
+  defp text(said) do
+    case Html.fragment(said) do
+      {:ok, page} -> Enum.map_join(page, " ", &LazyHTML.text/1)
+      {:error, sentence} -> sentence
+    end
+  end
 
   # Kept as data, so formatted with no bidi marks (`MishkaCmsCore.Localized.plain/3`).
   defp said(sentence, bindings \\ []), do: plain("default", sentence, bindings)

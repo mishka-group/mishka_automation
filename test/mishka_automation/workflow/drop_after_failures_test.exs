@@ -147,7 +147,7 @@ defmodule MishkaAutomation.Workflow.DropAfterFailuresTest do
     {:ok, _saved} =
       StandIns.save_plugin_settings(ctx.admin, ctx.site.id, "mishka_automation_trust", %{
         "runs" => "40",
-        "clean" => "50",
+        "clean" => "40",
         "drop" => "2",
         "drop_checks" => "3",
         "spread_days" => "5",

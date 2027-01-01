@@ -451,7 +451,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
     |> Toast.push(
       :warn,
       gettext(
-        "{$named}, listed here. Take it out of the AI steps first, or turn it off.",
+        "{$named}, listed here. Take it out of these steps first, or turn it off.",
         named: SkillParts.named(used)
       ),
       ms: 6000

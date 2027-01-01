@@ -88,6 +88,22 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
     assert Library.line(%{step | "settings" => %{}}) =~ "not set up yet"
   end
 
+  test "the card of a step with skills names them, a coding agent's as an AI step's" do
+    for {type, settings} <- [
+          {"agent.session", %{"task" => "Name a city"}},
+          {"ai.generate", %{"prompt" => "Name a city"}}
+        ] do
+      line = fn names ->
+        settings = Map.put(settings, "skills", names)
+        unmarked(Library.line(%{"type" => type, "name" => "Hand over", "settings" => settings}))
+      end
+
+      refute line.([]) =~ "skill"
+      assert line.(["house-style"]) == line.([]) <> " · skill: house-style"
+      assert line.(["house-style", "tone"]) == line.([]) <> " · skills: house-style, tone"
+    end
+  end
+
   test "a card still named as its type says what the type does, never the type's key" do
     for name <- ["Wait", "Cool down"] do
       line = Library.line(%{"type" => "delay", "name" => name, "settings" => %{"seconds" => 60}})

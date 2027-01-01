@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Scenarios.SecondBrainTest do
   import MishkaAutomation.Test.SecondBrain
 
   import MishkaAutomation.Test.UrlToDraft,
-    only: [last_try!: 2, models!: 2, page!: 1, url: 0]
+    only: [last_try!: 2, models!: 2, opens!: 2, page!: 1, url: 0]
 
   import Plug.Conn, only: [put_req_header: 3]
   import Req.Test, only: [set_req_test_to_shared: 1]
@@ -196,7 +196,8 @@ defmodule MishkaAutomation.Scenarios.SecondBrainTest do
     end
   end
 
-  test "a webhook added on the Triggers tab starts each with the names of its form", ctx do
+  test "a webhook added on the Triggers tab starts each with the names of its form, and an address it sends is asked about first",
+       ctx do
     for {key, sent, step} <- [
           {"save_article", %{"url" => url()}, "fetch"},
           {"meeting_notes", %{"text" => "We publish on Monday."}, "given"},
@@ -228,6 +229,7 @@ defmodule MishkaAutomation.Scenarios.SecondBrainTest do
                |> Ash.Query.filter(workflow_id == ^workflow.id)
                |> Ash.read!(tenant: ctx.site.id, authorize?: false)
 
+      run = if key == "save_article", do: opens!(ctx, run), else: run
       assert {key, run.state, run.started_by_kind} == {key, :succeeded, :webhook}
       assert outcome(run, step)
     end

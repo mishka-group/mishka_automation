@@ -298,6 +298,18 @@ defmodule MishkaAutomation.Coding.Tasks.SkillsTest do
                "The skill their-style is not on this site, or has no live version."
     end
 
+    test "fails the same with a skill of its own site that is only a draft", ctx do
+      file = %{title: "Still a draft", files: files("still-a-draft", @rule)}
+      MishkaAutomation.create_skill!(file, opts(ctx))
+      run = start!(ctx, %{"skills" => ["still-a-draft"]})
+
+      assert tasks(ctx) == []
+      assert %{state: :failed, error: why} = MishkaAutomation.get_run!(run.id, opts(ctx))
+
+      assert unmarked(why) =~
+               "The skill still-a-draft is not on this site, or has no live version."
+    end
+
     test "takes a global skill, and leaves out one that is turned off", ctx do
       global!("every-style")
       skill = skill!(ctx)

@@ -14,6 +14,8 @@
     stands under New. A finding's drawer leads to its check, its pack, its workflow, its step and its run.
   - An empty list says which view and which filter is empty, with a button to the next place to look.
   - A plugin's section joins one of the tabs or has a tab of its own, and `"checks:sections"` is handed the tabs too.
+- A page's nesting is limited. Of a link, a file or a crawl's first page over the limit Knowledge says "This page is nested
+  too deeply to be read.", a crawl counts any other as failed, and a check that reads such a text has no result.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
     workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other
@@ -21,6 +23,9 @@
     took skills.
   - The Audit says when a step names a skill that is not on the site or has no live version, and holds the publish.
     Before, the run failed at that step.
+  - A skill that is turned off is no more picked for a step. A step that names one runs without its rules, and now its
+    list and the Audit say so, for AI steps and the Coding agent alike.
+  - The card of a step on the canvas names its skills.
   - A run knows which of its values somebody outside the site wrote: a webhook, a sent form, a visitor's comment, an
     issue, a page it read. Its page and the card in Decisions say so, with who wrote it when that is known ("This step
     read words from outside the site: Nina, through "Read an issue""), and the next workflow it starts knows it too. A
@@ -89,6 +94,13 @@
   asks as level 2 does. Before, the closed cards said "Needs evidence first".
 - "Change the rule" on Autonomy levels opens the site's rule in a drawer on that page, with the workflows that have their
   own rule under it. A change of it, and of any plugin's settings, is a line of the activity log with what changed.
+  - It refuses more runs in a row than runs, in the same words as a workflow's own rule. Before, it saved them and went by
+    the smaller number without a word.
+  - Each change of a site's rule is in the level history too, under Rule, with who made it and the numbers before and
+    after. Hosts run `mix ash.codegen` and `mix ash.migrate`: a line of the history may have no level now.
+- A workflow's Trust tab says over how many days its runs must spread and since when none may have failed, and has the help
+  "What is a good run, and who says yes?", in the words of New workflow.
+- The level history says an easier rule as a sentence: "Easier than the site's rule: it may ask after 5 runs (site: 10)".
 - A workflow may have its own rule to go up and to drop, on its Trust tab: the runs before it may ask, the last ones in a
   row, and the failed or held runs that lower it. It wins over the site's. A publisher sets one as strict as the site's or
   stricter; an easier number takes a master or the site's owner, a reason, and a workflow that is not failing. The level

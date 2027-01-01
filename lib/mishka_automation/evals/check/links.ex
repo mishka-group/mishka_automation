@@ -80,14 +80,19 @@ defmodule MishkaAutomation.Evals.Check.Links do
   @impl true
   def grade(%{data: data}, %{path: path, most: most}, context) do
     case Read.value(data, path) do
-      {:ok, value} -> value |> links() |> own(context) |> judged(most, context)
-      {:none, missing} -> missing
+      {:ok, value} ->
+        value
+        |> Texts.parts()
+        |> Read.known(&(&1 |> links() |> own(context) |> judged(most, context)))
+
+      {:none, missing} ->
+        missing
     end
   end
 
   # Each address once, at its first place.
-  defp links(value) do
-    for(%{where: where, links: links} <- Texts.parts(value), link <- links, do: {link, where})
+  defp links(parts) do
+    for(%{where: where, links: links} <- parts, link <- links, do: {link, where})
     |> Enum.uniq_by(&elem(&1, 0))
     |> Enum.split_with(fn {link, _where} -> web?(link) end)
   end

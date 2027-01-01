@@ -145,6 +145,17 @@ defmodule MishkaAutomation.Test.UrlToDraft do
   end
 
   @doc """
+  Says yes to the card that asks before the run opens `url`, an address that came by a webhook, and runs on.
+  """
+  @spec opens!(map(), struct(), String.t()) :: struct()
+  def opens!(ctx, run, url \\ @url) do
+    %{purpose: :level_gate, decision: decision} = card!(ctx, run)
+    assert decision["why"] =~ "decide where this call goes"
+    assert inspect(decision) =~ url
+    answer!(ctx, run, %{"answer" => "approved"})
+  end
+
+  @doc """
   "Ask for changes" with `note`, back to the writing step.
   """
   @spec changes(String.t()) :: map()
