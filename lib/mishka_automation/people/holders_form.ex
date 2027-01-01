@@ -41,7 +41,7 @@ defmodule MishkaAutomation.People.HoldersForm do
 
         field :user_ids, :relation do
           resource MishkaCmsCore.Accounts.User
-          display_field &Pickers.holder_label/2
+          display_field &Pickers.person_label/2
           search_field :email
           mode :search_multi
           load_action :picker_read

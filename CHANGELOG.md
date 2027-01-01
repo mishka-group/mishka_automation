@@ -8,6 +8,9 @@
 - A text from outside that is no HTML reaches a model as it was typed: `Map<K, V>`, `x <y`, an address in `<...>`, a block of
   code. Of HTML the parser says what a page shows; where a comment or a tag never ends, one sentence says that the rest is
   left out, and so does one for a page over a limit. Nothing of it is read by a regular expression any more.
+- People are named by their name in every people picker and filter: two of one name on a site are "Name" and
+  "Name (2)", and a master also reads where another of the name is. The search still finds a person by address.
+- People: the Project box lists the projects a person may see.
 - "Run now" of a paused workflow says before the press that it starts nothing, with "Turn it on" for who may, and the
   box of a refused save is small and stands apart from the fields, in every form.
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
