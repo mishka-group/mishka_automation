@@ -772,6 +772,49 @@ of its own wait purpose (`:review`, a **look's card**), whatever the workflow's 
 Before or After stops the run; refusing If it fails lets the failure go on.
 _Avoid_: review step, manual check, checkpoint (a checkpoint is a step's own `continue`)
 
+**Words from outside**:
+Text that nobody of the site wrote: a form, a comment, a chat message, an e-mail, an issue, a fetched
+page. Reading them lowers what a run may do (ADR 0100), whatever they say.
+_Avoid_: untrusted input, tainted data, malicious text
+
+**Door**:
+Where words from outside come in: a start or a step whose type says so, such as "webhook" or "Call a
+web address".
+_Avoid_: source (a source is a plugin's start), channel, entry point
+
+**Writer**:
+Who wrote words from outside, as their door names them: a login, an address, a chat's name. A door
+may know none.
+_Avoid_: sender, author (an author is a workflow's or a post's), user
+
+**Mark**:
+What the engine keeps beside words from outside: their door, their writer and the step that brought
+them. It follows the words into all that is made of them.
+_Avoid_: taint, flag, label (a label is a typed answer)
+
+**Typed answer**:
+A value the engine checked against what its step says it may be: a label out of a list, a yes or no, a
+number, a date. The one thing that carries no mark on.
+_Avoid_: structured output, safe value
+
+**Reader**:
+A step that reads words from outside with no tool at all and answers in typed answers. A short text
+beside them keeps the mark.
+_Avoid_: sanitizer, classifier, guard model
+
+**Floor**:
+The least a person is asked once a step holds words from outside: nothing lifts it but a vouch, and a
+rule or a level can only add to it.
+_Avoid_: outside level, block
+
+**Known writer**:
+A writer somebody of the site said they know. It raises their limits and leaves the mark.
+_Avoid_: trusted user, allow list
+
+**Vouch**:
+A person's "I read it, go on" on a card: the words read so far lower nothing more in that one run.
+_Avoid_: trust, approve (approving a card lets one step run), whitelist
+
 **Group level**:
 A group's own autonomy level ("Level for this group"), the workflow's or lower; its steps and the
 steps of the groups inside it take the lower of it and the run's level.
