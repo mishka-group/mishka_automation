@@ -14,19 +14,16 @@ defmodule MishkaAutomation.Evals.PackGates do
 
   import Ash.Expr, only: [expr: 1]
 
-  require Ash.Query
-
   alias Ash.Query.Combination
   alias MishkaAutomation.StepCheck
 
   @gates 24
   @rows 20 * @gates
-  @week 7
 
   @typedoc "One gate."
   @type gate :: :pass | :fail | :unknown
 
-  @typedoc "What a pack's newest gates said, the oldest first, and the checks whose answers differ."
+  @typedoc "What a pack's newest gates said, the oldest first, and the entries (`MishkaAutomation.Evals.Packs.entry/2`) whose answers differ."
   @type t :: %{gates: [gate()], unsteady: MapSet.t(String.t())}
 
   @doc "How many gates of a pack are read."
@@ -91,26 +88,13 @@ defmodule MishkaAutomation.Evals.PackGates do
   end
 
   defp unsteady(rows) do
-    for {{name, _version, work}, same} <-
-          Enum.group_by(rows, &{&1.name, &1.check_version, &1.work}),
+    for {{asked_in, _version, work}, same} <-
+          Enum.group_by(rows, &{&1.asked_in, &1.check_version, &1.work}),
         work != nil,
         said = MapSet.new(same, & &1.status),
         :pass in said and :fail in said,
+        entry <- asked_in,
         into: MapSet.new(),
-        do: name
-  end
-
-  @doc "How often the check `name` of `pack` was asked in the last #{@week} days, and how it answered: one query."
-  @spec week(String.t(), String.t(), String.t()) :: %{
-          asked: non_neg_integer(),
-          failed: non_neg_integer(),
-          unknown: non_neg_integer()
-        }
-  def week(pack, name, site_id) do
-    since = DateTime.add(DateTime.utc_now(), -@week, :day)
-
-    StepCheck
-    |> Ash.Query.filter(pack == ^pack and name == ^name and inserted_at >= ^since)
-    |> StepCheck.answered(tenant: site_id, authorize?: false)
+        do: entry
   end
 end

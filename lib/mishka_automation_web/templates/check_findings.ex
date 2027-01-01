@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Templates.CheckFindings do
   @moduledoc """
   "Findings" on Checks and learning (#337), the template of `MishkaAutomation.Finding`'s
   `:check_findings` table: one line a finding, with its check, where it is, what became of it (new,
-  known, fixed or over) and its verdict. A line opens the finding's drawer
+  known, fixed or over) and how its repair went (`MishkaAutomation.Evals.Repairs`). A line opens the finding's drawer
   in its section (`finding_open`, sent to `MishkaAutomationWeb.Checks.Findings.target/0`). On a phone the
   columns fold under the first, each with its name.
 
@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.Templates.CheckFindings do
   ## Test ids
 
   `check-findings`, `check-finding` (with `data-seen` and `data-verdict`), in it `finding-check`,
-  `finding-where`, `finding-seen`, `finding-verdict` and, for a master, `finding-site`;
+  `finding-where`, `finding-seen`, `finding-repair` and, for a master, `finding-site`;
   `check-findings-skeleton`, `check-findings-empty` (`check-findings-all`, `check-findings-every`), `check-findings-more`.
   """
 
@@ -33,7 +33,7 @@ defmodule MishkaAutomationWeb.Templates.CheckFindings do
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
 
-  @grid "grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_128px_84px]"
+  @grid "grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_128px_136px]"
 
   @impl true
   def name, do: :check_findings
@@ -71,7 +71,7 @@ defmodule MishkaAutomationWeb.Templates.CheckFindings do
         <span>{gettext("Check")}</span>
         <span>{gettext("Where")}</span>
         <span>{gettext("Seen")}</span>
-        <span>{gettext("Verdict")}</span>
+        <span>{gettext("Repair")}</span>
       </div>
       <div
         :if={@loading?}
@@ -141,11 +141,16 @@ defmodule MishkaAutomationWeb.Templates.CheckFindings do
 
   # What the list is kept to, in the words of an empty one.
   defp only(state) do
-    case for(name <- [:check, :pack, :workflow], Helpers.filter_value(state, name), do: name) do
+    words = Helpers.filter_value(state, :q)
+    names = [:check, :pack, :workflow, :run]
+
+    case for(name <- names, Helpers.filter_value(state, name), do: name) do
+      _kept when is_binary(words) -> {:words, words}
       [] -> nil
-      [:check] -> gettext("the check \"{$check}\"", check: Helpers.filter_value(state, :check))
+      [:check] -> gettext("this check")
       [:pack] -> gettext("this pack")
       [:workflow] -> gettext("this workflow")
+      [:run] -> gettext("this run")
       _more -> gettext("what is picked above")
     end
   end
@@ -161,7 +166,7 @@ defmodule MishkaAutomationWeb.Templates.CheckFindings do
         new?: TableTemplate.just_arrived?(finding),
         site: MishkaAutomationWeb.Helpers.row_site(finding, assigns.state),
         seen: Words.seen(finding),
-        verdict: Words.verdict(finding.verdict)
+        repair: Words.repair(finding)
       )
 
     ~H"""
@@ -192,7 +197,11 @@ defmodule MishkaAutomationWeb.Templates.CheckFindings do
         <span class="block truncate text-[12.5px] font-semibold text-[#3a382f]">
           {@record.check_name}
         </span>
-        <span class="block text-[11px] font-medium text-[#6f6d68]">{Words.kind(@record.kind)}</span>
+        <span class="block text-[11px] font-medium text-[#6f6d68]">
+          {Words.kind(@record.kind)}<span :if={@record.verdict == :no_result}> · {gettext(
+            "gave no answer"
+          )}</span>
+        </span>
       </span>
       <span
         class="min-w-0 truncate text-[12px] font-medium text-[#5c5a54]"
@@ -210,10 +219,11 @@ defmodule MishkaAutomationWeb.Templates.CheckFindings do
       >
         {@seen.text}
       </span>
-      <span data-testid="finding-verdict">
-        <span class={["inline-flex rounded-[7px] px-2 py-0.5 text-[11px] font-bold", @verdict.class]}>
-          {@verdict.text}
-        </span>
+      <span
+        class={["text-[12px] font-semibold", seen_class((@repair && @repair.tone) || :mute)]}
+        data-testid="finding-repair"
+      >
+        {@repair && @repair.text}
       </span>
     </button>
     """

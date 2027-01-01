@@ -21,6 +21,12 @@ defmodule MishkaAutomation.Hooks.HubTools do
       its id and the latest ones (`MishkaAutomation.Receipts.Agent`, #83). They are in `read` and in
       `content` too, since the changes they speak of are the content tools'.
 
+    * `checks.packs`, `checks.findings`, `checks.finding`, `checks.week`, `lessons.active` and `lessons.read`: what the
+      checks of the site are, what they found and how each was fixed, the learning loop's numbers and one
+      lesson (`MishkaAutomation.Checks.Agent`, #420), in the group `checks`. `lessons.propose` keeps a lesson that
+      waits for a person; approving one, marking a finding as known and weakening a check are a
+      person's alone.
+
   Change and run:
 
     * `workflows.read_graph`, `workflows.apply`, `workflows.undo` and `workflows.check`: the
@@ -95,6 +101,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
   use MishkaInstaller.Event.Hook, event: "hub:tools", initial: %{priority: 10}
 
   alias MishkaAutomation.Builder.{Agent, PageParts}
+  alias MishkaAutomation.Checks.Agent, as: ChecksAgent
   alias MishkaAutomation.Knowledge.Agent, as: KnowledgeAgent
   alias MishkaAutomation.Knowledge.OwnCall
   alias MishkaAutomation.{KnowledgeNote, KnowledgeSource, Run, ThemeImport, Workflow}
@@ -189,6 +196,80 @@ defmodule MishkaAutomation.Hooks.HubTools do
         needs: @receipts,
         summary:
           "The latest receipts, newest first, by operation, status, subject_id or since: each with the first stage not verified. Read one with receipts.read for its stages."
+      },
+      %{
+        name: "checks.packs",
+        resource: ChecksAgent,
+        action: :read_packs,
+        group: "checks",
+        needs: ChecksAgent.readers(),
+        summary:
+          "The packs of checks a step's work has to pass here, each check with the profile it runs from, what its no does, and how it did in the last 30 days: asked, failed the first time, repaired in the same run, found, overruled by a person."
+      },
+      %{
+        name: "checks.findings",
+        resource: ChecksAgent,
+        action: :read_findings,
+        group: "checks",
+        needs: ChecksAgent.readers(),
+        summary:
+          "What the checks found, newest first, 20 at a time: state is new, known, fixed (with the round that passed), ended or all; also by check, workflow_id, run_id or words."
+      },
+      %{
+        name: "checks.finding",
+        resource: ChecksAgent,
+        action: :read_finding,
+        group: "checks",
+        needs: ChecksAgent.readers(),
+        summary:
+          "One finding with what its check said in each round, so you see how it was fixed, and why a person let it through."
+      },
+      %{
+        name: "checks.week",
+        resource: ChecksAgent,
+        action: :read_week,
+        group: "checks",
+        needs: ChecksAgent.readers(),
+        summary:
+          "The learning loop in numbers, this week and the week before: step runs, first tries that passed every check, refused answers, lessons and prompt versions."
+      },
+      %{
+        name: "lessons.active",
+        resource: ChecksAgent,
+        action: :read_active,
+        group: "checks",
+        needs: ChecksAgent.readers(),
+        example: %{"input" => %{"workflow_id" => "5b0e…", "step_id" => "write"}},
+        summary:
+          "The approved lessons whoever works at a place reads, the nearest first: of a step (workflow_id and step_id), a workflow, a repository in its project, a project, or the whole site. The same words an AI step and a coding agent are given, within the site's limit."
+      },
+      %{
+        name: "lessons.read",
+        resource: ChecksAgent,
+        action: :read_lesson,
+        group: "checks",
+        needs: ChecksAgent.readers(),
+        summary:
+          "One lesson by its id: its text, state, the step it is about, what its trial on the examples found and what changed since a run reads it."
+      },
+      %{
+        name: "lessons.propose",
+        resource: ChecksAgent,
+        action: :propose_lesson,
+        group: "checks",
+        default: :alone,
+        needs: ChecksAgent.writers(),
+        example: %{
+          "input" => %{
+            "run_id" => "5b0e…",
+            "step_id" => "write",
+            "text" => "Link to a page's full address. Short ones break in the newsletter.",
+            "why" =>
+              "Two short links failed the check of links, and the repair wrote them in full."
+          }
+        },
+        summary:
+          "Proposes a lesson for a step from what you saw in a run. It waits for a person, and no run reads it before they approve it: tell the person it waits on Checks and learning."
       },
       %{
         name: "workflows.draft",

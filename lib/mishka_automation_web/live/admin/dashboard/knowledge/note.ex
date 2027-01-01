@@ -430,6 +430,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
           mine?={@may_write? and NoteActions.mine?(@note, @reader)}
           may_ask?={Enum.any?(@header_parts, &(&1.key == "share"))}
         />
+        <NoteTabs.lesson note={@note} share={@share} user={@reader} />
         <NoteTabs.tiles note={@note} numbers={@numbers} />
         <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
         <PageParts.part

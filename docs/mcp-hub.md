@@ -151,6 +151,33 @@ the same rule as the Knowledge page. In code mode the same tools are `cms.knowle
 A workflow's Lua script step has its own `knowledge.search(question, options)` and
 `knowledge.save(note)`, as the run (`MishkaAutomation.Knowledge.ScriptApi`).
 
+## Checks and learning
+
+An agent reads what the checks of a site found and how each was fixed (#420), through the group `checks`
+(`/mcp/checks`), `read` or `all`, for a person who may open Checks and learning. Answers are short, with the same keys every
+time. A list that goes on names its `next`, which the next call takes as `from`.
+
+- **`checks.packs`** `{"input": {}}`: the packs and their checks, ten packs at a time: the profile a check runs from
+  (`from`), what its no does (`when_fails`), and its last 30 days (`asked`, `failed` the first time, `repaired` in the same
+  run, `found`, `overruled` by a person).
+- **`checks.findings`** `{"input": {"state": "fixed", "workflow_id": "…"}}`: 20 at a time, newest first. `state` is `new`
+  (when none is given), `known`, `fixed`, `ended` or `all`; also by `check` (its id of `checks.packs`), `run_id` and `words`.
+  `fixed_in_round` is the round that passed.
+- **`checks.finding`** `{"input": {"id": "…"}}`: one, with what its check said in each of the `rounds`.
+- **`checks.week`**: the learning loop's numbers, `this_week` and `week_before`.
+- **`lessons.active`** `{"input": {"workflow_id": "…", "step_id": "write"}}`: the approved lessons whoever works there reads,
+  the nearest first, in the same words and within the same limit as an AI step and a coding agent get them
+  (`Learning.Lessons.in_reach/2`). Or of a `workflow_id`, of a `repository` in its `project_id`, of a `project_id`; with none
+  of them those of the whole site. `left_out` names the ids the limit kept out.
+- **`lessons.read`** `{"input": {"id": "…"}}`: one lesson with its state, what its trial found, and the answers approved the
+  first time before it was active and since.
+- **`lessons.propose`** `{"input": {"run_id": "…", "step_id": "write", "text": "…", "why": "…"}}`: proposes a lesson from what the
+  agent saw in a live run. It waits for a person as the night's do, and no run reads it before they approve it. The same
+  words for the same step are kept once (`already_there`), and five at most wait for one step.
+
+A person's only: approving, dismissing and retiring a lesson, marking a finding as known, and switching off, shrinking or
+weakening a check or a pack. No key and no assistant may call those.
+
 ## What a page may hold
 
 Two reads for an agent that edits a page with `builder:document:apply`, in the groups `content` and `read`:
