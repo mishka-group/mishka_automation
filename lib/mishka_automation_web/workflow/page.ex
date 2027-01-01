@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
+  require Logger
 
   alias MishkaAutomation.{Budget, ConnectionCall, Plugins, Run, StepRun, Version, Wait, Workflow}
   alias MishkaAutomation.Builder.{Publishing, WhatChanged}
@@ -110,7 +111,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
         workflow
         |> Ash.Resource.put_metadata(:budget?, budget?)
-        |> Ash.Resource.put_metadata(:evals, Proof.suite(workflow, actor))
+        |> Ash.Resource.put_metadata(:evals, evals(workflow, actor))
 
       false ->
         workflow
@@ -118,6 +119,21 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   defp budgeted(workflow, _actor), do: workflow
+
+  # The list of a draft leaves its eval suite out when it cannot be read; the tab that shows it says so.
+  defp evals(workflow, actor) do
+    case Proof.fetch_suite(workflow, actor) do
+      {:ok, suite} ->
+        suite
+
+      {:error, _error} ->
+        Logger.warning(
+          "[mishka_automation] the eval suite of workflow #{workflow.id} could not be read, so its page leaves it out"
+        )
+
+        nil
+    end
+  end
 
   # The connection a workflow skips its runs for (ADR 0020), for the banner's link: one more
   # query, only while it skips, and only when the reader may read the connection.

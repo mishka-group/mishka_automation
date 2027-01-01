@@ -154,6 +154,30 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=lane-step-fetch]", words("Not tried yet"))
   end
 
+  test "a draft with an AI step opens when its eval suites cannot be read, and leaves them out",
+       ctx do
+    ask = %{
+      "id" => "write",
+      "group" => "main",
+      "type" => "ai.generate",
+      "name" => "Write",
+      "settings" => %{"prompt" => "Write it."}
+    }
+
+    draft = Map.update!(@draft, "steps", &[ask | &1])
+    workflow = create_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    rename!("mishka_automation_eval_suites", "mishka_automation_eval_suites_gone")
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        view = open(ctx.conn, workflow)
+        assert has_element?(view, "[data-testid=workflow-to-do-budget]")
+        refute has_element?(view, "[data-testid=workflow-to-do-evals]")
+      end)
+
+    assert log =~ "the eval suite of workflow #{workflow.id} could not be read"
+  end
+
   test "a draft with an AI step: its month budget, its evals and its checks are on its list",
        ctx do
     ask = %{

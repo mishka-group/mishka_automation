@@ -11,6 +11,9 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   limit counted from now, at the level its workflow has now, higher or lower than when it began to
   wait, its job run as the person who started it.
 
+  While Automation is off for the site (`MishkaAutomation.Settings.Switch`) none begins: they wait on,
+  and the next pass after it is on again starts them.
+
   A held run begins while
 
     * its workflow is on, else it waits;
@@ -57,7 +60,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   alias MishkaAutomation.Engine.Needs.Notice
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.{Run, Workflow}
-  alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Settings.{Defaults, Switch}
   alias MishkaAutomation.Triggers.{Gather, TurnedAway, Waiting}
 
   @released [:mishka_cms, :automation_run, :released]
@@ -87,7 +90,10 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   for a pass that also makes a lost `:start_waiting` job again.
   """
   @spec release(String.t(), keyword()) :: :ok | {:error, term()}
-  def release(site_id, opts \\ []) do
+  def release(site_id, opts \\ []),
+    do: if(Switch.on?(site_id), do: release_on(site_id, opts), else: :ok)
+
+  defp release_on(site_id, opts) do
     case Fire.locked(%{site_id: site_id}, fn -> pass(site_id, opts) end) do
       {:error, _error} = error ->
         error

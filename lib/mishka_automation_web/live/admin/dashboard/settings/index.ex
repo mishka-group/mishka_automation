@@ -249,7 +249,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       title: gettext("Switch Automation off on {$site}?", site: name),
       body:
         gettext(
-          ".input {$count :number}\n.match $count\none {{No trigger starts a run on this site and nobody can start one by hand. The 1 run that is going now finishes. Nothing is deleted, and the other sites are not touched.}}\n* {{No trigger starts a run on this site and nobody can start one by hand. The {$count} runs that are going now finish. Nothing is deleted, and the other sites are not touched.}}",
+          ".input {$count :number}\n.match $count\none {{No trigger starts a run on this site and nobody can start one by hand. The 1 run that has begun goes on to its end, and runs that wait their turn start once it is on again. Nothing is deleted, and the other sites are not touched.}}\n* {{No trigger starts a run on this site and nobody can start one by hand. The {$count} runs that have begun go on to their end, and runs that wait their turn start once it is on again. Nothing is deleted, and the other sites are not touched.}}",
           count: going(site_id)
         ),
       tone: :danger,
@@ -507,7 +507,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
           </div>
           <div class="mt-[3px] text-[12.5px] font-medium text-[#5c5a54]">
             {gettext(
-              "No trigger starts a run and no bot wakes. Runs that were going have finished. Nothing was deleted, and the other sites are not touched."
+              "No trigger starts a run and no bot wakes. Runs that had begun go on to their end, also those that wait for a person or a time. Runs that wait their turn start once it is on again. Nothing was deleted, and the other sites are not touched."
             )}
           </div>
           <div
