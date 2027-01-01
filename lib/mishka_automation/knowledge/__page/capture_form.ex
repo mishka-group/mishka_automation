@@ -293,7 +293,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
   name and size say already that it cannot be kept (a recording on a site with no model for voice
   notes, a PDF on a server that reads none) is refused before the library stores it
   (`MishkaAutomation.Knowledge.Source.File.takes/3`), and so is one that cannot be read or holds no
-  text (`MishkaAutomation.Knowledge.Source.File.readable/2`): the file is read once here and once by
+  text (`MishkaAutomation.Knowledge.Source.File.readable/3`): the file is read once here and once by
   its capture. An upload wins over a file picked from the library. Where the library holds a file of
   the same name and another kind, it goes in under a free one (`refunds-md.md` beside `refunds.csv`).
   """
@@ -407,7 +407,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
     with {:ok, %{size: size}} <- File.stat(path),
          :ok <- Source.File.takes(name, size, site_id),
          {:ok, bytes} <- File.read(path) do
-      Source.File.readable(name, bytes)
+      Source.File.readable(name, bytes, site_id)
     else
       {:error, sentence} when is_binary(sentence) -> {:error, sentence}
       {:error, _gone} -> {:error, gettext("The file could not be added to the media library.")}

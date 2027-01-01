@@ -42,6 +42,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Html
   alias MishkaAutomation.Knowledge.{Capture, Share}
   alias MishkaAutomation.Knowledge.Page.CaptureForm
   alias MishkaAutomationWeb.Knowledge.Words
@@ -50,6 +51,32 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   @h2 "m-0 text-[15px] font-semibold tracking-[-0.01em] text-[#17161a]"
   @sub "text-[12.5px] font-medium leading-[1.5] text-[#6f6d68]"
   @lbl "text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#8a877f]"
+
+  attr(:sentence, :string, default: nil)
+  attr(:may?, :boolean, required: true)
+
+  @doc """
+  What to do where `sentence` says that a page is over the size its site reads
+  (`MishkaAutomation.Html.over?/1`): the way to the setting for who may change it, else whom to ask. Nothing for
+  another sentence.
+  """
+  def page_size(assigns) do
+    ~H"""
+    <%= if Html.over?(@sentence) do %>
+      <.link
+        :if={@may?}
+        navigate={MishkaAutomationWeb.Routes.settings_path("limits")}
+        class="font-bold text-[#4f4bcc] underline"
+        data-testid="knowledge-page-size"
+      >
+        {gettext("Open the limits")}
+      </.link>
+      <span :if={!@may?} data-testid="knowledge-page-size-ask">
+        {gettext("Ask someone who may change Automation's settings.")}
+      </span>
+    <% end %>
+    """
+  end
 
   @doc "The section: the form, its five steps, the question where it belongs and Captured today."
   def capture(assigns) do
@@ -102,6 +129,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
         data-testid="knowledge-capture-error"
       >
         {@error}
+        <.page_size sentence={@error} may?={@context.may.settings?} />
       </div>
 
       <div

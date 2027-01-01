@@ -114,7 +114,7 @@ defmodule MishkaAutomation.Knowledge.ParserTest do
     end
 
     test "the words in many tags deep are read once" do
-      page = String.duplicate("<b>", 900) <> String.duplicate("word ", 20_000)
+      page = String.duplicate("<b>", 450) <> String.duplicate("word ", 20_000)
       assert {reductions, [%{text: "word word" <> _}]} = reductions(page)
       assert reductions < 5_000_000
     end

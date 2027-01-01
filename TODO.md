@@ -47,6 +47,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **A master's own new post is not asked about** by a workflow that answers "before create": the Blog fires no before event
   for a master ([blog#106](https://github.com/mishka-group/mishka_blog/issues/106)). The trigger's form says so while it is so, read
   from the action (`Events.master_unasked?/1`). After the Blog's release delete that sentence and this line.
+- [ ] **The pictures of a style are found with a pattern, not with a parser.** `igniter_css` answers the values of a declaration but not the addresses in its `url(...)`; once it has `extract_urls/2`, `MishkaAutomation.Builder.Pictures` reads them with it.
 
 ## Runs list and one run
 
