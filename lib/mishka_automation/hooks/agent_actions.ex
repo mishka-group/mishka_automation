@@ -87,6 +87,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * **A whole draft written around the builder** (`Workflow :save_draft`): an agent keeps one
       with `workflows.draft`, which holds the stamp it read and goes through the builder's session
       a person has open, and `MishkaAutomation.Builder.Agent` is those hand-written tools' own.
+    * **What a page may hold** (`MishkaAutomation.Builder.PageParts`, #412): the hand-written
+      `media.find` and `components.find` are its two actions' own.
     * **Knowledge's search for an agent** (`MishkaAutomation.Knowledge.Agent`, #240): the
       hand-written `knowledge.search` and `knowledge.ask` are its two actions' own.
     * **What a run answers its caller** (`MishkaAutomation.Run.Agent`, #146): the hand-written
@@ -489,6 +491,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {HubDoor, :all, "the hub's own eight tools: find_tools, call_tool and the rest"},
           {MishkaAutomation.Builder.Agent, :all,
            "the workflow builder's own tools, hand-written: workflows.read_graph, .apply, .undo, .check and .draft"},
+          {MishkaAutomation.Builder.PageParts, :all,
+           "what a page may hold, hand-written: media.find and components.find"},
           {MishkaAutomation.Knowledge.Agent, :all,
            "Knowledge's own tools for an agent, hand-written: knowledge.search and knowledge.ask"},
           {MishkaAutomation.Run.Agent, :all, "a run's answer, hand-written: runs.answer"},
