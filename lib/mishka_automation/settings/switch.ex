@@ -7,8 +7,9 @@ defmodule MishkaAutomation.Settings.Switch do
   The one switch of a site's Automation (#31, "Automation is on"). While it is off nothing starts
   on that site: no trigger, no "Run now", nothing another extension starts through
   `MishkaAutomation.start_run/2`, because every create of `MishkaAutomation.Run` is refused
-  (`MishkaAutomation.Resources.Validations.SiteOn`). A run that was going goes on and finishes.
-  Nothing is deleted, and the other sites are not touched.
+  (`MishkaAutomation.Resources.Validations.SiteOn`). A run that has begun goes on to its end, also one
+  that waits for a person or a time; one that waits its turn is held until Automation is on again
+  (`MishkaAutomation.Resources.Actions.ReleaseHeld`, within five minutes). Nothing is deleted, and the other sites are not touched.
 
   It is kept in the core's settings (`MishkaCmsCore.Settings`), per site:
 
