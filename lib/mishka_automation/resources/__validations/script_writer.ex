@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Resources.Validations.ScriptWriter do
   makes (`MishkaAutomation.ScriptLanguages.permissions/1`). A draft that adds a piece of code, or
   changes one, is refused for a person without it: a Run a Lua script step's code
   (`MishkaAutomation.StepType.Script`), a group's script join rule expression
-  (`MishkaAutomation.JoinRule.Script`), a loop's expression (a pipe's `script`,
+  (`MishkaAutomation.JoinRule.Script`), that of the ways a run leaves it by, a loop's expression (a pipe's `script`,
   `MishkaAutomation.PipeKind.ScriptLoop`) and a Choose a path step's expression in place of its
   rules (`MishkaAutomation.StepType.Condition`), each in the language kept next to it. Removing
   one, moving it or changing anything else of the workflow needs nothing more, so a person
@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Resources.Validations.ScriptWriter do
 
   @permissions ["admin:dashboard:automation:script", "admin:api:automation:script"]
   @keys Map.new(
-          ~w(steps groups pipes id key type settings code script language rules join join_options expression from to)a,
+          ~w(steps groups pipes id key type settings code script language rules ways join join_options expression from to)a,
           &{Atom.to_string(&1), &1}
         )
 
@@ -182,14 +182,14 @@ defmodule MishkaAutomation.Resources.Validations.ScriptWriter do
 
   @doc """
   The code a draft holds, by its place: `{:step, id}` for a script step's code or a Choose a path
-  step's expression, `{:group, key}` for a group whose join rule is `script`, and
-  `{:pipe, "from>to"}` for the expressions of the pipes between two groups, a list in the pipes'
+  step's expression, `{:group, key}` for a group whose join rule is `script`,
+  `{:ways, key}` for one whose ways (`rules.ways`) join by it, and `{:pipe, "from>to"}` for the expressions of the pipes between two groups, a list in the pipes'
   order (a draft's pipe has no id of its own, and two pipes may join the same groups). Lua code is
   the text alone; code in another language is `{language_key, text}`, so changing only its
   language is a write too. A draft with none, or no draft, holds `%{}`.
   """
   @spec scripts(map() | nil) :: %{
-          {:step | :group, String.t()} => code(),
+          {:step | :group | :ways, String.t()} => code(),
           {:pipe, String.t()} => [code()]
         }
   def scripts(%{} = draft) do
@@ -213,12 +213,13 @@ defmodule MishkaAutomation.Resources.Validations.ScriptWriter do
     groups =
       for group <- List.wrap(value(draft, "groups")),
           is_map(group),
-          rules = value(group, "rules"),
+          own = value(group, "rules"),
+          {place, rules} <- [group: own, ways: value(own, "ways")],
           value(rules, "join") == Plugins.key(MishkaAutomation.JoinRule.Script),
           options = value(rules, "join_options") || %{},
           into: %{},
           do:
-            {{:group, to_string(value(group, "key"))},
+            {{place, to_string(value(group, "key"))},
              tagged(value(options, "language"), to_string(value(options, "expression")))}
 
     steps |> Map.merge(groups) |> Map.merge(pipes)

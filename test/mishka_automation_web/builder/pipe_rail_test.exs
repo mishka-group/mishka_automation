@@ -630,7 +630,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       items = Enum.drop_while(entries, &(&1 != %{kind: "heading", label: "Pipe kind"}))
       assert [%{kind: "heading", label: "Pipe kind"} | items] = items
       kinds = for %{kind: "item", key: "pipe_kind:" <> kind} = item <- items, do: {kind, item}
-      assert Enum.map(kinds, &elem(&1, 0)) == ~w(always condition success failure)
+      assert Enum.map(kinds, &elem(&1, 0)) == ~w(always condition success failure split)
 
       tones = Info.edge_tones(WorkflowKind)
       by_kind = Map.new(kinds)
@@ -720,7 +720,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       start = Enum.find(session(lines).document.edges, &(&1.from == "start"))
 
       shown = for %{kind: "item", key: "pipe_kind:" <> kind} <- menu(view, start.id), do: kind
-      assert shown == ~w(always condition)
+      assert shown == ~w(always condition split)
 
       before = length(session(lines).past)
       make(view, start.id, "success")

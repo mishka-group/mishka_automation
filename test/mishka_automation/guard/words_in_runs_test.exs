@@ -205,6 +205,44 @@ defmodule MishkaAutomation.Guard.WordsInRunsTest do
     end
   end
 
+  test "each way at the same time keeps its own mark, and they come together where the ways meet",
+       ctx do
+    in_group = fn step, group -> Map.put(step, "group", group) end
+
+    workflow =
+      flow!(
+        ctx,
+        [
+          step("own", "data.transform", %{"set" => %{"x" => "ours"}}),
+          in_group.(text("outside", "input.text"), "a"),
+          in_group.(text("ours", "steps.own.output.x"), "b"),
+          in_group.(text("after_outside", "steps.outside.output.x"), "meet"),
+          in_group.(text("after_ours", "steps.ours.output.x"), "meet"),
+          in_group.(text("after_both", "steps.g__ways__join.output"), "meet")
+        ],
+        %{
+          "groups" => for(key <- ~w(g a b meet), do: %{"key" => key, "name" => key}),
+          "pipes" => [
+            %{"from" => "g", "to" => "a", "kind" => "split"},
+            %{"from" => "g", "to" => "b", "kind" => "split"},
+            %{"from" => "a", "to" => "meet"},
+            %{"from" => "b", "to" => "meet"}
+          ]
+        }
+      )
+
+    run = start!(ctx, workflow, %{"text" => "Hi"})
+    assert run.state == :succeeded
+
+    assert %{
+             "outside" => [@nina],
+             "ours" => [],
+             "after_outside" => [@nina],
+             "after_ours" => [],
+             "after_both" => [@nina]
+           } = touched(ctx, run)
+  end
+
   test "the branches of a group at once hand their marks to what follows", ctx do
     workflow =
       flow!(
