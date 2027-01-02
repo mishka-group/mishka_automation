@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.RecordSiteTest do
   import MishkaAutomation.Test.StandInRunner, only: [ready_machine!: 2]
   import MishkaAutomationWeb.Overview.Parts, only: [number: 1]
   import MishkaCmsCore.Test.Admin
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
   import Phoenix.LiveViewTest, except: [open_browser: 1]
 
   require Ash.Query
@@ -73,17 +74,17 @@ defmodule MishkaAutomationWeb.RecordSiteTest do
     for picked <- [ctx.other.id, AdminSite.all()] do
       :ok = AdminSite.keep(ctx.master, picked)
       view = open(ctx.conn, path)
-      assert {path, render(view) =~ name} == {path, true}
+      assert {path, unmarked(render(view)) =~ name} == {path, true}
       assert has_element?(view, "[data-role=site-label]", ctx.site.name), path
     end
 
     :ok = AdminSite.keep(ctx.master, ctx.site.id)
     view = open(ctx.conn, path)
-    assert {path, render(view) =~ name} == {path, true}
+    assert {path, unmarked(render(view)) =~ name} == {path, true}
     refute has_element?(view, "[data-role=site-label]", ctx.site.name), path
 
     refused = open(ctx.other_conn, path <> site_of(path, ctx))
-    assert {path, render(refused) =~ name} == {path, false}
+    assert {path, unmarked(render(refused)) =~ name} == {path, false}
     refute render(refused) =~ ctx.site.name, path
   end
 
