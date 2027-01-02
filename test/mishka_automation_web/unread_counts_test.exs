@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.UnreadCountsTest do
   use MishkaAutomation.Test.HubPageCase
 
   alias MishkaAutomation.Dev.Generator
+  alias MishkaAutomation.Evals
   alias MishkaAutomation.Test.{AI, Knowledge}
   alias MishkaAutomationWeb.Routes
 
@@ -72,6 +73,7 @@ defmodule MishkaAutomationWeb.UnreadCountsTest do
       })
 
     everywhere = create_user_with_permissions!(["*"])
+    {:ok, suite} = Evals.suite("knowledge.search", site.id)
 
     %{
       admin: admin,
@@ -84,6 +86,7 @@ defmodule MishkaAutomationWeb.UnreadCountsTest do
       provider: provider,
       connection: connection,
       server: server,
+      suite: suite,
       note: site |> Knowledge.memory!(name: "Shop") |> Knowledge.note!(title: "Refunds")
     }
   end
@@ -97,7 +100,7 @@ defmodule MishkaAutomationWeb.UnreadCountsTest do
   defp address("/automation/knowledge/notes/:id", ctx),
     do: Routes.knowledge_note_path(ctx.note.id)
 
-  defp address("/automation/evals/:id", _ctx), do: Routes.eval_suite_path("knowledge")
+  defp address("/automation/evals/:id", ctx), do: Routes.eval_suite_path(ctx.suite.id)
   defp address("/automation/hub/clients/:id", ctx), do: Routes.hub_client_path(ctx.key.id)
   defp address("/automation/hub/servers/:id", ctx), do: Routes.hub_server_path(ctx.server.id)
 
