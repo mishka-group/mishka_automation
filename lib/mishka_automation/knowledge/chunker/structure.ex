@@ -15,6 +15,9 @@ defmodule MishkaAutomation.Knowledge.Chunker.Structure do
   middle of a row or a line: a table's pieces each start with its header row, a code block's are
   whole lines. Only a single row or line over `max` is cut, at its words, since no piece may be
   over `max`.
+
+  A piece under `least` tokens says nothing alone ("(since 1.15.0)"), so it joins the one after it under the same heading, or
+  the one before when it is the last, in front of a table or a code block too. One that is all its heading has stays as it is.
   """
   use MishkaAutomation.Knowledge.Chunker,
     key: "structure",
@@ -27,7 +30,43 @@ defmodule MishkaAutomation.Knowledge.Chunker.Structure do
   def chunk(blocks, settings) do
     blocks
     |> sections()
-    |> Enum.flat_map(fn {path, blocks} -> section(path, blocks, settings) end)
+    |> Enum.flat_map(fn {path, blocks} ->
+      blocks
+      |> section(settings)
+      |> joined(settings)
+      |> Enum.map(&Map.put(&1, :heading_path, path))
+    end)
+  end
+
+  # No piece of a section under `least` beside another it fits in.
+  defp joined([small, next | rest], settings) do
+    with true <- small?(small, settings),
+         %{} = both <- fitting(small, next, settings.max) do
+      joined([both | rest], settings)
+    else
+      _stays -> [small | joined([next | rest], settings)] |> last_joined(settings)
+    end
+  end
+
+  defp joined(pieces, _settings), do: pieces
+
+  defp last_joined([before, last] = pieces, settings) do
+    with true <- small?(last, settings),
+         %{} = both <- fitting(before, last, settings.max) do
+      [both]
+    else
+      _stays -> pieces
+    end
+  end
+
+  defp last_joined(pieces, _settings), do: pieces
+
+  defp small?(%{text: text}, settings), do: Tokens.estimate(text) < settings.least
+
+  # The second's words that only repeat the first's end are not said again.
+  defp fitting(first, second, most) do
+    text = first.text <> "\n\n" <> String.slice(second.text, second.overlap..-1//1)
+    if Tokens.estimate(text) <= most, do: %{text: text, overlap: first.overlap}
   end
 
   # The blocks between headings, each run with the heading path above it.
@@ -52,11 +91,10 @@ defmodule MishkaAutomation.Knowledge.Chunker.Structure do
   defp heading(path, level, text),
     do: Enum.take_while(path, &(elem(&1, 0) < level)) ++ [{level, text}]
 
-  defp section(path, blocks, settings) do
+  defp section(blocks, settings) do
     blocks
     |> Enum.flat_map(&units(&1, settings))
     |> pack(settings)
-    |> Enum.map(&Map.put(&1, :heading_path, path))
   end
 
   # The atoms a piece is packed from: `{kind, text, joiner}`, where `joiner` goes before it when

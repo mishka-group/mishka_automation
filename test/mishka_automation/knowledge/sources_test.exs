@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
   require Ash.Query
 
   alias MishkaAutomation.Knowledge
-  alias MishkaAutomation.Knowledge.{Capture, Sources}
+  alias MishkaAutomation.Knowledge.{Capture, LeftOut, Sources}
   alias MishkaAutomation.Knowledge.Source.Crawl
 
   alias MishkaAutomation.{
@@ -254,6 +254,189 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
         )
 
       assert %{"found" => 1, "kept" => 1} = run_source!(source).last_run
+    end
+  end
+
+  describe "a crawl of a site with a frame" do
+    setup ctx do
+      pages =
+        for name <- ~w(mug cup plate bowl), into: %{} do
+          {"/" <> name,
+           "<!DOCTYPE html><h1>#{name}</h1><p>اسألنا في أي وقت</p><p>The #{name} is fired twice.</p>"}
+        end
+
+      links = Enum.map_join(Map.keys(pages), &~s(<a href="#{&1}">#{&1} of the shop</a> ))
+
+      site =
+        Map.merge(pages, %{
+          "/" => "<!DOCTYPE html><h1>Shop</h1><p>What we make, by hand: #{links}</p>",
+          "/old" => "<!DOCTYPE html><h1>Page not found</h1><p>It may have moved.</p>"
+        })
+
+      %{
+        pages:
+          update_in(
+            site["/"],
+            &(&1 <> ~s(<p>Or the <a href="/old">old one</a> of last year.</p>))
+          )
+      }
+      |> Map.put(
+        :source,
+        source!(ctx.memory, ctx.admin, kind: "crawl", address: "https://docs.example.com/")
+      )
+    end
+
+    test "leaves the frame out of each note with its reason, and an error page out of the memory",
+         ctx do
+      serve_site(ctx.pages)
+      ran = run_source!(ctx.source)
+
+      assert %{"found" => 5, "kept" => 5, "left_out" => %{"error_page" => 1}} = ran.last_run
+
+      for %{title: title} = note when title != "Shop" <- notes(ctx.memory) do
+        %{current_version: version} = Ash.load!(note, :current_version, authorize?: false)
+        assert version.text == "# #{title}\n\nThe #{title} is fired twice."
+        assert [%{"text" => "اسألنا في أي وقت", "by" => "every_page"}] = version.left_out
+      end
+    end
+
+    test "changes no note when only the frame changed, and keeps what a person brought back",
+         ctx do
+      serve_site(ctx.pages)
+      ran = run_source!(ctx.source)
+      note = ctx.memory |> notes() |> Enum.find(&(&1.title == "mug"))
+      %{current_version: version} = Ash.load!(note, :current_version, authorize?: false)
+      {:ok, text, left_out} = LeftOut.back(version.text, version.left_out, 0)
+
+      note
+      |> Ash.Changeset.for_update(:edit, %{text: text},
+        tenant: ctx.site.id,
+        actor: ctx.admin,
+        context: %{left_out: left_out}
+      )
+      |> Ash.update!()
+
+      serve_site(
+        Map.new(ctx.pages, fn {path, page} -> {path, String.replace(page, "اسألنا", "راسلنا")} end)
+      )
+
+      assert %{"changed" => 0, "unchanged" => 5} = run_source!(ran).last_run
+
+      serve_site(Map.update!(ctx.pages, "/mug", &String.replace(&1, "twice", "three times")))
+      assert %{"changed" => 1, "unchanged" => 4} = run_source!(ran).last_run
+      assert text_of(note) == "# mug\n\nاسألنا في أي وقت\n\nThe mug is fired three times."
+    end
+
+    defp text_of(note) do
+      %{version_number: number} = Ash.reload!(note, authorize?: false, tenant: note.site_id)
+
+      KnowledgeNoteVersion
+      |> Ash.Query.filter(note_id == ^note.id and number == ^number)
+      |> Ash.read_one!(tenant: note.site_id, authorize?: false)
+      |> Map.fetch!(:text)
+    end
+  end
+
+  describe "an address nobody answers" do
+    test "is read again after 10, 30 and 60 minutes, then at its next night", ctx do
+      source = source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml")
+      serve_site(%{"/feed.xml" => :no_connection})
+
+      {last, at} =
+        for {minutes, tries} <- [{10, 1}, {30, 2}, {60, 3}],
+            reduce: {source, ~U[2026-12-20 10:00:00Z]} do
+          {source, now} ->
+            ran = run_source!(source, now: now)
+
+            assert %{"sentence" => "The address could not be reached.", "tries" => ^tries} =
+                     ran.last_run
+
+            assert DateTime.diff(ran.next_run_at, now, :minute) == minutes
+            {ran, ran.next_run_at}
+        end
+
+      ran = run_source!(last, now: at)
+      assert ran.last_run == %{"sentence" => "The address could not be reached."}
+      assert DateTime.compare(ran.next_run_at, ~U[2026-12-21 03:00:00Z]) == :eq
+
+      assert %{"tries" => 1} = run_source!(ran, now: ran.next_run_at).last_run
+    end
+
+    test "is read as ever once it answers", ctx do
+      source = source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml")
+      serve_site(%{"/feed.xml" => 503})
+      away = run_source!(source, now: ~U[2026-12-20 10:00:00Z])
+      assert away.last_run["tries"] == 1
+
+      serve_site(%{"/feed.xml" => feed([{"a", "Refunds", "14 days."}])})
+      ran = run_source!(away, now: away.next_run_at)
+      assert %{"kept" => 1} = ran.last_run
+      refute ran.last_run["tries"]
+      assert DateTime.compare(ran.next_run_at, ~U[2026-12-21 03:00:00Z]) == :eq
+    end
+
+    test "never comes back later than its own next time", ctx do
+      source =
+        source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml", every: :hour)
+
+      serve_site(%{"/feed.xml" => :no_answer})
+
+      ran = run_source!(source, now: ~U[2026-12-20 10:55:00Z])
+      assert DateTime.compare(ran.next_run_at, ~U[2026-12-20 11:00:00Z]) == :eq
+    end
+
+    test "is not one that answered no", ctx do
+      source = source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml")
+
+      for status <- [404, 410] do
+        serve_site(%{"/feed.xml" => status})
+        ran = run_source!(source, now: ~U[2026-12-20 10:00:00Z])
+        refute ran.last_run["tries"]
+        assert DateTime.compare(ran.next_run_at, ~U[2026-12-21 03:00:00Z]) == :eq
+      end
+    end
+
+    test "says of a robots.txt that it could not be read, not that it does not allow", ctx do
+      source =
+        source!(ctx.memory, ctx.admin, kind: "crawl", address: "https://docs.example.com/docs")
+
+      for robots <- [:no_connection, :no_answer, 500] do
+        serve_site(%{"/robots.txt" => robots, "/docs" => page("Docs", "Start here.")})
+        ran = run_source!(source)
+
+        assert %{"sentence" => "The site's robots.txt could not be read.", "tries" => 1} =
+                 ran.last_run
+
+        assert served() == ["/robots.txt"]
+      end
+
+      serve_site(%{"/robots.txt" => {"text/plain", "User-agent: *\nDisallow: /"}})
+      refused = run_source!(source)
+      assert refused.last_run["sentence"] =~ "does not allow this page to be read"
+      refute refused.last_run["tries"]
+    end
+
+    test "in the middle of a crawl is not gone from the site", ctx do
+      pages = %{
+        "/docs" => page("Docs", "Start here.", ["/docs/refunds", "/docs/shipping"]),
+        "/docs/refunds" => page("Refunds", "Refunds take 14 days."),
+        "/docs/shipping" => page("Shipping", "We ship in two days.")
+      }
+
+      serve_site(pages)
+
+      source =
+        source!(ctx.memory, ctx.admin, kind: "crawl", address: "https://docs.example.com/docs")
+
+      ran = run_source!(source)
+      assert ran.last_run["kept"] == 3
+
+      serve_site(%{pages | "/docs/refunds" => 503})
+      ran = run_source!(ran)
+      assert %{"found" => 2, "failed" => 1, "gone" => 0} = ran.last_run
+
+      serve_site(%{pages | "/docs/refunds" => 404})
+      assert %{"failed" => 1, "gone" => 1} = run_source!(ran).last_run
     end
   end
 

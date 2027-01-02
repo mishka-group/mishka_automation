@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Plugins do
   | `:script_languages` | `"automation:script_languages"` | `MishkaAutomation.ScriptLanguage` | `lua` |
   | `:knowledge_sources` | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | the capturing `text`, `link`, `file`, `chat_message`; an extension links its records or adds a capturing source (a plain map in `maps` for a package that must not depend on Automation) |
   | `:knowledge_parsers` | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf`; the AI part adds `recording` |
+  | `:knowledge_cleaners` | `"knowledge:cleaners"` | `MishkaAutomation.Knowledge.Cleaner` | `broken`, `frame_words`, `every_page`, `licence` |
   | `:knowledge_chunkers` | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `structure`, `fixed` |
   | `:knowledge_enrichers` | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `lead_summary`, `language`, `private_shapes` |
   | `:knowledge_retrievers` | `"knowledge:retrievers"` | `MishkaAutomation.Knowledge.Retriever` | `words`, `meaning` |
@@ -137,6 +138,7 @@ defmodule MishkaAutomation.Plugins do
 
   alias MishkaAutomation.Knowledge.{
     Chunker,
+    Cleaner,
     Embedder,
     Enricher,
     Eval,
@@ -327,6 +329,11 @@ defmodule MishkaAutomation.Plugins do
       event: Events.knowledge_parsers(),
       behaviour: Parser,
       core: [Parser.Text, Parser.Markdown, Parser.Html, Parser.Csv, Parser.Pdf]
+    },
+    knowledge_cleaners: %{
+      event: Events.knowledge_cleaners(),
+      behaviour: Cleaner,
+      core: [Cleaner.Broken, Cleaner.FrameWords, Cleaner.EveryPage, Cleaner.Licence]
     },
     knowledge_chunkers: %{
       event: Events.knowledge_chunkers(),
@@ -545,6 +552,7 @@ defmodule MishkaAutomation.Plugins do
           | :script_languages
           | :knowledge_sources
           | :knowledge_parsers
+          | :knowledge_cleaners
           | :knowledge_chunkers
           | :knowledge_enrichers
           | :knowledge_retrievers

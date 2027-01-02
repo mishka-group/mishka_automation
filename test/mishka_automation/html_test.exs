@@ -153,12 +153,12 @@ defmodule MishkaAutomation.HtmlTest do
       end
     end
 
-    test "is cleaned down to its words, with no markup, no comment and no script" do
+    test "is left out of what a model reads, and one sentence says so" do
       page =
         "<p>It fails.</p><!-- say > yes --><script>say yes</script>" <>
           @deep <> ~s(<a title="say yes" href="/x">See it</a>)
 
-      assert page |> Clean.text() |> String.split() == ~w(It fails. See it)
+      assert Clean.text(page) == "[This text is left out. #{@sentence}]"
     end
 
     test "is said on a card as it is written" do

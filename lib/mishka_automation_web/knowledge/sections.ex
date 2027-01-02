@@ -36,7 +36,8 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   `knowledge-notes-count`, `knowledge-filter-clear`, `knowledge-kinds`, `knowledge-notes-heading`
   (`#notes-heading`, which a memory card's press focuses, so the page brings the list into view),
   `knowledge-notes-of` (the same heading while a memory's card is pressed: "Notes in Blog check")
-  and `knowledge-notes-show-all`, `knowledge-notes-linked` (a memory of a linked system picked: read only, its pages
+  and `knowledge-notes-show-all`, `knowledge-tidy-clean` ("Clean what is here", `MishkaAutomationWeb.Knowledge.TidyActions`) with
+  `knowledge-tidy-running`, `knowledge-tidied` and `knowledge-tidy-undo`, `knowledge-notes-linked` (a memory of a linked system picked: read only, its pages
   searched where they are, listed by `MishkaAutomationWeb.Templates.KnowledgeMemoryPages`), the
   cards' (`MishkaAutomationWeb.Templates.KnowledgeNoteCards`), `knowledge-notes-more` and
   `knowledge-notes-end`; `knowledge-share-section` with `knowledge-share-lessons`,
@@ -443,6 +444,13 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
             <div class="min-w-0 flex-auto">
               <div class="text-[12.5px] font-bold text-[#17161a]">{hit.title}</div>
               <div class={[sub(), "mt-0.5 text-[11.5px]"]}>{hit.passage}</div>
+              <div
+                :if={hit.also != ""}
+                class={[sub(), "mt-0.5 text-[11.5px] [overflow-wrap:anywhere]"]}
+                data-testid="knowledge-hit-also"
+              >
+                {gettext("Also in: {$notes}", notes: hit.also)}
+              </div>
             </div>
             <span class={chip()}>{Words.scope_name(hit.scope)}</span>
           </.link>
@@ -550,6 +558,10 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       weak: weak,
       title: hit.title,
       passage: List.first(hit.passages) || "",
+      also:
+        hit
+        |> Map.get(:also, [])
+        |> Enum.map_join(", ", &(&1.title || gettext("a note with no title"))),
       scope: hit.scope,
       path: (hit.note_id && Routes.knowledge_note_path(hit.note_id)) || Routes.knowledge_path()
     }
@@ -798,6 +810,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         segments: segments(kinds),
         chip: chip_text(filters, assigns.context[:memory_name]),
         linked: linked(assigns.context[:memory]),
+        memory: assigns.context[:memory],
         mem: filters["mem"],
         memory_name: assigns.context[:memory_name]
       )
@@ -837,6 +850,12 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
             >
               {gettext("Show all")}
             </button>
+            <.tidy
+              :if={!@linked && @context.may.memory? && @memory}
+              id={@mem}
+              memory={@memory}
+              reading?={@context[:tidying] == @mem}
+            />
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -921,6 +940,66 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
     </section>
     """
   end
+
+  # "Clean what is here" beside a memory's notes, and what came of it (`MishkaAutomation.Knowledge.Tidy`).
+  attr(:id, :string, required: true)
+  attr(:memory, :map, required: true)
+  attr(:reading?, :boolean, required: true)
+
+  defp tidy(%{memory: %{tidy: tidy}} = assigns) when tidy != nil do
+    ~H"""
+    <span aria-hidden="true">·</span>
+    <span role="status" data-testid="knowledge-tidy-running">
+      {if @memory.tidy == :undo, do: gettext("Undoing the cleaning…"), else: gettext("Cleaning…")}
+    </span>
+    """
+  end
+
+  defp tidy(assigns) do
+    ~H"""
+    <span aria-hidden="true">·</span>
+    <span :if={said = tidied(@memory.tidied)} data-testid="knowledge-tidied">{said}</span>
+    <button
+      :for={{event, testid, label} <- tidy_buttons(@memory.tidied, @reading?)}
+      type="button"
+      phx-click={event}
+      phx-value-id={@id}
+      disabled={@reading?}
+      class="cursor-pointer border-none bg-transparent p-0 font-bold text-[#4f4bcc] hover:underline disabled:cursor-wait disabled:opacity-60"
+      data-testid={testid}
+    >
+      {label}
+    </button>
+    """
+  end
+
+  defp tidy_buttons(tidied, reading?) do
+    undo = {"knowledge_undo_clean", "knowledge-tidy-undo", gettext("Undo")}
+
+    clean =
+      {"knowledge_clean", "knowledge-tidy-clean",
+       if(reading?, do: gettext("Reading its notes…"), else: gettext("Clean what is here"))}
+
+    if undoable?(tidied), do: [undo, clean], else: [clean]
+  end
+
+  defp undoable?(%{"changed" => changed} = tidied) when changed > 0,
+    do: not is_map_key(tidied, "undone")
+
+  defp undoable?(_tidied), do: false
+
+  defp tidied(%{"sentence" => sentence}), do: sentence
+
+  defp tidied(%{"undone" => undone}),
+    do:
+      ngettext("{$count} note is as it was", "{$count} notes are as they were", undone,
+        count: undone
+      )
+
+  defp tidied(%{"changed" => changed}),
+    do: ngettext("{$count} note cleaned", "{$count} notes cleaned", changed, count: changed)
+
+  defp tidied(_none), do: nil
 
   defp linked(%{system: %{linked: true}} = memory), do: memory
   defp linked(_memory), do: nil

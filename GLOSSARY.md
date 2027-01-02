@@ -1769,6 +1769,12 @@ enricher asks the site's model for a captured note's summary and tags ("Summary 
 without an answer the note has its first lines ("First lines kept").
 _Avoid_: loader, splitter, extractor
 
+**Cleaner**, **Left out**:
+The plugin kind that takes what says nothing out of a captured text before it is kept (`MishkaAutomation.Knowledge.Cleaner`), and
+what it took, each block with its reason, kept with the note's version so a person can bring it back. "Left out" in UI text, never
+"removed" or "deleted".
+_Avoid_: filter, sanitizer, boilerplate
+
 **Held back (an item)**:
 An item that failed because its text holds a private shape (a key, an email address, a phone
 number) and nobody said it may be found; "Index it anyway" lets it be.
