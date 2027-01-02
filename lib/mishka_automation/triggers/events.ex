@@ -141,7 +141,7 @@ defmodule MishkaAutomation.Triggers.Events do
 
   alias Ash.Resource.Info
   alias MishkaAutomation.Engine.Origin
-  alias MishkaAutomation.Guard.Words
+  alias MishkaAutomation.Guard.{Limits, Words}
   alias MishkaAutomation.Hooks.ResourceEvents
   alias MishkaAutomation.Hub.Caller
   alias MishkaAutomation.Hub.Error.Raised
@@ -723,6 +723,7 @@ defmodule MishkaAutomation.Triggers.Events do
         event_id: event_id(key, record),
         payload: fields(record),
         touched: touched(key, record, meta),
+        writer: record |> site_id(meta) |> Limits.visitor(meta),
         origin: origin,
         depth: origin && Origin.next_depth(origin)
       },

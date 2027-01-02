@@ -90,6 +90,7 @@ defmodule MishkaAutomation.AI.OnProvider do
     :attempt,
     :actor_id,
     :started_by_kind,
+    :trigger_id,
     :group_budgets
   ]
 
@@ -508,6 +509,7 @@ defmodule MishkaAutomation.AI.OnProvider do
       groups: GroupCap.keys(request.group_budgets),
       started_by_id: request.actor_id,
       started_by_kind: request.started_by_kind,
+      trigger_id: request.trigger_id,
       provider: provider.kind,
       provider_id: provider.id,
       model: found.model.id,

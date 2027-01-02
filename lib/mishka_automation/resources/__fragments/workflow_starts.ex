@@ -186,7 +186,12 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
   aggregates do
     count :waiting_starts, :runs do
       public? true
-      filter expr(state == :held and started_by_kind not in [:person, :workflow])
+
+      filter expr(
+               state == :held and held_for != :guard and
+                 started_by_kind not in [:person, :workflow]
+             )
+
       multitenancy :bypass
       authorize? false
       description "How many of its triggers' starts wait."
@@ -233,14 +238,15 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
     end
 
     min :oldest_held_at, :runs, :inserted_at do
-      filter expr(state == :held and held_for != :needs)
+      filter expr(state == :held and held_for not in [:needs, :guard])
       multitenancy :bypass
       authorize? false
     end
 
     count :held_by_hand, :runs do
       filter expr(
-               state == :held and held_for != :needs and started_by_kind in [:person, :workflow]
+               state == :held and held_for not in [:needs, :guard] and
+                 started_by_kind in [:person, :workflow]
              )
 
       multitenancy :bypass
@@ -254,7 +260,11 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
     end
 
     count :held_with_needs, :runs do
-      filter expr(state == :held and held_for != :needs and fragment("? <> '{}'", needs))
+      filter expr(
+               state == :held and held_for not in [:needs, :guard] and
+                 fragment("? <> '{}'", needs)
+             )
+
       multitenancy :bypass
       authorize? false
     end

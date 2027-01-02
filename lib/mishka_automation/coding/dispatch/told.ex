@@ -172,6 +172,7 @@ defmodule MishkaAutomation.Coding.Dispatch.Told do
         run_id: task.run_id,
         step_run_id: step_run && step_run.id,
         workflow_id: step_run && step_run.calculations.workflow_id,
+        trigger_id: step_run && step_run.calculations.trigger_id,
         project_id: task.project_id,
         groups: task.groups,
         person_id: machine.owner_id

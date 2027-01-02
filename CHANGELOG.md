@@ -3,6 +3,18 @@
 ## 0.0.1
 
 - Initial version
+- Words from outside have limits of a day (#392). A webhook, a form, a comment and any other event of the site count what
+  comes, for each writer and for the door, before a run starts and before any model is asked. Each limit is a setting of the trigger
+  ("Limits" on the Triggers tab), and an empty one follows the site (Settings, trigger defaults, "Words from outside").
+  - Too long, the same text again, or over the writer's number: nothing starts. A webhook answers 429 with one sentence and
+    when to come again.
+  - Over the door's number, its money, a new account, or held by a plugin: the run waits, with why and until when on its
+    page. One card a day asks for all of them, "Let it begin" lets one go, and the next day the others begin by themselves.
+  - Known writers of a door have more room. They are people of the site, or names a signed webhook brings. Their words
+    still count as from outside.
+  - A plugin on `automation:guard:check` may hold a message. One that fails holds it too.
+  - Host migration: two tables, four columns of runs, one of usage and one of triggers.
+- What came over a day's limit of "Read a new issue" keeps its writer as a hash. The name stands on the card alone.
 - A decision's card tells a text with HTML in words only when the HTML parser, asked to write what it read, writes the very
   same text. Any other text is shown as it is written.
 - A text from outside that is no HTML reaches a model as it was typed: `Map<K, V>`, `x <y`, an address in `<...>`, a block of

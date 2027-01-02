@@ -9,6 +9,10 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   named signal, another extension's trigger type. A trigger whose type is not installed any more
   fires as a trigger by hand (`MishkaAutomation.TriggerType.Manual`).
 
+  A message from outside over a limit of its door (`MishkaAutomation.Guard.Limits`, asked first) is `skipped`, and the signal
+  says when to come again (`limited/1`); one the limits hold makes a run that waits for a person or the next day
+  (`held_for: :guard`), past the checks below but the slots.
+
   `:fire` (`MishkaAutomation.fire_trigger/3`, the engine's only) checks, in order, and stores the
   incoming event as one `MishkaAutomation.Signal` with what happened:
 
@@ -92,7 +96,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
       the metadata `:site_id`, `:trigger_id`, `:workflow_id`, `:source` and `:outcome`.
     * `[:mishka_cms, :automation_run, :held]` (`held_event/0`) when a fire's run is held, with the
       metadata `:site_id`, `:workflow_id`, `:run_id`, `:trigger_id` and `:held_for` (`:workflow`,
-      `:site`, `:per_minute` or `:needs`).
+      `:site`, `:per_minute`, `:needs` or `:guard`).
     * `[:mishka_cms, :automation_trigger, :unmatched]` (`unmatched_event/0`) when a CMS event or a
       named signal reached no trigger (none listens, or none's "Only when" held,
       `MishkaAutomation.Resources.Actions.SignalTriggers`), with the measurement `:listening` (how
@@ -110,7 +114,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.{Lines, Needs, Origin}
-  alias MishkaAutomation.Guard.{Trusted, Words}
+  alias MishkaAutomation.Guard.{Held, Limits, Trusted, Words}
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{Plugins, Run, Signal}
   alias MishkaAutomation.Settings.{Defaults, Switch}
@@ -141,6 +145,31 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   @impl Ash.Resource.Actions.Implementation
   def run(%{action: %{name: :fire}, arguments: %{trigger: trigger} = given}, _opts, _context) do
+    case Limits.asked(trigger, given) do
+      :ok -> fire(trigger, given, nil)
+      {:held, held} -> trigger |> fire(given, held) |> held_told(trigger, held)
+      {:limited, said, seconds} -> limited(trigger, said, seconds, given)
+    end
+  end
+
+  # Once the start is kept, so the card names one that waits.
+  defp held_told({:ok, %{outcome: :queued}} = answer, trigger, %{said: said}) do
+    :ok = Held.told(trigger, said)
+    answer
+  end
+
+  defp held_told(answer, _trigger, _held), do: answer
+
+  defp limited(trigger, said, seconds, given) do
+    with {:ok, signal} <- unstarted(trigger, :skipped, said, given),
+         do: {:ok, Ash.Resource.put_metadata(signal, :limited, seconds)}
+  end
+
+  @doc "In how many seconds the sender may come again, when the signal a fire handed back is of a message over a limit; else nil."
+  @spec limited(Signal.t()) :: pos_integer() | nil
+  def limited(signal), do: signal.__metadata__[:limited]
+
+  defp fire(trigger, given, held) do
     module = type(trigger.type)
     workflow = workflow(trigger)
     source = given[:source] || module.info().source
@@ -152,7 +181,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
              :ok <- Origin.not_own(trigger, workflow.id, Origin.from(given[:origin])),
              :ok <- Origin.not_too_deep(trigger, workflow.id, Origin.from(given[:origin])),
              :ok <- not_repeated(trigger, given[:event_id], given[:once]),
-             {:ok, turn} <- turn(workflow, trigger),
+             {:ok, turn} <- turn(workflow, trigger, held),
              {:ok, actor} <- runs_as(workflow) do
           start(workflow, trigger, module, actor, Map.merge(given, turn))
         end
@@ -280,7 +309,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     do: {:ok, %{hold: {:workflow, :behind}}}
 
   defp gathered_turn(workflow, trigger, _asked) do
-    with {:ok, %{skipped: _note}} <- turn(workflow, trigger), do: :stays
+    with {:ok, %{skipped: _note}} <- turn(workflow, trigger, nil), do: :stays
   end
 
   defp gathered(trigger, workflow, events, asked) do
@@ -469,17 +498,21 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   # that keeps them waiting needs the connection as it needs a tool (ADR 0065).
   # Two reads (three with none, one more for the site's slots). What it needs is read with the
   # workflow and asked in memory.
-  defp turn(workflow, trigger) do
+  # One a limit on words from outside holds (`MishkaAutomation.Guard.Limits`) waits beside the queue.
+  defp turn(_workflow, _trigger, %{} = held),
+    do: {:ok, %{hold: {:guard, :behind}, guard: held}}
+
+  defp turn(workflow, trigger, nil) do
     needs = Needs.of_workflow(workflow, trigger.start_key) ++ Skips.needs(workflow)
     missing = Needs.missing(needs, workflow.site_id)
 
     case missing != %{} and answers?(trigger) do
       true -> {:cannot_run, Needs.refused_note(missing)}
-      false -> turn(workflow, needs, missing)
+      false -> queued(workflow, needs, missing)
     end
   end
 
-  defp turn(workflow, needs, missing) do
+  defp queued(workflow, needs, missing) do
     limits = Waiting.limits(workflow)
     lately = started_lately(workflow)
 
@@ -538,10 +571,13 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     Ash.aggregate!(
       held,
       [
-        {:all, :count, query: [filter: expr(held_for != :needs)]},
+        {:all, :count, query: [filter: expr(held_for not in [:needs, :guard])]},
         {:by_hand, :count,
-         query: [filter: expr(held_for != :needs and started_by_kind in ^@by_hand)]},
-        {:starts, :count, query: [filter: expr(started_by_kind not in ^@by_hand)]},
+         query: [
+           filter: expr(held_for not in [:needs, :guard] and started_by_kind in ^@by_hand)
+         ]},
+        {:starts, :count,
+         query: [filter: expr(held_for != :guard and started_by_kind not in ^@by_hand)]},
         {:minute, :count, query: [filter: expr(held_for == :per_minute)]},
         {:same, :count,
          query: [
@@ -678,7 +714,9 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
           given_up: given[:given_up],
           gathered: given[:gathered],
           signal_depth: given[:depth],
-          touched: touched
+          touched: touched,
+          trigger_id: if(given[:sandbox] != true, do: trigger.id),
+          guard: given[:guard]
         }
       }
     )
@@ -728,6 +766,8 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   def held_note(%{held_for: :per_minute, site_id: site_id}),
     do: "per_minute" |> TriggerDefaults.get(site_id) |> Waiting.held_note()
+
+  def held_note(%{held_for: :guard, held_why: "" <> why}), do: why
 
   def held_note(%{held_for: :needs, needs: needs, site_id: site_id}),
     do: needs |> Needs.missing(site_id) |> Needs.note()

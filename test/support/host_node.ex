@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Test.HostNode do
 
   use Application
 
+  alias MishkaAutomation.Guard.Counts
   alias MishkaAutomation.{Memory, Repo, StepType, TestEndpoint}
   alias MishkaAutomation.Memory.Connections
   alias MishkaAutomation.Receipts.Writer
@@ -107,7 +108,7 @@ defmodule MishkaAutomation.Test.HostNode do
   @doc """
   Has the server do what `work` names, and stops it in the middle of it, as a deploy does; answers once
   the server is gone. `work` holds the `:site_id`, the `:receipt` an agent's call left, a `:trigger` whose
-  calls were turned away and whose `:event` came too deep, the `:connection` just used, and the memory
+  calls were turned away, whose door counted a message and whose `:event` came too deep, the `:connection` just used, and the memory
   `:version_id` to run. Its run and the call of a step a queue took before are at work as the stop
   comes, and end after it.
   """
@@ -134,6 +135,7 @@ defmodule MishkaAutomation.Test.HostNode do
 
     for _call <- 1..3, do: TurnedAway.count(work.trigger, :turned_away)
     DeepStops.count(site_id, work.event)
+    {:ok, 1} = Counts.up({site_id, work.trigger.id, "all"}, 0)
     Connections.noted(work.connection, false)
     Writer.hand_over(work.receipt)
   after
