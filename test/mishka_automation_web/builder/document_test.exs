@@ -1388,4 +1388,39 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
     assert unmarked(sentence) =~ "Add another start"
   end
+
+  describe "a start that stands alone" do
+    defp from_start(pipes) do
+      {:ok, graph} =
+        %{
+          "meta" => %{"name" => "Alone"},
+          "triggers" => [%{"type" => "webhook"}],
+          "groups" => for(key <- ~w(start check tell), do: %{"key" => key, "name" => key}),
+          "steps" =>
+            for key <- ~w(check tell) do
+              %{
+                "id" => key <> "_step",
+                "group" => key,
+                "type" => "delay",
+                "name" => key,
+                "settings" => %{"seconds" => 60}
+              }
+            end,
+          "pipes" => pipes ++ [%{"from" => "check", "to" => "tell"}]
+        }
+        |> Document.to_graph()
+        |> Graph.builder()
+
+      Graph.dump(graph)
+    end
+
+    test "marks the step a run begins at, and leads to the start" do
+      assert %{"check_step" => [%{text: "Starts here", target: "start"}]} =
+               Document.marks(from_start([]), %{})
+    end
+
+    test "marks nothing once a pipe leaves it" do
+      assert Document.marks(from_start([%{"from" => "start", "to" => "check"}]), %{}) == %{}
+    end
+  end
 end
