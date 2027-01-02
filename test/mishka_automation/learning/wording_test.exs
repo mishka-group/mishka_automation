@@ -69,7 +69,8 @@ defmodule MishkaAutomation.Learning.WordingTest do
   test "it reads the instructions, the prompt and the lesson, and none of the examples", ctx do
     assert Wording.available?(ctx.site.id)
     text = "Write for buyers.\nUse short words, and only what the page says."
-    assert {:ok, %{offer: offer, lines: lines, repeats: nil}} = proposed(ctx, text)
+    assert {:ok, %{offer: offer, lines: lines, repeats: nil, wrote: wrote}} = proposed(ctx, text)
+    assert %{by: %{"models" => [%{"id" => "stand-in-" <> _size}]}, at: %DateTime{}} = wrote
     assert %{instructions: ^text, before: @before, lesson: @lesson} = offer
 
     assert lines == [

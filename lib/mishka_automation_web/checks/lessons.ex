@@ -62,8 +62,9 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   }
 
   alias MishkaAutomation.{KnowledgeNote, LessonRow, Scope, Topics, Workflow}
+  alias MishkaAutomation.Spend.AnsweredBy, as: Facts
+  alias MishkaAutomationWeb.{AnsweredBy, Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Checks.{Find, FormWindow, Path, Section}
-  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Knowledge.Words, as: Knowledge
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
@@ -642,7 +643,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   def handle_async({:wording, round}, result, %{assigns: %{round: round}} = socket) do
     case result do
       {:ok, {:ok, %{offer: offer} = worded}} ->
-        found = worded |> Map.take([:lines, :repeats]) |> Map.put(:state, :written)
+        found = worded |> Map.take([:lines, :repeats, :wrote]) |> Map.put(:state, :written)
         kept = Map.take(socket.assigns.prompt, [:id, :there])
         {:noreply, shown(socket, Map.merge(offer, kept), found)}
 
@@ -779,6 +780,15 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
             <p :if={@judged == []} class="m-0 text-[12.5px] font-medium text-[#6f6d68]">
               {gettext("Their cards are gone, or your role does not open them.")}
             </p>
+            <AnsweredBy.line
+              :if={@lesson.writer}
+              id={"checks-lesson-by-#{@lesson.id}"}
+              by={Facts.one(%{model: @lesson.writer})}
+              at={@lesson.kept_at}
+              site_id={@lesson.site_id}
+              testid="checks-lesson-by"
+              class="mt-1.5"
+            />
           </Components.drawer_section>
           <Components.drawer_section
             :if={@tried}
@@ -921,7 +931,12 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
           lines={(@wording && @wording[:lines]) || [{:ins, @prompt.lesson}]}
           testid="checks-lessons-prompt-adds"
         />
-        <.wording :if={@wording} wording={@wording} target={@myself} />
+        <.wording
+          :if={@wording}
+          wording={@wording}
+          site_id={@prompt.there.site_id}
+          target={@myself}
+        />
         <p class="mb-3.5 mt-2 text-[12px] font-medium leading-[1.55] text-[#6f6d68]">
           {gettext(
             "The runs keep reading the lesson too. Retire it once the new version is live, so the model is not told twice."
@@ -933,6 +948,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   end
 
   attr(:wording, :map, required: true)
+  attr(:site_id, :string, required: true)
   attr(:target, :any, required: true)
 
   defp wording(assigns) do
@@ -950,6 +966,15 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         {wording_says(@wording.state)}
       </span>
     </div>
+    <AnsweredBy.line
+      :if={@wording[:wrote]}
+      id="checks-lessons-wording-by"
+      by={@wording.wrote.by}
+      at={@wording.wrote.at}
+      cost={@wording.wrote.cost}
+      site_id={@site_id}
+      testid="checks-lessons-wording-by"
+    />
     <Components.drawer_note :if={@wording[:repeats] || @wording[:said]} tone={:warn} class="mt-2">
       {@wording[:repeats] || @wording[:said]}
     </Components.drawer_note>

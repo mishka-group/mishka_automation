@@ -131,7 +131,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   @dropped [:mishka_cms, :automation_hub, :tool, :dropped]
   @built [:mishka_cms, :automation_hub, :catalog, :built]
   @facts [:group, :open_to, :summary, :needs, :open_fields, :open_args, :example]
-  @own [:get_by, :fixed, :loads, :default, :master_action, :alone_when]
+  @own [:get_by, :fixed, :loads, :default, :master_action, :alone_when, :only_in]
   @kept {__MODULE__, :offered}
   @stamped [
     "agent:operations",
@@ -1047,8 +1047,13 @@ defmodule MishkaAutomation.Hub.Catalog do
     Group.holds?(group, tool) and open_to?(tool.open_to, choices) and
       on_site?(tool.app, caller.site_id, choices.installable) and
       not MapSet.member?(choices.off, tool.name) and
-      permitted?(tool, caller)
+      there?(tool, caller) and permitted?(tool, caller)
   end
+
+  defp there?(%Tool{only_in: nil}, _caller), do: true
+
+  defp there?(%Tool{only_in: :page_editor}, %Caller{origin: origin}),
+    do: is_map(origin) and origin[:page_editor] == true
 
   # One ladder: a master reaches every tool, staff every tool but a master's, a site user those
   # open to site users or to anyone, nobody only those open to anyone.
