@@ -6,6 +6,8 @@ defmodule MishkaAutomation.Engine.TogetherReadsTest do
   # A run's pieces run in the Jido process, which reaches the sandbox only in shared mode.
   use MishkaAutomation.Test.Case, async: false
 
+  alias MishkaAutomation.Engine.Data
+
   setup :automation_site
 
   defp log(id, group, message),
@@ -93,6 +95,41 @@ defmodule MishkaAutomation.Engine.TogetherReadsTest do
     assert run.data["steps"]["deep"]["output"]["message"] == "deep"
     assert run.data["steps"]["side"]["outcome"] == "ok"
     assert took(run) == ["held_note"]
+  end
+
+  test "a group inside a branch reads what its branch answered before it", ctx do
+    inner = fn key, parent, more ->
+      Map.merge(%{"key" => key, "name" => key, "parent" => parent, "place" => 1}, more)
+    end
+
+    run =
+      run!(
+        ctx,
+        [
+          %{"key" => "outer", "name" => "Outer", "mode" => "together"},
+          inner.("line", "outer", %{"place" => 0}),
+          inner.("deep", "line", %{"mode" => "together"}),
+          inner.("each", "line", %{
+            "place" => 2,
+            "mode" => "for_each",
+            "rules" => %{"items" => "input.items", "lane" => "item"}
+          })
+        ],
+        [
+          log("side", "outer", "side"),
+          log("first", "line", "first {{input.order}}"),
+          log("reads", "deep", "{{steps.first.output.message}}"),
+          log("item", "each", "{{steps.first.output.message}} {{item}}")
+        ],
+        pipes("outer", "steps.reads.output.message", "first A-1"),
+        %{"order" => "A-1", "items" => ["a", "b"]}
+      )
+
+    assert run.state == :succeeded
+    assert took(run) == ["held_note"]
+
+    entries = Data.merged(run.data["steps"]["each__join"]["output"]["$branches"], opts(ctx))
+    assert Enum.map(entries, & &1["output"]["message"]) == ["first A-1 a", "first A-1 b"]
   end
 
   test "a for-each group's steps stay on its branch rows; its join holds every item", ctx do

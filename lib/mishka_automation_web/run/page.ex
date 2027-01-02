@@ -8,8 +8,9 @@ defmodule MishkaAutomationWeb.Run.Page do
   (what it and each of its step runs spent, #266, are aggregates of the same queries):
 
     * `read/2`, the run as the person may read it, with its workflow, version, site, who started
-      and stopped it, its own step runs and those of the branches of its "together" groups (a
-      for-each group's gate counts its items' branches), its open decision cards, how each of
+      and stopped it, its own step runs and those of the branches of its "together" groups and
+      of its ways at the same time, a "together" group inside one of those too (a for-each group's
+      gate counts its items' branches), its open decision cards, how each of
       its people's cards ended (`card_ends`) and how many newer runs of its workflow started
       since (`loads/0`);
     * `steps/1`, the steps of the definition the run follows, in order, and `lane/1`, each with
@@ -38,7 +39,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   alias MishkaAutomation.Knowledge.StepNotes
   alias MishkaAutomation.Spend.{Gate, GroupCap, ProviderCap}
   alias MishkaAutomation.StepType.Recover
-  alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomation.Workflow.{Draft, Parts}
   alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.Run.StepWords
 
@@ -52,7 +53,10 @@ defmodule MishkaAutomationWeb.Run.Page do
     step_runs =
       StepRun
       |> Ash.Query.filter(
-        is_nil(branch_id) or (is_nil(branch.parent_id) and branch.gate.type == "fan_out")
+        is_nil(branch_id) or
+          (branch.gate.type == "fan_out" and
+             (is_nil(branch.parent_id) or
+                (is_nil(branch.parent.parent_id) and branch.parent.gate.type == "fan_out")))
       )
       |> Ash.Query.sort(inserted_at: :asc)
       |> Ash.Query.load([
@@ -297,10 +301,10 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp ends(_run), do: []
 
   defp group_name(%{definition: %{"groups" => groups}}, key) when is_list(groups),
-    do: name_of(groups, key)
+    do: name_of(groups, Parts.group_of(key))
 
   defp group_name(%{version: %{definition: %{"groups" => groups}}}, key) when is_list(groups),
-    do: name_of(groups, key)
+    do: name_of(groups, Parts.group_of(key))
 
   defp group_name(_run, key), do: key
 

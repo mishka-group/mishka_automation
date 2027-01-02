@@ -162,8 +162,9 @@ defmodule MishkaAutomation.Workflow.Step do
 
     field :group, String.t(),
       derives:
-        "sanitize(trim, downcase) validate(optional=[string, max_len=24, regex=^[a-z][a-z0-9_]*$])",
-      doc: "The key of the Builder's group it sits in."
+        "sanitize(trim, downcase) validate(optional=[string, max_len=32, regex=^[a-z][a-z0-9_]*$])",
+      doc:
+        "The key of the Builder's group it sits in, or for a step the ways out of a group compiled to, that group's `MishkaAutomation.Workflow.Parts.ways_key/1`."
 
     field :keep_rounds, boolean(),
       derives: "validate(optional=[boolean])",

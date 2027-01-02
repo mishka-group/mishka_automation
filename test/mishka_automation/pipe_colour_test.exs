@@ -402,7 +402,7 @@ defmodule MishkaAutomation.PipeColourTest do
 
       assert Enum.any?(
                problems(%{two | "steps" => split}),
-               &(&1 =~ "put them in one group and set it to Together.")
+               &(&1 =~ "make both lines \"At the same time\".")
              )
 
       looped = %{

@@ -13,8 +13,8 @@ defmodule MishkaAutomation.PipeKind do
   kind compiles to the `on`, `condition` (or a Lua `script`), `max_visits` and `at_cap` the
   engine already runs, so the engine never sees a kind.
 
-  The core's are `always`, `condition`, `success`, `failure`, `loop`, `script_loop` and `meet`;
-  an extension adds its own on `"automation:pipe_kinds"` (`MishkaAutomation.Plugins`), such as
+  The core's are `always`, `condition`, `success`, `failure`, `loop`, `script_loop`, `meet`
+  and `split`; an extension adds its own on `"automation:pipe_kinds"` (`MishkaAutomation.Plugins`), such as
   "Otherwise" or "On timeout", with one hook and one module:
 
       defmodule MyExtension.PipeKind.Otherwise do
@@ -40,9 +40,10 @@ defmodule MishkaAutomation.PipeKind do
 
   A kind may also say its own menu and History words (`make_words`, `made_words`), be a kind for a
   pipe that goes back as the loop is (`back?`) or for one that joins another trigger's line as the
-  meet is (`meets?`), and offer the Pipe tab's outcome select (`outcomes/1`); `make_words/1`,
-  `made_words/1`, `back?/1`, `meets?/1`, `outcomes/2` and `outcomes?/1` read them with the
-  builder's defaults for a kind that leaves them out. The right-press menu, the Pipe tab's kinds
+  meet is (`meets?`), be a kind whose pipes out of one group a run takes all at once (`splits?`), and
+  offer the Pipe tab's outcome select (`outcomes/1`); `make_words/1`, `made_words/1`, `back?/1`,
+  `meets?/1`, `splits?/1`, `outcomes/2` and `outcomes?/1` read them with the builder's defaults for a
+  kind that leaves them out. The right-press menu, the Pipe tab's kinds
   and outcomes, the canvas, the draft's checks and the Audit's loop fix read these, never a core
   kind's key.
 
@@ -85,6 +86,7 @@ defmodule MishkaAutomation.PipeKind do
   | `loop` | `max_visits` (the runs of its group, the first counted), `at_cap`, `keep_rounds` | `loop` | "At most 3 runs" |
   | `script_loop` | `script`, `max_visits`, `at_cap`, `keep_rounds` | `loop` | "At most 3 runs" |
   | `meet` | nothing | `plain` | "Joins <the group it enters>", else "Joins another line" |
+  | `split` | nothing | `teal`, its own | "At the same time" |
 
   Every kind's pipe is one the engine already runs: `on`, `condition` and `max_visits` are what
   `MishkaAutomation.Workflow.Draft` compiles. The words of an outcome on a badge are `words/2`,
@@ -180,6 +182,15 @@ defmodule MishkaAutomation.PipeKind do
       counts no group it enters in the line it leaves (`MishkaAutomation.Workflow.Draft.lines/1`).
       """
 
+    field :splits?, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc: """
+      Whether a run takes every pipe of this kind out of one group at the same time, as the split is:
+      each such pipe is one way, and the ways wait for each other where they lead to the same group
+      (`MishkaAutomation.Workflow.Splits`).
+      """
+
     callback :offered?, [pipe :: map(), ctx :: ctx()], boolean(),
       doc: """
       Whether a pipe may be made this kind where it stands: a loop only for a pipe that goes back,
@@ -272,6 +283,10 @@ defmodule MishkaAutomation.PipeKind do
   @doc "Whether `kind` is a kind for a pipe that joins another trigger's line."
   @spec meets?(module()) :: boolean()
   def meets?(kind), do: kind.info().meets?
+
+  @doc "Whether a run takes every pipe of `kind` out of one group at the same time."
+  @spec splits?(module()) :: boolean()
+  def splits?(kind), do: kind.info().splits?
 
   @doc "`kind`'s `outcomes/1` for `ctx`, else none."
   @spec outcomes(module(), ctx()) :: [String.t()]
