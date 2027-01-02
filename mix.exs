@@ -207,7 +207,7 @@ defmodule MishkaAutomation.MixProject do
       {:toml, "~> 0.7.0"},
       {:jsv, "~> 0.29.1"},
       {:igniter_js, "~> 0.5"},
-      mishka_dep(:mishka_cms_core, "~> 0.0.11-alpha.5"),
+      mishka_dep(:mishka_cms_core, "~> 0.0.11-alpha.6"),
       mishka_dep(:mishka_installer, "~> 0.1.19"),
       mishka_dep(:mishka_gervaz, "~> 0.0.18-alpha.1"),
       mishka_dep(:mishka_slug, "~> 0.0.5"),
