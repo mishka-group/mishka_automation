@@ -22,6 +22,25 @@ defmodule MishkaAutomation.Helpers.Reads do
   def reader(user), do: [actor: user, tenant: user.site_id]
 
   @doc """
+  A read of `resource` as the system, of the site `site_id` or of every site (nil), with the options its
+  read takes: what a page counts for its reader, who was asked before whether they may open it. `every` is
+  the resource's own read of every site.
+  """
+  @spec system(Ash.Resource.t(), String.t() | nil, atom()) :: {Ash.Query.t(), keyword()}
+  def system(resource, site_id, every \\ :every_site)
+
+  def system(resource, nil, every),
+    do: {Ash.Query.for_read(resource, every, %{}, authorize?: false), [authorize?: false]}
+
+  def system(resource, site_id, _every),
+    do: {Ash.Query.new(resource), [tenant: site_id, authorize?: false]}
+
+  @doc "`query` over every site, with what it loads of each row's own: a read that says who reads, as a master on All sites."
+  @spec every_site(Ash.Query.t() | Ash.Resource.t()) :: Ash.Query.t()
+  def every_site(query),
+    do: Ash.Query.set_context(query, %{shared: %{private: %{multitenancy: :bypass_all}}})
+
+  @doc """
   The counts an aggregate read gave, or an empty map when it failed.
 
       iex> MishkaAutomation.Helpers.Reads.counted({:ok, %{total: 3}})
@@ -96,12 +115,17 @@ defmodule MishkaAutomation.Helpers.Reads do
   holds an `exists` is a query of its own.
   """
   @spec share(Ash.Resource.t(), atom(), Ash.Expr.t()) :: Ash.Query.Aggregate.t()
-  def share(resource, name, filter) do
+  def share(resource, name, filter),
+    do: total(resource, name, Ash.Expr.expr(if ^filter, do: 1, else: 0))
+
+  @doc "What the whole number `value`, an expression, sums up to over the rows of `resource` an aggregate read finds (nil of no rows)."
+  @spec total(Ash.Resource.t(), atom(), Ash.Expr.t()) :: Ash.Query.Aggregate.t()
+  def total(resource, name, value) do
     {:ok, one} =
       Ash.Query.Calculation.new(
         name,
         Ash.Resource.Calculation.Expression,
-        [expr: Ash.Expr.expr(if ^filter, do: 1, else: 0)],
+        [expr: value],
         :integer,
         []
       )

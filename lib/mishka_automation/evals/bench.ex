@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Evals.Bench do
 
   alias MishkaAutomation.Evals.{Judged, JudgeRules, Record}
   alias MishkaAutomation.{EvalSuite, ModelJob}
+  alias MishkaAutomation.Helpers.Reads
 
   require Ash.Query
 
@@ -60,6 +61,32 @@ defmodule MishkaAutomation.Evals.Bench do
       read: read(site_id),
       suite_id: suite_id(site_id)
     }
+  end
+
+  @doc """
+  Who writes and who judges on each of `site_ids`, by their names, by its site: the jobs with their
+  models, two reads whatever their number, none for no site.
+  """
+  @spec across([String.t()]) :: %{
+          String.t() => %{writer: String.t() | nil, judge: String.t() | nil}
+        }
+  def across([]), do: %{}
+
+  def across(site_ids) do
+    {jobs, opts} = Reads.system(ModelJob, nil, :master_read)
+
+    jobs =
+      jobs
+      |> Reads.every_site()
+      |> Ash.Query.filter(site_id in ^site_ids and job in ^[@writer, "default", Judged.job()])
+      |> Ash.Query.load(:model)
+      |> Ash.read!([page: false] ++ opts)
+      |> Map.new(&{{&1.site_id, &1.job}, &1})
+
+    Map.new(site_ids, fn id ->
+      writer = jobs[{id, @writer}] || jobs[{id, "default"}]
+      {id, %{writer: named(writer), judge: named(jobs[{id, Judged.job()}])}}
+    end)
   end
 
   defp named(nil), do: nil

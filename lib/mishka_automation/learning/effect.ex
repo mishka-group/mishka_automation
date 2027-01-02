@@ -40,10 +40,10 @@ defmodule MishkaAutomation.Learning.Effect do
   def enough, do: @enough
 
   @doc """
-  The counts of each of `lessons` (of one site, active, with what they are about), by its id. One read
-  for them all; a lesson of a step nobody answers a card of is not there.
+  The counts of each of `lessons` (active, with what they are about, of the site `site_id`, or of any for
+  none), by its id. One read for them all; a lesson of a step nobody answers a card of is not there.
   """
-  @spec of([map()], String.t()) :: %{optional(String.t()) => t()}
+  @spec of([map()], String.t() | nil) :: %{optional(String.t()) => t()}
   def of(lessons, site_id) do
     lessons
     |> Enum.filter(&(&1.about_ask_id && &1.about_workflow_id && &1.active_since))
@@ -54,8 +54,8 @@ defmodule MishkaAutomation.Learning.Effect do
   defp counted([], _site_id), do: %{}
 
   defp counted(lessons, site_id) do
-    counts =
-      Ash.aggregate!(Wait, Enum.flat_map(lessons, &counts/1), tenant: site_id, authorize?: false)
+    {waits, opts} = Reads.system(Wait, site_id, :cards)
+    counts = Ash.aggregate!(waits, Enum.flat_map(lessons, &counts/1), opts)
 
     Map.new(lessons, fn {lesson, n} ->
       count = &Map.fetch!(counts, Reads.key(&1, n))

@@ -105,6 +105,10 @@
     to be read, and what evals cost this month. A judge's rule that only warns leads to where more answers are marked.
   - An example of a workflow that fails leads to what could fix it: the lessons of the step, its prompt versions and what
     its checks found.
+  - A master on All sites sees every site's packs, checks, findings, lessons, prompts and judges there, each with the name of
+    its site, and "Show" beside the tabs keeps them to one. A pack a plugin brings is one card that says on how many sites
+    it is on and opens to one row a site with its own switch. What is pressed on a row is done on its own site, and New
+    pack, New check and "Run the eval set" ask which site. A link to one record opens it whatever site is picked.
   - An agent reads the checks over the MCP hub: `checks.packs`, `checks.findings`, `checks.finding`, `checks.week`,
     `lessons.active` (what a step, a workflow, a repository or a project reads now) and `lessons.read`, in the new group `checks`. With `lessons.propose` it proposes a lesson, which waits for a person. Approving
     a lesson, marking a finding as known and weakening a check stay a person's.

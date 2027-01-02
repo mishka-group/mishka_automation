@@ -8,12 +8,16 @@ defmodule MishkaAutomation.Evals.Page.PackForm do
   name, what it is for, the installed checks it starts with, the projects it is offered to and the
   profile a step starts it in. Saved through `MishkaAutomation.CheckPack :make` and `:add_check` in one
   transaction, as the person. Where it runs has one answer today, inside the run.
+
+  A master who shows every site picks the site first (`MishkaAutomation.Helpers.SiteField`); its window
+  hands the site (`site_id` in the defaults) where it is known.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Evals.Page.{PackCheckForm, PackForm}
+  alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Plugins
 
   mishka_gervaz do
@@ -36,6 +40,21 @@ defmodule MishkaAutomation.Evals.Page.PackForm do
       end
 
       fields do
+        field :site_id, :relation do
+          resource MishkaCmsCore.Runtime.Site
+          restricted true
+          show_on :create
+          readonly &SiteField.handed?/1
+          display_field :name
+          search_field :name
+          mode :search
+
+          ui do
+            span 2
+            label &SiteField.label/0
+          end
+        end
+
         field :name, :text do
           required true
           max_length 40
@@ -90,6 +109,7 @@ defmodule MishkaAutomation.Evals.Page.PackForm do
           search_field :name
           mode :search_multi
           load_action :pick
+          depends_on :site_id
           load &MishkaAutomationWeb.Pickers.site_projects/2
 
           ui do
@@ -136,13 +156,14 @@ defmodule MishkaAutomation.Evals.Page.PackForm do
 
     create :save do
       description "Makes the pack the form says with its first checks through `CheckPack`, as the person."
-      accept [:name, :note, :first, :project_ids, :profile]
+      accept [:site_id, :name, :note, :first, :project_ids, :profile]
       manual __MODULE__.Save
     end
   end
 
   attributes do
     uuid_primary_key :id
+    attribute :site_id, :uuid, public?: true
     attribute :name, :string, public?: true, allow_nil?: false, constraints: [max_length: 40]
     attribute :runner, :string, public?: true, default: "run"
     attribute :note, :string, public?: true, constraints: [max_length: 160]
@@ -179,27 +200,32 @@ end
 defmodule MishkaAutomation.Evals.Page.PackForm.Save do
   @moduledoc """
   Saves `MishkaAutomation.Evals.Page.PackForm`: the pack and each check it starts with, all or none, as
-  the person on the page (`master_` twins for a master).
+  the person on the page, on the site of the form.
   """
 
   use Ash.Resource.ManualCreate
 
   alias Ash.Changeset
   alias MishkaAutomation.{CheckPack, Scope}
+  alias MishkaAutomation.Helpers.FormSite
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
     typed = &Changeset.get_attribute(changeset, &1)
-    said = Map.new([:name, :note, :project_ids, :profile], &{&1, typed.(&1)})
+    said = Map.new([:name, :note, :profile], &{&1, typed.(&1)})
+    # A site that is picked empties the projects, which then are none.
+    said = Map.put(said, :project_ids, typed.(:project_ids) || [])
 
-    made =
-      Ash.transact(CheckPack, fn ->
-        with {:ok, pack} <- Scope.create(CheckPack, :make, said, actor, actor.site_id),
-             do: added(pack, typed.(:first), typed.(:profile), actor)
-      end)
-
-    with {:ok, {:ok, pack}} <- made,
+    with {:ok, there} <- FormSite.there(changeset, actor),
+         {:ok, {:ok, pack}} <- made(said, typed, there),
          do: {:ok, struct(changeset.resource, %{id: pack.id, name: pack.name, kept: pack})}
+  end
+
+  defp made(said, typed, actor) do
+    Ash.transact(CheckPack, fn ->
+      with {:ok, pack} <- Scope.create(CheckPack, :make, said, actor, actor.site_id),
+           do: added(pack, typed.(:first), typed.(:profile), actor)
+    end)
   end
 
   # Each is on from the profile the pack starts in, as the form says it.

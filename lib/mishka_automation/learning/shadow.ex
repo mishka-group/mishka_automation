@@ -40,6 +40,7 @@ defmodule MishkaAutomation.Learning.Shadow do
   alias MishkaAutomation.Engine.StepChecks
   alias MishkaAutomation.Evals.{Month, Numbers, Publish, Trial}
   alias MishkaAutomation.Guard.Words
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.{Plugins, PromptShadow, PromptShadowAnswer, Run, StepCheck, StepRun}
   alias MishkaAutomation.Settings.SiteLimits
@@ -470,13 +471,15 @@ defmodule MishkaAutomation.Learning.Shadow do
   @ready 20
 
   @doc """
-  The prompts of the site of `actor` that wait for a person: written in a draft as they ran in shadow,
+  The prompts of the site of `actor`, or of every site for a master on All sites, that wait for a person: written in a draft as they ran in shadow,
   compared there, no worse than the live version they stood beside, and not published nor answering a
   share of the runs. Of the newest #{@ready} that ended, as `actor` may read them. Two queries.
   """
   @spec ready(map()) :: [PromptShadow.t()]
   def ready(%{site_id: site_id} = actor) do
-    PromptShadow
+    shadows = if site_id, do: PromptShadow, else: Reads.every_site(PromptShadow)
+
+    shadows
     |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
     |> Ash.Query.filter(
       state == :done and version_id == workflow.live_version_id and compared > 0 and

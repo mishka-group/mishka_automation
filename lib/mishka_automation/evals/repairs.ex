@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Evals.Repairs do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.StepCheck
 
   @said [:round, :status, :reason]
@@ -46,14 +47,17 @@ defmodule MishkaAutomation.Evals.Repairs do
   @doc """
   What the check of each of `findings` (`id`, `last_run_id`, `step_id`, `check`, `check_name`) said in each
   round of the last series of the run that met it last, and the round that passed after it failed, by the
-  finding's id. One query whatever their number, of the newest 2,000 rows.
+  finding's id. They are of the site `site_id`, or of several (nil). One query whatever their number, of the
+  newest 2,000 rows.
   """
-  @spec how([map()], keyword()) :: %{String.t() => how()}
-  def how([], _opts), do: %{}
+  @spec how([map()], String.t() | nil) :: %{String.t() => how()}
+  def how([], _site_id), do: %{}
 
-  def how(findings, opts) do
+  def how(findings, site_id) do
+    {checks, opts} = Reads.system(StepCheck, site_id)
+
     rows =
-      StepCheck
+      checks
       |> Ash.Query.filter(
         run_id in ^of(findings, :last_run_id) and step_id in ^of(findings, :step_id) and
           check in ^of(findings, :check)

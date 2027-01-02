@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Evals.PackGates do
   import Ash.Expr, only: [expr: 1]
 
   alias Ash.Query.Combination
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.StepCheck
 
   @gates 24
@@ -34,21 +35,36 @@ defmodule MishkaAutomation.Evals.PackGates do
   @spec last([String.t()], String.t()) :: %{String.t() => t()}
   def last([], _site_id), do: %{}
 
-  def last([first | more], site_id) do
-    rows =
-      StepCheck
-      |> Ash.Query.new()
-      |> Ash.Query.combination_of([
-        Combination.base(newest(first, site_id))
-        | Enum.map(more, &Combination.union_all(newest(&1, site_id)))
-      ])
-      |> Ash.read!(tenant: site_id, authorize?: false)
-      |> Enum.group_by(& &1.pack)
+  def last(keys, site_id) do
+    {checks, opts} = Reads.system(StepCheck, site_id)
 
-    Map.new([first | more], &{&1, said(rows[&1] || [])})
+    for {{_site_id, key}, said} <- keys |> Enum.map(&{site_id, &1}) |> newest_of(checks, opts),
+        into: %{},
+        do: {key, said}
   end
 
-  defp newest(pack, site_id) do
+  @doc "`last/2` of packs of more than one site, each named by its site and its key: one query, none for no pack."
+  @spec across([place]) :: %{place => t()} when place: {String.t(), String.t()}
+  def across([]), do: %{}
+
+  def across(places) do
+    {checks, opts} = Reads.system(StepCheck, nil)
+    newest_of(places, checks, opts)
+  end
+
+  defp newest_of([first | more] = places, checks, opts) do
+    rows =
+      checks
+      |> Ash.Query.combination_of([
+        Combination.base(newest(first)) | Enum.map(more, &Combination.union_all(newest(&1)))
+      ])
+      |> Ash.read!(opts)
+      |> Enum.group_by(&{&1.site_id, &1.pack})
+
+    Map.new(places, &{&1, said(rows[&1] || [])})
+  end
+
+  defp newest({site_id, pack}) do
     [
       filter: expr(site_id == ^site_id and pack == ^pack and run.sandbox == false),
       sort: [inserted_at: :desc, id: :desc],

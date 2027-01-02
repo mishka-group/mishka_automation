@@ -8,8 +8,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   night proposes them (`MishkaAutomation.Learning.Proposals`), a person approves one and picks how far
   it reaches, and one that stopped helping is retired and can come back.
 
-  The section of the tab Lessons (`MishkaAutomationWeb.Checks.Section`), one site's own. Its address parameters are
-  `lessons`: `proposed` (the first), `active` or `retired`; `q`, the words of its search box; `workflow`, `step`
+  The section of the tab Lessons (`MishkaAutomationWeb.Checks.Section`), of one site or of every site. Its
+  address parameters are `lessons`: `proposed` (the first), `active` or `retired`; `q`, the words of its search box; `workflow`, `step`
   (`MishkaAutomation.Learning.LessonPick.step/2`) and `worse`, what the list is kept to, each a chip whose × takes it
   away (`MishkaAutomationWeb.Checks.Find`). `lesson` (its id) is the one whose drawer is
   open: a press puts it there, and the address opens it again on whichever tab it stands. The rows are a gervaz table
@@ -17,7 +17,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   note or a share request of the site moves, and the table with them.
 
   What waits is shown to who may share notes, since they decide; anyone else who reads Knowledge has
-  the other two tabs. Every answer is the person's own (`MishkaAutomation.Learning.Lessons`), so it
+  the other two tabs. A master who shows every site has every site's here, each with its site, and what is pressed
+  on one is done on its own site; one that is opened by its address opens for them whatever site is picked. Every answer is the person's own (`MishkaAutomation.Learning.Lessons`), so it
   shows on Knowledge and in Decisions as well, and each has its Undo.
 
   An open drawer follows its lesson: when somebody else answers it, the drawer shows it as it stands
@@ -32,7 +33,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   `checks-lessons`, `checks-lessons-tabs`, `checks-lessons-role`, `checks-lessons-knowledge`,
   `checks-find-lessons`, `checks-lessons-<workflow|step|worse>` (the chips), `checks-lessons-pick-worse`,
   `checks-lessons-note`, `checks-lessons-runs`,
-  `checks-lessons-many`, `checks-lessons-drawer`, `checks-lessons-from`, `checks-lessons-effect`,
+  `checks-lessons-many`, `checks-lessons-drawer`, `checks-lessons-site`, `checks-lessons-from`, `checks-lessons-effect`,
   `checks-lessons-retire`, `checks-lessons-undo`, `checks-lessons-tried`, `checks-lessons-untried`,
   `checks-lessons-examples`, `checks-lessons-prompt`,
   `checks-lessons-prompt-says`, `checks-lessons-prompt-adds`, `checks-lessons-prompt-save`; the rows' in `MishkaAutomationWeb.Templates.LessonRows`.
@@ -44,8 +45,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   require Ash.Query
   require Logger
 
+  alias Ash.Error.Query.NotFound
   alias MishkaAutomation.Hub.Error.Raised
-
   alias MishkaAutomation.Knowledge.Capture
 
   alias MishkaAutomation.Learning.{
@@ -60,11 +61,12 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     Wording
   }
 
-  alias MishkaAutomation.{LessonRow, Topics, Workflow}
+  alias MishkaAutomation.{KnowledgeNote, LessonRow, Scope, Topics, Workflow}
   alias MishkaAutomation.Spend.AnsweredBy, as: Facts
   alias MishkaAutomationWeb.{AnsweredBy, Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Checks.{Find, FormWindow, Path, Section}
   alias MishkaAutomationWeb.Decisions.Press
+  alias MishkaAutomationWeb.Knowledge.Words, as: Knowledge
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.Templates.LessonRows
@@ -80,13 +82,9 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   @spec topics(String.t()) :: [String.t()]
   defdelegate topics(site_id), to: Topics, as: :eval_runs
 
-  @doc "A lesson is one site's own."
-  @spec one_site?() :: true
-  def one_site?, do: true
-
   @doc "Whether the Undo of a message is its own."
   @spec undoes?(term()) :: boolean()
-  def undoes?(undo), do: match?({:checks_lesson, _step, _id}, undo)
+  def undoes?(undo), do: match?({:checks_lesson, _step, _id, _site}, undo)
 
   @impl true
   def mount(socket) do
@@ -183,12 +181,13 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   end
 
   defp named(%{workflow: workflow_id, step: step} = of, %{site_id: site_id} = actor) do
+    every = if site_id, do: :read, else: :read_any
     {step_of, step_id} = (step && LessonPick.parts(step)) || {nil, nil}
     ids = [workflow_id, step_of] |> Enum.filter(& &1) |> Enum.uniq()
 
     workflows =
       Workflow
-      |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
+      |> Ash.Query.for_read(every, %{}, actor: actor, tenant: site_id)
       |> Ash.Query.filter(id in ^ids)
       |> Ash.Query.select([:id, :name, :draft])
       |> Ash.read!()
@@ -201,8 +200,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     }
   end
 
-  defp first(%{assigns: %{reads?: true, context: %{site_id: id}}} = socket) when is_binary(id),
-    do: Section.first(socket, &read/1)
+  defp first(%{assigns: %{reads?: true}} = socket), do: Section.first(socket, &read/1)
 
   defp first(socket), do: socket
 
@@ -235,7 +233,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     end
   end
 
-  # The lesson `id` with what its drawer shows, from the tab it stands on, `first` looked at first.
+  # The lesson `id` with what its drawer shows, from the tab it stands on, `first` looked at first: of any
+  # site for a master, whatever site is picked, and read there as who they are on its own.
   defp open(id, first, actor) do
     [first | Lessons.tabs(actor)]
     |> Enum.uniq()
@@ -243,15 +242,17 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   end
 
   defp on_tab(id, tab, actor) do
-    case Lessons.rows(actor, tab, ids: [id]) do
-      [lesson] ->
+    case actor |> Scope.everywhere() |> Lessons.rows(tab, ids: [id]) do
+      [%{site_id: site_id} = lesson] ->
+        there = Scope.at(actor, site_id)
+
         %{
           lesson: lesson,
           stands: tab,
-          judged: Lessons.judged(id, actor),
-          tried: Trial.of([id], actor.site_id)[id],
-          examples?: lesson.workflow_id && Prompts.examples?(lesson.workflow_id, actor.site_id),
-          rewrite: if(tab == :active, do: Rewrite.offer(id, actor), else: :none)
+          judged: Lessons.judged(id, there),
+          tried: Trial.of([id], site_id)[id],
+          examples?: lesson.workflow_id && Prompts.examples?(lesson.workflow_id, site_id),
+          rewrite: if(tab == :active, do: Rewrite.offer(id, there), else: :none)
         }
 
       [] ->
@@ -278,7 +279,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   defp heard(socket, {:moved, topics}) do
     site_id = socket.assigns.context.site_id
 
-    case Section.moved?(topics, Topics.lessons(site_id) ++ topics(site_id)) do
+    case Section.moved?(topics, &(Topics.lessons(&1) ++ topics(&1)), site_id) do
       true -> socket |> rows_again() |> Refresh.refresh(&read/1)
       false -> socket
     end
@@ -287,22 +288,27 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   defp heard(%{assigns: %{refresh_due: due}} = socket, :refresh_due) when is_reference(due),
     do: Refresh.due(socket, &read/1)
 
-  defp heard(socket, {:toast_undo, {:checks_lesson, step, id}}), do: undo(socket, step, id)
+  defp heard(socket, {:toast_undo, {:checks_lesson, step, id, site}}),
+    do: undo(socket, step, id, site)
 
   defp heard(socket, {:answer, "dismiss", %{"id" => id} = params}) do
-    decided(socket, Lessons.dismiss(id, words(params), actor(socket)), fn request ->
+    done = there(socket, params, &Lessons.dismiss(id, words(params), &1))
+
+    decided(socket, done, fn request ->
       Toast.send_toast(:info, gettext("Dismissed: {$lesson}", lesson: Lessons.name(request)),
-        undo: {:checks_lesson, :undo, request.id}
+        undo: {:checks_lesson, :undo, request.id, request.site_id}
       )
     end)
   end
 
   defp heard(socket, {:answer, "retire", %{"id" => id} = params}) do
-    decided(socket, Lessons.retire(id, words(params), actor(socket)), fn note ->
+    done = there(socket, params, &Lessons.retire(id, words(params), &1))
+
+    decided(socket, done, fn note ->
       Section.window(:close, @drawer)
 
       Toast.send_toast(:info, gettext("Retired: {$lesson}", lesson: Lessons.name(note)),
-        undo: {:checks_lesson, :back, note.id}
+        undo: {:checks_lesson, :back, note.id, note.site_id}
       )
     end)
   end
@@ -336,8 +342,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         workflow: name
       )
 
-  defp undo(socket, :undo, id) do
-    decided(socket, Lessons.undo(id, actor(socket)), fn request ->
+  defp undo(socket, :undo, id, site) do
+    decided(socket, there(socket, site, &Lessons.undo(id, &1)), fn request ->
       Section.window(:close, @drawer)
       Section.forget(&stale?(&1, request))
 
@@ -350,19 +356,18 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     end)
   end
 
-  defp undo(socket, :back, id) do
-    decided(socket, Lessons.bring_back(id, actor(socket)), &active_again(&1, []))
-  end
+  defp undo(socket, :back, id, site),
+    do: decided(socket, there(socket, site, &Lessons.bring_back(id, &1)), &active_again(&1, []))
 
-  defp undo(socket, :retire, {id, why}) do
-    decided(socket, Lessons.retire(id, why, actor(socket)), fn note ->
+  defp undo(socket, :retire, {id, why}, site) do
+    decided(socket, there(socket, site, &Lessons.retire(id, why, &1)), fn note ->
       Toast.send_toast(:ok, gettext("Retired again: {$lesson}", lesson: Lessons.name(note)))
     end)
   end
 
   # The lesson waits again, so an earlier message about it has nothing left to undo.
-  defp stale?({:checks_lesson, :undo, id}, request), do: id == request.id
-  defp stale?({:checks_lesson, :retire, {id, _why}}, request), do: id == request.note_id
+  defp stale?({:checks_lesson, :undo, id, _site}, request), do: id == request.id
+  defp stale?({:checks_lesson, :retire, {id, _why}, _site}, request), do: id == request.note_id
   defp stale?(_undo, _request), do: false
 
   defp active_again(note, opts),
@@ -384,6 +389,18 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   defp actor(%{assigns: %{context: %{actor: actor}}}), do: actor
 
+  # Does `act` as who the person is on the lesson's own site, which its row names. One of a site they have no say
+  # on is as gone as one that is not there, and an event that names no site is of the page's own.
+  defp there(%{assigns: %{context: context}} = socket, %{} = params, act),
+    do: there(socket, params["site"] || context.site_id, act)
+
+  defp there(socket, site, act) do
+    case socket |> actor() |> Scope.at(Helpers.uuid(site)) do
+      nil -> {:error, Ash.Error.to_error_class(NotFound.exception(resource: KnowledgeNote))}
+      there -> act.(there)
+    end
+  end
+
   # The page reads what moved at once; a refusal is said in the action's own words.
   defp decided(socket, {:ok, done}, tell) do
     tell.(done)
@@ -397,12 +414,12 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     rows_again(socket)
   end
 
-  defp rows_again(%{assigns: %{tab: tab}} = socket) do
-    send_update(MishkaGervaz.Table.Web.Live, id: table(tab), gervaz_refresh: true)
+  defp rows_again(%{assigns: %{tab: tab, context: context}} = socket) do
+    send_update(MishkaGervaz.Table.Web.Live, id: table(tab, context), gervaz_refresh: true)
     socket
   end
 
-  defp table(tab), do: "checks-lessons-#{tab}"
+  defp table(tab, context), do: Section.of(context, "checks-lessons-#{tab}")
 
   ## What a person presses
 
@@ -420,22 +437,25 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         {:noreply, socket}
 
       false ->
+        done = there(socket, params, &Lessons.approve(id, params["to"], &1))
+
         new_socket =
-          decided(socket, Lessons.approve(id, params["to"], actor(socket)), fn request ->
-            Toast.send_toast(:ok, approved(request), undo: {:checks_lesson, :undo, request.id})
+          decided(socket, done, fn request ->
+            undo = {:checks_lesson, :undo, request.id, request.site_id}
+            Toast.send_toast(:ok, approved(request), undo: undo)
           end)
 
         {:noreply, assign(new_socket, :approved_at, now())}
     end
   end
 
-  def handle_event("dismiss", %{"id" => id}, socket) do
+  def handle_event("dismiss", %{"id" => _id, "site" => site} = params, socket) do
     confirm = [
       title: gettext("Dismiss this lesson?"),
       body:
         gettext(
           "It is not used. The nightly job will not propose it again from the same rejections."
-        ),
+        ) <> on_site(site, socket),
       confirm_label: gettext("Dismiss it"),
       reason: [
         label: gettext("Why (kept with it)"),
@@ -444,13 +464,15 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
       ]
     ]
 
-    {:noreply, Section.ask(socket, confirm, "dismiss", %{"id" => id})}
+    {:noreply, Section.ask(socket, confirm, "dismiss", Map.take(params, ["id", "site"]))}
   end
 
-  def handle_event("retire", %{"id" => id}, socket) do
+  def handle_event("retire", %{"id" => _id, "site" => site} = params, socket) do
     confirm = [
       title: gettext("Retire this lesson?"),
-      body: gettext("The next run stops reading it. It can come back from Retired."),
+      body:
+        gettext("The next run stops reading it. It can come back from Retired.") <>
+          on_site(site, socket),
       confirm_label: gettext("Retire it"),
       tone: :danger,
       reason: [
@@ -460,15 +482,23 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
       ]
     ]
 
-    {:noreply, Section.ask(socket, confirm, "retire", %{"id" => id})}
+    {:noreply, Section.ask(socket, confirm, "retire", Map.take(params, ["id", "site"]))}
   end
 
   # Its Undo retires it with the reason it had.
-  def handle_event("back", %{"id" => id}, socket) do
-    actor = actor(socket)
-    why = actor |> Lessons.rows(:retired, ids: [id]) |> Enum.find_value(& &1.why)
-    undo = [undo: {:checks_lesson, :retire, {id, why}}]
-    {:noreply, decided(socket, Lessons.bring_back(id, actor), &active_again(&1, undo))}
+  def handle_event("back", %{"id" => id, "site" => site}, socket) do
+    done =
+      there(socket, site, fn there ->
+        why = there |> Lessons.rows(:retired, ids: [id]) |> Enum.find_value(& &1.why)
+        with {:ok, note} <- Lessons.bring_back(id, there), do: {:ok, {note, why}}
+      end)
+
+    new_socket =
+      decided(socket, done, fn {note, why} ->
+        active_again(note, undo: {:checks_lesson, :retire, {note.id, why}, note.site_id})
+      end)
+
+    {:noreply, new_socket}
   end
 
   def handle_event("lessons", %{"tab" => tab}, socket),
@@ -496,7 +526,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     {:noreply, new_socket}
   end
 
-  def handle_event("undo", %{"id" => id}, socket), do: {:noreply, undo(socket, :undo, id)}
+  def handle_event("undo", %{"id" => id, "site" => site}, socket),
+    do: {:noreply, undo(socket, :undo, id, site)}
 
   def handle_event("open", %{"id" => id}, %{assigns: %{tab: tab}} = socket) do
     case open(id, tab, actor(socket)) do
@@ -511,25 +542,28 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   end
 
   # Asked again, since the draft may have changed while the drawer was open.
-  def handle_event("prompt", %{"id" => id}, socket) do
-    case Rewrite.offer(id, actor(socket)) do
+  def handle_event("prompt", _params, %{assigns: %{lesson: %{id: id, site_id: site}}} = socket) do
+    there = socket |> actor() |> Scope.at(site)
+
+    case Rewrite.offer(id, there) do
       {:ok, offer} ->
         Section.window(:open, @window)
-        ready? = Wording.available?(actor(socket).site_id)
-        {:noreply, shown(socket, Map.put(offer, :id, id), ready? && %{state: :ready})}
+        ready? = Wording.available?(site)
+        prompt = Map.merge(offer, %{id: id, there: there})
+        {:noreply, shown(socket, prompt, ready? && %{state: :ready})}
 
       other ->
         {:noreply, assign(socket, :rewrite, other)}
     end
   end
 
-  def handle_event("wording", _params, %{assigns: %{prompt: %{id: id}, round: round}} = socket) do
-    actor = actor(socket)
+  def handle_event("wording", _params, %{assigns: %{prompt: %{} = prompt, round: round}} = socket) do
+    %{id: id, there: there} = prompt
 
     new_socket =
       socket
       |> assign(:wording, %{state: :asked})
-      |> MishkaGervaz.Messages.start_async({:wording, round}, fn -> Wording.propose(id, actor) end)
+      |> MishkaGervaz.Messages.start_async({:wording, round}, fn -> Wording.propose(id, there) end)
 
     {:noreply, new_socket}
   end
@@ -540,6 +574,12 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   # The window with `offer` in its form, a new form each time.
   defp shown(socket, offer, wording),
     do: socket |> assign(prompt: offer, wording: wording) |> update(:round, &(&1 + 1))
+
+  # The site a question is about, where the page shows more than one.
+  defp on_site(_site, %{assigns: %{context: %{site_id: id}}}) when is_binary(id), do: ""
+
+  defp on_site(site, _every_site),
+    do: " " <> gettext("Site: {$site}.", site: Knowledge.site_name(site))
 
   defp just_approved?(nil), do: false
   defp just_approved?(at), do: now() - at < Press.guard_ms()
@@ -604,7 +644,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     case result do
       {:ok, {:ok, %{offer: offer} = worded}} ->
         found = worded |> Map.take([:lines, :repeats, :wrote]) |> Map.put(:state, :written)
-        {:noreply, shown(socket, Map.put(offer, :id, socket.assigns.prompt.id), found)}
+        kept = Map.take(socket.assigns.prompt, [:id, :there])
+        {:noreply, shown(socket, Map.merge(offer, kept), found)}
 
       {:ok, {:error, sentence}} ->
         {:noreply, assign(socket, :wording, %{state: :refused, said: sentence})}
@@ -694,7 +735,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         </div>
         <div :if={@reads?} class="mt-[13px]">
           <Components.drawer_note
-            :if={@tab == :active and many?(@counts)}
+            :if={@tab == :active and !@context.all_sites and many?(@counts)}
             class="mb-2"
             testid="checks-lessons-many"
           >
@@ -705,7 +746,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
           </Components.drawer_note>
           <.live_component
             module={MishkaGervaz.Table.Web.Live}
-            id={table(@tab)}
+            id={table(@tab, @context)}
             resource={LessonRow}
             current_user={@context.actor}
             url_state={url_state(@tab, @kept)}
@@ -721,6 +762,12 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         ui={UIAdapter}
       >
         <div :if={@lesson} class="flex flex-col gap-4" data-testid="checks-lessons-drawer">
+          <div :if={@lesson.site_id != @context.site_id} class="-mb-1">
+            <Components.site_label
+              name={Knowledge.site_name(@lesson.site_id)}
+              testid="checks-lessons-site"
+            />
+          </div>
           <Components.drawer_section title={gettext("How far it came")}>
             <Path.marks path={Path.lesson(@stands, @tried)} />
           </Components.drawer_section>
@@ -829,6 +876,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
             :if={@lesson && @lesson[:undo]}
             phx-click="undo"
             phx-value-id={@lesson.undo}
+            phx-value-site={@lesson.site_id}
             phx-target={@myself}
             title={gettext("For ten minutes after you approved it")}
             data-testid="checks-lessons-undo"
@@ -840,6 +888,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
             variant={:danger}
             phx-click="retire"
             phx-value-id={@lesson.id}
+            phx-value-site={@lesson.site_id}
             phx-target={@myself}
             data-testid="checks-lessons-retire"
           >
@@ -849,7 +898,6 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
             :if={@lesson && @stands == :active && match?({:ok, _offer}, @rewrite)}
             variant={:primary}
             phx-click="prompt"
-            phx-value-id={@lesson.id}
             phx-target={@myself}
             data-testid="checks-lessons-prompt"
           >
@@ -869,7 +917,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         id="checks-lesson-prompt"
         form={"checks-lesson-prompt-form-#{@round}"}
         resource={PromptForm}
-        user={@context.actor}
+        user={@prompt.there}
         defaults={Map.take(@prompt, [:workflow_id, :step_id, :stamp, :instructions])}
         icon="doc"
         title={gettext("Make it part of the prompt")}
@@ -886,7 +934,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         <.wording
           :if={@wording}
           wording={@wording}
-          site_id={@context.actor.site_id}
+          site_id={@prompt.there.site_id}
           target={@myself}
         />
         <p class="mb-3.5 mt-2 text-[12px] font-medium leading-[1.55] text-[#6f6d68]">
