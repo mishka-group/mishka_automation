@@ -2094,8 +2094,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
     groups =
       for group <- List.wrap(draft["groups"]),
-          get_in(group, ["rules", "join"]) == Plugins.key(MishkaAutomation.JoinRule.Script),
-          do: group
+          rules <- [group["rules"], get_in(group, ["rules", "ways"])],
+          rules["join"] == Plugins.key(MishkaAutomation.JoinRule.Script),
+          do: %{group | "rules" => rules}
 
     site_id = if steps == [], do: nil, else: Document.site_of(ctx)
     site = if steps == [], do: nil, else: MishkaAutomation.Script.limits(site_id, nil, nil)

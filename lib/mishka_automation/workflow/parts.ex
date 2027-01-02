@@ -26,10 +26,41 @@ defmodule MishkaAutomation.Workflow.Parts do
   alias MishkaAutomation.{Plugins, StepType}
 
   @made "__"
+  @ways "ways"
+  @meeting "meeting"
 
   @doc "What a made step's id holds between its group's key and its own name."
   @spec made() :: String.t()
   def made, do: @made
+
+  @doc """
+  The group the made steps of the ways out of the group `key` stand in (`ways/3`). It is no group a
+  person made: the split group may hold a `fan_out` and a `join` step of its own, and each fan-out
+  finds its join by their group.
+  """
+  @spec ways_key(String.t()) :: String.t()
+  def ways_key(key), do: key <> @made <> @ways
+
+  @doc "What a pipe names to enter the join of the ways out of the group `key`."
+  @spec meeting_key(String.t()) :: String.t()
+  def meeting_key(key), do: key <> @made <> @meeting
+
+  @doc """
+  The group a person made that `key` stands for: the group its ways leave for a `ways_key/1`, `key`
+  itself for any other.
+
+      iex> MishkaAutomation.Workflow.Parts.group_of("read__ways")
+      "read"
+      iex> MishkaAutomation.Workflow.Parts.group_of("read")
+      "read"
+  """
+  @spec group_of(String.t() | nil) :: String.t() | nil
+  def group_of(key) when is_binary(key), do: String.replace_suffix(key, @made <> @ways, "")
+  def group_of(nil), do: nil
+
+  @doc "Whether the group `key` holds the made steps of a split (`ways_key/1`)."
+  @spec ways?(String.t() | nil) :: boolean()
+  def ways?(key), do: group_of(key) != key
 
   @doc "The part of a group with no members: nothing to enter or leave."
   @spec empty(map()) :: MishkaAutomation.GroupMode.part()
@@ -126,6 +157,42 @@ defmodule MishkaAutomation.Workflow.Parts do
   end
 
   @doc """
+  The ways out of `group`: a made `fan_out` step that starts each way at the same time, at the steps
+  `entries` (each with the place of its pipe), and a made `join` step the ways end at, with the rules
+  `join_settings`. Both stand in a group of their own (`ways_key/1`), and nothing leads from the one
+  to the other here: a way is made of the draft's groups and pipes
+  (`MishkaAutomation.Workflow.Splits`).
+  """
+  @spec ways(map(), [{String.t(), pos_integer()}], map()) :: MishkaAutomation.GroupMode.part()
+  def ways(group, entries, join_settings) do
+    own = %{key: ways_key(group.key), name: group.name}
+
+    fan =
+      made_step(
+        own,
+        "split",
+        "fan_out",
+        plain("default", gettext_noop("{$group}: start the ways at the same time"),
+          group: group.name
+        )
+      )
+
+    join =
+      own
+      |> made_step("join", "join", join_name(own, join_settings, :ways))
+      |> settings(join_settings)
+
+    %{
+      key: own.key,
+      steps: [fan, join],
+      edges: for({entry, n} <- entries, do: edge(fan.id, entry, "ok", pipe: n)),
+      entry: fan.id,
+      exit: join.id,
+      on: "ok"
+    }
+  end
+
+  @doc """
   The members as a chain once for each item of the list at `items` (its path), or of the made
   step's settings `source` (`%{"items" => path}` or `%{"times" => count}`), gathered by a made
   `join` step.
@@ -186,6 +253,9 @@ defmodule MishkaAutomation.Workflow.Parts do
 
   defp every(group, :together),
     do: plain("default", gettext_noop("{$group}: all branches finished"), group: group.name)
+
+  defp every(group, :ways),
+    do: plain("default", gettext_noop("{$group}: all ways finished"), group: group.name)
 
   defp every(group, :for_each),
     do: plain("default", gettext_noop("{$group}: all items finished"), group: group.name)

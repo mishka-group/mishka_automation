@@ -1223,6 +1223,11 @@ defmodule MishkaAutomation.Workflow.Definition do
       beside it in a group that runs together. The sentence names the group when it is a group's
       list that is read. In a loop, and in a step that reads the answer of a person who may ask for
       changes (or its own last result), the round before has run.
+    * `rule: "skipped_read"`: a step after the ways a run took at the same time
+      (`MishkaAutomation.Workflow.Splits`) reads a step of one that may not have finished by then: the
+      run goes on once some of the ways are done, or also when one failed (`rules.ways`).
+    * `rule: "skipped_effect"`: a step of a way that stops once the run goes on without it does what
+      cannot be taken back; shown on the step.
   """
   @spec warnings(t(), String.t() | nil) :: [map()]
   def warnings(%__MODULE__{} = definition, site_id \\ nil),
@@ -1237,7 +1242,8 @@ defmodule MishkaAutomation.Workflow.Definition do
         gathered_less(definition, site_id) ++
         listed_less(definition, site_id) ++
         dead_ends(definition) ++
-        no_values(definition) ++ later_reads(definition) ++ no_fields(definition)
+        no_values(definition) ++
+        later_reads(definition) ++ no_fields(definition) ++ skipped_ways(definition, site_id)
 
   @doc """
   The warnings of `warnings/2` that read the starts alone: a type or an event nothing runs, and an
@@ -1397,6 +1403,85 @@ defmodule MishkaAutomation.Workflow.Definition do
         %{} = later <- [by_id[read]],
         not MapSet.member?(before, read),
         do: later_read(step, later, names)
+  end
+
+  # What a run may miss of the ways it took at the same time: read after them, or done for good in one.
+  defp skipped_ways(%{steps: steps, edges: edges}, site_id) do
+    for %{type: "fan_out", id: id, group: group} <- steps,
+        Parts.ways?(group),
+        %{type: "join", group: ^group} = join <- steps,
+        found <- edges |> ways_of(id, join.id) |> skipped_in(join.settings, {steps, site_id}),
+        do: found
+  end
+
+  # The steps of each way, from the split `id` to its join.
+  defp ways_of(edges, id, join) do
+    inside = for {from, to} <- pairs(edges), from != join, to != join, do: {from, to}
+    for %{from: ^id, to: to} <- edges, do: reach(inside, [to])
+  end
+
+  defp skipped_in(ways, rules, {steps, site_id}) do
+    by_id = Map.new(steps, &{&1.id, &1})
+
+    case {early?(rules, length(ways)), carries_on?(rules)} do
+      {true, _carries_on?} ->
+        skipped_reads(steps, ways, by_id) ++ skipped_effects(ways, by_id, site_id)
+
+      {false, true} ->
+        skipped_reads(steps, ways, by_id)
+
+      {false, false} ->
+        []
+    end
+  end
+
+  defp skipped_reads(steps, ways, by_id) do
+    inside = Enum.reduce(ways, MapSet.new(), &MapSet.union/2)
+
+    for step <- steps,
+        not MapSet.member?(inside, step.id),
+        read <- step |> Shapes.to_data() |> uses() |> read_steps() |> Enum.uniq(),
+        MapSet.member?(inside, read) do
+      message =
+        gettext(
+          "{$step} reads {$read}, in a way that may not have finished when the run goes on: then it reads nothing. Wait for every way, or write it so that it also fits an empty value.",
+          step: named(step),
+          read: named(by_id[read])
+        )
+
+      step |> shown_at() |> Map.merge(%{message: message, rule: "skipped_read"})
+    end
+  end
+
+  defp skipped_effects(ways, by_id, site_id) do
+    for way <- ways,
+        %{} = step <- Enum.map(way, &by_id[&1]),
+        Gate.of(step, site_id).effect == :permanent do
+      message =
+        gettext(
+          "{$step} is in a way that stops once the run goes on without it: what it did by then cannot be taken back.",
+          step: named(step)
+        )
+
+      step |> shown_at() |> Map.merge(%{message: message, rule: "skipped_effect"})
+    end
+  end
+
+  # Whether a run may go on before each of `ways` ended well: under any join rule but `all`, or a
+  # count of them all.
+  defp early?(%{join: rule, count: count}, ways) do
+    case Plugins.fetch(:join_rules, rule) do
+      {:ok, MishkaAutomation.JoinRule.All} -> false
+      {:ok, module} -> not (Plugins.values(module).counted and (count || ways) >= ways)
+      :error -> false
+    end
+  end
+
+  defp carries_on?(%{on_failure: rule}) do
+    case Plugins.fetch(:failure_rules, rule) do
+      {:ok, module} -> module.info().chain == :skip
+      :error -> false
+    end
   end
 
   # A step a person may send the run back from, and what of it a step before reads: one that reads the
@@ -1819,7 +1904,7 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   defp shown_at(%{id: id, group: group}) when is_binary(group) do
     case String.contains?(id, Parts.made()) do
-      true -> %{group: group}
+      true -> %{group: Parts.group_of(group)}
       false -> %{step: id}
     end
   end
