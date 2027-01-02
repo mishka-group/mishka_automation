@@ -81,7 +81,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
       expires_at: expires_at(context, settings.timeout_hours)
     }
     |> Map.merge(Floor.card(marks, :agent))
-    |> Map.merge(Card.words(context, Enum.map(tools, & &1.name)))
+    |> Map.merge(Card.words(context, Enum.map(tools, & &1.name), pending))
   end
 
   # What a yes holds to of the outside servers' tools the calls ask for; nil with none.

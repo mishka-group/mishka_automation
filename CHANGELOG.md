@@ -246,6 +246,21 @@
   sheet by hand gets it from the assistant too, also without the permission for the library.
   An address of a picture nobody gave is refused. An agent connected to the site finds both with `media.find` and
   `components.find`. Before, the assistant could place no picture and copied a component's markup.
+- A site has a new eval suite, "Page assistant": six wishes about a page, tried on pages of their own that nobody sees
+  and that are gone afterwards. Run it by hand as a person who may change pages.
+- Each answer of the assistant, in both editors, says which model wrote it, when, what it cost and how long it worked, in
+  one small line at its bottom (#434). A press on the line shows the provider, the model's id, its job, the tokens and the
+  calls. It stays as it was when the site's model is changed later, and it names the fallback model when that one answered.
+  The cost stands there and nowhere else. An answer from before gets its model from its run, where that is still kept. The
+  same line is under a bot's answer, a turn of a run, a skill's test on a draft, a lesson a model wrote and a "What
+  changed" note.
+- The page assistant makes a new component when you ask for one. It asks first, on a card that shows the component and its
+  markup, in the talk and in Decisions. A component that is there is never changed.
+- The page assistant changes the menu, the header or the footer in the layout, or another page, when you ask for it. Each
+  lands in a draft of its own, with a link to it and its own "Take it back" under the answer.
+- The page assistant sets the title, the description and the share picture of the page you have open, when you ask for it.
+  They go into the page's draft, nobody outside sees them before a publish, and "Take it back" under the answer puts back
+  what stood there, but for what somebody changed since.
 - The page assistant's answers are easier to read: one line for the new look of a part, no ids, and the media library is
   offered only when no picture was found. A picture it places loads the file that fits its place, not always the widest.
 - Knowledge reads a note's Markdown as GitHub does: a title with a line under it, a quote, indented code, a dividing line,

@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Builder.Refused do
   (`MishkaAutomation.Resources.Actions.BuilderAgent`): agents are off for the workflow, and a person
   turns them on in its editor. Ash AI says only "forbidden" of a policy's refusal, so the agent
   would try again and again; this one says the sentence, code `forbidden`
-  (`MishkaAutomation.Hub.Error.because/1`).
+  (`MishkaAutomation.Hub.Error.because/1`). The page editor's assistant gets its refusals the same way
+  (`MishkaAutomation.Builder.PageDetails`, `MishkaAutomation.Builder.NewComponent`).
   """
   use Splode.Error, fields: [:sentence], class: :forbidden
 

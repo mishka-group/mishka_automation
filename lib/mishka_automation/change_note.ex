@@ -41,7 +41,7 @@ defmodule MishkaAutomation.ChangeNote do
 
   alias MishkaAutomation.{Ask, ModelJob, Spend}
   alias MishkaAutomation.Settings.{Installed, NoteModel, Providers, Switch}
-  alias MishkaAutomation.Spend.Gate
+  alias MishkaAutomation.Spend.{AnsweredBy, Gate}
 
   @job "what_changed"
   @usual [timeout: 60_000]
@@ -142,10 +142,10 @@ defmodule MishkaAutomation.ChangeNote do
   def picks?(site_id), do: not NoteModel.always?(site_id)
 
   @doc """
-  The note of `asked`, or the sentence of why there is none. It waits for the model, so a page asks in
-  `start_async/3`.
+  The note of `asked` and which model wrote it (`MishkaAutomation.Spend.AnsweredBy.asked/1`), or the
+  sentence of why there is none. It waits for the model, so a page asks in `start_async/3`.
   """
-  @spec write(asked()) :: {:ok, String.t()} | {:error, String.t()}
+  @spec write(asked()) :: {:ok, String.t(), map()} | {:error, String.t()}
   def write(%{site_id: site_id} = asked) do
     with {:ok, model_id} <- model(site_id, asked[:model_id]) do
       %{
@@ -213,10 +213,10 @@ defmodule MishkaAutomation.ChangeNote do
     |> String.replace(@isolates, "")
   end
 
-  defp answered({:ok, %{answer: %{"note" => text}}}, most) when is_binary(text) do
+  defp answered({:ok, %{answer: %{"note" => text}} = answer}, most) when is_binary(text) do
     case text |> plain() |> shortened(most) do
       "" -> {:error, no_answer()}
-      note -> {:ok, note}
+      note -> {:ok, note, AnsweredBy.asked(answer)}
     end
   end
 

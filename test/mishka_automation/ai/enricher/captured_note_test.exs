@@ -122,23 +122,27 @@ defmodule MishkaAutomation.AI.Enricher.CapturedNoteTest do
         unmarked(NoteTabs.written(written, note))
       end
 
-      by = "Summary and tags by " <> usage.model
-      assert written.(note, ctx.admin) == by <> ", $0.0003"
+      # It ends with the time it was answered at.
+      by = Regex.escape("Summary and tags by " <> usage.model)
+      cost = Regex.escape(", $0.0003")
+      time = ", \\d\\d:\\d\\d"
+      assert written.(note, ctx.admin) =~ ~r/^#{by}#{cost}#{time}$/
 
       reader =
         create_user_with_permissions!(["admin:dashboard:automation:project"],
           site_id: ctx.site.id
         )
 
-      assert written.(note, reader) == by
-      assert written.(%{note | version_number: 2}, ctx.admin) == by <> ", $0.0003, edited since"
+      assert written.(note, reader) =~ ~r/^#{by}#{time}$/
+      later = %{note | version_number: 2}
+      assert written.(later, ctx.admin) =~ ~r/^#{by}#{cost}#{time}, edited since$/
     end
 
     test "with no price known says no price, never nothing", ctx do
       AI.expect_call(ctx.stand_in, {:text, JSON.encode!(@answer), usage: %{in: 90, out: 20}})
       note = "text" |> capture!(%{text: @text}, ctx.admin) |> note()
       {:ok, %{written: written}} = NotePage.numbers(note, ctx.admin)
-      assert unmarked(NoteTabs.written(written, note)) =~ ~r/, no price$/
+      assert unmarked(NoteTabs.written(written, note)) =~ ~r/, no price, \d\d:\d\d$/
     end
 
     test "is sent between fences as data, and a line that closes the fence does not end it",

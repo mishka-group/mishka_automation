@@ -17,8 +17,9 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
   import MishkaCmsCore.Test.Text
 
   alias MishkaAutomation.AI.{Assistant, Hooks}
-  alias MishkaAutomation.{AssistantMessage, StepRun, StepTypeSwitch}
-  alias MishkaAutomation.Test.{AI, AssistantPage}
+  alias MishkaAutomation.{AssistantMessage, Model, ModelJob, StepRun, StepTypeSwitch}
+  alias MishkaAutomation.Spend.AnsweredBefore
+  alias MishkaAutomation.Test.{AI, AssistantPage, Memory}
   alias MishkaAutomationWeb.Builder.WorkflowKind
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
@@ -134,6 +135,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     |> LazyHTML.text()
     |> unmarked()
     |> String.replace(~r/\s+/, " ")
+    |> String.trim()
   end
 
   defp repo, do: Application.fetch_env!(:mishka_cms_core, :repo)
@@ -310,6 +312,9 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     tried = said(view, "assistant-tried")
     assert tried =~ "What it could not do, and why"
     refute has_element?(view, "[data-testid=assistant-changed]")
+
+    # It ended with nothing done, and says who it was all the same.
+    assert has_element?(view, "#{@newest}[data-state=stopped] [data-testid=assistant-by-model]")
   end
 
   test "Undo says how many later changes go with it, and Keep them leaves the draft", ctx do
@@ -352,6 +357,9 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     settled(view)
     assert has_element?(view, "#{@newest}[data-state=stopped]")
     assert said(view, "assistant-tried") =~ "A person stopped it"
+    # No model was asked yet, so it has its time alone.
+    assert said(view, "assistant-by-time") =~ ~r/\d\d:\d\d/
+    refute has_element?(view, "[data-testid=assistant-by-model]")
     assert has_element?(view, @box)
   end
 
@@ -666,13 +674,120 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     refute said(view, "assistant-next") =~ "What should the workflow do first"
   end
 
-  @tag provider: [prices: %{"stand-in-small" => {"1000", "1000"}}]
-  test "an answer says what it cost", ctx do
-    view = tab(ctx.admin, ctx.workflow)
-    says(ctx, "It waits five seconds.")
-    asked!(view, "What does it do?")
-    assert said(view, "assistant-cost") =~ ~r/This answer cost \$\d/
+  describe "the line under an answer" do
+    @tag provider: [prices: %{"stand-in-small" => {"1000", "1000"}}]
+    test "says which model wrote it, when and what it cost, and stays when the job gets another",
+         ctx do
+      view = tab(ctx.admin, ctx.workflow)
+      applies(ctx, [note("first", "Say hello")])
+      says(ctx, "It says hello first now.")
+      asked!(view, "Say hello first.")
+
+      assert said(view, "assistant-by-model") == named(ctx, "stand-in-small")
+      assert said(view, "assistant-by-time") =~ ~r/^\d\d:\d\d$/
+      assert said(view, "assistant-by-cost") =~ ~r/^\$\d/
+      assert said(view, "assistant-by-details") =~ "2 calls to a model"
+      assert said(view, "assistant-by-details") =~ "1 use of a tool"
+
+      # What it changed has its own row, and the cost stands once.
+      assert said(view, "assistant-changed") =~ "1 change"
+      refute said(view, "assistant-changed") =~ "$"
+
+      repo().update_all(ModelJob, set: [model_id: model(ctx, "stand-in-large").id])
+
+      assert ctx.admin |> tab(ctx.workflow) |> said("assistant-by-model") ==
+               named(ctx, "stand-in-small")
+    end
+
+    test "names the fallback model that answered", ctx do
+      view = tab(ctx.admin, ctx.workflow)
+      AI.expect_call(ctx.stand_in, :refusal)
+      says(ctx, "It waits five seconds.")
+      asked!(view, "What does it do?")
+
+      assert said(view, "assistant-by-model") == named(ctx, "stand-in-large")
+      refute has_element?(view, "[data-testid=assistant-by-more]")
+    end
+
+    test "names the last of two models that answered, and counts the other", ctx do
+      view = tab(ctx.admin, ctx.workflow)
+      applies(ctx, [note("first", "Say hello")])
+      AI.expect_call(ctx.stand_in, :refusal)
+      says(ctx, "It says hello first now.")
+      asked!(view, "Say hello first.")
+
+      assert said(view, "assistant-by-model") == named(ctx, "stand-in-large")
+      assert said(view, "assistant-by-more") == "+1"
+      assert said(view, "assistant-by-details") =~ "stand-in-small"
+    end
+
+    @tag capture_log: true
+    test "says the model of an answer that could not finish", ctx do
+      view = tab(ctx.admin, ctx.workflow)
+      applies(ctx, [note("first", "Say hello")])
+      # Nothing more is scripted, so the provider answers 500.
+      asked!(view, "Say hello first.")
+
+      assert has_element?(view, "#{@newest}[data-state=failed]")
+      assert said(view, "assistant-by-model") == named(ctx, "stand-in-small")
+    end
+
+    test "says of an old answer what is known, and is filled once from what its run still has",
+         ctx do
+      view = tab(ctx.admin, ctx.workflow)
+      says(ctx, "It waits five seconds.")
+      asked!(view, "What does it do?")
+      said!(ctx, %{kind: WorkflowKind.key(), id: ctx.workflow.id, person: ctx.admin}, "And then?")
+
+      answers = Ash.Query.filter(AssistantMessage, role == :assistant)
+
+      [%{run_id: "" <> _kept}, _no_run] =
+        before =
+        Ash.read!(answers, tenant: ctx.site.id, authorize?: false)
+        |> Enum.sort_by(&is_nil(&1.run_id))
+
+      repo().update_all(AssistantMessage, set: [answered_by: %{}, ended_at: nil])
+      old = tab(ctx.admin, ctx.workflow)
+      refute has_element?(old, "[data-testid=assistant-by-model]")
+      assert has_element?(old, "[data-testid=assistant-by-time]")
+
+      for _twice <- 1..2, do: repo().query!(AnsweredBefore.up())
+
+      [filled, bare] = Enum.map(before, &Ash.reload!(&1, tenant: ctx.site.id, authorize?: false))
+      assert filled.ended_at == hd(before).ended_at
+      assert filled.answered_by["models"] == hd(before).answered_by["models"]
+      assert filled.answered_by["tokens_in"] == hd(before).answered_by["tokens_in"]
+      assert filled.answered_by["ms"] == hd(before).answered_by["ms"]
+      assert %{ended_at: nil, answered_by: %{} = nothing} = bare
+      assert nothing == %{}
+    end
+
+    test "is read with the talk, with no query for each answer", ctx do
+      page = %{kind: WorkflowKind.key(), id: ctx.workflow.id, person: ctx.admin}
+      said!(ctx, page, "Wish 1")
+      by = %{"models" => [%{"id" => "stand-in-small", "name" => "Small"}], "unpriced" => 1}
+      open = fn -> tab(ctx.admin, ctx.workflow) end
+      _warm = open.()
+
+      repo().update_all(AssistantMessage, set: [answered_by: by, ended_at: DateTime.utc_now()])
+      {_view, one} = Memory.queries_anywhere(open)
+
+      for n <- 2..9, do: said!(ctx, page, "Wish #{n}")
+      repo().update_all(AssistantMessage, set: [answered_by: by, ended_at: DateTime.utc_now()])
+      {view, nine} = Memory.queries_anywhere(open)
+
+      assert has_element?(view, "[data-testid=assistant-by-model]")
+      assert Enum.frequencies(nine) == Enum.frequencies(one)
+    end
   end
+
+  defp model(ctx, model_id) do
+    Model
+    |> Ash.Query.filter(model_id == ^model_id)
+    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  defp named(ctx, model_id), do: model(ctx, model_id).name
 
   test "Improve it with the assistant opens the talk about that step", ctx do
     write = %{

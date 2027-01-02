@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Builder.Subject.Section do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.Pictures
+  alias MishkaAutomation.Builder.{PageDetails, Pictures}
   alias MishkaCmsCore.Runtime.Authoring.Section
 
   @impl true
@@ -62,7 +62,7 @@ defmodule MishkaAutomation.Builder.Subject.Section do
   defp text(_translated), do: nil
 
   @impl true
-  def building, do: ["builder:document:apply"]
+  def building, do: ["builder:document:apply", PageDetails.tool()]
 
   @impl true
   def finding, do: [Pictures.tool()]
