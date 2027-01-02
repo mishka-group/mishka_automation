@@ -33,6 +33,8 @@ defmodule MishkaAutomation.Hooks.HubTools do
       workflow builder's draft read, changed step by step (with a dry run), one change taken back
       and its problems listed, through the builder's own session, while a person has turned
       agents on for the workflow (`MishkaAutomation.Builder.Agent`, #204);
+    * `workflows.rename`: what the workflow is called and says it does
+      (`MishkaAutomation.Builder.Agent :rename`);
     * `workflows.step_types`: what a workflow may be built from, found by words
       (`MishkaAutomation.Builder.StepSearch`, #323);
     * `workflows.draft`: keeps a whole new draft of a workflow over the stamp the agent read, in
@@ -307,7 +309,15 @@ defmodule MishkaAutomation.Hooks.HubTools do
         action: :undo,
         default: :alone,
         needs: @workflows,
-        summary: "Takes back one of your own workflows.apply changes by its step_id."
+        summary: "Takes back one of your own workflows.apply changes by its change_id."
+      },
+      %{
+        name: "workflows.rename",
+        resource: Agent,
+        action: :rename,
+        default: :alone,
+        needs: @workflows,
+        summary: "Changes what a workflow is called and the sentence of what it does."
       },
       %{
         name: "workflows.check",

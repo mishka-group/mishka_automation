@@ -94,6 +94,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Run.Page
   alias MishkaAutomationWeb.SidebarMenu
+  alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsCore.Localized
   alias MishkaGervaz.Messages
   alias Phoenix.Socket.Broadcast
@@ -136,16 +137,22 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
   def update(%{slow: _ended}, socket), do: {:ok, socket}
 
-  def update(assigns, socket) do
+  def update(assigns, %{assigns: %{editable?: edited?}} = socket) do
     new_socket =
       socket
       |> another(assigns.session)
       |> assign(Map.take(assigns, [:id, :session, :current_user, :editable?, :locked]))
       |> open()
       |> stand()
+      |> taken_over(edited?)
 
     {:ok, new_socket}
   end
+
+  # A page that was loaded again only watches until the one before it has gone: the answer that works goes
+  # on once this page edits the draft.
+  defp taken_over(%{assigns: %{editable?: true}} = socket, false), do: take_up(socket)
+  defp taken_over(socket, _edited?), do: socket
 
   # The page editor goes from one document to another in one page: each has its own talk.
   defp another(%{assigns: %{session: %{resource_id: was}}} = socket, %{resource_id: now})
@@ -362,6 +369,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
         socket
         |> revised(was, message)
+        |> called(was, message)
         |> kept(message)
         |> named(message)
         |> follow()
@@ -400,6 +408,14 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
       nil -> socket
       working -> Messages.start_async(socket, :card, fn -> Card.read(working, person) end)
     end
+  end
+
+  # The top bar and the browser tab read a name the answer gave the workflow, as after the window of the title.
+  defp called(socket, was, message) do
+    parts = &((&1 && &1.parts) || [])
+
+    for %{"called" => name} <- parts.(message) -- parts.(was), do: KindHost.retitle(name)
+    socket
   end
 
   # An answer is one revision more from its first change on, and one less once it is cleared.

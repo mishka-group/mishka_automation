@@ -1141,9 +1141,18 @@ defmodule MishkaAutomation.StepType do
   path (its false side may end the run) and one that asks a person (a refusal nothing follows stops
   the run and says so). `MishkaAutomation.Workflow.Definition.warnings/2` warns about them, and the
   engine marks a run that ends on one (`MishkaAutomation.Run`'s `ended_on`).
+
+  A step that says where a run may end (`ends_on`, `MishkaAutomation.Workflow.Step`) is asked about
+  its other good outcomes only: a failure marks the run that ends on it by itself.
   """
-  @spec unfollowed(module(), struct() | map() | nil, [String.t()]) :: [String.t()]
-  def unfollowed(module, settings, followed) do
+  @spec unfollowed(module(), struct() | map() | nil, [String.t()], [String.t()] | nil) ::
+          [String.t()]
+  def unfollowed(module, settings, followed, ends_on \\ nil)
+
+  def unfollowed(module, settings, followed, [_one | _more] = ends_on),
+    do: (unfollowed(module, settings, followed) -- failures(Plugins.values(module))) -- ends_on
+
+  def unfollowed(module, settings, followed, _nowhere) do
     info = Plugins.values(module)
 
     cond do

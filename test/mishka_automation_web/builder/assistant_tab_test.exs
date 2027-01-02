@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
   alias MishkaAutomation.Test.{AI, AssistantPage}
   alias MishkaAutomationWeb.Builder.WorkflowKind
   alias MishkaAutomationWeb.Routes
-  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.{DocumentSession, Hold}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
   alias MishkaInstaller.Event.{Event, EventHandler}
@@ -181,6 +181,28 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
         view = tab(ctx[ctx.who], ctx.workflow)
         assert has_element?(view, "[data-testid=assistant-changed]", "Taken back")
         refute has_element?(view, "[data-testid=assistant-tab]", "Applied to the draft")
+      end
+
+      test "has the change before taken back and the workflow named by saying so", ctx do
+        call = fn tool, args ->
+          input = Map.put(args, "id", ctx.workflow.id)
+          AI.expect_call(ctx.stand_in, {:tool_call, tool, %{"input" => input}})
+        end
+
+        view = tab(ctx[ctx.who], ctx.workflow)
+        applies(ctx, [note("first", "Say hello")])
+        says(ctx, "It says hello.")
+        asked!(view, "Say hello.")
+
+        call.("workflows-undo", %{})
+        call.("workflows-rename", %{"name" => "Quiet desk"})
+        says(ctx, "It is as it was.")
+        asked!(view, "Take that back and call it Quiet desk.")
+
+        assert steps(ctx.workflow) == ["trigger", "wait"]
+        assert has_element?(view, "[data-testid=assistant-undone]")
+        assert said(view, "assistant-changed") =~ "Took back: Added the step"
+        assert page_title(view) =~ "Quiet desk"
       end
 
       test "asks for a try with one press, and reads what each step did", ctx do
@@ -745,31 +767,44 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     assert has_element?(again, @box)
   end
 
-  test "a page loaded again in the middle keeps the wish, and one press asks it again", ctx do
+  test "a page loaded again in the middle goes on with the answer, whose change lands there",
+       ctx do
     view = tab(ctx.admin, ctx.workflow)
-
-    AI.expect_call(
-      ctx.stand_in,
-      {:tool_call, "workflows-read_graph", %{"input" => %{"id" => ctx.workflow.id}}}
-    )
-
-    says(ctx, "I can't open the draft.")
+    applies(ctx, [note("first", "Say hello")])
+    says(ctx, "It says hello.")
     send!(view, "Say hello.")
     ref = Process.monitor(view.pid)
     GenServer.stop(view.pid)
     assert_receive {:DOWN, ^ref, _, _, _}
+
     again = tab(ctx.admin, ctx.workflow)
     drain()
     settled(again)
+    assert said(again, "assistant-changed") =~ ~s(Added the step "Say hello" to "Main".)
+    assert "first" in steps(ctx.workflow)
+    refute has_element?(again, "[data-testid=assistant-tried]")
+  end
 
-    assert has_element?(again, "#{@newest}[data-state=stopped]")
-    assert said(again, "assistant-tried") =~ "This page was loaded again"
-    assert said(again, "assistant-next") =~ "Nothing was changed. Ask it again"
-    refute said(again, "assistant-next") =~ "What should the workflow do first"
-
+  test "a tab that only watched goes on with the answer once it has the draft", ctx do
+    view = tab(ctx.admin, ctx.workflow)
     applies(ctx, [note("first", "Say hello")])
     says(ctx, "It says hello.")
-    again |> element("[data-testid=assistant-ask-again]") |> render_click()
+    send!(view, "Say hello.")
+
+    again = tab(ctx.admin, ctx.workflow)
+    settled(view)
+    view |> element("[phx-click=claim_hold]") |> render_click()
+    settled(again)
+
+    :ok =
+      Phoenix.PubSub.subscribe(
+        MishkaCmsCore.PubSub,
+        Hold.topic(WorkflowKind.key(), ctx.workflow.id)
+      )
+
+    GenServer.stop(view.pid)
+    assert_receive {:builder_hold, %{reason: :claimed}}
+    settled(again)
     drain()
     settled(again)
     assert said(again, "assistant-changed") =~ ~s(Added the step "Say hello" to "Main".)

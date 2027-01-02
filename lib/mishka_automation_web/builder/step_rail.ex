@@ -73,7 +73,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomation.Engine.Sandbox.Ready
   alias MishkaAutomation.Evals.{Packs, Profile}
   alias MishkaAutomation.Knowledge.{StepMemories, StepNotes, Systems}
-  alias MishkaAutomation.{People, Plugins}
+  alias MishkaAutomation.{People, PipeKind, Plugins}
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Script.Help
   alias MishkaAutomation.Settings.Features
@@ -296,6 +296,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           attempts: get_in(data, ["retry", "max_attempts"]),
           fallback: data["fallback"],
           review: data["review"] || "level",
+          ends_on: data["ends_on"] || [],
+          own_ends: own_ends(step.type, data["settings"]),
           asks_itself?: asks_itself?(step.type),
           in_order?: in_order?(session.document, step),
           round: round
@@ -474,6 +476,17 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   # A step that asks a person itself (an approval, a question) has no "When a person looks at
   # this step": its card is the look.
+  # The outcomes a step has from its settings, each by its name.
+  defp own_ends(type, settings) do
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
+      {:ok, module} ->
+        for own <- StepType.own_outcomes(module, settings), do: {PipeKind.name(own), own}
+
+      :error ->
+        []
+    end
+  end
+
   defp asks_itself?(type), do: match?(%{kind: :human}, info(type))
 
   # Whether the step's group runs its steps in order, where its own "If it still fails" is read.

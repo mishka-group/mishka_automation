@@ -155,6 +155,11 @@ defmodule MishkaAutomation.Workflow.Step do
       doc:
         "\"When a person looks at this step\": `level` (or empty), as the level says; `before`, a card before it runs at every level; `result`, a card on its result before the run goes on; `error`, a card only when it failed after its tries (`MishkaAutomation.Engine.Walk`). A step that asks a person itself never takes one."
 
+    field :ends_on, list(),
+      derives: "validate(optional=[list, max_len=50])",
+      doc:
+        "The outcomes of its own a run may end on here on purpose, with no pipe for them (`MishkaAutomation.StepType.unfollowed/4`): it ends well and nobody is warned. One that did not go well marks the run all the same."
+
     field :checks, list(),
       default: [],
       doc:

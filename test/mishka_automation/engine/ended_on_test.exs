@@ -123,6 +123,25 @@ defmodule MishkaAutomation.Engine.EndedOnTest do
     end
   end
 
+  test "an end the step names is no mark, in an item and in the run itself; a failure is one all the same",
+       ctx do
+    look = &Map.put(step("look", "test.look", &1), "ends_on", ["empty"])
+    each = [look.("each"), step("save", "test.work", "each")]
+
+    well = run!(ctx, [each()], each, %{"items" => items(3, %{1 => "empty"})})
+    assert %{state: :succeeded, warned: false} = well
+    refute is_map_key(well.data, "branches_ended_on")
+
+    capped = run!(ctx, [each()], each, %{"items" => items(3, %{1 => "capped"})})
+    assert %{"count" => 1} = capped.data["branches_ended_on"]["each__join"]
+
+    main = %{"key" => "main", "name" => "Main"}
+    plain = [look.("main"), step("save", "test.work", "main")]
+    ends = &run!(ctx, [main], plain, %{"outcomes" => %{"look" => &1}})
+    assert %{state: :succeeded, warned: false, ended_on: nil} = ends.("empty")
+    assert %{state: :succeeded, warned: true} = ends.("capped")
+  end
+
   test "a together group keeps each branch that ended so, and one inside it by its first end",
        ctx do
     groups = [

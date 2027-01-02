@@ -6,9 +6,9 @@ defmodule MishkaAutomation.Builder.Agent do
   @moduledoc """
   An agent in the workflow builder (#204, ADR 0031): it reads a workflow's draft as the builder
   holds it, changes it step by step, tries a change first, takes one of its own changes back,
-  lists what stops a publish, keeps a whole new draft and tries the draft. Six generic actions, the hub's
-  `workflows.read_graph`, `workflows.apply`, `workflows.undo`, `workflows.check`,
-  `workflows.draft` and `workflows.try` (`MishkaAutomation.Hooks.HubTools`).
+  lists what stops a publish, keeps a whole new draft, tries the draft and names the workflow. Seven generic
+  actions, the hub's `workflows.read_graph`, `workflows.apply`, `workflows.undo`, `workflows.check`,
+  `workflows.draft`, `workflows.try` and `workflows.rename` (`MishkaAutomation.Hooks.HubTools`).
 
   | Action | Tool | Runs |
   |---|---|---|
@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Builder.Agent do
   | `:undo` | `workflows.undo` | `:undo` |
   | `:read_problems` | `workflows.check` | `:check` |
   | `:draft` | `workflows.draft` | one `replace` through `:apply_ops`, after the stamp |
+  | `:rename` | `workflows.rename` | `MishkaAutomation.Builder.RenameWorkflow`, the window of the builder's title |
   | `:try` | `workflows.try` | `MishkaAutomation.Builder.Trial.run/4`: one run in the sandbox, and its end |
 
   ## The builder's own session
@@ -39,7 +40,7 @@ defmodule MishkaAutomation.Builder.Agent do
   the workflow's `draft_revision` (`workflows.read`, `workflows.read_graph`). Another stamp is
   refused, the open builder keeps its work and the agent reads the draft again. The draft's `meta`
   (the workflow's name and what it does) stays the workflow's, as in the builder: a rename is
-  `automation:workflow:update_settings`.
+  `workflows.rename`.
 
   ## Who may
 
@@ -66,7 +67,7 @@ defmodule MishkaAutomation.Builder.Agent do
     end
 
     action :apply, :map do
-      description "Changes a workflow's draft in the builder everyone with it open sees, as one undoable step named by label: ops are add_step, set_up_step, rename_step, move_step, remove_step, add_group, set_up_group, rename_group, remove_group, add_pipe, set_up_pipe, remove_pipe, set_trigger and set_inputs (read_graph answers the keys each needs). An op the builder's forms refuse refuses them all, with its place and field. What the ops leave together is judged too: mended says what was put right beside them, such as the start joined to its first group, and left what the person should hear, such as an outcome that leads nowhere. Answers the change_id for undo and the problems. With dry_run true nothing changes: it answers the draft as it would be, the parts touched and the problems."
+      description "Changes a workflow's draft in the builder everyone with it open sees, as one undoable step named by label: ops are add_step, set_up_step, rename_step, move_step, remove_step, add_group, set_up_group, rename_group, remove_group, add_pipe, set_up_pipe, remove_pipe, copy_parts, move_pipe, set_trigger, add_start, remove_start, set_inputs and set_run_limit (read_graph answers the keys each needs). An op the builder's forms refuse refuses them all, with its place and field. What the ops leave together is judged too: mended says what was put right beside them, such as the start joined to its first group, and left what the person should hear, such as a step that reads all a webhook sends. Answers the change_id for undo and the problems. With dry_run true nothing changes: it answers the draft as it would be, the parts touched and the problems."
 
       argument :id, :uuid, allow_nil?: false
       argument :label, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 160]
@@ -80,11 +81,20 @@ defmodule MishkaAutomation.Builder.Agent do
     end
 
     action :undo, :map do
-      description "Takes back one of your own changes to a workflow's draft, by the change_id apply answered, while it is still the newest change in the builder."
+      description "Takes back one of your own changes to a workflow's draft, by the change_id apply answered, while it is still the newest change in the builder. The assistant of the editor leaves change_id out: it takes back what its last answer changed."
 
       argument :id, :uuid, allow_nil?: false
-      argument :change_id, :uuid, allow_nil?: false
+      argument :change_id, :uuid
       run {Run, step: :undo}
+    end
+
+    action :rename, :map do
+      description "Changes what a workflow is called and the sentence of what it does, for its live version too; leave out the one that stays. Answers both as they are now. It is no undo step: to take it back, call it again with the old words."
+
+      argument :id, :uuid, allow_nil?: false
+      argument :name, :string, constraints: [min_length: 1, max_length: 120]
+      argument :description, :string, constraints: [min_length: 1, max_length: 200]
+      run {Run, step: :rename}
     end
 
     action :read_problems, :map do

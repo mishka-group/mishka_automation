@@ -114,13 +114,13 @@ defmodule MishkaAutomationWeb.Builder.NodesTest do
     assert unmarked(html) =~ "…"
   end
 
-  test "a chosen pipe with no words shows a quiet Otherwise, an unchosen one nothing" do
+  test "a chosen pipe with no words shows a quiet Always, an unchosen one nothing" do
     plain = %Edge{id: "p", from: "a", to: "b", data: %{"kind" => "always"}}
 
     assert render_component(&Nodes.pipe_label/1, edge: plain, selected?: true) =~
-             ~r/data-testid="pipe-ghost"[^>]*>\s*Otherwise\s*</
+             ~r/data-testid="pipe-ghost"[^>]*>\s*Always\s*</
 
-    refute render_component(&Nodes.pipe_label/1, edge: plain, selected?: false) =~ "Otherwise"
+    refute render_component(&Nodes.pipe_label/1, edge: plain, selected?: false) =~ "Always"
   end
 
   test "the plain pipe beside an answer or a condition has its Otherwise unchosen, and says so" do

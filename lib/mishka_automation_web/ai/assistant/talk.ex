@@ -179,7 +179,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       <div class="min-w-0 max-w-[84%] rounded-[12px] bg-[linear-gradient(140deg,var(--pb-focus-from),var(--pb-focus))] px-3 py-2.5 text-(--pb-on-signal)">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span class="text-[11px] font-bold">{@writer}</span>
-          <.tag :if={@about} about={@about} class="opacity-90" />
+          <.tag :if={@about["name"]} about={@about} class="opacity-90" />
         </div>
         <p
           dir="auto"
@@ -212,7 +212,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       ]}>
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span class="text-[11px] font-bold text-(--pb-focus)">{@writer}</span>
-          <.tag :if={@about} about={@about} class="text-(--pb-text-muted)" />
+          <.tag :if={@about["name"]} about={@about} class="text-(--pb-text-muted)" />
           <span
             :if={mark(@message)}
             class={["rounded-[20px] px-2 py-0.5 text-[10.5px] font-bold", mark_look(@message.state)]}
@@ -514,6 +514,11 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   defp did(%{"tool" => "media.find"}), do: gettext("Looked for a picture in the media library")
   defp did(%{"tool" => "components.find"}), do: gettext("Looked for a component of the site")
   defp did(%{"tool" => "workflows.check"}), do: gettext("Checked the draft")
+
+  defp did(%{"tool" => "workflows.undo", "state" => "ran"}),
+    do: gettext("Took its last change back")
+
+  defp did(%{"tool" => "workflows.rename", "state" => "ran"}), do: gettext("Named the workflow")
 
   defp did(%{"tool" => "workflows.try", "state" => "started"}), do: gettext("Tries the draft")
   defp did(%{"tool" => "workflows.try"}), do: gettext("Tried the draft in the sandbox")

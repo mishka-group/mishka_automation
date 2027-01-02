@@ -1526,7 +1526,14 @@ defmodule MishkaAutomation.Workflow.Definition do
     for step <- steps,
         {:ok, module} <- [Plugins.fetch(:step_types, step.type)],
         [_one | _more] = outcomes <-
-          [StepType.unfollowed(module, step.settings, Map.get(followed, step.id, []))] do
+          [
+            StepType.unfollowed(
+              module,
+              step.settings,
+              Map.get(followed, step.id, []),
+              step.ends_on
+            )
+          ] do
       message =
         gettext(
           "{$step} has no path for when {$endings}: a run that ends there finishes with a warning, and the steps after it do not run.",
@@ -1534,7 +1541,7 @@ defmodule MishkaAutomation.Workflow.Definition do
           endings: PipeKind.endings(outcomes)
         )
 
-      step |> shown_at() |> Map.merge(%{message: message, rule: "no_path"})
+      step |> shown_at() |> Map.merge(%{message: message, rule: "no_path", ends: outcomes})
     end
   end
 

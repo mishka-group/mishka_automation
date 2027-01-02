@@ -35,7 +35,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   alias MishkaAutomation.PipeKind.Loop
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.ScriptLanguages
-  alias MishkaAutomationWeb.Builder.{Document, Parts, WorkflowKind}
+  alias MishkaAutomationWeb.Builder.{Document, Nodes, Parts, WorkflowKind}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsCore.Builder.Kind.Info
 
@@ -437,7 +437,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       tone: edge.tone,
       colours: own_colours(edge.tone),
       to_name: names[edge.to] || edge.to,
-      pill: pill_words(edge, data),
+      pill: pill_words(edge, data, Enum.filter(graph.edges, &(&1.from == edge.from))),
       rule: rule(data, edge.max_visits),
       condition: data["condition"],
       kind: data["kind"] || "always",
@@ -450,12 +450,22 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
   defp own_colours(_workflow_tone), do: nil
 
-  defp pill_words(%{max_visits: cap}, %{"name" => name}) when is_integer(cap) and is_binary(name),
-    do: gettext("{$name} (loop)", name: name)
+  defp pill_words(%{max_visits: cap}, %{"name" => name}, _siblings)
+       when is_integer(cap) and is_binary(name),
+       do: gettext("{$name} (loop)", name: name)
 
-  defp pill_words(_edge, %{"name" => name}) when is_binary(name), do: name
-  defp pill_words(%{label: words}, _data) when is_binary(words) and words != "", do: words
-  defp pill_words(_edge, _data), do: gettext("Otherwise")
+  defp pill_words(_edge, %{"name" => name}, _siblings) when is_binary(name), do: name
+
+  defp pill_words(%{label: words}, _data, _siblings) when is_binary(words) and words != "",
+    do: words
+
+  # The same words the canvas draws on it.
+  defp pill_words(edge, _data, siblings) do
+    case Nodes.label_text(edge, siblings) do
+      words when words in [nil, ""] -> gettext("Always")
+      words -> words
+    end
+  end
 
   defp rule(data, cap) do
     words = rule_words(data) || gettext("no condition: every result goes on")

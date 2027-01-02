@@ -15,19 +15,19 @@ defmodule MishkaAutomation.Builder.Whole do
   | the same with two or more such groups | it lands, and the Audit names each group nothing leads to: only the agent knows which comes first, and one more pipe says it |
   | a new group with no step in it, beside new steps, that no pipe touches | it is left out |
   | the same with a pipe to or from it | the call is refused |
+  | a step one of whose own outcomes leads on, and another that leads nowhere and is not in its `ends_on` | the call is refused: only the agent knows what the person wants then |
 
   A call that adds groups and no step fills them in its next one, so its empty groups stay.
 
-  What is right and still worth saying is `left`: an outcome a step ends with that leads nowhere while
-  another of its outcomes leads on, and a step that reads all a webhook or a signal sends, whose fields
-  nobody knows before it comes. Both are sentences for the person.
+  What is right and still worth saying is `left`, a sentence for the person: a step that reads all a
+  webhook or a signal sends, whose fields nobody knows before it comes.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  import MishkaCmsCore.Localized, only: [plain: 3, unmark: 1]
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.{PipeKind, Plugins, StepType}
+  alias MishkaAutomation.{Plugins, StepType}
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.{Document, Helpers}
   alias MishkaCmsBuilder.Graph
@@ -48,14 +48,15 @@ defmodule MishkaAutomation.Builder.Whole do
     was = Document.to_draft(before)
     now = Document.to_draft(later)
     {touched, loose} = was |> empty(now) |> Enum.split_with(&touched?(&1, now))
+    open = open_ends(now, later) -- open_ends(was, before)
 
-    case touched do
+    case Enum.map(touched, &unfilled/1) ++ Enum.map(open, &undecided/1) do
       [] ->
         joins = start(Draft.alone(was), Draft.alone(now), was)
-        {:ok, %{ops: joins ++ dropped(loose), left: left(now, later) -- left(was, before)}}
+        {:ok, %{ops: joins ++ dropped(loose), left: read_whole(now) -- read_whole(was)}}
 
-      touched ->
-        {:error, Enum.map(touched, &unfilled/1)}
+      refused ->
+        {:error, refused}
     end
   end
 
@@ -110,7 +111,16 @@ defmodule MishkaAutomation.Builder.Whole do
         group: key
       )
 
-  defp left(draft, graph), do: open_ends(draft, graph) ++ read_whole(draft)
+  defp undecided({step, open}),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "{$step} also ends with {$open}, and nothing says what happens then. Add a pipe for each, or one of kind always for all of them, or name them in the step's ends_on when the run may end there."
+        ),
+        step: step,
+        open: Enum.join(open, ", ")
+      )
 
   # The step that decides is the last of its group: a pipe names one of its outcomes and none takes the
   # others.
@@ -122,19 +132,9 @@ defmodule MishkaAutomation.Builder.Whole do
         [_one | _more] = own <- [StepType.own_outcomes(module, step["settings"])],
         taken = by_group[step["group"]] || [],
         Enum.any?(taken, &(&1 in own)) and not Enum.any?(taken, &(&1 in [nil, "", "ok"])),
-        [_one | _more] = open <- [own -- taken],
-        last?(graph, step) do
-      %{
-        part: %{"step" => step["id"]},
-        says:
-          plain(
-            "default",
-            gettext_noop(~s(After "{$step}" nothing more happens when {$endings}.)),
-            step: step["name"] || step["id"],
-            endings: open |> PipeKind.endings() |> unmark()
-          )
-      }
-    end
+        [_one | _more] = open <- [own -- (taken ++ (step["ends_on"] || []))],
+        last?(graph, step),
+        do: {step["id"], open}
   end
 
   defp last?(graph, %{"id" => id, "group" => group}) do

@@ -169,6 +169,19 @@ defmodule MishkaAutomation.AssistantMessage do
     :ok
   end
 
+  @doc """
+  The last answer before `answer` about the same document whose changes still stand, or nil. One query.
+  """
+  @spec last_change(t()) :: t() | nil
+  def last_change(%{document_kind: kind, document_id: id, site_id: site_id}) do
+    __MODULE__
+    |> Ash.Query.for_read(:of_document, %{document_kind: kind, document_id: id})
+    |> Ash.Query.filter(state != :working and not taken_back and step_ids != ^[])
+    |> Ash.Query.limit(1)
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+    |> List.first()
+  end
+
   @doc "The answer the run `run_id` of `site_id` was started for, however it stands, or nil. One query."
   @spec of_run(String.t(), String.t()) :: t() | nil
   def of_run(run_id, site_id),

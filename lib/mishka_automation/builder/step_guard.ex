@@ -11,7 +11,9 @@ defmodule MishkaAutomation.Builder.StepGuard do
   `MishkaAutomation.Fallback`, or its group's rules), saved as you type
   (`MishkaAutomation.Builder.Typed`), within `MishkaAutomation.Workflow.Step`'s bounds. "If it
   still fails" is offered in a group that runs in order (`in_order?` in the form's `defaults`),
-  where the engine reads it (`MishkaAutomation.Workflow.Draft`).
+  where the engine reads it (`MishkaAutomation.Workflow.Draft`). A step with outcomes of its own, such as
+  a Classify's labels, also says on which of them a run may end (`ends_on`, its choices `own_ends` in the
+  form's `defaults`).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -35,7 +37,7 @@ defmodule MishkaAutomation.Builder.StepGuard do
 
       groups do
         group :guard do
-          fields [:review, :timeout_seconds, :attempts, :fallback]
+          fields [:review, :timeout_seconds, :attempts, :fallback, :ends_on]
 
           ui do
             columns 2
@@ -98,6 +100,23 @@ defmodule MishkaAutomation.Builder.StepGuard do
             end
           end
         end
+
+        field :ends_on, :multi_select do
+          options fn state -> state.defaults[:own_ends] || [] end
+          visible fn state -> state.defaults[:own_ends] not in [nil, []] end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "A run may end here when") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Pick the answers after which nothing more has to happen. The run then ends well, with no warning. A pipe for an answer leads on all the same."
+              )
+            end
+          end
+        end
       end
 
       hooks do
@@ -114,7 +133,7 @@ defmodule MishkaAutomation.Builder.StepGuard do
     defaults [:read]
 
     create :keep do
-      accept [:review, :timeout_seconds, :attempts, :fallback]
+      accept [:review, :timeout_seconds, :attempts, :fallback, :ends_on]
       manual Typed.Kept
 
       validate one_of(:review, ["level", "before", "result", "error"])
@@ -137,6 +156,7 @@ defmodule MishkaAutomation.Builder.StepGuard do
     attribute :fallback, :string, public?: true
 
     attribute :review, :string, public?: true
+    attribute :ends_on, {:array, :string}, public?: true
   end
 
   @doc """

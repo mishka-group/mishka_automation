@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `rule_path`: a Choose a path rule reads a path no run holds, one row per rule | error | Steps | — |
   | `line_read`: after lines meet, a step (or a pipe's condition, or a for-each list) reads a step its start's line never passes, one row per start | error | Steps | — |
   | `inner_read`: a step outside a for-each group (or a pipe's condition) reads a step inside it, which holds one answer per item (`MishkaAutomation.Workflow.Definition.warnings/1`); the sentence names `steps.<join>.output` | warning | Steps | — |
-  | `no_path`: a step may end with an outcome no pipe follows (an agent's `capped`), and the steps after it then do not run, one row per step (`MishkaAutomation.StepType.unfollowed/3`) | warning | Steps | — |
+  | `no_path`: a step may end with an outcome no pipe follows (an agent's `capped`), and the steps after it then do not run, one row per step (`MishkaAutomation.StepType.unfollowed/4`) | warning | Steps | "It may end there": they go to the step's `ends_on` |
   | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`); such a tool holds the publish. An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
   | `tool_stopped`: a "Use a CMS tool" step's tool no run may use as the site stands (`MishkaAutomation.StepType.ToolCall.stands/3`): turned off in the Library, set to Never, a person's only, or nothing installed has it, so the run fails there every time: a publish is held and refused (`MishkaAutomation.Tools.Stopped`). One a rule under Never allowed stops is `never_allowed`'s | warning | Steps | — |
   | `tool_values`: a rule about what a "Use a CMS tool" step hands its tool asks a person first, or stops it (`MishkaAutomation.StepType.ToolCall.by_input/4`): named when the value is written in the step, "may" when the run gives it or the tool's own rule holds for the record the step changes. One that stops the written value holds the publish (`MishkaAutomation.Tools.Stopped`). One the tool meets whatever it is handed is `tool_stopped`'s | note when it asks, warning when it stops | Steps | — |
@@ -167,6 +167,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     workflow = workflow(ctx)
     to_do = Publishing.findings(draft, Map.put(ctx, :site_id, Document.site_of(ctx)))
 
+    alone = start_alone(draft, document)
+
     # Rows of one level stand in this order, so a start that is the cause of others comes first.
     {starts, answers} = answering(draft, ctx, workflow)
 
@@ -174,7 +176,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       starts ++
         unasked(found, to_do) ++
         empty ++
-        start_alone(draft, document) ++
+        alone ++
         to_do ++
         outside_unasked(draft, workflow, Document.site_of(ctx)) ++
         from_outside(draft, Document.site_of(ctx), ctx[:id]) ++
@@ -182,7 +184,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         no_mail(draft, Document.site_of(ctx)) ++
         mail_nobody(draft, Document.site_of(ctx), ctx[:id], workflow) ++
         repeat_unsafe(draft) ++
-        ways_out(document, found, filled) ++
+        ways_out(document, alone ++ found, filled) ++
         never_allowed(draft, Document.site_of(ctx)) ++
         inside_address(draft, workflow) ++
         no_connection(draft, Document.site_of(ctx), workflow) ++
@@ -531,7 +533,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         fixes: []
       })
 
-  defp described(found, "no_path", _problem, _at),
+  defp described(found, "no_path", problem, _at),
     do:
       Map.merge(found, %{
         group: steps_group(),
@@ -539,9 +541,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           gettext("Only the ends with a path go on. On any other the run ends at this step."),
         suggestion:
           gettext(
-            "Put the step last in its group and add a pipe from the group for each of these ends, or leave it when the run may end there."
+            "Put the step last in its group and add a pipe from the group for each of these ends, or say that the run may end there."
           ),
-        fixes: []
+        ends: problem["ends"] || [],
+        fixes: [%{fix: "ends", label: gettext("It may end there")}]
       })
 
   defp described(found, "own_address", _problem, _at),
@@ -2584,8 +2587,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       {"ready_groups", gettext("Every group has a way in and a way out"),
        gettext("Some groups have no way in or out yet"),
        gettext("Every group has steps and a pipe that leads into it."),
-       &(&1.level == :error and
-           &1.rule in ~w(empty_group unreached pipe_rule pipe_kind group pipe draft))},
+       &(&1.rule in ~w(start_alone empty_group) or
+           (&1.level == :error and &1.rule in ~w(unreached pipe_rule pipe_kind group pipe draft)))},
       {"ready_loops", gettext("Every loop has a cap"), gettext("A loop has no cap yet"),
        gettext("No run goes round a loop forever."), &(&1.rule == "loop_cap")},
       {"ready_people", gettext("No outside action without a person"),
@@ -2801,6 +2804,22 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     |> connected()
   end
 
+  defp fixed("no_path", "ends", found, document, _ctx) do
+    had = Map.new(document.nodes, &{Helpers.field(&1, :id), ends_on(&1)})
+
+    ops =
+      for %{node: id, ends: ends} <- found,
+          do: %{kind: :set_data, id: id, path: ["ends_on"], value: Enum.uniq(had[id] ++ ends)}
+
+    label =
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Fixed: a run may end at a step}}\n* {{Fixed: a run may end at {$count} steps}}",
+        count: length(ops)
+      )
+
+    {:ops, ops, label}
+  end
+
   defp fixed("start_alone", "join", _found, document, ctx) do
     %{start: start} = alone = document |> Document.to_draft() |> Draft.alone()
 
@@ -2916,6 +2935,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       from -> plain_pipe(from, group, document, ctx)
     end
   end
+
+  defp ends_on(node),
+    do: node |> Helpers.field(:data) |> Value.string_keys() |> Map.get("ends_on") |> List.wrap()
 
   defp plain_pipe(from, to, document, ctx) do
     case Document.new_edge(from, to, document, ctx) do

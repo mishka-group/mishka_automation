@@ -100,10 +100,16 @@ defmodule MishkaAutomation.Builder.WholeTest do
       on_label(pipe("check", "alert"), "bad_words")
     ]
 
+  # The same, and the run may end when the message is clean or nobody can tell.
+  defp as_meant(ctx) do
+    for op <- as_first_sent(ctx),
+        do: if(op["id"] == "classify", do: Map.put(op, "ends_on", ["clean", "unsure"]), else: op)
+  end
+
   describe "the start" do
     test "is joined to the one group nothing leads to, and the answer says so", ctx do
       workflow = workflow!(ctx, @new)
-      assert {:ok, landed} = send!(ctx, workflow, as_first_sent(ctx))
+      assert {:ok, landed} = send!(ctx, workflow, as_meant(ctx))
 
       assert pipes(workflow) == [{"check", "alert", "bad_words"}, {"start", "check", nil}]
       assert [said] = landed["mended"]
@@ -116,7 +122,7 @@ defmodule MishkaAutomation.Builder.WholeTest do
 
     test "joined by the tool is one change, which one undo takes back", ctx do
       workflow = workflow!(ctx, @new)
-      assert {:ok, landed} = send!(ctx, workflow, as_first_sent(ctx))
+      assert {:ok, landed} = send!(ctx, workflow, as_meant(ctx))
       back = %{"id" => workflow.id, "change_id" => landed["change_id"]}
       assert {:ok, _back} = WorkflowAgent.call(ctx.admin, ctx.site.id, "workflows.undo", back)
       assert draft(workflow)["steps"] == []
@@ -127,7 +133,7 @@ defmodule MishkaAutomation.Builder.WholeTest do
       workflow = workflow!(ctx, @new)
 
       assert {:ok, %{"mended" => [_joined]}} =
-               send!(ctx, workflow, as_first_sent(ctx), %{"dry_run" => true})
+               send!(ctx, workflow, as_meant(ctx), %{"dry_run" => true})
 
       assert draft(workflow)["steps"] == []
     end
@@ -199,7 +205,7 @@ defmodule MishkaAutomation.Builder.WholeTest do
 
     test "a pipe the call itself takes away is not put back", ctx do
       workflow = workflow!(ctx, @new)
-      assert {:ok, _landed} = send!(ctx, workflow, as_first_sent(ctx))
+      assert {:ok, _landed} = send!(ctx, workflow, as_meant(ctx))
 
       [id] =
         for {%{"from" => "start"}, id} <-
@@ -250,33 +256,95 @@ defmodule MishkaAutomation.Builder.WholeTest do
 
     test "goes where the step it follows is", ctx do
       workflow = workflow!(ctx, @new)
-      assert {:ok, _landed} = send!(ctx, workflow, as_first_sent(ctx))
+      assert {:ok, _landed} = send!(ctx, workflow, as_meant(ctx))
       assert {:ok, _landed} = send!(ctx, workflow, [wait("later", %{"after" => "notify"})])
       assert Enum.find(draft(workflow)["steps"], &(&1["id"] == "later"))["group"] == "alert"
     end
 
     test "is asked for it where more than one group could hold it", ctx do
       workflow = workflow!(ctx, @new)
-      assert {:ok, _landed} = send!(ctx, workflow, as_first_sent(ctx))
+      assert {:ok, _landed} = send!(ctx, workflow, as_meant(ctx))
       assert {:failed, refused} = send!(ctx, workflow, [wait("later")])
       assert refused =~ "start, check, alert"
     end
   end
 
-  describe "what is left to say" do
-    test "an outcome that leads nowhere, and a step that reads the whole call", ctx do
+  describe "an outcome of a step that leads nowhere while another leads on" do
+    test "refuses the call, which names it and the ways to say what happens then", ctx do
       workflow = workflow!(ctx, @new)
-      assert {:ok, %{"left" => [open, whole]}} = send!(ctx, workflow, as_first_sent(ctx))
+      assert {:error, refused} = send!(ctx, workflow, as_first_sent(ctx))
+      assert refused =~ "classify also ends with clean, unsure"
+      assert refused =~ "one of kind always" and refused =~ "ends_on"
+      assert draft(workflow)["steps"] == []
+    end
 
-      assert %{"part" => %{"step" => "classify"}, "says" => said} = open
-      assert said =~ "clean" and said =~ "it is not sure"
-      refute said =~ "bad_words"
+    test "is no fault with a pipe for it, or one that is always taken", ctx do
+      rest = Map.put(pipe("check", "rest"), "kind", "always")
+
+      for more <- [
+            [on_label(pipe("check", "rest"), "clean"), on_label(pipe("check", "rest"), "unsure")],
+            [rest]
+          ] do
+        workflow = workflow!(ctx, @new)
+
+        ops =
+          as_first_sent(ctx) ++
+            [group("rest", "Rest"), wait("later", %{"group" => "rest"}) | more]
+
+        assert {:ok, _landed} = send!(ctx, workflow, ops)
+      end
+    end
+
+    test "may be an end: the draft keeps it on the step, and a later call is free of it", ctx do
+      workflow = workflow!(ctx, @new)
+      assert {:ok, _landed} = send!(ctx, workflow, as_meant(ctx))
+      step = fn -> Enum.find(draft(workflow)["steps"], &(&1["id"] == "classify")) end
+      assert step.()["ends_on"] == ["clean", "unsure"]
+
+      set = &%{"op" => "set_up_step", "step" => "classify", "ends_on" => &1}
+      assert {:error, refused} = send!(ctx, workflow, [set.(["clean"])])
+      assert refused =~ "classify also ends with unsure"
+      assert {:error, refused} = send!(ctx, workflow, [set.(["tidy"])])
+      assert refused =~ "ends_on names some of bad_words, clean"
+
+      wait = %{"op" => "set_up_step", "step" => "notify", "ends_on" => ["ok"]}
+      assert {:error, refused} = send!(ctx, workflow, [wait])
+      assert refused =~ "no outcomes of its own"
+    end
+
+    test "the draft had before refuses no other change", ctx do
+      steps = [
+        %{
+          "id" => "classify",
+          "group" => "start",
+          "type" => "ai.classify",
+          "settings" => %{"prompt" => "{{input}}", "labels" => @labels}
+        },
+        %{"id" => "rest", "group" => "alert", "type" => "delay", "settings" => %{"seconds" => 5}}
+      ]
+
+      workflow =
+        workflow!(ctx, %{
+          "triggers" => [%{"type" => "manual"}],
+          "groups" => [%{"key" => "start"}, %{"key" => "alert"}],
+          "steps" => steps,
+          "pipes" => [%{"from" => "start", "to" => "alert", "on" => "bad_words"}]
+        })
+
+      rename = %{"op" => "rename_step", "step" => "rest", "name" => "Rest a bit"}
+      assert {:ok, _landed} = send!(ctx, workflow, [rename])
+    end
+  end
+
+  describe "what is left to say" do
+    test "a step that reads the whole call, once", ctx do
+      workflow = workflow!(ctx, @new)
+      assert {:ok, %{"left" => [whole]}} = send!(ctx, workflow, as_meant(ctx))
 
       assert %{
                "part" => %{"step" => "classify"},
                "says" => "\"Look for bad words\" reads all" <> _
-             } =
-               whole
+             } = whole
 
       # Said once: a later call that leaves it as it was says nothing of it.
       rename = %{"op" => "rename_step", "step" => "notify", "name" => "Tell me"}

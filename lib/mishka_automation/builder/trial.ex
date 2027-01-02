@@ -25,6 +25,15 @@ defmodule MishkaAutomation.Builder.Trial do
   It is always the sandbox (`MishkaAutomation.Engine.Sandbox`). A draft with an outside step or an AI
   step its author set to "Run it for real" is refused: what that spends or sends is a person's press.
   A try costs one start, the wait's two reads and one read of the steps, with a read more while the run waits.
+
+  ## Each way once
+
+  The builder tries a draft the assistant left by itself (`each_way/3`,
+  `MishkaAutomation.Resources.Actions.TryAnswer`): one run for each way the draft names out of its first
+  step that decides (`ways/1`), that step answered so, and one run for a draft with none. At most
+  three runs, one after another, with an input made as the "Try the draft" window makes it. What it tells is
+  `%{"ways" => [...]}`, each a try with the `way` it took, or `%{"why_not" => sentence}` for a draft that
+  cannot be tried without a person.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -33,14 +42,17 @@ defmodule MishkaAutomation.Builder.Trial do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Plugins, Run, Scope, Wait}
+  alias MishkaAutomation.Builder.TryInput
+  alias MishkaAutomation.{Plugins, Run, Scope, StepType, Wait}
   alias MishkaAutomation.Run.Answer
   alias MishkaAutomation.Template.Page.Try
   alias MishkaAutomation.Tools.{Rights, Use}
+  alias MishkaAutomation.Triggers.Events
   alias MishkaAutomation.Workflow
-  alias MishkaAutomation.Workflow.Readable
+  alias MishkaAutomation.Workflow.{Draft, Readable}
 
   @most_letters 400
+  @most_ways 3
 
   @typedoc "What a try did, with text keys, as an answer of the assistant keeps it."
   @type t :: %{String.t() => term()}
@@ -61,6 +73,129 @@ defmodule MishkaAutomation.Builder.Trial do
       {:ok, told(run, workflow.site_id, person)}
     end
   end
+
+  @doc "Tries the draft of `workflow` as `person`, each of its `ways/1` once (see the moduledoc)."
+  @spec each_way(Workflow.t(), map(), map()) :: t()
+  def each_way(workflow, person, context) do
+    draft = Readable.of(workflow)
+
+    with :ok <- begins_by_itself(draft),
+         {:ok, tries} <- draft |> ways() |> tried(workflow, draft, person, context) do
+      %{"ways" => tries}
+    else
+      {:error, sentence} when is_binary(sentence) -> %{"why_not" => sentence}
+      {:error, _refused} -> %{"why_not" => not_tried()}
+    end
+  end
+
+  defp tried(ways, workflow, draft, person, context) do
+    input = example(workflow, draft, person)
+
+    Enum.reduce_while(ways, {:ok, []}, fn way, {:ok, tries} ->
+      case run(workflow, %{input: input, stand_ins: way.stand_ins}, person, context) do
+        {:ok, trial} -> {:cont, {:ok, tries ++ [Map.merge(trial, told_way(way))]}}
+        {:error, why} -> {:halt, {:error, why}}
+      end
+    end)
+  end
+
+  defp told_way(%{step: nil}), do: %{}
+  defp told_way(%{step: step, way: way}), do: %{"way" => way, "decides" => step}
+
+  defp example(workflow, draft, person) do
+    who = %{site_id: workflow.site_id, actor: person, workflow_id: workflow.id}
+
+    case TryInput.fill(draft, draft["inputs"], who).input_given do
+      none when none == %{} -> %{"message" => "Hello"}
+      given -> given
+    end
+  end
+
+  @doc """
+  The ways a run of `draft` may go out of its first step with outcomes to choose from, in the order of its
+  type: each good one a pipe takes or the step may end on, with the stand-in that takes it. One way with no
+  `step` for a draft that never branches so.
+  """
+  @spec ways(map()) :: [%{step: String.t() | nil, way: String.t() | nil, stand_ins: map()}]
+  def ways(draft) do
+    case Draft.definition(draft) do
+      {:ok, definition} ->
+        definition.steps
+        |> Enum.find_value(&ways_of(&1, draft))
+        |> Kernel.||([%{step: nil, way: nil, stand_ins: %{}}])
+
+      {:error, _refused} ->
+        []
+    end
+  end
+
+  defp ways_of(%{id: id} = step, draft) do
+    with {:ok, module} <- Plugins.fetch(:step_types, step.type),
+         info = Plugins.values(module),
+         true <- info.kind != :human,
+         [_one, _two | _more] = ways <-
+           StepType.outcomes(module, step.settings) -- StepType.failures(info),
+         [_first | _rest] = named <- Enum.filter(ways, &(&1 in named(id, draft))) do
+      for way <- Enum.take(named, @most_ways) do
+        answer = %{"outcome" => way, "output" => sample(module, step.settings, hd(ways), way)}
+        %{step: id, way: way, stand_ins: %{id => answer}}
+      end
+    else
+      _one_way -> nil
+    end
+  end
+
+  # What a draft says of the step's outcomes: a pipe out of its group takes it, or a run may end on it.
+  defp named(id, draft) do
+    case Enum.find(draft["steps"] || [], &(&1["id"] == id)) do
+      %{"group" => group} = step ->
+        on = for %{"from" => ^group, "on" => on} <- draft["pipes"] || [], do: on
+        on ++ (step["ends_on"] || [])
+
+      _made_by_the_compiler ->
+        []
+    end
+  end
+
+  # The type's own sample answer, which repeats its first outcome where it holds the outcome, as a label does.
+  defp sample(module, settings, first, way) do
+    case function_exported?(module, :sample, 2) do
+      true ->
+        settings
+        |> module.sample(%{})
+        |> Map.new(fn
+          {name, ^first} -> {name, way}
+          kept -> kept
+        end)
+
+      false ->
+        %{}
+    end
+  end
+
+  # A start that answers an event while it happens belongs to whoever saves the record.
+  defp begins_by_itself(draft) do
+    case draft |> Draft.starts() |> Enum.find(&holds_up?(&1.trigger)) do
+      nil ->
+        :ok
+
+      _start ->
+        {:error,
+         plain(
+           "default",
+           gettext_noop("It answers while a record is being saved, so only a person tries it."),
+           []
+         )}
+    end
+  end
+
+  defp holds_up?(%{"type" => "event", "settings" => %{"event" => "" <> key}}),
+    do: Events.answering?(key)
+
+  defp holds_up?(_trigger), do: false
+
+  defp not_tried,
+    do: plain("default", gettext_noop("It could not be tried. Try it from the top bar."), [])
 
   defp told(%{id: id}, site_id, person) do
     run = Ash.get!(Run, id, action: :engine_read, tenant: site_id, authorize?: false)

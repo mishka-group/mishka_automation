@@ -511,6 +511,7 @@ defmodule MishkaAutomation.Builder.WhatChanged do
   defp word("backoff_seconds"), do: gettext("Wait between tries (seconds)")
   defp word("sandbox"), do: gettext("In the sandbox")
   defp word("review"), do: gettext("Asks a person")
+  defp word("ends_on"), do: gettext("A run may end here")
   defp word("fallback"), do: gettext("If it fails")
   defp word("checks"), do: gettext("Checks")
   defp word("mode"), do: gettext("How its steps run")

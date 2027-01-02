@@ -31,7 +31,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   | Draft | Graph | Kept in `data` |
   |---|---|---|
   | a group (`key`, `name`, `mode`, `x`, `y`, `note`, `parent`, `place`) | a container (`id`, `label`, `badge`, `x`, `y`, `parent`, `place`) | `mode`, `rules`, `note` (the canvas draws it, `MishkaAutomationWeb.Builder.Nodes.group/1`) |
-  | a step (`id`, `type`, `name`, `group`) | a node (`id`, `type`, `label`, `container`) | `settings`, `timeout_seconds`, `retry`, `note`, `sandbox`, `fallback` |
+  | a step (`id`, `type`, `name`, `group`) | a node (`id`, `type`, `label`, `container`) | `settings`, `timeout_seconds`, `retry`, `note`, `sandbox`, `fallback`, `review`, `ends_on` |
   | a pipe (`from`, `to`, `on`, `label`, `kind`, `tone`, `max_visits`, `route`) | an edge (its kept `id`, `from`, `to`, `on`, `tone`, `max_visits`; `label` the words on its badge) | `kind`, `name`, `condition`, `at_cap`, `route` |
 
   A pipe's kind (`MishkaAutomation.PipeKind`) decides its tone and, when it has no name, the
@@ -616,6 +616,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
             "sandbox" => step["sandbox"],
             "fallback" => step["fallback"],
             "review" => step["review"],
+            "ends_on" => step["ends_on"],
             "checks" => step["checks"]
           })
         )
@@ -1179,6 +1180,33 @@ defmodule MishkaAutomationWeb.Builder.Document do
   @spec move_path(map(), String.t(), :earlier | :later) ::
           {:ops, [map()], String.t()} | :none | {:error, String.t()}
   def move_path(document, id, direction) do
+    with {:ok, out, paths, at} <- tried_paths(document, id) do
+      case {direction, at} do
+        {:earlier, 0} -> :none
+        {:earlier, at} -> moved(out, id, Enum.at(paths, at - 1))
+        {:later, at} -> moved(out, id, Enum.at(paths, at + 1))
+      end
+    end
+  end
+
+  @doc """
+  Puts the condition line `id` of `document` at `place` in that order, 1 the one a run tries first;
+  a place past the last is the last. `:none` when it is there already.
+  """
+  @spec place_path(map(), String.t(), pos_integer()) ::
+          {:ops, [map()], String.t()} | :none | {:error, String.t()}
+  def place_path(document, id, place) do
+    with {:ok, out, paths, at} <- tried_paths(document, id) do
+      case min(place, length(paths)) - 1 do
+        ^at -> :none
+        to -> moved(out, id, Enum.at(paths, to))
+      end
+    end
+  end
+
+  # The lines that leave the group of the condition line `id`, those of them a run tries in turn with it,
+  # and its place among these.
+  defp tried_paths(document, id) do
     with {:ok, pipe} <- found_pipe(document, id),
          :ok <- condition_line(pipe) do
       on = document |> the_edge(id) |> Helpers.field(:on)
@@ -1187,13 +1215,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       paths =
         Enum.filter(out, &(Helpers.field(&1, :on) == on and condition?(&1) and not loop?(&1)))
 
-      at = Enum.find_index(paths, &(Helpers.field(&1, :id) == id))
-
-      case {direction, at} do
-        {:earlier, 0} -> :none
-        {:earlier, at} -> moved(out, id, Enum.at(paths, at - 1))
-        {:later, at} -> moved(out, id, Enum.at(paths, at + 1))
-      end
+      {:ok, out, paths, Enum.find_index(paths, &(Helpers.field(&1, :id) == id))}
     end
   end
 
@@ -1636,6 +1658,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "sandbox" => data["sandbox"],
       "fallback" => data["fallback"],
       "review" => data["review"],
+      "ends_on" => if(data["ends_on"] != [], do: data["ends_on"]),
       "checks" => if(data["checks"] != [], do: data["checks"]),
       "unread" => data["unread"]
     }

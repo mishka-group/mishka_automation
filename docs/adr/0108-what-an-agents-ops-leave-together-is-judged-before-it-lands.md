@@ -19,9 +19,10 @@ A sentence in the instructions did not prevent it: the skill said already that a
 
 - What has one right answer is **mended** in the same undo step and told under `mended`: the start is joined to the one
   group nothing leads to, and a new group with no step that no pipe touches is left out.
-- What is half of a part **refuses** the call: a pipe to a new group with no step.
+- What is half of a part **refuses** the call: a pipe to a new group with no step, and a step one of whose own outcomes
+  leads on while another leads nowhere. For such an outcome the agent sends a pipe, or names it in the step's `ends_on`.
 - What only the agent can know **lands** with the Audit's finding: of two groups nothing leads to, which comes first.
-- What is right and still worth saying is **left**: an outcome that leads nowhere, a step that reads a whole webhook call.
+- What is right and still worth saying is **left**: a step that reads a whole webhook call.
 
 **Only what the call brought about.** A fault the draft had before is the Audit's, so a person who asks for a new name
 never gets a pipe they did not ask for.
@@ -35,6 +36,9 @@ run begins at, and the Audit's `start_alone` joins it with one press.
 - **Refusing two groups nothing leads to.** A refused call lands nothing, so the model writes all its ops again. In a
   recorded answer the model saw the finding and sent the one pipe that was missing.
 - **Refusing a start that stands alone.** A refusal costs a model call, and here there is only one right answer.
+- **Guessing that an outcome may end the run.** Only the person knows what "nothing happens" should mean, and a label the
+  model forgot looks the same as one it left out on purpose. So the step says it, `ends_on` is part of the draft, and a
+  run that ends there has no warning. The Audit's `no_path` writes it with one press for a draft made by hand.
 - **Making `start_alone` an error.** Workflows that run today could not be published any more.
 - **Joining the start when a draft is opened.** A load that changes a draft moves its stamp.
 

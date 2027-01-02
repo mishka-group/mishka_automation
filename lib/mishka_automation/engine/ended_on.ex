@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Engine.EndedOn do
   @doc """
   Whether the step `id` of a cursor's `state` ends it unseen on `outcome`, which no edge takes. An
   edge to the join of its own group loses nothing when it is not taken: the join comes either way.
+  A good outcome the step says a run may end on (`ends_on`) is an end on purpose, never an unseen one.
   """
   @spec unseen?(map(), String.t(), String.t()) :: boolean()
   def unseen?(%{steps: steps, edges: edges}, id, outcome) do
@@ -39,7 +40,7 @@ defmodule MishkaAutomation.Engine.EndedOn do
           for edge <- edges, edge.from == id, steps[edge.to]["type"] != "join", do: edge.on
 
         outcome in StepType.failures(Plugins.values(module)) or
-          outcome in StepType.unfollowed(module, step["settings"], followed)
+          outcome in StepType.unfollowed(module, step["settings"], followed, step["ends_on"])
 
       :error ->
         false

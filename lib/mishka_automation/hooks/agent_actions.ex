@@ -221,6 +221,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   signals (`Trigger :fire`, `:signal`, `:hear`, `:tick`) are the engine's and left out.
   """
 
+  alias MishkaAutomation.Builder.Abilities
+
   alias MishkaAutomation.{
     AgentTurn,
     Alert,
@@ -345,42 +347,6 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   @sign_in "the hub's sign-in records, written by the sign-in, the consent page or the agent's own registration, never on anyone's behalf"
   @download "a file for a person to download from the page; an agent reads the list it is made from"
   @line "a line written only by the action it records"
-  @builder "a window of the workflow builder's canvas over its open draft, which makes no change by itself; an agent changes the canvas through workflows.apply, which runs this form's own action"
-
-  @builder_forms [
-    MishkaAutomation.Builder.Rename,
-    MishkaAutomation.Builder.MoveStep,
-    MishkaAutomation.Builder.ValuePick,
-    MishkaAutomation.Builder.AddPipe,
-    MishkaAutomation.Builder.StepSetup,
-    MishkaAutomation.Builder.ScheduleSetup,
-    MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup,
-    MishkaAutomation.Coding.Step.SessionSetup,
-    MishkaAutomation.Builder.ConditionSetup,
-    MishkaAutomation.Builder.ScriptSetup,
-    MishkaAutomation.Builder.ScriptTry,
-    MishkaAutomation.Builder.ScriptHelpSearch,
-    MishkaAutomation.Builder.AskSetup,
-    MishkaAutomation.Builder.NotifySetup,
-    MishkaAutomation.Builder.EmailSetup,
-    MishkaAutomation.Builder.KnowledgeSetup,
-    MishkaAutomation.Builder.StepGuard,
-    MishkaAutomation.Builder.StepChecks,
-    MishkaAutomation.Builder.StepSandbox,
-    MishkaAutomation.Builder.RunLimit,
-    MishkaAutomation.Builder.WorkflowInputs,
-    MishkaAutomation.Builder.WorkflowKnowledge,
-    MishkaAutomation.Builder.GroupSetup,
-    MishkaAutomation.Builder.PipeRule,
-    MishkaAutomation.Builder.PipeSetup,
-    MishkaAutomation.Builder.RollBack,
-    MishkaAutomation.Builder.PublishNote,
-    MishkaAutomation.Builder.TryDraft,
-    MishkaAutomation.Builder.RenameWorkflow,
-    MishkaAutomation.Builder.TellOwner,
-    MishkaAutomation.Builder.CompareVersions
-  ]
-
   @picks [
     MishkaAutomation.Settings.SiteForm,
     MishkaAutomation.Decisions.DeckForm,
@@ -1034,7 +1000,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {SkillFile, [:write], "a version's file, written only by its version's write"},
           {SkillUse, :all, @engine}
         ] ++
-          for(form <- @builder_forms, do: {form, :all, @builder}) ++
+          for({form, way} <- Abilities.forms(), do: {form, :all, Abilities.said(way)}) ++
           for(form <- @picks, do: {form, :all, @pick}) ++
           for(
             form <- @checks,

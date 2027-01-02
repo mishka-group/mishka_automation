@@ -6,6 +6,21 @@
 - The assistant of the workflow editor leaves whole workflows (#446). What a change leaves is judged before it lands: the
   start is joined to the first group, a new group with no step is left out, and a pipe to a group with no step is refused
   with a sentence that says what is missing. The same holds for an agent you connect. A new step may leave its group out.
+- Fix in the Audit of a workflow names the rule that is broken and every part it is about (#451). The assistant heard the
+  sentence alone, so for a group or a pipe it asked which one.
+- A site rule that keeps only the check or the sandbox try of a workflow no longer stops the assistant: it makes the
+  change and says what it was not allowed to do. Without the right to change the draft nothing is asked, as before.
+- A page that is loaded again while the assistant works goes on with its answer, and so does a tab that only watched
+  once it has the draft. Every later change was refused.
+- The assistant of the workflow editor and an agent you connect do more of what a person does there (#451): add, change
+  and remove each start of several, copy steps and groups, order the conditions of a group, give a step the answer a
+  sandbox run takes, lower the time a run may take, rename the workflow (`workflows.rename`), and take the last change
+  back when you say so.
+- A step with answers of its own, such as the labels of Classify, says after which of them a run may end: on its Guard
+  ("A run may end here when"), or with "It may end there" in the Audit. Such a run ends well, with no warning. The
+  assistant no longer leaves a label with nothing behind it: it adds its pipe or says that the run may end there.
+- The one plain pipe out of a group says "Always" when it is chosen, and "Otherwise" only beside a condition or an answer.
+- The Audit and the Publish window no longer say "Every group has a way in and a way out" while no pipe leaves the start or a group is empty.
 - A start that no pipe leaves is marked "Starts here" on the step a run begins at, and the Audit says so, with "Join
   them".
 - A site has its own categories for its skills beside Writing, Engineering and Support (#435).

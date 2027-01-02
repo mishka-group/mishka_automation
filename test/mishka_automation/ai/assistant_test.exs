@@ -133,6 +133,33 @@ defmodule MishkaAutomation.AI.AssistantTest do
 
   defp refute_asked, do: refute_received({:ai_stand_in, _port, _seen})
 
+  # What the model was sent first for the newest message, and the names of its tools.
+  defp last_prompt(ctx),
+    do:
+      ctx
+      |> last_asked()
+      |> Map.fetch!("messages")
+      |> inspect(limit: :infinity, printable_limit: :infinity)
+
+  defp last_tools(ctx),
+    do: ctx |> last_asked() |> Map.get("tools", []) |> Enum.map_join(" ", & &1["name"])
+
+  defp last_asked(%{stand_in: %{port: port}}),
+    do: port |> heard([]) |> Enum.find(&match?(%{"messages" => [_first]}, &1))
+
+  # Every request the stand-in was sent, the newest first.
+  defp heard(port, seen) do
+    receive do
+      {:ai_stand_in, ^port, %{body: body}} -> heard(port, [body | seen])
+    after
+      0 -> seen
+    end
+  end
+
+  # What the tools told the model in the requests since the last look.
+  defp refusals(%{stand_in: %{port: port}}),
+    do: port |> heard([]) |> Enum.flat_map(&tool_results/1)
+
   defp tool_results(body) do
     for %{"role" => "user", "content" => content} when is_list(content) <- body["messages"],
         %{"type" => "tool_result"} = result <- content,
@@ -377,7 +404,7 @@ defmodule MishkaAutomation.AI.AssistantTest do
       %{body: body} = AI.assert_asked(ctx.stand_in)
 
       assert body["tools"] |> Enum.map(& &1["name"]) |> Enum.sort() ==
-               ~w(workflows-apply workflows-check workflows-read_graph workflows-step_types workflows-try)
+               ~w(workflows-apply workflows-check workflows-read_graph workflows-rename workflows-step_types workflows-try workflows-undo)
 
       sent = inspect(body["messages"], printable_limit: :infinity)
       assert sent =~ "Person: First wish"
@@ -721,6 +748,90 @@ defmodule MishkaAutomation.AI.AssistantTest do
     end
   end
 
+  describe "a tool the site keeps" do
+    test "only the try: the draft is changed all the same, and the model is told", ctx do
+      for {policy, n} <- Enum.with_index([:never, :ask, :person]) do
+        {:ok, _rule} =
+          StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of("workflows.try"), policy)
+
+        applies(ctx, [log("said_#{n}", "Say #{policy}")])
+        says(ctx, "Done.")
+
+        assert %{state: :done} = answer = asked!(ctx, "Add a step.")
+        assert changed(answer) == [~s(Added the step "Say #{policy}" to "Main".)]
+        assert last_prompt(ctx) =~ "Try the draft in the sandbox, which the person does"
+        refute last_tools(ctx) =~ "workflows-try"
+      end
+    end
+  end
+
+  describe "what it changed before" do
+    test "is taken back in one call when the person wants it, and the answer says what", ctx do
+      applies(ctx, [log("hello", "Say hello")])
+      says(ctx, "Done.")
+      asked!(ctx, "Add a step.")
+      assert step_ids(ctx.workflow) == ["hello"]
+
+      tool(ctx, "workflows-undo", %{"input" => %{"id" => ctx.workflow.id}})
+      says(ctx, "It is as it was.")
+      assert %{state: :done, step_ids: []} = answer = asked!(ctx, "No, take that back.")
+      assert changed(answer) == [~s(Took back: Added the step "Say hello" to "Main".)]
+      assert step_ids(ctx.workflow) == []
+    end
+
+    test "is not there to take back before its first change, nor in the answer that changes",
+         ctx do
+      tool(ctx, "workflows-undo", %{"input" => %{"id" => ctx.workflow.id}})
+      says(ctx, "There is nothing.")
+      assert %{changed: []} = asked!(ctx, "Take it back.")
+      assert ctx |> refusals() |> Enum.any?(&(&1 =~ "no change of yours left"))
+
+      applies(ctx, [log("hello", "Say hello")])
+      tool(ctx, "workflows-undo", %{"input" => %{"id" => ctx.workflow.id}})
+      says(ctx, "Done.")
+      asked!(ctx, "Add a step.")
+      assert step_ids(ctx.workflow) == ["hello"]
+      assert ctx |> refusals() |> Enum.any?(&(&1 =~ "changed something in this answer already"))
+    end
+
+    test "is not touched by a new name, which the answer says", ctx do
+      was = ctx.workflow.name
+      tool(ctx, "workflows-rename", %{"input" => %{"id" => ctx.workflow.id, "name" => "Greeter"}})
+      says(ctx, "Done.")
+      assert %{state: :done} = answer = asked!(ctx, "Call it Greeter.")
+      assert changed(answer) == [~s(The workflow "#{was}" is called "Greeter" now.)]
+
+      assert %{name: "Greeter"} =
+               Ash.get!(Workflow, ctx.workflow.id, action: :read_any, authorize?: false)
+    end
+  end
+
+  describe "a page that is loaded again while the answer works" do
+    test "goes on with it: what it still changes lands there", ctx do
+      applies(ctx, [log("late", "Say late")])
+      says(ctx, "Done.")
+      assert {:ok, %{run_id: run_id} = answer} = Assistant.ask(ctx.page, "Add a step.", ctx.admin)
+
+      :ok = MishkaCmsBuilder.Assistant.done(answer.ask)
+      assert :ok = Assistant.take_up(ctx.page, answer, ctx.admin)
+      drain()
+
+      assert %{state: :done} = landed = answer(ctx, run_id)
+      assert changed(landed) == [~s(Added the step "Say late" to "Main".)]
+    end
+  end
+
+  defp log(id, name) do
+    %{
+      "op" => "add_step",
+      "type" => "flow.log",
+      "group" => "main",
+      "id" => id,
+      "name" => name,
+      "settings" => %{"message" => "Hello"}
+    }
+  end
+
   describe "a draft that cannot be published" do
     @lost [
       %{"op" => "add_group", "id" => "after", "name" => "After"},
@@ -892,6 +1003,51 @@ defmodule MishkaAutomation.AI.AssistantTest do
       assert said.text == "Fix this: The name says nothing."
       assert %{"step" => "note", "name" => "Note it"} = said.about
       assert Assistant.revisions(%{kind: ctx.page.kind, id: ctx.page.id}, ctx.site.id) == 1
+    end
+
+    test "names the rule of a finding and every part it holds for to the model", ctx do
+      applies(ctx, [
+        %{"op" => "add_group", "id" => "tell", "name" => "Tell them"},
+        %{"op" => "add_step", "type" => "flow.log", "group" => "main", "id" => "one"},
+        %{"op" => "add_step", "type" => "flow.log", "group" => "tell", "id" => "two"},
+        %{"op" => "add_pipe", "from" => "main", "to" => "tell"}
+      ])
+
+      says(ctx, "Done.")
+      asked!(ctx, "Build it.")
+      {:ok, session} = DocumentSession.fetch(ctx.page.token)
+      [%{id: pipe}] = session.document.edges
+      %{id: start} = Enum.find(session.document.nodes, &(&1.type == "trigger"))
+      says(ctx, "It is fixed.")
+
+      targets = [container: "tell", edge: pipe, node: "two", node: start, node: "gone"]
+
+      wish = %{
+        text: "Fix this.",
+        node_id: "two",
+        rule: "some_rule",
+        targets: targets,
+        reason: :audit
+      }
+
+      assert :ok = AssistantTab.take(session, wish, ctx.admin)
+      drain()
+
+      told = last_prompt(ctx)
+
+      for line <- [
+            "The rule some_rule, which holds for:",
+            "- group Tell them (tell)",
+            "- pipe main → tell (#{pipe})",
+            "(two)",
+            "- start "
+          ],
+          do: assert(told =~ line)
+
+      refute told =~ "gone"
+
+      assert [_answer, %{about: %{"step" => "two", "rule" => "some_rule"}} | _before] =
+               newest(ctx)
     end
 
     test "a wish about nothing, or about a part that is gone, is about all of it", ctx do

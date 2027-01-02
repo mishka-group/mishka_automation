@@ -87,6 +87,48 @@ defmodule MishkaAutomationWeb.AI.Assistant.Open do
 
   def part(_session, _id), do: nil
 
+  @doc """
+  What a finding the editor hands on is about: its `rule`, and under `parts` every step, start, group and
+  pipe it holds for, by id and name. The first one is also its own `name`, and a step's its `step`, as
+  `part/2` says them. nil when the wish names no part of the draft and no rule.
+  """
+  @spec found(session(), map()) :: map() | nil
+  def found(%DocumentSession{document: document} = session, %{targets: targets} = wish)
+      when is_list(targets) do
+    parts = Enum.flat_map(targets, &named(document, &1))
+    step = Enum.find_value(parts, &(&1["step"] && part(session, &1["step"])))
+
+    %{
+      "rule" => wish[:rule],
+      "parts" => parts,
+      "name" => parts |> List.first(%{}) |> Map.get("name")
+    }
+    |> Map.merge(step || %{})
+    |> Map.reject(fn {_key, value} -> value in [nil, []] end)
+    |> then(&if(&1 != %{}, do: &1))
+  end
+
+  def found(session, wish), do: part(session, wish[:node_id])
+
+  defp named(document, {type, id}) do
+    case {type, Graph.get(document, id)} do
+      {_type, nil} ->
+        []
+
+      {:node, %Graph.Node{type: "trigger"} = node} ->
+        [%{"start" => id, "name" => node.label || id}]
+
+      {:node, node} ->
+        [%{"step" => id, "name" => node.label || id}]
+
+      {:container, group} ->
+        [%{"group" => id, "name" => group.label || id}]
+
+      {:edge, pipe} ->
+        [%{"pipe" => id, "name" => "#{pipe.from} → #{pipe.to}"}]
+    end
+  end
+
   # Words have no tag of their own: theirs is that of the element they stand in.
   defp tag(tree, id) do
     case Tree.get(tree, id) do

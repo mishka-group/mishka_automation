@@ -86,6 +86,16 @@ defmodule MishkaAutomation.Builder.AgentTest do
 
   defp refusal({:error, error}), do: Exception.message(error)
 
+  defp log(id, group) do
+    %{
+      "op" => "add_step",
+      "group" => group,
+      "type" => "flow.log",
+      "id" => id,
+      "settings" => %{"message" => "Hello"}
+    }
+  end
+
   describe "agents off" do
     test "every tool of the builder is refused with the sentence, and nothing changes", ctx do
       for {action, args} <- [
@@ -93,6 +103,7 @@ defmodule MishkaAutomation.Builder.AgentTest do
             {:apply,
              %{id: ctx.workflow.id, label: "x", ops: [%{"op" => "remove_step", "step" => "wait"}]}},
             {:read_problems, %{id: ctx.workflow.id}},
+            {:rename, %{id: ctx.workflow.id, name: "Theirs"}},
             {:draft, %{id: ctx.workflow.id, draft: @draft, stamp: 0}}
           ] do
         assert {:error, %Ash.Error.Forbidden{} = error} =
@@ -647,6 +658,145 @@ defmodule MishkaAutomation.Builder.AgentTest do
       refute far =~ "Did you mean"
     end
 
+    test "add_start adds a start with its trigger, set_trigger changes the one it names, remove_start takes it away",
+         ctx do
+      monday = %{"cron" => "0 9 * * 1"}
+
+      {:ok, _landed} =
+        apply!(ctx, [
+          %{
+            "op" => "add_start",
+            "id" => "weekly",
+            "name" => "Each Monday",
+            "type" => "schedule",
+            "settings" => monday
+          },
+          log("later", "weekly")
+        ])
+
+      draft = saved(ctx.workflow).draft
+
+      assert [%{"type" => "manual"}, %{"type" => "schedule", "group" => "weekly"} = weekly] =
+               draft["triggers"]
+
+      assert weekly["settings"]["cron"] == "0 9 * * 1"
+      assert %{"name" => "Each Monday"} = Enum.find(draft["groups"], &(&1["key"] == "weekly"))
+
+      {:ok, _landed} =
+        apply!(ctx, [%{"op" => "set_trigger", "start" => "weekly", "type" => "webhook"}])
+
+      assert ["manual", "webhook"] = Enum.map(saved(ctx.workflow).draft["triggers"], & &1["type"])
+
+      assert refusal(
+               apply!(ctx, [%{"op" => "set_trigger", "start" => "gone", "type" => "webhook"}])
+             ) =~ "is no start"
+
+      main = Enum.at(draft["triggers"], 0)["group"] || "main"
+
+      assert refusal(apply!(ctx, [%{"op" => "remove_start", "start" => main}])) =~
+               "main start stays"
+
+      {:ok, _landed} =
+        apply!(ctx, [
+          %{"op" => "remove_step", "step" => "later"},
+          %{"op" => "remove_start", "start" => "weekly"}
+        ])
+
+      draft = saved(ctx.workflow).draft
+      assert [%{"type" => "manual"}] = draft["triggers"]
+      refute Enum.any?(draft["groups"], &(&1["key"] == "weekly"))
+      assert step(ctx.workflow, "wait")
+    end
+
+    test "copy_parts copies a step beside it, and a group with what it holds", ctx do
+      {:ok, _landed} = apply!(ctx, [%{"op" => "copy_parts", "parts" => ["wait"]}])
+
+      steps = saved(ctx.workflow).draft["steps"]
+      assert [%{"group" => "main"}, %{"id" => copy, "group" => "main"}] = steps
+      assert step(ctx.workflow, copy)["settings"] == step(ctx.workflow, "wait")["settings"]
+
+      {:ok, _landed} = apply!(ctx, [%{"op" => "copy_parts", "parts" => ["main"]}])
+      draft = saved(ctx.workflow).draft
+      assert length(draft["groups"]) == 2
+      assert length(draft["steps"]) == 4
+
+      assert refusal(apply!(ctx, [%{"op" => "copy_parts", "parts" => ["ghost"]}])) =~
+               "There is no step ghost"
+    end
+
+    test "move_pipe puts a condition at its place in the order a run tries them", ctx do
+      pipe = fn to, value ->
+        %{
+          "op" => "add_pipe",
+          "from" => "main",
+          "to" => to,
+          "setup" => %{"value" => "input.kind", "is" => "eq", "compared_with" => value}
+        }
+      end
+
+      {:ok, _landed} =
+        apply!(ctx, [
+          %{"op" => "add_group", "id" => "one"},
+          log("a", "one"),
+          %{"op" => "add_group", "id" => "two"},
+          log("b", "two"),
+          pipe.("one", "first"),
+          pipe.("two", "second")
+        ])
+
+      {:ok, read} = agent(:read_graph, %{id: ctx.workflow.id}, ctx.admin, ctx.site.id)
+      %{id: id} = Enum.find(read.document.edges, &(&1.to == "two"))
+      to = fn -> Enum.map(saved(ctx.workflow).draft["pipes"], & &1["to"]) end
+      assert to.() == ["one", "two"]
+
+      {:ok, _landed} = apply!(ctx, [%{"op" => "move_pipe", "pipe" => id, "place" => 1}])
+      assert to.() == ["two", "one"]
+
+      assert refusal(apply!(ctx, [%{"op" => "move_pipe", "pipe" => id, "place" => 1}])) =~
+               "like that already"
+    end
+
+    test "a step gets the answer a sandbox run takes, never a run for real, and loses it again",
+         ctx do
+      answer = &%{"op" => "set_up_step", "step" => "wait", "setup" => %{"sandbox" => &1}}
+
+      {:ok, _landed} =
+        apply!(ctx, [answer.(%{"outcome" => "error", "output" => %{"why" => "late"}})])
+
+      assert %{"mode" => "answer", "outcome" => "error", "output" => %{"why" => "late"}} =
+               step(ctx.workflow, "wait")["sandbox"]
+
+      for wrong <- [%{"mode" => "run"}, %{"outcome" => "maybe"}, %{"output" => "text"}, "run"],
+          do: assert(refusal(apply!(ctx, [answer.(wrong)])) =~ "sandbox takes an outcome")
+
+      {:ok, _landed} = apply!(ctx, [answer.(nil)])
+      refute step(ctx.workflow, "wait")["sandbox"]
+    end
+
+    test "the time a run may take is lowered, never raised", ctx do
+      {:ok, _landed} = apply!(ctx, [%{"op" => "set_run_limit", "seconds" => 600}])
+      assert saved(ctx.workflow).max_run_seconds == 600
+
+      assert refusal(apply!(ctx, [%{"op" => "set_run_limit", "seconds" => 900}])) =~
+               "max_run_seconds"
+
+      assert saved(ctx.workflow).max_run_seconds == 600
+    end
+
+    test "rename gives the workflow a name and a sentence, and keeps the one that is left out",
+         ctx do
+      rename = &agent(:rename, Map.put(&1, :id, ctx.workflow.id), ctx.admin, ctx.site.id)
+
+      assert {:ok, %{name: "Morning walk"}} = rename.(%{name: "Morning walk"})
+
+      assert {:ok, %{name: "Morning walk", description: "Waits."}} =
+               rename.(%{description: "Waits."})
+
+      assert saved(ctx.workflow).name == "Morning walk"
+      assert saved(ctx.workflow).draft["meta"]["description"] == "Waits."
+      assert refusal(rename.(%{name: "Morning walk"})) =~ "changes nothing"
+    end
+
     test "undo takes the agent's own step back", ctx do
       {:ok, %{change_id: change_id}} =
         apply!(ctx, [%{"op" => "rename_step", "step" => "wait", "name" => "Wait more"}])
@@ -657,6 +807,9 @@ defmodule MishkaAutomation.Builder.AgentTest do
                agent(:undo, %{id: ctx.workflow.id, change_id: change_id}, ctx.admin, ctx.site.id)
 
       assert step(ctx.workflow, "wait")["name"] == "Wait"
+
+      assert refusal(agent(:undo, %{id: ctx.workflow.id}, ctx.admin, ctx.site.id)) =~
+               "the change_id workflows.apply answered"
     end
 
     test "check lists what stops a publish", ctx do

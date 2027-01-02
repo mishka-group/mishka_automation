@@ -61,12 +61,15 @@ defmodule MishkaAutomation.AI.Hooks.AssistantTab do
   Asks the assistant for `person` what the editor hands on: a finding of its Audit nobody has a fix for
   (`MishkaCmsBuilder.Assistant`, "A wish the editor hands on"). It is a message of the talk like one they
   wrote, with the same rules, and the tab shows the work. A builder that hands nothing on never calls it.
+
+  The model is told which finding it is and every part it holds for: the wish's `rule` and `targets`
+  (`{:node | :container | :edge, id}`), or its `node_id` alone from a builder that names no more.
   """
   @spec take(Open.session(), map(), map()) :: :ok | {:error, String.t()}
   def take(session, %{text: text} = wish, person) do
     document = Open.document(session)
 
-    case Assistant.ask(document, text, person, about: Open.part(session, wish[:node_id])) do
+    case Assistant.ask(document, text, person, about: Open.found(session, wish)) do
       {:ok, _answer} -> :ok
       {:error, :not_available} -> {:error, Assistant.missing(site(session)) || again()}
       {:error, sentence} -> {:error, sentence}

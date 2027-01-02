@@ -31,8 +31,8 @@ defmodule MishkaAutomation.AI.Assistant do
 
   ## What it may do
 
-  Its tools are five of the MCP hub's: `workflows.read_graph`, `workflows.step_types`,
-  `workflows.apply`, `workflows.check` and `workflows.try`, one try of the draft in the sandbox a
+  Its tools are seven of the MCP hub's: `workflows.read_graph`, `workflows.step_types`,
+  `workflows.apply`, `workflows.undo`, `workflows.rename`, `workflows.check` and `workflows.try`, one try of the draft in the sandbox a
   message, after which that message changes nothing more (#326). The page's ask (`MishkaCmsBuilder.Assistant`) lets this
   run, as this person, change this one draft while the page is open, and
   `MishkaAutomation.Builder.Agent` finds it only for the run the answer names. It never publishes,
@@ -124,8 +124,8 @@ defmodule MishkaAutomation.AI.Assistant do
   @words %{
     workflow: %{
       tools:
-        ~w(workflows.read_graph workflows.step_types workflows.apply workflows.check workflows.try),
-      may_miss: [],
+        ~w(workflows.read_graph workflows.step_types workflows.apply workflows.check workflows.try workflows.undo workflows.rename),
+      may_miss: ~w(workflows.check workflows.try workflows.undo workflows.rename),
       changes: "workflows.apply",
       asks?: false,
       skill: BuildingWorkflow
@@ -151,6 +151,7 @@ defmodule MishkaAutomation.AI.Assistant do
   End in one to four short sentences for the person: what it does now, and what they still have to do. When workflows.apply says "Each run waits for a person at …", say so too, never that it all happens by itself. No ids, no JSON, no headings.
   Try the draft with workflows.try only when the person asks for a try in this message, or says yes to a fix you proposed after one: then make the fix first and try once. Never after another change. Give it an input its start asks for, made up from the workflow's own fields.
   After a try say whether it worked. "written" was written down and not done, "answered" was answered by the sandbox in a person's place. When a step failed say which and why in plain words, change nothing, and let your last sentence ask whether you shall make the one fix you name.
+  When the person wants what you changed before taken back, use workflows.undo: it takes back your last answer's change. What the workflow is called and says it does is workflows.rename; name it only when the person asks.
   When you need to know something first, change nothing and let your last sentence be the question.
   """
 
@@ -160,10 +161,11 @@ defmodule MishkaAutomation.AI.Assistant do
   <<<name
   {{input.name}}
   name>>>
-  The step they have chosen on the canvas, which "this step" means, is on the next line, its name and then its id.
+  The step they have chosen on the canvas, which "this step" means, is on the next line, its name and then its id. For a finding of the Audit it is the rule it broke and every part it holds for, each with its id.
   <<<chosen
   {{input.about}}
   chosen>>>
+  What you may not do here, and why: {{input.cannot}}
 
   What was said before, the oldest first.
   <<<talk
@@ -407,8 +409,16 @@ defmodule MishkaAutomation.AI.Assistant do
 
   defp answered(%{subject: subject, person: person} = asked, token) do
     case rule(subject, person) do
-      {:ok, cannot} -> asked |> Map.put(:cannot, cannot) |> started(token)
-      {:error, sentence} -> asked |> kept(%{state: :failed, note: sentence}) |> told()
+      {:ok, missed} ->
+        asked
+        |> Map.merge(%{
+          cannot: Enum.map(missed, &cannot/1),
+          without: Enum.map(missed, &elem(&1, 0))
+        })
+        |> started(token)
+
+      {:error, sentence} ->
+        asked |> kept(%{state: :failed, note: sentence}) |> told()
     end
   end
 
@@ -439,8 +449,8 @@ defmodule MishkaAutomation.AI.Assistant do
   @doc """
   The page that calls goes on with the answer `message`, which works for `person` and was asked on a page
   that is not there any more, as after a reload: a new ask of this page stands for it, so what it still
-  changes lands here (#412). Nothing for an answer of somebody else, one whose page is still open, and the
-  workflow builder's. Called by the page, as `ask/4` is.
+  changes lands here (#412). Nothing for an answer of somebody else and one whose page is still open. A page
+  that only watches the draft may not take it up, and is told why. Called by the page, as `ask/4` is.
   """
   @spec take_up(document(), AssistantMessage.t(), map()) :: :ok | {:error, String.t()}
   def take_up(
@@ -448,12 +458,8 @@ defmodule MishkaAutomation.AI.Assistant do
         %{state: :working, person_id: person_id, ask: ask} = message,
         %{id: person_id} = person
       ) do
-    with %{asks?: true} <- words(kind),
-         {:error, _over} <-
-           Door.run(ask, :read_document, %{source: kind, id: id},
-             actor: person,
-             tenant: message.site_id
-           ),
+    with {:error, _over} <-
+           read_for(ask, kind, id, actor: person, tenant: message.site_id),
          {:ok, new_ask} <- Door.open(token, @key, person) do
       message
       |> Ash.Changeset.for_update(:take_up, %{ask: new_ask},
@@ -464,11 +470,19 @@ defmodule MishkaAutomation.AI.Assistant do
       |> taken_up()
     else
       {:error, sentence} -> {:error, sentence}
-      _stands_or_a_workflow -> :ok
+      _stands -> :ok
     end
   end
 
   def take_up(_document, _message, _person), do: :ok
+
+  # A page of the page editor and a workflow are read by actions of their own.
+  defp read_for(ask, kind, id, opts) do
+    case kind == WorkflowKind.key() do
+      true -> Door.run(ask, :read_kind, %{kind: kind, id: id}, opts)
+      false -> Door.run(ask, :read_document, %{source: kind, id: id}, opts)
+    end
+  end
 
   # An answer that ended meanwhile needs none.
   defp taken_up(_updated_or_ended), do: :ok
@@ -500,6 +514,9 @@ defmodule MishkaAutomation.AI.Assistant do
       })
 
     answers = Catalog.verdicts(caller, "all", tools)
+    # Without a card nobody would see the question, so such a tool is not handed on.
+    asking =
+      if asks?, do: [], else: for(name <- may_miss, asks?(answers[name]), do: {name, :asks})
 
     {missed, left_out} =
       answers
@@ -518,12 +535,26 @@ defmodule MishkaAutomation.AI.Assistant do
         {:error, LeftOut.said(gettext("The assistant may not change this draft."), left_out)}
 
       {_apply, []} ->
-        {:ok, Enum.map(missed, &cannot/1)}
+        {:ok, missed ++ asking}
     end
   end
 
+  defp asks?({:ok, _tool, %{cap: :ask}}), do: true
+  defp asks?(_allowed_or_kept), do: false
+
   # In the words of the person, who the model tells it to.
   defp cannot({name, why}), do: "#{without(name)}: #{because(why, name)}"
+
+  defp without("workflows.try"),
+    do: "Try the draft in the sandbox, which the person does with \"Try in the sandbox\""
+
+  defp without("workflows.check"), do: "Check the draft without a change"
+
+  defp without("workflows.undo"),
+    do: "Take back what you changed before, which the person does with \"Restore\" on that answer"
+
+  defp without("workflows.rename"),
+    do: "Name the workflow or say what it does, which the person does with a press on its title"
 
   defp without(name) do
     case name == Pictures.tool() do
@@ -533,6 +564,8 @@ defmodule MishkaAutomation.AI.Assistant do
   end
 
   defp because(:no_right, _name), do: "the person who asks has no right to it."
+
+  defp because(:asks, _name), do: "a rule of this site asks a person first."
 
   defp because(why, name),
     do: LeftOut.said("a rule of this site does not let an assistant do it.", [{name, why}])
@@ -651,8 +684,21 @@ defmodule MishkaAutomation.AI.Assistant do
   defp picked(%{"picture" => "" <> id}), do: "\n(The picture they picked is #{Pictures.mark(id)})"
   defp picked(_none), do: ""
 
+  defp about(%{"parts" => parts} = finding) do
+    Enum.join(
+      ["The rule #{finding["rule"]}, which holds for:" | Enum.map(parts, &part/1)],
+      "\n"
+    )
+  end
+
+  defp about(%{"rule" => rule}), do: "The rule #{rule}, which holds for the whole workflow."
   defp about(%{"step" => step, "name" => name}), do: "#{name} (#{step})"
   defp about(_none), do: "-"
+
+  defp part(%{"name" => name} = part) do
+    {kind, id} = part |> Map.delete("name") |> Enum.at(0)
+    "- #{kind} #{name} (#{id})"
+  end
 
   defp hidden(%{subject: subject} = asked) do
     name = plain("default", gettext_noop("The assistant on {$workflow}"), workflow: subject.name)
@@ -717,7 +763,7 @@ defmodule MishkaAutomation.AI.Assistant do
           required(:job) => String.t(),
           optional(atom()) => term()
         }) :: map()
-  def settings(%{subject: %{kind: kind, site_id: site_id}, job: job}) do
+  def settings(%{subject: %{kind: kind, site_id: site_id}, job: job} = asked) do
     words = words(kind)
 
     {:ok, settings} =
@@ -726,7 +772,7 @@ defmodule MishkaAutomation.AI.Assistant do
         prompt: words.prompt,
         instructions: words.instructions,
         skills: [words.skill.slug()],
-        tools: words.tools,
+        tools: words.tools -- (asked[:without] || []),
         # A model that thinks spends its answer on it; what a message may cost is the cap below.
         max_tokens: 16_384,
         rounds: SiteLimits.assistant_calls(site_id),

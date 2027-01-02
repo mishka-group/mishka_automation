@@ -223,7 +223,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              }
            ] = ruled(found, "empty_group")
 
-    assert [%{level: :ok}] = ruled(found, "ready_groups")
+    assert [%{level: :note}] = ruled(found, "ready_groups")
 
     split = [
       %{"from" => "collect", "to" => "decide"},
@@ -270,7 +270,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              %{container: "hollow", level: :warning}
            ] = found |> ruled("empty_group") |> Enum.sort_by(& &1.container)
 
-    assert [%{level: :ok}] = ruled(found, "ready_groups")
+    assert [%{level: :note}] = ruled(found, "ready_groups")
 
     split = [
       %{"from" => "collect", "to" => "decide"},
@@ -776,6 +776,22 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
         assert message =~ "Work has no path for when #{endings}: a run that ends there"
       end
+    end
+
+    test "may be an end: the fix writes it on the step, and the finding is gone", ctx do
+      search = typed("work", "knowledge.search", %{"query" => "Refunds"})
+      say = typed("say", "flow.log", %{"message" => "Done"})
+      doc = [search, say] |> with_steps([hd(@draft["groups"])], []) |> document()
+
+      assert [%{fixes: [%{fix: "ends", label: "It may end there"}]}] =
+               ruled(Audit.findings(doc, ctx(ctx)), "no_path")
+
+      assert {:ops, [%{kind: :set_data, id: "work", path: ["ends_on"], value: [_one]}] = ops, _} =
+               Audit.fix("no_path", "ends", [{:node, "work"}], doc, ctx(ctx))
+
+      ended = applied(doc, ops)
+      assert ruled(Audit.findings(ended, ctx(ctx)), "no_path") == []
+      assert %{"ends_on" => [_named]} = hd(Document.to_draft(ended)["steps"])
     end
 
     test "is none on a last step, one that chooses a path, or one that asks", ctx do
@@ -2619,11 +2635,18 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
       assert found.detail =~ "A run begins at Collect all the same"
 
+      # The card of what a publish needs, and the note of where a run ends, say the same.
+      rows = Audit.findings(doc, ctx(ctx))
+      assert [%{level: :note, message: said}] = ruled(rows, "ready_groups")
+      assert said =~ "no way in or out yet"
+      refute Enum.any?(ruled(rows, "no_way_out"), &(&1.container == "start"))
+
       assert {:ops, [%{kind: :add_edge, item: %{"from" => "start", "to" => "collect"}}] = ops, _} =
                Audit.fix("start_alone", "join", [{:container, "start"}], doc, ctx(ctx))
 
       joined = applied(doc, ops)
       assert ruled(Audit.findings(joined, ctx(ctx)), "start_alone") == []
+      assert [%{level: :ok}] = ruled(Audit.findings(joined, ctx(ctx)), "ready_groups")
       assert Document.marks(doc, %{}) != Document.marks(joined, %{})
 
       assert {:error, _fixed_already} =

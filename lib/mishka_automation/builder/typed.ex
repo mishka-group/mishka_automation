@@ -682,7 +682,7 @@ defmodule MishkaAutomation.Builder.Typed do
   def ops(MishkaAutomation.Builder.StepGuard, id, values, _defaults) do
     typed(id, ["timeout_seconds"], values["timeout_seconds"], &number/1) ++
       typed(id, ["retry", "max_attempts"], values["attempts"], &number/1) ++
-      fallback(id, values) ++ review(id, values)
+      fallback(id, values) ++ review(id, values) ++ ends_on(id, values)
   end
 
   def ops(StepChecks, id, values, defaults) do
@@ -1323,6 +1323,12 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   defp review(_id, _values), do: []
+
+  # The empty text a form sends for a list with nothing picked is none.
+  defp ends_on(id, %{"ends_on" => picked}),
+    do: put(id, ["ends_on"], picked |> List.wrap() |> Enum.reject(&(&1 in [nil, ""])))
+
+  defp ends_on(_id, _values), do: []
 
   defp fallback(id, %{"fallback" => typed}),
     do: [%{"kind" => "set_data", "id" => id, "path" => ["fallback"], "value" => blank(typed)}]

@@ -704,8 +704,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   model, or the hub's door as the run's person on the run's site (`asked:`
   when a person approved it). A read that a try of the same eval case made before is answered as it was then. A write in a sandbox try is not run, but for the calls the
   site's assistant is there for (`MishkaAutomation.AI.Assistant`), in the run of an answer that is still
-  working, which the builder holds to what it was asked about: on a workflow `workflows.apply` and
-  `workflows.try`, itself a sandbox run, and in the page editor `builder:document:apply` and what a person
+  working, which the builder holds to what it was asked about: on a workflow `workflows.apply`,
+  `workflows.undo`, `workflows.rename` and `workflows.try`, itself a sandbox run, and in the page editor `builder:document:apply` and what a person
   said yes to (`MishkaAutomation.AI.Assistant.Card`).
   """
   @spec run(plan(), map(), map()) :: {:ok, String.t()} | {:error, String.t()}
@@ -750,7 +750,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     {:error, error(sentence)}
   end
 
-  @on_a_workflow ["workflows.apply", "workflows.try"]
+  @on_a_workflow ["workflows.apply", "workflows.try", "workflows.undo", "workflows.rename"]
   @on_a_document ["builder:document:apply"]
 
   defp answers?(%{about: %{run_id: run_id, site_id: site_id}}, %{name: name})

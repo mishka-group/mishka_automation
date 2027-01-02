@@ -84,11 +84,49 @@ defmodule MishkaAutomation.Builder.Changed do
   def words(%{op: "remove_pipe"} = op, before, _after_it),
     do: said(gettext_noop(~s(Removed the pipe from "{$from}" to "{$to}".)), ends(before, op.pipe))
 
-  def words(%{op: "set_trigger"}, _before, after_it) do
-    said(gettext_noop("It now starts so: {$start}."),
-      start: after_it |> node(TriggerPart.main_id()) |> start()
+  def words(%{op: "copy_parts"} = op, before, _after_it) do
+    said(gettext_noop("Copied {$parts}."),
+      parts: Enum.map_join(op.parts, ", ", &~s("#{copied(before, &1)}"))
     )
   end
+
+  def words(%{op: "move_pipe"} = op, before, _after_it) do
+    said(
+      gettext_noop(~s(The pipe from "{$from}" to "{$to}" is tried as number {$place} now.)),
+      [place: op.place] ++ ends(before, op.pipe)
+    )
+  end
+
+  def words(%{op: "set_trigger", start: "" <> id}, _before, after_it) do
+    trigger = trigger_of(after_it, id)
+
+    case Helpers.field(trigger, :id) == TriggerPart.main_id() do
+      true ->
+        main_start(trigger)
+
+      false ->
+        other_start(gettext_noop(~s("{$group}" now starts so: {$start}.)), trigger, after_it)
+    end
+  end
+
+  def words(%{op: "set_trigger"}, _before, after_it),
+    do: after_it |> node(TriggerPart.main_id()) |> main_start()
+
+  def words(%{op: "add_start"}, before, after_it) do
+    trigger = added(before.nodes, after_it.nodes)
+    other_start(gettext_noop(~s(Added the start "{$group}": {$start}.)), trigger, after_it)
+  end
+
+  def words(%{op: "remove_start"} = op, before, _after_it) do
+    trigger = trigger_of(before, op.start)
+
+    said(gettext_noop(~s(Removed the start "{$group}".)),
+      group: group(before, Helpers.field(trigger, :container))
+    )
+  end
+
+  def words(%{op: "set_run_limit"} = op, _before, _after_it),
+    do: said(gettext_noop("A run may take at most {$seconds} seconds now."), seconds: op.seconds)
 
   def words(%{op: "set_inputs"} = op, _before, _after_it) do
     case for(%{} = row <- op.fields, name = Shapes.to_data(row)["name"], do: name) do
@@ -117,7 +155,24 @@ defmodule MishkaAutomation.Builder.Changed do
   def part(%{op: "add_pipe"}, before, after_it),
     do: new("pipe", added(before.edges, after_it.edges))
 
+  def part(%{op: "set_trigger", start: "" <> id}, _before, after_it),
+    do: %{"step" => after_it |> trigger_of(id) |> Helpers.field(:id)}
+
   def part(%{op: "set_trigger"}, _before, _after_it), do: %{"step" => TriggerPart.main_id()}
+
+  def part(%{op: "add_start"}, before, after_it),
+    do: new("step", added(before.nodes, after_it.nodes))
+
+  def part(%{op: "remove_start", start: id}, before, _after_it),
+    do: %{"gone" => before |> trigger_of(id) |> Helpers.field(:id)}
+
+  def part(%{op: "copy_parts"}, before, after_it) do
+    case added(before.containers, after_it.containers) do
+      nil -> new("step", added(before.nodes, after_it.nodes))
+      group -> new("group", group)
+    end
+  end
+
   def part(%{op: "remove_step", step: id}, _before, _after_it), do: %{"gone" => id}
   def part(%{op: "remove_group", group: id}, _before, _after_it), do: %{"gone" => id}
   def part(%{op: "remove_pipe", pipe: id}, _before, _after_it), do: %{"gone" => id}
@@ -158,6 +213,32 @@ defmodule MishkaAutomation.Builder.Changed do
 
   defp renamed(from, to),
     do: said(gettext_noop(~s(Renamed "{$from}" to "{$to}".)), from: from, to: to)
+
+  defp main_start(trigger),
+    do: said(gettext_noop("It now starts so: {$start}."), start: start(trigger))
+
+  defp other_start(sentence, trigger, document),
+    do:
+      said(sentence,
+        group: group(document, Helpers.field(trigger, :container)),
+        start: start(trigger)
+      )
+
+  # The trigger a start is named by: its own id, or the id of its group.
+  defp trigger_of(document, id) do
+    Enum.find(
+      document.nodes,
+      &(TriggerPart.trigger?(Shapes.to_data(&1)) and
+          id in [Helpers.field(&1, :id), Helpers.field(&1, :container)])
+    )
+  end
+
+  defp copied(document, id) do
+    case node(document, id) do
+      nil -> group(document, id)
+      node -> name(node)
+    end
+  end
 
   defp start(nil), do: TriggerPart.label(nil)
 

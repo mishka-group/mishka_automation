@@ -73,6 +73,14 @@ id and never the words (`MishkaAutomation.Hub.AskedCard`).
   When `apply` touched a filter over a read of the site, `finds` in its answer says how many records it
   keeps now, as the caller may read them: `{"step": "pick", "keeps": 0, "of": 124, "fields": {"excerpt":
   {"empty": 120, "filled": 4}}, "said": "…"}`.
+  Its ops do what a person does on the canvas (`MishkaAutomation.Builder.Abilities` lists each form with its op):
+  beside steps, groups and pipes they copy parts (`copy_parts`), order the conditions of a group (`move_pipe`),
+  add, change and remove a start of several (`add_start`, `set_trigger` with `start`, `remove_start`), give a step
+  the answer a sandbox run takes (`set_up_step` with `setup.sandbox`) and lower the time a run may take
+  (`set_run_limit`).
+- **`workflows.undo`** `{"id": "…", "change_id": "…"}` takes back the agent's own newest change, and
+  **`workflows.rename`** `{"id": "…", "name": "…", "description": "…"}` changes what the workflow is called and the
+  sentence of what it does, at once; leave out the one that stays.
 - **`workflows.try`** tries the draft in the sandbox and waits for its end: the run's `state` and, for each
   step, whether it is `done`, `written` down and not done, `answered` by the sandbox in a person's place,
   `failed` with why, still `waits`, or was `skipped`. A draft with a step set to run for real is refused: a

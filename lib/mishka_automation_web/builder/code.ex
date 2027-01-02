@@ -905,7 +905,8 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
     data_ops =
       for key <-
-            ~w(settings timeout_seconds retry note sandbox fallback review) ++ OwnWords.keys(),
+            ~w(settings timeout_seconds retry note sandbox fallback review ends_on) ++
+              OwnWords.keys(),
           Map.get(data, key) != Map.get(current, key),
           do: %{"kind" => "set_data", "id" => id, "path" => [key], "value" => Map.get(data, key)}
 

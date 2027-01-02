@@ -906,12 +906,14 @@ the design; the parts:
   `no_tools` and `refused` (the budget gate). In a sandbox run only read tools run, and nothing asks.
 - **No outcome ends a run unseen.** A step whose outcome no path follows ends its run. When that
   outcome is one of its type's `failures`, or steps after it did not run for it
-  (`StepType.unfollowed/3`), the run's `ended_on` keeps it, and the
+  (`StepType.unfollowed/4`), the run's `ended_on` keeps it, and the
   engine writes the run's `warned`: every page, filter, file and share calls it "Finished with a
   warning" (`shown_state` `:warned`), never finished well, and its banner says why the step ended so (`c:StepType.ended_text/2`: "The agent stopped at
   its cap on rounds.", "The model's answer did not fit: city is needed.") and how many steps did not run. The Audit warns of it before (`no_path`, on
   any step type but one that chooses a path or asks a person); a last step, of a run or of a
-  branch, needs no path. A branch of a group that ends so warns the run too (`Engine.EndedOn`): the
+  branch, needs no path. Nor does a good outcome its step names in `ends_on` ("A run may end here when", on its
+  Guard, or the Audit's "It may end there"): the run ends well there. One of the type's `failures` warns the run
+  all the same. A branch of a group that ends so warns the run too (`Engine.EndedOn`): the
   banner names each branch of a together group, or of a loop's items a count and the first three,
   and the group's steps in the lane say it.
 - **A prompt with nothing from the run in it** (`ai_not_given`): the Audit warns on a step that reads
@@ -1363,7 +1365,7 @@ A person says what they want about a workflow, and one message changes its draft
   project of the workflow, so its cost counts there. With no model, or the step off:
   `{:error, :not_available}`, and nothing is kept.
 - **Its tools** are `workflows.read_graph`, `workflows.step_types`, `workflows.apply`,
-  `workflows.check` and `workflows.try`. It never publishes, starts a real run, raises a level or a limit, reads a secret,
+  `workflows.undo`, `workflows.rename`, `workflows.check` and `workflows.try`. It never publishes, starts a real run, raises a level or a limit, reads a secret,
   makes a connection or touches another workflow.
 - **Its limits**: 12 model calls and 0.30 US dollars unless the site sets them (Settings, Limits; never
   more than 20 calls), 20 tool calls, 3 minutes, and each answer at most 16,384 tokens, since a small
@@ -1374,6 +1376,19 @@ A person says what they want about a workflow, and one message changes its draft
 - **Only the page that holds the draft asks** (`Builder.Door.holds/1`, called in the page's own process): a
   page that watches, looks at a version or runs a preview gets the reason in one sentence, before anything
   is kept or a model is asked; so does the Audit's Fix.
+- **What the editor can, it can** (`Builder.Abilities`, #451): one list names every form, canvas op and menu of the
+  editor with the op or the tool that does the same, or why only a person does it. `builder/abilities_test.exs` fails
+  on a form nobody named there, and the hub reads its reasons from the same list (`Hooks.AgentActions`).
+- **It takes back what it changed before** (`workflows.undo` with no `change_id`): the last answer whose changes still
+  stand, all its undo steps, newest first. Not in an answer that changed something itself, and not once somebody
+  changed the draft after it.
+- **Fix in the Audit** sends the finding's rule and every part it holds for (`ask/4`'s `finding`): the prompt names each
+  step, group, pipe and start by its name and id, however many there are, so nothing is asked back about which one.
+- **A tool the site keeps** (`may_miss`: `workflows.check`, `workflows.try`) is left out, and the assistant is told why
+  (`cannot` in its prompt). One it cannot work without, or `workflows.apply` where a rule asks a person first, refuses
+  the message before a model is asked.
+- **A page loaded again** in the middle of an answer takes it up (`take_up/3`): a new ask of the same person for the
+  same draft, so what comes later lands there. A tab that only watched takes it up once it holds the draft.
 - **One message at a time** for a workflow. `Assistant.stop/2` ends the answer that works,
   `Assistant.clear/2` the talk. What looks like a key in a message is hidden before it is kept or sent.
 - **How it builds** is the skill `building-a-workflow`; a site's own skill of that name takes its place.
@@ -1396,8 +1411,10 @@ A person says what they want about a workflow, and one message changes its draft
   before any of it lands, for an outside agent too. A start that stands alone is joined to the one group nothing leads
   to, and a new group with no step is left out; the answer names both under `mended`, and they are part of the same
   undo step. A pipe to a new group with no step refuses the call. Two groups nothing leads to land as the Audit's
-  `unreached`, since one more pipe mends them, and the start is joined once one is left. `left` names what the person
-  should hear: an outcome that leads nowhere, a step that reads a whole webhook call. Only what the call brought
+  `unreached`, since one more pipe mends them, and the start is joined once one is left. A step one of whose own
+  outcomes leads on and another nowhere refuses the call too: a pipe for it, one of kind `always`, or the step's
+  `ends_on` says what the person wants then. `left` names what the person should hear: a step that reads a whole
+  webhook call. Only what the call brought
   about counts, never a fault the draft had before.
 - **It says when a run waits**: something that starts by itself waits for a person at each step its
   level holds, every time: all of them at level 1, what reaches outside at level 2. The Audit's note `waits_each_time` says so with the way to change it, and an answer

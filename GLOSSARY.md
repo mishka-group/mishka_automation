@@ -1344,15 +1344,15 @@ An agent changing a workflow's draft in the builder a person has open (#204, ADR
 a person has turned agents on in the workflow's Assistant tab, through the builder's own session,
 so everyone with it open sees the change land as one undo step whose History row names the agent.
 Its tools are `workflows.read_graph`, `workflows.apply` (workflow ops, each checked by the canvas
-form a person uses, with a dry run), `workflows.undo`, `workflows.check` and `workflows.draft` (a
-whole draft over the `stamp` it read). It never raises a level or a limit, and never publishes.
+form a person uses, with a dry run), `workflows.undo`, `workflows.rename`, `workflows.check` and
+`workflows.draft` (a whole draft over the `stamp` it read). It never raises a level or a limit, and never publishes.
 _Avoid_: AI editing, copilot
 
 **Workflow op**:
 One change `workflows.apply` takes (`MishkaAutomation.Builder.AgentOp`): `add_step`,
 `set_up_step`, `rename_step`, `move_step`, `remove_step`, `add_group`, `set_up_group`,
-`rename_group`, `remove_group`, `add_pipe`, `set_up_pipe`, `remove_pipe`, `set_trigger`,
-`set_inputs`. It names steps, groups and pipes by their ids and becomes the builder's graph ops.
+`rename_group`, `remove_group`, `add_pipe`, `set_up_pipe`, `remove_pipe`, `copy_parts`,
+`move_pipe`, `set_trigger`, `add_start`, `remove_start`, `set_inputs`, `set_run_limit`. It names steps, groups and pipes by their ids and becomes the builder's graph ops.
 _Avoid_: graph op (that is the builder's own, `MishkaCmsBuilder.Graph.Op`), command
 
 **Agent sign-in**:
@@ -1927,6 +1927,16 @@ _Avoid_: copilot, chatbot, AI agent
 The draft all ops of one call leave together (`MishkaAutomation.Builder.Whole`). What has one right answer is
 **mended** and named in the call's answer; what the person should still hear is **left**.
 _Avoid_: repaired, auto-fixed
+
+**An end on purpose** (`ends_on`):
+The outcomes of its own a step names as ones a run may end on, with no pipe for them. The run ends well there, with no
+warning.
+_Avoid_: terminal outcome, stop label
+
+**Abilities** (of an AI in the editor):
+What a person can do to a workflow in its editor, each with the op or the tool an AI does the same with, or the reason
+why only a person does it (`MishkaAutomation.Builder.Abilities`).
+_Avoid_: capabilities, feature matrix
 
 **Start that stands alone**:
 A start whose group holds no step and no pipe leaves it, while other groups hold steps. A run begins at the first of

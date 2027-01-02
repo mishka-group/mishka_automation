@@ -56,7 +56,7 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   alias Ash.Error.Action.InvalidArgument
   alias MishkaAutomation.AssistantMessage
   alias MishkaAutomation.Builder.{AgentOp, AnswerFix, Changed, Door, Finds, Publishing}
-  alias MishkaAutomation.Builder.{Refused, Room, Trial, Whole}
+  alias MishkaAutomation.Builder.{Refused, RenameWorkflow, Room, Trial, Whole}
   alias MishkaAutomation.Hub.Error
   alias MishkaAutomation.People
   alias MishkaAutomation.Shapes
@@ -105,8 +105,8 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
       nil ->
         {:ok, call}
 
-      %{state: :working, document_id: ^id} = answer when step in [:read, :apply, :check, :try] ->
-        case step in [:apply, :try] and is_map(answer.trial) do
+      %{state: :working, document_id: ^id} = answer ->
+        case step not in [:read, :check] and is_map(answer.trial) do
           true -> invalid(:id, tried_already())
           false -> {:ok, %{call | answer: answer}}
         end
@@ -179,8 +179,47 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     end
   end
 
-  defp step(:undo, %{id: id, change_id: change_id}, call),
+  defp step(:undo, %{change_id: nil}, %{answer: nil}) do
+    invalid(
+      :change_id,
+      plain("default", gettext_noop("is required: the change_id workflows.apply answered."), [])
+    )
+  end
+
+  defp step(:undo, %{id: id, change_id: change_id}, %{answer: nil} = call),
     do: builder(:undo, %{id: id, step_id: change_id}, call)
+
+  # For the person the assistant takes back what its last answer changed, as their own Restore does.
+  defp step(:undo, %{id: id}, %{answer: answer} = call) do
+    with {:ok, before} <- to_take_back(answer),
+         {:ok, undone} <- taken_back(Enum.reverse(before.step_ids), id, call) do
+      said =
+        plain("default", gettext_noop("Took back: {$changes}"),
+          changes: Enum.join(before.changed, " ")
+        )
+
+      landed(answer, [said], [%{}], nil)
+      AssistantMessage.stands([before.id], answer.site_id, true)
+      {:ok, undone |> Map.delete(:undone) |> Map.put(:took_back, before.changed)}
+    end
+  end
+
+  defp step(:rename, %{id: id} = args, call) do
+    with {:ok, _read} <- builder(:read_kind, %{id: id}, call),
+         {:ok, workflow} <- Publishing.workflow(id, call.actor),
+         {:ok, wanted} <- other_words(args, workflow),
+         {:ok, renamed} <- called(wanted, call) do
+      if call.answer do
+        {lines, parts} = workflow |> called_words(wanted) |> Enum.unzip()
+        landed(call.answer, lines, parts, nil)
+      end
+
+      {:ok, %{name: renamed.name, description: renamed.description}}
+    else
+      {:error, sentence} when is_binary(sentence) -> invalid(:id, sentence)
+      {:error, error} -> {:error, error}
+    end
+  end
 
   defp step(:check, %{id: id}, call), do: builder(:check, %{id: id}, call)
 
@@ -213,6 +252,97 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
            ) do
       {:ok, left_out(landed, draft, whole)}
     end
+  end
+
+  defp to_take_back(%{changed: [_one | _more]}) do
+    invalid(
+      :id,
+      plain(
+        "default",
+        gettext_noop(
+          "You changed something in this answer already, so change it again instead of taking it back."
+        ),
+        []
+      )
+    )
+  end
+
+  defp to_take_back(answer) do
+    case AssistantMessage.last_change(answer) do
+      nil ->
+        invalid(
+          :id,
+          plain("default", gettext_noop("There is no change of yours left to take back."), [])
+        )
+
+      before ->
+        {:ok, before}
+    end
+  end
+
+  # The newest of its undo steps first: each is the last one the builder has by then.
+  defp taken_back(step_ids, id, call) do
+    Enum.reduce_while(step_ids, nil, fn step_id, _before ->
+      case builder(:undo, %{id: id, step_id: step_id}, call) do
+        {:ok, undone} -> {:cont, {:ok, undone}}
+        refused -> {:halt, refused}
+      end
+    end)
+  end
+
+  # What the workflow is called and does now, with what the call says instead.
+  defp other_words(args, workflow) do
+    now = %{
+      workflow_id: workflow.id,
+      name: workflow.name,
+      description: get_in(workflow.draft, ["meta", "description"])
+    }
+
+    case Map.merge(
+           now,
+           args |> Map.take([:name, :description]) |> Map.reject(&is_nil(elem(&1, 1)))
+         ) do
+      ^now ->
+        invalid(
+          :name,
+          plain(
+            "default",
+            gettext_noop("The workflow is called so already: this changes nothing."),
+            []
+          )
+        )
+
+      wanted ->
+        {:ok, wanted}
+    end
+  end
+
+  defp called(wanted, call) do
+    RenameWorkflow
+    |> Ash.Changeset.for_create(:rename, wanted, actor: call.actor, tenant: call.tenant)
+    |> Ash.create()
+  end
+
+  defp called_words(was, %{name: name, description: description}) do
+    called =
+      if name != was.name do
+        said =
+          plain("default", gettext_noop(~s(The workflow "{$was}" is called "{$name}" now.)),
+            was: was.name,
+            name: name
+          )
+
+        {said, %{"called" => name}}
+      end
+
+    does =
+      if description != get_in(was.draft, ["meta", "description"]) do
+        {plain("default", gettext_noop(~s(What it does says now: "{$words}".)),
+           words: description
+         ), %{}}
+      end
+
+    Enum.reject([called, does], &is_nil/1)
   end
 
   # How long a run may take is the workflow's own setting, which its Settings tab changes without
@@ -268,16 +398,23 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   defp noted(nil, _made, _finds, _landed), do: :ok
 
   defp noted(answer, made, finds, landed) do
+    parts =
+      Enum.map(made, &Changed.part(&1.op, &1.before, &1.after)) ++
+        Enum.map(finds, &%{"step" => &1.step, "finds" => true})
+
+    landed(
+      answer,
+      Enum.map(made, &words/1) ++ Enum.map(finds, & &1.said),
+      parts,
+      landed[:step_id]
+    )
+  end
+
+  defp landed(answer, changed, parts, step_id) do
     answer
     |> Ash.Changeset.for_update(
       :landed,
-      %{
-        changed: Enum.map(made, &words/1) ++ Enum.map(finds, & &1.said),
-        parts:
-          Enum.map(made, &Changed.part(&1.op, &1.before, &1.after)) ++
-            Enum.map(finds, &%{"step" => &1.step, "finds" => true}),
-        step_id: landed[:step_id]
-      },
+      %{changed: changed, parts: parts, step_id: step_id},
       tenant: answer.site_id,
       authorize?: false
     )
@@ -521,8 +658,9 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   defp named(%{} = raw) do
     setup = given(raw, :setup)
 
-    for(key <- [:step, :group, :after, :from, :to, :pipe], do: given(raw, key))
+    for(key <- [:step, :group, :after, :from, :to, :pipe, :start], do: given(raw, key))
     |> Kernel.++([if(is_map(setup), do: given(setup, :parent))])
+    |> Kernel.++(raw |> given(:parts) |> List.wrap())
     |> Enum.reject(&is_nil/1)
   end
 

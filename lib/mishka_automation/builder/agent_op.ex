@@ -13,8 +13,8 @@ defmodule MishkaAutomation.Builder.AgentOp do
 
   | `op` | Needs | Takes | Made by |
   |---|---|---|---|
-  | `add_step` | `type` | `group`, `id`, `name`, `settings`, `after` | the library's `MishkaAutomationWeb.Builder.Document.new_node/3`, `settings` built with the type's settings |
-  | `set_up_step` | `step` | `settings`, `setup` | the type's settings (`MishkaAutomation.Workflow.Definition.build_step/1`); `setup` is the Guard (`MishkaAutomation.Builder.StepGuard`: `timeout_seconds`, `attempts`, `fallback`, `review`) |
+  | `add_step` | `type` | `group`, `id`, `name`, `settings`, `after`, `ends_on` | the library's `MishkaAutomationWeb.Builder.Document.new_node/3`, `settings` built with the type's settings |
+  | `set_up_step` | `step` | `settings`, `setup`, `ends_on` | the type's settings (`MishkaAutomation.Workflow.Definition.build_step/1`); `setup` is the Guard (`MishkaAutomation.Builder.StepGuard`: `timeout_seconds`, `attempts`, `fallback`, `review`), its `checks` and its `sandbox` answer |
   | `rename_step` | `step`, `name` | | `MishkaAutomation.Builder.Rename` |
   | `move_step` | `step`, `group` | `after` | `MishkaAutomation.Builder.MoveStep` |
   | `remove_step` | `step` | | the canvas's delete |
@@ -25,8 +25,13 @@ defmodule MishkaAutomation.Builder.AgentOp do
   | `add_pipe` | `from`, `to` | `kind`, `name`, `setup` | `MishkaAutomation.Builder.AddPipe` (`value`, `path`, `is`, `compared_with`; a loop's `rounds`, `while`, `script`); with a `kind` the pipe of that kind, as `set_up_pipe` makes it (`always` follows with no condition, `success` and `failure` an outcome, `on`) |
   | `set_up_pipe` | `pipe`, `kind` | `name`, `setup` | the Pipe tab (`MishkaAutomationWeb.Builder.Document.convert/5`, the kind's own `apply/3`) |
   | `remove_pipe` | `pipe` | | the canvas's delete |
-  | `set_trigger` | `type` | `settings` | the library's Triggers (`MishkaAutomationWeb.Builder.TriggerPart.set/3`), `settings` built with the trigger's settings |
+  | `copy_parts` | `parts` | `group` | the canvas's Duplicate (`MishkaCmsBuilder.Graph.Clipboard`): steps beside the first of them, or in `group`; a group with all it holds |
+  | `move_pipe` | `pipe`, `place` | | the order a run tries the conditions of one group in (`MishkaAutomationWeb.Builder.Document.place_path/3`), 1 first |
+  | `set_trigger` | `type` | `settings`, `start` | the library's Triggers (`MishkaAutomationWeb.Builder.TriggerPart.set/3`), `settings` built with the trigger's settings; `start` names another start than the main one, by its group |
+  | `add_start` | `type` | `id`, `name`, `settings` | the library's "Add another start", then `set_trigger`; `id` and `name` are its group's |
+  | `remove_start` | `start` | | the start's own Remove; the main one stays |
   | `set_inputs` | `fields` | | `MishkaAutomation.Builder.WorkflowInputs`, the shape checked by `MishkaAutomation.Schema.builder/1` |
+  | `set_run_limit` | `seconds` | | `MishkaAutomation.Builder.RunLimit`, lowered only |
 
   `after` names the step or the inner group a new or moved step runs just after, in the group it goes
   to; without it the step goes last. A new step that names no group goes to the one of its `after`, or to
@@ -49,19 +54,20 @@ defmodule MishkaAutomation.Builder.AgentOp do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Builder.{AddPipe, Edits, GroupSetup, MoveStep, Rename, StepGuard, Typed}
-  alias MishkaAutomation.Builder.WorkflowInputs
+  alias MishkaAutomation.Builder.{RunLimit, StepSandbox, WorkflowInputs}
   alias MishkaAutomation.Evals.Packs
-  alias MishkaAutomation.{Plugins, Shapes}
+  alias MishkaAutomation.{Plugins, Shapes, StepType}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.{Condition, ForEach}
   alias MishkaAutomation.Workflow.{Answerers, Definition, Draft}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
   alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Clipboard
   alias MishkaCmsBuilder.Graph.Op, as: GraphOp
 
   @takes %{
-    "add_step" => {~w(type), ~w(group id name settings after)},
-    "set_up_step" => {~w(step), ~w(settings setup)},
+    "add_step" => {~w(type), ~w(group id name settings after ends_on)},
+    "set_up_step" => {~w(step), ~w(settings setup ends_on)},
     "rename_step" => {~w(step name), []},
     "move_step" => {~w(step group), ~w(after)},
     "remove_step" => {~w(step), []},
@@ -72,8 +78,13 @@ defmodule MishkaAutomation.Builder.AgentOp do
     "add_pipe" => {~w(from to), ~w(kind name setup)},
     "set_up_pipe" => {~w(pipe kind), ~w(name setup)},
     "remove_pipe" => {~w(pipe), []},
-    "set_trigger" => {~w(type), ~w(settings)},
-    "set_inputs" => {~w(fields), []}
+    "copy_parts" => {~w(parts), ~w(group)},
+    "move_pipe" => {~w(pipe place), []},
+    "set_trigger" => {~w(type), ~w(settings start)},
+    "add_start" => {~w(type), ~w(id name settings)},
+    "remove_start" => {~w(start), []},
+    "set_inputs" => {~w(fields), []},
+    "set_run_limit" => {~w(seconds), []}
   }
 
   # The most letters the canvas's own forms take (`Rename`, `AddPipe`).
@@ -83,14 +94,15 @@ defmodule MishkaAutomation.Builder.AgentOp do
     "add_group" => 24,
     "rename_group" => 24,
     "add_pipe" => 28,
-    "set_up_pipe" => 28
+    "set_up_pipe" => 28,
+    "add_start" => 24
   }
 
   guardedstruct authorized_fields: true, main_validator: {__MODULE__, :fits} do
     field :op, String.t(),
       enforce: true,
       derives:
-        "sanitize(trim) validate(enum=String[add_step::set_up_step::rename_step::move_step::remove_step::add_group::set_up_group::rename_group::remove_group::add_pipe::set_up_pipe::remove_pipe::set_trigger::set_inputs])"
+        "sanitize(trim) validate(enum=String[add_step::set_up_step::rename_step::move_step::remove_step::add_group::set_up_group::rename_group::remove_group::add_pipe::set_up_pipe::remove_pipe::copy_parts::move_pipe::set_trigger::add_start::remove_start::set_inputs::set_run_limit])"
 
     field :step, String.t(), derives: "validate(string, not_empty, max_len=80)"
     field :group, String.t(), derives: "validate(string, not_empty, max_len=80)"
@@ -105,6 +117,11 @@ defmodule MishkaAutomation.Builder.AgentOp do
     field :settings, map(), derives: "validate(map)"
     field :setup, map(), derives: "validate(map)"
     field :fields, list(), derives: "validate(list, max_len=100)"
+    field :ends_on, list(), derives: "validate(list, max_len=50)"
+    field :start, String.t(), derives: "validate(string, not_empty, max_len=80)"
+    field :parts, list(), derives: "validate(list, not_empty, max_len=50, each=[string])"
+    field :place, integer(), derives: "validate(integer, min_len=1)"
+    field :seconds, integer(), derives: "validate(integer, min_len=1, max_len=2592000)"
   end
 
   @doc """
@@ -139,7 +156,9 @@ defmodule MishkaAutomation.Builder.AgentOp do
           "when a person looks at it: level (as the workflow's), before, result or error",
         "checks" =>
           "what its output has to pass, a list of check, options and when_fails (hold, ask or note), in place of those it has; a path is output.<name>. The checks: " <>
-            checks_offered()
+            checks_offered(),
+        "sandbox" =>
+          "what a sandbox run takes as its answer: outcome, one of its type's or error, and output, a map; null for the usual"
       }
     }
 
@@ -290,17 +309,20 @@ defmodule MishkaAutomation.Builder.AgentOp do
          {:ok, item} <- new_step(op, document, ctx),
          {:ok, item} <- named(item, fitting(op), "step"),
          {:ok, item} <- settled(item, op.settings, document),
+         {:ok, ends} <- ends_ops(item, item["data"]["settings"], op.ends_on),
          {:ok, at} <- slot(document, group, op.after, nil) do
-      {:ok, [Map.merge(%{"kind" => "add_node", "item" => item, "container" => group}, at)]}
+      {:ok, [Map.merge(%{"kind" => "add_node", "item" => item, "container" => group}, at) | ends]}
     end
   end
 
   def graph_ops(%{op: "set_up_step"} = op, document, _ctx) do
     with {:ok, node} <- step(document, op.step),
-         :ok <- given(op.settings || op.setup, :settings),
+         :ok <- given(op.settings || op.setup || op.ends_on, :settings),
          {:ok, settings} <- settings_ops(node, op.settings, document),
-         {:ok, guard} <- guard_ops(op.step, op.setup && Shapes.to_data(op.setup)) do
-      {:ok, settings ++ guard}
+         {:ok, ends} <- ends_ops(node, settled_with(settings, node), op.ends_on),
+         {:ok, guard, answer} <- answer_ops(node, op.setup && Shapes.to_data(op.setup)),
+         {:ok, guard} <- guard_ops(op.step, guard) do
+      {:ok, settings ++ ends ++ guard ++ answer}
     end
   end
 
@@ -389,13 +411,67 @@ defmodule MishkaAutomation.Builder.AgentOp do
     end
   end
 
+  # Copied as the canvas duplicates a part: under free ids, with the pipes between the copied parts.
+  def graph_ops(%{op: "copy_parts"} = op, document, ctx) do
+    with :ok <- all_there(document, op.parts),
+         {:ok, into} <- copied_into(document, op) do
+      document
+      |> Clipboard.paste(Clipboard.copy(document, op.parts),
+        shift: 24,
+        into: into,
+        fresh: &copied(&1, document, ctx),
+        verb: :duplicated
+      )
+      |> case do
+        {:ops, ops, _words} -> {:ok, Enum.map(ops, &Shapes.to_data/1)}
+        {:error, sentence} -> {:error, {:parts, sentence}}
+      end
+    end
+  end
+
+  def graph_ops(%{op: "move_pipe"} = op, document, _ctx) do
+    case Document.place_path(document, op.pipe, op.place) do
+      {:ops, ops, _words} -> {:ok, ops}
+      :none -> {:ok, []}
+      {:error, sentence} -> {:error, {:pipe, sentence}}
+    end
+  end
+
   def graph_ops(%{op: "set_trigger"} = op, document, ctx) do
-    with {:ops, ops, _words} <- TriggerPart.set(op.type, document, ctx),
+    with {:ok, ctx} <- at_start(document, op.start, ctx),
+         {:ops, ops, _words} <- TriggerPart.set(op.type, document, ctx),
          {:ok, settings} <- trigger_settings(ops, op) do
       {:ok, ops ++ settings}
     else
       {:error, {_field, _sentence} = refused} -> {:error, refused}
       {:error, sentence} -> {:error, {:type, sentence}}
+    end
+  end
+
+  # The library's "Add another start", then the way it starts.
+  def graph_ops(%{op: "add_start"} = op, document, ctx) do
+    with {:ops, added, _words} <- TriggerPart.add_start(document, ctx),
+         {:ok, added} <- own_start(added, op, document),
+         {:ok, next} <- made(added, document),
+         [%{"item" => %{"id" => group}} | _trigger] = added,
+         {:ok, ops} <- graph_ops(%{op | op: "set_trigger", start: group}, next, ctx) do
+      {:ok, added ++ ops}
+    else
+      {:error, {_field, _sentence} = refused} -> {:error, refused}
+      {:error, sentence} -> {:error, {:op, sentence}}
+    end
+  end
+
+  # The canvas takes a start away from its own tab only, never as a step that is removed. So the graph
+  # without it is put in place as a whole.
+  def graph_ops(%{op: "remove_start"} = op, document, _ctx) do
+    with {:ok, trigger} <- start(document, op.start),
+         {:ops, ops, _words} <- TriggerPart.remove_start(document, Helpers.field(trigger, :id)),
+         {:ok, next} <- made(ops, document) do
+      {:ok, [%{"kind" => "replace", "graph" => Graph.dump(next)}]}
+    else
+      {:error, {_field, _sentence} = refused} -> {:error, refused}
+      {:error, sentence} -> {:error, {:start, sentence}}
     end
   end
 
@@ -407,6 +483,87 @@ defmodule MishkaAutomation.Builder.AgentOp do
          :ok <- input_shape(inputs) do
       {:ok, WorkflowInputs.op(document, inputs)}
     end
+  end
+
+  def graph_ops(%{op: "set_run_limit", seconds: seconds}, _document, _ctx),
+    do: {:ok, Typed.ops(RunLimit, TriggerPart.main_id(), %{"max_run_seconds" => seconds}, %{})}
+
+  defp all_there(document, parts) do
+    case Enum.find(parts, &(Graph.get(document, &1) == nil)) do
+      nil -> :ok
+      id -> {:error, {:parts, gone(:step, id)}}
+    end
+  end
+
+  # Steps alone go into the group said, else beside the first of them. A group stands by itself.
+  defp copied_into(document, %{group: "" <> group}), do: container(document, group, :group)
+
+  defp copied_into(document, %{parts: [first | _rest]}),
+    do: {:ok, document |> Graph.get(first) |> Map.get(:container)}
+
+  defp copied(node, document, ctx) do
+    with {:ok, made} <-
+           Document.new_node(
+             %{type: node["type"], copy_of: node["id"], label: node["label"], data: node["data"]},
+             document,
+             ctx
+           ),
+         do: Map.merge(node, made)
+  end
+
+  defp at_start(_document, nil, ctx), do: {:ok, ctx}
+
+  defp at_start(document, id, ctx) do
+    with {:ok, trigger} <- start(document, id),
+         do: {:ok, Map.put(ctx, :selection, {:node, Helpers.field(trigger, :id)})}
+  end
+
+  # A start by its group's id or its trigger's.
+  defp start(document, id) do
+    starts = Enum.filter(document.nodes, &TriggerPart.trigger?(Shapes.to_data(&1)))
+
+    case Enum.find(starts, &(id in [Helpers.field(&1, :id), Helpers.field(&1, :container)])) do
+      nil ->
+        groups = Enum.map_join(starts, ", ", &Helpers.field(&1, :container))
+
+        {:error,
+         {:start,
+          plain("default", gettext_noop("{$id} is no start. The starts: {$groups}."),
+            id: id,
+            groups: groups
+          )}}
+
+      trigger ->
+        {:ok, trigger}
+    end
+  end
+
+  # The start the canvas adds, under the id and the name the agent gives its group.
+  defp own_start([%{"item" => group} = added, trigger], op, document) do
+    with {:ok, group} <- own_id(group, op.id, document),
+         {:ok, group} <- named(group, fitting(op), "group") do
+      id = group["id"]
+
+      {:ok,
+       [
+         %{added | "item" => group},
+         trigger
+         |> Map.put("container", id)
+         |> put_in(["item", "data", "trigger", "group"], id)
+       ]}
+    end
+  end
+
+  defp made(ops, document) do
+    Enum.reduce_while(ops, {:ok, document}, fn params, {:ok, graph} ->
+      with {:ok, op} <- GraphOp.build(params),
+           {:ok, next, _focus} <- GraphOp.apply_to(op, graph) do
+        {:cont, {:ok, next}}
+      else
+        {:error, "" <> sentence} -> {:halt, {:error, sentence}}
+        _refused -> {:halt, {:error, plain("default", gettext_noop("This op is not valid."), [])}}
+      end
+    end)
   end
 
   # The group of a new step: the one it names, else the one of the part it goes after, else the start's
@@ -571,6 +728,90 @@ defmodule MishkaAutomation.Builder.AgentOp do
 
       {:error, errors} ->
         {:error, first_error(errors, :settings)}
+    end
+  end
+
+  # What a sandbox run takes as the step's answer. Running it for real there is a person's: it reaches
+  # outside or costs money.
+  defp answer_ops(node, %{"sandbox" => answer} = setup) do
+    with {:ok, values} <- sandbox_answer(node, answer) do
+      guard = setup |> Map.delete("sandbox") |> or_nil()
+      {:ok, guard, Typed.ops(StepSandbox, Helpers.field(node, :id), values, %{})}
+    end
+  end
+
+  defp answer_ops(_node, setup), do: {:ok, setup, []}
+
+  defp sandbox_answer(_node, nil), do: {:ok, %{}}
+
+  defp sandbox_answer(node, %{} = answer) do
+    {:ok, module} = Plugins.fetch(:step_types, Helpers.field(node, :type))
+    data = node |> Helpers.field(:data) |> Shapes.to_data()
+    outcomes = StepType.outcomes(module, data["settings"] || %{}) ++ ["error"]
+    outcome = answer["outcome"] || hd(outcomes)
+
+    case {outcome in outcomes, answer["output"] || %{}, Map.keys(answer) -- ~w(outcome output)} do
+      {true, %{} = output, []} ->
+        {:ok, %{"mode" => "answer", "outcome" => outcome, "output" => output}}
+
+      _not_one ->
+        {:error,
+         {:setup,
+          plain(
+            "default",
+            gettext_noop("sandbox takes an outcome, one of {$outcomes}, and an output, a map."),
+            outcomes: Enum.join(outcomes, ", ")
+          )}}
+    end
+  end
+
+  defp sandbox_answer(node, _no_map), do: sandbox_answer(node, %{"output" => []})
+
+  # The outcomes of a step a run may end on, each one of its own that went well.
+  defp ends_ops(_step, _settings, nil), do: {:ok, []}
+
+  defp ends_ops(step, settings, ends_on) do
+    own =
+      case Plugins.fetch(:step_types, Helpers.field(step, :type)) do
+        {:ok, module} -> StepType.own_outcomes(module, settings)
+        :error -> []
+      end
+
+    case {own, Enum.uniq(ends_on) -- own} do
+      {[], _none_of_its_own} ->
+        {:error,
+         {:ends_on,
+          plain(
+            "default",
+            gettext_noop("This step has no outcomes of its own, so it takes no ends_on."),
+            []
+          )}}
+
+      {_own, []} ->
+        {:ok,
+         [
+           %{
+             "kind" => "set_data",
+             "id" => Helpers.field(step, :id),
+             "path" => ["ends_on"],
+             "value" => Enum.uniq(ends_on)
+           }
+         ]}
+
+      {own, _unknown} ->
+        {:error,
+         {:ends_on,
+          plain("default", gettext_noop("ends_on names some of {$own}."),
+            own: Enum.join(own, ", ")
+          )}}
+    end
+  end
+
+  # The settings a step has once its `settings` ops are made.
+  defp settled_with(ops, node) do
+    case Enum.find(ops, &(&1["path"] == ["settings"])) do
+      %{"value" => settings} -> settings
+      nil -> node |> Helpers.field(:data) |> Shapes.to_data() |> Map.get("settings")
     end
   end
 
