@@ -30,6 +30,9 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   "Make a new secret?") replaces the secret through `:new_secret`, so the old address and
   signature stop, and shows the new address and secret once, the same way.
 
+  A trigger that lets words from outside in has Limits, how much they may start in a day, and where it is told who wrote them,
+  Known writers (`MishkaAutomationWeb.Triggers.LimitsWindow`, for who may publish).
+
   Above the cards it says how many starts wait and for how long, how many events wait to be
   gathered (`MishkaAutomation.Triggers.Gather`), what was turned away, and which
   starts waited too long (`Words.waiting/1`, `MishkaAutomation.Triggers.Waiting`).
@@ -47,17 +50,17 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   require Ash.Query
 
   alias MishkaAutomation.Guard.{Said, Trusted}
+  alias MishkaAutomation.{GuardWriter, Scope, Topics, Trigger}
   alias MishkaAutomation.Memory.Stats
   alias MishkaAutomation.Resources.Changes.SyncTriggers
   alias MishkaAutomation.Resources.Fragments.WorkflowStarts
-  alias MishkaAutomation.{Scope, Topics, Trigger}
   alias MishkaAutomation.SiteClock
-  alias MishkaAutomation.Triggers.{TriggerForm, Unstarted}
+  alias MishkaAutomation.Triggers.{DayLimitsForm, TriggerForm, Unstarted}
   alias MishkaAutomation.TriggerType.Webhook
   alias MishkaAutomation.Workflow.{Draft, Readable, States}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Templates.WorkflowParts
-  alias MishkaAutomationWeb.Triggers.Words
+  alias MishkaAutomationWeb.Triggers.{LimitsWindow, Words}
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, Windows}
   alias MishkaGervaz.Toast
@@ -77,6 +80,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
        removing: nil,
        renewing: nil,
        trusting: nil,
+       limiting: nil,
+       knowing: nil,
        secret: nil,
        round: 0,
        followed: nil,
@@ -169,8 +174,9 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     end
   end
 
+  # A trigger acts on the live workflow, so who may pause it may change its triggers.
   defp may?(workflow, actor) do
-    Ash.can?({Trigger, :add, %{workflow_id: workflow.id}}, actor,
+    Ash.can?({workflow, Scope.action(actor, :pause)}, actor,
       tenant: workflow.site_id,
       maybe_is: false
     )
@@ -208,6 +214,23 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   end
 
   defp heard(socket, {:form_cancelled, TriggerForm}), do: closed(socket)
+
+  defp heard(socket, {:form_saved, :create, %DayLimitsForm{title: title}}) do
+    Toast.send_toast(:ok, gettext("The limits of \"{$title}\" are saved.", title: title))
+    send(self(), {:workflow_window, :close, LimitsWindow.limits_id()})
+    socket |> assign(:limiting, nil) |> read()
+  end
+
+  defp heard(socket, {:form_cancelled, DayLimitsForm}) do
+    send(self(), {:workflow_window, :close, LimitsWindow.limits_id()})
+    assign(socket, :limiting, nil)
+  end
+
+  # The list shows them itself; the form is ready for the next one.
+  defp heard(socket, {:form_saved, :create, %GuardWriter{name: name}}) do
+    Toast.send_toast(:ok, gettext("{$name} is known now.", name: name))
+    update(socket, :round, &(&1 + 1))
+  end
 
   defp heard(socket, {:toast_undo, %{trigger_back: id}}) do
     with %Trigger{} = trigger <- removed(socket, id),
@@ -271,6 +294,25 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
       %Trigger{from_draft: false} = trigger -> {:noreply, opened(socket, trigger)}
       _builder_or_gone -> {:noreply, socket}
     end
+  end
+
+  def handle_event("limits", %{"id" => id}, socket),
+    do: {:noreply, open(socket, :limiting, id, LimitsWindow.limits_id())}
+
+  def handle_event("writers", %{"id" => id}, socket),
+    do: {:noreply, open(socket, :knowing, id, LimitsWindow.writers_id())}
+
+  def handle_event("guard_writer_off", %{"id" => id}, socket) when is_binary(id) do
+    %{record: workflow, context: context} = socket.assigns
+
+    with {:ok, writer} <- Ash.get(GuardWriter, id, actor: context.actor, tenant: workflow.site_id),
+         :ok <- Scope.destroy(writer, :remove, context.actor) do
+      Toast.send_toast(:ok, gettext("{$name} is not known any more.", name: writer.name))
+    else
+      refused -> refused(refused, gettext("You may not change who is known here."))
+    end
+
+    {:noreply, socket}
   end
 
   def handle_event("hide_secret", _params, socket), do: {:noreply, assign(socket, :secret, nil)}
@@ -379,6 +421,17 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   end
 
   def handle_event("new_secret", _params, socket), do: {:noreply, socket}
+
+  defp open(socket, key, id, window) do
+    case find(socket, id) do
+      %Trigger{} = trigger ->
+        send(self(), {:workflow_window, :open, window})
+        assign(socket, [{key, trigger}, round: socket.assigns.round + 1])
+
+      nil ->
+        socket
+    end
+  end
 
   defp trusted(socket, trigger, turn) do
     case {Scope.update(trigger, turn, socket.assigns.context.actor), turn} do
@@ -773,6 +826,28 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
             {gettext("Stop trusting it")}
           </Components.action_button>
           <Components.action_button
+            :if={@may? and LimitsWindow.limited?(trigger)}
+            icon="shield"
+            why={@rests}
+            phx-click="limits"
+            phx-value-id={trigger.id}
+            phx-target={@myself}
+            data-testid="trigger-limits"
+          >
+            {gettext("Limits")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@may? and LimitsWindow.tells_writer?(trigger)}
+            icon="users"
+            why={@rests}
+            phx-click="writers"
+            phx-value-id={trigger.id}
+            phx-target={@myself}
+            data-testid="trigger-known-writers"
+          >
+            {gettext("Known writers")}
+          </Components.action_button>
+          <Components.action_button
             icon="beaker"
             why={@rests}
             phx-click="test"
@@ -852,6 +927,9 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
         round={@round}
         myself={@myself}
       />
+
+      <LimitsWindow.limits trigger={@limiting} context={@context} round={@round} />
+      <LimitsWindow.writers trigger={@knowing} context={@context} round={@round} />
 
       <.remove_window :if={@removing} removing={@removing} myself={@myself} />
       <.renew_window :if={@renewing} renewing={@renewing} myself={@myself} />

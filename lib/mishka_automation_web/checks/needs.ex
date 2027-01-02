@@ -100,25 +100,29 @@ defmodule MishkaAutomationWeb.Checks.Needs do
 
   defp needs(numbers, context) do
     [
-      findings(numbers.findings),
-      Lessons.may_decide?(context.actor) && lessons(numbers.lessons),
-      prompts(numbers.ready),
-      context.site_id && Packs.may_make?(context) && checks(numbers.care)
+      findings(numbers.findings, context),
+      Lessons.may_decide?(context.actor) && lessons(numbers.lessons, context),
+      prompts(numbers.ready, context),
+      Packs.may_make?(context) && checks(numbers.care, context)
     ]
     |> Enum.filter(& &1)
   end
 
-  defp findings(%{keep: keep, runs: runs, new: new}) when new > 0,
+  defp findings(%{keep: keep, runs: runs, new: new}, context) when new > 0,
     do: %{
       key: "findings",
       count: new,
       tone: if(keep > 0, do: :hot, else: :amber),
       title: findings_title(new, runs),
       text: gettext("Fix the work, or mark it as known"),
-      to: Section.tab_path("findings", %{"findings" => "new"})
+      to: to(context, "findings", %{"findings" => "new"})
     }
 
-  defp findings(_none), do: nil
+  defp findings(_none, _context), do: nil
+
+  # What it counts is of every site the page shows, so the tab is not kept to one of them.
+  defp to(context, tab, kept \\ %{}),
+    do: Section.tab_path(context, tab, Map.put(kept, "site", nil))
 
   defp findings_title(new, 0),
     do:
@@ -134,7 +138,7 @@ defmodule MishkaAutomationWeb.Checks.Needs do
         runs: runs
       )
 
-  defp lessons(%{proposed: count}) when count > 0,
+  defp lessons(%{proposed: count}, context) when count > 0,
     do: %{
       key: "lessons",
       count: count,
@@ -145,12 +149,12 @@ defmodule MishkaAutomationWeb.Checks.Needs do
           count: count
         ),
       text: gettext("The next run reads what you approve"),
-      to: Section.tab_path("lessons", %{"lessons" => "proposed"})
+      to: to(context, "lessons", %{"lessons" => "proposed"})
     }
 
-  defp lessons(_none), do: nil
+  defp lessons(_none, _context), do: nil
 
-  defp prompts([%{workflow_id: id, step_id: step} | _more] = ready) do
+  defp prompts([%{workflow_id: id, step_id: step} | _more] = ready, context) do
     count = length(ready)
 
     %{
@@ -163,13 +167,13 @@ defmodule MishkaAutomationWeb.Checks.Needs do
           count: count
         ),
       text: gettext("In shadow it did no worse than the live one"),
-      to: Section.tab_path("prompts", %{"prompt" => id <> ":" <> step})
+      to: to(context, "prompts", %{"prompt" => id <> ":" <> step})
     }
   end
 
-  defp prompts(_none), do: nil
+  defp prompts(_none, _context), do: nil
 
-  defp checks([_one | _more] = care) do
+  defp checks([_one | _more] = care, context) do
     count = length(care)
 
     %{
@@ -182,9 +186,9 @@ defmodule MishkaAutomationWeb.Checks.Needs do
           count: count
         ),
       text: gettext("Overruled often, slow, or it never fails"),
-      to: Section.tab_path("checks")
+      to: to(context, "checks")
     }
   end
 
-  defp checks(_none), do: nil
+  defp checks(_none, _context), do: nil
 end

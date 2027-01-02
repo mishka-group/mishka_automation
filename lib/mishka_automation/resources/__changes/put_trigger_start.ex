@@ -24,6 +24,9 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
   The marks of the words its input holds from outside (`touched:`, `MishkaAutomation.Guard.Words`) are kept in
   the run's data, with those of the run that started it, whichever way it did.
 
+  It keeps the trigger itself (`trigger_id`), and why and how long a limit on words from outside holds it (`guard:`,
+  `MishkaAutomation.Resources.Fragments.RunGuard`).
+
   A start of a workflow that skips its runs while a connection is refused (`skipped:` with the
   sentence, ADR 0020) makes the run `skipped`, already ended, with the sentence as its `error`.
   """
@@ -50,8 +53,10 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
           started_at: started_at(held_for),
           signal_depth: given[:signal_depth] || 0,
           parent_run_id: given[:parent_run_id],
-          gathered: given[:gathered]
+          gathered: given[:gathered],
+          trigger_id: given[:trigger_id]
         })
+        |> guarded(given[:guard])
         |> touched(given[:touched])
         |> skipped(given[:skipped])
         |> Changeset.set_context(%{held_spell: spell})
@@ -60,6 +65,16 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
         touched(changeset, changeset.context[:automation_touched])
     end
   end
+
+  defp guarded(changeset, %{said: said, until: until, writer: writer}),
+    do:
+      Changeset.force_change_attributes(changeset, %{
+        held_why: said,
+        held_until: until,
+        held_writer: writer
+      })
+
+  defp guarded(changeset, nil), do: changeset
 
   # The marks of its input: those it was handed, and those of the run that started it.
   defp touched(changeset, given) do

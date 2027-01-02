@@ -8,7 +8,7 @@ defmodule MishkaAutomationWeb.Checks.Spend do
   30 days, how often they failed first, what was repaired in the same run, what a person let through, and the
   money and the time of it (`MishkaAutomation.Evals.CheckSpend`).
 
-  A section of the tab Checks (`MishkaAutomationWeb.Checks.Section`), one site's own. It reads nothing: its numbers
+  A section of the tab Checks (`MishkaAutomationWeb.Checks.Section`), for a master who shows every site of all of them. It reads nothing: its numbers
   are the page's (`context.numbers.spend`), and it is not drawn until a check was asked.
 
   ## Test ids
@@ -23,10 +23,6 @@ defmodule MishkaAutomationWeb.Checks.Spend do
   alias MishkaAutomationWeb.Checks.{Findings, Section}
   alias MishkaCmsCore.Localized
 
-  @doc "Its checks are one site's own."
-  @spec one_site?() :: true
-  def one_site?, do: true
-
   @impl true
   def update(%{heard: _message}, socket), do: {:ok, socket}
 
@@ -34,6 +30,7 @@ defmodule MishkaAutomationWeb.Checks.Spend do
     {:ok,
      assign(socket,
        id: assigns.id,
+       context: assigns.context,
        spend: numbers && numbers[:spend],
        finds?: Findings.reads?(actor)
      )}
@@ -54,7 +51,7 @@ defmodule MishkaAutomationWeb.Checks.Spend do
             )}
           </:sub>
         </Section.head>
-        <Section.facts facts={facts(@spend, @finds?)} testid="checks-spend" />
+        <Section.facts facts={facts(@spend, @finds?, @context)} testid="checks-spend" />
         <p
           class="m-0 mt-2.5 text-[12px] font-medium leading-[1.55] text-[#6f6d68]"
           data-testid="checks-spend-of"
@@ -66,11 +63,10 @@ defmodule MishkaAutomationWeb.Checks.Spend do
     """
   end
 
-  defp facts(spend, finds?) do
-    fixed = finds? && spend.repaired > 0 && Section.tab_path("findings", %{"findings" => "fixed"})
-
-    known =
-      finds? && spend.let_through > 0 && Section.tab_path("findings", %{"findings" => "known"})
+  defp facts(spend, finds?, context) do
+    to = &Section.tab_path(context, "findings", %{"findings" => &1})
+    fixed = finds? && spend.repaired > 0 && to.("fixed")
+    known = finds? && spend.let_through > 0 && to.("known")
 
     [
       %{key: "asked", value: Localized.number(spend.asked), says: gettext("times asked")},

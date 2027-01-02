@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       actor but AshOban's jobs and the engine's signals by policy, so a tool for one could only
       fail; the rest are the engine's own reads and counts.
       `Effect`, `Branch`, `StepRun`'s writes, `DurableRecord`, `MemoryStat`, `RefusedStreak`,
-      `AnswerChange`, `StartCount`, `Arrival` and `GatheredEvent` are the engine's whole; `HubClaim` is the hub door's.
+      `AnswerChange`, `StartCount`, `Arrival`, `GuardCount` and `GatheredEvent` are the engine's whole; `HubClaim` is the hub door's.
     * **The reads across every site** (`read_any`, `every_site`, `engine_read`, the hub's
       `live`, `sign_in_with_api_key`, `get_by_subject`, `by_sign_in`, `of_people`, `by_pending`): the core's site check, a
       master's All sites rows and the jobs read through them; a master reads a site through the
@@ -260,6 +260,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     EvalSuite,
     Finding,
     GatheredEvent,
+    GuardCount,
+    GuardWriter,
     HubCall,
     HubClaim,
     HubClient,
@@ -417,6 +419,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Project.PeopleForm, "ProjectMember :add"},
     {MishkaAutomation.Template.Page.UseForm, "Workflow :create_from_template"},
     {MishkaAutomation.Triggers.TriggerForm, "Trigger :add and :edit"},
+    {MishkaAutomation.Triggers.DayLimitsForm, "Trigger :set_limits"},
     {MishkaAutomation.Workflow.Page.SettingsForm, "Workflow :update_settings"},
     {MishkaAutomation.Workflow.Page.LowerForm, "Workflow :lower_level"},
     {MishkaAutomation.Workflow.Page.PublishForm, "Workflow :go_live"},
@@ -450,6 +453,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Evals.Page.PackCheckForm, "CheckPack :add_check"},
     {MishkaAutomation.Evals.Page.JudgeForm, "ModelJob :set"},
     {MishkaAutomation.Evals.Page.PackForm, "CheckPack :make"},
+    {MishkaAutomation.Evals.Page.FullRunForm, "EvalFullRun :start"},
     {MishkaAutomation.Learning.PromptForm, "Workflow :save_draft"},
     {MishkaAutomation.Learning.ShadowForm, "PromptShadow :start"},
     {MishkaAutomation.Learning.ShareForm, "VersionShare :start"},
@@ -527,6 +531,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {AnswerChange, :all, "the engine's note of a service that answers another way"},
           {StartCount, :all, "the engine's counts of the starts turned away or waited out"},
           {Arrival, :all, "the engine's count of what came to a workflow's door in a day"},
+          {GuardCount, :all, "the engine's count of the words from outside a door took in a day"},
           {GatheredEvent, :all,
            "the events that wait for one run, written and taken by the engine"},
           {HubOAuthCode, :all, @sign_in},
@@ -915,6 +920,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {KnowledgeMemory, [:notebook],
            "a person's notebook, made by their first personal note's add"},
           {KnowledgeNote, [:read], @primary},
+          {KnowledgeNote, [:every_site], @every_site},
           {KnowledgeNote, [:add, :master_add],
            "Knowledge's own tool keeps a note: knowledge.save, which keeps it in the person's notebook, or a run's project, when the call names no memory"},
           {KnowledgeSource, [:add, :master_add],
@@ -947,6 +953,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {KnowledgeItem, [:track, :withdraw, :restamp],
            "an item's mark, written only inside its note's add, edit, approve, reach, mark_old and archive"},
           {KnowledgeShareRequest, [:read], @primary},
+          {KnowledgeShareRequest, [:every_site], @every_site},
           {KnowledgeShareRequest, [:engine_read, :open_for, :decide, :look_again, :close],
            @engine},
           {KnowledgeNote, [:reach, :learn, :propose_lessons], @engine},
@@ -997,6 +1004,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {EvalCandidate, [:keep, :master_keep, :put_aside, :master_put_aside],
            "a person reads a run and says whether it was good; an agent never says it for them"},
           {Finding, [:read], @primary},
+          {Finding, [:every_site], @every_site},
+          {CheckPack, [:every_site], @every_site},
+          {MishkaAutomation.StepCheck, [:every_site], @every_site},
           {Finding, [:note, :over, :agreed],
            "what a check found, written only by the engine and by the answer of a second person"},
           {Finding, [:asked_of_run, :run_stopped],
@@ -1116,7 +1126,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {Channel, [:destroy]},
     {ChannelAccount,
      [:connect, :check, :set_up, :next, :back, :listen, :start_over, :resume, :disconnect]},
-    {Trigger, [:new_secret, :trust, :untrust]},
+    {Trigger, [:new_secret, :trust, :untrust, :set_limits]},
+    {GuardWriter, [:add, :remove]},
+    {Run, [:let_begin]},
     {Project, [:destroy]},
     {KnowledgeMemory, [:destroy]},
     {KnowledgeNote, [:approve, :keep_mine]},

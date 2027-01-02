@@ -71,6 +71,7 @@ defmodule MishkaAutomation.Events do
   | `ai_before_call/0` | `"automation:ai:before_call"` | the model call, Knowledge's embeds, reranks and recordings too: a plugin stops or changes a call before it is sent |
   | `ai_after_call/0` | `"automation:ai:after_call"` | the model call: a plugin reads its answer and usage |
   | `ai_tool_before_call/0` | `"automation:ai:tool:before_call"` | an agent step's tool call: a plugin refuses it or has a person asked first |
+  | `guard_check/0` | `"automation:guard:check"` | `MishkaAutomation.Guard.Limits`: a plugin looks at a message from outside before it starts anything, and may hold it for a person |
   | `guard_reader/0` | `"automation:guard:reader"` | `MishkaAutomation.Guard.Reader`: a plugin answers in the model's place for a Classify or Extract step that reads words from outside |
   | `lessons_pick/0` | `"automation:lessons:pick"` | `MishkaAutomation.Learning.LessonReach`: the approved lessons an AI step or a coding agent is about to read, before the limit: a plugin drops or reorders them |
   | `lessons_evidence/0` | `"automation:lessons:evidence"` | `MishkaAutomation.Learning.Repairs`: the repaired checks of one piece of work, before the lesson writer reads them: a plugin drops one or adds its own |
@@ -328,6 +329,14 @@ defmodule MishkaAutomation.Events do
   """
   @spec guard_reader() :: String.t()
   def guard_reader, do: "automation:guard:reader"
+
+  @doc """
+  What a plugin hears of each message from outside that is within the limits of its door, before it starts anything:
+  `"automation:guard:check"`, given `%{site_id:, workflow_id:, trigger_id:, door:, writer:, input:, decision: :go}`. It answers
+  the same map, with `decision: {:hold, sentence}` to have a person look first (`MishkaAutomation.Guard.Limits`).
+  """
+  @spec guard_check() :: String.t()
+  def guard_check, do: "automation:guard:check"
 
   @doc """
   The approved lessons of one place, before the limit: `"automation:lessons:pick"`, given `%{site_id:, place:, lessons:, limit:}`

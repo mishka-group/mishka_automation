@@ -152,6 +152,13 @@ defmodule MishkaAutomation.Finding do
       prepare MishkaAutomation.Resources.Preparations.FindingRows
     end
 
+    read :every_site do
+      description "The findings of every site, whatever became of them: what a master on All sites counts."
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      pagination keyset?: true, offset?: true, required?: false
+    end
+
     create :note do
       description "The engine writes what a check found of a live step, one row for each problem."
       upsert? true

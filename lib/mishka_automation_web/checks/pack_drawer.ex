@@ -12,6 +12,10 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   (`MishkaAutomationWeb.Checks.Packs` answers the presses); `off/1`, `remove/1`, `take_out/1` and `set/3`
   are the questions asked first.
 
+  It is always of one site, which its presses name and which it says when the page shows another or every
+  one. A pack a plugin brings, for a master who shows every site, is drawn by
+  `MishkaAutomationWeb.Checks.PackSites` instead, and leads here from each of its sites.
+
   What a site may set for one check (`changes/1`), by its word: `"strict"`, it is on from Strict only;
   `"own"`, from its pack's profile again; `"note"`, it only writes down what it finds; `"block"`, it
   keeps the step again. Of a security check the two that make it weaker ask a second person, as taking it out and
@@ -19,7 +23,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
 
   ## Test ids
 
-  `checks-pack-gone`, `checks-pack-loading`; a pack's `checks-pack-drawer`, `checks-pack-off-why`, `checks-pack-asked`, `checks-pack-back`, each
+  `checks-pack-gone`, `checks-pack-loading`, `checks-drawer-site`, `checks-drawer-every`; a pack's `checks-pack-drawer`, `checks-pack-off-why`, `checks-pack-asked`, `checks-pack-back`, each
   `checks-pack-drawer-check`, `checks-pack-users` with each `checks-pack-user` and `checks-pack-users-more`,
   `checks-pack-month`, `checks-pack-findings`, `checks-pack-off`, `checks-pack-on`, `checks-pack-remove`, `checks-pack-add`; a
   check's `checks-check-drawer`, `checks-check-asks`, `checks-check-found` with each
@@ -33,10 +37,20 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
 
   import MishkaCmsCore.Localized, only: [unmark: 1]
 
-  alias MishkaAutomation.Evals.{CheckHealth, Grader, PackGates, PackRule, Packs, Profile}
+  alias MishkaAutomation.Evals.{
+    CheckHealth,
+    EverySite,
+    Grader,
+    PackGates,
+    PackRule,
+    Packs,
+    Profile
+  }
+
   alias MishkaAutomation.{PlainWords, Plugins}
-  alias MishkaAutomationWeb.Checks.{Care, Section, Words}
+  alias MishkaAutomationWeb.Checks.{Care, PackSites, Section, Words}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Knowledge.Words, as: Knowledge
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias Phoenix.LiveView.JS
@@ -229,6 +243,12 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   )
 
   attr(:context, :map, required: true)
+
+  attr(:across, :map,
+    default: nil,
+    doc: "of every site: `MishkaAutomationWeb.Checks.PackSites.body/1`"
+  )
+
   attr(:profile, :atom, required: true)
   attr(:place?, :boolean, required: true, doc: "whether the site has a server runner")
   attr(:may?, :boolean, required: true)
@@ -246,8 +266,25 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
       title={title(@pack, @check)}
       sub={sub(@pack, @check)}
       icon="shield"
-      chips={chips(@pack, @check, @profile)}
+      chips={chips(@pack, @check, @profile, @across)}
     >
+      <div
+        :if={@pack && is_map_key(@context, :follows)}
+        class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1"
+      >
+        <Components.site_label
+          name={Knowledge.site_name(@context.site_id)}
+          testid="checks-drawer-site"
+        />
+        <.link
+          :if={!@pack.made? and !@context.elsewhere?}
+          patch={Section.path(@context, every(@check))}
+          class="text-[12px] font-bold text-[#4f4bcc] no-underline hover:underline"
+          data-testid="checks-drawer-every"
+        >
+          {gettext("See it on every site")}
+        </.link>
+      </div>
       <div
         :if={is_nil(@packs) and @open != nil}
         class="mk-late flex flex-col gap-3"
@@ -262,8 +299,21 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
       >
         {gettext("It is not there any more.")}
       </p>
+      <PackSites.body
+        :if={@pack && @across}
+        pack={@pack}
+        check={@check}
+        across={@across}
+        details={@details}
+        found={@found || %{}}
+        finds?={@finds?}
+        context={@context}
+        profile={@profile}
+        may?={@may?}
+        myself={@myself}
+      />
       <.pack
-        :if={@pack && is_nil(@check)}
+        :if={@pack && is_nil(@check) && is_nil(@across)}
         pack={@pack}
         used={@used[@pack.key] || 0}
         gates={@gates[@pack.key]}
@@ -276,7 +326,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
         myself={@myself}
       />
       <.check
-        :if={@check}
+        :if={@check && is_nil(@across)}
         pack={@pack}
         check={@check}
         finds?={@finds?}
@@ -288,6 +338,10 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
     </Windows.drawer>
     """
   end
+
+  # A check its site added stands on that site alone, so the way back is its pack.
+  defp every(%{made: %{}}), do: %{"at" => nil, "check" => nil}
+  defp every(_shipped), do: %{"at" => nil}
 
   @doc "The pack and the check that `open` names among `packs`, each nil when it is gone. A check goes by its id or its name."
   @spec opened(tuple() | nil, [Packs.t()]) :: {Packs.t() | nil, Packs.check() | nil}
@@ -308,7 +362,23 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   defp title(pack, nil), do: pack.name
   defp title(_pack, check), do: name(check)
 
-  defp chips(nil, _check, _profile), do: []
+  defp chips(nil, _check, _profile, _across), do: []
+
+  defp chips(_pack, nil, _profile, %{spread: %{sites: sites, off: off}}),
+    do: [{:ok, PackSites.on(sites - off, sites)}]
+
+  defp chips(_pack, %{} = check, profile, %{spread: %{sites: sites} = spread}),
+    do: [
+      {:info, Words.kind(check.kind)},
+      {:ok,
+       gettext("{$profile}: {$on}",
+         profile: Profile.label(profile),
+         on: PackSites.on(EverySite.on(spread, check, profile), sites)
+       )}
+    ]
+
+  defp chips(_pack, _check, _profile, %{}), do: []
+  defp chips(pack, check, profile, nil), do: chips(pack, check, profile)
 
   defp chips(%{off: nil} = pack, nil, profile) do
     on = Enum.count(pack.checks, &Packs.on?(&1, profile))
@@ -408,10 +478,13 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
            Words.gates((@gates && @gates.gates) || [])}
         }
       />
-      <div :if={is_map(@details) and is_integer(@details[:all])} class="flex flex-wrap gap-2">
+      <div
+        :if={is_map(@details) and is_integer(@details[:all]) and !@context[:elsewhere?]}
+        class="flex flex-wrap gap-2"
+      >
         <Components.action_button
           :if={@details.all > 0}
-          patch={Section.tab_path("findings", %{"findings" => "all", "pack" => @pack.key})}
+          patch={Section.tab_path(@context, "findings", %{"findings" => "all", "pack" => @pack.key})}
           data-testid="checks-pack-findings"
         >
           {gettext(
@@ -432,6 +505,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
         <Components.action_button
           :if={@pack.off}
           phx-click="on"
+          phx-value-site={@context.site_id}
           phx-value-key={@pack.key}
           phx-target={@myself}
           data-testid="checks-pack-on"
@@ -441,6 +515,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
         <Components.action_button
           :if={@asked}
           phx-click="on"
+          phx-value-site={@context.site_id}
           phx-value-key={@pack.key}
           phx-target={@myself}
           data-testid="checks-pack-back"
@@ -451,6 +526,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
           :if={is_nil(@pack.off) and is_nil(@asked)}
           variant={:danger_outline}
           phx-click="off"
+          phx-value-site={@context.site_id}
           phx-value-key={@pack.key}
           phx-target={@myself}
           data-testid="checks-pack-off"
@@ -461,6 +537,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
           :if={@pack.made? and @used == 0}
           variant={:danger_outline}
           phx-click="remove"
+          phx-value-site={@context.site_id}
           phx-value-key={@pack.key}
           phx-target={@myself}
           data-testid="checks-pack-remove"
@@ -477,8 +554,8 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
     doc: "what the drawer shows, so that another one is another element"
   )
 
-  # Takes the focus when a press inside the drawer changes what it shows, so a person reads from the top.
-  defp top(assigns) do
+  @doc "Takes the focus when a press inside the drawer changes what it shows, so a person reads from the top."
+  def top(assigns) do
     ~H"""
     <span
       id={"checks-drawer-top-" <> Base.encode16(@of, case: :lower)}
@@ -563,7 +640,9 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
     if draft?, do: gettext("{$steps}, in its draft", steps: steps), else: steps
   end
 
-  defp rows(pack),
+  @doc "What is known of a pack, as rows of its drawer."
+  @spec rows(Packs.t()) :: [{String.t(), String.t()}]
+  def rows(pack),
     do:
       [
         {gettext("Comes from"), source(pack)},
@@ -639,7 +718,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
           {Words.kind_text(@check.kind)}
         </p>
       </Components.drawer_section>
-      <.found entry={@entry} finds?={@finds?} newest={@newest} />
+      <.found entry={@entry} finds?={@finds?} newest={@newest} context={@context} />
       <Components.drawer_section title={gettext("Facts")}>
         <Components.drawer_rows rows={[
           {gettext("Costs"), Words.cost(@check.cost)},
@@ -657,6 +736,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
         <Components.action_button
           :for={change <- changes(@check)}
           phx-click="set"
+          phx-value-site={@context.site_id}
           phx-value-key={@pack.key}
           phx-value-id={@check.id}
           phx-value-change={change}
@@ -668,9 +748,9 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
       </div>
       <div class="flex flex-wrap gap-2">
         <Components.action_button
-          :if={@finds?}
+          :if={@finds? and !@context[:elsewhere?]}
           variant={:primary}
-          patch={Section.tab_path("findings", %{"findings" => "all", "check" => @entry})}
+          patch={Section.tab_path(@context, "findings", %{"findings" => "all", "check" => @entry})}
           data-testid="checks-check-findings"
         >
           {gettext("See all its findings")}
@@ -685,6 +765,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
           :if={@may? and @check.made != nil and is_nil(@set["asked"])}
           variant={:danger_outline}
           phx-click="check_remove"
+          phx-value-site={@context.site_id}
           phx-value-key={@pack.key}
           phx-value-id={@check.id}
           phx-target={@myself}
@@ -742,7 +823,8 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   attr(:testid, :string, required: true)
   attr(:last, :any, default: nil, doc: "a row that stands first")
 
-  defp month(assigns) do
+  @doc "The last 30 days of the checks `of` together."
+  def month(assigns) do
     assigns = assign(assigns, :sum, sum(assigns.numbers, assigns.of))
 
     ~H"""
@@ -800,6 +882,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   attr(:entry, :string, required: true)
   attr(:finds?, :boolean, required: true)
   attr(:newest, :any, required: true)
+  attr(:context, :map, required: true)
 
   defp found(%{finds?: false} = assigns) do
     ~H"""
@@ -833,7 +916,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
               note: seen.text <> " · " <> WorkflowParts.ago(finding.last_at),
               tone: seen.tone,
               patch:
-                Section.tab_path("findings", %{
+                Section.tab_path(@context, "findings", %{
                   "findings" => "all",
                   "check" => @entry,
                   "finding" => finding.id
@@ -852,7 +935,9 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
 
   defp found_title(_none), do: gettext("What it found")
 
-  defp asks(%{check: key, options: options, about: about}) do
+  @doc "What a check asks, with its options."
+  @spec asks(Packs.check()) :: String.t()
+  def asks(%{check: key, options: options, about: about}) do
     with {:ok, grader} <- Plugins.fetch(:checks, key),
          {:ok, built} <- Grader.options(grader, options) do
       grader |> Grader.expects(built) |> unmark()

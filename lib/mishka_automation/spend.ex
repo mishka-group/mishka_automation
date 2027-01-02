@@ -52,6 +52,7 @@ defmodule MishkaAutomation.Spend do
   require Ash.Query
 
   alias MishkaAutomation.{Budget, Events, Usage, UsageDay}
+  alias MishkaAutomation.Guard.Limits
   alias MishkaAutomation.SiteClock
   alias MishkaAutomation.Spend.{Prices, Projection, State}
   alias MishkaCmsCore.Accounts.Helper
@@ -223,6 +224,7 @@ defmodule MishkaAutomation.Spend do
       }
     )
 
+    :ok = Limits.spent(usage.site_id, usage.trigger_id, usage.cost)
     Hook.call(Events.spend_recorded(), %{usage: usage, site_id: usage.site_id})
     {:ok, usage}
   end

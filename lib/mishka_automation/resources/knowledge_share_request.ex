@@ -186,6 +186,13 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
   actions do
     defaults [:read]
 
+    read :every_site do
+      description "The share requests of every site, for a master."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
     read :engine_read do
       description "The trigger's read: every site's requests when no tenant is given (its scheduler), one site's when it is (its worker)."
       multitenancy :allow_global

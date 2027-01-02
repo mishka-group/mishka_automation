@@ -106,10 +106,12 @@ config :mishka_automation, MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index,
 config :mishka_automation, MishkaAutomationWeb.Live, every: 0
 
 # The counted depth stops (`MishkaAutomation.Triggers.DeepStops`) and the calls turned away
-# (`MishkaAutomation.Triggers.TurnedAway`) are written when a test calls
+# (`MishkaAutomation.Triggers.TurnedAway`), and the day's counts of words from outside
+# (`MishkaAutomation.Guard.Counts`) are written when a test calls
 # `flush/0`: its own timer would write after the counting test's sandbox connection is gone.
 config :mishka_automation, MishkaAutomation.Triggers.DeepStops, every: to_timeout(day: 1)
 config :mishka_automation, MishkaAutomation.Triggers.TurnedAway, every: to_timeout(day: 1)
+config :mishka_automation, MishkaAutomation.Guard.Counts, every: to_timeout(day: 1)
 
 # Boot-time settings seeding announces itself over PubSub; tests neither need nor assert it.
 config :mishka_cms_core, seed_announce: false

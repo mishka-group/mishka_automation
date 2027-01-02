@@ -15,19 +15,32 @@ defmodule MishkaAutomationWeb.Checks.Section do
 
       %{actor:, site_id:, all_sites:, params:, numbers:}
 
-  `actor` holds their permissions; `site_id` is nil for a master on All sites, where `all_sites` is
-  true; `params` is the address's query as it stands, strings by name; `numbers` is what the page read
+  `actor` holds their permissions; `params` is the address's query as it stands, strings by name; `numbers` is what the page read
   once for all of them (`t:MishkaAutomationWeb.Checks.Numbers.t/0`), nil until then. A section names its
   parameters in its moduledoc, reads each with a default for a word it does not know, and changes
   one with a link or `go/2`, so an address opens the page as it was seen.
 
   A section is drawn, and reads, only while its tab is shown. What it must still show when the person
-  comes back is in the address; a press that leads to another tab is a link to `tab_path/2`.
+  comes back is in the address; a press that leads to another tab is a link to `tab_path/3`.
+
+  ## Every site, or one
+
+  A master on All sites has `site_id` nil and `all_sites` true: a section then shows every site's, each
+  record with its site (`MishkaAutomationWeb.Components.site_label/1`), read a page at a time through an
+  action that only a master may run. It never asks for a site to be picked. The Site filter beside the tabs
+  (`site` of the address) narrows the tab to one: its sections are made anew with that site's `site_id`, the
+  master as its admin for `actor`, and `all_sites` false, as they are on a picked site. What stands above the
+  tabs stays on every site.
+
+  A press on a row acts on the row's own site, as `MishkaAutomation.Scope.at/2` of the actor and that site,
+  and one record opens whatever site is picked, read by `MishkaAutomation.Scope.everywhere/1`. For a site
+  admin the first is nil and the second themselves, so another site's record is one that is not there. A window that makes
+  something has a Site field for a master who shows every site
+  (`MishkaAutomation.Helpers.SiteField`). `at_site/2` is the context of one site, for a drawer.
 
   ## What a section may say of itself
 
     * `topics/1`, a function of a site id: what the page follows for it;
-    * `one_site?/0`: true for what is one site's own, which the page does not draw on All sites;
     * `undoes?/1`: whether the Undo of a message (the term it was sent with, `MishkaGervaz.Toast`) is
       its own. The page then opens its tab before it tells it, so an Undo works from any tab.
 
@@ -37,7 +50,7 @@ defmodule MishkaAutomationWeb.Checks.Section do
 
     * `{:moved, topics}`: broadcasts came on `topics` (a `MapSet`), a burst together; `:all` after
       the page's Live button was held and let go. A section reads again when one of its own is
-      among them (`moved?/2`). The page follows what `MishkaAutomation.Topics.checks/1` names and
+      among them (`moved?/3`). The page follows what `MishkaAutomation.Topics.checks/1` names and
       what a section's own `topics/1` (a function of a site id) answers;
     * `{:head, key, params}`: a head button with no `handle` was pressed;
     * `{:answer, event, params}`: the person said yes to what the section asked (`ask/4`), with
@@ -67,20 +80,79 @@ defmodule MishkaAutomationWeb.Checks.Section do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Scope
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
   alias Phoenix.LiveView.Socket
 
-  @doc "The id a part's component is drawn with, which `Phoenix.LiveView.send_update/2` finds it by."
-  @spec id(PageParts.Part.t()) :: String.t()
-  def id(%{key: key}), do: "checks-part-" <> String.replace(key, ".", "-")
+  # Where a topic names its site, for any of them.
+  @any "any"
 
-  @doc "Whether one of a section's `topics` moved: `heard` is a `{:moved, topics}`'s second part."
-  @spec moved?(MapSet.t(String.t()) | :all, [String.t()]) :: boolean()
-  def moved?(:all, _topics), do: true
-  def moved?(heard, topics), do: Enum.any?(topics, &MapSet.member?(heard, &1))
+  @doc """
+  The id a part's component is drawn with, which `Phoenix.LiveView.send_update/2` finds it by; with the
+  site its tab is narrowed to, so that another site's is made anew.
+  """
+  @spec id(PageParts.Part.t(), String.t() | nil) :: String.t()
+  def id(%{key: key}, site \\ nil) do
+    id = "checks-part-" <> String.replace(key, ".", "-")
+    if site, do: id <> "-" <> site, else: id
+  end
+
+  @doc """
+  Whether one of the topics moved that `topics`, a function of a site id, names for `site_id`, or for any site
+  when that is nil: `heard` is a `{:moved, topics}`'s second part.
+
+      iex> topics = &["automation:check_pack:" <> &1 <> ":changed"]
+      iex> heard = MapSet.new(["automation:check_pack:0190b6f0-0000-7000-8000-000000000001:changed"])
+      iex> MishkaAutomationWeb.Checks.Section.moved?(heard, topics, nil)
+      true
+      iex> MishkaAutomationWeb.Checks.Section.moved?(heard, topics, "0190b6f0-0000-7000-8000-000000000002")
+      false
+  """
+  @spec moved?(MapSet.t(String.t()) | :all, (String.t() -> [String.t()]), String.t() | nil) ::
+          boolean()
+  def moved?(:all, _topics, _site_id), do: true
+
+  def moved?(heard, topics, nil) do
+    every = topics.(@any)
+    Enum.any?(heard, &(of_any(&1) in every))
+  end
+
+  def moved?(heard, topics, site_id),
+    do: site_id |> topics.() |> Enum.any?(&MapSet.member?(heard, &1))
+
+  defp of_any(topic) do
+    topic
+    |> String.split(":")
+    |> Enum.map_join(":", &if(Helpers.uuid(&1), do: @any, else: &1))
+  end
+
+  @doc """
+  The context of the site `site_id` for who the reader of `context` is there, or nil where they have no say:
+  what a drawer of one record is drawn with, whatever site the page shows. A link of it to another tab keeps
+  that tab to the site when the page shows every one; where the page shows another site (`elsewhere?`) it has
+  no such link.
+  """
+  @spec at_site(map(), String.t()) :: map() | nil
+  def at_site(%{site_id: site_id} = context, site_id), do: context
+
+  def at_site(%{actor: actor} = context, site_id) do
+    with %{} = there <- Scope.at(actor, site_id) do
+      follows = if context.all_sites, do: %{"site" => site_id}, else: %{}
+
+      context
+      |> Map.merge(%{actor: there, site_id: site_id, all_sites: false, numbers: nil})
+      |> Map.merge(%{follows: follows, elsewhere?: not context.all_sites})
+    end
+  end
+
+  @doc "`id`, of a live component a section draws, with the site its tab is narrowed to, so that another site's is made anew."
+  @spec of(map(), String.t()) :: String.t()
+  def of(%{params: %{"site" => "" <> site}}, id), do: id <> "-" <> site
+  def of(_context, id), do: id
 
   @doc """
   Starts a section's first read (`MishkaAutomationWeb.Live.Refresh.refresh/3`) once its page is
@@ -93,6 +165,18 @@ defmodule MishkaAutomationWeb.Checks.Section do
     case Phoenix.LiveView.connected?(socket) do
       true -> socket |> assign(started?: true) |> Refresh.refresh(read, now: true)
       false -> socket
+    end
+  end
+
+  @doc "`socket` on the page a pager sent, `page`, and read again; as it was for what is no page."
+  @spec turned(Socket.t(), term(), (Socket.t() -> (-> term()))) :: Socket.t()
+  def turned(socket, page, read) do
+    case Integer.parse(to_string(page)) do
+      {number, ""} when number in 1..10_000 ->
+        socket |> assign(page: number) |> Refresh.refresh(read, now: true)
+
+      _no_page ->
+        socket
     end
   end
 
@@ -125,10 +209,21 @@ defmodule MishkaAutomationWeb.Checks.Section do
 
   @doc """
   The address of the tab `tab` with `changes` alone: what the tab it was pressed on was kept to does not
-  follow there. The browser goes to the page's tabs, so what opened is in view.
+  follow there, but the site. The browser goes to the page's tabs, so what opened is in view.
   """
-  @spec tab_path(String.t(), map()) :: String.t()
-  defdelegate tab_path(tab, changes \\ %{}), to: Routes, as: :checks_tab_path
+  @spec tab_path(map(), String.t(), map()) :: String.t()
+  def tab_path(context, tab, changes \\ %{}),
+    do: Routes.checks_tab_path(tab, context |> follows() |> Map.merge(changes))
+
+  @doc "What of the address goes with the reader to another tab: the site the page's tabs are kept to."
+  @spec follows(map()) :: map()
+  def follows(%{follows: follows}), do: follows
+  def follows(%{params: params}), do: Map.take(params, ["site"])
+
+  @doc "What opens a pack or a check of the site `site_id` (`at` of the address), for `path/2` and `tab_path/3`: none where the page shows that site."
+  @spec at(map(), String.t() | nil) :: map()
+  def at(%{site_id: site_id}, site_id), do: %{"at" => nil}
+  def at(_context, site_id), do: %{"at" => site_id}
 
   @doc "Goes to `path/2`, with the page and what it has read left as they are."
   @spec go(Socket.t(), map()) :: Socket.t()

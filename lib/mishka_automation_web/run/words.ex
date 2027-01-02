@@ -66,6 +66,9 @@ defmodule MishkaAutomationWeb.Run.Words do
   def progress(%{shown_state: :held, held_for: :per_minute}),
     do: gettext("waits its turn: its workflow starts only so many a minute")
 
+  def progress(%{shown_state: :held, held_for: :guard}),
+    do: gettext("waits at a limit on words from outside")
+
   def progress(%{shown_state: :needs, state: :held, needs_text: what}) when is_binary(what),
     do: gettext("waits to start: {$what}", what: what)
 

@@ -79,10 +79,10 @@ defmodule MishkaAutomation.Evals.CheckHealth do
     do: %{asked: 0, failed: 0, repaired: 0, unknown: 0, cost: nil, ms: 0, found: 0, overruled: 0}
 
   @doc """
-  The numbers of every check of `packs` on `site_id`, as the system: two queries, and two more for every
-  #{@at_once} checks beyond the first. None for no check.
+  The numbers of every check of `packs` on `site_id`, or on every site (nil), as the system: two queries,
+  and two more for every #{@at_once} checks beyond the first. None for no check.
   """
-  @spec month([Packs.t()], String.t()) :: %{key() => numbers()}
+  @spec month([Packs.t()], String.t() | nil) :: %{key() => numbers()}
   def month(packs, site_id) do
     checks = for pack <- packs, check <- pack.checks, do: {{pack.key, check.id}, pack.key, check}
     since = DateTime.add(DateTime.utc_now(), -@days, :day)
@@ -115,11 +115,13 @@ defmodule MishkaAutomation.Evals.CheckHealth do
         ]
       end)
 
-    StepCheck
+    {answers, opts} = Reads.system(StepCheck, site_id)
+
+    answers
     |> Ash.Query.filter(
       pack in ^keys and inserted_at >= ^since and run.sandbox == false and status != :skipped
     )
-    |> Ash.aggregate!(aggregates, tenant: site_id, authorize?: false)
+    |> Ash.aggregate!(aggregates, opts)
   end
 
   defp repaired(entry), do: Ash.Expr.expr(^Packs.asked_for(entry) and repaired)
@@ -138,9 +140,11 @@ defmodule MishkaAutomation.Evals.CheckHealth do
         ]
       end)
 
-    Finding
+    {found, opts} = Reads.system(Finding, site_id)
+
+    found
     |> Ash.Query.filter(pack in ^keys and last_at >= ^since)
-    |> Ash.aggregate!(aggregates, tenant: site_id, authorize?: false)
+    |> Ash.aggregate!(aggregates, opts)
   end
 
   defp numbers(answers, n),
@@ -225,7 +229,8 @@ defmodule MishkaAutomation.Evals.CheckHealth do
 
   @doc """
   The checks of `packs` that need a look, by what weighs most: `month` is what `month/2` counted,
-  `unsteady` the entries (`MishkaAutomation.Evals.Packs.entry/2`) whose answers differ, by their pack. A pack that is off is left out.
+  `unsteady` the entries (`MishkaAutomation.Evals.Packs.entry/2`) whose answers differ, by their pack. A pack
+  that is off is left out. Those of every site are read by `MishkaAutomation.Evals.EverySite.care/0`.
   """
   @spec care([Packs.t()], %{key() => numbers()}, %{String.t() => Enumerable.t()}) :: [care()]
   def care(packs, month, unsteady) do
@@ -240,6 +245,8 @@ defmodule MishkaAutomation.Evals.CheckHealth do
     Enum.sort_by(found, &{rank(&1.flag), -&1.numbers.asked})
   end
 
-  defp rank(flag),
+  @doc "How much a flag weighs, the heaviest first."
+  @spec rank(flag()) :: non_neg_integer()
+  def rank(flag),
     do: Enum.find_index([:unsteady, :no_answer, :overruled, :costly, :never_fails], &(&1 == flag))
 end
