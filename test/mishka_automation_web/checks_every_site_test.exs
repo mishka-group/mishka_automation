@@ -278,14 +278,21 @@ defmodule MishkaAutomationWeb.ChecksEverySiteTest do
       assert view |> render() |> unmarked() =~ "Who judges on #{ctx.two.site.name}"
     end
 
-    test "the loop counts every site in its stations", ctx do
+    test "the loop counts every site in each of its stations", ctx do
+      view = page(master(ctx), tab: "lessons")
+      view |> form(lesson(ctx.two, "form")) |> render_submit()
+      settled(view)
+
       ones = Week.numbers(ctx.one.admin)
       twos = Week.numbers(ctx.two.admin)
       assert ones.steps > 0
-      assert %{proposed: 1, waiting: 1} = ones
+      assert %{proposed: 1, waiting: 1, approved: 0} = ones
+      assert %{proposed: 1, waiting: 0, approved: 1} = twos
 
-      for key <- [:steps, :checked, :proposed, :waiting],
-          do: assert(Week.numbers(%{ctx.master | site_id: nil})[key] == ones[key] + twos[key])
+      every = Week.numbers(%{ctx.master | site_id: nil})
+
+      for {key, one} when is_integer(one) <- ones,
+          do: assert(every[key] == one + twos[key], "#{key}")
     end
 
     test "more sites ask no more of the database", ctx do
