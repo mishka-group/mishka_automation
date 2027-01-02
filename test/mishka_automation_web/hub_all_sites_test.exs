@@ -25,6 +25,8 @@ defmodule MishkaAutomationWeb.HubAllSitesTest do
   @write "runs.start"
 
   setup ctx do
+    # The rules of every site are kept in the node's memory, past the end of a test.
+    on_exit(fn -> Kept.forget(nil) end)
     other = create_site!()
     :ok = Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
     other_admin = create_user_with_permissions!(["*"], site_id: other.id)
