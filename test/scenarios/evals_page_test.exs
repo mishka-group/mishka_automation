@@ -87,6 +87,7 @@ defmodule MishkaAutomation.Scenarios.EvalsPageTest do
                "Coding agents",
                "Knowledge search",
                "MCP hub",
+               "Page assistant",
                "Safety",
                "Workflow steps",
                name
@@ -102,6 +103,7 @@ defmodule MishkaAutomation.Scenarios.EvalsPageTest do
     assert steps.says =~ "Cases 10"
     assert first["MCP hub"].says =~ "Cases 14"
     assert first["Builder assistant"].says =~ "Cases 8"
+    assert first["Page assistant"].says =~ "Cases 6"
     assert search.says =~ "1 of 1"
     assert search.tone == "ok"
     assert workflow.says =~ "Cases 5"

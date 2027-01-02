@@ -59,6 +59,7 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.AgentActions,
     MishkaAutomation.Hooks.KnowledgePrechecks,
     MishkaAutomation.Hooks.ThemePrechecks,
+    MishkaAutomation.Hooks.ComponentPrechecks,
     MishkaAutomation.Hooks.ThemeCards,
     MishkaAutomation.Hooks.KnowledgeLessons,
     MishkaAutomation.Hooks.EvalCandidates,

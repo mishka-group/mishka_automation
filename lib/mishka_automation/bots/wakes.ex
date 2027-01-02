@@ -44,6 +44,7 @@ defmodule MishkaAutomation.Bots.Wakes do
   alias MishkaAutomation.Engine.Actor
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.SiteClock
+  alias MishkaAutomation.Spend.AnsweredBy
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Notify
 
@@ -262,13 +263,18 @@ defmodule MishkaAutomation.Bots.Wakes do
         action: :engine_read,
         tenant: item.site_id,
         authorize?: false,
-        load: [:cost]
+        load: [:cost, :model_calls, :unpriced_calls]
       )
 
     case run.state in @ended do
-      true -> finished(item, run |> how() |> Map.put(:cost, run.cost))
+      true -> finished(item, run |> how() |> Map.merge(spent(run)))
       false -> {:ok, item}
     end
+  end
+
+  defp spent(run) do
+    turns = AnsweredBy.turns(run, Body.step_id())
+    %{cost: run.cost, answered_by: AnsweredBy.of(run, turns, Body.step_id())}
   end
 
   defp finished(item, ended) do

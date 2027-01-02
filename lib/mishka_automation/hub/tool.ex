@@ -76,6 +76,8 @@ defmodule MishkaAutomation.Hub.Tool do
     * `alone_when`: the module that says which calls of a tool that asks first by its own default run
       alone (`MishkaAutomation.Hub.AloneWhen`): a note in the person's own notebook, for
       `knowledge.save`;
+    * `only_in`: `:page_editor` for a tool the assistant of the page editor alone is offered: it works on
+      the page its person has open, which no other caller has;
     * `derived`: built from `"agent:actions"` (ADR 0026): it needs no permission of its own, and
       its action's policies decide each call;
     * `reach`: for a derived tool, its action's and its twin's policies as
@@ -253,6 +255,7 @@ defmodule MishkaAutomation.Hub.Tool do
     field :rule_when, map(), derives: "validate(optional=[map])"
     field :rule_on, map(), derives: "validate(optional=[map])"
     field :alone_when, atom(), derives: "validate(optional=[atom])"
+    field :only_in, atom(), derives: "validate(optional=[enum=Atom[page_editor]])"
     field :derived, boolean(), default: false, derives: "validate(boolean)"
     field :reach, map(), default: %{}, derives: "validate(map)"
     field :words, map(), default: %{}, derives: "validate(map)"

@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
   @moduledoc """
   One run's Turns tab (#260): the turns of the agent step the record shows
   (`MishkaAutomation.AgentTurn`), each with what the model wrote, the tools it called (each with
-  its arguments, what became of it and a short result), its tokens and its cost.
+  its arguments, what became of it and a short result), its tokens and its cost, and which model it was
+  and when (`MishkaAutomationWeb.AnsweredBy`).
 
   It is live: it follows `automation:agent:<run_id>` (`MishkaAutomation.Topics.agent/1`), whose
   messages One run hands to the open tab (`heard:`), so a kept turn appears as it is saved and
@@ -33,7 +34,9 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
   alias MishkaAutomation.{AgentTurn, Receipt, Receipts, RunEvent, Topics}
   alias MishkaAutomation.AI.StepType.Agent.{Asked, LeftOut}
   alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Spend.AnsweredBy, as: Facts
   alias MishkaAutomation.Spend.Words
+  alias MishkaAutomationWeb.AnsweredBy
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Run.{Costs, ReceiptLine}
 
@@ -322,6 +325,14 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
               />
             </li>
           </ul>
+          <AnsweredBy.line
+            id={"run-turn-#{turn.turn}-by"}
+            by={by(turn)}
+            at={turn.answered_at || turn.inserted_at}
+            site_id={turn.site_id}
+            testid="run-turn-by"
+            class="mt-1.5"
+          />
         </li>
         <li
           :for={turn <- Enum.filter(@turns, &(&1.state in [:calling, :cut] and is_nil(@live)))}
@@ -357,6 +368,15 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
 
   defp calling(turn, false, _now),
     do: gettext("Turn {$number}: cut off before the model's answer was kept", number: turn.turn)
+
+  # Its cost stands above, beside its tokens.
+  defp by(turn) do
+    Facts.one(%{
+      model: turn.model,
+      provider: turn.provider,
+      ms: turn.model_ms
+    })
+  end
 
   # The same tokens and cost as the turn's call on the Cost tab (`MishkaAutomationWeb.AI.Run.Calls`).
   defp spent(turn) do
