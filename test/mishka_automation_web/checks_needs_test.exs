@@ -61,9 +61,10 @@ defmodule MishkaAutomationWeb.ChecksNeedsTest do
     published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
   end
 
+  # The job after a run, which makes a candidate of a repaired one by itself, is left waiting: here a person does.
   defp run!(ctx, workflow) do
     start_run!(%{workflow_id: workflow.id}, opts(ctx))
-    drain()
+    drain(except: [:knowledge_eval])
   end
 
   # One run whose image has no alt text, so one new finding keeps it.

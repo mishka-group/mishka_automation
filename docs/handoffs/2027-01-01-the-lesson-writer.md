@@ -17,6 +17,10 @@
     `Finding :write_lesson` keeps a lesson in a person's words.
   - One run and a coding task's Checks tab say what came of each repair (`Checks.Taught`). The loop counts lessons from
     repairs and runs that read one.
+  - On Checks and learning a finding's drawer leads to its lesson or writes one (`Checks.LessonOfFinding`), and a lesson's
+    drawer says who wrote it, why, and what it rests on (`Checks.LessonBasis`). "+ Check" and "+ Came from" keep the list of
+    lessons to one check or one kind of source. `Checks.WriterLine` says the writer's model, its month and its limit, a line a
+    site on All sites.
 - **For the pages**: `Learning.Writer.line/1` (model, spent this month, limit), `LessonReview` (what came of each question and
   why), `LessonEvidence` by `note_id`, `Learning.Evidence.outside/2`. `said` and `why` are for pages alone, so they are no
   public attributes: select them.

@@ -48,7 +48,16 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   alias MishkaAutomation.Evals.{EverySite, Packs}
   alias MishkaAutomation.Evals.Findings, as: FindingRows
   alias MishkaAutomation.{Finding, People, Run, Scope, StepCheck, Topics, Workflow}
-  alias MishkaAutomationWeb.Checks.{Find, FindingDrawer, FormWindow, Section, Words}
+
+  alias MishkaAutomationWeb.Checks.{
+    Find,
+    FindingDrawer,
+    FormWindow,
+    LessonOfFinding,
+    Section,
+    Words
+  }
+
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
@@ -296,6 +305,9 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   defp heard(socket, {:answer, "finding_ask", %{"id" => id, "reason" => why}}),
     do: changed(socket, id, :ask_known, %{why: why})
 
+  defp heard(socket, {:answer, "finding_lesson", %{"id" => id, "reason" => text}}),
+    do: changed(socket, id, :write_lesson, %{text: text})
+
   defp heard(socket, {:toast_undo, {:finding, action, id, params}}),
     do: changed(socket, id, action, params)
 
@@ -386,6 +398,9 @@ defmodule MishkaAutomationWeb.Checks.Findings do
         )
       )
 
+  defp said(:write_lesson, _finding, _done),
+    do: Toast.send_toast(:ok, gettext("The lesson is written and waits for a yes under Lessons."))
+
   defp known(:released), do: gettext("Marked as known. Its run goes on.")
 
   defp known(:waits),
@@ -431,6 +446,11 @@ defmodule MishkaAutomationWeb.Checks.Findings do
 
   def handle_event("ask", _params, %{assigns: %{finding: %{} = finding}} = socket),
     do: {:noreply, Section.ask(socket, FindingDrawer.ask(), "finding_ask", %{"id" => finding.id})}
+
+  def handle_event("lesson", _params, %{assigns: %{finding: %{} = finding}} = socket) do
+    {:noreply,
+     Section.ask(socket, LessonOfFinding.ask(), "finding_lesson", %{"id" => finding.id})}
+  end
 
   def handle_event("example", _params, %{assigns: %{finding: %{} = finding}} = socket) do
     case Candidates.of_finding(finding, there(finding, socket.assigns.context.actor)) do

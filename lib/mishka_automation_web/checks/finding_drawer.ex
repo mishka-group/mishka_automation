@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
   whether its run is an example of its workflow (`MishkaAutomation.Evals.Candidates.about/2`, for who may
   change them); and what may be done about it
   (`MishkaAutomationWeb.Checks.Findings` answers the presses). `know/0` and `ask/0` are the questions
-  asked first, each with a reason that is kept with the finding.
+  asked first, each with a reason that is kept with the finding. What it led to, and "Write a lesson from it", are
+  `MishkaAutomationWeb.Checks.LessonOfFinding`'s.
 
   ## Test ids
 
@@ -27,7 +28,7 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
 
   alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Finding
-  alias MishkaAutomationWeb.Checks.{Section, Words}
+  alias MishkaAutomationWeb.Checks.{LessonOfFinding, Section, Words}
   alias MishkaAutomationWeb.{Components, Helpers, Routes, UIAdapter}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Localized
@@ -135,6 +136,7 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
         <Components.drawer_rows rows={rows(@finding, @context, @may?)} />
       </Components.drawer_section>
       <.rounds finding={@finding} />
+      <LessonOfFinding.section finding={@finding} context={@context} />
       <Components.drawer_section
         :if={@example && @example.candidate}
         title={gettext("Example of its workflow")}
@@ -215,6 +217,7 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
         >
           {gettext("Make it an example")}
         </Components.action_button>
+        <LessonOfFinding.write finding={@finding} actor={@context.actor} target={@myself} />
       </div>
     </div>
     """

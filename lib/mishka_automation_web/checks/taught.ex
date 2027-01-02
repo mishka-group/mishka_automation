@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Checks.Taught do
 
   alias MishkaAutomation.Learning.Basis
   alias MishkaAutomation.LessonReview
+  alias MishkaAutomationWeb.Checks.Section
   alias MishkaAutomationWeb.{Components, Routes}
 
   @most 20
@@ -100,4 +101,11 @@ defmodule MishkaAutomationWeb.Checks.Taught do
     do: Routes.checks_tab_path("lessons", %{"lessons" => Atom.to_string(tab), "lesson" => id})
 
   def way(_none), do: nil
+
+  @doc "`way/1` from another tab of Checks and learning, whose `context` keeps the site it is kept to."
+  @spec way(Basis.lesson() | nil, map()) :: String.t() | nil
+  def way(%{id: id, tab: tab}, context) when is_atom(tab) and not is_nil(tab),
+    do: Section.tab_path(context, "lessons", %{"lessons" => Atom.to_string(tab), "lesson" => id})
+
+  def way(_none, _context), do: nil
 end

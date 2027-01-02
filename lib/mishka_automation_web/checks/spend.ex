@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Checks.Spend do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Spend.Words
-  alias MishkaAutomationWeb.Checks.{Findings, Section}
+  alias MishkaAutomationWeb.Checks.{Findings, Section, WriterLine}
   alias MishkaCmsCore.Localized
 
   @impl true
@@ -58,6 +58,12 @@ defmodule MishkaAutomationWeb.Checks.Spend do
         >
           {beside(@spend)}
         </p>
+        <.live_component
+          :if={@finds?}
+          module={WriterLine}
+          id={Section.of(@context, "checks-spend-writer")}
+          context={@context}
+        />
       </Section.card>
     </div>
     """

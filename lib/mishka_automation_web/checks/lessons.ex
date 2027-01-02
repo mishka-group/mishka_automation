@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   The section of the tab Lessons (`MishkaAutomationWeb.Checks.Section`), of one site or of every site. Its
   address parameters are `lessons`: `proposed` (the first), `active` or `retired`; `q`, the words of its search box; `workflow`, `step`
-  (`MishkaAutomation.Learning.LessonPick.step/2`) and `worse`, what the list is kept to, each a chip whose × takes it
+  (`MishkaAutomation.Learning.LessonPick.step/2`), `check` and `kind` (what the lessons rest on) and `worse`, what the list is kept to, each a chip whose × takes it
   away (`MishkaAutomationWeb.Checks.Find`). `lesson` (its id) is the one whose drawer is
   open: a press puts it there, and the address opens it again on whichever tab it stands. The rows are a gervaz table
   (`MishkaAutomation.LessonRow`), one a tab; the counts are read off the first paint and again when a
@@ -61,8 +61,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     Wording
   }
 
-  alias MishkaAutomation.{KnowledgeNote, LessonRow, Scope, Topics, Workflow}
-  alias MishkaAutomationWeb.Checks.{Find, FormWindow, Path, Section}
+  alias MishkaAutomation.{KnowledgeNote, LessonEvidence, LessonRow, Scope, Topics, Workflow}
+  alias MishkaAutomationWeb.Checks.{Find, FormWindow, LessonBasis, Path, Section, WriterLine}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Knowledge.Words, as: Knowledge
@@ -75,7 +75,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   @drawer "checks-lesson-drawer"
   @window "checks-lesson-prompt"
-  @chips ~w(workflow step worse)
+  @chips ~w(workflow step check kind worse)
 
   @doc "What it follows beside the page's own: the trials of what was proposed."
   @spec topics(String.t()) :: [String.t()]
@@ -97,6 +97,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
        judged: [],
        tried: nil,
        examples?: nil,
+       basis: nil,
+       basis_most: LessonBasis.step(),
        rewrite: :none,
        prompt: nil,
        wording: nil,
@@ -106,6 +108,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
        approved_at: nil,
        workflow: nil,
        step: nil,
+       check: nil,
+       kind: nil,
        worse: false,
        named: %{},
        pick: nil,
@@ -128,6 +132,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
       |> assign(
         workflow: Helpers.uuid(params["workflow"]),
         step: step(params["step"]),
+        check: check(params["check"]),
+        kind: kind_of(params["kind"]),
         worse: params["worse"] == "1"
       )
       |> kept_anew(before)
@@ -148,12 +154,19 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   defp step(_none), do: nil
 
+  defp check(given) when is_binary(given) and given != "", do: String.slice(given, 0, 120)
+  defp check(_none), do: nil
+
+  defp kind_of(given), do: Enum.find(LessonEvidence.kinds(), &(Atom.to_string(&1) == given))
+
   # What the list is kept to; what a smaller part was approved of since is asked of the active ones alone.
   defp kept(%{assigns: assigns}),
     do: %{
       q: assigns[:q],
       workflow: assigns.workflow,
       step: assigns.step,
+      check: assigns.check,
+      kind: assigns.kind,
       worse: assigns.worse and assigns[:tab] == :active
     }
 
@@ -164,14 +177,16 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         socket
 
       kept ->
-        new_socket = names(socket, Map.take(kept, [:workflow, :step]))
+        new_socket = names(socket, Map.take(kept, [:workflow, :step, :check]))
         if started?, do: Refresh.refresh(new_socket, &read/1, now: true), else: new_socket
     end
   end
 
   # The names of the chips, as the person may read them.
   defp names(%{assigns: %{named: %{of: of}}} = socket, of), do: socket
-  defp names(socket, %{workflow: nil, step: nil} = of), do: assign(socket, :named, %{of: of})
+
+  defp names(socket, %{workflow: nil, step: nil, check: nil} = of),
+    do: assign(socket, :named, %{of: of})
 
   defp names(%{assigns: %{context: %{actor: actor}}} = socket, of) do
     socket
@@ -179,7 +194,16 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     |> MishkaGervaz.Messages.start_async(:names, fn -> named(of, actor) end)
   end
 
-  defp named(%{workflow: workflow_id, step: step} = of, %{site_id: site_id} = actor) do
+  defp named(of, actor),
+    do:
+      of
+      |> workflow_named(actor)
+      |> Map.put(:check, of.check && LessonPick.check_name(of.check, actor))
+
+  defp workflow_named(%{workflow: nil, step: nil} = of, _actor),
+    do: %{of: of, workflow: nil, step: nil}
+
+  defp workflow_named(%{workflow: workflow_id, step: step} = of, %{site_id: site_id} = actor) do
     every = if site_id, do: :read, else: :read_any
     {step_of, step_id} = (step && LessonPick.parts(step)) || {nil, nil}
     ids = [workflow_id, step_of] |> Enum.filter(& &1) |> Enum.uniq()
@@ -226,21 +250,22 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   defp read(%{assigns: %{context: %{actor: actor}, lesson: lesson, stands: stands}} = socket) do
     kept = kept(socket)
+    most = socket.assigns.basis_most
 
     fn ->
-      %{counts: Lessons.counts(actor, kept), open: lesson && open(lesson.id, stands, actor)}
+      %{counts: Lessons.counts(actor, kept), open: lesson && open(lesson.id, stands, actor, most)}
     end
   end
 
   # The lesson `id` with what its drawer shows, from the tab it stands on, `first` looked at first: of any
   # site for a master, whatever site is picked, and read there as who they are on its own.
-  defp open(id, first, actor) do
+  defp open(id, first, actor, most \\ LessonBasis.step()) do
     [first | Lessons.tabs(actor)]
     |> Enum.uniq()
-    |> Enum.find_value({:gone, id}, &on_tab(id, &1, actor))
+    |> Enum.find_value({:gone, id}, &on_tab(id, &1, actor, most))
   end
 
-  defp on_tab(id, tab, actor) do
+  defp on_tab(id, tab, actor, most) do
     case actor |> Scope.everywhere() |> Lessons.rows(tab, ids: [id]) do
       [%{site_id: site_id} = lesson] ->
         there = Scope.at(actor, site_id)
@@ -249,6 +274,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
           lesson: lesson,
           stands: tab,
           judged: Lessons.judged(id, there),
+          basis: LessonBasis.read(lesson, there, most),
+          basis_most: most,
           tried: Trial.of([id], site_id)[id],
           examples?: lesson.workflow_id && Prompts.examples?(lesson.workflow_id, site_id),
           rewrite: if(tab == :active, do: Rewrite.offer(id, there), else: :none)
@@ -511,9 +538,9 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     do: {:noreply, assign(socket, pick: nil, choices: nil)}
 
   def handle_event("pick", %{"key" => key}, %{assigns: %{reads?: true, tab: tab}} = socket)
-      when key in ["workflow", "step"] do
+      when key in ["workflow", "step", "check"] do
     actor = actor(socket)
-    of = if key == "workflow", do: :workflow, else: :step
+    of = %{"workflow" => :workflow, "step" => :step, "check" => :check}[key]
 
     new_socket =
       socket
@@ -521,6 +548,19 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
       |> MishkaGervaz.Messages.start_async(:choices, fn ->
         {key, of |> LessonPick.choices(tab, actor) |> Enum.sort()}
       end)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("pick", %{"key" => "kind"}, %{assigns: %{reads?: true}} = socket),
+    do: {:noreply, assign(socket, pick: "kind", choices: LessonPick.kinds())}
+
+  # More of what the open lesson rests on.
+  def handle_event("basis", _params, socket) do
+    new_socket =
+      socket
+      |> update(:basis_most, &(&1 + LessonBasis.step()))
+      |> Refresh.refresh(&read/1, now: true)
 
     {:noreply, new_socket}
   end
@@ -744,6 +784,12 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
             )}
           </Components.drawer_note>
           <.live_component
+            :if={@tab == :proposed}
+            module={WriterLine}
+            id={Section.of(@context, "checks-writer")}
+            context={@context}
+          />
+          <.live_component
             module={MishkaGervaz.Table.Web.Live}
             id={table(@tab, @context)}
             resource={LessonRow}
@@ -771,14 +817,18 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
             <Path.marks path={Path.lesson(@stands, @tried)} />
           </Components.drawer_section>
           <.facts :if={@stands == :active} lesson={@lesson} />
-          <Components.drawer_section title={gettext("The answers it comes from")}>
-            <Components.drawer_list
-              :if={@judged != []}
-              items={Enum.map(@judged, &said(&1, @lesson.site_id))}
-            />
-            <p :if={@judged == []} class="m-0 text-[12.5px] font-medium text-[#6f6d68]">
-              {gettext("Their cards are gone, or your role does not open them.")}
-            </p>
+          <LessonBasis.section
+            :if={@basis}
+            basis={@basis}
+            context={@context}
+            more="basis"
+            target={@myself}
+          />
+          <Components.drawer_section
+            :if={@judged != []}
+            title={gettext("The answers it comes from")}
+          >
+            <Components.drawer_list items={Enum.map(@judged, &said(&1, @lesson.site_id))} />
           </Components.drawer_section>
           <Components.drawer_section
             :if={@tried}
@@ -1077,31 +1127,51 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   # A filter of the table is a word, as an address has it.
   defp url_state(tab, kept) do
     worse = if kept.worse, do: "true"
-    %{filters: Map.merge(kept, %{tab: Atom.to_string(tab), worse: worse})}
+    kind = kept.kind && Atom.to_string(kept.kind)
+    %{filters: Map.merge(kept, %{tab: Atom.to_string(tab), worse: worse, kind: kind})}
   end
 
   # What the list is not kept to yet. A step is one of a workflow's, so either one is enough.
   defp offers(chips) do
-    for {key, words} <- [{"workflow", gettext("Workflow")}, {"step", gettext("Step")}],
+    for {key, words} <- [
+          {"workflow", gettext("Workflow")},
+          {"step", gettext("Step")},
+          {"check", gettext("Check")},
+          {"kind", gettext("Came from")}
+        ],
         not List.keymember?(chips, key, 0),
         do: {key, words}
   end
 
-  defp chips(%{named: named} = assigns) do
-    Enum.filter(
-      [
-        assigns.workflow &&
-          {"workflow",
-           gettext("Workflow: {$workflow}",
-             workflow: named[:workflow] || gettext("one workflow")
-           ), gettext("Show every workflow again")},
-        assigns.step &&
-          {"step", gettext("Step: {$step}", step: named[:step] || gettext("one step")),
-           gettext("Show every step again")},
-        assigns.worse && assigns.tab == :active &&
-          {"worse", gettext("Got worse"), gettext("Show every active lesson again")}
-      ],
-      & &1
-    )
+  # What the list is kept to, each with the words of its chip and of its ×.
+  defp chips(assigns), do: for(key <- @chips, chip = chip(key, assigns), do: chip)
+
+  defp chip("workflow", %{workflow: "" <> _id, named: named}),
+    do:
+      {"workflow",
+       gettext("Workflow: {$workflow}", workflow: named[:workflow] || gettext("one workflow")),
+       gettext("Show every workflow again")}
+
+  defp chip("step", %{step: "" <> _id, named: named}),
+    do:
+      {"step", gettext("Step: {$step}", step: named[:step] || gettext("one step")),
+       gettext("Show every step again")}
+
+  defp chip("check", %{check: "" <> _key, named: named}),
+    do:
+      {"check", gettext("Check: {$check}", check: named[:check] || gettext("one check")),
+       gettext("Show every check again")}
+
+  defp chip("kind", %{kind: kind}) when not is_nil(kind),
+    do: {"kind", kind_name(kind), gettext("Show those of every kind again")}
+
+  defp chip("worse", %{worse: true, tab: :active}),
+    do: {"worse", gettext("Got worse"), gettext("Show every active lesson again")}
+
+  defp chip(_key, _not_kept), do: nil
+
+  defp kind_name(kind) do
+    value = Atom.to_string(kind)
+    Enum.find_value(LessonPick.kinds(), fn {words, of} -> of == value && words end)
   end
 end

@@ -7,11 +7,11 @@ defmodule MishkaAutomation.Hooks.JobPage do
   The tabs of a coding task's page (`automation.agents.job`, `MishkaAutomation.Events.job_page/0`, #70),
   on `"dashboard:page_parts"` (`MishkaCmsCoreWeb.Live.Admin.PageParts`) as an extension adds one of its
   own. Each is given the task as `record` and
-  `%{actor:, site_id:, record:, may_write?:, round:, diff:, file:, job:, say_round:}`:
+  `%{actor:, site_id:, record:, may_write?:, round:, diff:, file:, job:, say_round:, taught:}`:
 
     * `overview` (10): its log, the work, the facts and the box its checks run in;
     * `changes` (20): the files its agent handed in, and the change of one;
-    * `checks` (30): what the server's checks say of it, the evidence and the fix rounds;
+    * `checks` (30): what the server's checks say of it, the evidence, the fix rounds and what the lesson writer made of them (`taught`);
     * `talk` (40): what its agent and people said, with the field to write to it;
     * `approvals` (50): what its agent asked a person for.
   """

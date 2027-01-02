@@ -16,9 +16,12 @@ defmodule MishkaAutomation.Learning.LessonPick do
   | `worse` | active ones since which a smaller part was approved (`MishkaAutomation.Learning.Effect`) |
   """
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   require Ash.Query
 
   alias MishkaAutomation.Learning.{Effect, Lessons}
+  alias MishkaAutomation.LessonEvidence
   alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.Knowledge.Words
 
@@ -78,8 +81,11 @@ defmodule MishkaAutomation.Learning.LessonPick do
     end
   end
 
-  @doc "The workflows or the steps the lessons of `tab` come from, `{name, value}` each, as `actor` reads them, with the site of each for a master on All sites. Two reads."
-  @spec choices(:workflow | :step, Lessons.tab(), map()) :: [{String.t(), String.t()}]
+  @doc """
+  The workflows or the steps the lessons of `tab` come from, or the checks they rest on, `{name, value}` each, as
+  `actor` reads them, with the site of each workflow for a master on All sites. Two reads.
+  """
+  @spec choices(:workflow | :step | :check, Lessons.tab(), map()) :: [{String.t(), String.t()}]
   def choices(:workflow, tab, actor) do
     for %{about_workflow: %{id: id, name: name}, site_id: site_id} <-
           sources([:about_workflow_id], tab, actor),
@@ -94,6 +100,60 @@ defmodule MishkaAutomation.Learning.LessonPick do
       {at_site(name, site_id, actor), step(id, step_id)}
     end
   end
+
+  def choices(:check, tab, actor) do
+    checks = Ash.Query.filter(LessonEvidence, not is_nil(check))
+
+    actor
+    |> Lessons.read()
+    |> Ash.Query.filter(exists(lesson_evidence, not is_nil(check)))
+    |> Lessons.on(tab)
+    |> Ash.Query.select([:id, :site_id])
+    |> Ash.Query.load(
+      lesson_evidence: Ash.Query.select(checks, [:id, :note_id, :check, :check_name])
+    )
+    |> Ash.Query.limit(@offered)
+    |> Ash.read!()
+    |> Enum.flat_map(& &1.lesson_evidence)
+    |> Enum.group_by(& &1.check, &(&1.check_name || &1.check))
+    |> Enum.map(fn {check, names} -> {called(names), check} end)
+  end
+
+  @doc "What the lessons of the check `check` call it, its key when `actor` reads none. Two reads."
+  @spec check_name(String.t(), map()) :: String.t()
+  def check_name(check, actor) do
+    of = Ash.Query.filter(LessonEvidence, check == ^check)
+
+    actor
+    |> Lessons.read()
+    |> of_check(check)
+    |> Ash.Query.select([:id, :site_id])
+    |> Ash.Query.load(lesson_evidence: Ash.Query.select(of, [:id, :note_id, :check_name]))
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.read!()
+    |> Enum.flat_map(& &1.lesson_evidence)
+    |> Enum.map(&(&1.check_name || check))
+    |> case do
+      [] -> check
+      names -> called(names)
+    end
+  end
+
+  # Two steps may call one check by two names.
+  defp called(names), do: names |> Enum.uniq() |> Enum.take(3) |> Enum.join(", ")
+
+  @doc "What a lesson can rest on, `{words, value}` each."
+  @spec kinds() :: [{String.t(), String.t()}]
+  def kinds,
+    do: [
+      {gettext("A check repaired in a run"), "check"},
+      {gettext("A check repaired in a coding task"), "coding"},
+      {gettext("An answer a person refused"), "answer"},
+      {gettext("A run a person read"), "reading"},
+      {gettext("What a check found"), "finding"},
+      {gettext("An agent's own word"), "agent"}
+    ]
 
   # Workflows of two sites may have one name.
   defp at_site(name, site_id, %{site_id: nil}),

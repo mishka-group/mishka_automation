@@ -56,7 +56,8 @@
   - A plugin's section joins one of the tabs or has a tab of its own, and `"checks:sections"` is handed the tabs too.
   - The learning loop shows last week under each of its numbers. Below it stands whether the work got better: how many
     checked steps passed at the first try, this week and last, with what was repaired and which lessons were retired.
-  - Lessons are searched by their words, and "+ Workflow", "+ Step" and "Got worse" keep the list to some of them. The
+  - Lessons are searched by their words, and "+ Workflow", "+ Step", "+ Check", "+ Came from" and "Got worse" keep the list
+    to some of them. The
     place a lesson reaches is picked from a list that says what each place is.
   - A lesson leads to its note in Knowledge and to the runs that read it, and the note's page leads back to the lesson.
   - "What the checks cost and caught" adds up the last 30 days: how often checks were asked, failed first, were repaired in
@@ -96,7 +97,10 @@
   lesson does. This happens after the run is over, so no run waits for it.
   - The record of the step in a run, and the Checks tab of a coding task, say what came of each repair, with a link to the
     lesson, or why there is none.
-  - A finding and its lesson lead to each other.
+  - A finding and its lesson lead to each other, and a person who may keep notes writes a lesson from a finding.
+  - A lesson says who wrote it, why it was proposed and what it rests on, each with a link to its run or its coding task.
+  - Above the lessons that wait, and under what the checks cost, stand the model that writes lessons, what it spent this
+    month and its limit.
   - A run in which a check was repaired waits as an example of its workflow's suite, at most five a week.
   - Under the loop stand the lessons proposed from repairs and the runs that read one, each beside the week before.
   - Settings, Models has the job **Lesson writer**. With no model of its own, the one of "Fast and cheap" writes. The night's

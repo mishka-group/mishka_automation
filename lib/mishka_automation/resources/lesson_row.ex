@@ -24,6 +24,7 @@ defmodule MishkaAutomation.LessonRow do
 
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Learning.Lessons
+  alias MishkaAutomation.LessonEvidence
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @per 10
@@ -74,6 +75,16 @@ defmodule MishkaAutomation.LessonRow do
           apply fn query, value, _assigns -> Ash.Query.set_argument(query, :step, value) end
         end
 
+        filter :check, :text do
+          visible false
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :check, value) end
+        end
+
+        filter :kind, :text do
+          visible false
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :kind, value) end
+        end
+
         filter :worse, :text do
           visible false
           apply fn query, value, _assigns -> Ash.Query.set_argument(query, :worse, value) end
@@ -121,6 +132,8 @@ defmodule MishkaAutomation.LessonRow do
       argument :q, :string, constraints: [max_length: 80]
       argument :workflow, :uuid
       argument :step, :string, constraints: [max_length: 200]
+      argument :check, :string, constraints: [max_length: 120]
+      argument :kind, :atom, constraints: [one_of: LessonEvidence.kinds()]
       argument :worse, :boolean, default: false
 
       pagination offset?: true,
@@ -172,7 +185,7 @@ defmodule MishkaAutomation.LessonRow do
               offset: page[:offset] || 0,
               limit: (page[:limit] || @most) + 1,
               ids: Reads.ids(query),
-              kept: Map.take(query.arguments, [:q, :workflow, :step, :worse])
+              kept: Map.take(query.arguments, [:q, :workflow, :step, :check, :kind, :worse])
             )
             |> Enum.with_index(),
           do: struct(__MODULE__, id: lesson.id, place: place, tab: tab, lesson: lesson)

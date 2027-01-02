@@ -124,7 +124,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
   defp kept?(state),
     do:
       Enum.any?(
-        [:q, :workflow, :step, :worse],
+        [:q, :workflow, :step, :check, :kind, :worse],
         &(Helpers.filter_value(state, &1) not in [nil, ""])
       )
 

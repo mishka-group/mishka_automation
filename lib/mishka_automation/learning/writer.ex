@@ -49,6 +49,7 @@ defmodule MishkaAutomation.Learning.Writer do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Knowledge.Enricher.PrivateShapes
   alias MishkaAutomation.Knowledge.Lesson
@@ -151,6 +152,44 @@ defmodule MishkaAutomation.Learning.Writer do
     %{model: model, spent: spent || Decimal.new(0), limit: SiteLimits.learning_month(site_id)}
   end
 
+  @doc "`line/1` of each of `site_ids`, by the site: two reads, however many they are."
+  @spec lines([String.t()]) :: %{optional(String.t()) => line()}
+  def lines([]), do: %{}
+
+  def lines(site_ids) do
+    jobs =
+      ModelJob
+      |> Reads.every_site()
+      |> Ash.Query.filter(site_id in ^site_ids and job in ^ModelJob.chain(@job))
+      |> Ash.Query.filter(not is_nil(model_id))
+      |> Ash.Query.select([:id, :site_id, :job])
+      |> Ash.Query.load(:model_name)
+      |> Ash.read!(authorize?: false)
+      |> Enum.group_by(& &1.site_id)
+
+    numbered = Enum.with_index(site_ids)
+
+    spent =
+      Usage
+      |> Reads.every_site()
+      |> Ash.aggregate!(Enum.map(numbered, &spent_of/1), authorize?: false)
+
+    Map.new(numbered, fn {site_id, n} ->
+      line = %{
+        model: jobs |> Map.get(site_id, []) |> model(),
+        spent: spent[Reads.key(:spent, n)] || Decimal.new(0),
+        limit: SiteLimits.learning_month(site_id)
+      }
+
+      {site_id, line}
+    end)
+  end
+
+  defp spent_of({site_id, n}),
+    do:
+      {Reads.key(:spent, n), :sum,
+       query: Ash.Query.filter(Usage, ^of_month(site_id)), field: :cost}
+
   defp models(site_id) do
     spent = expr(sum(Usage, field: :cost, query: [filter: ^of_month(site_id)]))
 
@@ -171,9 +210,14 @@ defmodule MishkaAutomation.Learning.Writer do
     {nil, spent}
   end
 
-  defp model_and_spent([%{calculations: %{spent: spent}} | _more] = jobs, _site_id) do
-    answers = Enum.find(ModelJob.chain(@job), fn job -> Enum.any?(jobs, &(&1.job == job)) end)
-    {Enum.find(jobs, &(&1.job == answers)).model_name, spent}
+  defp model_and_spent([%{calculations: %{spent: spent}} | _more] = jobs, _site_id),
+    do: {model(jobs), spent}
+
+  # That of its own job, else of the nearest one that stands in for it.
+  defp model(jobs) do
+    Enum.find_value(ModelJob.chain(@job), fn job ->
+      Enum.find_value(jobs, &(&1.job == job && &1.model_name))
+    end)
   end
 
   defp of_month(site_id) do

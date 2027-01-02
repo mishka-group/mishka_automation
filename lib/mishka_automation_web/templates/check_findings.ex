@@ -224,6 +224,14 @@ defmodule MishkaAutomationWeb.Templates.CheckFindings do
         data-testid="finding-repair"
       >
         {@repair && @repair.text}
+        <span
+          :if={@record.lesson}
+          class="block text-[11px] text-[#4f4bcc]"
+          title={@record.lesson.title}
+          data-testid="finding-lesson"
+        >
+          {gettext("Led to a lesson")}
+        </span>
       </span>
     </button>
     """
