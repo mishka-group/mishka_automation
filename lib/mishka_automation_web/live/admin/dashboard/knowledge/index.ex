@@ -127,6 +127,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Control.SitePick
+  alias MishkaAutomationWeb.Evals.Pill
   alias MishkaAutomationWeb.Knowledge.{Sections, ShareActions, SourceActions, TidyActions, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions

@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.OpeningChoicesTest do
     {MishkaAutomation.Workflow, [:how_often, :start_with, :trigger_type]},
     {MishkaAutomation.Alert, [:source]},
     {MishkaAutomation.LogExport, [:holds]},
-    {CaptureForm, [:source]},
+    {CaptureForm, [:site_id, :source]},
     {SkillTrialForm, [:from]},
     {TaskForm, [:from]},
     {PairForm, [:kind]},

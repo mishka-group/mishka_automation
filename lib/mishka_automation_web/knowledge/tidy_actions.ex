@@ -14,6 +14,8 @@ defmodule MishkaAutomationWeb.Knowledge.TidyActions do
 
   import Phoenix.Component, only: [assign: 2]
 
+  require Ash.Query
+
   alias MishkaAutomation.Knowledge.{Capture, LeftOut, Tidy}
   alias MishkaAutomation.{KnowledgeMemory, Scope}
   alias MishkaAutomationWeb.Knowledge.Words
@@ -60,8 +62,12 @@ defmodule MishkaAutomationWeb.Knowledge.TidyActions do
   end
 
   # The memory as the reader may read it: another site's is not found for a site admin.
-  defp memory(reader, id),
-    do: KnowledgeMemory |> Scope.reading(reader, reader.site_id) |> Ash.get(id)
+  defp memory(reader, id) do
+    KnowledgeMemory
+    |> Scope.reading(reader, reader.site_id)
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.read_one(not_found_error?: true)
+  end
 
   @doc """
   What a cleaning would change, in plain sentences.
