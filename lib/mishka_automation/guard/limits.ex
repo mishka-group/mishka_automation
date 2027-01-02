@@ -196,15 +196,10 @@ defmodule MishkaAutomation.Guard.Limits do
   defp from_outside?(_trigger, %{origin: origin}) when not is_nil(origin), do: false
 
   defp from_outside?(trigger, given) do
-    trigger.type
-    |> Fire.type()
-    |> Words.of_start(
-      trigger.type,
-      trigger.settings,
-      given[:payload] || %{},
-      Words.from(given[:touched])
-    )
-    |> Kernel.!=([])
+    type = Fire.type(trigger.type)
+    touched = Words.from(given[:touched])
+
+    Words.of_start(type, trigger.type, trigger.settings, given[:payload] || %{}, touched) != []
   end
 
   defp passed(limits, trigger, payload, visitor, waits?) do

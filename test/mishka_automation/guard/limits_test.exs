@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Guard.LimitsTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Events
   alias MishkaAutomation.Guard.{Counts, Held, Known, Limits}
   alias MishkaAutomation.{GuardWriter, Run, Scope, Signal, StepRun, Trigger, Wait}
   alias MishkaAutomation.Resources.Actions.{Fire, ReleaseHeld}
@@ -278,7 +279,7 @@ defmodule MishkaAutomation.Guard.LimitsTest do
 
   describe "a check of a plugin" do
     setup do
-      plug_in(MishkaAutomation.Events.guard_check(), Spam)
+      plug_in(Events.guard_check(), Spam)
     end
 
     test "holds with its own sentence, and one that raises or answers anything else holds too",

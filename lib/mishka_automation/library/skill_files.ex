@@ -14,16 +14,6 @@ defmodule MishkaAutomation.Library.SkillFiles do
   alias MishkaAutomation.Skills
   alias MishkaAutomationWeb.{FormState, Pickers}
 
-  @doc "The categories of a skill as a form's options."
-  @spec categories() :: [{String.t(), String.t()}]
-  def categories do
-    [
-      {dgettext_noop("mishka_gervaz", "Writing"), "writing"},
-      {dgettext_noop("mishka_gervaz", "Engineering"), "engineering"},
-      {dgettext_noop("mishka_gervaz", "Support"), "support"}
-    ]
-  end
-
   @doc ~s(The choices of "Who may use it": every workflow of the site, those of some projects, or the person's own.)
   @spec who_options() :: [{String.t(), String.t()}]
   def who_options do

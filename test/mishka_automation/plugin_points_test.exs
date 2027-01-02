@@ -218,6 +218,8 @@ defmodule MishkaAutomation.PluginPointsTest do
     ai_after_call: {"test/mishka_automation/ai/call_test.exs", "plug_in(Call.after_event(), "},
     ai_agent_before_end:
       {"test/scenarios/ai_agent_workflow_test.exs", "plug_in(Events.ai_agent_before_end(), "},
+    guard_check:
+      {"test/mishka_automation/guard/limits_test.exs", "plug_in(Events.guard_check(), "},
     guard_reader:
       {"test/mishka_automation/ai/outside_reader_test.exs", "plug_in(Events.guard_reader(), "},
     ai_tool_before_call:

@@ -208,9 +208,11 @@ config :mishka_automation, MishkaAutomation.AI.Hooks.KeyCheck,
 # An answered Decisions card shows its answer, then the page opens the next one when the page's own
 # `{:settle, id}` comes. A test sends that message itself, so no clock decides when.
 # The same goes for the moment a card that came by itself is guarded (`{:card_guard_over, id}`).
-# And for the time the page waits for an answered run to ask again (`{:let_run_go, id}`).
+# And for the time the page waits for an answered run to ask again (`{:let_run_go, id}`), and for
+# the fold of an answered card out of the list (`{:folded, id}`).
 config :mishka_automation,
   decision_settle_ms: 600_000,
+  decision_fold_ms: 600_000,
   decision_guard_ms: 600_000,
   decision_run_asks_ms: 600_000
 

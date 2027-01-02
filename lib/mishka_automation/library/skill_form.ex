@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Library.SkillForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Helpers.SiteField
-  alias MishkaAutomation.Library.SkillFiles
+  alias MishkaAutomation.Library.{CategoryPicker, SkillFiles}
 
   mishka_gervaz do
     form do
@@ -125,13 +125,25 @@ defmodule MishkaAutomation.Library.SkillForm do
           end
         end
 
-        field :category, :segmented do
-          default "writing"
-          options &SkillFiles.categories/0
+        field :category, :select do
+          mode :search
+          options &CategoryPicker.options/1
 
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Category") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search, or type a new name") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Where the Library lists it. Type a name to add one.")
+            end
+
+            empty_text fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Nothing to pick. A hidden category is shown again under Manage categories."
+              )
+            end
           end
         end
 
@@ -240,6 +252,10 @@ defmodule MishkaAutomation.Library.SkillForm do
         end
       end
 
+      data_loader do
+        relation CategoryPicker
+      end
+
       presentation do
         debounce 300
         ui_adapter MishkaAutomationWeb.UIAdapter
@@ -292,7 +308,7 @@ defmodule MishkaAutomation.Library.SkillForm do
       public?: true,
       constraints: [min_length: 1, max_length: 200]
 
-    attribute :category, :string, public?: true, default: "writing"
+    attribute :category, :string, public?: true
     attribute :who, :string, public?: true, default: "site"
     attribute :project_ids, {:array, :uuid}, public?: true, default: []
 
@@ -337,7 +353,7 @@ defmodule MishkaAutomation.Library.SkillForm.Save do
   use Ash.Resource.ManualCreate
 
   alias Ash.Changeset
-  alias MishkaAutomation.Library.{SkillFiles, SkillForm}
+  alias MishkaAutomation.Library.{CategoryPicker, SkillFiles, SkillForm}
   alias MishkaAutomation.{Scope, Skill}
 
   @impl true
@@ -354,13 +370,12 @@ defmodule MishkaAutomation.Library.SkillForm.Save do
            Scope.create(
              Skill,
              :create,
-             %{
+             Map.merge(CategoryPicker.params(form.category), %{
                title: form.title,
-               category: form.category,
                who: form.who,
                project_ids: SkillFiles.project_ids(form),
                files: files
-             },
+             }),
              actor,
              site_id
            ) do

@@ -10,8 +10,8 @@ defmodule MishkaAutomation.Skill do
 
     * `slug` is its folder's name and its `SKILL.md`'s `name`, one a site with its global skills
       and the plugins' (`MishkaAutomation.Skills.free?/2`); `title` what the Library calls it;
-      `summary` its `SKILL.md`'s description, when it applies; `category` the Library's filter
-      (`writing`, `engineering`, `support`).
+      `summary` its `SKILL.md`'s description, when it applies; `category` the Library's filter,
+      the value of one of the site's categories (`MishkaAutomation.Skills.Categories`, #435).
     * Its versions are `MishkaAutomation.SkillVersion`, each with its files
       (`MishkaAutomation.SkillFile`). A new skill and a new version are drafts (`:create`,
       `:new_version`); `:go_live` makes one live in one action, and the live one before it
@@ -38,7 +38,8 @@ defmodule MishkaAutomation.Skill do
   `automation:skill:[<site_id>:]created|updated|destroyed`.
 
   The Library's cards read `:library` and the use counts (`MishkaAutomation.Skills.library/2`),
-  a name's check `:taken`: both the system's own.
+  a name's check `:taken`, and the removal of a category moves its skills with `:sort`: all three the
+  system's own.
   """
 
   use Ash.Resource,
@@ -58,8 +59,7 @@ defmodule MishkaAutomation.Skill do
 
   @writers ["admin:dashboard:automation:library", "admin:api:automation:library"]
   @readers ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"] ++ @writers
-  @categories [:writing, :engineering, :support]
-  @system [:library, :taken]
+  @system [:library, :taken, :sort]
 
   postgres do
     table "mishka_automation_skills"
@@ -103,7 +103,12 @@ defmodule MishkaAutomation.Skill do
       multitenancy :bypass
       argument :site_id, :uuid, allow_nil?: true
       argument :q, :string, allow_nil?: true, description: "Words its name, title or text holds."
-      argument :category, :atom, allow_nil?: true, constraints: [one_of: @categories]
+      argument :category, :string, allow_nil?: true, description: "The value of its category."
+
+      argument :named, {:array, :string},
+        default: [],
+        description: "The values of the categories whose name holds the words `q`."
+
       prepare MishkaAutomation.Resources.Preparations.SkillLibrary
     end
 
@@ -124,9 +129,14 @@ defmodule MishkaAutomation.Skill do
       primary? true
       accept [:title, :category, :who, :project_ids]
       argument :files, {:array, :map}, allow_nil?: false
+
+      argument :new_category, :string,
+        description: "A category to add and put the skill in; one with this name is used."
+
       validate {TenantContext, require_master: false}
       validate ConnectionUsers
       change Changes.SkillKeptFor
+      change Changes.SkillInCategory
       change Changes.SkillFolder
     end
 
@@ -134,10 +144,15 @@ defmodule MishkaAutomation.Skill do
       description "Adds a skill to the site site_id, or a global one every site reads when site_id is nil: a master."
       accept [:site_id, :title, :category, :who, :project_ids]
       argument :files, {:array, :map}, allow_nil?: false
+
+      argument :new_category, :string,
+        description: "A category to add and put the skill in; one with this name is used."
+
       validate {TenantContext, require_master: true}
       change TenantFromSite
       validate ConnectionUsers
       change Changes.SkillKeptFor
+      change Changes.SkillInCategory
       change Changes.SkillFolder
     end
 
@@ -155,9 +170,13 @@ defmodule MishkaAutomation.Skill do
         description:
           "The id of the version this one was written from: refused when a newer one was saved since, and needed to write over a draft that waits."
 
+      argument :new_category, :string,
+        description: "A category to add and put the skill in; one with this name is used."
+
       validate {TenantContext, require_master: false}
       validate ConnectionUsers
       change Changes.SkillKeptFor
+      change Changes.SkillInCategory
       change Changes.SkillFolder
     end
 
@@ -169,11 +188,21 @@ defmodule MishkaAutomation.Skill do
       argument :files, {:array, :map}, allow_nil?: false
       argument :note, :string, constraints: [max_length: 120]
       argument :opened, :uuid
+
+      argument :new_category, :string,
+        description: "A category to add and put the skill in; one with this name is used."
+
       validate {TenantContext, require_master: true}
       change TenantFromSite
       validate ConnectionUsers
       change Changes.SkillKeptFor
+      change Changes.SkillInCategory
       change Changes.SkillFolder
+    end
+
+    update :sort do
+      description "Puts a skill in another category when its own is removed (`MishkaAutomation.SkillCategory`): the system's own."
+      accept [:category]
     end
 
     update :go_live do
@@ -383,12 +412,13 @@ defmodule MishkaAutomation.Skill do
       description "Its SKILL.md's description: when it applies."
     end
 
-    attribute :category, :atom do
+    attribute :category, :string do
       allow_nil? false
       public? true
-      default :writing
-      constraints one_of: @categories
-      description "The Library's filter: writing, engineering or support."
+      default "writing"
+      constraints max_length: 200
+
+      description "The value or the name of one of the site's categories: writing, engineering, support, or one it added."
     end
 
     attribute :live_version, :integer do
@@ -526,8 +556,4 @@ defmodule MishkaAutomation.Skill do
   @doc "The permission names that read skills, on both surfaces: who writes them or builds workflows with them."
   @spec readers() :: [String.t()]
   def readers, do: @readers
-
-  @doc "The categories of a skill."
-  @spec categories() :: [atom()]
-  def categories, do: @categories
 end

@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Guard.Counts do
   ## How much it may hold
 
   Somebody who sends under a new name each time fills no memory: a door keeps 10,000 names a day on a server, and
-  every name after them shares one count (`names:`). A day is dropped whole once it is over everywhere.
+  every name after them shares one count (`names:`). That is 8 MB for a door that met them all. A day is dropped whole once it is
+  over everywhere.
 
   ## The table
 

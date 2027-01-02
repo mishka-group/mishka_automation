@@ -520,14 +520,14 @@ defmodule MishkaAutomationWeb.HubPageTest do
       refute render(view) =~ "Only staff of this site may hold a key that changes things."
     end
 
-    test "It acts as finds a person by name or address, each as Name - email - site", ctx do
+    test "It acts as finds a person by name or address, each by name", ctx do
       n = System.unique_integer([:positive])
-      qa = create_user!(site_id: ctx.site.id, email: "qa-site-admin#{n}@example.com")
+      create_user!(site_id: ctx.site.id, email: "qa-site-admin#{n}@example.com")
       lena = create_user!(site_id: ctx.site.id, email: "lf#{n}@example.com")
       Ash.Seed.update!(lena, %{name: "Lena Fischer"})
       other = create_site!()
-      elsewhere = create_user!(site_id: other.id, email: "qa-site-other#{n}@example.com")
-      master = create_user_with_permissions!(["*"], email: "qa-site-master#{n}@example.com")
+      create_user!(site_id: other.id, email: "qa-site-other#{n}@example.com")
+      create_user_with_permissions!(["*"], email: "qa-site-master#{n}@example.com")
 
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       view |> element("[data-testid=hub-head-automation\\.hub\\.new_key]") |> render_click()
@@ -546,18 +546,20 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
       search.("Qa Site")
       listed = text_of(view, options)
-      assert listed =~ "Qa Site Admin#{n} - qa-site-admin#{n}@example.com - #{ctx.site.name}"
-      refute listed =~ to_string(elsewhere.email)
-      refute listed =~ to_string(master.email)
+      assert listed =~ "Qa Site Admin#{n}"
+      refute listed =~ "@"
+      refute listed =~ "Qa Site Other"
+      refute listed =~ "Qa Site Master"
 
       search.("Lena")
-      assert text_of(view, options) =~ "Lena Fischer - lf#{n}@example.com - #{ctx.site.name}"
+      assert text_of(view, options) =~ "Lena Fischer"
 
       search.("qa-site")
       listed = text_of(view, options)
-      assert listed =~ to_string(qa.email)
-      refute listed =~ to_string(elsewhere.email)
-      refute listed =~ to_string(master.email)
+      assert listed =~ "Qa Site Admin#{n}"
+      refute listed =~ "@"
+      refute listed =~ "Qa Site Other"
+      refute listed =~ "Qa Site Master"
     end
 
     test "a name that is not small letters, digits and - is refused", ctx do
