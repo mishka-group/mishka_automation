@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Hub.McpUsers do
   alias MishkaAutomation.Hub.Page.McpPage
   alias MishkaAutomation.People
   alias MishkaAutomationWeb.Hub.McpTabs
+  alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.Settings.ConnectionCells
   alias MishkaCmsCore.Localized
 
@@ -29,10 +30,24 @@ defmodule MishkaAutomationWeb.Hub.McpUsers do
 
     new_socket =
       socket
-      |> assign(record: view, viewer: assigns.context[:actor])
-      |> MishkaGervaz.Messages.assign_async(:users, fn -> {:ok, %{users: McpPage.users(view)}} end)
+      |> assign(record: view)
+      |> MishkaGervaz.Messages.assign_async(:users, fn ->
+        {:ok, %{users: users(view, assigns.context[:actor])}}
+      end)
 
     {:ok, new_socket}
+  end
+
+  # Each person by name, as in the pickers, and their address as the MCP's own people list writes
+  # it: this page is of who manages the MCP's people.
+  defp users(view, viewer) do
+    rows = McpPage.users(view)
+    names = rows |> Enum.map(& &1.user) |> Pickers.names_for(viewer)
+
+    Enum.map(rows, fn row ->
+      address = People.shown_address(row.user, viewer)
+      Map.merge(row, %{name: names[row.user.id], address: address})
+    end)
   end
 
   @impl true
@@ -60,10 +75,13 @@ defmodule MishkaAutomationWeb.Hub.McpUsers do
       >
         <span class="min-w-0 max-[640px]:col-span-2">
           <span class="block truncate text-[13px] font-bold text-[#17161a]">
-            {People.shown(row.user, @viewer)}
+            {row.name}
           </span>
-          <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
-            {People.shown_address(row.user, @viewer)}
+          <span
+            :if={row.address}
+            class="block truncate text-[11.5px] font-medium text-[#6f6d68]"
+          >
+            {row.address}
           </span>
         </span>
         <span class="text-[13px] font-semibold text-[#17161a]">{Localized.number(row.keys)}</span>

@@ -6,6 +6,10 @@
 - People are named by their name in every people picker and filter: two of one name on a site are "Name" and
   "Name (2)", and a master also reads where another of the name is. The search still finds a person by address.
 - People: the Project box lists the projects a person may see.
+- People and a person's page name only the projects the reader may see, and say how many more there are.
+- The hub's "Who uses it", the top bar's search and "Ask to raise" name people as the pickers do; the top
+  bar's search writes an address only for who may manage people.
+- A people picker reads the names of its page in one read, fast on a site with very many accounts.
 - "Run now" of a paused workflow says before the press that it starts nothing, with "Turn it on" for who may, and the
   box of a refused save is small and stands apart from the fields, in every form.
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.

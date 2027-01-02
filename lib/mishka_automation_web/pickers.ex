@@ -213,25 +213,100 @@ defmodule MishkaAutomationWeb.Pickers do
 
   @doc """
   The people picker `field` (a form's field or a table's filter) with each person it reads told from
-  another of their name, for `person_label/2`: its `load` scopes the read as before, then adds to it
-  how many accounts of the name come before on the person's own site
-  (`namesakes_before`, masters count among masters) and, for a master, whether the name is on
-  another site or among the masters too (`namesake_elsewhere`). Both are counted in the people's
-  own query. An account has no time it was made: the confirmed ones come in the order they were
-  confirmed, the others after them, so a number already given does not move. The name is the one `MishkaAutomation.People.display/1` gives, letters big or small
-  alike; a bot's account is no namesake. `MishkaAutomationWeb.PersonSearch` and
-  `MishkaAutomationWeb.PersonFilterSearch` read every people picker through it.
+  another of their name, for `person_label/2`: its `load` scopes the read as before, then
+  `tell_namesakes/2` counts for the page it read. Any field that is not of people stays as it is.
   """
   @spec telling_apart(map()) :: map()
   def telling_apart(%{resource: User} = field) do
     scope = Map.get(field, :load)
 
     Map.put(field, :load, fn query, state ->
-      query |> scoped(scope, state) |> count_namesakes(master?(state))
+      query
+      |> scoped(scope, state)
+      |> Ash.Query.after_action(fn _query, people ->
+        {:ok, tell_namesakes(people, master?(state))}
+      end)
     end)
   end
 
   def telling_apart(field), do: field
+
+  @doc """
+  The accounts `people` (each with its `name`, `email`, `site_id` and `confirmed_at`), each with how
+  many accounts of its name come before it on its own site (`namesakes_before`, masters count among
+  masters) and, for a master reader, whether the name is on another site or among the masters too
+  (`namesake_elsewhere`), in `calculations`. One read for all of them, none for nobody; a site's
+  reader reads only the sites of `people`. An account has no time it was made: the confirmed ones
+  come in the order they were confirmed, the others after them, so a number already given does not
+  move. The name is the one `MishkaAutomation.People.display/1,2` gives, letters big or small alike;
+  a bot's account is no namesake.
+  """
+  @spec tell_namesakes([map()], boolean()) :: [map()]
+  def tell_namesakes([], _master?), do: []
+
+  def tell_namesakes(people, master?) do
+    namesakes = people |> namesakes(master?) |> Enum.group_by(&name_key/1)
+
+    Enum.map(people, fn person ->
+      {here, elsewhere} =
+        namesakes
+        |> Map.get(name_key(person), [])
+        |> Enum.split_with(&(&1.site_id == person.site_id))
+
+      told = %{
+        namesakes_before: before(here, person.id),
+        namesake_elsewhere: elsewhere != []
+      }
+
+      Map.update(person, :calculations, told, &Map.merge(&1, told))
+    end)
+  end
+
+  # How many of `here` come before the account `id`, which is among them unless it is a bot's.
+  defp before(here, id) do
+    case Enum.find(here, &(&1.id == id)) do
+      nil -> 0
+      own -> Enum.count(here, &(rank(&1) < rank(own)))
+    end
+  end
+
+  defp namesakes(people, master?) do
+    keys = people |> Enum.map(&name_key/1) |> Enum.uniq()
+
+    User
+    |> Ash.Query.for_read(:picker_read)
+    |> Ash.Query.filter(^Account.person_expr())
+    |> on_sites_of(people, master?)
+    |> Ash.Query.filter(
+      fragment(
+        "lower(coalesce(nullif(?, ''), CASE WHEN strpos(translate(split_part(?::text, '@', 1), '._+-', '    '), '  ') > 0 THEN btrim(regexp_replace(translate(split_part(?::text, '@', 1), '._+-', '    '), ' +', ' ', 'g')) ELSE btrim(translate(split_part(?::text, '@', 1), '._+-', '    ')) END))",
+        name,
+        email,
+        email,
+        email
+      ) in ^keys
+    )
+    |> Ash.Query.select([:id, :name, :email, :site_id, :confirmed_at])
+    |> Ash.read!(authorize?: false)
+  end
+
+  defp on_sites_of(query, _people, true), do: query
+
+  defp on_sites_of(query, people, false) do
+    sites = people |> Enum.map(& &1.site_id) |> Enum.uniq()
+    {masters, sites} = Enum.split_with(sites, &is_nil/1)
+
+    case masters do
+      [] -> Ash.Query.filter(query, site_id in ^sites)
+      _some -> Ash.Query.filter(query, site_id in ^sites or is_nil(site_id))
+    end
+  end
+
+  defp name_key(%{email: email, name: name}),
+    do: email |> People.display(name) |> String.downcase()
+
+  defp rank(%{confirmed_at: nil, id: id}), do: {1, 0, id}
+  defp rank(%{confirmed_at: at, id: id}), do: {0, DateTime.to_unix(at, :microsecond), id}
 
   @doc """
   A page of a people picker whose search box holds `text`: the people `search_people/2` finds, each
@@ -259,67 +334,6 @@ defmodule MishkaAutomationWeb.Pickers do
 
   defp scoped(query, scope, state) when is_function(scope, 2), do: scope.(query, state)
   defp scoped(query, _scope, _state), do: query
-
-  defp count_namesakes(query, master?) do
-    earlier =
-      expr(
-        fragment(
-          "(coalesce(?, 'infinity'::timestamp), ?) < (coalesce(?, 'infinity'::timestamp), ?)",
-          confirmed_at,
-          id,
-          parent(confirmed_at),
-          parent(id)
-        )
-      )
-
-    same_site = expr(fragment("? IS NOT DISTINCT FROM ?", site_id, parent(site_id)))
-    other_site = expr(fragment("? IS DISTINCT FROM ?", site_id, parent(site_id)))
-
-    query =
-      Ash.Query.calculate(
-        query,
-        :namesakes_before,
-        :integer,
-        expr(
-          count(User,
-            multitenancy: :bypass,
-            filter: ^namesake_of_parent() and ^same_site and ^earlier
-          )
-        )
-      )
-
-    case master? do
-      true ->
-        Ash.Query.calculate(
-          query,
-          :namesake_elsewhere,
-          :boolean,
-          expr(
-            count(User, multitenancy: :bypass, filter: ^namesake_of_parent() and ^other_site) > 0
-          )
-        )
-
-      false ->
-        query
-    end
-  end
-
-  # The name as `MishkaAutomation.People.display/1` makes it, without its capitals: the account's
-  # own, else the words of the part of its address before the `@`.
-  defp namesake_of_parent do
-    expr(
-      fragment(
-        "lower(coalesce(nullif(?, ''), btrim(regexp_replace(split_part(?::text, '@', 1), '[._+-]+', ' ', 'g'))))",
-        name,
-        email
-      ) ==
-        fragment(
-          "lower(coalesce(nullif(?, ''), btrim(regexp_replace(split_part(?::text, '@', 1), '[._+-]+', ' ', 'g'))))",
-          parent(name),
-          parent(email)
-        ) and ^Account.person_expr()
-    )
-  end
 
   @doc """
   What a person reads as in a picker: their name (`MishkaAutomation.People.display/1`), never their
@@ -381,7 +395,7 @@ defmodule MishkaAutomationWeb.Pickers do
 
     cond do
       is_binary(theirs) and is_binary(own) and theirs != own ->
-        gettext("{$name}, no longer of this site", name: left(person, state))
+        gettext("{$name}, no longer of this site", name: read_name(person, state))
 
       opens_decisions?(person) or (is_nil(theirs) and not master?(state)) ->
         person_label(person, state)
@@ -424,7 +438,21 @@ defmodule MishkaAutomationWeb.Pickers do
     end
   end
 
-  defp left(person, state) do
+  @doc """
+  The names of `people` (accounts with `id`, `email`, `name` and `site_id`) as `viewer` reads them,
+  by id: who is named at all is `MishkaAutomation.People.shown/2`'s rule, and one named by name is
+  told from another of the name as in the pickers. One read for all of them, none for nobody.
+  """
+  @spec names_for([map()], map() | nil) :: %{String.t() => String.t()}
+  def names_for(people, viewer) do
+    state = %{current_user: viewer}
+
+    people
+    |> tell_namesakes(AdminSite.master?(viewer))
+    |> Map.new(&{&1.id, read_name(&1, state)})
+  end
+
+  defp read_name(person, state) do
     viewer = Map.get(state, :current_user)
 
     case People.shown_address(person, viewer) do

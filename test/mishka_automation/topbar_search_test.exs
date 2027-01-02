@@ -119,6 +119,25 @@ defmodule MishkaAutomation.TopbarSearchTest do
     |> Enum.map(&Map.take(&1, [:title, :detail, :link]))
   end
 
+  test "two of one name are told apart, and only who may manage people reads an address", ctx do
+    lead =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
+
+    for address <- ["nora.quist@one.test", "nora_quist@two.test"] do
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+        site_id: ctx.site.id,
+        email: address
+      )
+    end
+
+    found = people("nora quist", lead)
+    assert found |> Enum.map(& &1.title) |> Enum.sort() == ["Nora Quist", "Nora Quist (2)"]
+    assert Enum.map(found, & &1.detail) == [nil, nil]
+
+    assert "nora quist" |> people(ctx.admin) |> Enum.map(& &1.detail) |> Enum.sort() ==
+             ["nora.quist@one.test", "nora_quist@two.test"]
+  end
+
   test "another site's person finds none of it, and someone without Automation finds nothing",
        ctx do
     other = create_site!()

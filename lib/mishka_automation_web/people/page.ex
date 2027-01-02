@@ -371,7 +371,7 @@ defmodule MishkaAutomationWeb.People.Page do
   def rows(user, args, offset, limit, now \\ DateTime.utc_now()) do
     site_id = site_id(user)
     people = Roster.rows(site_id, Map.put(args, :reader, user), offset, limit, now)
-    members = Roster.members(site_id, Enum.map(people, & &1.id))
+    members = site_id |> Roster.members(Enum.map(people, & &1.id)) |> seen_by(user)
 
     Enum.map(people, fn person ->
       person
@@ -393,7 +393,7 @@ defmodule MishkaAutomationWeb.People.Page do
     roles =
       members
       |> Enum.filter(&(&1.user_id == person.id))
-      |> Enum.sort_by(&{-rank(&1.role), &1.project || ""})
+      |> Enum.sort_by(&{is_nil(&1.project), -rank(&1.role), &1.project || ""})
 
     master? = is_nil(person.site_id)
 
@@ -414,6 +414,36 @@ defmodule MishkaAutomationWeb.People.Page do
       seen: seen(person.last_seen, now),
       site: site_name(person.site_id)
     })
+  end
+
+  # `members` with the name of a project `user` may not read taken out (`MishkaAutomation.Project`'s
+  # read policy): the role stays for what the pages count and decide, `unseen?` keeps it unnamed.
+  # One read, none for no members or for who holds all of Automation, who reads every project.
+  defp seen_by([], _user), do: []
+
+  defp seen_by(members, user) do
+    case Roster.owner?(user) do
+      true -> members
+      false -> readable_only(members, user)
+    end
+  end
+
+  defp readable_only(members, user) do
+    ids = members |> Enum.map(& &1.project_id) |> Enum.uniq()
+
+    readable =
+      MishkaAutomation.Project
+      |> Ash.Query.filter(id in ^ids)
+      |> Ash.Query.select([:id])
+      |> Ash.read!(action: :read_any, actor: user)
+      |> MapSet.new(& &1.id)
+
+    Enum.map(members, fn member ->
+      case MapSet.member?(readable, member.project_id) do
+        true -> member
+        false -> Map.merge(member, %{project: nil, unseen?: true})
+      end
+    end)
   end
 
   defp rank(role), do: Enum.find_index(Roster.roles(), &(&1 == role)) || 0
@@ -581,7 +611,7 @@ defmodule MishkaAutomationWeb.People.Page do
 
     raising =
       for %{raise_to: to} = role <- person.roles,
-          is_integer(to),
+          is_integer(to) and not Map.get(role, :unseen?, false),
           do:
             gettext("Raises {$project} up to level {$n}",
               project: role.project || gettext("a project"),
@@ -620,7 +650,7 @@ defmodule MishkaAutomationWeb.People.Page do
 
       found ->
         site = found.site_id || site_id(user)
-        members = Roster.members(site)
+        members = site |> Roster.members() |> seen_by(user)
         person = shape(found, user, members, now)
 
         %{
