@@ -25,7 +25,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
   `knowledge-note-lesson` with `knowledge-note-lesson-open`,
   `knowledge-note-banner`, `knowledge-note-number-<key>`, `knowledge-note-kept`,
-  `knowledge-note-facts`, `knowledge-note-piece`, `knowledge-note-pieces-empty`,
+  `knowledge-note-facts`, `knowledge-note-left-out`, `knowledge-note-left-out-row`, `knowledge-note-keep-this`, `knowledge-note-piece`, `knowledge-note-pieces-empty`,
   `knowledge-note-pieces-model`, `knowledge-note-pieces-settings`,
   `knowledge-note-version`, `knowledge-note-replaced-by`, `knowledge-note-edit-version`,
   `knowledge-note-read`, `knowledge-note-reads-empty`, `knowledge-note-who`,
@@ -36,7 +36,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Knowledge.{Embedder, NoteForm, Share, Spaces}
+  alias MishkaAutomation.Knowledge.{Capture, Embedder, LeftOut, NoteForm, Share, Spaces}
   alias MishkaAutomation.Learning.Lessons
   alias MishkaAutomation.Spend.Words, as: CostWords
   alias MishkaAutomationWeb.Checks.Section
@@ -439,6 +439,66 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     end
   end
 
+  defp left_out_rows(%{current_version: %{left_out: [_one | _more] = left_out}}),
+    do: Enum.with_index(left_out)
+
+  defp left_out_rows(_note), do: []
+
+  attr(:rows, :list, required: true)
+  attr(:may_write?, :boolean, default: false)
+
+  # What the cleaners took out, closed until it is asked for: each with its reason, and the press that brings it back.
+  defp left_out(assigns) do
+    ~H"""
+    <details
+      id="knowledge-note-left-out"
+      class="group border-t border-[#f0efea]"
+      phx-mounted={JS.ignore_attributes(["open"])}
+      data-testid="knowledge-note-left-out"
+    >
+      <summary class="flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-5 py-[11px] text-[12.5px] text-[#5c5a54]">
+        <span class="min-w-0 flex-auto font-medium">{left_out_text(@rows)}</span>
+        <span class="font-bold text-[#4f4bcc] group-open:hidden">{gettext("See them")}</span>
+        <span class="hidden font-bold text-[#4f4bcc] group-open:inline">{gettext("Hide them")}</span>
+      </summary>
+      <div class="max-h-[420px] overflow-y-auto border-t border-[#f0efea]">
+        <div
+          :for={{row, index} <- @rows}
+          class="flex items-start gap-3 border-b border-[#f0efea] px-5 py-[11px] last:border-b-0"
+          data-testid="knowledge-note-left-out-row"
+          data-by={row["by"]}
+        >
+          <span class="min-w-0 flex-auto">
+            <span class="line-clamp-4 whitespace-pre-line break-words text-[12.5px] font-medium text-[#3a382f]">{row[
+              "text"
+            ]}</span>
+            <span class="mt-0.5 block text-[11.5px] text-[#6f6d68]">{LeftOut.why(row["why"])}</span>
+          </span>
+          <span :if={row["back"]} class={pill(:ok)}>{gettext("Kept")}</span>
+          <button
+            :if={@may_write? and !row["back"]}
+            type="button"
+            phx-click={JS.push("knowledge_keep_left_out", value: %{index: index})}
+            class={[b2(), "flex-none phx-click-loading:cursor-wait phx-click-loading:opacity-60"]}
+            data-testid="knowledge-note-keep-this"
+          >
+            {gettext("Keep this one")}
+          </button>
+        </div>
+      </div>
+    </details>
+    """
+  end
+
+  defp left_out_text(rows) do
+    whys =
+      rows
+      |> Enum.reject(fn {row, _index} -> row["back"] end)
+      |> Enum.frequencies_by(fn {row, _index} -> row["why"] end)
+
+    Capture.left_out_text(whys)
+  end
+
   @doc "The Text tab: what was kept, about it, and its pieces."
   def text(assigns) do
     note = assigns.record
@@ -447,6 +507,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
       assign(assigns,
         note: note,
         rest: rest_text(note),
+        left_out: left_out_rows(note),
         written: (ok(assigns.context.numbers) || %{})[:written],
         pieces: assigns.context.blocks[:pieces],
         space: Spaces.live(note.site_id),
@@ -471,6 +532,11 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
           data-testid="knowledge-note-rest"
           phx-no-format
         >{@rest}</div>
+        <.left_out
+          :if={@left_out != []}
+          rows={@left_out}
+          may_write?={@context[:may_write?] && @note.state != :archived}
+        />
       </section>
       <section class={[Sections.card_class(), "col-span-5 overflow-hidden max-[900px]:col-span-12"]}>
         <.card_head title={gettext("About it")} />
@@ -481,6 +547,21 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
             navigate={source_path(@note)}
           />
           <.fact label={gettext("Kind")} value={Words.kind(@note.kind).label} />
+          <.fact
+            :if={@note.language}
+            label={gettext("Language")}
+            value={@note.language}
+          />
+          <.fact
+            :if={dated(@note)}
+            label={gettext("Dated")}
+            value={
+              gettext("{$day}, read {$read}",
+                day: Localized.date(dated(@note), :yMMMd),
+                read: day(@note.current_version.inserted_at)
+              )
+            }
+          />
           <.fact label={gettext("Tags")} value={tags(@note.tags)} />
           <.fact :if={@written} label={gettext("Written by")} value={written(@written, @note)} />
           <.fact
@@ -1389,6 +1470,10 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
   defp first_words(text) when is_binary(text), do: String.slice(text, 0, 140)
   defp first_words(_text), do: ""
+
+  # The day the page or the message of the note's current text bears, when it is there.
+  defp dated(%{current_version: %{dated_on: %Date{} = day}}), do: day
+  defp dated(_note), do: nil
 
   defp day(%DateTime{} = at), do: Localized.date(at, :yMMMd)
   defp day(_at), do: "–"

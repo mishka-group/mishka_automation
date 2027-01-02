@@ -15,6 +15,11 @@
   - A plugin on `automation:guard:check` may hold a message. One that fails holds it too.
   - Host migration: two tables, four columns of runs, one of usage and one of triggers.
 - What came over a day's limit of "Read a new issue" keeps its writer as a hash. The name stands on the card alone.
+- A decision's card tells a text with HTML in words only when the HTML parser, asked to write what it read, writes the very
+  same text. Any other text is shown as it is written.
+- A text from outside that is no HTML reaches a model as it was typed: `Map<K, V>`, `x <y`, an address in `<...>`, a block of
+  code. Of HTML the parser says what a page shows; where a comment or a tag never ends, one sentence says that the rest is
+  left out, and so does one for a page over a limit. Nothing of it is read by a regular expression any more.
 - The assistant of the workflow editor leaves whole workflows (#446). What a change leaves is judged before it lands: the
   start is joined to the first group, a new group with no step is left out, and a pipe to a group with no step is refused
   with a sentence that says what is missing. The same holds for an agent you connect. A new step may leave its group out.
@@ -98,9 +103,27 @@
   - An agent reads the checks over the MCP hub: `checks.packs`, `checks.findings`, `checks.finding`, `checks.week`,
     `lessons.active` (what a step, a workflow, a repository or a project reads now) and `lessons.read`, in the new group `checks`. With `lessons.propose` it proposes a lesson, which waits for a person. Approving
     a lesson, marking a finding as known and weakening a check stay a person's.
+- A source of Knowledge whose address nobody answers is read again after 10 minutes, then 30, then 60, and then at its next
+  time; its row says when ("could not be read, tries again at 05:20"). Before, it waited for the next night. A robots.txt that
+  could not be read is called that, no longer a site that does not allow it, and a page that answers 503 is not taken as gone.
+- What Knowledge captures is cleaned before it is kept, with no model (#432). Capture has six steps now, the new one is Clean.
+  - Where a site offers its page as Markdown, that is read in place of the page.
+  - Lines of a menu, a banner or a licence, what stands on most pages of a source, and broken and repeated lines are left
+    out. The note's page lists them under "Left out" with the reason, and "Keep this one" brings one back.
+  - A source leaves out error pages, sign-in pages, lists of links and pages with next to no words, and its row says how
+    many and why. Of one you capture yourself the question "Where does it belong?" says so.
+  - A page that looks like a note you may read says so before you place it: keep both, put its text in the other note, or
+    skip it.
+  - A piece of under about 60 letters joins the one beside it, and the same words in two notes of one memory are one piece.
+    A search shows it once and says "Also in" with the other note.
+  - A note says its language and the day its page bears. In a pasted chat message "tomorrow" has its date beside it.
+  - "Clean what is here" in a memory's window does the same for the pages and files it holds already: it says what would
+    change before it starts, keeps each note's text from before as a version, and has Undo.
+  - An extension adds its own cleaner on `"knowledge:cleaners"` (`docs/knowledge-plugins.md`).
+  - A site that runs Automation already needs its migrations: new columns on the notes' versions, items and pieces.
 - Markdown is read by MDEx on every server. Its fast native parser is a dependency of its own now, which
-  `mix mishka_automation.install` adds (or the line `{:mdex_native, "~> 0.5"}`); without it the pure Elixir one reads the same,
-  slower.
+  `mix mishka_automation.install` adds. **A site that has Automation already adds the line `{:mdex_native, "~> 0.5"}` to its
+  dependencies.** Without it the pure Elixir one reads the same, slower, and the server says so in its log as it starts.
 - A page's nesting, size and attributes are limited by the parser's own limits. Of a link, a file or a crawl's first page over a
   limit Knowledge says which one ("This page is nested too deeply to be read."), a crawl counts any other as failed, and a
   check that reads such a text has no result.

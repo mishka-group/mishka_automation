@@ -69,6 +69,7 @@ defmodule MishkaAutomation.AI.StepType.PromptFields do
           field :note_id, String.t(), derives: "validate(optional=[string])"
           field :version, integer(), derives: "validate(optional=[integer])"
           field :from_outside, boolean(), derives: "validate(optional=[boolean])"
+          field :date, String.t(), derives: "validate(optional=[string])"
         end
       end
     end

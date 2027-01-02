@@ -632,6 +632,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:workflow:to_do"` | `%{workflow:, items:}` | items, one per thing still to do; an open one holds the publish and may say why (`detail`), link to where it is done (`action: "go"`, `href`, `verb`) and be pinned on steps in the Audit (`places`) | `workflow_to_do_test.exs` |
 | `"knowledge:note:before_save"` | `%{note:, text:, memory:, writer:, through:, site_id:, hold: false, refuse: nil, reason: nil}` | `hold: true` and a `reason` to keep the note waiting for a person, or a sentence in `refuse` to keep nothing; a plugin that raises or cannot run holds it | `knowledge/before_save_test.exs` |
 | `"knowledge:parsers"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Parser` modules; the first that names an item's media type reads it | `knowledge/index_plugins_test.exs` |
+| `"knowledge:cleaners"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Cleaner` modules, run in order over a captured text before it is kept, each leaving out blocks with a reason | `knowledge/cleaner_test.exs` |
 | `"knowledge:chunkers"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Chunker` modules; the index settings' `chunker` key picks one | `knowledge/index_plugins_test.exs` |
 | `"knowledge:enrichers"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Enricher` modules, run in order after the core's | `knowledge/index_plugins_test.exs` |
 | `"knowledge:item:before_index"` | `%{site_id:, item:, title:, language:, blocks:, skip: nil}` | other `blocks` or `title`, or a reason in `skip` to keep the item out of search; a plugin that raises or cannot run fails the item | `knowledge/index_plugins_test.exs` |
@@ -1101,7 +1102,7 @@ end
 the project; `note!(nil, actor: person)` keeps a personal note in their notebook.
 
 A saved note waits for its index job; `index!(site)` runs the waiting jobs now, and
-`pieces(note)` and `item(note)` read what they kept. A parser or a chunker is proved with one
+`pieces(note)` and `item(note)` read what they kept. A parser, a cleaner or a chunker is proved with one
 line each, which reads a spread of inputs and checks every answer against its contract:
 
 ```elixir
@@ -1211,6 +1212,7 @@ but a store; `test/mishka_automation/knowledge/sdk_boundary_test.exs` keeps it t
 | `Test.Knowledge` | rows through their own actions (`memory!/2`, `linked_memory!/3`, `note!/2`, `reader/2`), the jobs run now (`index!/1`, `sweep!/1`, `embed!/2`, `capture!/4`, `run_source!/2`), a site on an embedder (`space!/3`, `stub_embedder/3`) or a reranker (`reranker!/3`, `stub_reranker/2`), its model for voice notes (`voice_model!/3`, with `media_file!/3` and `recording/1` for a file of silence), search as a reader (`search/3`, `assert_found/3`, `refute_found/3`, `refute_leaks/2`) | the pages; a real provider's answers |
 | `Test.KnowledgeSourceCase` | a linked source builds against its resource, reads published records as the system and each as its reader (`assert_indexed/3`, `assert_readable/4`, `assert_reach/3`); a capturing one has `fetch/2`, its `check/1` refuses empty input, `assert_captured/3` | that its reach tags are as narrow as its policy: the read as the reader has the last word |
 | `Test.KnowledgeParserCase` | blocks of known shapes or a sentence for any input (empty, long, Arabic, Hebrew, broken bytes), no query, your `samples:` | that blocks follow the file's real structure beyond your samples |
+| `Test.KnowledgeCleanerCase` | each block left out has a reason, no word is lost without one, code and tables stay as they are, twice is once; your `goes` go and your `stays` stay; no query | whether your rule is right for real pages: give it some in `goes` and `stays` |
 | `Test.KnowledgeChunkerCase` | no piece empty, over `max`, dropped or missing a word, on headings, tables, code and Arabic, at two sizes; no query | how well its pieces rank |
 | `Test.KnowledgeEmbedderCase` | it names itself and its models; three texts give three vectors of one size, as a piece and as a question, told on the span; no database | that close texts are close: that is the model's |
 | `Test.KnowledgeRetrieverCase` | every piece it answers is readable by its reader, across two sites and two scopes, at most `limit` | its ranking |

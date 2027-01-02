@@ -350,6 +350,7 @@ defmodule MishkaAutomation.Application do
     :ok = MishkaAutomation.Engine.QueueTime.attach()
     :ok = MishkaAutomation.LastWrites.attach()
     :ok = MishkaAutomation.Triggers.Taps.table()
+    :ok = MishkaAutomation.Markdown.tell()
 
     Supervisor.start_link(MishkaAutomation.Plugins.ai_children() ++ children,
       strategy: :one_for_one,
