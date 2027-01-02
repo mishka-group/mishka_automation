@@ -105,6 +105,9 @@ defmodule MishkaAutomationWeb.ChecksEverySiteTest do
     ctx.master
   end
 
+  # A page that stays open reads again when a site is stocked, beside the one that is counted.
+  defp closed(view), do: GenServer.stop(view.pid)
+
   defp press(view, selector) do
     view |> element(selector) |> render_click()
     settled(view)
@@ -290,8 +293,9 @@ defmodule MishkaAutomationWeb.ChecksEverySiteTest do
 
       asked = fn ->
         for tab <- ~w(checks findings lessons prompts) do
-          page(user, tab: tab)
-          {_view, tables} = queries_anywhere(fn -> page(user, tab: tab) end)
+          user |> page(tab: tab) |> closed()
+          {view, tables} = queries_anywhere(fn -> page(user, tab: tab) end)
+          closed(view)
           {tab, Enum.frequencies(tables)}
         end
       end

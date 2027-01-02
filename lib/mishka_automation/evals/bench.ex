@@ -73,7 +73,7 @@ defmodule MishkaAutomation.Evals.Bench do
   def across([]), do: %{}
 
   def across(site_ids) do
-    {jobs, opts} = Reads.system(ModelJob, nil)
+    {jobs, opts} = Reads.system(ModelJob, nil, :master_read)
 
     jobs =
       jobs
