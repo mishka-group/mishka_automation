@@ -3,6 +3,7 @@
 ## 0.0.1
 
 - Initial version
+- A press beside the window that asks before a start is removed keeps the start and closes it
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
 - A role picked under "Add people" of a project is gone after its drawer was closed with Discard.
 - The Overview says what it counts: today's share is of the runs that ended, as the pulse's is, a spend under a dollar
