@@ -32,7 +32,9 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
       (`MishkaAutomationWeb.Checks.Versions`).
 
   A section is a live component that reads by itself, while its tab is shown; what it is given and how
-  it speaks with the page is in `MishkaAutomationWeb.Checks.Section`. A head button is a
+  it speaks with the page is in `MishkaAutomationWeb.Checks.Section`. A tab of a plugin has the scope of
+  the page's own: one site, or every site for a master on All sites (`all_sites` of what it is given), where
+  it shows every site's records, each with its site. A head button is a
   `:header_action` with `handle`, or one a section opens: with no `handle` its press reaches the
   sections that are drawn as `{:head, key, params}`, after the page opened the tab its `area` names.
 
@@ -86,7 +88,6 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
         order: 10,
         icon: "plus",
         tone: :secondary,
-        area: "one_site",
         shown?: {Packs, :may_make?},
         handle: {Packs, :new_check}
       },
@@ -95,7 +96,6 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
         label: gettext_noop("New pack"),
         order: 20,
         icon: "plus",
-        area: "one_site",
         shown?: {Packs, :may_make?},
         handle: {Packs, :new_pack}
       }

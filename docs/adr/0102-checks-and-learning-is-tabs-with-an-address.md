@@ -35,4 +35,9 @@ neither, so Back left the page.
 
 - A section has to open from its address alone: what it shows is a function of the query.
 - A window of a tab closes when the tab is left.
-- On All sites one line says that packs, lessons and prompts are one site's, in place of one in every section.
+- A master on All sites sees every site's records on every tab, each with its site, and nothing asks for a site. A
+  section is handed `all_sites` and no `site_id` and must read every site's then; the address `site` keeps the tabs to
+  one, which a section sees as if that site were picked. A record opens by its address from any pick, and what is
+  done to it is done as who the person is on its own site (`Scope.at/2`), so a site admin finds none of another's.
+- What is the same on every site, a pack or a check a plugin brings, is one card with the number of sites it is on,
+  and opens to one row a site. What a site made is a card of its own.
