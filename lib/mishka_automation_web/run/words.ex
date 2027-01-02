@@ -66,6 +66,9 @@ defmodule MishkaAutomationWeb.Run.Words do
   def progress(%{shown_state: :held, held_for: :per_minute}),
     do: gettext("waits its turn: its workflow starts only so many a minute")
 
+  def progress(%{shown_state: :held, held_for: :guard}),
+    do: gettext("waits at a limit on words from outside")
+
   def progress(%{shown_state: :needs, state: :held, needs_text: what}) when is_binary(what),
     do: gettext("waits to start: {$what}", what: what)
 
@@ -166,13 +169,15 @@ defmodule MishkaAutomationWeb.Run.Words do
   def duration(%{inserted_at: %DateTime{} = start} = run, now) do
     finish = Map.get(run, :finished_at) || now
 
-    case max(DateTime.diff(finish, start, :millisecond), 0) do
-      ms when ms < 1000 -> gettext("{$n} ms", n: ms)
-      ms -> span(div(ms, 1000))
-    end
+    finish |> DateTime.diff(start, :millisecond) |> max(0) |> took()
   end
 
   def duration(_run, _now), do: ""
+
+  @doc "How long `ms` milliseconds are, in the words of `duration/2`."
+  @spec took(non_neg_integer()) :: String.t()
+  def took(ms) when ms < 1000, do: gettext("{$n} ms", n: ms)
+  def took(ms), do: ms |> div(1000) |> span()
 
   defp span(seconds) when seconds < 60, do: "#{seconds}s"
   defp span(seconds) when seconds < 3600, do: "#{div(seconds, 60)}m #{rem(seconds, 60)}s"

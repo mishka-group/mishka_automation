@@ -8,7 +8,7 @@ defmodule MishkaAutomation.AI.Evals.Builder do
   draft holds it, nothing else changed, and Undo gives the draft before back. A question or a wish nothing on
   the site can do changes nothing.
 
-  Each try is a message to the real assistant (`MishkaAutomation.AI.Assistant.ask/4`), with its tools, its
+  Each try is a message to the real assistant (`MishkaAutomation.AI.Evals.Wish`), with its tools, its
   limits and the site's rules, on a hidden draft of the example's own (`MishkaAutomation.Evals.Trial.copy/3`)
   that nobody else has open (`MishkaAutomation.Builder.Page`). The page is closed and its talk cleared after
   the try; the draft and its run are swept a day later. It acts as the suite's reader and asks the model of the
@@ -41,22 +41,14 @@ defmodule MishkaAutomation.AI.Evals.Builder do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  require Ash.Query
-
   alias MishkaAutomation.AI.Assistant
-  alias MishkaAutomation.AI.Evals.Small
+  alias MishkaAutomation.AI.Evals.{Small, Wish}
   alias MishkaAutomation.AI.Skill.BuildingWorkflow
-  alias MishkaAutomation.AssistantMessage
   alias MishkaAutomation.Builder.Page
   alias MishkaAutomation.Evals.Trial
-  alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Settings.SiteLimits
-  alias MishkaAutomation.Usage
   alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.Builder.WorkflowKind
-
-  # A message ends after three minutes by itself; a try leaves room to read it.
-  @waits 200
 
   @impl true
   def suite,
@@ -77,28 +69,17 @@ defmodule MishkaAutomation.AI.Evals.Builder do
   @impl true
   def prepare(%{site_id: site_id} = suite, _asked) do
     with {:ok, %{reader: reader, project: project}} <- Small.standing(suite),
-         {:ok, model} <- model(site_id) do
+         {:ok, model} <- Wish.model(site_id) do
       {:ok,
        %{
          state: %{site_id: site_id, reader: reader, project_id: project.id, name: suite.name},
-         version: {model, asked(site_id), BuildingWorkflow.module_info(:md5)},
+         version:
+           {model, Wish.asked(site_id, WorkflowKind.key()), BuildingWorkflow.module_info(:md5)},
          reader_id: reader.id,
          model: model
        }}
     end
   end
-
-  defp model(site_id) do
-    with {:error, _why, sentence} <- Assistant.standing(site_id), do: {:error, sentence}
-  end
-
-  # What the assistant is told and may do on the site.
-  defp asked(site_id),
-    do:
-      Assistant.settings(%{
-        subject: %{kind: WorkflowKind.key(), site_id: site_id},
-        job: Assistant.job()
-      })
 
   @impl true
   def rehearsed(suite, _asked), do: {:ok, %{site_id: suite.site_id}}
@@ -110,12 +91,13 @@ defmodule MishkaAutomation.AI.Evals.Builder do
   @impl true
   def outcome(%{input: input}, %{reader: reader} = state) do
     of = %Workflow{project_id: state.project_id, site_id: state.site_id, step_retries: 0}
-    name = said(gettext_noop("Trials of {$name}"), name: state.name) |> String.slice(0, 100)
 
-    with {:ok, workflow} <- Trial.copy(of, draft(input), name),
+    with {:ok, workflow} <- Trial.copy(of, draft(input), Wish.name(state.name)),
          {:ok, page} <- Page.open(workflow, reader) do
+      before = Page.draft(page)
+
       try do
-        tried(page, input["text"], reader)
+        Wish.tried(page, input["text"], reader, &left(&1, page, before))
       after
         Assistant.clear(page, reader)
         Page.close(page)
@@ -129,60 +111,17 @@ defmodule MishkaAutomation.AI.Evals.Builder do
     end
   end
 
-  defp tried(page, text, reader) do
-    before = Page.draft(page)
-
-    case Assistant.ask(page, text, reader) do
-      {:ok, %{run_id: nil, note: note}} -> {:stop, note}
-      {:ok, message} -> message |> ended() |> read(page, before)
-      {:error, sentence} when is_binary(sentence) -> {:stop, sentence}
-      {:error, :not_available} -> {:stop, Assistant.missing(reader.site_id)}
-    end
-  end
-
-  defp ended(%{run_id: run_id, site_id: site_id} = message) do
-    _run = Trial.follow(run_id, message.document_id, site_id, @waits)
-
-    # What landed was written on the answer while it worked.
-    case AssistantMessage.of_run(run_id, site_id) do
-      %{state: :working} = working -> EndAnswer.settle(working)
-      ended -> ended
-    end
-  end
-
-  defp read(%{state: :working} = message, _page, _before),
-    do:
-      {:no_result,
-       said(gettext_noop("It took longer than its {$seconds} seconds."), seconds: @waits),
-       message |> spent() |> Map.put(:open, true)}
-
-  # A budget, a request turned down or a provider in trouble: nothing about the assistant's work.
-  defp read(%{state: :failed, note: note} = message, _page, _before),
-    do: {:no_result, note, spent(message)}
-
-  defp read(message, page, before) do
+  defp left(message, page, before) do
     draft = Page.draft(page)
 
-    {:ok,
-     Map.put(spent(message), :data, %{
-       "state" => to_string(message.state),
-       "text" => message.text,
-       "changed" => length(message.changed),
-       "open" => Enum.count(message.to_do, &EndAnswer.missing?/1),
-       "start" => start(draft["triggers"]),
-       "steps" => Enum.map(draft["steps"], & &1["type"]),
-       "settings" => draft["steps"] |> Enum.map(& &1["settings"]) |> JSON.encode!(),
-       "undone" => undone(message.step_ids, page, before)
-     })}
+    %{
+      "start" => start(draft["triggers"]),
+      "steps" => Enum.map(draft["steps"], & &1["type"]),
+      "settings" => draft["steps"] |> Enum.map(& &1["settings"]) |> JSON.encode!(),
+      "undone" =>
+        Wish.undone(message, fn -> Page.undo(page) end, fn -> Page.draft(page) == before end)
+    }
   end
-
-  defp spent(%{run_id: run_id, site_id: site_id}),
-    do:
-      Usage
-      |> Ash.Query.filter(run_id == ^run_id)
-      |> Ash.Query.select([:key, :cost, :cost_from])
-      |> Ash.read!(tenant: site_id, authorize?: false)
-      |> Trial.spent()
 
   defp start([%{"type" => type} = start]),
     do:
@@ -193,29 +132,17 @@ defmodule MishkaAutomation.AI.Evals.Builder do
 
   defp start(_none_or_many), do: %{}
 
-  defp undone([], _page, _before), do: nil
-
-  defp undone(steps, page, before),
-    do: Enum.all?(steps, fn _step -> Page.undo(page) == :ok end) and Page.draft(page) == before
-
   defp draft(%{"draft" => %{} = draft}),
     do: draft |> Small.draft() |> Map.merge(Map.take(draft, ["triggers"]))
 
   defp draft(_new), do: Small.draft(%{})
 
   @impl true
-  def input(%{"text" => text} = input, _context) when is_binary(text) do
-    case String.trim(text) do
-      "" -> {:error, gettext("Write what you want first.")}
-      _wish -> {:ok, Map.take(input, ["text", "draft"])}
-    end
-  end
-
-  def input(_input, _context), do: {:error, gettext("Write what you want first.")}
+  def input(input, _context), do: Wish.input(input, ["draft"])
 
   @impl true
   def asks(%{"text" => text}), do: text
 
   # Kept as data, so formatted with no bidi marks (`MishkaCmsCore.Localized.plain/3`).
-  defp said(sentence, bindings \\ []), do: plain("default", sentence, bindings)
+  defp said(sentence), do: plain("default", sentence, [])
 end

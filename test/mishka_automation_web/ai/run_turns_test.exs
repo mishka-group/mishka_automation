@@ -97,6 +97,8 @@ defmodule MishkaAutomationWeb.AI.RunTurnsTest do
     assert has_element?(view, "[data-testid=run-turn-call]", "hub_test:project:read")
     assert has_element?(view, "[data-testid=run-turn-call]", "hub_test:project:create")
     assert has_element?(view, "[data-testid=run-turn-spent]")
+    assert has_element?(view, "[data-testid=run-turn-by-model]")
+    assert has_element?(view, "[data-testid=run-turn-by-time]", ~r/\d\d:\d\d/)
 
     [card] =
       ctx

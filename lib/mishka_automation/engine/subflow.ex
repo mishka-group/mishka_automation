@@ -117,6 +117,7 @@ defmodule MishkaAutomation.Engine.Subflow do
           hold: Fire.hold(workflow),
           signal_depth: asked.depth,
           parent_run_id: run.id,
+          trigger_id: run.trigger_id,
           touched: asked[:touched]
         }
       }

@@ -106,6 +106,7 @@ defmodule MishkaAutomation.AI.Judge.Rule do
           required(:workflow_id) => String.t() | nil,
           required(:started_by_kind) => atom(),
           required(:started_by_id) => String.t() | nil,
+          optional(:trigger_id) => String.t() | nil,
           required(:group_budgets) => [map()] | nil
         }
 
@@ -159,6 +160,7 @@ defmodule MishkaAutomation.AI.Judge.Rule do
       project_id: Step.project_id(site_id, run.workflow_id),
       actor_id: run.started_by_id,
       started_by_kind: run.started_by_kind,
+      trigger_id: Map.get(run, :trigger_id),
       group_budgets: run.group_budgets || []
     }
 

@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Needs
+  alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Words, as: RunWords
@@ -1726,36 +1727,35 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   @doc """
   What "Ask to raise …" opens with: the workflow, and the people who may raise it
   to the next level (`MishkaAutomation.Workflow.Trust.raisers/3`), "Alex Brandt · site owner" first,
-  then "Mina Park · may raise to level 3", the first chosen.
-  Read once, when the window opens.
+  then "Mina Park · may raise to level 3", the first chosen, each named as `viewer` reads them
+  (`MishkaAutomationWeb.Pickers.names_for/2`). Read once, when the window opens.
   """
-  @spec ask_defaults(map()) :: map()
-  def ask_defaults(%{id: id, site_id: site_id} = workflow) do
+  @spec ask_defaults(map(), map()) :: map()
+  def ask_defaults(%{id: id, site_id: site_id} = workflow, viewer) do
     raisers =
       Trust.raisers(site_id, workflow.project_id, workflow.level + 1)
 
-    people = for person <- raisers, do: {raiser_label(person), person.id}
+    names = Pickers.names_for(raisers, viewer)
+    people = for person <- raisers, do: {raiser_label(person, names[person.id]), person.id}
 
     %{workflow_id: id, to_id: people |> List.first({nil, nil}) |> elem(1), people: people}
   end
 
-  defp raiser_label(%{site_id: nil, email: email}),
-    do: gettext("{$name} · master", name: MishkaAutomation.People.display(email))
+  # A master the reader may not name reads as "A master" alone.
+  defp raiser_label(%{site_id: nil}, name) do
+    case name == MishkaAutomation.People.a_master() do
+      true -> name
+      false -> gettext("{$name} · master", name: name)
+    end
+  end
 
-  defp raiser_label(%{email: email, __metadata__: %{raise_to: to}}) when to < 4,
-    do:
-      gettext("{$name} · may raise to level {$n}",
-        name: MishkaAutomation.People.display(email),
-        n: to
-      )
+  defp raiser_label(%{__metadata__: %{raise_to: to}}, name) when to < 4,
+    do: gettext("{$name} · may raise to level {$n}", name: name, n: to)
 
-  defp raiser_label(%{email: email} = person) do
+  defp raiser_label(person, name) do
     case Trust.raiser?(person) do
-      true ->
-        gettext("{$name} · site owner", name: MishkaAutomation.People.display(email))
-
-      false ->
-        gettext("{$name} · may raise to level 4", name: MishkaAutomation.People.display(email))
+      true -> gettext("{$name} · site owner", name: name)
+      false -> gettext("{$name} · may raise to level 4", name: name)
     end
   end
 

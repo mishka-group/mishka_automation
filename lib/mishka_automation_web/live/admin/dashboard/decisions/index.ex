@@ -120,6 +120,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.StepType.Recover
   alias MishkaAutomation.Wait
   alias MishkaAutomation.Workflow.{Archived, Trust}
+  alias MishkaAutomationWeb.Builder.NewComponent
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.{Asker, Draft, Parts, Press, RejectWindow, ToolKey}
   alias MishkaAutomationWeb.Guard.WordsLine
@@ -2685,6 +2686,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               loading="lazy"
               class="mt-2.5 block h-auto max-h-[260px] max-w-full rounded-xl border border-[#ecebe6]"
               data-testid="chosen-picture"
+            />
+            <.live_component
+              :for={{component, place} <- Enum.with_index(@d["components"] || [])}
+              module={NewComponent}
+              id={"chosen-component-#{@card.id}-#{place}"}
+              component={component}
+              site_id={@card.site_id}
             />
             <Parts.veiled card={@card} class="mt-2" />
             <Parts.asked_changes card={@card} class="mt-3" />

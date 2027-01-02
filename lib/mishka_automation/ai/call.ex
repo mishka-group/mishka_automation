@@ -1261,6 +1261,7 @@ defmodule MishkaAutomation.AI.Call do
       groups: GroupCap.keys(request.group_budgets),
       started_by_id: request.actor_id,
       started_by_kind: request.started_by_kind,
+      trigger_id: request.trigger_id,
       provider: chosen.provider.kind,
       provider_id: chosen.provider.id,
       model: chosen.model.model_id,

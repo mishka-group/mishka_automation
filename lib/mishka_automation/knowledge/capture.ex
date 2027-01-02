@@ -1426,8 +1426,8 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   @doc """
   Who wrote the summary and the tags a captured note began with, from the steps of its capture:
-  `%{by: :model, wrote: [:summary, :tags], model:, cost:, unpriced:}` with what the one question
-  cost (`cost` nil for a capture kept before its cost was), `%{by: :first_lines}`, or nil when its
+  `%{by: :model, wrote: [:summary, :tags], model:, cost:, unpriced:, at:}` with what the one question
+  cost and when it was answered (each nil for a capture kept before it was), `%{by: :first_lines}`, or nil when its
   source gave them.
   """
   @spec written([map()] | nil) :: map() | nil
@@ -1455,9 +1455,19 @@ defmodule MishkaAutomation.Knowledge.Capture do
       wrote: wrote,
       model: values["model"],
       cost: values["cost"],
-      unpriced: values["unpriced"] || 0
+      unpriced: values["unpriced"] || 0,
+      at: answered_at(values["at"])
     }
   end
+
+  defp answered_at("" <> at) do
+    case DateTime.from_iso8601(at) do
+      {:ok, at, _offset} -> at
+      {:error, _not_a_time} -> nil
+    end
+  end
+
+  defp answered_at(_not_kept), do: nil
 
   @doc "What a step says it did, in the reader's language."
   @spec said(map()) :: String.t()

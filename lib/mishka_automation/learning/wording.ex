@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Learning.Wording do
 
   alias MishkaAutomation.{Ask, EvalCase}
   alias MishkaAutomation.Learning.{Prompts, Rewrite}
+  alias MishkaAutomation.Spend.AnsweredBy
 
   @job "writing"
   @usual [longer: 25, timeout: 60_000]
@@ -56,7 +57,8 @@ defmodule MishkaAutomation.Learning.Wording do
   @type worded :: %{
           offer: Rewrite.offer(),
           lines: [{:ins | :del, String.t()}],
-          repeats: String.t() | nil
+          repeats: String.t() | nil,
+          wrote: %{by: map(), cost: Decimal.t() | nil, at: DateTime.t()}
         }
 
   @doc "Whether the site has a model to ask. Two queries."
@@ -70,14 +72,15 @@ defmodule MishkaAutomation.Learning.Wording do
   @spec propose(String.t(), map()) :: {:ok, worded()} | {:error, String.t()}
   def propose(id, actor) do
     with {:ok, offer} <- Rewrite.offer(id, actor),
-         {:ok, text} <- asked(offer, actor),
+         {:ok, text, wrote} <- asked(offer, actor),
          :ok <- short_enough(text, offer),
          {:ok, lines} <- changed(offer.before, text) do
       {:ok,
        %{
          offer: %{offer | instructions: text},
          lines: lines,
-         repeats: repeats(text, offer, actor.site_id)
+         repeats: repeats(text, offer, actor.site_id),
+         wrote: wrote
        }}
     else
       :none -> {:error, gettext("Its workflow is gone, or it is not one you may change.")}
@@ -101,10 +104,17 @@ defmodule MishkaAutomation.Learning.Wording do
     }
     |> MishkaAutomation.ask()
     |> case do
-      {:ok, %{answer: %{"instructions" => text}}} when is_binary(text) -> {:ok, String.trim(text)}
-      {:error, :timeout} -> {:error, gettext("The model took too long. Try again.")}
-      {:error, sentence} when is_binary(sentence) -> {:error, sentence}
-      _none -> {:error, gettext("The model gave no answer. Write it yourself, or try again.")}
+      {:ok, %{answer: %{"instructions" => text}} = answer} when is_binary(text) ->
+        {:ok, String.trim(text), AnsweredBy.asked(answer)}
+
+      {:error, :timeout} ->
+        {:error, gettext("The model took too long. Try again.")}
+
+      {:error, sentence} when is_binary(sentence) ->
+        {:error, sentence}
+
+      _none ->
+        {:error, gettext("The model gave no answer. Write it yourself, or try again.")}
     end
   end
 

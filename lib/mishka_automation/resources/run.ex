@@ -26,7 +26,8 @@ defmodule MishkaAutomation.Run do
   the workflow's starts a minute waits the same way (`:per_minute`), for its minute, and only so
   many of a workflow's triggers' starts wait, for so long (`MishkaAutomation.Triggers.Waiting`).
   A start whose steps surely need a tool that is off waits too (`:needs`,
-  `MishkaAutomation.Engine.Needs`).
+  `MishkaAutomation.Engine.Needs`), and one that words from outside started over a limit of their door waits for a
+  person or the next day (`:guard`, `MishkaAutomation.Resources.Fragments.RunGuard`).
   A run by hand waits for no minute. When a run ends or
   starts to wait it emits `:run_ended`, and `:release_held` starts the
   oldest held runs of its site while their workflow and the site have free slots (`:release`),
@@ -114,14 +115,15 @@ defmodule MishkaAutomation.Run do
       MishkaAutomation.Resources.Fragments.RunsAdmin,
       MishkaAutomation.Resources.Fragments.RunPage,
       MishkaAutomation.Resources.Fragments.RunWake,
-      MishkaAutomation.Resources.Fragments.RunNeeds
+      MishkaAutomation.Resources.Fragments.RunNeeds,
+      MishkaAutomation.Resources.Fragments.RunGuard
     ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Engine.Limits
   alias MishkaAutomation.Resources.Changes
-  alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
+  alias MishkaAutomation.Resources.Checks.{InRun, Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
@@ -654,6 +656,7 @@ defmodule MishkaAutomation.Run do
              :too_old,
              :needs_missing,
              :needs_met,
+             :guard_over,
              :release_held,
              :stop_children,
              :end_work,
@@ -688,6 +691,13 @@ defmodule MishkaAutomation.Run do
     end
 
     policy action([:start, :master_start, :start_from, :master_start_from]) do
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :runner, through: [:workflow]}
+    end
+
+    policy action([:let_begin, :master_let_begin]) do
+      forbid_if InRun
       authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :runner, through: [:workflow]}
@@ -788,9 +798,9 @@ defmodule MishkaAutomation.Run do
 
     attribute :held_for, :atom do
       public? true
-      constraints one_of: [:workflow, :site, :per_minute, :needs]
+      constraints one_of: [:workflow, :site, :per_minute, :needs, :guard]
 
-      description "What holds a held run: its workflow's runs at once, its site's, the starts a minute of its workflow's triggers, or something its steps need that is missing (`needs`); nil once it starts."
+      description "What holds a held run: its workflow's runs at once, its site's, the starts a minute of its workflow's triggers, or something its steps need that is missing (`needs`), or a limit on words from outside (`guard`); nil once it starts."
     end
 
     attribute :started_at, :utc_datetime_usec do

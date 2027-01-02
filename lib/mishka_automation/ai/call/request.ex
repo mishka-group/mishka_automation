@@ -40,6 +40,8 @@ defmodule MishkaAutomation.AI.Call.Request do
     * `actor_id` and `started_by_kind`: who the call counts against, and how its run started
       (`:person` unless the run started by itself); `attended?` false picks the keys for runs
       nobody watches (`MishkaAutomation.AI.Models.for_job/3`);
+    * `trigger_id`: the trigger that started its run, whose money for the day it counts in
+      (`MishkaAutomation.Guard.Limits`);
     * `final_errors?`: whether an error the same call would meet again is answered as a step
       answers it (`t:MishkaAutomation.AI.Call.final/0`), so its step is not tried again.
       `MishkaAutomation.AI.Step.request/5` sets it.
@@ -106,6 +108,8 @@ defmodule MishkaAutomation.AI.Call.Request do
       derives: "validate(optional=[string, not_empty, max_len=200])"
 
     field :actor_id, String.t(), derives: "validate(optional=[uuid])"
+
+    field :trigger_id, String.t(), derives: "validate(optional=[uuid])"
 
     field :started_by_kind, atom(),
       default: :person,

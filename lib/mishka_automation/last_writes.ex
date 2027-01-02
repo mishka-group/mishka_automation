@@ -15,7 +15,8 @@ defmodule MishkaAutomation.LastWrites do
     * the memory runs of a server that stops end first, within what is left of Oban's grace
       (`MishkaAutomation.Memory.drain/1`), on the queue `automation`, whose jobs are short;
     * each queue then writes what is held: the calls turned away
-      (`MishkaAutomation.Triggers.TurnedAway`), the chains stopped for their depth
+      (`MishkaAutomation.Triggers.TurnedAway`), the day's counts of words from outside
+      (`MishkaAutomation.Guard.Counts`), the chains stopped for their depth
       (`MishkaAutomation.Triggers.DeepStops`), the agent receipts
       (`MishkaAutomation.Receipts.Writer`), and the memory runs' samples, counts and uses of
       connections (`MishkaAutomation.Memory.Stats`, `MishkaAutomation.Memory.Connections`).
@@ -34,6 +35,7 @@ defmodule MishkaAutomation.LastWrites do
   require Logger
 
   alias MishkaAutomation.Engine.Restart
+  alias MishkaAutomation.Guard.Counts
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Receipts.Writer
   alias MishkaAutomation.Triggers.{DeepStops, TurnedAway}
@@ -99,6 +101,7 @@ defmodule MishkaAutomation.LastWrites do
   defp write do
     writes = [
       &TurnedAway.flush/0,
+      &Counts.flush/0,
       &DeepStops.flush/0,
       &Writer.flush/0,
       &Memory.Stats.flush_samples/0,

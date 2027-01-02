@@ -356,7 +356,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.NewIssue do
   defp count(issue, settings, context) do
     settings
     |> thing(issue.number)
-    |> Map.put(:writer, String.downcase(issue.by))
+    |> Map.put(:writer, issue.by)
     |> then(
       &Arrivals.count(at(context), &1, %{writer: settings.each_writer, place: settings.each_day})
     )

@@ -487,6 +487,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.RefusedStreak
     resource MishkaAutomation.StartCount
     resource MishkaAutomation.Arrival
+    resource MishkaAutomation.GuardCount
+    resource MishkaAutomation.GuardWriter
     resource MishkaAutomation.AnswerChange
 
     resource MishkaAutomation.PromptShadow do
@@ -633,6 +635,7 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.Triggers.TriggerForm
     resource MishkaAutomation.Triggers.DefaultsForm
+    resource MishkaAutomation.Triggers.DayLimitsForm
 
     resource MishkaAutomation.SavedTemplate do
       define :usable_templates, action: :usable

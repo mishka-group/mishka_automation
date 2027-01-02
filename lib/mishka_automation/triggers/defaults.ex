@@ -19,6 +19,15 @@ defmodule MishkaAutomation.Triggers.Defaults do
   | `starts_wait_most` | `automation.triggers.starts_wait_most` | 5000 | 100 to 50000 starts of one workflow that wait; past them events and calls are turned away (`MishkaAutomation.Triggers.Waiting`) |
   | `starts_wait_hours` | `automation.triggers.starts_wait_hours` | 24 | 1 to 168 hours a start waits at most |
   | `signal_days` | `automation.triggers.signal_days` | 30 | 1 to 365 days a signal is kept |
+  | `writer_day` | `automation.triggers.writer_day` | 20 | 0 to 100000 messages of one writer from outside a day |
+  | `known_day` | `automation.triggers.known_day` | 200 | 0 to 100000 messages a day of a writer the site knows |
+  | `door_day` | `automation.triggers.door_day` | 1000 | 0 to 1000000 messages through one door a day |
+  | `letters` | `automation.triggers.letters` | 50000 | 0 to 50000 letters of one message |
+  | `same_text` | `automation.triggers.same_text` | 3 | 0 to 1000 times one writer's same text is taken in a day |
+  | `new_account_days` | `automation.triggers.new_account_days` | 0 | 0 to 365 days an account must be old |
+  | `money_day` | `automation.triggers.money_day` | 0 | 0 to 100000 US dollars a door may spend on models a day |
+
+  The last seven are of words from outside (`MishkaAutomation.Guard.Limits`): 0 is no limit, and a trigger may hold its own.
 
   "Same as the site" (`site`) is what a new schedule keeps, so it follows the site when that changes its
   time zone.
@@ -45,7 +54,14 @@ defmodule MishkaAutomation.Triggers.Defaults do
     "per_minute" => 60,
     "starts_wait_most" => 5000,
     "starts_wait_hours" => 24,
-    "signal_days" => 30
+    "signal_days" => 30,
+    "writer_day" => 20,
+    "known_day" => 200,
+    "door_day" => 1000,
+    "letters" => 50_000,
+    "same_text" => 3,
+    "new_account_days" => 0,
+    "money_day" => 0
   }
 
   @ranges %{
@@ -53,7 +69,14 @@ defmodule MishkaAutomation.Triggers.Defaults do
     "per_minute" => 1..6000,
     "starts_wait_most" => 100..50_000,
     "starts_wait_hours" => 1..168,
-    "signal_days" => 1..365
+    "signal_days" => 1..365,
+    "writer_day" => 0..100_000,
+    "known_day" => 0..100_000,
+    "door_day" => 0..1_000_000,
+    "letters" => 0..50_000,
+    "same_text" => 0..1000,
+    "new_account_days" => 0..365,
+    "money_day" => 0..100_000
   }
 
   @doc "The telemetry event of a save, see the moduledoc."
@@ -87,6 +110,8 @@ defmodule MishkaAutomation.Triggers.Defaults do
 
   defp kept(name, value, _shipped) when name in ["timezone", "missed"] and is_binary(value),
     do: value
+
+  defp kept("money_day", value, _shipped) when is_number(value) and value >= 0, do: value
 
   defp kept(name, value, shipped) when is_map_key(@ranges, name) do
     case value in @ranges[name] do
@@ -131,14 +156,22 @@ defmodule MishkaAutomation.Triggers.Defaults do
   defp checked(name, value) do
     range = @ranges[name]
 
-    with {number, ""} <- Integer.parse(to_string(value) |> String.trim()),
-         true <- number in range do
+    with {number, ""} <- value |> to_string() |> String.trim() |> parsed(name),
+         true <- number >= range.first and number <= range.last do
       {:ok, number}
     else
       _refused ->
         {:error, gettext("Between {$min} and {$max}.", min: range.first, max: range.last)}
     end
   end
+
+  # Money may have cents; a whole number of dollars stays whole.
+  defp parsed(text, "money_day") do
+    with {number, rest} <- Float.parse(text),
+         do: {if(trunc(number) == number, do: trunc(number), else: number), rest}
+  end
+
+  defp parsed(text, _name), do: Integer.parse(text)
 
   @doc """
   Saves `typed` for `site_id` as `actor`, after `check/1`; only the values that changed are

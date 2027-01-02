@@ -306,7 +306,8 @@ defmodule MishkaAutomation.Triggers.Waiting do
     ids =
       query
       |> Ash.Query.filter(
-        workflow_id == ^workflow.id and state == :held and inserted_at < ^before
+        workflow_id == ^workflow.id and state == :held and
+          fragment("coalesce(?, ?)", held_until, inserted_at) < ^before
       )
       |> Ash.Query.select([:id])
       |> Ash.Query.sort(id: :asc)

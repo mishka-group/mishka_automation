@@ -447,6 +447,25 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert has_element?(view, box <> "[value='Harbour works']")
     end
 
+    test "a role in a project the reader may not see is counted, never named", ctx do
+      ops = create_project!(%{name: "Harbour works"}, actor: ctx.admin, tenant: ctx.site.id)
+      reader = person!(ctx)
+      other = person!(ctx)
+      role!(%{ctx | project_id: ops.id}, other, :publisher, false, ctx.site)
+
+      shaped = Page.person(reader, other.id).person
+      refute shaped.role_text =~ "Harbour works"
+      refute Enum.any?(Page.extras(shaped), &(&1 =~ "Harbour works"))
+
+      view = open(as(reader), @path <> "/" <> other.id)
+      refute render(view) =~ "Harbour works"
+      assert has_element?(view, "[data-testid=person-roles-more]", words("and 1 more"))
+
+      view = open(as(ctx.admin), @path <> "/" <> other.id)
+      assert render(view) =~ "Harbour works"
+      refute has_element?(view, "[data-testid=person-roles-more]")
+    end
+
     test "the Project box names a project the address picks, on a site with many", ctx do
       for n <- 1..20,
           do: create_project!(%{name: "Area #{n + 10}"}, actor: ctx.admin, tenant: ctx.site.id)
