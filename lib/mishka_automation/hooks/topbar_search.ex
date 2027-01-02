@@ -28,7 +28,8 @@ defmodule MishkaAutomation.Hooks.TopbarSearch do
   alias MishkaAutomation.People.Roster
   alias MishkaAutomation.{Run, Scope, Wait, Workflow}
   alias MishkaAutomation.Run.Helpers, as: RunHelpers
-  alias MishkaAutomationWeb.{Routes, SidebarMenu}
+  alias MishkaAutomationWeb.People.Page, as: PeoplePage
+  alias MishkaAutomationWeb.{Pickers, Routes, SidebarMenu}
 
   @root "/admin/dashboard/automation"
   @rows 8
@@ -146,25 +147,20 @@ defmodule MishkaAutomation.Hooks.TopbarSearch do
   end
 
   defp people(query, user) do
-    user.site_id
-    |> Roster.page(%{q: query, reader: user}, 0, @rows)
-    |> Map.fetch!(:people)
-    |> Enum.map(
+    %{people: found} = Roster.page(user.site_id, %{q: query, reader: user}, 0, @rows)
+    names = Pickers.names_for(found, user)
+    manager? = found != [] and PeoplePage.manager?(user)
+
+    Enum.map(
+      found,
       &%{
-        title: People.shown(&1, user),
-        detail: address(&1, user),
+        title: names[&1.id],
+        detail: if(manager?, do: People.shown_address(&1, user)),
         link: Routes.person_path(&1.id),
         icon: "hero-user"
       }
     )
   end
-
-  # A master's address is said to who may read it alone, as their name is.
-  defp address(%{site_id: nil, id: id} = master, %{id: reader} = user) do
-    if id == reader or People.may_read_masters?(user), do: People.address(master)
-  end
-
-  defp address(person, _user), do: People.address(person)
 
   defp read(query, true, user), do: query |> Ash.read(action: :read_any, actor: user) |> rows()
 
