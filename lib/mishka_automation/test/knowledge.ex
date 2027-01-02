@@ -204,7 +204,7 @@ defmodule MishkaAutomation.Test.Knowledge do
 
   Answers the provider's row.
 
-      openai = on_provider!(site, actor: admin, base_url: "https://203.0.113.10/v1", keys: ["sk-test"])
+      openai = on_provider!(site, actor: admin, base_url: "https://93.184.215.10/v1", keys: ["sk-test"])
       space!(site, "req_llm", model: "text-embedding-3-small", settings: %{"provider" => openai.slug})
   """
   @spec on_provider!(map(), keyword()) :: Ash.Resource.Record.t()

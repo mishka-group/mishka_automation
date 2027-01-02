@@ -6,8 +6,8 @@ defmodule MishkaAutomation.StepType.Net do
   @moduledoc """
   The one way a step type reaches another server: a checked address and one Req request.
 
-    * Only `http` and `https`, and never an address inside this network (loopback, private,
-      link-local, carrier NAT). A host that runs its own services on purpose sets
+    * Only `http` and `https`, and never an address inside this network or of no public one (loopback,
+      private, link-local, carrier NAT, the ranges kept for documents). A host that runs its own services on purpose sets
       `config :mishka_automation, allow_private_hosts: true`.
     * An IP address in the URL is read as it is written, in any spelling (`0x7f.1` is 127.0.0.1),
       and never looked up, so every system answers the same.
@@ -65,7 +65,7 @@ defmodule MishkaAutomation.StepType.Net do
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.Helpers
   alias MishkaAutomation.StepType.Net.Pinned
-  alias MishkaCmsCore.Runtime.Idna
+  alias MishkaCmsCore.Runtime.{Idna, SafeFetch}
 
   @redirects [301, 302, 303, 307, 308]
   @hops 3
@@ -527,7 +527,8 @@ defmodule MishkaAutomation.StepType.Net do
   defp found(addresses, _host), do: {:ok, addresses}
 
   @doc """
-  Whether an IP address is inside a network: loopback, private, link-local and the like. An IPv6
+  Whether an IP address is inside a network, or of no public one: what the core refuses
+  (`MishkaCmsCore.Runtime.SafeFetch.public?/1`, the ranges of IANA's special-purpose registries). An IPv6
   address that carries an IPv4 one (mapped, compatible, NAT64, 6to4) is read as the one it carries.
 
       iex> MishkaAutomation.StepType.Net.private?({0x64, 0xFF9B, 0, 0, 0, 0, 0xA9FE, 0xA9FE})
@@ -536,28 +537,11 @@ defmodule MishkaAutomation.StepType.Net do
       false
   """
   @spec private?(:inet.ip_address()) :: boolean()
-  def private?({10, _, _, _}), do: true
-  def private?({127, _, _, _}), do: true
-  def private?({0, _, _, _}), do: true
-  def private?({169, 254, _, _}), do: true
-  def private?({172, b, _, _}) when b in 16..31, do: true
-  def private?({192, 168, _, _}), do: true
-  def private?({192, 0, 0, _}), do: true
-  def private?({198, b, _, _}) when b in 18..19, do: true
-  def private?({100, b, _, _}) when b in 64..127, do: true
-  def private?({a, _, _, _}) when a >= 224, do: true
-  def private?({0, 0, 0, 0, 0, 0, 0, 0}), do: true
-  def private?({0, 0, 0, 0, 0, 0, 0, 1}), do: true
-  def private?({0, 0, 0, 0, 0, 0xFFFF, a, b}), do: private?(from_mapped(a, b))
-  def private?({0, 0, 0, 0, 0, 0, a, b}), do: private?(from_mapped(a, b))
-  def private?({0x64, 0xFF9B, 0, 0, 0, 0, a, b}), do: private?(from_mapped(a, b))
-  def private?({0x64, 0xFF9B, 1, _, _, _, _, _}), do: true
-  def private?({0x2002, a, b, _, _, _, _, _}), do: private?(from_mapped(a, b))
-  def private?({a, _, _, _, _, _, _, _}) when a in 0xFC00..0xFDFF, do: true
-  def private?({a, _, _, _, _, _, _, _}) when a in 0xFE80..0xFEBF, do: true
-  def private?({a, _, _, _, _, _, _, _}) when a in 0xFEC0..0xFEFF, do: true
-  def private?({a, _, _, _, _, _, _, _}) when a in 0xFF00..0xFFFF, do: true
-  def private?(_address), do: false
+  def private?({0, 0, 0, 0, 0, 0xFFFF, a, b}), do: private?(carried(a, b))
+  def private?({0, 0, 0, 0, 0, 0, a, b}), do: private?(carried(a, b))
+  def private?({0x64, 0xFF9B, 0, 0, 0, 0, a, b}), do: private?(carried(a, b))
+  def private?({0x2002, a, b, _, _, _, _, _}), do: private?(carried(a, b))
+  def private?(address), do: not SafeFetch.public?(address)
 
-  defp from_mapped(a, b), do: {div(a, 256), rem(a, 256), div(b, 256), rem(b, 256)}
+  defp carried(a, b), do: {div(a, 256), rem(a, 256), div(b, 256), rem(b, 256)}
 end

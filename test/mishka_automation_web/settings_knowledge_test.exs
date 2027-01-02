@@ -303,7 +303,7 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
       actor: ctx.keeper,
       kind: "local",
       name: "Our box",
-      base_url: "https://203.0.113.20:11434/v1"
+      base_url: "https://93.184.215.20:11434/v1"
     )
 
     for conn <- [ctx.master_conn, ctx.keeper_conn] do
@@ -567,7 +567,7 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
       kind: "openai_compatible",
       name: "Our gateway",
       wire: :anthropic,
-      base_url: "https://203.0.113.30/anthropic",
+      base_url: "https://93.184.215.30/anthropic",
       keys: ["sk-test-gateway"]
     ]
 
@@ -598,8 +598,8 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
           kind: "openai_compatible",
           name: "Two addresses",
           wire: :anthropic,
-          base_url: "https://203.0.113.30/anthropic",
-          embeds_url: "https://203.0.113.30/openai/v1",
+          base_url: "https://93.184.215.30/anthropic",
+          embeds_url: "https://93.184.215.30/openai/v1",
           keys: ["sk-test-two"]
         )
 

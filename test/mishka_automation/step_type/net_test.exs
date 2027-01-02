@@ -28,6 +28,14 @@ defmodule MishkaAutomation.StepType.NetTest do
     end
   end
 
+  test "an address of a range no public server has is never reached" do
+    for address <-
+          ~w(192.0.2.1 198.51.100.1 203.0.113.1 192.88.99.1 168.63.129.16 2001:db8::1 2001::1 100::1) do
+      {:ok, ip} = address |> String.to_charlist() |> :inet.parse_address()
+      assert Net.private?(ip), address
+    end
+  end
+
   describe "an address as it is written" do
     test "inside this network is refused before a run, with the sentence the run gives" do
       for url <- [

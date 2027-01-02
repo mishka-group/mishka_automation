@@ -641,7 +641,7 @@ defmodule MishkaAutomation.AI.CallTest do
     end
 
     test "a key that embeds for Knowledge says when it was last used too", ctx do
-      address = "https://203.0.113.10/v1"
+      address = "https://93.184.215.10/v1"
       opts = [actor: ctx.admin, kind: "openai", base_url: address, keys: ["sk-test-embeds"]]
       provider = MishkaAutomation.Test.Knowledge.on_provider!(ctx.site, opts)
       model = "text-embedding-3-small"

@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
 
   @stub ReqLlm
   # The provider's address: a documentation address (RFC 5737), so its check needs no DNS.
-  @provider "https://203.0.113.10/v1"
+  @provider "https://93.184.215.10/v1"
   @small "text-embedding-3-small"
 
   setup :automation_site
@@ -78,8 +78,8 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
         kind: "openai_compatible",
         name: "Two addresses",
         wire: :anthropic,
-        base_url: "https://203.0.113.30/anthropic",
-        embeds_url: "https://203.0.113.30/openai/v1/",
+        base_url: "https://93.184.215.30/anthropic",
+        embeds_url: "https://93.184.215.30/openai/v1/",
         keys: ["sk-test-two"]
       )
 
@@ -101,7 +101,7 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
         actor: ctx.admin,
         kind: "local",
         name: "Our box",
-        base_url: "https://203.0.113.20:11434/v1"
+        base_url: "https://93.184.215.20:11434/v1"
       )
 
       assert [
@@ -157,7 +157,7 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
           kind: "openai_compatible",
           name: name,
           wire: wire,
-          base_url: "https://203.0.113.30/v1",
+          base_url: "https://93.184.215.30/v1",
           keys: ["sk-test-#{name}"]
         )
 
@@ -197,7 +197,7 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
       assert_in_delta cost, 12 * price / 1_000_000, 1.0e-12
       assert cost > 0
 
-      assert_received {:asked, "203.0.113.10", ["Bearer sk-test-embeddings"],
+      assert_received {:asked, "93.184.215.10", ["Bearer sk-test-embeddings"],
                        %{"input" => ["refunds", "shipping"], "model" => @small}}
     end
 
@@ -264,7 +264,7 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
       Req.Test.stub(@stub, &answer(&1, 1))
 
       ctx.openai
-      |> Ash.Changeset.for_update(:update, %{base_url: "https://203.0.113.99/v1"},
+      |> Ash.Changeset.for_update(:update, %{base_url: "https://93.184.215.99/v1"},
         actor: ctx.admin,
         tenant: ctx.site.id
       )
@@ -285,7 +285,7 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
       assert {:ok, %{tokens: 12, cost: cost}} = embed(space)
       assert_in_delta cost, 12 * 0.02 / 1_000_000, 1.0e-12
 
-      assert_received {:asked, "203.0.113.30", ["Bearer sk-test-two"], %{"model" => @small}}
+      assert_received {:asked, "93.184.215.30", ["Bearer sk-test-two"], %{"model" => @small}}
       assert_received {:path, "/openai/v1/embeddings"}
     end
 
@@ -334,18 +334,18 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
         send(test, {:asked, conn.host})
 
         conn
-        |> Plug.Conn.put_resp_header("location", "https://203.0.113.99/v1/embeddings")
+        |> Plug.Conn.put_resp_header("location", "https://93.184.215.99/v1/embeddings")
         |> Plug.Conn.send_resp(307, "")
       end)
 
       assert {:error, _sentence} = embed(space)
-      assert_received {:asked, "203.0.113.30"}
+      assert_received {:asked, "93.184.215.30"}
       refute_received {:asked, _another}
 
       # A row written past its own check: the rule that signs every call still holds.
       row
       |> Ash.Changeset.for_update(:update, %{}, actor: ctx.admin, tenant: ctx.site.id)
-      |> Ash.Changeset.force_change_attribute(:embeds_url, "https://203.0.113.99/v1")
+      |> Ash.Changeset.force_change_attribute(:embeds_url, "https://93.184.215.99/v1")
       |> Ash.update!()
 
       assert {:error, _sentence} = embed(space)
@@ -395,7 +395,7 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
         actor: ctx.admin,
         kind: "local",
         name: "Our box",
-        base_url: "https://203.0.113.20/v1"
+        base_url: "https://93.184.215.20/v1"
       )
 
       Req.Test.stub(@stub, &answer(&1, 1))
@@ -404,7 +404,7 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
                ctx.site |> space("nomic-embed-text", %{"provider" => "our-box"}) |> embed()
 
       assert cost == 0
-      assert_received {:asked, "203.0.113.20", _key, %{"model" => "nomic-embed-text"}}
+      assert_received {:asked, "93.184.215.20", _key, %{"model" => "nomic-embed-text"}}
     end
 
     test "inside the network is refused unless the host allows it", ctx do
@@ -527,7 +527,7 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
         actor: ctx.admin,
         kind: "openai_compatible",
         name: "Gateway",
-        base_url: "https://203.0.113.30/v1",
+        base_url: "https://93.184.215.30/v1",
         keys: ["sk-test-gateway"]
       )
 

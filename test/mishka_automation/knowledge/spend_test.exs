@@ -101,7 +101,7 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
         kind: "openai_compatible",
         name: "Vectors",
         wire: :openai_chat,
-        base_url: "https://203.0.113.10/v1",
+        base_url: "https://93.184.215.10/v1",
         keys: ["sk-test-vectors"]
       )
 
