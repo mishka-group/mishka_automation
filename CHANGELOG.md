@@ -3,6 +3,11 @@
 ## 0.0.1
 
 - Initial version
+- The assistant of the workflow editor leaves whole workflows (#446). What a change leaves is judged before it lands: the
+  start is joined to the first group, a new group with no step is left out, and a pipe to a group with no step is refused
+  with a sentence that says what is missing. The same holds for an agent you connect. A new step may leave its group out.
+- A start that no pipe leaves is marked "Starts here" on the step a run begins at, and the Audit says so, with "Join
+  them".
 - A site has its own categories for its skills beside Writing, Engineering and Support (#435).
   - In New skill and in a new version the category is a searched list. Type a name that is not there and its last row
     adds it with the skill.
