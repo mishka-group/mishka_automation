@@ -248,7 +248,7 @@ defmodule MishkaAutomation.AI.AssistantTest do
         %{"op" => "set_up_step", "step" => "one", "settings" => %{"message" => "Hello"}},
         %{"op" => "rename_step", "step" => "one", "name" => "First"},
         %{"op" => "move_step", "step" => "two", "group" => "main"},
-        Map.merge(log, %{"group" => "main", "id" => "zero", "name" => "Zero", "after" => "one"}),
+        Map.merge(log, %{"group" => "after", "id" => "zero", "name" => "Zero"}),
         %{"op" => "set_up_group", "group" => "main", "setup" => %{"mode" => "together"}},
         %{"op" => "set_inputs", "fields" => [%{"name" => "topic", "label" => "Topic"}]}
       ])
@@ -263,7 +263,7 @@ defmodule MishkaAutomation.AI.AssistantTest do
                ~s(Set up "One": Text it writes.),
                ~s(Renamed "One" to "First".),
                ~s(Moved "Two" to "Main".),
-               ~s(Added the step "Zero" to "Main".),
+               ~s(Added the step "Zero" to "After".),
                ~s(Set up the group "Main".),
                ~s(It asks for these when it starts: topic.)
              ]
@@ -279,6 +279,7 @@ defmodule MishkaAutomation.AI.AssistantTest do
         },
         %{"op" => "remove_pipe", "pipe" => pipe},
         %{"op" => "remove_step", "step" => "two"},
+        %{"op" => "move_step", "step" => "zero", "group" => "main"},
         %{"op" => "remove_group", "group" => "after"},
         %{"op" => "set_inputs", "fields" => []}
       ])
@@ -289,6 +290,7 @@ defmodule MishkaAutomation.AI.AssistantTest do
                ~s(Set up the pipe from "Main" to "After".),
                ~s(Removed the pipe from "Main" to "After".),
                ~s(Removed the step "Two".),
+               ~s(Moved "Zero" to "Main".),
                ~s(Removed the group "After".),
                "It asks for nothing when it starts."
              ]
