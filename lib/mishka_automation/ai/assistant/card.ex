@@ -30,13 +30,15 @@ defmodule MishkaAutomation.AI.Assistant.Card do
 
   alias MishkaAutomation.AI.Ask
   alias MishkaAutomation.{AssistantMessage, People, Scope, Wait}
-  alias MishkaAutomation.Builder.Subject.Section
+  alias MishkaAutomation.Builder.{NewComponent, OtherDocument}
   alias MishkaAutomation.Decisions.{Audience, Refused}
   alias MishkaAutomation.Decisions.People, as: Answering
   alias MishkaAutomation.Hub.Asked
+  alias MishkaAutomation.Tools.Handed
 
   @answered [:mishka_cms, :automation_card, :answered]
   @hours 12
+  @new NewComponent.tool()
 
   @typedoc "A card as one person reads it: whether they may answer it, and who may."
   @type shown :: %{card: Wait.t(), may?: boolean(), who: String.t()}
@@ -50,36 +52,35 @@ defmodule MishkaAutomation.AI.Assistant.Card do
 
   @doc "Whether a call of the run `run_id` may ask a person: the run answers a message in the page editor."
   @spec asks?(String.t() | nil, String.t() | nil) :: boolean()
-  def asks?(run_id, site_id), do: answering(run_id, site_id) != nil
-
-  defp answering(run_id, site_id) when is_binary(run_id) and is_binary(site_id) do
-    with %{state: :working, document_kind: kind} = message <-
-           AssistantMessage.of_run(run_id, site_id),
-         true <- kind in Section.kinds() do
-      message
-    else
-      _another_run -> nil
-    end
-  end
-
-  defp answering(_run_id, _site_id), do: nil
+  def asks?(run_id, site_id), do: AssistantMessage.on_a_page(run_id, site_id) != nil
 
   @doc """
-  What the card of an agent step that asks for the tools `names` says otherwise when its run answers a
-  message of the page editor: its `title`, whose message it is (`assistant_for`), the record it is
-  `about`, with its editor's address, and `why` it asks. Nothing for any other run. Two reads.
+  What the card of an agent step that asks for the tools `names`, with its `calls`, says
+  otherwise when its run answers a message of the page editor: its `title`, whose message it is
+  (`assistant_for`), the record it is `about`, with its editor's address, and `why` it asks. It is about
+  the other page or the layout a call names, else the open one. A card that asks for new components alone
+  names them, and holds each as the call gives it (`components`), for
+  `MishkaAutomationWeb.Builder.NewComponent` to show. Nothing for any other run. Two reads.
   """
-  @spec words(map(), [String.t()]) :: map()
-  def words(%{sandbox: true, actor: person} = context, names) do
-    case answering(context[:run_id], context[:site_id]) do
+  @spec words(map(), [String.t()], [map()]) :: map()
+  def words(%{sandbox: true, actor: person} = context, names, calls) do
+    case AssistantMessage.on_a_page(context[:run_id], context[:site_id]) do
       nil ->
         %{}
 
-      %{document_kind: kind, document_id: id, person_id: person_id, site_id: site_id} ->
+      %{person_id: person_id, site_id: site_id} = message ->
+        made = for %{"tool" => @new, "arguments" => arguments} <- calls, do: made(arguments)
+        alone? = made != [] and length(made) == length(calls)
+
         %{
-          title: title(names),
+          title: if(alone?, do: new_title(made), else: title(names)),
           assistant_for: person_id,
-          about: Asked.about(%{"source" => kind, "id" => id}, actor: person, tenant: site_id),
+          about:
+            calls
+            |> Enum.map(& &1["arguments"])
+            |> record(message)
+            |> Asked.about(actor: person, tenant: site_id),
+          components: made,
           why:
             said(
               gettext_noop(
@@ -87,10 +88,48 @@ defmodule MishkaAutomation.AI.Assistant.Card do
               )
             )
         }
+        |> Map.merge(if alone?, do: %{body: new_body(made)}, else: %{})
     end
   end
 
-  def words(_context, _names), do: %{}
+  def words(_context, _names, _calls), do: %{}
+
+  defp made(%{"input" => %{} = input}), do: NewComponent.given(input)
+  defp made(%{} = arguments), do: NewComponent.given(arguments)
+
+  defp new_title([%{"name" => name}]),
+    do:
+      plain("default", gettext_noop("Make the component \"{$name}\"?"), name: Handed.clean(name))
+
+  defp new_title(_several), do: said(gettext_noop("Make these components?"))
+
+  # What it is for, and what a yes does not do yet; the component itself is drawn under it.
+  defp new_body(made) do
+    for(
+      %{"description" => "" <> what} <- made,
+      do: what |> Handed.clean() |> String.slice(0, 300)
+    )
+    |> Kernel.++([
+      said(
+        gettext_noop(
+          "It takes its content through its attributes. A yes puts it in the site's list of components, and nobody outside sees it before a person publishes a page that holds it."
+        )
+      )
+    ])
+    |> Enum.join("\n\n")
+  end
+
+  defp record(calls, %{document_kind: kind, document_id: id} = message) do
+    open = %{"source" => kind, "id" => id}
+
+    Enum.find(Enum.map(calls, &Map.merge(open, on(&1))), open, fn named ->
+      OtherDocument.other?(%{source: named["source"], id: named["id"]}, message)
+    end)
+  end
+
+  defp on(%{"input" => %{} = input}), do: on(input)
+  defp on(%{} = arguments), do: Map.take(arguments, ["source", "id"])
+  defp on(_none), do: %{}
 
   defp title([name]),
     do: plain("default", gettext_noop("Let the assistant use \"{$tool}\"?"), tool: name)

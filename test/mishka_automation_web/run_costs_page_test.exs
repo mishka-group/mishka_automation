@@ -179,6 +179,7 @@ defmodule MishkaAutomationWeb.RunCostsPageTest do
     assert text(view, "[data-testid=run-budget-spent]") == "$0.250 spent"
     assert text(view, "[data-testid=run-cost-cost]") =~ "$0.250"
     assert has_element?(view, "[data-testid=run-call]")
+    assert has_element?(view, "[data-testid=run-call-at]", ~r/\d\d:\d\d/)
     refute has_element?(view, "[data-testid=run-calls-none]")
   end
 

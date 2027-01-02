@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.AI.Hooks.EvalSubjects do
   @moduledoc """
   Adds the suite of a workflow's AI steps (`MishkaAutomation.AI.Evals.Workflow`, #329), "Safety", "Agents and tools",
-  "Workflow steps", "MCP hub" and "Builder assistant" (#335) and "Checks and judges", which proves the judge
+  "Workflow steps", "MCP hub" and "Builder assistant" (#335), "Page assistant" (#412) and "Checks and judges", which proves the judge
   (`MishkaAutomation.AI.Evals.Marks`, #333), and "A tool or a skill" and "A prompt", which a person makes suites
   of in New suite (`MishkaAutomation.AI.Evals.Tool`, `MishkaAutomation.AI.Evals.Prompt`, #43), on `"automation:eval:subjects"`, as an extension adds its own.
   Stopping it in the installer leaves the workflows and those parts without a suite.
@@ -17,6 +17,7 @@ defmodule MishkaAutomation.AI.Hooks.EvalSubjects do
     Builder,
     Hub,
     Marks,
+    PageEditor,
     Prompt,
     Safety,
     Steps,
@@ -36,6 +37,7 @@ defmodule MishkaAutomation.AI.Hooks.EvalSubjects do
         Steps,
         Hub,
         Builder,
+        PageEditor,
         Marks,
         Tool,
         Prompt

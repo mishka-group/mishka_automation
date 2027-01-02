@@ -230,6 +230,17 @@ defmodule MishkaAutomation.Builder.Pictures do
     end
   end
 
+  @doc "The one picture `text` names, `media:<id>`, as the person may read it, or the sentence that says why not."
+  @spec named(String.t(), ctx()) :: {:ok, map()} | {:error, String.t()}
+  def named(text, ctx) do
+    ids = text |> ids() |> Enum.take(1)
+
+    with :ok <- allowed(ctx),
+         {:ok, pictures} <- known(ids, ids == [], ctx) do
+      {:ok, pictures[hd(ids)]}
+    end
+  end
+
   @doc """
   The pictures `ids` of the site `site_id`, by id, for a question the assistant asked: it was handed them as
   the person who asked, so whoever reads the talk sees them.

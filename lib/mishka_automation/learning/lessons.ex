@@ -254,9 +254,15 @@ defmodule MishkaAutomation.Learning.Lessons do
       text: note.current_version && note.current_version.text,
       source: note.source,
       workflow: workflow && workflow.name,
-      workflow_id: workflow && workflow.id
+      workflow_id: workflow && workflow.id,
+      writer: writer(note),
+      kept_at: note.inserted_at
     }
   end
+
+  # The model its words are of, while nobody wrote them again.
+  defp writer(%{writer_model: model, version_number: number}) when number in [nil, 1], do: model
+  defp writer(_written_again), do: nil
 
   # The own memory of each site, one read for a page of them, and only when a lesson waits in another.
   defp site_memories(notes) do

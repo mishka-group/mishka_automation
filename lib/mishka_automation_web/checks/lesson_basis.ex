@@ -59,7 +59,14 @@ defmodule MishkaAutomationWeb.Checks.LessonBasis do
   attr(:basis, :map, required: true, doc: "what `read/3` answered")
   attr(:context, :map, required: true)
   attr(:more, :string, required: true, doc: "the event of \"Show more\"")
+
+  attr(:named?, :boolean,
+    default: true,
+    doc: "whether it names the model; the slot does when it is not"
+  )
+
   attr(:target, :any, required: true)
+  slot(:inner_block, doc: "under who wrote it")
 
   @doc "The section, see the moduledoc."
   def section(assigns) do
@@ -72,11 +79,12 @@ defmodule MishkaAutomationWeb.Checks.LessonBasis do
         class="m-0 mb-2 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]"
         data-testid="checks-lessons-writer"
       >
-        {writer(@basis.writer)}
+        {writer(@basis.writer, @named?)}
         <span :if={@basis.why} class="text-[#6f6d68]" data-testid="checks-lessons-why">
           {@basis.why}
         </span>
       </p>
+      {render_slot(@inner_block)}
       <Components.drawer_list items={Enum.map(@basis.evidence.results, &item/1)} />
       <p
         :if={@basis.evidence.results == []}
@@ -111,6 +119,9 @@ defmodule MishkaAutomationWeb.Checks.LessonBasis do
     </Components.drawer_section>
     """
   end
+
+  defp writer({:model, _model}, false), do: gettext("Written by the lesson writer.")
+  defp writer(writer, _named?), do: writer(writer)
 
   defp writer({:model, model}),
     do: gettext("Written by the lesson writer, {$model}.", model: model)

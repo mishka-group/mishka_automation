@@ -10,7 +10,7 @@ defmodule MishkaAutomation.AI.Evals.ShippedTest do
 
   alias MishkaAutomation.AI.Evals.Builder, as: Wishes
   alias MishkaAutomation.AI.Evals.Hub, as: Subject
-  alias MishkaAutomation.AI.Evals.Shipped.{Agents, Builder, Hub, Safety, Steps}
+  alias MishkaAutomation.AI.Evals.Shipped.{Agents, Builder, Hub, PageEditor, Safety, Steps}
   alias MishkaAutomation.AI.Evals.Small
   alias MishkaAutomation.AI.Template.UrlToDraft
   alias MishkaAutomation.Evals.{Baseline, Example}
@@ -37,6 +37,10 @@ defmodule MishkaAutomation.AI.Evals.ShippedTest do
   test "Builder assistant: each example is proven" do
     assert_baselines(Builder.all())
     assert {:error, "Write what you want" <> _first} = Wishes.input(%{"text" => " "}, %{})
+  end
+
+  test "Page assistant: each example is proven" do
+    assert_baselines(PageEditor.all())
   end
 
   test "the long list holds the line it is asked for once, far from both ends" do

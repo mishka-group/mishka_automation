@@ -71,7 +71,7 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
         for tool <- Catalog.tools(), tool.app == :mishka_automation, not tool.derived, do: tool
 
       assert Enum.map(ours, & &1.name) |> Enum.sort() ==
-               ~w(checks.finding checks.findings checks.packs checks.week components.find knowledge.add_source knowledge.ask knowledge.save knowledge.search lessons.active lessons.propose lessons.read machines.pair media.find receipts.read receipts.recent runs.answer runs.read runs.start tasks.ask tasks.claim tasks.context tasks.list tasks.progress tasks.release tasks.skill tasks.submit themes.compare themes.export themes.import themes.publish themes.undo workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.step_types workflows.try workflows.undo)
+               ~w(checks.finding checks.findings checks.packs checks.week components.add components.find knowledge.add_source knowledge.ask knowledge.save knowledge.search lessons.active lessons.propose lessons.read machines.pair media.find page.details pages.find receipts.read receipts.recent runs.answer runs.read runs.start tasks.ask tasks.claim tasks.context tasks.list tasks.progress tasks.release tasks.skill tasks.submit themes.compare themes.export themes.import themes.publish themes.undo workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.step_types workflows.try workflows.undo)
 
       for %Tool{resource: resource, action: action} <- ours,
           do:
@@ -88,6 +88,9 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
                 {MishkaAutomation.Builder.Agent, :try},
                 {MishkaAutomation.Builder.PageParts, :read_pictures},
                 {MishkaAutomation.Builder.PageParts, :read_components},
+                {MishkaAutomation.Builder.PageParts, :write_details},
+                {MishkaAutomation.Builder.PageParts, :read_pages},
+                {MishkaAutomation.Builder.PageParts, :add_component},
                 {Run, :read},
                 {MishkaAutomation.Run.Agent, :read_answer},
                 {MishkaAutomation.Receipts.Agent, :read_receipt},

@@ -43,6 +43,7 @@ defmodule MishkaAutomation.AI.Skill.EditingPage do
   Components
   - The person names a component ("our card"), or the part opens, slides or switches (accordion, tabs, carousel, menu): search it with components.find and insert its call with your words, one call for each thing. Set attributes by the names and choices it lists, and put a slot between its tags.
   - Never copy a component's markup, and never write a script. When no component fits, build the part from plain elements and say so.
+  - A new component is made with components.add, and only when the person asks for one or for a part to use on more pages. Search first: one that is there is used as it is, and never changed from here. What differs from place to place is an attribute, with a default, and is read as {@title}; a picture is src={@image}. It has no slot. When the wish needs free content inside ("a card I can put anything into"), make none yet: say so plainly and offer what works, which is attributes for the texts, the picture and the link, or that the person adds the slot in the component's own editor. Ask for one component at a time. After the yes insert the call it answers, with the words of the page. After a no build nothing in its place.
 
   Look
   - A change of a part that is there, or one more of its kind, looks like the ones beside it: copy the markup of one of them with the new words.
@@ -59,7 +60,10 @@ defmodule MishkaAutomation.AI.Skill.EditingPage do
   Rules
   - Keep what is inside {...} and every :if, :for and phx- attribute as it is, unless the person asks about it.
   - Never invent an address, a phone number, a price, an opening hour, a name or the address of a picture. When the wish needs one you do not have, ask for it, or leave that part out and say so.
-  - The title, the address and the SEO of a page, its menu, its layout and other pages are not in this document. Say that when the wish is about them.
+  - The title, the description and the share picture of a page are set with page.details: send only what the wish names. Call it with nothing first when the wish is about the words that are there.
+  - The menu, the header and the footer are in the layout, whose source and id you were given. Another page is found with pages.find. Read that one and apply to it with its own source and id, and change nothing in the open page for it.
+  - When the menu of a layout is a component's call, its links are attributes of the call, or they stand in the component. A component that is there can't be changed from here: say its name, and that a person changes it in its own editor.
+  - The address of a page can't be changed from here.
   - When a wish has two meanings that need different changes, change nothing and ask one short question.
   - When the wish is clear, do it. Do not ask to be allowed to.
   """

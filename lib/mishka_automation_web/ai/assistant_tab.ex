@@ -64,7 +64,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   (`data-state`), `assistant-model`, `assistant-model-set`, `assistant-revision`, `assistant-loading`, `assistant-refused`, `assistant-missing`,
   `assistant-empty`, `assistant-earlier`, `assistant-message` (`data-role`, `data-state`),
   `assistant-changed`, `assistant-tried`, `assistant-apart`, `assistant-apart-yes`, `assistant-remember`, `assistant-pictures`, `assistant-picture`, `assistant-library`, `assistant-next`, `assistant-to-do`, `assistant-try`, `assistant-undo`,
-  `assistant-undo-sure`, `assistant-undone`, `assistant-budget`, `assistant-cost`, `assistant-doing`,
+  `assistant-undo-sure`, `assistant-undone`, `assistant-draft`, `assistant-draft-undo`, `assistant-draft-back`, `assistant-budget`, `assistant-by` with `assistant-by-model`, `assistant-by-more`, `assistant-by-time`, `assistant-by-cost`, `assistant-by-took` and `assistant-by-details`, `assistant-doing`,
   `assistant-slow`, `assistant-stop`, `assistant-card`, `assistant-card-yes`, `assistant-card-no`, `assistant-card-who`, `assistant-card-open`, `assistant-about`, `assistant-held`, `assistant-box`,
   `assistant-chip`, `assistant-room`, `assistant-send`, `assistant-clear`, `assistant-clear-sure`.
   """
@@ -86,7 +86,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
   alias MishkaAutomation.AI.Assistant
   alias MishkaAutomation.AI.Assistant.Card
-  alias MishkaAutomation.Builder.AnswerFix
+  alias MishkaAutomation.Builder.{AnswerFix, OtherDocument, PageDetails}
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Spend.Gate
   alias MishkaAutomationWeb.AI.Assistant.{Head, Open, Talk}
@@ -555,6 +555,21 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   def handle_event("undo_all", %{"id" => id}, socket),
     do: {:noreply, socket |> assign(:sure, nil) |> undone(id)}
 
+  def handle_event("draft_back", %{"id" => id, "draft" => draft_id}, socket) do
+    %{messages: messages, current_user: me} = socket.assigns
+
+    new_socket =
+      with %{} = message <- Enum.find(messages, &(&1.id == id)),
+           :ok <- taken_back(message, draft_id, me) do
+        Parts.say(socket, :info, gettext("What the assistant made is taken back."))
+      else
+        {:error, sentence} -> Parts.say(socket, :error, sentence)
+        nil -> socket
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("ask_clear", _params, socket),
     do: {:noreply, assign(socket, :sure, :clear)}
 
@@ -624,6 +639,13 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
       Enum.count(newer, &(&1.id not in own))
     else
       _gone -> nil
+    end
+  end
+
+  defp taken_back(%{drafts: drafts} = message, draft_id, me) do
+    case Enum.find(drafts, &(&1["draft_id"] == draft_id)) do
+      %{"name" => _of_another} -> OtherDocument.take_back(message, draft_id, me)
+      _the_open_page -> PageDetails.take_back(message, draft_id, me)
     end
   end
 

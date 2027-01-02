@@ -266,6 +266,14 @@ defmodule MishkaAutomation.Skills.TrialTest do
              )
 
       assert said(view, "skill-trial-cost") =~ "The test cost $0.0004"
+
+      # Each answer says its model, its time and its own cost.
+      for version <- [1, 2] do
+        side = "[data-testid=skill-trial-side][data-version='#{version}'] "
+        assert has_element?(view, side <> "[data-testid=skill-trial-by-model]", "stand-in-")
+        assert has_element?(view, side <> "[data-testid=skill-trial-by-time]", ~r/\d\d:\d\d/)
+        assert has_element?(view, side <> "[data-testid=skill-trial-by-cost]", "$0.0002")
+      end
     end
   end
 
@@ -278,12 +286,15 @@ defmodule MishkaAutomation.Skills.TrialTest do
       tokens: 12,
       cost: nil,
       unpriced: 1,
-      files: []
+      files: [],
+      wrote: nil
     }
 
     said =
       (&SkillParts.trial/1)
-      |> render_component(tried: %{sides: [side, %{side | version: 2}], text: "Tea."})
+      |> render_component(
+        tried: %{sides: [side, %{side | version: 2}], text: "Tea.", site_id: nil}
+      )
       |> LazyHTML.from_fragment()
       |> LazyHTML.query("[data-testid=skill-trial-cost]")
       |> LazyHTML.text()

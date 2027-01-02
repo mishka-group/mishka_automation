@@ -83,7 +83,8 @@ defmodule MishkaAutomationWeb.ChecksLessonLinksTest do
       press(view, @to_lesson)
 
       view = page(user, tab: "lessons", lesson: id)
-      assert has_element?(view, "[data-testid=checks-lessons-writer]", "stand-in-small")
+      assert has_element?(view, "[data-testid=checks-lessons-writer]", "the lesson writer")
+      assert has_element?(view, "[data-testid=checks-lesson-by]", "stand-in-small")
       assert has_element?(view, "[data-testid=checks-lessons-why]", "too long twice")
 
       assert view |> element(@evidence) |> render() |> unmarked() =~

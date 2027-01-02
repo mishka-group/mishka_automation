@@ -14,6 +14,12 @@ defmodule MishkaAutomation.Builder.Door do
   alias MishkaAutomationWeb.Builder.WorkflowKind
   alias MishkaCmsBuilder.{Assistant, DocumentSession, Hold}
 
+  @key "automation"
+
+  @doc "The key the site's assistant is installed under in the builder (`MishkaCmsBuilder.Assistant`)."
+  @spec key() :: String.t()
+  def key, do: @key
+
   @doc "Whether mishka_cms_builder is installed."
   @spec there?() :: boolean()
   def there?, do: Code.ensure_loaded?(Assistant)
