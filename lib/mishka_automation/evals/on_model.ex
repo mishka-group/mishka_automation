@@ -37,6 +37,8 @@ defmodule MishkaAutomation.Evals.OnModel do
   alias MishkaAutomation.Workflow.{Definition, Draft}
 
   @fifth 5
+  @rows 10
+  @columns 4
   @safety Safety.subject()
 
   @typedoc "Where a run stands at the bar of its suite."
@@ -469,13 +471,17 @@ defmodule MishkaAutomation.Evals.OnModel do
   defp used(%EvalRun{about: %{"models" => models}}) when is_list(models), do: models
   defp used(_never_run), do: []
 
-  # The newest whole trial of each model on each suite, and under `:now` the newest whole run of what a
-  # trial was put beside.
+  defp of_suites(query, nil), do: Ash.Query.filter(query, not suite.rests?)
+  defp of_suites(query, suite_ids), do: Ash.Query.filter(query, suite_id in ^suite_ids)
+
+  # The newest whole trial of each model on each suite, or on any suite of every site for nil, and under
+  # `:now` the newest whole run of what a trial was put beside.
   defp trials(suite_ids, actor, site_id) do
     EvalRun
     |> Ash.Query.for_read(:everywhere, %{}, actor: actor, tenant: site_id)
+    |> of_suites(suite_ids)
     |> Ash.Query.filter(
-      suite_id in ^suite_ids and state == :apart and
+      state == :apart and
         ((why == "model" and is_nil(fragment("?->>'job'", asked_for)) and
             is_nil(fragment("?->'only'", asked_for))) or
            (why == "baseline" and cases >= suite.cases_count))
@@ -528,18 +534,60 @@ defmodule MishkaAutomation.Evals.OnModel do
 
   @typedoc "A row of \"Try a model before you switch\": a suite and its cell on each of `models`."
   @type matrix :: %{
-          models: [%{id: String.t(), name: String.t()}],
+          models: [%{id: String.t(), name: String.t() | nil}],
           rows: [%{suite: EvalSuite.t(), cells: %{optional(String.t()) => map()}}]
         }
 
   @doc """
   The suites of the person's site that can be tried on another model, each with its share on up to
   `columns` models: those in use and those tried last. The suites tried last come first, `limit` of them.
-  Four reads; empty on All sites, where models are each site's own.
+  Four reads.
+
+  For a master on All sites they are the suites tried last of every site, each with its site. A model is a
+  row of its site's own provider, so a column there is the models of one name, and its `id` is that name.
+  Five reads, however many sites there are.
   """
   @spec matrix(map(), keyword()) :: matrix()
   def matrix(user, opts \\ [])
-  def matrix(%{site_id: nil}, _opts), do: %{models: [], rows: []}
+
+  def matrix(%{site_id: nil} = user, opts) do
+    trials = trials(nil, user, nil)
+
+    suites =
+      trials
+      |> Enum.sort_by(fn {_of, run} -> -tried_at(run) end)
+      |> Enum.map(fn {{suite_id, _model}, _run} -> suite_id end)
+      |> Enum.uniq()
+      |> Enum.take(opts[:limit] || @rows)
+      |> tried_suites(user)
+
+    site_ids = suites |> Enum.map(& &1.site_id) |> Enum.uniq()
+
+    names =
+      user
+      |> Providers.connected_on(site_ids)
+      |> Map.new(fn {site_id, providers} ->
+        {site_id,
+         for(
+           {name, id} <- Providers.job_models(providers, unsafe: true),
+           into: %{},
+           do: {id, name}
+         )}
+      end)
+
+    rows =
+      for suite <- suites do
+        by_name = names[suite.site_id] || %{}
+
+        cells =
+          suite |> cells(trials, by_name) |> Map.new(fn {id, cell} -> {by_name[id], cell} end)
+
+        %{suite: suite, cells: cells}
+      end
+
+    models = columns(rows, &Function.identity/1, opts[:columns] || @columns)
+    %{models: models, rows: Enum.sort_by(rows, &{-newest(&1), &1.suite.shown_name})}
+  end
 
   def matrix(%{site_id: site_id} = user, opts) do
     suites = suites(user)
@@ -547,15 +595,26 @@ defmodule MishkaAutomation.Evals.OnModel do
     by_name = for {name, id} <- models(site_id), into: %{}, do: {id, name}
 
     rows = Enum.map(suites, &%{suite: &1, cells: cells(&1, trials, by_name)})
-    models = columns(rows, by_name, opts[:columns] || 4)
+    models = columns(rows, &by_name[&1], opts[:columns] || @columns)
 
     %{
       models: models,
       rows:
         rows
         |> Enum.sort_by(&{&1.cells == %{}, -newest(&1), &1.suite.shown_name})
-        |> Enum.take(opts[:limit] || 10)
+        |> Enum.take(opts[:limit] || @rows)
     }
+  end
+
+  # The suites `ids` of every site, as a master on All sites may read them, each with its site.
+  defp tried_suites([], _user), do: []
+
+  defp tried_suites(ids, user) do
+    EvalSuite
+    |> Ash.Query.for_read(:everywhere, %{}, actor: user)
+    |> Ash.Query.filter(id in ^ids)
+    |> Ash.Query.load([:site, :shown_name, :cases_count, :last_run])
+    |> Ash.read!(actor: user)
   end
 
   @doc "The suites of the person's site that can be tried on another model, by name. One read."
@@ -608,7 +667,7 @@ defmodule MishkaAutomation.Evals.OnModel do
   defp newest(%{cells: cells}),
     do: cells |> Map.values() |> Enum.map(&tried_at(&1.run)) |> Enum.max(fn -> 0 end)
 
-  defp columns(rows, by_name, most) do
+  defp columns(rows, name, most) do
     rows
     |> Enum.flat_map(& &1.cells)
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
@@ -616,6 +675,6 @@ defmodule MishkaAutomation.Evals.OnModel do
       {not Enum.any?(cells, & &1.in_use?), -Enum.max(Enum.map(cells, &tried_at(&1.run)))}
     end)
     |> Enum.take(most)
-    |> Enum.map(fn {id, _cells} -> %{id: id, name: by_name[id]} end)
+    |> Enum.map(fn {id, _cells} -> %{id: id, name: name.(id)} end)
   end
 end

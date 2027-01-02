@@ -402,9 +402,9 @@ defmodule MishkaAutomation.EvalCase do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:eval_case"
 
-    publish_all :create, [:site_id, "changed"]
-    publish_all :update, [:site_id, "changed"]
-    publish_all :destroy, [:site_id, "changed"]
+    publish_all :create, [[nil, :site_id], "changed"]
+    publish_all :update, [[nil, :site_id], "changed"]
+    publish_all :destroy, [[nil, :site_id], "changed"]
   end
 
   preparations do

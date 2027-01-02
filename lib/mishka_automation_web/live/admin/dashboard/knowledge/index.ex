@@ -127,6 +127,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Control.SitePick
+  alias MishkaAutomationWeb.Evals.Pill
   alias MishkaAutomationWeb.Knowledge.{Sections, ShareActions, SourceActions, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -993,6 +994,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
             testid="knowledge-site"
           />
           <.evals_pill :if={@evals_on? and is_binary(@reader.site_id)} evals={@evals} />
+          <.live_component
+            :if={is_nil(@reader.site_id)}
+            module={Pill}
+            id="knowledge-evals"
+            user={@reader}
+            view={{:part, :knowledge}}
+          />
           <Components.action_button
             :for={part <- @header_parts}
             :if={not read_only?(part, @context.memory)}

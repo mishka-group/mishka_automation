@@ -39,6 +39,22 @@ defmodule MishkaAutomation.EvalFullRun do
   @write ["admin:dashboard:automation:evals:write", "admin:api:automation:evals:write"]
   @read ["admin:dashboard:automation:evals", "admin:api:automation:evals"] ++ @write
   @system [:engine_read, :night, :advance]
+  @sums [
+    :by,
+    :cases,
+    :passing,
+    :no_result,
+    :worse,
+    :cost,
+    :unpriced,
+    :ms,
+    :ran,
+    :ended,
+    :could_not,
+    :reused,
+    current: [suite: [:shown_name]]
+  ]
+  @of_trial [:ended, :cost, :unpriced, current: [suite: [:shown_name]]]
 
   postgres do
     table "mishka_automation_eval_full_runs"
@@ -95,25 +111,27 @@ defmodule MishkaAutomation.EvalFullRun do
       get? true
       filter expr(why != "model")
 
+      prepare build(sort: [inserted_at: :desc], limit: 1, load: @sums)
+    end
+
+    read :master_newest do
+      description "The newest full run of each site that has one, the newest first, with its site, its sums and the run that runs now: a master on All sites."
+      multitenancy :bypass_all
+      filter expr(why != "model")
+      validate {TenantContext, require_master: true}
+
       prepare build(
+                distinct: [:site_id],
+                distinct_sort: [inserted_at: :desc],
                 sort: [inserted_at: :desc],
-                limit: 1,
-                load: [
-                  :by,
-                  :cases,
-                  :passing,
-                  :no_result,
-                  :worse,
-                  :cost,
-                  :unpriced,
-                  :ms,
-                  :ran,
-                  :ended,
-                  :could_not,
-                  :reused,
-                  current: [suite: [:shown_name]]
-                ]
+                load: [:site | @sums]
               )
+
+      pagination offset?: true,
+                 countable: false,
+                 default_limit: 10,
+                 max_page_size: 50,
+                 required?: false
     end
 
     read :newest_trial do
@@ -121,11 +139,16 @@ defmodule MishkaAutomation.EvalFullRun do
       get? true
       filter expr(why == "model")
 
-      prepare build(
-                sort: [inserted_at: :desc],
-                limit: 1,
-                load: [:ended, :cost, :unpriced, current: [suite: [:shown_name]]]
-              )
+      prepare build(sort: [inserted_at: :desc], limit: 1, load: @of_trial)
+    end
+
+    read :master_newest_trial do
+      description "The newest trial of a model on the suites of any site, with its site: a master on All sites."
+      get? true
+      multitenancy :bypass_all
+      filter expr(why == "model")
+      validate {TenantContext, require_master: true}
+      prepare build(sort: [inserted_at: :desc], limit: 1, load: [:site | @of_trial])
     end
 
     read :engine_read do
@@ -240,8 +263,8 @@ defmodule MishkaAutomation.EvalFullRun do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:eval_full_run"
 
-    publish_all :create, [:site_id, "changed"]
-    publish_all :update, [:site_id, "changed"]
+    publish_all :create, [[nil, :site_id], "changed"]
+    publish_all :update, [[nil, :site_id], "changed"]
   end
 
   multitenancy do
@@ -305,12 +328,14 @@ defmodule MishkaAutomation.EvalFullRun do
 
     has_many :runs, MishkaAutomation.EvalRun do
       public? true
+      read_action :everywhere
       destination_attribute :full_run_id
       description "The runs its suites made for it."
     end
 
     has_one :current, MishkaAutomation.EvalRun do
       public? true
+      read_action :everywhere
       destination_attribute :full_run_id
       from_many? true
       filter expr(state == :running)

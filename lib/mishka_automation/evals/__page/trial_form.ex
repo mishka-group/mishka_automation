@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Evals.Page.TrialForm do
 
   The page hands it `suites` (`{name, id}` of those that can be tried,
   `MishkaAutomation.Evals.OnModel.matrix/2`), and `job` when a job of the settings asks to be tried first:
-  then only the steps of that job answer on the model.
+  then only the steps of that job answer on the model. A master on All sites picks the site first
+  (`site_id`), and the models and the suites are that site's from then on.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -18,8 +19,10 @@ defmodule MishkaAutomation.Evals.Page.TrialForm do
 
   alias MishkaAutomation.Evals.OnModel
   alias MishkaAutomation.Evals.Page.TrialForm
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Helpers.SiteField
+  alias MishkaAutomation.{Plugins, Scope}
   alias MishkaAutomation.Spend.Words
+  alias MishkaAutomationWeb.Pickers
 
   # What a trial may cost.
   @least_usd Decimal.new("0.1")
@@ -42,13 +45,28 @@ defmodule MishkaAutomation.Evals.Page.TrialForm do
 
       groups do
         group :trial do
-          fields [:model, :share, :suites, :cap, :job]
+          fields [:site_id, :model, :share, :suites, :cap, :job]
         end
       end
 
       fields do
+        field :site_id, :relation do
+          resource MishkaCmsCore.Runtime.Site
+          restricted true
+          show_on :create
+          readonly &SiteField.handed?/1
+          display_field :name
+          search_field :name
+          mode :search
+
+          ui do
+            label &SiteField.label/0
+          end
+        end
+
         field :model, :combobox do
           required true
+          depends_on :site_id
           options &TrialForm.models/1
 
           ui do
@@ -70,6 +88,7 @@ defmodule MishkaAutomation.Evals.Page.TrialForm do
         field :suites, :multi_select do
           required true
           page_size 20
+          depends_on :site_id
           options &TrialForm.suites/1
 
           ui do
@@ -116,13 +135,14 @@ defmodule MishkaAutomation.Evals.Page.TrialForm do
 
     create :save do
       description "Starts the trial the form says through `EvalFullRun :try_model`, as the person."
-      accept [:model, :share, :suites, :cap, :job]
+      accept [:site_id, :model, :share, :suites, :cap, :job]
       manual __MODULE__.Save
     end
   end
 
   attributes do
     uuid_primary_key :id
+    attribute :site_id, :uuid, public?: true
     attribute :model, :string, public?: true, allow_nil?: false, constraints: [max_length: 200]
     attribute :share, :atom, public?: true, default: :all, constraints: [one_of: [:all, :fifth]]
 
@@ -141,16 +161,33 @@ defmodule MishkaAutomation.Evals.Page.TrialForm do
     attribute :kept, :term, public?: true
   end
 
-  @doc "The models an AI job of the site may take, by name."
+  @doc "The models an AI job of the form's site may take, by name; none before a master picked a site."
   @spec models(map()) :: [{String.t(), String.t()}]
-  def models(state), do: for({name, _id} <- handed(state, :models), do: {name, name})
+  def models(state) do
+    for {name, _id} <- handed(state, :models, fn site_id, _user -> OnModel.models(site_id) end),
+        do: {name, name}
+  end
 
-  @doc "The suites the page handed over."
+  @doc "The suites that can be tried on the form's site: those the page handed over, or of the site picked in the form."
   @spec suites(map()) :: [{String.t(), String.t()}]
-  def suites(state), do: handed(state, :offered)
+  def suites(state), do: handed(state, :offered, fn _site_id, user -> offered(user) end)
 
-  defp handed(%{defaults: %{} = defaults}, key), do: defaults[key] || []
-  defp handed(_state, _key), do: []
+  @doc "The suites of `user`'s site that can be tried, as the form offers them."
+  @spec offered(map()) :: [{String.t(), String.t()}]
+  def offered(user), do: for(suite <- OnModel.suites(user), do: {suite.shown_name, suite.id})
+
+  # What the page read as it opened the form, or what `read` finds on the site picked in it.
+  defp handed(%{defaults: %{site_id: site_id} = defaults}, key, _read) when is_binary(site_id),
+    do: defaults[key] || []
+
+  defp handed(%{current_user: %{} = user} = state, _key, read) do
+    case Pickers.site_id(state) do
+      nil -> []
+      site_id -> read.(site_id, Scope.on_site(user, site_id))
+    end
+  end
+
+  defp handed(_state, _key, _read), do: []
 
   @doc "Every case, or one in five."
   @spec shares() :: [{String.t(), String.t()}]
@@ -204,7 +241,7 @@ end
 defmodule MishkaAutomation.Evals.Page.TrialForm.Save do
   @moduledoc """
   Starts what `MishkaAutomation.Evals.Page.TrialForm` says (`MishkaAutomation.EvalFullRun :try_model`), as
-  the person on the page, for their site or the one a master picked.
+  the person on the page, for their site or the one a master picked, in the head or in the form.
   """
 
   use Ash.Resource.ManualCreate
@@ -213,18 +250,25 @@ defmodule MishkaAutomation.Evals.Page.TrialForm.Save do
   alias Ash.Changeset
   alias MishkaAutomation.{EvalFullRun, Scope}
   alias MishkaAutomation.Evals.Page.TrialForm
+  alias MishkaAutomation.Helpers.FormSite
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
+    case changeset |> Changeset.get_attribute(:site_id) |> FormSite.of(actor) do
+      {:ok, site_id} when is_binary(site_id) -> started(changeset, Scope.on_site(actor, site_id))
+      _none -> refused(:site_id, gettext("Pick the site whose suites are tried."))
+    end
+  end
+
+  defp refused(field, sentence),
+    do: {:error, Ash.Error.Changes.InvalidAttribute.exception(field: field, message: sentence)}
+
+  defp started(changeset, actor) do
     given = &Changeset.get_attribute(changeset, &1)
 
     case TrialForm.model_id(actor.site_id, given.(:model)) do
       nil ->
-        {:error,
-         Ash.Error.Changes.InvalidAttribute.exception(
-           field: :model,
-           message: gettext("No model with this name is ready. Pick one from the list.")
-         )}
+        refused(:model, gettext("No model with this name is ready. Pick one from the list."))
 
       id ->
         %{model: id, job: given.(:job), share: given.(:share), cap: given.(:cap)}

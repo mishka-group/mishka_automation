@@ -429,7 +429,7 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     end
   end
 
-  test "a master on All sites opens a suite by its id, and a part asks for the site first",
+  test "a master on All sites opens a suite by its id, and a part's address leads to that suite of every site",
        ctx do
     suite = suite!(ctx.site, ctx.master)
     AdminSite.keep(ctx.master, AdminSite.all())
@@ -438,8 +438,10 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     assert text(view, "h1") =~ "Knowledge search"
     assert text(view, "[data-testid=eval-suite]") =~ ctx.site.name
 
-    {view, _html} = open(ctx.master_conn)
-    assert has_element?(view, "[data-testid=eval-suite-pick-site]")
+    assert {:error, {:live_redirect, %{to: to}}} =
+             live(ctx.master_conn, Routes.eval_suite_path("knowledge"))
+
+    assert to == Routes.evals_path(q: "Knowledge")
   end
 
   test "it belongs to Evals: its crumbs lead there for who may open it, and the menu marks it",

@@ -236,8 +236,8 @@ defmodule MishkaAutomation.EvalRun do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:eval_run"
 
-    publish_all :create, [:site_id, "changed"]
-    publish_all :update, [:site_id, "changed"]
+    publish_all :create, [[nil, :site_id], "changed"]
+    publish_all :update, [[nil, :site_id], "changed"]
   end
 
   multitenancy do

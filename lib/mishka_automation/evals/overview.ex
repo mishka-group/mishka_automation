@@ -9,8 +9,8 @@ defmodule MishkaAutomation.Evals.Overview do
 
     * `numbers/1`, the tiles, the counts of the table's views, "Latest run" and "Got worse since the
       last change": five reads, whatever the site holds.
-    * `full/1`, the newest full run of the site: one read, none on All sites, where a full run is
-      each site's own.
+    * `full/1`, the newest full run of the site, and `fulls/2`, the newest one of each site, a page at a
+      time, for a master on All sites: one read, whatever the number of sites.
     * `full_run/2`, the suites of one full run, when its drawer opens.
 
   The suite of an archived workflow rests, so none of its examples or runs is in a number, and neither is a
@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Evals.Overview do
 
   require Ash.Query
 
-  alias MishkaAutomation.{EvalCase, EvalFullRun, EvalResult, EvalRun, Evals, EvalSuite}
+  alias MishkaAutomation.{EvalCase, EvalFullRun, EvalResult, EvalRun, Evals, EvalSuite, Scope}
   alias MishkaAutomation.Evals.{FullRuns, Month, OnModel, Why}
   alias MishkaAutomation.Resources.Preparations.EvalSuiteList
   alias MishkaAutomation.Settings.SiteLimits
@@ -165,7 +165,7 @@ defmodule MishkaAutomation.Evals.Overview do
     |> Ash.Query.distinct_sort(finished_at: :desc)
     |> Ash.Query.sort(finished_at: :desc)
     |> Ash.Query.select(@run)
-    |> Ash.Query.load([:under_bar, suite: suite()])
+    |> Ash.Query.load([:under_bar, suite: suite(opts)])
     |> Ash.read!(opts)
     |> Enum.filter(&(&1.suite != nil and &1.suite.cases_count > 0))
   end
@@ -178,7 +178,7 @@ defmodule MishkaAutomation.Evals.Overview do
     |> Ash.Query.sort(finished_at: :desc)
     |> Ash.Query.limit(1)
     |> Ash.Query.select(@run)
-    |> Ash.Query.load(suite: suite())
+    |> Ash.Query.load(suite: suite(opts))
     |> Ash.read_one!(opts)
     |> with_suite()
   end
@@ -186,10 +186,12 @@ defmodule MishkaAutomation.Evals.Overview do
   defp with_suite(%{suite: %{}} = run), do: run
   defp with_suite(_none), do: nil
 
-  defp suite do
+  # On All sites each one comes with its site.
+  defp suite(opts) do
     EvalSuite
     |> Ash.Query.select(@suite)
     |> Ash.Query.load([:shown_name, :unready, :could_not, :cases_count])
+    |> Ash.Query.load(if(opts[:tenant], do: [], else: [:site]))
   end
 
   # The examples that passed in the run before and do not in the newest one.
@@ -226,7 +228,7 @@ defmodule MishkaAutomation.Evals.Overview do
     )
   end
 
-  @doc "The newest full run of the person's site, running or over; nil on All sites and without Evals."
+  @doc "The newest full run of the person's site, running or over; nil on All sites (`fulls/2`) and without Evals."
   @spec full(map()) :: EvalFullRun.t() | nil
   def full(%{site_id: nil}), do: nil
 
@@ -240,20 +242,37 @@ defmodule MishkaAutomation.Evals.Overview do
   end
 
   @doc """
+  The newest full run of each site, the newest first, with its site: the first `limit` of them, and whether
+  there are `more?`. For a master on All sites; none for anyone else, whose own is `full/1`. One read.
+  """
+  @spec fulls(map(), pos_integer()) :: %{rows: [EvalFullRun.t()], more?: boolean()}
+  def fulls(user, limit \\ 10)
+
+  def fulls(%{site_id: nil} = user, limit) do
+    query = Ash.Query.for_read(EvalFullRun, :master_newest, %{}, actor: user)
+
+    case Ash.read(query, page: [limit: limit]) do
+      {:ok, %{results: rows, more?: more?}} -> %{rows: rows, more?: more?}
+      {:error, _refused} -> %{rows: [], more?: false}
+    end
+  end
+
+  def fulls(_site_admin, _limit), do: %{rows: [], more?: false}
+
+  @doc """
   The newest trial of a model on the suites of the person's site (`MishkaAutomation.EvalFullRun
-  :try_model`): its `model` by name, and once it is over `tried`, each of its runs the person may read with
-  its suite and where it stands at the bar (`MishkaAutomation.Evals.OnModel.stands/2`). Nil on All sites
-  and without Evals.
+  :try_model`), or of any site, with its `site`, for a master on All sites: its `model` by name, and once it
+  is over `tried`, each of its runs the person may read with its suite and where it stands at the bar
+  (`MishkaAutomation.Evals.OnModel.stands/2`). Nil without Evals.
   """
   @spec trial(map()) :: map() | nil
-  def trial(%{site_id: nil}), do: nil
-
   def trial(user) do
+    action = Scope.action(user, :newest_trial)
     opts = reader(user)
 
-    with true <- Ash.can?({EvalFullRun, :newest_trial}, user, tenant: user.site_id),
+    with true <- Ash.can?({EvalFullRun, action}, user, tenant: user.site_id),
          %{} = trial <-
-           EvalFullRun |> Ash.Query.for_read(:newest_trial, %{}, opts) |> Ash.read_one!(opts) do
+           EvalFullRun |> Ash.Query.for_read(action, %{}, opts) |> Ash.read_one!(opts) do
       trial |> Map.from_struct() |> Map.merge(%{model: model(trial), tried: tried(trial, user)})
     else
       _none -> nil
@@ -281,7 +300,7 @@ defmodule MishkaAutomation.Evals.Overview do
     |> Ash.Query.filter(full_run_id == ^id)
     |> Ash.Query.sort(finished_at: :asc)
     |> Ash.Query.select([:model | @run])
-    |> Ash.Query.load(suite: suite())
+    |> Ash.Query.load(suite: suite(opts))
     |> Ash.read!(opts)
     |> Enum.filter(& &1.suite)
   end

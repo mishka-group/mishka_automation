@@ -57,8 +57,13 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   @doc "The five numbers, each a button that shows what it counts."
   attr(:numbers, :map, required: true)
   attr(:full, :map, default: nil)
+
+  attr(:fulls, :map,
+    default: nil,
+    doc: "the newest full run of each site, for a master on All sites"
+  )
+
   attr(:night, :map, required: true)
-  attr(:all_sites, :boolean, default: false)
   attr(:user, :map, required: true)
 
   def tiles(assigns) do
@@ -175,7 +180,15 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   defp passing_tone(%{views: %{failing: failing}}) when failing > 0, do: :a
   defp passing_tone(_numbers), do: :g
 
-  defp full_tile(%{all_sites: true}), do: {gettext("n/a"), gettext("each site has its own")}
+  defp full_tile(%{fulls: %{rows: []}}), do: {gettext("none yet"), gettext("on no site")}
+
+  defp full_tile(%{fulls: %{rows: [newest | _older] = rows}}) do
+    case Enum.count(rows, &(&1.state == :running)) do
+      0 -> {WorkflowParts.ago(newest.finished_at), gettext("on {$site}", site: newest.site.name)}
+      _some -> {gettext("running"), gettext("see the bar below")}
+    end
+  end
+
   defp full_tile(%{full: nil, night: night}), do: {gettext("none yet"), night_note(night)}
 
   defp full_tile(%{full: %{state: :running}}),
@@ -219,6 +232,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   """
   attr(:numbers, :map, required: true)
   attr(:full, :map, default: nil)
+  attr(:site, :string, default: nil, doc: "the name of its site, for a master on All sites")
   attr(:closed, :string, default: nil)
   attr(:first, :any, default: nil, doc: "where the first example is written, nil when nowhere")
   attr(:writer?, :boolean, default: false)
@@ -249,8 +263,12 @@ defmodule MishkaAutomationWeb.Evals.Parts do
         <Components.glyph name="beaker" size={18} />
       </span>
       <div class="min-w-0 flex-[1_1_380px]">
-        <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
+        <div class={[
+          "flex flex-wrap items-center gap-2 text-[15px] font-semibold text-[#17161a]",
+          Components.space_font()
+        ]}>
           {@title}
+          <Components.site_label :if={@site} name={@site} testid="evals-strip-site" />
         </div>
         <div
           class="mt-2 h-1.5 overflow-hidden rounded bg-[#e4e2f7]"
@@ -272,6 +290,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
         variant={:danger_outline}
         icon="stop"
         phx-click="stop_all"
+        phx-value-id={@full.id}
         data-testid="evals-stop-all"
       >
         {gettext("Stop the run")}
@@ -507,6 +526,11 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       </span>
       <span class="min-w-0 flex-[1_1_300px] text-[12.5px] font-semibold text-[#17161a]">
         {gettext("The cases of \"{$suite}\" ran", suite: @run.suite.shown_name)}
+        <Components.site_label
+          :if={name = site_of(@run.suite)}
+          name={name}
+          testid="evals-latest-site"
+        />
         <span class="ms-1 text-[11.5px] font-medium text-[#6f6d68]" data-role="why">
           {Evals.why(@run.suite.subject, @run.why)}
         </span>
@@ -527,6 +551,10 @@ defmodule MishkaAutomationWeb.Evals.Parts do
 
   defp loaded(%Ash.NotLoaded{}), do: nil
   defp loaded(value), do: value
+
+  # The name of a record's site, loaded for a master on All sites alone.
+  defp site_of(%{site: %{name: name}}), do: name
+  defp site_of(_one_site), do: nil
 
   ## The suites
 
@@ -754,7 +782,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   attr(:closed, :string, default: nil)
   attr(:busy?, :boolean, default: false, doc: "a run of every suite is on")
   attr(:may?, :boolean, required: true)
-  attr(:all_sites, :boolean, required: true)
+  attr(:every_site?, :boolean, default: false)
 
   def models(assigns) do
     assigns =
@@ -775,7 +803,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
             {gettext("The same cases on each model, side by side. A trial changes nothing.")}
           </div>
         </div>
-        <span :if={@may? or @all_sites} title={@cannot}>
+        <span :if={@may?} title={@cannot}>
           <Components.action_button
             icon="beaker"
             phx-click="try_model"
@@ -796,28 +824,27 @@ defmodule MishkaAutomationWeb.Evals.Parts do
         class="m-0 mt-3.5 rounded-xl border border-dashed border-[#dedcd5] bg-[#faf9f6] px-3.5 py-3 text-[12px] font-medium leading-[1.55] text-[#6f6d68]"
         data-testid="evals-models-none"
       >
-        {none_text(@matrix, @all_sites)}
+        {none_text(@matrix, @every_site?)}
       </p>
       <.matrix :if={@matrix && @matrix.rows != [] && @matrix.models != []} matrix={@matrix} />
     </section>
     """
   end
 
-  defp cannot_try(%{all_sites: true}),
-    do: gettext("Pick a site in the head to try a model on its suites")
-
+  # On All sites the form asks for the site, and says what holds that one.
+  defp cannot_try(%{every_site?: true}), do: nil
   defp cannot_try(%{trial: %{state: :running}}), do: gettext("A trial is running")
   defp cannot_try(%{busy?: true}), do: gettext("Every suite is running")
   defp cannot_try(%{matrix: %{rows: []}}), do: gettext("No workflow's suite has a case to run")
   defp cannot_try(_ready), do: nil
 
   defp none_text(_matrix, true),
-    do: gettext("Models are each site's own. Pick a site in the head to see its suites on them.")
+    do: gettext("No suite of any site was tried on a model yet. The ones tried last show here.")
 
-  defp none_text(%{rows: []}, _all_sites),
+  defp none_text(%{rows: []}, _every_site?),
     do: gettext("The suite of a workflow with an AI step can be tried here once it has a case.")
 
-  defp none_text(_no_model, _all_sites),
+  defp none_text(_no_model, _every_site?),
     do: gettext("No suite ran yet, so there is nothing to put side by side.")
 
   defp running_trial(%{state: :running} = trial), do: trial
@@ -857,7 +884,10 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       data-testid="evals-trial-running"
     >
       <div class="flex items-center justify-between gap-2.5">
-        <span class="text-[12.5px] font-bold text-[#17161a]">{@title}</span>
+        <span class="flex min-w-0 flex-wrap items-center gap-2 text-[12.5px] font-bold text-[#17161a]">
+          {@title}
+          <Components.site_label :if={name = site_of(@trial)} name={name} testid="evals-trial-site" />
+        </span>
         <button
           :if={@may?}
           type="button"
@@ -902,7 +932,10 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       data-testid="evals-trial-ended"
       data-tone={@tone}
     >
-      <div class="text-[13px] font-bold text-[#17161a]">{@title}</div>
+      <div class="flex flex-wrap items-center gap-2 text-[13px] font-bold text-[#17161a]">
+        {@title}
+        <Components.site_label :if={name = site_of(@trial)} name={name} testid="evals-trial-site" />
+      </div>
       <div class="mt-[3px] text-[12px] font-medium leading-[1.55] text-[#5c5a54]">{@text}</div>
       <div class="mt-[9px] flex flex-wrap gap-2">
         <span :if={@may?} title={@cannot}>
@@ -1073,13 +1106,20 @@ defmodule MishkaAutomationWeb.Evals.Parts do
           style={"grid-template-columns: #{@columns}"}
           data-testid="evals-matrix-row"
         >
-          <.link
-            navigate={Routes.eval_suite_path(row.suite.id, "models")}
-            class="overflow-hidden text-ellipsis whitespace-nowrap text-[12px] font-bold text-[#17161a] no-underline"
-            title={row.suite.shown_name}
-          >
-            {row.suite.shown_name}
-          </.link>
+          <span class="min-w-0">
+            <.link
+              navigate={Routes.eval_suite_path(row.suite.id, "models")}
+              class="block overflow-hidden text-ellipsis whitespace-nowrap text-[12px] font-bold text-[#17161a] no-underline"
+              title={row.suite.shown_name}
+            >
+              {row.suite.shown_name}
+            </.link>
+            <Components.site_label
+              :if={name = site_of(row.suite)}
+              name={name}
+              testid="evals-matrix-site"
+            />
+          </span>
           <.cell :for={model <- @matrix.models} cell={row.cells[model.id]} suite={row.suite} />
         </div>
       </div>
@@ -1205,6 +1245,11 @@ defmodule MishkaAutomationWeb.Evals.Parts do
               {one.result.name}
             </span>
             <Components.chip class="bg-white!">{one.suite.shown_name}</Components.chip>
+            <Components.site_label
+              :if={name = site_of(one.suite)}
+              name={name}
+              testid="evals-broke-site"
+            />
             <Components.chip :if={one.kase} class="bg-white!">
               {Words.grader(one.kase)}
             </Components.chip>
@@ -1557,6 +1602,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
           for run <- @runs, counted = run.cases - run.no_result do
             %{
               label: run.suite.shown_name,
+              site: site_of(run.suite),
               value: gettext("{$passing} of {$cases}", passing: run.passing, cases: counted),
               share: share(run.passing, counted),
               tone: Words.tone(run)
@@ -1622,6 +1668,70 @@ defmodule MishkaAutomationWeb.Evals.Parts do
     """
   end
 
+  @doc """
+  "The last full run" of every site, for a master on All sites: one row a site, the newest first, with what
+  it gave, and a button that shows its suites. `show_fulls` asks the page for more rows.
+  """
+  attr(:fulls, :map, required: true)
+  attr(:writer?, :boolean, default: false)
+
+  def fulls_drawer(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-3" data-testid="evals-drawer-fulls">
+      <Components.drawer_note :if={@fulls.rows == []}>
+        {gettext("No site has had a run of every suite yet.")}
+      </Components.drawer_note>
+      <div
+        :for={full <- @fulls.rows}
+        class="flex flex-wrap items-center gap-2.5 rounded-xl border border-[#ecebe6] px-3.5 py-3"
+        data-testid="evals-fulls-row"
+        data-site={full.site_id}
+      >
+        <span class="min-w-0 flex-[1_1_220px]">
+          <Components.site_label name={full.site.name} testid="evals-fulls-site" />
+          <span class="mt-1 block text-[12px] font-medium text-[#5c5a54]">{fulls_text(full)}</span>
+        </span>
+        <Components.action_button
+          :if={full.state == :running and @writer?}
+          variant={:danger_outline}
+          class="h-8!"
+          phx-click="stop_all"
+          phx-value-id={full.id}
+          data-testid="evals-fulls-stop"
+        >
+          {gettext("Stop the run")}
+        </Components.action_button>
+        <Components.action_button
+          class="h-8!"
+          phx-click="show_full"
+          phx-value-id={full.id}
+          data-testid="evals-fulls-open"
+        >
+          {gettext("Show each suite")}
+        </Components.action_button>
+      </div>
+      <Components.action_button
+        :if={@fulls.more?}
+        class="h-9! self-start"
+        phx-click="show_fulls"
+        data-testid="evals-fulls-more"
+      >
+        {gettext("Show 10 more")}
+      </Components.action_button>
+    </div>
+    """
+  end
+
+  defp fulls_text(%{state: :running} = full),
+    do: gettext("Running suite {$at} of {$of}", at: turn(full), of: length(full.suite_ids))
+
+  defp fulls_text(full),
+    do:
+      gettext("{$ago}: {$cases}",
+        ago: WorkflowParts.ago(full.finished_at),
+        cases: cases_pass(full)
+      )
+
   defp note_tone(run) do
     case Words.tone(run) do
       :bad -> :danger
@@ -1686,7 +1796,10 @@ defmodule MishkaAutomationWeb.Evals.Parts do
     <div class="flex flex-col gap-2.5">
       <div :for={bar <- @bars}>
         <div class="flex items-baseline justify-between gap-3 text-[12.5px]">
-          <span class="min-w-0 font-semibold text-[#3a382f] [overflow-wrap:anywhere]">{bar.label}</span>
+          <span class="min-w-0 font-semibold text-[#3a382f] [overflow-wrap:anywhere]">
+            {bar.label}
+            <Components.site_label :if={bar[:site]} name={bar.site} testid="evals-bar-site" />
+          </span>
           <span class="flex-none font-bold text-[#17161a]">{bar.value}</span>
         </div>
         <div class="mt-1.5 h-1.5 overflow-hidden rounded bg-[#f0efea]">

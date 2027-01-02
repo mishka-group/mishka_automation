@@ -11,8 +11,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
 
   Everything is read as the person on the page, so a part they may not read has no row here and is in
   no number (`MishkaAutomation.Resources.Checks.EvalReach`). A site admin reads their site, a master
-  the picked one, or every site on All sites, each row with its site; a run of every suite is one
-  site's, so there it asks to pick one. The page opens with Evals' own permission.
+  the picked one. On All sites a master reads every site, each row, run and example with its site, and may
+  narrow the page to one (`?site=`, the Site filter); what starts something asks for the site in its
+  window, the last full run is one row a site, and a run or a trial is stopped on its own site. The page
+  opens with Evals' own permission.
 
     * The numbers (`MishkaAutomation.Evals.Overview.numbers/1`) and the newest run of every suite
       (`full/1`) are read off the first paint, each on its own (`start_async/3`). The suites that are
@@ -41,7 +43,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   ## Test ids
 
   `automation-evals-page`, `evals-new`, `evals-run-all`, `evals-error`, `evals-new-window`,
-  `evals-new-save`, `evals-trial-window`, `evals-trial-save`, `evals-when-window`, `evals-when-save`; the blocks' own in
+  `evals-new-save`, `evals-site` (the Site filter), `evals-run-window`, `evals-run-save`, `evals-trial-window`, `evals-trial-save`, `evals-when-window`, `evals-when-save`; the blocks' own in
   `MishkaAutomationWeb.Evals.Parts` and the rows' in `MishkaAutomationWeb.Templates.EvalSuites`.
   """
 
@@ -56,13 +58,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
 
   alias MishkaAutomation.{EvalFullRun, Evals, EvalSuite, Plugins, Scope, Topics}
   alias MishkaAutomation.Evals.{FullRuns, Night, OnModel, Overview, Provide, UseModel}
-  alias MishkaAutomation.Evals.Page.{SuiteForm, TrialForm, WhenForm}
+  alias MishkaAutomation.Evals.Page.{RunForm, SuiteForm, TrialForm, WhenForm}
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.Control.SitePick
   alias MishkaAutomationWeb.Evals.{Heard, Parts, Using, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, LivePage, UrlNames, Windows}
   alias MishkaGervaz.Table.Web.Live, as: Table
   alias MishkaGervaz.Toast
@@ -73,8 +77,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   @new_window "evals-new-window"
   @when_window "evals-when-window"
   @trial_window "evals-trial-window"
+  @run_window "evals-run-window"
   @drawer "evals-drawer"
   @settings ["admin:dashboard:automation:settings"]
+  @listed 10
 
   @impl true
   def mount(_params, _session, socket) do
@@ -89,7 +95,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
 
     socket
     |> assign(page_title: gettext("Evals"), reader: user, view: "parts", q: nil, url_state: nil)
+    |> assign(person: user, every_site?: is_nil(user.site_id), site: nil)
     |> assign(numbers: nil, full: nil, failed?: false, closed: nil, drawer: nil, asked: %{})
+    |> assign(fulls: nil, listed: @listed)
     |> assign(matrix: nil, trial: nil, closed_trial: nil, tries: nil)
     |> assign(window: nil, form_round: 0, night: Night.of(user.site_id))
     |> assign(may_make?: SuiteForm.subjects(user) != [], may_all?: may_all?(user))
@@ -101,10 +109,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     |> Leave.attach(params: [])
     |> Toast.attach()
     |> LivePage.follow(&Topics.evals/1)
-    |> read()
   end
 
-  defp may_all?(user), do: Ash.can?({EvalFullRun, :start}, user, tenant: user.site_id)
+  defp may_all?(user), do: Scope.may?(EvalFullRun, :start, user, user.site_id)
 
   @impl true
   def handle_params(params, uri, socket) do
@@ -114,8 +121,33 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
       |> assign(view: Helpers.pick(params["filter"], @views, "parts"))
       |> url_state(uri)
       |> try_first(params)
+      |> look_at(site_of(socket, params["site"]))
 
     {:noreply, new_socket}
+  end
+
+  # Only a master on All sites narrows the page to a site, and only to one there is.
+  defp site_of(%{assigns: %{every_site?: true}}, site_id) when is_binary(site_id) do
+    case SiteState.get(site_id) do
+      {:ok, _site} -> site_id
+      _gone -> nil
+    end
+  end
+
+  defp site_of(_socket, _none), do: nil
+
+  # Who the page reads as: a master who narrowed it to a site is that site's admin from here on, in
+  # every read, table and window. What was read of the other sites is read again.
+  defp look_at(%{assigns: %{site: site, read?: true}} = socket, site), do: socket
+
+  defp look_at(%{assigns: %{person: person}} = socket, site) do
+    reader = if site, do: Scope.on_site(person, site), else: person
+
+    socket
+    |> assign(site: site, reader: reader, read?: true, night: Night.of(reader.site_id))
+    |> assign(numbers: nil, full: nil, fulls: nil, listed: @listed, drawer: nil)
+    |> assign(matrix: nil, trial: nil, closed: nil, closed_trial: nil)
+    |> read()
   end
 
   defp url_state(%{assigns: %{q: q, view: view}} = socket, uri) do
@@ -138,8 +170,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
 
   defp job(_none), do: nil
 
-  defp go(%{assigns: %{q: q, view: view}} = socket, changes) do
-    %{"filter" => view, "q" => q}
+  defp go(%{assigns: %{q: q, view: view, site: site}} = socket, changes) do
+    %{"filter" => view, "q" => q, "site" => site}
     |> Map.merge(changes)
     |> Enum.reject(fn {_key, value} -> value in [nil, "", "parts"] end)
     |> Enum.sort()
@@ -156,11 +188,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
       made = Provide.missing(user.site_id)
       {made, Overview.numbers(user)}
     end)
-    |> MishkaGervaz.Messages.start_async(:full, fn -> Overview.full(user) end)
+    |> MishkaGervaz.Messages.start_async(:full, full(user, socket.assigns.listed))
     |> MishkaGervaz.Messages.start_async(:models, fn -> models(user) end)
   end
 
   defp models(user), do: {OnModel.matrix(user), Overview.trial(user)}
+
+  # The newest run of every suite of the reader's site, or the newest of each site on All sites.
+  defp full(%{site_id: nil} = user, listed), do: fn -> {nil, Overview.fulls(user, listed)} end
+  defp full(user, _listed), do: fn -> {Overview.full(user), nil} end
 
   @impl true
   def handle_async(:numbers, {:ok, {[], numbers}}, socket),
@@ -177,7 +213,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   def handle_async(:numbers, {:exit, _reason}, socket),
     do: {:noreply, assign(socket, :failed?, true)}
 
-  def handle_async(:full, {:ok, full}, socket), do: {:noreply, assign(socket, :full, full)}
+  def handle_async(:full, {:ok, {full, fulls}}, socket),
+    do: {:noreply, assign(socket, full: full, fulls: fulls)}
+
   def handle_async(:full, {:exit, _reason}, socket), do: {:noreply, socket}
 
   def handle_async(:models, {:ok, {matrix, trial}}, socket),
@@ -185,12 +223,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
 
   def handle_async(:models, {:exit, _reason}, socket), do: {:noreply, socket}
 
-  def handle_async(:refresh, {:ok, {heard, made, numbers, full, {matrix, trial}}}, socket) do
+  def handle_async(
+        :refresh,
+        {:ok, {heard, made, numbers, {full, fulls}, {matrix, trial}}},
+        socket
+      ) do
     table(heard, made)
 
     new_socket =
       socket
-      |> assign(numbers: numbers || socket.assigns.numbers, full: full)
+      |> assign(numbers: numbers || socket.assigns.numbers, full: full, fulls: fulls)
       |> assign(matrix: matrix || socket.assigns.matrix, trial: trial)
       |> Refresh.refreshed(&read_again/1)
 
@@ -206,6 +248,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
        ),
        do: window(socket, :trial, @trial_window)
 
+  defp tries(%{assigns: %{tries: %{}, may_all?: true, reader: %{site_id: nil}}} = socket),
+    do: window(socket, :trial, @trial_window)
+
   defp tries(socket), do: socket
 
   defp table(%{table?: true}, _made),
@@ -219,12 +264,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   defp refresh(socket, opts \\ []), do: Refresh.refresh(socket, &read_again/1, opts)
 
   # What the changes heard since the last read move, read off the page's process.
-  defp read_again(%{assigns: %{reader: user, heard: heard}}) do
+  defp read_again(%{assigns: %{reader: user, heard: heard, listed: listed}}) do
+    full = full(user, listed)
+
     fn ->
       made = if(heard.table?, do: Provide.missing(user.site_id), else: [])
       numbers = if(heard.numbers?, do: Overview.numbers(user))
       matrix = if(heard.numbers?, do: OnModel.matrix(user))
-      {heard, made, numbers, Overview.full(user), {matrix, Overview.trial(user)}}
+      {heard, made, numbers, full.(), {matrix, Overview.trial(user)}}
     end
   end
 
@@ -238,7 +285,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   # into the box (`MishkaGervaz.Form.Web.Live.put_values/2`).
   def handle_event("clear", _params, socket) do
     MishkaGervaz.Form.Web.Live.put_values("evals-search-form", %{q: nil})
-    {:noreply, push_patch(socket, to: Routes.evals_path())}
+    {:noreply, go(socket, %{"filter" => nil, "q" => nil})}
   end
 
   def handle_event("retry", _params, %{assigns: %{failed?: true}} = socket),
@@ -281,8 +328,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
       ),
       do: {:noreply, socket |> assign(:tries, nil) |> window(:trial, @trial_window)}
 
+  # On All sites the form asks for the site, and offers its models and suites.
+  def handle_event(
+        "try_model",
+        _params,
+        %{assigns: %{may_all?: true, reader: %{site_id: nil}}} = socket
+      ),
+      do: {:noreply, socket |> assign(:tries, nil) |> window(:trial, @trial_window)}
+
   def handle_event("stop_trial", _params, %{assigns: %{trial: %{state: :running}}} = socket) do
-    %{trial: %{id: id, site_id: site_id}, reader: user} = socket.assigns
+    %{trial: %{id: id, site_id: site_id}, reader: reader} = socket.assigns
+    user = Scope.on_site(reader, site_id)
     full = Ash.get!(EvalFullRun, id, actor: user, tenant: site_id)
 
     new_socket =
@@ -303,7 +359,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         %{assigns: %{may_all?: true, trial: %{id: id, model: model} = trial}} = socket
       )
       when is_binary(model) do
-    parts = tried_parts(trial, socket.assigns.reader)
+    parts = tried_parts(trial, on_site(socket, trial))
 
     new_socket =
       case Enum.any?(parts, &is_nil(UseModel.kept(&1))) do
@@ -329,7 +385,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         %{"id" => id},
         %{assigns: %{may_all?: true, trial: %{id: id, model: model} = trial}} = socket
       ) do
-    user = socket.assigns.reader
+    user = on_site(socket, trial)
 
     done =
       for part <- tried_parts(trial, user),
@@ -379,7 +435,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     {:noreply, Ask.ask(socket, confirm, user, "run_all_yes")}
   end
 
-  def handle_event("run_all_yes", _params, %{assigns: %{reader: user}} = socket) do
+  def handle_event("run_all", _params, %{assigns: %{may_all?: true}} = socket),
+    do: {:noreply, window(socket, :run, @run_window)}
+
+  def handle_event(
+        "run_all_yes",
+        _params,
+        %{assigns: %{reader: %{site_id: site_id} = user}} = socket
+      )
+      when is_binary(site_id) do
     new_socket =
       case Scope.create(EvalFullRun, :start, %{}, user, user.site_id) do
         {:ok, _full} -> refresh(socket, now: true)
@@ -389,7 +453,44 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     {:noreply, new_socket}
   end
 
-  def handle_event("stop_all", _params, %{assigns: %{full: %{state: :running} = full}} = socket) do
+  def handle_event("stop_all", %{"id" => id}, socket) do
+    case a_full(socket, id) do
+      %{state: :running} = full -> {:noreply, stop_all?(socket, full)}
+      _over -> {:noreply, refresh(socket, now: true)}
+    end
+  end
+
+  def handle_event("stop_all_yes", %{"id" => id}, socket) do
+    case a_full(socket, id) do
+      %{} = full -> {:noreply, stopped_all(socket, full)}
+      nil -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("show_full", %{"id" => id}, %{assigns: %{reader: user}} = socket) do
+    case a_full(socket, id) do
+      %{} = full -> {:noreply, drawer(socket, {:full, full, Overview.full_run(user, full.id)})}
+      nil -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("show_fulls", _params, %{assigns: %{reader: %{site_id: nil} = user}} = socket) do
+    listed = socket.assigns.listed + @listed
+    {:noreply, assign(socket, listed: listed, fulls: Overview.fulls(user, listed))}
+  end
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  # The run of every suite `id`, of those the page shows.
+  defp a_full(%{assigns: %{full: %{id: id} = full}}, id), do: full
+  defp a_full(%{assigns: %{fulls: %{rows: rows}}}, id), do: Enum.find(rows, &(&1.id == id))
+  defp a_full(_socket, _another), do: nil
+
+  # The person as they work with `record`, a run or a trial of one site.
+  defp on_site(%{assigns: %{reader: reader}}, %{site_id: site_id}),
+    do: Scope.on_site(reader, site_id)
+
+  defp stop_all?(socket, full) do
     confirm = [
       title: gettext("Stop the run of every suite?"),
       body:
@@ -400,14 +501,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
       confirm_label: gettext("Stop it")
     ]
 
-    {:noreply, Ask.ask(socket, confirm, full, "stop_all_yes")}
+    Ask.ask(socket, confirm, full, "stop_all_yes", %{"id" => full.id})
   end
 
-  def handle_event("stop_all_yes", _params, %{assigns: %{full: %{} = full}} = socket) do
-    %{reader: user} = socket.assigns
-
+  defp stopped_all(socket, full) do
     new_socket =
-      case Scope.update(full, :stop, user) do
+      case Scope.update(full, :stop, on_site(socket, full)) do
         {:ok, _full} ->
           text =
             gettext("The run was stopped at suite {$at} of {$of}.",
@@ -421,10 +520,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
           Toast.push(socket, :warn, gettext("It could not be stopped. It may be over."))
       end
 
-    {:noreply, refresh(new_socket, now: true)}
+    refresh(new_socket, now: true)
   end
-
-  def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   defp tile(socket, "suites") do
     count = socket.assigns.numbers.views.parts
@@ -457,6 +554,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   defp tile(%{assigns: %{full: %{} = full, reader: user}} = socket, "full"),
     do: drawer(socket, {:full, full, Overview.full_run(user, full.id)})
 
+  defp tile(%{assigns: %{fulls: %{}}} = socket, "full"), do: drawer(socket, :fulls)
   defp tile(socket, "full"), do: drawer(socket, {:full, nil, []})
   defp tile(socket, _other), do: socket
 
@@ -484,7 +582,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     do: Toast.push(socket, :info, gettext("Every suite is running. This one has its turn."))
 
   defp run_suite(socket, suite) do
-    case Scope.update(suite, :ask, socket.assigns.reader) do
+    case Scope.update(suite, :ask, on_site(socket, suite)) do
       {:ok, _asked} ->
         text =
           gettext(
@@ -542,6 +640,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   ## What the page hears
 
   @impl true
+  # A change of another site than the one the page is narrowed to.
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %{data: %{site_id: of}}},
+        %{assigns: %{reader: %{site_id: site_id}}} = socket
+      )
+      when is_binary(site_id) and is_binary(of) and of != site_id,
+      do: {:noreply, socket}
+
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket) do
     new_socket =
       socket
@@ -553,6 +659,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   end
 
   def handle_info(:refresh_due, socket), do: {:noreply, Refresh.due(socket, &read_again/1)}
+
+  def handle_info({:site_picked, site}, %{assigns: %{every_site?: true}} = socket),
+    do: {:noreply, go(socket, %{"site" => site})}
 
   def handle_info({:evals_q, text}, socket) do
     new_socket =
@@ -588,6 +697,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     {:noreply, socket |> closed(@trial_window) |> Toast.push(:info, text) |> refresh(now: true)}
   end
 
+  def handle_info({:form_saved, :create, %RunForm{kept: full}}, socket) do
+    text =
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 suite runs now. See the bar under the numbers.}}\n* {{{$count} suites run now, one after the other. See the bar under the numbers.}}",
+        count: length(full.suite_ids)
+      )
+
+    {:noreply, socket |> closed(@run_window) |> Toast.push(:ok, text) |> refresh(now: true)}
+  end
+
   def handle_info({:form_saved, :create, %WhenForm{night: on?, hour: hour}}, socket) do
     text =
       case on? do
@@ -609,6 +728,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
 
   def handle_info({:form_cancelled, TrialForm}, socket),
     do: {:noreply, closed(socket, @trial_window)}
+
+  def handle_info({:form_cancelled, RunForm}, socket),
+    do: {:noreply, closed(socket, @run_window)}
 
   def handle_info({:form_cancelled, WhenForm}, socket),
     do: {:noreply, closed(socket, @when_window)}
@@ -690,6 +812,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
           )}
         </:sub>
         <:actions>
+          <.live_component
+            :if={@every_site?}
+            module={SitePick}
+            id="evals-site"
+            current_user={@person}
+            chosen={@site || "all"}
+            told
+            testid="evals-site"
+          />
           <Components.action_button
             :if={@opens_checks?}
             icon="shield"
@@ -709,7 +840,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
           >
             {gettext("New suite")}
           </Components.action_button>
-          <.run_all :if={@may_all?} full={@full} numbers={@numbers} all_sites={@all_sites} />
+          <.run_all :if={@may_all?} full={@full} numbers={@numbers} />
         </:actions>
       </Components.page_head>
 
@@ -737,11 +868,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         <Parts.tiles
           numbers={@numbers}
           full={@full}
+          fulls={@fulls}
           night={@night}
-          all_sites={@all_sites}
           user={@reader}
         />
         <Parts.strip
+          :for={full <- running(@fulls)}
+          numbers={@numbers}
+          full={full}
+          site={full.site.name}
+          writer?={@may_all?}
+        />
+        <Parts.strip
+          :if={running(@fulls) == []}
           numbers={@numbers}
           full={@full}
           closed={@closed}
@@ -783,7 +922,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
           closed={@closed_trial}
           busy?={match?(%{state: :running}, @full)}
           may?={@may_all?}
-          all_sites={@all_sites}
+          every_site?={is_nil(@reader.site_id)}
         />
         <Parts.worse
           :if={@numbers}
@@ -817,6 +956,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         submit={gettext("Create the suite")}
         save="evals-new-save"
         defaults={new_defaults(@reader)}
+      />
+      <.form_window
+        :if={@window == :run}
+        id="evals-run-window"
+        round={@form_round}
+        resource={RunForm}
+        user={@reader}
+        icon="play"
+        title={gettext("Run every suite")}
+        sub={gettext("All the suites of one site, one after the other.")}
+        width="sm:w-[min(560px,calc(100vw-48px))]"
+        note={gettext("Nothing is published or changed by it.") <> " " <> Words.by_hand()}
+        submit={gettext("Run them")}
+        save="evals-run-save"
+        defaults={%{}}
       />
       <.form_window
         :if={@window == :when}
@@ -877,11 +1031,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
       >
         <Parts.cases_drawer :if={@drawer == :cases} cases={@numbers.cases} />
         <Parts.suites_drawer :if={@drawer == :passing} runs={@numbers.runs} />
+        <Parts.fulls_drawer :if={@drawer == :fulls and @fulls} fulls={@fulls} writer?={@may_all?} />
         <Parts.full_drawer
           :if={match?({:full, _, _}, @drawer)}
           full={elem(@drawer, 1)}
           runs={elem(@drawer, 2)}
-          night={@night}
+          night={Night.of(elem(@drawer, 1) && elem(@drawer, 1).site_id)}
         />
         <Parts.broke_drawer :if={match?({:broke, _}, @drawer)} one={elem(@drawer, 1)} />
       </Windows.drawer>
@@ -917,24 +1072,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     }
   end
 
+  # The suites and the models are a site's, so on All sites the form reads those of the site picked in it.
+  defp trial_defaults(%{site_id: nil}, tries),
+    do: %{job: tries && tries.job, share: "all", cap: "2"}
+
   defp trial_defaults(user, tries) do
     models = OnModel.models(user.site_id)
-    suites = OnModel.suites(user)
+    offered = TrialForm.offered(user)
 
     %{
+      site_id: user.site_id,
       models: models,
-      offered: Enum.map(suites, &{&1.shown_name, &1.id}),
+      offered: offered,
       model: tries && Enum.find_value(models, fn {name, id} -> id == tries.model && name end),
       job: tries && tries.job,
       share: "all",
-      suites: Enum.map(suites, & &1.id),
+      suites: Enum.map(offered, &elem(&1, 1)),
       cap: "2"
     }
   end
 
+  # The runs of every suite that go on now, of the sites the page lists; each has its bar.
+  defp running(%{rows: rows}), do: Enum.filter(rows, &(&1.state == :running))
+  defp running(_one_site), do: []
+
   attr(:full, :map, default: nil)
   attr(:numbers, :map, default: nil)
-  attr(:all_sites, :boolean, required: true)
 
   defp run_all(%{full: %{state: :running} = full} = assigns) do
     of = length(full.suite_ids)
@@ -970,7 +1133,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     """
   end
 
-  defp cannot_all(%{all_sites: true}), do: gettext("Pick a site in the head to run its suites")
   defp cannot_all(%{numbers: %{cases: %{all: 0}}}), do: gettext("No suite has a case to run")
   defp cannot_all(_ready), do: nil
 
@@ -982,6 +1144,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         share: Words.floored(numbers.passing, numbers.counted) || gettext("n/a")
       )
 
+  defp drawer_title(:fulls, _numbers), do: gettext("The last full run of each site")
   defp drawer_title({:full, _full, _runs}, _numbers), do: gettext("The last full run")
   defp drawer_title({:broke, one}, _numbers), do: one.result.name
   defp drawer_title(_none, _numbers), do: ""
@@ -1000,6 +1163,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         counted: numbers.counted
       )
 
+  defp drawer_sub(:fulls, _numbers), do: gettext("The newest first")
+  defp drawer_sub({:full, %{site: %{name: name}}, _runs}, _numbers), do: name
   defp drawer_sub({:full, %{} = full, _runs}, _numbers), do: Evals.why("", full.why)
 
   defp drawer_sub({:broke, one}, _numbers),

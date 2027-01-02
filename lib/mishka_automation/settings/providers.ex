@@ -103,6 +103,20 @@ defmodule MishkaAutomation.Settings.Providers do
     |> Enum.filter(& &1.on?)
   end
 
+  @doc "`connected/1` of each of `site_ids` for a `master`, in the same two queries however many they are."
+  @spec connected_on(map(), [String.t()]) :: %{optional(String.t()) => [provider()]}
+  def connected_on(master, site_ids) do
+    opts = [actor: master, authorize?: false]
+
+    ModelProvider
+    |> Ash.Query.for_read(:master_read, %{}, opts)
+    |> Ash.Query.filter(site_id in ^site_ids and is_nil(turned_off_at))
+    |> Ash.Query.load([:key_count, models: Ash.Query.for_read(Model, :master_read, %{}, opts)])
+    |> Ash.read!(page: false)
+    |> Enum.group_by(& &1.site_id, &shaped(%{&1 | keys: []}))
+    |> Map.new(fn {site_id, providers} -> {site_id, Enum.filter(providers, & &1.on?)} end)
+  end
+
   @doc """
   The provider `id` of `site_id`: its row by slug, else the installed kind `id` with no row yet
   (`row: nil`), else nil.

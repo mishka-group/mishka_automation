@@ -695,6 +695,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Evals.Page.AnywayForm
     resource MishkaAutomation.Evals.Page.WrongForm
     resource MishkaAutomation.Evals.Page.TrialForm
+    resource MishkaAutomation.Evals.Page.RunForm
     resource MishkaAutomation.Evals.Page.CaseModelForm
     resource MishkaAutomation.Evals.Page.Search
     resource MishkaAutomation.Evals.Page.ChecksSearch

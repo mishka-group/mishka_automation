@@ -39,6 +39,8 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
     automation:coding_message:list
     automation:coding_task:list
     automation:coding_task:on_machine
+    automation:eval_full_run:newest
+    automation:eval_full_run:newest_trial
     automation:knowledge_item:list
     automation:knowledge_memory:cards
     automation:knowledge_note:board

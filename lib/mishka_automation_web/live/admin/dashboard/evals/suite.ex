@@ -52,7 +52,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   ## Test ids
 
-  `automation-eval-suite-page`, `eval-suite-not-here`, `eval-suite-pick-site`, `eval-suite-pill`,
+  `automation-eval-suite-page`, `eval-suite-not-here`, `eval-suite-pill`,
   `eval-suite-cases-count`, `eval-suite-stops`, `eval-suite-add`, `eval-suite-run`,
   `eval-suite-stop`, `eval-suite-progress`, `eval-suite-part`, `eval-suite-delete`,
   `eval-case-model-window`, `eval-case-model-run`, `eval-suite-banner-<kind>`, `eval-suite-at-most`, `eval-suite-workflow`, `eval-case-window`,
@@ -294,9 +294,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     case {@parts[at], Helpers.uuid(at), user.site_id} do
       {nil, nil, _site} -> missing(socket, :not_here)
       {nil, id, _site} -> socket |> found(read_suite(user, %{id: id}))
-      {_part, _id, nil} -> missing(socket, :pick_site)
+      {part, _id, nil} -> of_every_site(socket, part)
       {part, _id, _site} -> socket |> found(read_suite(user, %{part: part}) || made(user, part))
     end
+  end
+
+  # Each site has its own suite of a part, so on All sites the address of a part is the list of them.
+  defp of_every_site(socket, part) do
+    path = Routes.evals_path(q: Words.part(part))
+    socket |> missing(:elsewhere) |> push_navigate(to: path, replace: true)
   end
 
   defp missing(socket, why),
@@ -1259,9 +1265,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   def render(%{suite: nil} = assigns) do
     ~H"""
     <div class="flex flex-col gap-4" data-testid="automation-eval-suite-page">
-      <Components.banner :if={@missing == :pick_site} tone={:info} testid="eval-suite-pick-site">
-        {gettext("A suite is one site's. Pick its site in the head to open it.")}
-      </Components.banner>
       <RecordPage.not_here
         :if={@missing == :not_here}
         title={gettext("This suite is not here")}

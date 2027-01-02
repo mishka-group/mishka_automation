@@ -128,12 +128,12 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       master = create_user_with_permissions!(["admin:dashboard:*"])
       view = open(master)
       assert tile(view, "passing") =~ "75% 3 of 4"
-      assert tile(view, "full") =~ "n/a each site has its own"
+      refute tile(view, "full") =~ "each site has its own"
 
       for site <- [ctx.site, other.site],
           do: assert(has_element?(view, "[data-testid=evals-row]", site.name))
 
-      assert has_element?(view, "[data-testid=evals-run-all][disabled]")
+      refute has_element?(view, "[data-testid=evals-run-all][disabled]")
 
       :ok = AdminSite.keep(master, ctx.site.id)
       view = open(master)
@@ -248,7 +248,7 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       assert [_one, _two] = texts(view, "[data-testid=evals-broke]")
 
       press(view, "evals-tile-cases")
-      assert text(view, "[data-testid=evals-drawer-cases]") =~ "written by hand2"
+      assert text(view, "[data-testid=evals-drawer-cases]") =~ "written by hand 2"
 
       press(view, "evals-tile-passing")
       assert text(view, "[data-testid=evals-drawer-suites]") =~ "0 of 2"
@@ -559,8 +559,8 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       view = open(admin(ctx))
       press(view, "evals-tile-cases")
       drawer = text(view, "[data-testid=evals-drawer-cases]")
-      assert drawer =~ "written by hand1"
-      assert drawer =~ "samples1"
+      assert drawer =~ "written by hand 1"
+      assert drawer =~ "samples 1"
     end
 
     test "a person with the settings of Automation keeps the night, others read it", ctx do

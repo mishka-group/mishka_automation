@@ -18,6 +18,10 @@
   - An agent reads the categories with `automation:skill_category:for_site` and adds one under the rules of writing a skill.
   - A developer sets how long a name may be and how many a site adds: `config :mishka_automation,
     MishkaAutomation.Skills.Categories, name_length: 40, most: 30`.
+- **Evals on All sites** shows a master every site's suites, runs, examples and tries of a model, each with its site, and a
+  Site filter that is in the address (#448). "Run every suite" and "Try a model" ask for the site in their window, the
+  last full run is one row a site, and a run is stopped on its own site.
+- The **Triggers** part of Settings lists the signals of every site on All sites, each with its site (#448).
 - People are named by their name in every people picker and filter: two of one name on a site are "Name" and
   "Name (2)", and a master also reads where another of the name is. The search still finds a person by address.
 - People: the Project box lists the projects a person may see.
