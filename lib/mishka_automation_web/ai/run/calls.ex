@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
     * `calls/1`, a `:panel` part of the area `cost`, drawn under the Cost tab's tiles: one row for
       each model call of the step, named by what it was for: each candidate and the judge of an
       `ai.compare`, each turn of an `ai.agent`, the calls of any other AI step in order; with its
-      model, its tokens and its cost ("no price" for a model with no known price), and "Show
+      model, when it answered, its tokens and its cost ("no price" for a model with no known price), and "Show
       more" past the first page. With no call it says why: not reached yet, written down in the
       sandbox, or held by a budget;
     * `cheaper/1`, a `:fact` part: "The cheaper model was used" with its reason, once for each
@@ -23,10 +23,11 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{Plugins, SiteClock}
   alias MishkaAutomation.Spend.{Cut, Gate}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Run.Costs
+  alias MishkaAutomationWeb.Run.Words, as: RunWords
 
   @shown 3
 
@@ -82,6 +83,15 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
           >
             {row.model}
           </span>
+          <time
+            :if={row.at}
+            datetime={DateTime.to_iso8601(row.at)}
+            title={SiteClock.full(row.at)}
+            class="whitespace-nowrap text-[11px] text-[#6f6d68]"
+            data-testid="run-call-at"
+          >
+            {RunWords.clock(row.at)}
+          </time>
           <span
             class={["text-[11px] text-[#6f6d68]", Components.mono_font()]}
             data-testid="run-call-tokens"
@@ -159,7 +169,7 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
   @doc """
   The rows of `calls` (usage rows, oldest first) of a step of the type `type`: what each was for,
   its marks (another round or try, a try that broke off, a call that was cut, the fallback model, a refusal), its model,
-  tokens and cost.
+  when it answered, its tokens and cost.
   """
   @spec rows([map()], String.t(), map()) :: [map()]
   def rows(calls, type, output) do
@@ -173,6 +183,7 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
         name: name(type, call, index),
         chips: chips(type, call, output),
         model: call.model,
+        at: Map.get(call, :inserted_at),
         tokens: known(call, spent, &Costs.tokens/1),
         cost: known(call, spent, &Costs.text(&1, 4)),
         title: Costs.title(spent)

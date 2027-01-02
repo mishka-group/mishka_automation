@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Skills.Trial do
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Skills
   alias MishkaAutomation.Skills.Page
+  alias MishkaAutomation.Spend.AnsweredBy
   alias MishkaGervaz.Messages
 
   @lately 20
@@ -56,7 +57,8 @@ defmodule MishkaAutomation.Skills.Trial do
           cost: number() | nil,
           unpriced: non_neg_integer(),
           tokens: non_neg_integer(),
-          files: [String.t()]
+          files: [String.t()],
+          wrote: %{by: map(), cost: Decimal.t() | nil, at: DateTime.t()} | nil
         }
 
   @doc "Whether `site_id` has a model a test can ask. Two queries."
@@ -134,7 +136,7 @@ defmodule MishkaAutomation.Skills.Trial do
             silent(version, gettext("The model gave no answer in time."))
         end)
 
-      {:ok, %{text: question.shown, sides: sides}}
+      {:ok, %{text: question.shown, sides: sides, site_id: work.site_id}}
     end
   end
 
@@ -251,7 +253,8 @@ defmodule MishkaAutomation.Skills.Trial do
         cost: answer.usage["cost"],
         unpriced: answer.usage["unpriced_calls"] || 0,
         tokens: answer.usage["tokens_in"] + answer.usage["tokens_out"],
-        files: answer.files_read
+        files: answer.files_read,
+        wrote: AnsweredBy.asked(answer)
     }
   end
 
@@ -276,6 +279,7 @@ defmodule MishkaAutomation.Skills.Trial do
       cost: nil,
       unpriced: 0,
       tokens: 0,
-      files: []
+      files: [],
+      wrote: nil
     }
 end

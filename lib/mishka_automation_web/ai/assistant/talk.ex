@@ -10,19 +10,21 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
 
   A person's message is a violet bubble with their name and round initials beside it; an answer is a card
   with the round "AI", which says under a line what it changed: its revision, how many changes, Restore, and
-  each change in a sentence.
+  each change in a sentence. At its bottom one small line says which model wrote it, when, what it cost and
+  how long it took (`MishkaAutomationWeb.AnsweredBy`).
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.{AnswerFix, Pictures}
+  alias MishkaAutomation.Builder.{AnswerFix, OtherDocument, Pictures}
   alias MishkaAutomation.People
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Scope
-  alias MishkaAutomation.Spend.Words
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{AnsweredBy, Components, Routes}
+  alias MishkaAutomationWeb.Builder.NewComponent
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaCmsBuilderWeb.Live.Panels
+  alias MishkaCmsBuilderWeb.Paths
 
   attr(:testid, :string, required: true)
   slot(:inner_block, required: true)
@@ -260,9 +262,17 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
 
         <div :if={@answer != []} class="mt-2.5">{render_slot(@answer)}</div>
 
-        <p :if={@message.changed == [] and paid?(@message.cost)} class="mt-1.5 text-end">
-          <.cost cost={@message.cost} />
-        </p>
+        <AnsweredBy.line
+          :if={@message.state != :working}
+          id={"assistant-answered-by-#{@message.id}"}
+          by={@message.answered_by}
+          at={@message.ended_at || @message.inserted_at}
+          cost={@message.cost}
+          site_id={@message.site_id}
+          testid="assistant-by"
+          look={:builder}
+          class="mt-1.5"
+        />
       </div>
     </li>
     """
@@ -341,31 +351,6 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
 
   defp mark_look(:asks), do: "bg-(--pb-focus-soft-2) text-(--pb-focus)"
   defp mark_look(_state), do: "bg-(--pb-warning-soft) text-(--pb-warning)"
-
-  attr(:cost, :any, required: true)
-
-  # The sum alone is seen; what it is, is read aloud and stands on hover.
-  defp cost(assigns) do
-    assigns =
-      assign_new(assigns, :sum, fn ->
-        if paid?(assigns.cost), do: Words.cost(assigns.cost, 0, 3)
-      end)
-
-    ~H"""
-    <span
-      :if={@sum}
-      data-testid="assistant-cost"
-      title={gettext("This answer cost {$cost}", cost: @sum)}
-      class="whitespace-nowrap text-[10px] font-medium text-(--pb-text-hint)"
-    >
-      <span class="sr-only">{gettext("This answer cost {$cost}", cost: @sum)}</span>
-      <span aria-hidden="true">{@sum}</span>
-    </span>
-    """
-  end
-
-  defp paid?(%Decimal{} = cost), do: Decimal.positive?(cost)
-  defp paid?(_none), do: false
 
   ## What it does now
 
@@ -452,6 +437,13 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
         class="mt-1 max-h-44 overflow-y-auto whitespace-pre-wrap break-words text-[12px] font-medium text-(--pb-text-2)"
         phx-no-format
       >{@card.decision["body"]}</p>
+      <.live_component
+        :for={{component, place} <- Enum.with_index(@card.decision["components"] || [])}
+        module={NewComponent}
+        id={"assistant-card-#{@card.id}-#{place}"}
+        component={component}
+        site_id={@card.site_id}
+      />
       <p
         :if={not @may?}
         data-testid="assistant-card-who"
@@ -497,7 +489,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
     do:
       "h-[30px] flex-none rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-3 text-[11.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle) max-md:h-11"
 
-  @changes ["workflows.apply", "builder:document:apply"]
+  @changes ["workflows.apply", "builder:document:apply", "page.details"]
 
   # One line for each thing it did, two alike in a row once.
   defp doing(turns) do
@@ -513,7 +505,16 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   defp did(%{"tool" => "workflows.step_types"}), do: gettext("Looked for the steps it needs")
   defp did(%{"tool" => "media.find"}), do: gettext("Looked for a picture in the media library")
   defp did(%{"tool" => "components.find"}), do: gettext("Looked for a component of the site")
+  defp did(%{"tool" => "pages.find"}), do: gettext("Looked for another page or a layout")
   defp did(%{"tool" => "workflows.check"}), do: gettext("Checked the draft")
+
+  defp did(%{"tool" => "components.add", "state" => state}) when state in ["ran", "approved"],
+    do: gettext("Made a new component")
+
+  defp did(%{"tool" => "components.add"}), do: gettext("Wrote a new component")
+
+  defp did(%{"tool" => "page.details", "arguments" => %{"input" => none}}) when none == %{},
+    do: gettext("Read the title and the description")
 
   defp did(%{"tool" => "workflows.try", "state" => "started"}), do: gettext("Tries the draft")
   defp did(%{"tool" => "workflows.try"}), do: gettext("Tried the draft in the sandbox")
@@ -560,7 +561,6 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
               count: length(@lines)
             )}
           </span>
-          <.cost cost={@message.cost} />
         </span>
         <span
           :if={@undo == :undone}
@@ -586,6 +586,13 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
         </button>
       </div>
       <.lines lines={@lines} target={@target} />
+      <.draft
+        :for={draft <- @message.drafts}
+        draft={draft}
+        message={@message}
+        may_undo?={@may_undo? and @message.state != :working}
+        target={@target}
+      />
       <div
         :if={sure?(@sure, @message)}
         data-testid="assistant-undo-sure"
@@ -616,6 +623,63 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
     </section>
     """
   end
+
+  attr(:draft, :map, required: true)
+  attr(:message, :map, required: true)
+  attr(:may_undo?, :boolean, required: true)
+  attr(:target, :any, required: true)
+
+  # What it wrote beside the document has no undo step there, so it is taken back by itself.
+  defp draft(assigns) do
+    ~H"""
+    <div
+      data-testid="assistant-draft"
+      class="mt-1.5 flex items-center gap-2 border-t border-(--pb-divider) pt-1.5 text-[11.5px] font-medium text-(--pb-text-2)"
+    >
+      <span class="min-w-0 flex-1">{wrote(@draft)}</span>
+      <a
+        :if={OtherDocument.another?(@draft) and not (@draft["taken_back"] == true)}
+        href={draft_path(@draft)}
+        target="_blank"
+        rel="noopener"
+        data-testid="assistant-draft-open"
+        class={[quiet(), "inline-flex items-center"]}
+      >
+        {gettext("Open the draft")}
+      </a>
+      <span
+        :if={@draft["taken_back"]}
+        data-testid="assistant-draft-back"
+        class="flex-none rounded-[20px] border border-(--pb-border) px-2.5 py-0.5 text-[10.5px] font-bold text-(--pb-text-3)"
+      >
+        {gettext("Taken back")}
+      </span>
+      <button
+        :if={@may_undo? and not (@draft["taken_back"] == true)}
+        type="button"
+        phx-click="draft_back"
+        phx-value-id={@message.id}
+        phx-value-draft={@draft["draft_id"]}
+        phx-target={@target}
+        data-testid="assistant-draft-undo"
+        class={[quiet(), "inline-flex items-center gap-[5px]"]}
+      >
+        <Panels.icon name={:undo} size={11} /> {gettext("Take it back")}
+      </button>
+    </div>
+    """
+  end
+
+  defp wrote(%{"kind" => "layout", "name" => name}),
+    do: gettext("The layout {$name}, in a draft of its own", name: name)
+
+  defp wrote(%{"name" => name}),
+    do: gettext("The page {$name}, in a draft of its own", name: name)
+
+  defp wrote(_of_the_open_page), do: gettext("Title, description and share picture, in the draft")
+
+  defp draft_path(%{"kind" => kind, "id" => id, "draft_id" => draft_id}),
+    do: Paths.builder_path(kind, id) <> "?" <> URI.encode_query(draft_id: draft_id)
 
   defp sure?({:undo, id, _more}, %{id: id}), do: true
   defp sure?(_sure, _message), do: false

@@ -29,8 +29,8 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
   end
 
   alias MishkaAutomation.People.Roster
+  alias MishkaAutomationWeb.{AnsweredBy, Components, Routes, SidebarMenu}
   alias MishkaAutomationWeb.Bots.{Parts, Words}
-  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
@@ -226,10 +226,18 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
         {note(@record)}
       </p>
       <footer
-        :if={@run || @card || @record.cost}
+        :if={@run || @card || @record.ended_at}
         class="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] font-medium text-[#6f6d68]"
       >
-        <span :if={@record.cost} class={Components.mono_font()}>{Words.cost(@record.cost)}</span>
+        <AnsweredBy.line
+          :if={@record.ended_at}
+          id={"#{@id}-by"}
+          by={@record.answered_by}
+          at={@record.ended_at}
+          cost={@record.cost}
+          site_id={@record.site_id}
+          testid="bot-item-by"
+        />
         <.link
           :if={@run}
           navigate={@run}
@@ -307,6 +315,14 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
       ]}>
         <Components.card_label>{gettext("Cost")}</Components.card_label>
         {Words.cost(@record.cost)}
+        <span
+          :if={model = AnsweredBy.model_name(@record.answered_by)}
+          class="block truncate text-[10.5px]"
+          title={model}
+          data-testid="bot-wake-model"
+        >
+          {model}
+        </span>
       </span>
     </div>
     """
