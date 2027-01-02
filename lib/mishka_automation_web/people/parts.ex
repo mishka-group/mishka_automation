@@ -804,7 +804,7 @@ defmodule MishkaAutomationWeb.People.Parts do
         </div>
       </div>
       <div
-        :if={role_rows(@person) == []}
+        :if={role_rows(@person) == [] and unseen(@person) == 0}
         class="flex flex-col items-center gap-1.5 px-5 py-[26px] text-center"
         data-testid="person-no-roles"
       >
@@ -813,6 +813,13 @@ defmodule MishkaAutomationWeb.People.Parts do
           {(@person.removed? && gettext("They were removed from Automation.")) ||
             gettext("This person has no role in a project, so no card of a project is sent to them.")}
         </div>
+      </div>
+      <div
+        :if={unseen(@person) > 0}
+        class={["border-b border-[#f0efea] px-5 py-2.5", muted()]}
+        data-testid="person-roles-more"
+      >
+        {gettext("and {$count} more", count: unseen(@person))}
       </div>
       <div class="px-5 py-3">
         <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("On top of the roles")}</div>
@@ -861,6 +868,10 @@ defmodule MishkaAutomationWeb.People.Parts do
 
   defp role_rows(person), do: member_rows(person)
 
+  # The roles in projects the reader may not read: counted, never named.
+  defp unseen(%{removed?: true}), do: 0
+  defp unseen(person), do: Enum.count(person.roles, &Map.get(&1, :unseen?, false))
+
   defp full_row(:master),
     do:
       {:master, gettext("Master"),
@@ -896,7 +907,7 @@ defmodule MishkaAutomationWeb.People.Parts do
       is_nil(person.site_id) or
         Enum.count_until(Enum.uniq_by(person.roles, & &1.site_id), 2) == 2
 
-    for member <- person.roles do
+    for member <- person.roles, not Map.get(member, :unseen?, false) do
       %{
         id: member.id,
         project_id: member.project_id,
