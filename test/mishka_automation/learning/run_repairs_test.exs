@@ -120,7 +120,7 @@ defmodule MishkaAutomation.Learning.RunRepairsTest do
       many = for n <- 1..10, do: %{id: n, lesson_id: id}
       {lessons, reads} = queries(fn -> Basis.of_findings(many, ctx.admin) end)
       assert map_size(lessons) == 10
-      assert length(reads) == 1
+      assert [_one_read] = reads
 
       assert {%{}, []} =
                queries(fn -> Basis.of_findings([%{id: 1, lesson_id: nil}], ctx.admin) end)
