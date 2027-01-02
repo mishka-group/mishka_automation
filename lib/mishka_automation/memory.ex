@@ -142,6 +142,8 @@ defmodule MishkaAutomation.Memory do
 
     * `:start_key`, the start it begins at (the main one when not given), `:start_type` its
       trigger's type and `:started_by_kind` what started it (`:webhook`, `:event`, `:person`);
+    * `:trigger_id`, the trigger whose money for the day its model calls count in
+      (`MishkaAutomation.Guard.Limits`);
     * `:key`, the run's key, its steps' keys begin with (an event id, so a caller that tries again
       sends the same one); a new one when not given;
     * `:level`, the workflow's level now; `:actor`, the person it acts as (nil for a trigger);
@@ -251,6 +253,7 @@ defmodule MishkaAutomation.Memory do
       depth: opts[:depth] || 0,
       touched: opts[:touched] || [],
       started_by_kind: opts[:started_by_kind],
+      trigger_id: opts[:trigger_id],
       start_key: opts[:start_key] || "trigger",
       start_type: opts[:start_type],
       answer: teller(opts[:reply_to])

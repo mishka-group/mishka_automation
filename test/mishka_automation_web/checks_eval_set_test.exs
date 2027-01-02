@@ -58,15 +58,41 @@ defmodule MishkaAutomationWeb.ChecksEvalSetTest do
     end
   end
 
-  test "with no example, and on All sites, it is pale and says why", ctx do
+  test "with no example it is pale and says why", ctx do
     view = page(person(ctx, ["admin:dashboard:automation:*"]))
     assert has_element?(view, "[title='No suite has a case to run'] #{@button}[disabled]")
+    assert runs(ctx) == []
+  end
 
+  test "on All sites it asks which site, and runs that one's", ctx do
+    other = %{site: create_site!()}
+    ctx.site |> suite!("probe.search") |> example()
     AdminSite.keep(ctx.master, AdminSite.all())
     view = page(ctx.master)
-    assert has_element?(view, "[title^='Pick a site'] #{@button}[disabled]")
+    view |> element(@button) |> render_click()
+    settled(view)
 
-    assert runs(ctx) == []
+    pick = fn %{site: site} ->
+      view
+      |> element("#checks-eval-set-window [id^='search-select-'][id$='site_id']")
+      |> render_hook("relation_select", %{
+        "filter" => "site_id",
+        "id" => site.id,
+        "label" => site.name
+      })
+
+      view |> form("#checks-eval-set-window form") |> render_submit()
+      settled(view)
+    end
+
+    assert render(pick.(other)) =~ "No suite of this site has a case to run."
+    assert runs(other) == []
+
+    assert ctx |> pick.() |> render() |> unmarked() =~
+             "The eval set of #{ctx.site.name} runs now."
+
+    assert [running] = runs(ctx)
+    Scope.update(running, :stop, ctx.master)
   end
 
   test "who may not start a run sees neither it nor the buttons that make a pack", ctx do

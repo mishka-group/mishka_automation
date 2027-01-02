@@ -51,6 +51,28 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
             columns 2
           end
         end
+
+        group :outside do
+          fields [
+            :writer_day,
+            :known_day,
+            :door_day,
+            :letters,
+            :same_text,
+            :new_account_days,
+            :money_day
+          ]
+
+          ui do
+            columns 2
+            label fn -> dgettext("mishka_gervaz", "Words from outside") end
+
+            description dgettext_noop(
+                          "mishka_gervaz",
+                          "How much somebody outside the site may start in a day. A trigger may have its own numbers."
+                        )
+          end
+        end
       end
 
       fields do
@@ -147,6 +169,95 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
             suffix fn -> dgettext("mishka_gervaz", "days") end
           end
         end
+
+        field :writer_day, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Messages of one writer a day") end
+            placeholder "20"
+            suffix fn -> dgettext("mishka_gervaz", "messages") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "More than this start nothing, and the writer is told to try again tomorrow. 0 is no limit."
+              )
+            end
+          end
+        end
+
+        field :known_day, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Messages of a writer you know, a day") end
+            placeholder "200"
+            suffix fn -> dgettext("mishka_gervaz", "messages") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Each trigger has its own list of them on its card.")
+            end
+          end
+        end
+
+        field :door_day, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Messages through one trigger a day") end
+            placeholder "1000"
+            suffix fn -> dgettext("mishka_gervaz", "messages") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "More than this wait for the next day, or for a person who lets them begin. 0 is no limit."
+              )
+            end
+          end
+        end
+
+        field :letters, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Letters of one message") end
+            placeholder "50000"
+            suffix fn -> dgettext("mishka_gervaz", "letters") end
+            description fn -> dgettext("mishka_gervaz", "A longer one starts nothing.") end
+          end
+        end
+
+        field :same_text, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The same text of one writer, a day") end
+            placeholder "3"
+            suffix fn -> dgettext("mishka_gervaz", "times") end
+          end
+        end
+
+        field :new_account_days, :number do
+          ui do
+            label fn ->
+              dgettext("mishka_gervaz", "A person looks first at accounts younger than")
+            end
+
+            placeholder "0"
+            suffix fn -> dgettext("mishka_gervaz", "days") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Where the site knows the account. 0 asks nobody.")
+            end
+          end
+        end
+
+        field :money_day, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Models may cost one trigger, a day") end
+            placeholder "0"
+            suffix fn -> dgettext("mishka_gervaz", "US dollars") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Then its messages wait for the next day or a person. Runs that had begun end. 0 is no limit."
+              )
+            end
+          end
+        end
       end
 
       hooks do
@@ -163,7 +274,7 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
     defaults [:read]
 
     create :save do
-      description "Saves the site's defaults for triggers: time zone, missed times, signed webhooks, repeated events, starts a minute, how many starts wait and for how long, and how long signals are kept."
+      description "Saves the site's defaults for triggers: time zone, missed times, signed webhooks, repeated events, starts a minute, how many starts wait and for how long, how long signals are kept, and how much somebody outside the site may start in a day."
 
       accept [
         :opened,
@@ -175,7 +286,14 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
         :per_minute,
         :starts_wait_most,
         :starts_wait_hours,
-        :signal_days
+        :signal_days,
+        :writer_day,
+        :known_day,
+        :door_day,
+        :letters,
+        :same_text,
+        :new_account_days,
+        :money_day
       ]
 
       manual MishkaAutomation.Triggers.DefaultsForm.Save
@@ -205,6 +323,13 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
     attribute :starts_wait_most, :string, public?: true
     attribute :starts_wait_hours, :string, public?: true
     attribute :signal_days, :string, public?: true
+    attribute :writer_day, :string, public?: true
+    attribute :known_day, :string, public?: true
+    attribute :door_day, :string, public?: true
+    attribute :letters, :string, public?: true
+    attribute :same_text, :string, public?: true
+    attribute :new_account_days, :string, public?: true
+    attribute :money_day, :string, public?: true
   end
 
   @doc "What the form opens with: the defaults of `site_id`, the numbers as its boxes hold them."
@@ -226,7 +351,7 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
 
   @doc "A default as the form's box holds it."
   @spec shown(term()) :: term()
-  def shown(value) when is_integer(value), do: to_string(value)
+  def shown(value) when is_number(value), do: to_string(value)
   def shown(value), do: value
 end
 

@@ -144,11 +144,12 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
         started_by_kind: :event,
         origin: arguments[:origin],
         touched: arguments[:touched],
+        writer: arguments[:writer],
         depth: arguments[:depth]
       )
 
     case fired do
-      :spill -> queue([trigger], arguments)
+      :spill -> queue([trigger], Map.put(arguments, :counted, true))
       _fired -> :ok
     end
   end
@@ -188,7 +189,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
     action_arguments =
       arguments
-      |> Map.take([:event_id, :payload, :depth, :once, :origin, :touched])
+      |> Map.take([:event_id, :payload, :depth, :once, :origin, :touched, :writer, :counted])
       |> Map.reject(fn {_name, value} -> value in [nil, []] end)
 
     Enum.each(room, &AshOban.run_trigger(&1, :hear, action_arguments: action_arguments))

@@ -151,13 +151,16 @@ defmodule MishkaAutomationWeb.ChecksNeedsTest do
       assert has_element?(view, "[data-testid=check-finding]", "Image has no alt text")
     end
 
-    test "a master on All sites is told of every site's findings, and of no check", ctx do
+    test "a master on All sites is told of every site's findings and checks", ctx do
       found!(ctx)
       limits!(never_asked: 1)
       AdminSite.keep(ctx.master, AdminSite.all())
       view = page(ctx.master_conn, tab: "findings")
       assert has_element?(view, need("findings"))
-      refute has_element?(view, need("checks"))
+      assert has_element?(view, need("checks"))
+
+      view = page(ctx.master_conn)
+      assert has_element?(view, "[data-testid=checks-care-site]", ctx.site.name)
     end
 
     test "who may not read findings or change a check is not asked to", ctx do
@@ -259,7 +262,7 @@ defmodule MishkaAutomationWeb.ChecksNeedsTest do
       view = page(view, pack: "content", check: "text.links")
       refute has_element?(view, "[data-testid=checks-check-set-note]")
 
-      send(view.pid, {:check_set, "content", "text.links", "note"})
+      send(view.pid, {:check_set, {ctx.site.id, "content"}, "text.links", "note"})
       refute view |> settled() |> has_element?("[data-role=admin-question]")
       assert %{set: nil} = check(ctx, "text.links")
     end

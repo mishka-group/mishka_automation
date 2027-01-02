@@ -29,6 +29,7 @@ defmodule MishkaAutomation.Learning.LessonPlaces do
 
   alias MishkaAutomation.Coding.Machines.Open
   alias MishkaAutomation.Coding.Step.Session
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Knowledge.{Share, StepNotes}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, KnowledgeShareRequest, Plugins}
   alias MishkaAutomation.{Project, Workflow}
@@ -87,14 +88,21 @@ defmodule MishkaAutomation.Learning.LessonPlaces do
 
   @doc "The site's own memory, where a lesson for the whole site is kept. One query."
   @spec site_memory_id(String.t()) :: String.t() | nil
-  def site_memory_id(site_id) do
+  def site_memory_id(site_id), do: site_memories([site_id])[site_id]
+
+  @doc "The own memory of each site of `site_ids`, by the site. One query, none for no site."
+  @spec site_memories([String.t()]) :: %{optional(String.t()) => String.t()}
+  def site_memories([]), do: %{}
+
+  def site_memories(site_ids) do
     KnowledgeMemory
-    |> Ash.Query.filter(kind == :shared)
-    |> Ash.Query.select([:id])
-    |> Ash.Query.sort(inserted_at: :asc)
-    |> Ash.Query.limit(1)
-    |> Ash.read!(tenant: site_id, authorize?: false)
-    |> Enum.find_value(& &1.id)
+    |> Reads.every_site()
+    |> Ash.Query.filter(kind == :shared and site_id in ^site_ids)
+    |> Ash.Query.distinct(:site_id)
+    |> Ash.Query.distinct_sort(inserted_at: :asc)
+    |> Ash.Query.select([:id, :site_id])
+    |> Ash.read!(authorize?: false)
+    |> Map.new(&{&1.site_id, &1.id})
   end
 
   defp shaped([], _note), do: []

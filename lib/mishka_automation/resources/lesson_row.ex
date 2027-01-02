@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.LessonRow do
   @moduledoc """
   The rows of the Lessons section of Checks and learning (#338): the lessons of one tab
-  (`MishkaAutomation.Learning.Lessons.tabs/0`, the table's `tab` filter) on the reader's site, kept to
-  what its other filters say (`MishkaAutomation.Learning.LessonPick`), ten at a
+  (`MishkaAutomation.Learning.Lessons.tabs/0`, the table's `tab` filter) on the reader's site, or on every site for a
+  master on All sites, kept to what its other filters say (`MishkaAutomation.Learning.LessonPick`), ten at a
   time, each as `MishkaAutomation.Learning.Lessons.rows/3` shapes it (`lesson`).
 
   It keeps nothing: its read (`Ash.DataLayer.Simple`) hands the data layer the rows of the page it
@@ -110,7 +110,7 @@ defmodule MishkaAutomation.LessonRow do
 
   actions do
     read :read do
-      description "The lessons of one tab of Checks and learning on the actor's site, the newest first: three reads a page."
+      description "The lessons of one tab of Checks and learning on the actor's site, or on every site for a master on All sites, the newest first: three reads a page."
       primary? true
 
       argument :tab, :atom do
@@ -158,10 +158,10 @@ defmodule MishkaAutomation.LessonRow do
   @doc """
   Reads the rows of the page `query` asks for as `actor`, and hands them to the data layer as a list
   that starts at that page. One row more than the page tells whether another follows, and `place`
-  keeps the order they were read in. On All sites, or with nobody, there is none.
+  keeps the order they were read in. With nobody there is none.
   """
   @spec read_page(Ash.Query.t(), map() | nil) :: Ash.Query.t()
-  def read_page(query, %{site_id: site_id} = actor) when is_binary(site_id) do
+  def read_page(query, %{} = actor) do
     page = query.page || []
     tab = Ash.Query.get_argument(query, :tab)
 

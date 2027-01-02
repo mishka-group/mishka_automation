@@ -601,7 +601,8 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
           {:retire, {ctx.lesson.id, "Old."}, "Nothing was changed"},
           {:back, ctx.lesson.id, "Nothing was changed"}
         ] do
-      send(elsewhere.pid, {:gervaz_toast, :ok, "Done.", undo: {:checks_lesson, step, id}})
+      undo = {:checks_lesson, step, id, ctx.site.id}
+      send(elsewhere.pid, {:gervaz_toast, :ok, "Done.", undo: undo})
       undo(elsewhere)
       assert render(elsewhere) =~ said
       assert %{state: :needs_approval} = again(ctx)
@@ -721,13 +722,15 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
              ]
     end
 
-    test "a master on All sites is asked to pick one", ctx do
-      assert ctx.master_conn |> open() |> has_element?("[data-testid=lessons-open]", @text)
+    test "a master on All sites reads it with its site", ctx do
+      view = open(ctx.master_conn)
+      assert has_element?(view, "[data-testid=lessons-open]", @text)
+      refute has_element?(view, "[data-testid=lessons-site]")
 
       AdminSite.keep(ctx.master, AdminSite.all())
       view = ctx.master |> as() |> open()
-      assert has_element?(view, "[data-testid=checks-pick-site]")
-      refute has_element?(view, "[data-testid=lessons-row]")
+      assert has_element?(view, "[data-testid=lessons-open]", @text)
+      assert has_element?(view, "[data-testid=lessons-site]", ctx.site.name)
     end
   end
 

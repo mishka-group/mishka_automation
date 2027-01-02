@@ -156,6 +156,7 @@ defmodule MishkaAutomation.Memory.Run do
       origin: origin,
       deadline: state.ctx.deadline,
       started_by_kind: state.ctx[:started_by_kind],
+      trigger_id: state.ctx[:trigger_id],
       group_budgets: step.step["group_budgets"],
       spends_as: state.spends_as,
       sample_every: state.plan.memory.sample_every,

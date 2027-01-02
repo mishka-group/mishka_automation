@@ -28,6 +28,10 @@
 - **Agents**: `Checks.Agent` with its body `Resources.Actions.ChecksAgent`, the tools in `Hooks.HubTools`, the group in
   `Hooks.HubGroups`. `Knowledge.Lesson.suggest/3` keeps a proposal, with the repository the step's coding task
   worked on. `lessons.active` answers what `Learning.Lessons.in_reach/2` reads, as a run gets it.
+- **Every site at once**: `Evals.EverySite` says on how many sites a pack is on and how each has it, and names the
+  checks that need a look on any. `Checks.PackSites` draws the row a site. `Scope.at/2` says who a master is on a
+  record's own site, `everywhere/1` who reads one by its address; a section never sends the page's actor to a record of
+  another site. The reads are the same number for any number of sites, which a test holds.
 - **Files for agents**: `CHANGELOG.md`, `GLOSSARY.md`, `docs/mcp-hub.md`, `docs/knowledge.md`, `docs/testing-plugins.md`, `docs/INDEX.md`, guide 11's text and ADR 0102 and 0103
   updated. `TODO.md`, `usage-rules/` and `FRICTION.md` not needed.
 - **Next**: the rest of #420, and new pictures for guide 11.

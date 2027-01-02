@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Arrivals do
       whatever is over a limit waits for that one, and no writer's card opens.
     * The person's answer goes to `take/2`, which hands on what was held, so it is checked all the same, or
       closes it.
+    * A row keeps its writer as a hash of the site (`MishkaAutomation.Guard.Limits.writer/2`). The name
+      stands on the card alone.
 
   Runs of one workflow that come at the same moment are counted one after the other: each holds a lock of
   the workflow until its row is there. `count/3` is five queries for a new thing and one more to tell an
@@ -31,6 +33,7 @@ defmodule MishkaAutomation.Arrivals do
   require Ash.Query
 
   alias MishkaAutomation.{Arrival, SiteClock, Wait}
+  alias MishkaAutomation.Guard.Limits
 
   @counted [:mishka_cms, :automation_arrival, :counted]
   @going [:held, :queued, :running, :waiting]
@@ -60,6 +63,8 @@ defmodule MishkaAutomation.Arrivals do
   @spec count(place(), thing(), %{writer: pos_integer(), place: pos_integer()}) ::
           {:ok, {Arrival.t(), non_neg_integer()}} | {:error, term()}
   def count(at, thing, limits) do
+    thing = Map.update!(thing, :writer, &Limits.writer(at.site_id, &1))
+
     Ash.transact(Arrival, fn ->
       lock(at.workflow_id)
 

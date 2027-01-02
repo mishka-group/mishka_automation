@@ -15,16 +15,17 @@ defmodule MishkaAutomationWeb.Checks.Numbers do
       which need a look (`MishkaAutomation.Evals.CheckHealth`);
     * `spend`: what all of them cost and caught in those days (`MishkaAutomation.Evals.CheckSpend`).
 
-  One the person may not read, or that is one site's own while every site is shown, is nil.
+  One the person may not read is nil. For a master who shows every site they are of all of them: `month` of
+  the checks plugins bring, and each of `care` and `ready` with its `site_id`.
 
-  Queries: one for the findings, one for the lessons and two for the prompts, whenever something moves;
-  and eight for the checks (the packs, their last results, the month, what it cost), once a minute at most, or when a
-  pack changed.
+  Queries, whatever the number of sites: one for the findings, one for the lessons and two for the prompts,
+  whenever something moves; and seven for the checks of a site (its packs, their last results, the month, what
+  it cost), ten for those of every site, once a minute at most, or when a pack changed.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Evals.{CheckHealth, CheckSpend, PackGates, Packs}
+  alias MishkaAutomation.Evals.{CheckHealth, CheckSpend, EverySite, PackGates, Packs}
   alias MishkaAutomation.Evals.Findings, as: FindingRows
   alias MishkaAutomation.Learning.{Lessons, Shadow}
   alias MishkaAutomationWeb.Checks.Findings
@@ -37,7 +38,7 @@ defmodule MishkaAutomationWeb.Checks.Numbers do
           ready: [map()] | nil,
           checks: non_neg_integer() | nil,
           month: %{CheckHealth.key() => CheckHealth.numbers()} | nil,
-          care: [CheckHealth.care()] | nil,
+          care: [EverySite.care()] | nil,
           spend: CheckSpend.t() | nil
         }
 
@@ -47,8 +48,8 @@ defmodule MishkaAutomationWeb.Checks.Numbers do
     fn ->
       moving = %{
         findings: if(Findings.reads?(actor), do: FindingRows.counts(actor, site_id)),
-        lessons: if(site_id && Lessons.may_read?(actor), do: Lessons.counts(actor)),
-        ready: if(site_id && prompts?(actor), do: Shadow.ready(actor))
+        lessons: if(Lessons.may_read?(actor), do: Lessons.counts(actor)),
+        ready: if(prompts?(actor), do: Shadow.ready(actor))
       }
 
       if checks?, do: Map.merge(moving, checks(site_id)), else: moving
@@ -61,21 +62,34 @@ defmodule MishkaAutomationWeb.Checks.Numbers do
         permissions: SidebarMenu.permissions("automation.workflows")
       )
 
-  defp checks(nil), do: %{checks: nil, month: nil, care: nil, spend: nil}
+  defp checks(nil) do
+    packs = Packs.shipped()
+
+    %{
+      checks: many(packs) + EverySite.added(),
+      month: CheckHealth.month(packs, nil),
+      care: EverySite.care(),
+      spend: CheckSpend.month(nil)
+    }
+  end
 
   defp checks(site_id) do
     packs = Packs.all(site_id)
     last = packs |> Enum.map(& &1.key) |> PackGates.last(site_id)
+    packs |> of_packs(last, site_id) |> Map.put(:spend, CheckSpend.month(site_id))
+  end
+
+  @doc "The numbers of `packs` of the site `site_id` alone, `last` what their newest gates said (`MishkaAutomation.Evals.PackGates`). Two queries."
+  @spec of_packs([Packs.t()], %{String.t() => PackGates.t()}, String.t()) :: map()
+  def of_packs(packs, last, site_id) do
     month = CheckHealth.month(packs, site_id)
     unsteady = Map.new(last, fn {key, %{unsteady: names}} -> {key, names} end)
+    care = CheckHealth.care(packs, month, unsteady)
 
-    %{
-      checks: Enum.reduce(packs, 0, &(&2 + length(&1.checks))),
-      month: month,
-      care: CheckHealth.care(packs, month, unsteady),
-      spend: CheckSpend.month(site_id)
-    }
+    %{checks: many(packs), month: month, care: Enum.map(care, &Map.put(&1, :site_id, site_id))}
   end
+
+  defp many(packs), do: Enum.sum_by(packs, &length(&1.checks))
 
   @doc "What stands beside the word of a tab of the page, or nil: how many checks, and what waits in the others."
   @spec of_tab(t() | nil, String.t()) :: String.t() | pos_integer() | nil

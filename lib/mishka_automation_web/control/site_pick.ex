@@ -4,7 +4,8 @@
 
 defmodule MishkaAutomationWeb.Control.SitePick do
   @moduledoc """
-  The live map's site pick, for a master: gervaz's combobox (`search_select/1` of
+  A page's site pick, for a master: the live map's, and with `told` the Site filter of a page that is
+  more than one table (Knowledge). It is gervaz's combobox (`search_select/1` of
   `MishkaAutomationWeb.UIAdapter`, the piece the log's site filter is drawn with), so a master with
   many sites searches them as they type and reads them a page at a time, instead of one long
   select.
@@ -19,6 +20,11 @@ defmodule MishkaAutomationWeb.Control.SitePick do
   (`MishkaCmsCore.Accounts.AdminSite.keep/2`): the page opens again on the Control room for that
   site, or for every site on "All sites". A pick `AdminSite` refuses (a site admin, a site that is
   gone) changes nothing.
+
+  With `told` the pick keeps nothing: the LiveView is sent `{:site_picked, site_id}`, nil for every
+  site, and narrows what it shows. `testid` names the pick on that page. A window that needs one site, such
+  as a tool's Try it, hands its own component as `told: {module, id}`, which is sent the pick as its
+  `site_picked`, and `every_site: false`, which leaves "All sites" out.
 
   The combobox's pushes (`relation_focus`, `relation_search`, `relation_load_more`,
   `relation_select`, `relation_close_dropdown`) come here.
@@ -45,7 +51,12 @@ defmodule MishkaAutomationWeb.Control.SitePick do
 
   @impl true
   def mount(socket) do
-    {:ok, assign(socket, open?: false, search: "", options: [], more?: false, loaded: 0)}
+    new_socket =
+      socket
+      |> assign(open?: false, search: "", options: [], more?: false, loaded: 0)
+      |> assign(told: false, every_site: true, testid: "control-pick-site")
+
+    {:ok, new_socket}
   end
 
   @impl true
@@ -82,6 +93,18 @@ defmodule MishkaAutomationWeb.Control.SitePick do
   def handle_event("relation_select", %{"id" => chosen}, %{assigns: %{chosen: chosen}} = socket),
     do: {:noreply, closed(socket)}
 
+  def handle_event("relation_select", %{"id" => site}, %{assigns: %{told: true}} = socket)
+      when is_binary(site) do
+    send(self(), {:site_picked, if(site != AdminSite.all(), do: site)})
+    {:noreply, closed(socket)}
+  end
+
+  def handle_event("relation_select", %{"id" => site}, %{assigns: %{told: {module, id}}} = socket)
+      when is_binary(site) do
+    with {:ok, _site} <- SiteState.get(site), do: send_update(module, id: id, site_picked: site)
+    {:noreply, closed(socket)}
+  end
+
   def handle_event("relation_select", %{"id" => site}, socket) when is_binary(site) do
     new_socket =
       case AdminSite.keep(socket.assigns.current_user, site) do
@@ -107,7 +130,7 @@ defmodule MishkaAutomationWeb.Control.SitePick do
 
     options =
       case {offset, term} do
-        {0, ""} -> [all() | found]
+        {0, ""} -> if socket.assigns.every_site, do: [all() | found], else: found
         {0, _typed} -> found
         _next -> socket.assigns.options ++ found
       end
@@ -122,6 +145,7 @@ defmodule MishkaAutomationWeb.Control.SitePick do
 
   defp all, do: {Page.all_sites(), AdminSite.all()}
 
+  defp picked(nil), do: []
   defp picked("all"), do: [all()]
 
   defp picked(site_id) do
@@ -143,7 +167,7 @@ defmodule MishkaAutomationWeb.Control.SitePick do
       options: assigns.options,
       value: assigns.chosen,
       selected_options: picked(assigns.chosen),
-      placeholder: Page.all_sites(),
+      placeholder: if(assigns.every_site, do: Page.all_sites(), else: gettext("Pick a site")),
       search: true,
       class: @field,
       has_more?: assigns.more?,
@@ -162,7 +186,7 @@ defmodule MishkaAutomationWeb.Control.SitePick do
       id={@id}
       class="w-[190px] max-[640px]:w-full"
       aria-label={gettext("Site")}
-      data-testid="control-pick-site"
+      data-testid={@testid}
     >
       {UIAdapter.search_select(@picker)}
     </div>

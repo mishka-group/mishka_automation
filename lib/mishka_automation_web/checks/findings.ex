@@ -22,8 +22,9 @@ defmodule MishkaAutomationWeb.Checks.Findings do
     * `finding` (its id): the one whose drawer is open. A press puts it there, and the address opens it
       again, whatever became of it.
 
-  On New with no chip a line says how many new ones keep how many runs from going on. A master on All
-  sites sees every site's, each with its site.
+  On New with no chip a line says how many new ones keep how many runs from going on. A master who shows
+  every site sees every site's, each with its site; one that is opened by its address opens for a master
+  whatever site is picked, and what is done to it is done on its own site.
 
   The counts are of what the list is kept to. They are read off the paint, one query, again when a
   finding moves or the list is kept to something else; the rows follow by themselves. One query more asks
@@ -44,8 +45,8 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   require Ash.Query
 
   alias MishkaAutomation.Evals.Candidates
+  alias MishkaAutomation.Evals.{EverySite, Packs}
   alias MishkaAutomation.Evals.Findings, as: FindingRows
-  alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.{Finding, People, Run, Scope, StepCheck, Topics, Workflow}
   alias MishkaAutomationWeb.Checks.{Find, FindingDrawer, FormWindow, Section, Words}
   alias MishkaAutomationWeb.{Components, Routes}
@@ -184,8 +185,7 @@ defmodule MishkaAutomationWeb.Checks.Findings do
 
   defp pack_name(key, site_id), do: named_pack(packs([key], site_id), key)
 
-  # A pack made by hand is one site's, so on All sites only those of plugins are known.
-  defp packs(keys, nil), do: Packs.brought(keys)
+  defp packs(keys, nil), do: EverySite.fetch(keys)
   defp packs(keys, site_id), do: Packs.fetch(keys, site_id)
 
   defp named_pack(packs, key), do: packs[key] && packs[key].name
@@ -273,7 +273,7 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   defp heard(socket, {:moved, :all}), do: socket |> refresh(now: true) |> again()
 
   defp heard(%{assigns: %{context: %{site_id: site_id}}} = socket, {:moved, topics}) do
-    case is_nil(site_id) or Section.moved?(topics, topics(site_id)) do
+    case Section.moved?(topics, &topics/1, site_id) do
       true -> socket |> refresh() |> again()
       false -> socket
     end
@@ -307,13 +307,16 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   defp again(%{assigns: %{open: nil}} = socket), do: socket
   defp again(%{assigns: %{open: id}} = socket), do: finding(socket, id)
 
-  defp finding(%{assigns: %{context: %{actor: actor, site_id: site_id}}} = socket, id),
-    do:
-      MishkaGervaz.Messages.start_async(socket, :finding, fn -> {id, one(id, actor, site_id)} end)
+  defp finding(%{assigns: %{context: %{actor: actor}}} = socket, id),
+    do: MishkaGervaz.Messages.start_async(socket, :finding, fn -> {id, one(id, actor)} end)
 
-  defp one(id, actor, site_id) do
+  # Of any site for a master, whatever site is picked.
+  defp one(id, actor) do
+    actor = Scope.everywhere(actor)
+    opts = Scope.opts(actor, actor.site_id)
+
     Finding
-    |> Ash.Query.for_read(Scope.action(actor, :rows), %{seen: :any}, Scope.opts(actor, site_id))
+    |> Ash.Query.for_read(Scope.action(actor, :rows), %{seen: :any}, opts)
     |> Ash.Query.filter(id == ^id)
     |> Ash.Query.load(asked_by: [:name, :email])
     |> Ash.read_one!()
@@ -321,10 +324,18 @@ defmodule MishkaAutomationWeb.Checks.Findings do
     |> exampled(actor)
   end
 
+  # Who the person is on the finding's own site.
+  defp there(%{site_id: site_id}, actor), do: Scope.at(actor, site_id)
+
   defp exampled(nil, _actor), do: nil
 
   defp exampled(finding, actor),
-    do: Ash.Resource.put_metadata(finding, :example, Candidates.about(finding, actor))
+    do:
+      Ash.Resource.put_metadata(
+        finding,
+        :example,
+        Candidates.about(finding, there(finding, actor))
+      )
 
   # Who called it known and who asked, as the reader may name them.
   defp named(nil, _actor), do: nil
@@ -337,7 +348,7 @@ defmodule MishkaAutomationWeb.Checks.Findings do
 
   defp changed(%{assigns: %{context: %{actor: actor}}} = socket, id, action, params) do
     with %Finding{} = finding <- held(socket, id),
-         {:ok, done} <- Scope.update(finding, action, params, actor) do
+         {:ok, done} <- Scope.update(finding, action, params, there(finding, actor)) do
       said(action, finding, done)
     else
       nil -> Toast.send_toast(:error, gettext("This finding is not there any more."))
@@ -350,8 +361,7 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   # The one the drawer shows, or, for an Undo after it closed, read again.
   defp held(%{assigns: %{finding: %{id: id} = finding}}, id), do: finding
 
-  defp held(%{assigns: %{context: %{actor: actor, site_id: site_id}}}, id),
-    do: one(id, actor, site_id)
+  defp held(%{assigns: %{context: %{actor: actor}}}, id), do: one(id, actor)
 
   defp said(:know, finding, done),
     do:
@@ -423,7 +433,7 @@ defmodule MishkaAutomationWeb.Checks.Findings do
     do: {:noreply, Section.ask(socket, FindingDrawer.ask(), "finding_ask", %{"id" => finding.id})}
 
   def handle_event("example", _params, %{assigns: %{finding: %{} = finding}} = socket) do
-    case Candidates.of_finding(finding, socket.assigns.context.actor) do
+    case Candidates.of_finding(finding, there(finding, socket.assigns.context.actor)) do
       {:ok, suite} ->
         Toast.send_toast(
           :ok,
@@ -610,7 +620,7 @@ defmodule MishkaAutomationWeb.Checks.Findings do
         <div :if={@may? and @checked? != false and is_nil(@nothing)} class="mt-3">
           <.live_component
             module={Table}
-            id="check-findings"
+            id={Section.of(@context, "check-findings")}
             resource={Finding}
             current_user={@context.actor}
             url_state={filters(@view, kept(%{assigns: assigns}))}
@@ -699,7 +709,9 @@ defmodule MishkaAutomationWeb.Checks.Findings do
         }
   end
 
-  defp may_mark?(%Finding{} = finding, actor), do: Scope.may?(finding, :block_again, actor)
+  defp may_mark?(%Finding{} = finding, actor),
+    do: Scope.may?(finding, :block_again, there(finding, actor))
+
   defp may_mark?(_none, _actor), do: false
 
   attr(:counts, :map, required: true)

@@ -30,6 +30,7 @@ defmodule MishkaAutomation.Learning.Trial do
 
   alias MishkaAutomation.{EvalRun, Evals, EvalSuite, KnowledgeNote}
   alias MishkaAutomation.Evals.{OnModel, Sentences}
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Hub.Error.Raised
 
   @why "lesson"
@@ -123,16 +124,18 @@ defmodule MishkaAutomation.Learning.Trial do
     |> Ash.read_one!(tenant: site_id, authorize?: false)
   end
 
-  @doc "What the newest trial of each lesson of `ids` found, by the lesson's id. One read, none for no lesson."
-  @spec of([String.t()], String.t()) :: %{optional(String.t()) => found()}
+  @doc "What the newest trial of each lesson of `ids` found, by the lesson's id, on the site `site_id`, or on any for none. One read, none for no lesson."
+  @spec of([String.t()], String.t() | nil) :: %{optional(String.t()) => found()}
   def of([], _site_id), do: %{}
 
   def of(ids, site_id) do
-    EvalRun
+    {runs, opts} = Reads.system(EvalRun, site_id, :everywhere)
+
+    runs
     |> Ash.Query.filter(why == @why and fragment("?->'lesson'->>'note_id'", asked_for) in ^ids)
     |> Ash.Query.select([:id, :suite_id, :state, :report, :asked_for, :left_out, :cost])
     |> Ash.Query.sort(started_at: :asc)
-    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> Ash.read!(opts)
     |> Map.new(
       &{&1.asked_for["lesson"]["note_id"],
        %{

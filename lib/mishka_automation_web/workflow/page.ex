@@ -937,7 +937,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       ) do
     %{
       kind: :held,
-      title: gettext("Run {$number} waits its turn", number: Words.number(run)),
+      title: held_title(run),
       text: RunParts.held_text(%{run | workflow: workflow}),
       run: run
     }
@@ -1024,6 +1024,11 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   def banner(_workflow, _viewer), do: %{kind: :none}
+
+  defp held_title(%{held_for: :guard} = run),
+    do: gettext("Run {$number} waits at a limit on words from outside", number: Words.number(run))
+
+  defp held_title(run), do: gettext("Run {$number} waits its turn", number: Words.number(run))
 
   @doc """
   The lines of a draft's list that never stop a publish: its eval cases, a check on each AI step and a

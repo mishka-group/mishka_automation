@@ -10,6 +10,18 @@
   says so on the arrow, and publishing warns when a later step reads a way that may not have finished (#453). An arrow is
   made one in its menu, under "Pipe kind"; the builder's other controls for it follow.
 - A group inside a branch reads what the steps of its branch answered before it, as the steps after it always did.
+- Words from outside have limits of a day (#392). A webhook, a form, a comment and any other event of the site count what
+  comes, for each writer and for the door, before a run starts and before any model is asked. Each limit is a setting of the trigger
+  ("Limits" on the Triggers tab), and an empty one follows the site (Settings, trigger defaults, "Words from outside").
+  - Too long, the same text again, or over the writer's number: nothing starts. A webhook answers 429 with one sentence and
+    when to come again.
+  - Over the door's number, its money, a new account, or held by a plugin: the run waits, with why and until when on its
+    page. One card a day asks for all of them, "Let it begin" lets one go, and the next day the others begin by themselves.
+  - Known writers of a door have more room. They are people of the site, or names a signed webhook brings. Their words
+    still count as from outside.
+  - A plugin on `automation:guard:check` may hold a message. One that fails holds it too.
+  - Host migration: two tables, four columns of runs, one of usage and one of triggers.
+- What came over a day's limit of "Read a new issue" keeps its writer as a hash. The name stands on the card alone.
 - A decision's card tells a text with HTML in words only when the HTML parser, asked to write what it read, writes the very
   same text. Any other text is shown as it is written.
 - A text from outside that is no HTML reaches a model as it was typed: `Map<K, V>`, `x <y`, an address in `<...>`, a block of
@@ -34,6 +46,10 @@
 - People are named by their name in every people picker and filter: two of one name on a site are "Name" and
   "Name (2)", and a master also reads where another of the name is. The search still finds a person by address.
 - People: the Project box lists the projects a person may see.
+- People and a person's page name only the projects the reader may see, and say how many more there are.
+- The hub's "Who uses it", the top bar's search and "Ask to raise" name people as the pickers do; the top
+  bar's search writes an address only for who may manage people.
+- A people picker reads the names of its page in one read, fast on a site with very many accounts.
 - "Run now" of a paused workflow says before the press that it starts nothing, with "Turn it on" for who may, and the
   box of a refused save is small and stands apart from the fields, in every form.
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
@@ -95,6 +111,10 @@
     to be read, and what evals cost this month. A judge's rule that only warns leads to where more answers are marked.
   - An example of a workflow that fails leads to what could fix it: the lessons of the step, its prompt versions and what
     its checks found.
+  - A master on All sites sees every site's packs, checks, findings, lessons, prompts and judges there, each with the name of
+    its site, and "Show" beside the tabs keeps them to one. A pack a plugin brings is one card that says on how many sites
+    it is on and opens to one row a site with its own switch. What is pressed on a row is done on its own site, and New
+    pack, New check and "Run the eval set" ask which site. A link to one record opens it whatever site is picked.
   - An agent reads the checks over the MCP hub: `checks.packs`, `checks.findings`, `checks.finding`, `checks.week`,
     `lessons.active` (what a step, a workflow, a repository or a project reads now) and `lessons.read`, in the new group `checks`. With `lessons.propose` it proposes a lesson, which waits for a person. Approving
     a lesson, marking a finding as known and weakening a check stay a person's.
