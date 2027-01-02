@@ -40,6 +40,7 @@ defmodule MishkaAutomation.Signal do
     fragments: [MishkaAutomation.Resources.Fragments.SignalTrim]
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @outcomes [:started, :queued, :repeated, :skipped, :refused, :failed]
 
@@ -122,6 +123,24 @@ defmodule MishkaAutomation.Signal do
 
       prepare build(sort: [inserted_at: :desc, id: :desc])
       pagination keyset?: true, default_limit: 30, required?: false
+    end
+
+    read :master_log do
+      description "Every site's signals, newest first, as log reads one site's: a master on All sites."
+      multitenancy :bypass
+      argument :shown, :atom, default: :all, constraints: [one_of: [:all, :started, :nothing]]
+      argument :kind, :string
+
+      filter expr(
+               (^arg(:shown) == :all or
+                  (^arg(:shown) == :started and outcome in [:started, :queued]) or
+                  (^arg(:shown) == :nothing and outcome not in [:started, :queued])) and
+                 (is_nil(^arg(:kind)) or kind == ^arg(:kind))
+             )
+
+      prepare build(sort: [id: :desc])
+      pagination keyset?: true, default_limit: 30, required?: false
+      validate {TenantContext, require_master: true}
     end
   end
 

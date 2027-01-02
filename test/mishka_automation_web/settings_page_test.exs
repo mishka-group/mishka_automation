@@ -906,16 +906,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert has_element?(view, "[data-testid=settings-site-picker] [role=combobox]")
     end
 
-    test "a master on All sites is told to pick a site in the top bar for a site's signals, and an empty Connections list says how to add one",
-         ctx do
-      triggers = open(ctx.conn, @path <> "?section=triggers")
-
-      assert has_element?(
-               triggers,
-               "[data-testid=settings-signals-empty]",
-               "Pick a site in the top bar to see its signals."
-             )
-
+    test "on All sites an empty Connections list says how to add one", ctx do
       connections = open(ctx.conn, @path <> "?section=connections")
       render_async(connections)
 

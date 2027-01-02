@@ -15,8 +15,10 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
 
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaAutomation.Signal
   alias MishkaAutomation.Triggers.Defaults
   alias MishkaAutomation.Triggers.TriggerForm
+  alias MishkaCmsCore.Accounts.AdminSite
 
   @path "/admin/dashboard/automation/settings?section=triggers"
   @engine %{private: %{ash_oban?: true}}
@@ -138,6 +140,67 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
              "[data-testid=settings-signal-open-workflow]",
              words("Nightly check")
            )
+  end
+
+  describe "the signals of every site" do
+    setup do
+      other =
+        live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 3 * * *"}},
+          site: automation_site(%{}).site
+        )
+
+      [row] =
+        MishkaAutomation.list_triggers!(other.workflow.id,
+          actor: other.admin,
+          tenant: other.site.id
+        )
+
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      AdminSite.keep(master, AdminSite.all())
+
+      %{other: other, other_row: row, master: log_in(build_conn_for_host(), master)}
+    end
+
+    test "a master on All sites reads them as they arrive, each with its site, and opens one",
+         ctx do
+      {:ok, _signal} = fire(ctx.row, %{event_id: "one"})
+      view = open(%{conn: ctx.master})
+      assert has_element?(view, "[data-testid=settings-signal-site]", ctx.site.name)
+      refute has_element?(view, "[data-testid=settings-signal-site]", ctx.other.site.name)
+
+      {:ok, theirs} = fire(ctx.other_row, %{event_id: "two"})
+      settled(view)
+      assert has_element?(view, "[data-testid=settings-signal-site]", ctx.other.site.name)
+      assert has_element?(view, "[data-testid=settings-signals-today]", words("2 today"))
+
+      view
+      |> element("[data-testid=settings-signal-line][phx-value-id='#{theirs.id}']")
+      |> render_click()
+
+      assert has_element?(view, "[data-testid=settings-signal-drawer]", ctx.other.site.name)
+    end
+
+    test "a site admin hears and opens none of another site's", ctx do
+      view = open(ctx)
+      {:ok, theirs} = fire(ctx.other_row, %{event_id: "two"})
+      settled(view)
+      refute has_element?(view, "[data-testid=settings-signal-line]")
+      refute has_element?(view, "[data-testid=settings-signal-site]")
+
+      view
+      |> with_target("[data-testid=settings-triggers]")
+      |> render_click("line", %{"id" => theirs.id})
+
+      refute has_element?(view, "[data-testid=settings-signal-drawer]")
+    end
+
+    test "every site's log is a master's alone", ctx do
+      {:ok, _signal} = fire(ctx.other_row, %{event_id: "two"})
+      query = Ash.Query.for_read(Signal, :master_log, %{}, actor: ctx.admin)
+
+      for tenant <- [nil, ctx.site.id, ctx.other.site.id],
+          do: assert({:error, _refused} = Ash.read(query, tenant: tenant))
+    end
   end
 
   test "a past signal keeps the name its trigger had when it arrived", ctx do

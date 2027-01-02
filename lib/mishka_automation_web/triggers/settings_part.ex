@@ -23,7 +23,8 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
       ("webhook · A signed webhook · Check invoices"), the read loading the two names. A line opens a drawer with where it came from, when, its id, the
       trigger, the result, the note, what arrived and "Open the workflow".
 
-  On All sites the log asks for a site, since signals belong to one. The drawers and the window
+  On All sites a master reads the signals of every site, each with its site (`MishkaAutomation.Signal :master_log`), and
+  the day is the master site's. The drawers and the window
   are the Settings page's (`{:settings_window, :open | :close, id}`), so its Escape, backdrop and
   "Discard your changes?" apply.
   """
@@ -33,13 +34,13 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Plugins, Signal, Topics, Trigger}
-  alias MishkaAutomation.SiteClock
+  alias MishkaAutomation.{Plugins, Signal, SiteClock, Topics, Trigger, Workflow}
   alias MishkaAutomation.Triggers.DefaultsForm
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Triggers.Words
   alias MishkaCmsCore.Localized
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
 
@@ -47,7 +48,6 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   @kind_drawer "settings-trigger-kind"
   @line_drawer "settings-signal"
   @defaults_window "settings-trigger-defaults"
-  @line_load [workflow: [:name], trigger: [:title]]
   @lines 11
 
   @impl true
@@ -87,20 +87,14 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   defp first_read(socket), do: socket
 
   defp follow(socket) do
-    site_id = site(socket)
+    topics = socket |> site() |> Topics.signals()
 
-    case {site_id, socket.assigns.followed, connected?(socket)} do
-      {nil, _followed, _connected} ->
-        socket
+    case {socket.assigns.followed, connected?(socket)} do
+      {nil, true} ->
+        Enum.each(topics, &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+        assign(socket, :followed, topics)
 
-      {^site_id, ^site_id, _connected} ->
-        socket
-
-      {site_id, _other, true} ->
-        Enum.each(Topics.signals(site_id), &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
-        assign(socket, :followed, site_id)
-
-      _not_yet ->
+      _followed_or_not_yet ->
         socket
     end
   end
@@ -153,38 +147,61 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
     counts
   end
 
-  defp signals(socket) do
-    case site(socket) do
-      nil ->
-        assign(socket, signals: [], today: 0, held?: false, held: 0)
+  defp signals(%{assigns: %{context: %{actor: actor}, shown: shown}} = socket) do
+    site_id = site(socket)
 
-      site_id ->
-        actor = socket.assigns.context.actor
-
-        assign(socket,
-          signals: log(site_id, actor, socket.assigns.shown, nil, @lines),
-          today: today(site_id, actor),
-          held?: false,
-          held: 0
-        )
-    end
+    assign(socket,
+      signals: log(site_id, actor, shown, nil, @lines),
+      today: today(site_id, actor),
+      held?: false,
+      held: 0
+    )
   end
 
   defp log(site_id, actor, shown, kind, limit) do
-    Signal
-    |> Ash.Query.for_read(:log, %{shown: shown, kind: kind})
-    |> Ash.Query.load(@line_load)
+    site_id
+    |> reading(actor, %{shown: shown, kind: kind})
+    |> Ash.Query.load(line_load(site_id))
     |> Ash.Query.limit(limit)
-    |> Ash.read!(actor: actor, tenant: site_id, page: false)
+    |> Ash.read!(page: false)
   end
+
+  defp reading(site_id, actor, arguments \\ %{})
+
+  defp reading(nil, actor, arguments),
+    do: Ash.Query.for_read(Signal, :master_log, arguments, actor: actor)
+
+  defp reading(site_id, actor, arguments),
+    do: Ash.Query.for_read(Signal, :log, arguments, actor: actor, tenant: site_id)
+
+  # A line names its workflow and its trigger, and on All sites its site. There the trigger is called what it
+  # was when the event arrived, which the signal keeps.
+  defp line_load(nil) do
+    [
+      site: [:name],
+      workflow: Workflow |> Ash.Query.for_read(:read_any) |> Ash.Query.select([:name])
+    ]
+  end
+
+  defp line_load(_site_id), do: [workflow: [:name], trigger: [:title]]
 
   defp today(site_id, actor) do
     since = SiteClock.day_start(site_id)
 
-    Signal
+    site_id
+    |> reading(actor)
+    |> of_sites(site_id)
     |> Ash.Query.filter(inserted_at >= ^since)
-    |> Ash.count!(actor: actor, tenant: site_id)
+    |> Ash.count!()
   end
+
+  # The sites are named so the count keeps to the index of a site's newest signals.
+  defp of_sites(query, nil) do
+    ids = Enum.map(SiteState.stream(), & &1.id)
+    Ash.Query.filter(query, site_id in ^ids)
+  end
+
+  defp of_sites(query, _site_id), do: query
 
   ## What it hears
 
@@ -233,7 +250,9 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   defp heard(socket, _message), do: socket
 
   defp line(socket, signal) do
-    case Ash.load(signal, @line_load, actor: socket.assigns.context.actor, tenant: signal.site_id) do
+    load = [site: [:name]] ++ line_load(signal.site_id)
+
+    case Ash.load(signal, load, actor: socket.assigns.context.actor, tenant: signal.site_id) do
       {:ok, loaded} -> loaded
       {:error, _gone} -> signal
     end
@@ -261,25 +280,25 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
 
   def handle_event("kind", %{"key" => key}, socket) do
     kind = Enum.find(socket.assigns.kinds, &(&1.key == key))
-
-    kind_signals =
-      case site(socket) do
-        nil -> []
-        site_id -> log(site_id, socket.assigns.context.actor, :all, key, 5)
-      end
+    kind_signals = log(site(socket), socket.assigns.context.actor, :all, key, 5)
 
     send(self(), {:settings_window, :open, @kind_drawer, :drawer})
     {:noreply, assign(socket, kind: kind, kind_signals: kind_signals)}
   end
 
   def handle_event("line", %{"id" => id}, socket) do
+    site_id = site(socket)
+
     line =
-      case Ash.get(Signal, id,
-             actor: socket.assigns.context.actor,
-             tenant: site(socket),
-             load: [workflow: [:name], trigger: [:title]]
-           ) do
-        {:ok, signal} -> signal
+      with {:ok, id} <- Ecto.UUID.cast(id),
+           {:ok, %Signal{} = signal} <-
+             site_id
+             |> reading(socket.assigns.context.actor)
+             |> Ash.Query.filter(id == ^id)
+             |> Ash.Query.load(line_load(site_id))
+             |> Ash.read_one() do
+        signal
+      else
         _gone -> nil
       end
 
@@ -498,6 +517,12 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
             >
               <span class="flex-none text-[#8a877f]">{time(signal.inserted_at)}</span>
               <span class="min-w-0 flex-auto truncate text-[#c9c7d1]">{line_text(signal)}</span>
+              <Components.site_label
+                :if={is_nil(@context[:site_id])}
+                name={signal.site.name}
+                class="max-w-[35%] flex-none [&>span]:truncate"
+                testid="settings-signal-site"
+              />
               <span
                 class={["flex-none", Words.tone(signal.outcome)]}
                 data-testid={"settings-signal-outcome-#{signal.outcome}"}
@@ -511,9 +536,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
             class="mt-2.5 rounded-[10px] border border-dashed border-[#3a3842] p-3.5 text-center text-xs font-semibold text-[#8a877f]"
             data-testid="settings-signals-empty"
           >
-            {if is_nil(@context[:site_id]),
-              do: gettext("Pick a site in the top bar to see its signals."),
-              else: gettext("No signal of this kind in the last minutes.")}
+            {gettext("No signal of this kind in the last minutes.")}
           </div>
         </section>
       </div>
@@ -621,13 +644,16 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
           <Components.drawer_section title={gettext("The signal")}>
             <Components.drawer_rows
               mono={[gettext("Its id")]}
-              rows={[
-                {gettext("Came from"), @line.source},
-                {gettext("Arrived"), time(@line.inserted_at)},
-                {gettext("Its id"), @line.event_id || "—"},
-                {gettext("Trigger that looked at it"), title(@line) || "—"},
-                {gettext("Result"), Words.outcome(@line.outcome)}
-              ]}
+              rows={
+                site_row(@context[:site_id], @line) ++
+                  [
+                    {gettext("Came from"), @line.source},
+                    {gettext("Arrived"), time(@line.inserted_at)},
+                    {gettext("Its id"), @line.event_id || "—"},
+                    {gettext("Trigger that looked at it"), title(@line) || "—"},
+                    {gettext("Result"), Words.outcome(@line.outcome)}
+                  ]
+              }
             />
           </Components.drawer_section>
           <Components.drawer_note tone={line_tone(@line)}>
@@ -658,6 +684,13 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
     </div>
     """
   end
+
+  defp site_row(nil, %{site: %{name: name}}), do: [{gettext("Site"), name}]
+  defp site_row(_site_id, _line), do: []
+
+  # With its site on All sites, where the read gave it one.
+  defp whose(%{site: %{name: name}}), do: name <> " · "
+  defp whose(_signal), do: ""
 
   defp kind_sub(kind),
     do:
@@ -701,7 +734,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
     for signal <- signals do
       %{
         title: line_text(signal),
-        note: time(signal.inserted_at) <> " · " <> Words.outcome(signal.outcome),
+        note: whose(signal) <> time(signal.inserted_at) <> " · " <> Words.outcome(signal.outcome),
         tone: line_tone(signal)
       }
     end

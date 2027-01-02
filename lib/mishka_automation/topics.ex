@@ -220,8 +220,9 @@ defmodule MishkaAutomation.Topics do
   @spec block_rules(String.t()) :: [String.t()]
   def block_rules(site_id), do: ["automation:block_rule:#{site_id}:changed"]
 
-  @doc "The signals a site stored, as they arrive."
-  @spec signals(String.t()) :: [String.t()]
+  @doc "The signals a site stored, as they arrive; every site's with nil."
+  @spec signals(String.t() | nil) :: [String.t()]
+  def signals(nil), do: ["automation:signal:created"]
   def signals(site_id), do: ["automation:signal:#{site_id}:created"]
 
   @doc """
