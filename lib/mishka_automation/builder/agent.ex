@@ -66,7 +66,7 @@ defmodule MishkaAutomation.Builder.Agent do
     end
 
     action :apply, :map do
-      description "Changes a workflow's draft in the builder everyone with it open sees, as one undoable step named by label: ops are add_step, set_up_step, rename_step, move_step, remove_step, add_group, set_up_group, rename_group, remove_group, add_pipe, set_up_pipe, remove_pipe, set_trigger and set_inputs (read_graph answers the keys each needs). An op the builder's forms refuse refuses them all, with its place and field. Answers the change_id for undo and the problems. With dry_run true nothing changes: it answers the draft as it would be, the parts touched and the problems."
+      description "Changes a workflow's draft in the builder everyone with it open sees, as one undoable step named by label: ops are add_step, set_up_step, rename_step, move_step, remove_step, add_group, set_up_group, rename_group, remove_group, add_pipe, set_up_pipe, remove_pipe, set_trigger and set_inputs (read_graph answers the keys each needs). An op the builder's forms refuse refuses them all, with its place and field. What the ops leave together is judged too: mended says what was put right beside them, such as the start joined to its first group, and left what the person should hear, such as an outcome that leads nowhere. Answers the change_id for undo and the problems. With dry_run true nothing changes: it answers the draft as it would be, the parts touched and the problems."
 
       argument :id, :uuid, allow_nil?: false
       argument :label, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 160]
