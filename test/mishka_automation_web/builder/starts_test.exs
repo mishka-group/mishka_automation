@@ -215,6 +215,12 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     assert has_element?(view, window, "the Audit names them"),
            "no key reaches the canvas behind it"
 
+    asked = view |> element("[data-testid=builder-remove-start]") |> render()
+    asked = LazyHTML.from_fragment(asked)
+    keeps = asked |> LazyHTML.query("[data-testid=builder-remove-start-keep]")
+    beside = asked |> LazyHTML.query("[role=dialog]") |> LazyHTML.attribute("phx-click-away")
+    assert beside == LazyHTML.attribute(keeps, "phx-click"), "a press beside it keeps the start"
+
     view |> element("[data-testid=builder-remove-start-keep]") |> render_click()
     refute has_element?(view, "[data-testid=builder-remove-start]")
     assert part(workflow, "trigger_2")

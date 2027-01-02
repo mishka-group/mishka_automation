@@ -224,7 +224,7 @@ _Avoid_: join (a join waits for branches), merge, link
 
 **Pipe kind**:
 What a pipe means (`MishkaAutomation.PipeKind`: always, condition, success, failure, loop,
-script_loop (a loop that goes round while a Lua expression says true), meet,
+script_loop (a loop that goes round while a Lua expression says true), meet, split,
 or one an extension adds); its tone is the line's default colour and its outcomes say which way
 out of a group it takes. A pipe's kind changes in its **line menu** ("Pipe kind", each in its
 tone's colour) or in the Pipe tab. Its meaning is its kind's, never its colour (ADR 0081).
@@ -233,8 +233,16 @@ _Avoid_: edge type, link type, line type, connector
 **Path**:
 A line out of a group that a run may take. The lines out of one group on one outcome of its last
 step are its paths: condition lines tried in order, the first that holds taken, then its
-Otherwise line. A run takes one path out of a group; several at once is a together group.
-_Avoid_: branch (a Branch is the engine's row of a together or for-each group), route, fork
+Otherwise line. A run takes one path out of a group; several at once are its ways.
+_Avoid_: branch (a Branch is the engine's row of a together or for-each group, or of a way), route, fork
+
+**Way**:
+One of the chains a run goes along at the same time after a group (ADR 0109): the group a line of
+the kind `split` ("At the same time") enters and every group that one leads to. Ways **meet** at the
+first group two or more of them lead to, and the run goes on there once the ways are done: all of
+them, or a number of them (`rules.ways` of the group they leave). A way that leads to no such
+group ends by itself.
+_Avoid_: path (a run takes one of several paths, and every way), branch, parallel branch, lane, fork
 
 **Condition path**:
 A path with a condition (kind `condition`), numbered on its badge ("2. Rejected") when its group
