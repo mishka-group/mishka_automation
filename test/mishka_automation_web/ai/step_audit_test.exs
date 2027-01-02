@@ -356,7 +356,9 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     steps =
       for n <- 1..3, do: Map.put(agent(%{"tools" => ["workflows.list"]}), "id", "ask#{n}")
 
+    # The node keeps the site's rules; a test before this one may have left them to be read again.
     assert {:ok, []} = Kept.never(ctx.site.id)
+    _rules_kept = found(steps, ctx)
     {_found, none} = queries(fn -> found([agent(%{})], ctx) end)
     {_found, own} = queries(fn -> found(steps, ctx) end)
     assert own -- none == ["mishka_automation_workflows"]

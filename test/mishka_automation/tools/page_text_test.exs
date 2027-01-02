@@ -20,6 +20,13 @@ defmodule MishkaAutomation.Tools.PageTextTest do
     assert PageText.words(text) == {:read, "Tea Hot bold Two lines"}
   end
 
+  test "signs and quotes of a text stay as a reader sees them" do
+    assert PageText.words(~s(<p>It's "hot" &amp; 2 &gt; 1</p>)) == {:read, ~s(It's "hot" & 2 > 1)}
+
+    for line <- ["<br>", "<br/>", "<br />"],
+        do: assert(PageText.words("<p>Two#{line}lines</p>") == {:read, "Two lines"})
+  end
+
   test "says each address: of a link, one that leads into the site or runs a script, and a picture" do
     text =
       ~s|<a href="/admin">one</a> <a href="javascript:x()">two</a> | <>
@@ -43,6 +50,11 @@ defmodule MishkaAutomation.Tools.PageTextTest do
           ~s(<a href="https://a.example" href="https://b.example">Tea</a>),
           "<b>Tea</b> See <https://a.example> and List<Item>",
           "<b>Tea</b> before </body>",
+          "<b>Tea</b> before </p say=no>",
+          "<table><tr><td>Tea</td></tr></body></table>",
+          "<b>Tea</b><!doctype no>",
+          "<b>Tea</b> <a href=\"/a\"",
+          "<ul><li>Tea<li>Mugs</ul>",
           "Tea & 1 < 2"
         ],
         do: assert(PageText.words(text) == :as_written, text)

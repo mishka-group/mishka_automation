@@ -86,6 +86,27 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- A decision's card tells a text with HTML in words only when the HTML parser, asked to write what it read, writes the very
+  same text. Any other text is shown as it is written.
+- A text from outside that is no HTML reaches a model as it was typed: `Map<K, V>`, `x <y`, an address in `<...>`, a block of
+  code. Of HTML the parser says what a page shows; where a comment or a tag never ends, one sentence says that the rest is
+  left out, and so does one for a page over a limit. Nothing of it is read by a regular expression any more.
+- The assistant of the workflow editor leaves whole workflows (#446). What a change leaves is judged before it lands: the
+  start is joined to the first group, a new group with no step is left out, and a pipe to a group with no step is refused
+  with a sentence that says what is missing. The same holds for an agent you connect. A new step may leave its group out.
+- A start that no pipe leaves is marked "Starts here" on the step a run begins at, and the Audit says so, with "Join
+  them".
+- A site has its own categories for its skills beside Writing, Engineering and Support (#435).
+  - In New skill and in a new version the category is a searched list. Type a name that is not there and its last row
+    adds it with the skill.
+  - "Manage categories" on the Library's Skills orders, hides, renames and deletes them. A category with skills asks where
+    they go, and moves them in the same step. The three that come with Automation can be hidden, not deleted.
+  - A master's category on All sites is for every site. No site sees what another one added.
+  - A plugin's skill brings the category it names. Before, one with a category of its own was left out.
+  - `mix mishka_automation.skill.import` asks where a skill of an unknown category goes, and does not fail for it.
+  - An agent reads the categories with `automation:skill_category:for_site` and adds one under the rules of writing a skill.
+  - A developer sets how long a name may be and how many a site adds: `config :mishka_automation,
+    MishkaAutomation.Skills.Categories, name_length: 40, most: 30`.
 - People are named by their name in every people picker and filter: two of one name on a site are "Name" and
   "Name (2)", and a master also reads where another of the name is. The search still finds a person by address.
 - People: the Project box lists the projects a person may see.
@@ -153,9 +174,27 @@
   - An agent reads the checks over the MCP hub: `checks.packs`, `checks.findings`, `checks.finding`, `checks.week`,
     `lessons.active` (what a step, a workflow, a repository or a project reads now) and `lessons.read`, in the new group `checks`. With `lessons.propose` it proposes a lesson, which waits for a person. Approving
     a lesson, marking a finding as known and weakening a check stay a person's.
+- A source of Knowledge whose address nobody answers is read again after 10 minutes, then 30, then 60, and then at its next
+  time; its row says when ("could not be read, tries again at 05:20"). Before, it waited for the next night. A robots.txt that
+  could not be read is called that, no longer a site that does not allow it, and a page that answers 503 is not taken as gone.
+- What Knowledge captures is cleaned before it is kept, with no model (#432). Capture has six steps now, the new one is Clean.
+  - Where a site offers its page as Markdown, that is read in place of the page.
+  - Lines of a menu, a banner or a licence, what stands on most pages of a source, and broken and repeated lines are left
+    out. The note's page lists them under "Left out" with the reason, and "Keep this one" brings one back.
+  - A source leaves out error pages, sign-in pages, lists of links and pages with next to no words, and its row says how
+    many and why. Of one you capture yourself the question "Where does it belong?" says so.
+  - A page that looks like a note you may read says so before you place it: keep both, put its text in the other note, or
+    skip it.
+  - A piece of under about 60 letters joins the one beside it, and the same words in two notes of one memory are one piece.
+    A search shows it once and says "Also in" with the other note.
+  - A note says its language and the day its page bears. In a pasted chat message "tomorrow" has its date beside it.
+  - "Clean what is here" in a memory's window does the same for the pages and files it holds already: it says what would
+    change before it starts, keeps each note's text from before as a version, and has Undo.
+  - An extension adds its own cleaner on `"knowledge:cleaners"` (`docs/knowledge-plugins.md`).
+  - A site that runs Automation already needs its migrations: new columns on the notes' versions, items and pieces.
 - Markdown is read by MDEx on every server. Its fast native parser is a dependency of its own now, which
-  `mix mishka_automation.install` adds (or the line `{:mdex_native, "~> 0.5"}`); without it the pure Elixir one reads the same,
-  slower.
+  `mix mishka_automation.install` adds. **A site that has Automation already adds the line `{:mdex_native, "~> 0.5"}` to its
+  dependencies.** Without it the pure Elixir one reads the same, slower, and the server says so in its log as it starts.
 - A page's nesting, size and attributes are limited by the parser's own limits. Of a link, a file or a crawl's first page over a
   limit Knowledge says which one ("This page is nested too deeply to be read."), a crawl counts any other as failed, and a
   check that reads such a text has no result.

@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.KnowledgeSourcesPageTest do
   import MishkaAutomation.Test.Knowledge, only: [run_sources!: 0, serve_site: 1, source!: 3]
 
   alias MishkaAutomation.KnowledgeSource
+  alias MishkaAutomation.SiteClock
 
   @feed {"application/rss+xml",
          ~s(<?xml version="1.0"?><rss version="2.0"><channel><title>News</title><item><guid>a</guid><title>Refunds take 14 days</title><link>https://docs.example.com/news/a</link><description>From the day the desk hears of it.</description></item></channel></rss>)}
@@ -123,6 +124,25 @@ defmodule MishkaAutomationWeb.KnowledgeSourcesPageTest do
     assert text(view, "[data-testid=knowledge-source-last-run]") =~ "1 found, 1 new kept"
     assert text(view, "[data-testid=knowledge-source-row]") =~ "1 kept on the last run"
     assert source(added).last_run["kept"] == 1
+  end
+
+  test "a source nobody answers says when it tries again", ctx do
+    serve_site(%{"/feed.xml" => :no_connection})
+    added = source!(ctx.memory, ctx.site_admin, address: "https://docs.example.com/feed.xml")
+
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    view |> element("[data-testid=knowledge-source-open]") |> render_click()
+    view |> element("[data-testid=knowledge-source-run]") |> render_click()
+    run_sources!()
+
+    at = added |> source() |> Map.fetch!(:next_run_at) |> SiteClock.text("%H:%M", added)
+
+    assert text(view, "[data-testid=knowledge-source-row]") =~
+             "could not be read, tries again at #{at}"
+
+    last = text(view, "[data-testid=knowledge-source-last-run]")
+    assert last =~ "It could not be read, it tries again at #{at}"
+    assert last =~ "The address could not be reached."
   end
 
   test "Remove asks first, keeps the notes, and Undo brings the source back", ctx do

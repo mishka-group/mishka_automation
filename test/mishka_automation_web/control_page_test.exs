@@ -225,7 +225,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       MishkaAutomation.create_skill!(
         %{
           title: "House style",
-          category: :writing,
+          category: "writing",
           files: [
             %{
               path: "SKILL.md",
@@ -1106,7 +1106,8 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       {read, many} = queries(fn -> Page.read(ctx.admin) end)
 
       assert length(few) == length(many)
-      assert length(many) <= 27
+      # Two of them are the teams of bots and the bots, whatever their number.
+      assert length(many) <= 29
 
       work = read.work
       assert work.total == 1_006

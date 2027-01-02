@@ -270,7 +270,8 @@ defmodule MishkaAutomation.Knowledge.Eval.Subject do
       record_id: hit.record_id,
       item_id: hit.item_id,
       title: hit.title || "",
-      address: hit.cite[:address]
+      address: hit.cite[:address],
+      also: Map.get(hit, :also, [])
     }
 
   @impl true

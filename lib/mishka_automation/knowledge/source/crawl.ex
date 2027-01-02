@@ -19,10 +19,20 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
       (`MishkaAutomation.Knowledge.Source.Link.options/1`: https only, nothing inside the
       network, each redirect checked, at most 5 MB a page).
 
+  A page is read as Markdown where the site offers it (`MishkaAutomation.Knowledge.Source.Offered`): the pages a list beside the
+  first page names (`llms.txt`) are read from there, and the ones it names that no link leads to are read too. An entry keeps the
+  address of the page itself.
+
+  Once every page is read, what stands on most of them is the site's frame
+  (`MishkaAutomation.Knowledge.Cleaner.frame/1`): it is no part of a page's hash, so a new banner changes no note, and the
+  capture leaves it out with its reason. A page that is not worth keeping (`MishkaAutomation.Knowledge.Worth`: an error page
+  that answers 200, a sign-in page) is counted in `left_out` with its reason and is no entry.
+
   A page with text becomes one entry, keyed by its address and its text's hash, which the run
   captures (`MishkaAutomation.Knowledge.Sources`) through this module's `fetch/2`: the text was
   read once, by the crawl, and is not fetched again. A run that read every page it found without
-  reaching a cap is `complete`, so a page it no longer finds is gone.
+  reaching a cap is `complete`, so a page it no longer finds is gone; a page nobody answered for
+  (`MishkaAutomation.Knowledge.Source.Away`) is not gone, so that run is not.
 
       config :mishka_automation, MishkaAutomation.Knowledge.Source.Crawl,
         delay: 1_000, max_pages: 500, max_bytes: 50_000_000
@@ -38,15 +48,15 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
     label: "A site to crawl",
     summary: "Pages of a site, read again on a schedule.",
     mode: :capture,
-    kind: :web_page
+    kind: :web_page,
+    inputs: [:frame]
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Html
-  alias MishkaAutomation.Knowledge.{Capture, Parser}
-  alias MishkaAutomation.Knowledge.Source.{Link, Robots}
+  alias MishkaAutomation.Knowledge.{Capture, Cleaner, Parser, Worth}
+  alias MishkaAutomation.Knowledge.Source.{Away, Link, Offered, Robots}
   alias MishkaAutomation.Settings.SiteLimits
-  alias MishkaCmsCore.Runtime.SafeFetch
 
   @refused [:mishka_cms, :automation_knowledge, :source, :refused]
   @defaults [delay: 1_000, max_pages: 500, max_bytes: 50_000_000]
@@ -110,6 +120,8 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
         refused: 0,
         robots: %{},
         last: %{},
+        markdown: nil,
+        page_of: %{},
         complete: true,
         failure: nil
       }
@@ -120,17 +132,47 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
 
   def entries(_source, _context), do: {:error, gettext("The source names no address.")}
 
-  defp answered(%{failure: sentence}) when is_binary(sentence), do: {:error, sentence}
+  defp answered(%{failure: sentence}) when is_binary(sentence), do: Away.told({:error, sentence})
 
   defp answered(state),
     do:
       {:ok,
-       %{
-         entries: Enum.reverse(state.entries),
-         complete: state.complete,
-         failed: state.failed,
-         refused: state.refused
-       }}
+       state.entries
+       |> Enum.reverse()
+       |> sorted()
+       |> Map.merge(Map.take(state, [:complete, :failed, :refused]))}
+
+  defp sorted(pages) do
+    frame = pages |> Enum.map(& &1.blocks) |> Cleaner.frame()
+    {entries, left_out} = pages |> Enum.map(&entry(&1, frame)) |> Enum.split_with(&is_nil(&1.why))
+
+    %{
+      entries: Enum.map(entries, &Map.delete(&1, :why)),
+      left_out: Enum.map(left_out, &Map.take(&1, [:key, :title, :why]))
+    }
+  end
+
+  defp entry(page, frame) do
+    {framed, own} =
+      Enum.split_with(
+        page.blocks,
+        &(&1.type != :heading and MapSet.member?(frame, Cleaner.words(&1)))
+      )
+
+    %{
+      key: page.key,
+      title: page.title,
+      why: Worth.doubt(page.title, own, page.linked),
+      hash: :sha256 |> :crypto.hash(text(own)) |> Base.encode16(case: :lower),
+      source: "crawl",
+      input: %{
+        url: page.key,
+        text: text(page.blocks),
+        title: page.title,
+        frame: framed |> Enum.map(&Cleaner.words/1) |> Enum.uniq()
+      }
+    }
+  end
 
   defp crawl(%{failure: sentence} = state, _walk) when is_binary(sentence), do: state
 
@@ -153,8 +195,14 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
 
   defp page(state, url, level, walk) do
     %URI{host: host} = uri = URI.parse(url)
-    {state, {rules, delay}} = robots(state, host)
 
+    case robots(state, host) do
+      {state, {:ok, rules}} -> page(state, uri, url, level, rules, walk)
+      {state, {:error, sentence}} -> unread(state, url == walk.start, sentence)
+    end
+  end
+
+  defp page(state, uri, url, level, {rules, delay}, walk) do
     case Robots.allowed?(rules, path(uri)) do
       false ->
         refused(walk, :robots)
@@ -166,7 +214,7 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
 
       true ->
         state
-        |> paced(host, delay, walk.options)
+        |> paced(uri.host, delay, walk.options)
         |> read(url, level, walk)
     end
   end
@@ -198,22 +246,37 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
   defp wait(ms) when ms > 0, do: Process.sleep(ms)
   defp wait(_ms), do: :ok
 
-  # sobelow_skip ["Traversal.FileModule"]
   defp read(state, url, level, walk) do
-    with {:ok, path} <- SafeFetch.download(url, fetch_options()),
-         {:ok, bytes} <- File.read(path) do
-      File.rm(path)
+    case body(state, url) do
+      {:ok, bytes} ->
+        %{state | bytes: state.bytes + byte_size(bytes), pages: state.pages + 1}
+        |> kept(url, bytes, level, walk)
 
-      %{state | bytes: state.bytes + byte_size(bytes), pages: state.pages + 1}
-      |> kept(url, bytes, level, walk)
+      {:error, reason} ->
+        unread(state, url == walk.start, reason)
+    end
+  end
+
+  # The page's Markdown when the site's list names one and it still is one, else the page.
+  defp body(%{markdown: markdown}, url) do
+    with address when is_binary(address) <- Map.get(markdown || %{}, url),
+         {:ok, bytes} <- Offered.body(address, fetch_options()),
+         "text/markdown" <- Link.media_type(bytes) do
+      {:ok, bytes}
     else
-      {:error, reason} -> unread(state, url == walk.start, reason)
+      _no_markdown -> Offered.body(url, Offered.asking(fetch_options()))
     end
   end
 
   defp unread(state, true, sentence) when is_binary(sentence), do: %{state | failure: sentence}
   defp unread(state, true, _posix), do: %{state | failure: gettext("The page could not be read.")}
-  defp unread(state, false, _reason), do: bump(state, :failed)
+
+  defp unread(state, false, reason) do
+    case Away.told({:error, reason}) do
+      {:away, _sentence} -> bump(%{state | complete: false}, :failed)
+      _no -> bump(state, :failed)
+    end
+  end
 
   # A page that only sends its reader on is no entry: where it points is one more page to read, held to
   # the crawl's own rules like a link on the page.
@@ -247,24 +310,55 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
     type = Link.media_type(bytes)
 
     case type == "text/html" && Html.document(bytes, most_bytes: walk.most_bytes) do
-      false -> entry(state, url, type, bytes, walk)
+      false -> text_kept(state, url, type, bytes, level, walk)
       {:ok, page} -> html_kept(state, url, bytes, page, level, walk)
-      {:error, sentence} -> unread(state, url == walk.start, sentence)
+      {:error, sentence} -> unread_kept(state, url, sentence, level, walk)
+    end
+  end
+
+  # Of a page that is not read itself, such as one that is too large, its Markdown may be.
+  defp unread_kept(state, url, sentence, level, walk) do
+    {state, listed} = offered(state, url, [])
+    state = followed(state, listed, url, level, walk)
+    markdown_kept(state, url, walk) || unread(state, url == walk.start, sentence)
+  end
+
+  defp text_kept(state, url, type, bytes, level, walk) do
+    case String.valid?(bytes) do
+      true ->
+        front = Offered.front(bytes)
+
+        state
+        |> followed(Parser.Markdown.inside(front.text).links, url, level, walk)
+        |> entry(url, type, front.text, walk, front.title)
+
+      false ->
+        entry(state, url, type, bytes, walk)
+    end
+  end
+
+  # The page's Markdown, when a list of its site names one: nil when none does, or it is gone.
+  defp markdown_kept(state, url, walk) do
+    with true <- is_map_key(state.markdown, url),
+         {:ok, bytes} <- body(state, url),
+         "text/markdown" <- Link.media_type(bytes),
+         true <- String.valid?(bytes) do
+      front = Offered.front(bytes)
+      entry(state, url, "text/markdown", front.text, walk, front.title)
+    else
+      _none -> nil
     end
   end
 
   defp html_kept(state, url, bytes, page, level, walk) do
     {index?, follow?} = meta_robots(page)
-
-    state =
-      case follow? and below?(level, walk.depth) do
-        true -> page |> links() |> Enum.reduce(state, &queued(&2, &1, url, level + 1, walk))
-        false -> state
-      end
+    links = links(page)
+    {state, listed} = offered(state, url, links)
+    state = if follow?, do: followed(state, links ++ listed, url, level, walk), else: state
 
     case index? do
       true ->
-        entry(state, url, "text/html", bytes, walk)
+        markdown_kept(state, url, walk) || entry(state, url, "text/html", bytes, walk)
 
       false ->
         refused(walk, :noindex)
@@ -272,11 +366,37 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
     end
   end
 
+  # The list beside the first web page, read once: each page it names with its Markdown, and those pages to read.
+  defp offered(%{markdown: nil} = state, url, links) do
+    known = for link <- [url | links], known = normalize(link, url), do: known
+
+    with %URI{host: host} = address <- url |> Offered.list_address() |> URI.parse(),
+         {state, {:ok, {rules, _delay}}} <- robots(state, host),
+         true <- Robots.allowed?(rules, path(address)) do
+      listed = Offered.list(url, fetch_options())
+      allowed = Enum.filter(listed, &Robots.allowed?(rules, &1 |> URI.parse() |> path()))
+      markdown = Offered.pages(allowed, known)
+      page_of = Map.new(markdown, fn {page, address} -> {address, page} end)
+      {%{state | markdown: markdown, page_of: page_of}, Map.keys(markdown)}
+    else
+      _not_allowed -> {%{state | markdown: %{}}, []}
+    end
+  end
+
+  defp offered(state, _url, _links), do: {state, []}
+
+  defp followed(state, links, url, level, walk) do
+    case below?(level, walk.depth) do
+      true -> Enum.reduce(links, state, &queued(&2, &1, url, level + 1, walk))
+      false -> state
+    end
+  end
+
   defp below?(_level, :infinity), do: true
   defp below?(level, depth), do: level < depth
 
   defp queued(state, href, base, level, walk) do
-    case normalize(href, base) do
+    case href |> normalize(base) |> of_page(state) do
       nil ->
         state
 
@@ -299,29 +419,29 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
     end
   end
 
-  defp entry(state, url, type, bytes, walk) do
-    with {:ok, parsed} <-
-           type
-           |> Parser.for_media_type()
-           |> Parser.parse(bytes, Map.take(walk, [:most_bytes])),
-         text when text != "" <- text(parsed) do
-      title = String.slice(parsed[:title] || page_name(url), 0, 200)
+  # A link to a page's Markdown leads to the page.
+  defp of_page(url, %{page_of: page_of}), do: Map.get(page_of, url, url)
 
-      kept = %{
-        key: url,
-        title: title,
-        hash: :sha256 |> :crypto.hash(text) |> Base.encode16(case: :lower),
-        source: "crawl",
-        input: %{url: url, text: text, title: title}
-      }
+  defp entry(state, url, type, bytes, walk, title \\ nil) do
+    most = Map.take(walk, [:most_bytes])
 
-      %{state | entries: [kept | state.entries]}
-    else
-      _nothing -> state
+    case type |> Parser.for_media_type() |> Parser.parse(bytes, most) do
+      {:ok, %{blocks: [_one | _more]} = parsed} ->
+        page = %{
+          key: url,
+          title: String.slice(title || parsed.title || page_name(url), 0, 200),
+          blocks: parsed.blocks,
+          linked: parsed.linked
+        }
+
+        %{state | entries: [page | state.entries]}
+
+      _nothing ->
+        state
     end
   end
 
-  defp text(%{blocks: blocks}), do: blocks |> Capture.markdown() |> String.trim() |> cut()
+  defp text(blocks), do: blocks |> Capture.markdown() |> String.trim() |> cut()
   defp cut(text), do: String.slice(text, 0, 200_000)
 
   defp page_name(url) do

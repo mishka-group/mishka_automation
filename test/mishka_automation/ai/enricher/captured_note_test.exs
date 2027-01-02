@@ -77,8 +77,8 @@ defmodule MishkaAutomation.AI.Enricher.CapturedNoteTest do
   end
 
   defp said(capture), do: capture |> Capture.shown(nil) |> Enum.map(&unmarked(&1.said || ""))
-  defp summary_said(capture), do: capture |> said() |> Enum.at(1)
-  defp tags_said(capture), do: capture |> said() |> Enum.at(2)
+  defp summary_said(capture), do: capture |> said() |> Enum.at(2)
+  defp tags_said(capture), do: capture |> said() |> Enum.at(3)
 
   defp note(capture),
     do: Ash.get!(KnowledgeNote, capture.note_id, tenant: capture.site_id, authorize?: false)
@@ -194,7 +194,7 @@ defmodule MishkaAutomation.AI.Enricher.CapturedNoteTest do
 
       note = "text" |> capture!(%{text: @text}, ctx.admin) |> note()
       assert note.tags == ["returns", "new-address", "due-date", "2026", "märz"]
-      assert String.length(note.summary) in 500..600
+      assert String.length(note.summary) in 300..400
       assert String.ends_with?(note.summary, "for a month.")
       refute note.summary =~ "\n"
     end

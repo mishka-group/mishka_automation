@@ -171,7 +171,7 @@ defmodule MishkaAutomation.Knowledge.Search do
   @passage 300
   @whole_piece 4_000
   @rounds 3
-  @store_piece %{overlap: 0, heading_path: [], title: nil, scope: :site, place: 0}
+  @store_piece %{overlap: 0, heading_path: [], title: nil, scope: :site, place: 0, also: []}
 
   @typedoc "One hit: an item, its best passages and its citation."
   @type hit :: %{
@@ -187,6 +187,7 @@ defmodule MishkaAutomation.Knowledge.Search do
           found: %{held: non_neg_integer(), asked: pos_integer()} | nil,
           heading_path: [String.t()],
           passages: [String.t()],
+          also: [%{note_id: String.t(), title: String.t() | nil, address: String.t() | nil}],
           cite: map()
         }
 
@@ -697,7 +698,8 @@ defmodule MishkaAutomation.Knowledge.Search do
       :workflow_id,
       :run_id,
       :step_id,
-      :reach
+      :reach,
+      :also
     ])
   end
 
@@ -880,11 +882,17 @@ defmodule MishkaAutomation.Knowledge.Search do
   end
 
   defp built(folded, reader, most) do
-    items = items(reader, Enum.map(folded, &elem(&1, 0)))
+    ids =
+      Enum.flat_map(folded, fn {item_id, _best, _fused, _share, pieces} ->
+        [item_id | also(pieces)]
+      end)
+
+    items = items(reader, ids)
 
     for {item_id, best, {_fused, score}, share, pieces} <- folded,
         item = items[item_id],
-        item != nil do
+        item != nil,
+        also = for(other <- also(pieces), named?(items[other]), do: items[other]) do
       %{
         record_id: item.record_id,
         item_id: item_id,
@@ -895,13 +903,14 @@ defmodule MishkaAutomation.Knowledge.Search do
         score: score,
         share: share,
         weak: weak?(best, share, score),
-        from_outside: item.from_outside,
+        from_outside: Enum.any?([item | also], & &1.from_outside),
         found: found(best, share),
         heading_path: best.heading_path,
         passages:
           pieces
           |> Enum.take(3)
           |> Enum.map(fn {piece, _fused, _share, _score} -> passage(piece, @passage) end),
+        also: Enum.map(also, &Map.take(&1, [:note_id, :title, :address])),
         cite: %{
           piece_id: best.id,
           title: item.title || best.title,
@@ -910,12 +919,25 @@ defmodule MishkaAutomation.Knowledge.Search do
           record_id: item.record_id,
           version: item.version_number,
           address: item.address,
+          dated_on: item.dated_on,
           piece: best.place,
           passage: passage(best, most)
         }
       }
     end
   end
+
+  defp named?(%{note_id: note_id, state: :fresh}), do: is_binary(note_id)
+  defp named?(_not_read_or_old), do: false
+
+  # The other notes of the memory that say what the hit's passages say
+  # (`MishkaAutomation.Knowledge.System.Postgres`), in the order of the passages.
+  defp also(pieces),
+    do:
+      pieces
+      |> Enum.take(3)
+      |> Enum.flat_map(fn {piece, _fused, _share, _score} -> Map.get(piece, :also) || [] end)
+      |> Enum.uniq()
 
   # A hit only the words arm found is as good as the part of the question's words it holds.
   defp weak?(best, %{meaning: meaning}, _score) when meaning <= 0, do: strength(best) < 1 / 3
@@ -944,7 +966,9 @@ defmodule MishkaAutomation.Knowledge.Search do
       :source,
       :version_number,
       :address,
-      :from_outside
+      :from_outside,
+      :state,
+      :dated_on
     ])
     |> Ash.read!(tenant: reader.site_id, authorize?: false)
     |> Map.new(&{&1.id, &1})

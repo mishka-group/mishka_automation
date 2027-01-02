@@ -41,8 +41,13 @@ defmodule MishkaAutomation.Dev.SamplesTest do
   # The seeds run once, for the whole module (`module_sandbox/0`): each runs every sample run
   # through the engine, many seconds each time. The tests read the site seeded with `@small`;
   # only "a second seed adds nothing" seeds it again, and that seed adds no row. The clear test's
-  # site is seeded, cleared and seeded again here, with `@light`, and the test reads what each step
-  # left, so no test writes rows another reads.
+  # site is seeded, cleared and seeded again here, and the site of the owner's own rule seeded
+  # twice, with `@light`; their tests read what each step left, so no test writes rows another
+  # reads.
+  #
+  # A seed of a new site is kept out of the tests themselves: `setup_all` has no time limit, and a
+  # test stopped at its limit in the middle of a query takes the module's one connection with it,
+  # so every test after it fails too.
   #
   # The suite asks for runs of one day before a workflow goes up a level. The seed runs under the days a
   # site asks for as shipped, or a sample a site refuses would pass here.
@@ -60,8 +65,23 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     site = create_site!()
     {made, log} = with_log(fn -> Samples.seed(site.id, master, @small) end)
     {cleared, _log} = with_log(fn -> clear_and_seed_again(master) end)
+    {ruled, _log} = with_log(fn -> seed_twice_over_a_rule(master) end)
+    seeded = %{site: site, made: made, log: log, cleared: cleared, ruled: ruled, master: master}
 
-    Map.merge(context, %{site: site, made: made, log: log, cleared: cleared, master: master})
+    Map.merge(context, seeded)
+  end
+
+  # A site whose owner never allows a tool before the samples come, seeded twice.
+  defp seed_twice_over_a_rule(master) do
+    site = create_site!()
+    rule = "installer:library:uninstall"
+
+    {:ok, own} =
+      MishkaAutomation.block_step(rule, "Our own reason.", actor: master, tenant: site.id)
+
+    [first, second] = for _again <- 1..2, do: Samples.seed(site.id, master, @light).workflows
+
+    %{site: site, rule: rule, own: own, first: first, second: second}
   end
 
   # A site with the light samples and a workflow of its own, cleared and seeded again: what it
@@ -336,7 +356,13 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     assert states == [:held, :near_limit, :on_track]
     assert Enum.count(budgets, &(&1.scope == :project)) == 1
 
+    # A second run reads what is there and writes no call again: a person waits for the seed.
+    queries = :telemetry_test.attach_event_handlers(self(), [[:mishka_automation, :repo, :query]])
     assert MishkaAutomation.Dev.SpendSamples.seed(ctx.site.id, ctx.master) == 0
+    :telemetry.detach(queries)
+
+    refute_received {_event, ^queries, _times,
+                     %{source: "mishka_automation_usages", query: "INSERT" <> _values}}
 
     assert length(Ash.read!(MishkaAutomation.Budget, tenant: ctx.site.id, authorize?: false)) ==
              length(budgets)
@@ -366,23 +392,14 @@ defmodule MishkaAutomation.Dev.SamplesTest do
 
   test "a site that never allows the tool before the samples come keeps its rule, twice over",
        ctx do
-    site = create_site!()
-    opts = [actor: ctx.master, tenant: site.id]
-    rule = "installer:library:uninstall"
-    {:ok, own} = MishkaAutomation.block_step(rule, "Our own reason.", opts)
-
-    {[first, second], _log} =
-      with_log(fn ->
-        for _again <- 1..2, do: Samples.seed(site.id, ctx.master, @light).workflows
-      end)
+    %{site: site, rule: rule, own: %{id: own_id}, first: first, second: second} = ctx.ruled
 
     assert "Tell the team on Telegram" in first
     refute "Remove unused libraries" in first
     assert second == []
 
     rules = Ash.read!(MishkaAutomation.BlockRule, tenant: site.id, authorize?: false)
-    assert [%{id: id, why: "Our own reason."}] = Enum.filter(rules, &(&1.pattern == rule))
-    assert id == own.id
+    assert [%{id: ^own_id, why: "Our own reason."}] = Enum.filter(rules, &(&1.pattern == rule))
     assert length(rules) == length(SampleWorkflows.block_rules())
   end
 

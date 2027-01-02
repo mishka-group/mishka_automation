@@ -2471,7 +2471,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       run!(ctx, "Second", [ask("ask", "Approve the second post")])
 
       {:ok, view, _html} = live(ctx.conn, @path)
-      render_async(view)
+      settled(view)
       [first_id, second_id] = deck_ids(view)
 
       answer_without_settling(view)
@@ -2501,7 +2501,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       send(view.pid, {:settle, first_id})
       assert_patch_kind(view, address("waiting", second_id), :replace)
-      render_async(view)
+      settled(view)
 
       assert has_element?(view, "#row-#{first_id}[data-settled=approved] #fold-#{first_id}")
       assert deck_ids(view) == [first_id, second_id]
@@ -2528,7 +2528,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       run!(ctx, "Second", [ask("ask", "Approve the second post")])
 
       {:ok, view, _html} = live(ctx.conn, @path)
-      render_async(view)
+      settled(view)
       [first_id, second_id] = deck_ids(view)
 
       assert has_element?(view, "[data-testid=chosen-approve]:not([disabled])")
@@ -2567,11 +2567,11 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       run!(ctx, "Second", [ask("ask", "Approve the second post")])
 
       {:ok, view, _html} = live(ctx.conn, @path)
-      render_async(view)
+      settled(view)
       [first_id, second_id] = deck_ids(view)
 
       ctx |> card!(first_id) |> Ash.Changeset.for_update(:close) |> Ash.update!(authorize?: false)
-      _ = render(view)
+      settled(view)
 
       assert has_element?(view, "#chosen-#{second_id} [data-testid=chosen-approve][disabled]")
       send(view.pid, {:card_guard_over, second_id})
@@ -2582,7 +2582,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     test "an answer to a card that is not what the person read is refused", ctx do
       run!(ctx, "First", [ask("ask", "Approve the first post")])
       {:ok, view, _html} = live(ctx.conn, @path)
-      render_async(view)
+      settled(view)
       [id] = deck_ids(view)
 
       card = card!(ctx, id)
@@ -2604,7 +2604,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       # The refusal's words ask to be shared, on a card of its own that names who holds the
       # permission. The next one is the publisher's, whose role this person has in the project.
       {:ok, view, _html} = live(log_in(build_conn_for_host(), ctx.admin), @path)
-      render_async(view)
+      settled(view)
       [first_id, second_id] = deck_ids(view)
 
       view |> element("[data-testid=chosen-reject]") |> render_click()
@@ -2638,7 +2638,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       drain()
 
       {:ok, view, _html} = live(ctx.conn, @path)
-      render_async(view)
+      settled(view)
       [first_id, _other_id, same_flow_id] = deck_ids(view)
 
       answer_without_settling(view)
@@ -2668,7 +2668,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       second_id = card_of(view, run)
       assert_patch_kind(view, address("waiting", second_id), :replace)
-      render_async(view)
+      settled(view)
       assert has_element?(view, "[data-testid=arrived-note][data-card='#{second_id}']")
       assert has_element?(view, "[data-testid=chosen-approve][disabled]")
 
@@ -2683,7 +2683,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     test "a run that asks again leaves alone who pressed something meanwhile", ctx do
       {view, _run, other_id} = moved_on_too_early(ctx)
       view |> element("#card-#{other_id}") |> render_click()
-      render_async(view)
+      settled(view)
       drain_and_see(view)
 
       assert has_element?(view, "[data-testid=chosen-title]", "Approve another flow")
@@ -2715,7 +2715,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       send(view.pid, {:settle, first_id})
       send(view.pid, {:folded, first_id})
       assert_patch_kind(view, address("waiting", other_id), :replace)
-      render_async(view)
+      settled(view)
 
       {view, run, other_id}
     end
@@ -2756,7 +2756,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       send(view.pid, {:settle, here_id})
       send(view.pid, {:folded, here_id})
       assert_patch_kind(view, address("waiting", again_id), :replace)
-      render_async(view)
+      settled(view)
 
       assert has_element?(view, "[data-testid=chosen-title]", "Approve here again")
       assert has_element?(view, "[data-testid=arrived-site]", ctx.site.name)
@@ -2768,7 +2768,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       send(view.pid, {:settle, again_id})
       send(view.pid, {:folded, again_id})
       assert_patch_kind(view, address("waiting", there_id), :replace)
-      render_async(view)
+      settled(view)
 
       assert has_element?(view, "[data-testid=arrived-site]", other.site.name)
       assert has_element?(view, "[data-testid=arrived-other-site]", "Another site")
@@ -2778,14 +2778,14 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       run!(ctx, "Only", [ask("ask", "Approve the only post")])
 
       {:ok, view, _html} = live(ctx.conn, @path)
-      render_async(view)
+      settled(view)
       [only_id] = deck_ids(view)
 
       answer_without_settling(view)
       send(view.pid, {:settle, only_id})
       send(view.pid, {:folded, only_id})
       assert_patch_kind(view, @path <> "?tab=waiting", :replace)
-      render_async(view)
+      settled(view)
 
       assert deck_ids(view) == []
       assert has_element?(view, "[data-testid=card-none][data-arrived=empty]", "Nothing waiting")
@@ -2799,7 +2799,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       run!(ctx, "Second", [ask("ask", "Approve the second post")])
 
       {:ok, view, _html} = live(ctx.conn, @path)
-      render_async(view)
+      settled(view)
       [first_id, second_id] = deck_ids(view)
 
       MishkaAutomation.Wait
@@ -2828,7 +2828,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       run!(ctx, "Second", [ask("ask", "Approve the second post")])
 
       {:ok, view, _html} = live(ctx.conn, @path)
-      render_async(view)
+      settled(view)
       [first_id, second_id] = deck_ids(view)
       {:ok, [first | _]} = MishkaAutomation.deck_waiting(ctx.opts)
       assert first.id == first_id
@@ -2849,7 +2849,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       send(view.pid, {:settle, first_id})
       assert_patch_kind(view, address("waiting", second_id), :replace)
       send(view.pid, {:folded, first_id})
-      render_async(view)
+      settled(view)
 
       assert deck_ids(view) == [second_id]
       assert has_element?(view, "[data-testid=arrived-note]")
@@ -2876,7 +2876,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
     defp live_deck(conn) do
       {:ok, view, _html} = live(conn, @path)
-      render_async(view)
+      settled(view)
       view
     end
 
@@ -2906,7 +2906,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         [card] = Enum.filter(MishkaAutomation.deck_waiting!(ctx.opts), &(&1.run_id == run.id))
 
         {:ok, view, _html} = live(conn, address("waiting", card.id))
-        render_async(view)
+        settled(view)
         view |> element("[data-testid=chosen-reject]") |> render_click()
         view |> form("[id^=reject-form] form") |> render_change(%{"form" => %{"note" => "Too"}})
         assert close_reject(view) =~ "Discard your changes?"
@@ -2929,7 +2929,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       run!(ctx, "First", [ask("ask", "Approve the first post")])
       [card] = MishkaAutomation.deck_waiting!(ctx.opts)
       {:ok, view, _html} = live(ctx.conn, address("waiting", card.id))
-      render_async(view)
+      settled(view)
       view |> element("[data-testid=chosen-reject]") |> render_click()
       refute Leaving.armed?(view)
       view |> form("[id^=reject-form] form") |> render_change(%{"form" => %{"note" => "Too"}})
@@ -2950,7 +2950,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       run!(ctx, "Second", [ask("ask", "Approve the second post")])
 
       {:ok, view, _html} = live(ctx.conn, @path)
-      render_async(view)
+      settled(view)
       [_first_id, second_id] = deck_ids(view)
       {:ok, [_first, second]} = MishkaAutomation.deck_waiting(ctx.opts)
       assert second.id == second_id
