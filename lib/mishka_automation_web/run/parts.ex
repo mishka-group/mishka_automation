@@ -442,7 +442,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
       </.panel_box>
 
       <.panel_box :if={@kind == :held} tone={:mute} icon="clock">
-        <:title>{gettext("Waits its turn")}</:title>
+        <:title>{held_title(@run)}</:title>
         <p
           class="m-0 mt-1 text-[12.5px] font-medium"
           data-testid="run-held-text"
@@ -450,6 +450,11 @@ defmodule MishkaAutomationWeb.Run.Parts do
         >
           {held_text(@run)}
         </p>
+        <:actions :if={@may.run and @run.held_for == :guard}>
+          <Components.action_button icon="play" phx-click="let_begin" data-testid="run-let-begin">
+            {gettext("Let it begin")}
+          </Components.action_button>
+        </:actions>
       </.panel_box>
 
       <.panel_box :if={@kind == :stopped} tone={:mute} icon="pause">
@@ -602,9 +607,21 @@ defmodule MishkaAutomationWeb.Run.Parts do
   @doc """
   Why a held run waits, as its panel says it: the site's "Runs at once on this site", or its
   workflow's own runs at once or its starts a minute (`held_for`); for a trigger's start of a workflow
-  whose connection is refused (its `workflow` loaded), that connection.
+  whose connection is refused (its `workflow` loaded), that connection; for words from outside over a limit of their door, which
+  and until when.
   """
   @spec held_text(map()) :: String.t()
+  def held_text(%{held_for: :guard, held_why: why, held_until: nil}),
+    do: gettext("{$why} Nothing of it has run. It begins when a person lets it.", why: why)
+
+  def held_text(%{held_for: :guard, held_why: why, held_until: until, site_id: site_id}),
+    do:
+      gettext(
+        "{$why} Nothing of it has run. It begins by itself {$when}, or when a person lets it.",
+        why: why,
+        when: Words.day_at(until, DateTime.utc_now(), RunList.zone(site_id))
+      )
+
   def held_text(%{
         started_by_kind: kind,
         workflow: %{skipping_connection_id: id, skipping_name: name}
@@ -635,6 +652,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
       gettext(
         "The workflow runs as many as it may at once. This run starts by itself when one of them ends, oldest first."
       )
+
+  defp held_title(%{held_for: :guard}), do: gettext("Waits at a limit on words from outside")
+  defp held_title(_run), do: gettext("Waits its turn")
 
   defp needs_title(%{state: :held, needs_text: what}, _step) when is_binary(what),
     do: gettext("It waits to start: {$what}", what: what)

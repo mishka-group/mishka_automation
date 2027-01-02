@@ -60,7 +60,7 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
   alias MishkaAutomation.{KnowledgeMemory, Run, Workflow}
 
   @table __MODULE__
-  @call [:step_run_id, :scope, :visit, :attempt, :started_by_kind, :group_budgets]
+  @call [:step_run_id, :scope, :visit, :attempt, :started_by_kind, :trigger_id, :group_budgets]
   @event [:mishka_cms, :automation_knowledge, :run_reader]
 
   @typedoc "What a step reads and writes as."
@@ -149,7 +149,7 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
   defp call(%{trial: id} = context) when is_binary(id),
     do:
       context
-      |> Map.take(@call -- [:started_by_kind, :group_budgets])
+      |> Map.take(@call -- [:started_by_kind, :trigger_id, :group_budgets])
       |> Map.put(:workflow_id, nil)
 
   defp call(context), do: Map.take(context, @call)

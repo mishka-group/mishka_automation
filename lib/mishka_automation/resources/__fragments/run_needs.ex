@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunNeeds do
         default: [],
         description: "What it did not need when it came: a connection refused since."
 
-      change filter(expr(state == :held and held_for != :needs))
+      change filter(expr(state == :held and held_for not in [:needs, :guard]))
       change set_attribute(:held_for, :needs)
 
       change atomic_update(

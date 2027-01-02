@@ -42,6 +42,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   | `200` | stored, but nothing started: `%{result: outcome, note: sentence}` |
   | `401` | refused: not signed, signed wrong, or too old |
   | `429` | turned away: as many starts of the workflow wait as may (`MishkaAutomation.Triggers.Waiting`), or as many calls to be gathered (`MishkaAutomation.Triggers.Gather`), `%{error: "busy", reason: "starts_waiting"}` with `retry-after: 60`; send it again then |
+  | `429` | over a limit of words from outside (`MishkaAutomation.Guard.Limits`): `%{error: "limited", note: sentence}`, with `retry-after` until the next day of the site |
   | `404` | no such webhook on this site |
   | `400` | no body could be read |
 
@@ -88,7 +89,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   | `200` | `respond: "output"`: `%{result: "answered" or "ended", answer: map or null}`; or nothing started: `%{result: "skipped", "repeated" or "failed", note: sentence}`, `failed` for a body the workflow's input shape does not take |
   | `502` | `respond: "output"`: the run `failed` or was `stopped` |
   | `504` | `respond: "output"`: the run ran past its time limit, `timeout` |
-  | `429` | a limit of the workflow, the site or the node is full: `%{error: "busy", reason: "site_limit"}`, with `retry-after: 1`; when the workflow says `on_full: "spill"` the call is fired as a durable one instead |
+  | `429` | a limit of the workflow, the site or the node is full: `%{error: "busy", reason: "site_limit"}`, with `retry-after: 1` (or `%{error: "limited"}`, as above); when the workflow says `on_full: "spill"` the call is fired as a durable one instead |
   | `413` | the body is over the site's `memory.max_input_kb` |
   | `503` | memory runs are off for the site, the version may not run in memory, or something its steps need is missing (`reason: "workflow_waits"`, with `retry-after: 60`): a memory run waits for nothing |
   """
@@ -187,6 +188,8 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   defp gathered(conn, :repeated),
     do: reply(conn, 200, %{result: "repeated", note: Actions.Fire.repeated_note()})
 
+  defp gathered(conn, {:limited, note, seconds}), do: limited(conn, note, seconds)
+
   defp gathered(conn, {:skipped, note}), do: reply(conn, 200, %{result: "skipped", note: note})
 
   defp begin(
@@ -205,7 +208,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
            payload,
            [wait: answers?(trigger), started_by_kind: :webhook] ++ chain
          ) do
-      :spill -> hear(conn, trigger, event_id, payload, origin)
+      :spill -> hear(conn, trigger, event_id, payload, origin, %{counted: true})
       fired -> memory_reply(conn, fired)
     end
   end
@@ -226,6 +229,14 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
     |> put_resp_header("retry-after", "60")
     |> reply(429, %{error: "busy", reason: "starts_waiting"})
   end
+
+  defp limited(conn, note, seconds) do
+    conn
+    |> put_resp_header("retry-after", to_string(seconds))
+    |> reply(429, %{error: "limited", note: note})
+  end
+
+  defp memory_reply(conn, {:limited, note, seconds}), do: limited(conn, note, seconds)
 
   defp memory_reply(conn, {:started, key}),
     do: reply(conn, 202, %{result: "started", run: key})
@@ -323,11 +334,11 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   defp payload_id(%{"id" => id}) when is_binary(id) or is_integer(id), do: to_string(id)
   defp payload_id(_payload), do: nil
 
-  defp hear(conn, trigger, event_id, payload, origin) do
+  defp hear(conn, trigger, event_id, payload, origin, more \\ %{}) do
     trigger
     |> Ash.Changeset.for_update(
       :hear,
-      given(event_id, payload, origin),
+      event_id |> given(payload, origin) |> Map.merge(more),
       context: @engine
     )
     |> Ash.update()
@@ -347,9 +358,10 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
     do: turned_away(conn)
 
   defp heard({:ok, %{__metadata__: %{signal: signal}}}, conn, trigger, event_id) do
-    case Actions.Fire.cannot_run?(signal) do
-      true -> cannot_run(conn)
-      false -> said(conn, signal, trigger, event_id)
+    cond do
+      Actions.Fire.cannot_run?(signal) -> cannot_run(conn)
+      seconds = Actions.Fire.limited(signal) -> limited(conn, signal.note, seconds)
+      true -> said(conn, signal, trigger, event_id)
     end
   end
 

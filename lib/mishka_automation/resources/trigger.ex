@@ -455,6 +455,28 @@ defmodule MishkaAutomation.Trigger do
       change {Changes.Trust, turn: :off}
     end
 
+    update :set_limits do
+      description "Sets how much somebody outside the site may start through it in a day (`MishkaAutomation.Guard.Limits`); what is left out follows the site."
+      require_atomic? false
+      accept []
+      argument :limits, :map, allow_nil?: false
+      validate {TenantContext, require_master: false}
+      validate WorkflowNotArchived, before_action?: true
+      change Changes.TriggerLimits
+    end
+
+    update :master_set_limits do
+      description "Sets how much somebody outside the site may start through it in a day, on any site: a master."
+      require_atomic? false
+      accept []
+      argument :limits, :map, allow_nil?: false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      validate WorkflowNotArchived, before_action?: true
+      change TenantFromSite
+      change Changes.TriggerLimits
+    end
+
     create :sync do
       description "The engine copies one of the draft's triggers onto its own row as the workflow goes live."
       accept [:workflow_id, :type, :settings, :from_draft, :start_key]
@@ -505,6 +527,16 @@ defmodule MishkaAutomation.Trigger do
         default []
 
         description "The marks of words from outside its data holds (`MishkaAutomation.Guard.Words`)."
+      end
+
+      argument :writer, :map do
+        description "The signed-in visitor who did it (`MishkaAutomation.Guard.Limits.visitor/2`); nil for nobody."
+      end
+
+      argument :counted, :boolean do
+        default false
+
+        description "The day's limits counted it already: a memory start that runs durable instead."
       end
 
       argument :once, :boolean do
@@ -566,6 +598,8 @@ defmodule MishkaAutomation.Trigger do
       argument :payload, :map
       argument :depth, :integer, constraints: [min: 0]
       argument :once, :boolean, default: false
+      argument :writer, :map
+      argument :counted, :boolean, default: false
       argument :origin, :map
       argument :touched, {:array, :map}, default: []
       run Actions.Fire
@@ -634,6 +668,10 @@ defmodule MishkaAutomation.Trigger do
         description "The marks of words from outside its data holds (`MishkaAutomation.Guard.Words`)."
       end
 
+      argument :writer, :map do
+        description "The signed-in visitor who did it (`MishkaAutomation.Guard.Limits.visitor/2`); nil for nobody."
+      end
+
       run Actions.SignalTriggers
     end
   end
@@ -683,6 +721,11 @@ defmodule MishkaAutomation.Trigger do
       authorize_if {AccessPermissions, permissions: @areas}
     end
 
+    policy action([:set_limits, :master_set_limits]) do
+      forbid_if InRun
+      authorize_if always()
+    end
+
     policy action([:trust, :master_trust, :untrust, :master_untrust]) do
       forbid_if InRun
       authorize_if {AccessPermissions, permissions: @settings}
@@ -721,7 +764,9 @@ defmodule MishkaAutomation.Trigger do
              :trust,
              :master_trust,
              :untrust,
-             :master_untrust
+             :master_untrust,
+             :set_limits,
+             :master_set_limits
            ]) do
       authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
@@ -810,6 +855,14 @@ defmodule MishkaAutomation.Trigger do
       public? true
 
       description "Since when the site trusts it: words through it count as the site's own (`MishkaAutomation.Guard.Trusted`); nil: it does not."
+    end
+
+    attribute :limits, :map do
+      allow_nil? false
+      public? true
+      default %{}
+
+      description "Its own limits on words from outside by their names, and `writer_in`, where a webhook's call names its writer (`MishkaAutomation.Guard.Limits`); what is not in it follows the site."
     end
 
     attribute :last_fired_at, :utc_datetime_usec, public?: true
