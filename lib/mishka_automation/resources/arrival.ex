@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Arrival do
   @moduledoc """
   One thing somebody outside the site sent to a door of a workflow, such as an issue on GitHub, as the
   day's limits count it (`MishkaAutomation.Arrivals`). It names the `door`, the `place` behind it, the
-  `writer` by their name there and the `thing` by its number or key. It keeps no word they wrote.
+  `writer` as a hash and the `thing` by its number or key. It keeps no word they wrote.
 
   | State | The thing |
   |---|---|
@@ -129,7 +129,7 @@ defmodule MishkaAutomation.Arrival do
       allow_nil? false
       public? true
       constraints max_length: 200
-      description "The name of who wrote it, as the door knows them."
+      description "Who wrote it, as a hash: the name stands on the card alone."
     end
 
     attribute :thing, :string do

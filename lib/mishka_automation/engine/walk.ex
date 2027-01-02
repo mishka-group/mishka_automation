@@ -394,6 +394,7 @@ defmodule MishkaAutomation.Engine.Walk do
         checkpoint: step_run.checkpoint,
         step_run_id: step_run.id,
         started_by_kind: state.run.started_by_kind,
+        trigger_id: state.run.trigger_id,
         level: if(not state.run.sandbox, do: level(state, step))
       })
 

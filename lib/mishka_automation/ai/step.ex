@@ -148,6 +148,7 @@ defmodule MishkaAutomation.AI.Step do
       attempt: context[:attempt] || 1,
       actor_id: actor_id(context[:actor]),
       started_by_kind: started_by,
+      trigger_id: context[:trigger_id],
       attended?: started_by == :person,
       group_budgets: group_budgets(context, trial?),
       trial?: trial?,

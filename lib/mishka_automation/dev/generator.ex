@@ -913,6 +913,7 @@ defmodule MishkaAutomation.Dev.Generator do
       options(Keyword.put_new(opts, :context, @engine),
         key: sequence(:automation_usage_key, &"usage-#{&1}"),
         run_id: nil,
+        trigger_id: nil,
         step_run_id: nil,
         turn: nil,
         workflow_id: nil,

@@ -6,13 +6,14 @@ defmodule MishkaAutomationWeb.PersonNamesTest do
   @moduledoc """
   The people a picker reads are named by their name: two of one name on a site are told apart by a
   number, a master also reads where another of the name is, and no address is drawn. Read through
-  the loaders every form and table filter uses, in the people's own queries.
+  the loaders every form and table filter uses, with one read more for the names of a page.
   """
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Alert
   alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.{PersonFilterSearch, PersonSearch}
+  alias MishkaAutomationWeb.Workflow.Parts
   alias MishkaGervaz.Resource.Info.{Form, Table}
 
   setup do
@@ -98,7 +99,24 @@ defmodule MishkaAutomationWeb.PersonNamesTest do
     assert Enum.sort(labels(options)) == ["Lena Fischer", "Lena Fischer (2)"]
   end
 
-  test "the names are counted in the people's own query", ctx do
+  test "who may raise a workflow are told apart too", ctx do
+    for address <- ["omar.haddad@one.test", "omar_haddad@two.test"] do
+      create_user_with_permissions!(["admin:dashboard:automation:*"],
+        site_id: ctx.site.id,
+        email: address
+      )
+    end
+
+    workflow = %{id: Ash.UUID.generate(), site_id: ctx.site.id, project_id: nil, level: 1}
+    names = workflow |> Parts.ask_defaults(ctx.admin) |> Map.fetch!(:people) |> labels()
+    names = Enum.map(names, &unmarked/1)
+
+    assert Enum.any?(names, &String.starts_with?(&1, "Omar Haddad ·"))
+    assert Enum.any?(names, &String.starts_with?(&1, "Omar Haddad (2) ·"))
+    refute Enum.any?(names, &(&1 =~ "@"))
+  end
+
+  test "the names of a page are counted in one read", ctx do
     ref = make_ref()
     handler = {__MODULE__, ref}
 
@@ -113,7 +131,7 @@ defmodule MishkaAutomationWeb.PersonNamesTest do
 
     for n <- 1..4, do: create_user!(site_id: ctx.site.id, email: "lena.fischer@more#{n}.test")
 
-    assert two == 1
+    assert two == 2
     assert queries(ref, fn -> search(ctx, ctx.admin) end) == two
     assert length(search(ctx, ctx.admin)) == 6
   end

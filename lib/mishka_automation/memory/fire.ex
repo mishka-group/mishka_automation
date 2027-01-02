@@ -29,6 +29,8 @@ defmodule MishkaAutomation.Memory.Fire do
        failures of the minute (`MishkaAutomation.Memory.Stats.skipped/3`). The id is forgotten again when the start is refused, or when the
        run does not end `:ok` (`MishkaAutomation.Memory.Triggers.unsee/1`, from the run or its
        watcher), so a caller told to come back, or whose run failed, may send it again;
+       And a message from outside is within the limits of its door (`MishkaAutomation.Guard.Limits`), else
+       `{:limited, sentence, seconds}`, kept the same way, with when to come again;
     3. the live version's plan builds (`MishkaAutomation.Memory.Plan.fetch/1`), else
        `{:refused, :not_memory_capable}`;
     4. what was heard fits the workflow's own input shape, when it has one, as a durable start asks
@@ -53,7 +55,7 @@ defmodule MishkaAutomation.Memory.Fire do
 
   alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.{Needs, Origin}
-  alias MishkaAutomation.Guard.{Trusted, Words}
+  alias MishkaAutomation.Guard.{Limits, Trusted, Words}
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.{Plan, Stats, Triggers}
   alias MishkaAutomation.Resources.Actions.Fire
@@ -65,13 +67,14 @@ defmodule MishkaAutomation.Memory.Fire do
           {:started, String.t()}
           | {:answered, Memory.Run.outcome() | :answered | :crashed | :cancelled, map()}
           | {:skipped | :repeated | :failed, String.t()}
+          | {:limited, String.t(), pos_integer()}
           | {:refused, Memory.refusal() | :workflow_waits}
           | :spill
 
   @doc """
   Fires the trigger of `entry` (`MishkaAutomation.Memory.Triggers.entry/2`) with `event_id` and
   `payload`. `opts`: `:wait` (`true` to wait for the run's answer), `:started_by_kind`
-  (`:webhook`, `:event`), `:within`, the most milliseconds the run has, and for a CMS event a run caused, its `:origin` and the `:depth` the
+  (`:webhook`, `:event`), `:within`, the most milliseconds the run has, and for a CMS event its `:writer` and, when a run caused it, its `:origin` and the `:depth` the
   new run is at.
   """
   @spec fire(map(), String.t() | nil, map(), keyword()) :: fired()
@@ -82,7 +85,8 @@ defmodule MishkaAutomation.Memory.Fire do
          :ok <- may_start(workflow, trigger, payload, opts),
          :ok <- not_missing(workflow, trigger, payload, opts),
          {:ok, seen} <- fresh(trigger, event_id),
-         :ok <- not_skipping(workflow, trigger, payload, opts, seen) do
+         :ok <- not_skipping(workflow, trigger, payload, opts, seen),
+         :ok <- within_limits(workflow, trigger, payload, opts, seen) do
       workflow
       |> plan()
       |> go(payload, trigger, workflow, event_id, Keyword.put(opts, :seen, seen))
@@ -126,6 +130,17 @@ defmodule MishkaAutomation.Memory.Fire do
   end
 
   defp not_skipping(_workflow, _trigger, _payload, _opts, _seen), do: :ok
+
+  # A run in memory waits for nobody, so what would be held is refused too.
+  defp within_limits(workflow, trigger, payload, opts, seen) do
+    given = opts |> Map.new() |> Map.merge(%{payload: payload, waits: false})
+
+    with {:limited, said, _seconds} = limited <- Limits.asked(trigger, given) do
+      Triggers.unsee(seen)
+      {:skipped, _note} = skipped(workflow, said, trigger, payload, opts)
+      limited
+    end
+  end
 
   defp skipped(workflow, note, trigger, payload, opts) do
     Stats.skipped(workflow, note, %{
@@ -185,6 +200,7 @@ defmodule MishkaAutomation.Memory.Fire do
       memory_state: workflow.memory_state,
       seen: opts[:seen],
       depth: opts[:depth],
+      trigger_id: trigger.id,
       touched: touched(trigger, input, opts),
       within: opts[:within]
     ]

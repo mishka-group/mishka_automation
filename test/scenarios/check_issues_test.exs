@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Scenarios.CheckIssuesTest do
 
   alias MishkaAutomation.{Arrival, CodingTask, Run, Template, Wait}
   alias MishkaAutomation.Decisions.Card
+  alias MishkaAutomation.Guard.Limits
   alias MishkaAutomation.Test.{CodeShelf, UrlToDraft}
   alias MishkaAutomationWeb.Decisions.Press
 
@@ -477,7 +478,7 @@ defmodule MishkaAutomation.Scenarios.CheckIssuesTest do
       Arrival
       |> Ash.Query.filter(thing == "3")
       |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
-      |> then(&Ash.Seed.update!(&1, %{writer: "cat"}))
+      |> then(&Ash.Seed.update!(&1, %{writer: Limits.writer(ctx.site.id, "cat")}))
 
       held = run!(ctx, workflow, opened(4))
       assert line(held, "say_waits") =~ "2"
@@ -498,6 +499,23 @@ defmodule MishkaAutomation.Scenarios.CheckIssuesTest do
                MishkaAutomation.Arrivals.count(at, thing, %{writer: 1, place: 1})
 
       assert arrivals(ctx) == [{"1", :checked}]
+    end
+
+    test "a row keeps its writer as a hash, and the card names them", ctx do
+      shelf([by(1, "mallory"), by(2, "mallory")])
+      workflow = made(ctx, %{"each_writer" => 1})
+      sorted!(ctx, "spam")
+      run!(ctx, workflow, opened(1))
+      over = run!(ctx, workflow, opened(2))
+
+      rows = Ash.read!(Arrival, tenant: ctx.site.id, authorize?: false)
+      assert Enum.uniq_by(rows, & &1.writer) |> length() == 1
+      refute Enum.any?(rows, &(&1.writer =~ "mallory"))
+
+      assert ctx
+             |> card(over)
+             |> Map.from_struct()
+             |> inspect(limit: :infinity, printable_limit: :infinity) =~ "mallory"
     end
 
     test "another site's issues count for that site alone, and nobody reads the rows", ctx do
