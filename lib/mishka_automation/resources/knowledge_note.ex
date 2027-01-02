@@ -267,7 +267,7 @@ defmodule MishkaAutomation.KnowledgeNote do
   actions do
     defaults [:read]
 
-    read :master_read do
+    read :every_site do
       description "The notes of every site a master may read: never another person's own."
       multitenancy :bypass_all
       validate {TenantContext, require_master: true}

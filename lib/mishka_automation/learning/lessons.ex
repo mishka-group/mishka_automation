@@ -82,7 +82,7 @@ defmodule MishkaAutomation.Learning.Lessons do
   @spec read(map()) :: Ash.Query.t()
   def read(%{site_id: site_id} = actor) do
     KnowledgeNote
-    |> Ash.Query.for_read(Scope.action(actor, :read), %{}, Scope.opts(actor, site_id))
+    |> Scope.reading(actor, site_id)
     |> everywhere(site_id)
     |> Ash.Query.filter(kind == :lesson)
   end

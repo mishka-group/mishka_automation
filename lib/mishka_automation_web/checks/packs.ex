@@ -734,15 +734,8 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   def handle_event("users", _params, socket),
     do: {:noreply, socket |> update(:most, &(&1 + @users)) |> details()}
 
-  def handle_event("page", %{"page" => page}, socket) do
-    case Integer.parse(to_string(page)) do
-      {number, ""} when number in 1..10_000 ->
-        {:noreply, socket |> assign(:page, number) |> Refresh.refresh(&read/1, now: true)}
-
-      _bad ->
-        {:noreply, socket}
-    end
-  end
+  def handle_event("page", %{"page" => page}, socket),
+    do: {:noreply, Section.turned(socket, page, &read/1)}
 
   def handle_event("on", %{"key" => _key} = pressed, socket),
     do: {:noreply, switch_on(socket, which(pressed, socket))}

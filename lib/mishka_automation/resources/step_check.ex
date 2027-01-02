@@ -73,7 +73,7 @@ defmodule MishkaAutomation.StepCheck do
                  required?: false
     end
 
-    read :master_read do
+    read :every_site do
       description "What the checks of every site's runs said: what a master on All sites counts."
       multitenancy :bypass
       validate {TenantContext, require_master: true}

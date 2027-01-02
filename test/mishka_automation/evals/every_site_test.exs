@@ -88,7 +88,7 @@ defmodule MishkaAutomation.Evals.EverySiteTest do
     assert EverySite.on(spread, alt, :strict) == sites - 1
     assert EverySite.on(spread, links, :standard) == sites - 1
     assert spread.checks["text.links"].note == 1
-    assert length(tables) <= 2
+    assert Enum.count(tables) <= 2
   end
 
   test "the packs sites made stand with their site, a page at a time and by their words", ctx do
@@ -140,7 +140,7 @@ defmodule MishkaAutomation.Evals.EverySiteTest do
     assert overruled.() == [{ctx.two.site.id, 3}]
 
     {_care, tables} = queries(fn -> EverySite.care() end)
-    assert length(tables) == 4
+    assert Enum.count(tables) == 4
 
     month = CheckHealth.month(Packs.shipped(), nil)
     assert %{asked: 5, failed: 5} = month[{"content", "text.alt_text"}]

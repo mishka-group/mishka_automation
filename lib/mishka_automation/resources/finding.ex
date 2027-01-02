@@ -159,7 +159,7 @@ defmodule MishkaAutomation.Finding do
       prepare MishkaAutomation.Resources.Preparations.FindingRows
     end
 
-    read :master_read do
+    read :every_site do
       description "The findings of every site, whatever became of them: what a master on All sites counts."
       multitenancy :bypass
       validate {TenantContext, require_master: true}

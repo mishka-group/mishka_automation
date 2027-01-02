@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Helpers.Reads do
   the resource's own read of every site.
   """
   @spec system(Ash.Resource.t(), String.t() | nil, atom()) :: {Ash.Query.t(), keyword()}
-  def system(resource, site_id, every \\ :master_read)
+  def system(resource, site_id, every \\ :every_site)
 
   def system(resource, nil, every),
     do: {Ash.Query.for_read(resource, every, %{}, authorize?: false), [authorize?: false]}
