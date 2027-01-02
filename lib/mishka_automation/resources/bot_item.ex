@@ -239,7 +239,7 @@ defmodule MishkaAutomation.BotItem do
     update :finish do
       description "Its wake ended, or never began: how, the answer with its sources, and what it cost."
       require_atomic? false
-      accept [:state, :answer, :sources, :note, :cost]
+      accept [:state, :answer, :sources, :note, :cost, :answered_by]
       validate one_of(:state, [:answered, :failed])
       change filter(expr(state in [:waiting, :taken]))
       change set_attribute(:ended_at, &DateTime.utc_now/0)
@@ -375,6 +375,14 @@ defmodule MishkaAutomation.BotItem do
       public? true
       constraints min: 0
       description "What its wake cost, in US dollars."
+    end
+
+    attribute :answered_by, :map do
+      allow_nil? false
+      public? true
+      default %{}
+
+      description "Which model answered it and what that took, kept as its wake ended (`MishkaAutomation.Spend.AnsweredBy`)."
     end
 
     create_timestamp :inserted_at, public?: true

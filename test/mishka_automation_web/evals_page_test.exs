@@ -3,12 +3,14 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomationWeb.EvalsPageTest.NoBuilder do
-  @moduledoc "A site whose builder assistant has no suite: its subject is taken out."
+  @moduledoc "A site whose builder assistants have no suite: their subjects are taken out."
   use MishkaInstaller.Event.Hook, event: "automation:eval:subjects", initial: %{priority: 90}
+
+  alias MishkaAutomation.AI.Evals.{Builder, PageEditor}
 
   @impl true
   def call(data),
-    do: {:reply, %{data | modules: data.modules -- [MishkaAutomation.AI.Evals.Builder]}}
+    do: {:reply, %{data | modules: data.modules -- [Builder, PageEditor]}}
 end
 
 defmodule MishkaAutomationWeb.EvalsPageTest do

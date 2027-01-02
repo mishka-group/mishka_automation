@@ -61,7 +61,11 @@ defmodule MishkaAutomation.ChangeNoteTest do
 
   defp told(ctx, text) do
     AI.expect_call(ctx.stand_in, {:object, %{"note" => text}})
-    Writer.write(ctx.workflow.id, ctx.admin)
+
+    # Which model wrote it comes with it, for the line under the field.
+    with {:ok, note, %{by: %{"models" => [%{"id" => _id}]}, at: %DateTime{}}} <-
+           Writer.write(ctx.workflow.id, ctx.admin),
+         do: {:ok, note}
   end
 
   defp asked(ctx), do: AI.assert_asked(ctx.stand_in).body |> JSON.encode!() |> unmarked()
@@ -192,7 +196,7 @@ defmodule MishkaAutomation.ChangeNoteTest do
 
     AI.expect_call(ctx.stand_in, {:object, %{"note" => "Calls with another key."}})
 
-    assert {:ok, _note} =
+    assert {:ok, _note, _wrote} =
              ChangeNote.write(%{
                site_id: ctx.site.id,
                actor: ctx.admin,
@@ -279,7 +283,7 @@ defmodule MishkaAutomation.ChangeNoteTest do
       assert %{body: %{"model" => "stand-in-small"}} = AI.assert_asked(ctx.stand_in)
 
       AI.expect_call(ctx.stand_in, {:object, %{"note" => "Waits."}})
-      assert {:ok, _note} = Writer.write(ctx.workflow.id, ctx.admin, large.id)
+      assert {:ok, _note, _wrote} = Writer.write(ctx.workflow.id, ctx.admin, large.id)
       assert %{body: %{"model" => "stand-in-large"}} = AI.assert_asked(ctx.stand_in)
 
       usages = Ash.read!(Usage, tenant: ctx.site.id, authorize?: false)
@@ -302,7 +306,7 @@ defmodule MishkaAutomation.ChangeNoteTest do
       refute ChangeNote.picks?(ctx.site.id)
 
       AI.expect_call(ctx.stand_in, {:object, %{"note" => "Waits."}})
-      assert {:ok, _note} = Writer.write(ctx.workflow.id, ctx.admin, small.id)
+      assert {:ok, _note, _wrote} = Writer.write(ctx.workflow.id, ctx.admin, small.id)
       assert %{body: %{"model" => "stand-in-large"}} = AI.assert_asked(ctx.stand_in)
     end
 
@@ -343,7 +347,9 @@ defmodule MishkaAutomation.ChangeNoteTest do
 
     test "a master gets one of the workflow's own site", ctx do
       AI.expect_call(ctx.stand_in, {:object, %{"note" => "Waits."}})
-      assert {:ok, "Waits."} = Writer.write(ctx.workflow.id, create_admin("note@example.com"))
+
+      assert {:ok, "Waits.", _wrote} =
+               Writer.write(ctx.workflow.id, create_admin("note@example.com"))
     end
   end
 

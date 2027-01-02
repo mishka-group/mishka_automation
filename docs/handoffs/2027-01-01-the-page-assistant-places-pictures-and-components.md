@@ -18,10 +18,17 @@ its stages 1 to 3.
   messages is taken. An outside agent may still write any address, as before.
 - **Files for agents**: `docs/ai.md`, `docs/mcp-hub.md`, `CHANGELOG.md` updated. `GLOSSARY.md`, `TODO.md`,
   `FRICTION.md` and `usage-rules.md` not needed: no new word, and what is open is in the issue.
-- **Migration**: `AssistantMessage` has two new columns, `pictures` and `no_picture`.
-- **Checks**: `scenarios/assistant_page_parts_test.exs`, `scenarios/assistant_card_test.exs`,
+- **Done since**: `page.details`, the title, the description and the share picture of the open page, into its draft.
+  Then the layout and other pages, each in a draft of its own (`Builder.OtherDocument`, `pages.find`).
+  Then a new component, after a yes (`Builder.NewComponent`, `components.add`).
+- **Decided**: a component made here has no slot, since the core refuses `render_slot` in an agent's markup and that rule
+  stays. It takes its content as attributes, and a person adds a slot in the component's editor.
+- **Migration**: `AssistantMessage` has three new columns, `pictures`, `no_picture` and `drafts`.
+- **Checks**: `scenarios/assistant_page_parts_test.exs`, `scenarios/assistant_card_test.exs`, `scenarios/assistant_page_details_test.exs`,
+  `scenarios/assistant_other_document_test.exs`, `scenarios/assistant_new_component_test.exs`,
   `builder/pictures_test.exs`, `builder/picture_sizes_test.exs`, `builder/page_changed_test.exs`,
   `builder/fitting_test.exs`, `hub/page_parts_test.exs`, `builder/assistant_page_tab_test.exs`.
-- **Next**: the title, description and share picture of the page (waits for a release of mishka_cms_builder, see
-  `TODO.md`), its layout and another page, then a new component from the talk (#412, stages 5 and 4).
+- **Eval cases** of the wishes are the suite "Page assistant" (`AI.Evals.PageEditor`). A new component is not among them:
+  its card would wait in the Decisions of the site.
+- **Next**: nothing of #412 but its stage 6, which stays with #402.
 - **Questions for the owner**: none.

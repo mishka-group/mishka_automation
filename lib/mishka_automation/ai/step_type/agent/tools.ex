@@ -751,7 +751,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   end
 
   @on_a_workflow ["workflows.apply", "workflows.try"]
-  @on_a_document ["builder:document:apply"]
+  @on_a_document ["builder:document:apply", "page.details", "components.add"]
 
   defp answers?(%{about: %{run_id: run_id, site_id: site_id}}, %{name: name})
        when name in @on_a_workflow or name in @on_a_document do

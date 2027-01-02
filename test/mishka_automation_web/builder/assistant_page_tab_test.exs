@@ -17,11 +17,12 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.{Scope, Wait}
   alias MishkaAutomation.Test.{AI, AssistantPage}
+  alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.EditorSession
   alias MishkaCmsBuilder.States.EditorSessionState
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
-  alias MishkaCmsCore.Runtime.Authoring.Tree
+  alias MishkaCmsCore.Runtime.Authoring.{Drafts, Tree}
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
 
   @box "[data-testid=assistant-tab] form"
@@ -59,10 +60,12 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
     }
   end
 
+  defp sign_in(person), do: build_conn_for_host() |> log_in(person)
+
   defp tab(person, page) do
     {:ok, view, _html} =
-      build_conn_for_host()
-      |> log_in(person)
+      person
+      |> sign_in()
       |> live("/admin/dashboard/runtime/builder/page/#{page.id}")
 
     render_async(view)
@@ -251,6 +254,62 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
     end
   end
 
+  test "a new title is told with its own Take it back, and one press puts the old one there",
+       ctx do
+    view = tab(ctx.admin, ctx.page)
+
+    AI.expect_call(
+      ctx.stand_in,
+      {:tool_call, "page-details", %{"input" => %{"title" => "Mugs by the sea"}}}
+    )
+
+    AI.expect_call(ctx.stand_in, {:text, "The title is new."})
+    asked!(view, "Call the page Mugs by the sea.")
+
+    assert has_element?(view, "[data-testid=assistant-changed]", "Mugs by the sea")
+    view |> element("[data-testid=assistant-draft-undo]") |> render_click()
+
+    settled(view)
+    assert has_element?(view, "[data-testid=assistant-draft-back]")
+    refute has_element?(view, "[data-testid=assistant-draft-undo]")
+  end
+
+  test "a change of the layout has a link to its draft and its own Take it back", ctx do
+    layout =
+      create_layout!(site_id: ctx.site.id, name: "main", template: "<div>{@inner_content}</div>")
+
+    view = tab(ctx.master, ctx.page)
+
+    AI.expect_call(
+      ctx.stand_in,
+      {:tool_call, "builder-document-apply",
+       %{
+         "input" => %{
+           "source" => "layout",
+           "id" => layout.id,
+           "label" => "A link",
+           "ops" => [
+             %{"kind" => "insert", "index" => 0, "template" => ~s(<a href="/shop">Shop</a>)}
+           ]
+         }
+       }}
+    )
+
+    AI.expect_call(ctx.stand_in, {:text, "The link is in the layout."})
+    asked!(view, "Add a link to the shop to the menu.")
+
+    [draft] = Drafts.list("layout", layout, ctx.master)
+    assert draft.template =~ "/shop"
+    link = view |> element("[data-testid=assistant-draft-open]") |> render()
+    assert link =~ "builder/layout/#{layout.id}?draft_id=#{draft.id}"
+
+    view |> element("[data-testid=assistant-draft-undo]") |> render_click()
+    settled(view)
+    assert has_element?(view, "[data-testid=assistant-draft-back]")
+    refute has_element?(view, "[data-testid=assistant-draft-open]")
+    assert Drafts.list("layout", layout, ctx.master) == []
+  end
+
   test "a starter is written after what stands in the box, and sends nothing", ctx do
     view = tab(ctx.admin, ctx.page)
     chip = element(view, "[data-testid=assistant-chip]", "Make it responsive")
@@ -425,6 +484,36 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
       end
 
       assert Serializer.serialize(session(ctx.page).tree) =~ "Contact Us"
+    end
+
+    test "a new component is seen before the yes, in the talk and in Decisions", ctx do
+      view = tab(ctx.master, ctx.page)
+
+      AI.expect_call(
+        ctx.stand_in,
+        {:tool_call, "components-add",
+         %{
+           "input" => %{
+             "name" => "opening-hours",
+             "description" => "When the shop is open.",
+             "template" => ~s(<section><h3>{@title}</h3></section>),
+             "attributes" => [%{"name" => "title", "default" => "Open today"}]
+           }
+         }}
+      )
+
+      asked!(view, "Make a component of our opening hours.")
+      card = open_card(ctx)
+      {:ok, deck, _html} = ctx.master |> sign_in() |> live(Routes.decisions_path(card.id))
+
+      for page <- [settled(view), deck] do
+        render_async(page)
+        assert has_element?(page, "[data-testid=new-component-markup]", "<h3>{@title}</h3>")
+        assert has_element?(page, "[data-testid=new-component-takes]", "title")
+        frame = page |> element("[data-testid=new-component-preview]") |> render()
+        assert frame =~ "Open today"
+        assert frame =~ ~s(sandbox="allow-scripts")
+      end
     end
 
     test "who may not answer reads who it waits for, and a yes in Decisions goes on for both",
