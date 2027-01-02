@@ -305,6 +305,13 @@ defmodule MishkaAutomation.KnowledgeItem do
       accept [:memory_id, :scope, :project_id, :workflow_id, :run_id, :step_id, :owner_id]
     end
 
+    update :again do
+      description "Marks a fresh item stale: a piece of another item said the same as it and left, so it keeps its own now."
+      accept []
+      change set_attribute(:state, :stale)
+      change set_attribute(:stale_at, &DateTime.utc_now/0)
+    end
+
     update :withdraw do
       description "Takes an item out of search: its note is old, archived or waits for a person."
       accept []
@@ -578,6 +585,12 @@ defmodule MishkaAutomation.KnowledgeItem do
       allow_nil? false
       public? true
       default 0
+    end
+
+    attribute :dated_on, :date do
+      public? true
+
+      description "The day its note's page or message bears, when it has one: a hit says how old its text is."
     end
 
     attribute :stale_at, :utc_datetime_usec, public?: true

@@ -195,7 +195,7 @@ defmodule MishkaAutomation.KnowledgeCapture do
     update :placed do
       description "Keeps where a capture's note belongs and ends it, only while it still asks: `MishkaAutomation.Knowledge.Capture.place/4`'s own."
       require_atomic? false
-      accept [:place, :steps, :memory_id, :workflow_id]
+      accept [:place, :steps, :memory_id, :workflow_id, :note_id]
       change filter(expr(state == :asking))
       change set_attribute(:state, :saved)
       change set_attribute(:input, nil)

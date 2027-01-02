@@ -58,7 +58,7 @@ defmodule MishkaAutomation.Knowledge.PageReads do
         KnowledgeMemory
         |> Scope.reading(actor, site_id)
         |> Ash.Query.filter(id == ^uuid)
-        |> Ash.Query.select([:id, :site_id, :name, :system])
+        |> Ash.Query.select([:id, :site_id, :name, :system, :tidy, :tidied])
         |> Ash.Query.load(:pages_count)
         |> Ash.read_one()
         |> case do
@@ -67,7 +67,9 @@ defmodule MishkaAutomation.Knowledge.PageReads do
               name: memory.name,
               site_id: memory.site_id,
               system: Systems.get(memory.system),
-              pages: memory.pages_count
+              pages: memory.pages_count,
+              tidy: memory.tidy,
+              tidied: memory.tidied
             }
 
           _none ->

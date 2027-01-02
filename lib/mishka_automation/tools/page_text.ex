@@ -41,10 +41,13 @@ defmodule MishkaAutomation.Tools.PageText do
   """
   @spec words(String.t()) :: {:read, String.t()} | :as_written
   def words(text) do
-    with true <- text =~ ~r/<[a-z]/i and not (text =~ ~r/<[!?]/),
+    with true <- String.contains?(text, "<"),
          {:ok, page} <- Html.fragment(text),
          tree = LazyHTML.to_tree(page),
-         true <- Enum.all?(tree, &told?/1) and whole?(text, tree) do
+         true <- Enum.any?(tree, &is_tuple/1) and Enum.all?(tree, &told?/1),
+         # A parser leaves out what it cannot read: a tag that is not closed, an attribute given twice. So what it read,
+         # written again, has to be the text, letter by letter.
+         true <- Enum.any?([">", "/>", " />"], &(written(tree, &1) == text)) do
       {:read, tree |> Enum.map_join(&said/1) |> String.split() |> Enum.join(" ")}
     else
       _no_html_or_more -> :as_written
@@ -63,32 +66,26 @@ defmodule MishkaAutomation.Tools.PageText do
 
   defp known?(tag, name), do: name in @unsaid or name in Map.get(@said, tag, [])
 
-  # A parser leaves out what it cannot read: a tag that is not closed, an attribute given twice.
-  defp whole?(text, tree) do
-    nodes = nodes(tree)
-    read = Enum.frequencies(for {tag, _attributes, _children} <- nodes, do: tag)
-    addresses = for {_tag, attributes, _children} <- nodes, {name, _} <- attributes, do: name
+  # `tree` as people write HTML, each element with no end as `close` ends it.
+  defp written(nodes, close) when is_list(nodes), do: Enum.map_join(nodes, &written(&1, close))
 
-    Enum.all?(written(text, ~r/<([a-z][^\s\/>]*)/i), fn {tag, times} ->
-      times <= Map.get(read, tag, 0)
-    end) and
-      Enum.all?(written(text, ~r/<\/([^\s>]*)/), fn {tag, _times} -> tag in @known end) and
-      Enum.all?(written(text, ~r/\s(href|src|alt)\s*=/i), fn {name, times} ->
-        times <= Enum.count(addresses, &(&1 == name))
-      end)
-  end
+  defp written(text, _close) when is_binary(text),
+    do:
+      text
+      |> String.replace("&", "&amp;")
+      |> String.replace("<", "&lt;")
+      |> String.replace(">", "&gt;")
 
-  defp written(text, pattern) do
-    pattern
-    |> Regex.scan(text, capture: :all_but_first)
-    |> Enum.frequencies_by(fn [name] -> String.downcase(name) end)
-  end
+  defp written({tag, attributes, children}, close) do
+    attributes =
+      for {name, value} <- attributes do
+        value = value |> String.replace("&", "&amp;") |> String.replace("\"", "&quot;")
+        ~s( #{name}="#{value}")
+      end
 
-  defp nodes(tree) do
-    Enum.flat_map(tree, fn
-      {_tag, _attributes, children} = node -> [node | nodes(children)]
-      _text -> []
-    end)
+    if tag in ~w(br col hr img),
+      do: "<#{tag}#{attributes}" <> close,
+      else: "<#{tag}#{attributes}>" <> written(children, close) <> "</#{tag}>"
   end
 
   defp said(text) when is_binary(text), do: text

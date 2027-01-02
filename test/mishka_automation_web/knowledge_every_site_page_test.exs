@@ -62,6 +62,11 @@ defmodule MishkaAutomationWeb.KnowledgeEverySitePageTest do
 
   defp titles(view), do: view |> text("[data-testid=knowledge-note-title]") |> Enum.sort()
 
+  defp words_of(note) do
+    opts = [tenant: note.site_id, authorize?: false, load: [:current_version]]
+    Ash.get!(KnowledgeNote, note.id, opts).current_version.text
+  end
+
   defp pick(view, window, site) do
     list = window <> " [id^=search-select-][id$=-site_id]"
 
@@ -201,6 +206,31 @@ defmodule MishkaAutomationWeb.KnowledgeEverySitePageTest do
       assert has_element?(view, "[id^=knowledge-source-form] form")
     end
 
+    test "cleans what a memory of another site holds, and nothing else", ctx do
+      page = [
+        title: "Mug",
+        kind: :web_page,
+        text: "# Mug\n\nSkip to content\n\nA mug holds 300 ml."
+      ]
+
+      theirs = Kit.note!(ctx.other_memory, [actor: ctx.other_admin] ++ page)
+      ours = note!(ctx, page)
+
+      {:ok, view, _html} =
+        open_knowledge(ctx.all_conn, :knowledge, nil, mem: ctx.other_memory.id)
+
+      view |> element("[data-testid=knowledge-tidy-clean]") |> render_click()
+      assert view |> settled() |> render() |> unmarked() =~ "Captured here: 1 note."
+      render_submit(view, "question_confirm", %{})
+      Kit.tidy_memories!()
+      refute words_of(theirs) =~ "Skip to content"
+      assert words_of(ours) =~ "Skip to content"
+
+      view |> settled() |> element("[data-testid=knowledge-tidy-undo]") |> render_click()
+      Kit.tidy_memories!()
+      assert words_of(theirs) =~ "Skip to content"
+    end
+
     test "answers a share request of another site from its row", ctx do
       writer =
         Kit.reader(ctx.other,
@@ -247,6 +277,14 @@ defmodule MishkaAutomationWeb.KnowledgeEverySitePageTest do
                       knowledge_do_remove_source knowledge_edit_source) do
         render_click(view, event, %{"id" => source.id})
       end
+
+      for event <- ~w(knowledge_clean knowledge_do_clean knowledge_undo_clean) do
+        render_click(view, event, %{"id" => ctx.other_memory.id})
+        settled(view)
+      end
+
+      assert %{tidy: nil} =
+               Ash.reload!(ctx.other_memory, tenant: ctx.other.id, authorize?: false)
 
       assert %{on: true, archived_at: nil, state: :idle} = source(source)
       refute has_element?(view, "[data-testid=knowledge-source-drawer-body]")
