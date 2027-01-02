@@ -149,6 +149,18 @@ defmodule MishkaAutomation.ScriptLanguagesTest do
              "No script language test.gone is installed."
   end
 
+  test "the rule that ends the ways of a group by code is a write too" do
+    rules = %{"join" => "script", "join_options" => %{"expression" => "ok >= 1"}}
+    group = %{"key" => "read", "name" => "Read", "rules" => %{"ways" => rules}}
+
+    assert ScriptWriter.scripts(%{"groups" => [group]}) == %{{:ways, "read"} => "ok >= 1"}
+
+    both = %{group | "rules" => Map.put(rules, "ways", rules)}
+
+    assert ScriptWriter.scripts(%{"groups" => [both]}) ==
+             %{{:group, "read"} => "ok >= 1", {:ways, "read"} => "ok >= 1"}
+  end
+
   test "a Choose a path step, a loop and a Done when run their expression in their language" do
     plug_echo()
     site_id = Ecto.UUID.generate()

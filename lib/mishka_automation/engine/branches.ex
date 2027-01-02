@@ -37,7 +37,8 @@ defmodule MishkaAutomation.Engine.Branches do
   ## A group inside a group
 
   A branch that meets a fan-out opens a gate of its own (its `branch_id`), its children
-  (`parent_id`, `depth` + 1) and parks at the join; the children's jobs are queued once it waits.
+  (`parent_id`, `depth` + 1) and parks at the join; the children's jobs are queued once it waits. A
+  child reads what the run and the branches it stands in answered before it, as `steps.<id>`.
   That gate's close wakes it there (`:inner_gate_closed`), and it joins the way a run does. A
   transaction locks at most one gate, first; then that gate's branch rows; then one row above (the
   run or the parent branch). Work that goes down, cancelling the gates under a closing gate, runs
@@ -73,6 +74,8 @@ defmodule MishkaAutomation.Engine.Branches do
 
   import MishkaAutomation.Engine.Helpers, only: [moved: 1, step_name: 1]
   import MishkaCmsCore.Localized, only: [plain: 3]
+
+  require Ash.Query
 
   alias MishkaAutomation.Branch
   alias MishkaAutomation.Engine.{Advance, Chunks, Data, EndedOn, Lane, Limits, Lines, Piece, Walk}
@@ -760,7 +763,7 @@ defmodule MishkaAutomation.Engine.Branches do
 
     %{
       owner: __MODULE__,
-      run: run,
+      run: with_parents(run, branch, opts),
       branch: branch,
       opts: opts,
       limits: definition.limits,
@@ -773,6 +776,31 @@ defmodule MishkaAutomation.Engine.Branches do
       started_ms: System.monotonic_time(:millisecond),
       last: nil
     }
+  end
+
+  # The run as a branch reads it: with what the branches it stands in answered before they opened its
+  # gate, the closest one's answer last. They are parked at that gate's join, so nothing changes them
+  # meanwhile; one read per level, none for a branch of the run itself.
+  defp with_parents(run, %{parent_id: nil}, _opts), do: run
+
+  defp with_parents(run, branch, opts) do
+    steps = Map.merge(run.data["steps"] || %{}, above(branch, opts))
+    %{run | data: Map.put(run.data, "steps", steps)}
+  end
+
+  defp above(%{parent_id: nil}, _opts), do: %{}
+
+  defp above(%{parent_id: id}, opts) do
+    parent =
+      Branch
+      |> Ash.Query.for_read(:read, %{}, opts)
+      |> Ash.Query.filter(id == ^id)
+      |> Ash.Query.select([:data, :parent_id])
+      |> Ash.read_one!()
+
+    parent
+    |> above(opts)
+    |> Map.merge(parent.data["steps"] || %{})
   end
 
   @impl Walk

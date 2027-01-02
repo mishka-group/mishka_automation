@@ -6,6 +6,14 @@
 - The code boxes of a workflow (a Lua step, a loop's expression, Done when) offer what their place can read: the values
   of the steps before it with their kind and an example, `item` and `index` inside a For each, and `round` in a loop, written as
   the box's language reads them (#449).
+- A press beside the window that asks before a start is removed keeps the start and closes it
+- A run goes several ways at the same time: two or more arrows of the new kind "At the same time" out of a group each
+  start a chain of groups of its own, of any length, with conditions, loops and cards in it. Where two ways lead to the
+  same group the run waits for all of them or for a number of them, and a failed way stops the run, takes the failure
+  arrow or is carried past, as the group says. A later step reads what every way answered. A drawing that cannot work
+  says so on the arrow, and publishing warns when a later step reads a way that may not have finished (#453). An arrow is
+  made one in its menu, under "Pipe kind"; the builder's other controls for it follow.
+- A group inside a branch reads what the steps of its branch answered before it, as the steps after it always did.
 - Words from outside have limits of a day (#392). A webhook, a form, a comment and any other event of the site count what
   comes, for each writer and for the door, before a run starts and before any model is asked. Each limit is a setting of the trigger
   ("Limits" on the Triggers tab), and an empty one follows the site (Settings, trigger defaults, "Words from outside").

@@ -511,6 +511,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RemoveStart do
         role="dialog"
         aria-modal="true"
         aria-labelledby={@id <> "-title"}
+        phx-click-away={JS.push("close_form", target: @rail_id)}
         class="flex max-h-[calc(100dvh-64px)] w-full max-w-[520px] flex-col rounded-[20px] bg-(--pb-float) shadow-[0_30px_80px_rgba(23,22,26,0.32)] max-[560px]:h-full max-[560px]:max-h-none max-[560px]:rounded-none"
       >
         <div class="flex flex-none items-start gap-[13px] px-6 pt-5 pb-3.5">

@@ -290,7 +290,8 @@ defmodule MishkaAutomation.PipeKindsTest do
       back = %{"from" => "fix", "to" => "ask"}
       ctx = %{outcomes: @approval.outcomes, failures: @approval.failures, back?: false}
 
-      for kind <- Plugins.all(:pipe_kinds), not PipeKind.meets?(kind) do
+      for kind <- Plugins.all(:pipe_kinds),
+          not PipeKind.meets?(kind) and not PipeKind.splits?(kind) do
         {forward, ctx} =
           case PipeKind.back?(kind) do
             true -> {back, %{ctx | back?: true}}
@@ -391,7 +392,7 @@ defmodule MishkaAutomation.PipeKindsTest do
     test "a forward pipe is offered every kind but the loops; a pipe back only the loops" do
       offered = &Enum.map(Document.pipe_kinds(graph(), &1), fn kind -> Plugins.key(kind) end)
 
-      assert offered.("go") == ~w(always condition success failure)
+      assert offered.("go") == ~w(always condition success failure split)
       assert offered.("back") == ~w(loop script_loop)
     end
 
@@ -415,6 +416,25 @@ defmodule MishkaAutomation.PipeKindsTest do
 
       edge = failed |> applied(Document.convert(failed, "go", "always", %{})) |> Graph.get("go")
       assert {edge.on, edge.tone, edge.label, edge.data["kind"]} == {nil, :plain, nil, "always"}
+    end
+
+    test "two lines out of a group, each made At the same time, are ways the draft accepts" do
+      graph = graph()
+      one = applied(graph, Document.convert(graph, "go", "split", %{}))
+
+      assert {:error, [%{rule: "ways_alone", pipe: 1} | _more]} =
+               one |> Graph.dump() |> Document.to_draft() |> Draft.builder()
+
+      both =
+        one
+        |> applied(Document.convert(one, "redo", "split", %{}))
+        |> Graph.dump()
+        |> Document.to_draft()
+        |> Map.update!("pipes", &Enum.take(&1, 2))
+
+      assert [%{"kind" => "split"} = go, %{"kind" => "split"} = redo] = both["pipes"]
+      refute is_map_key(go, "on") or is_map_key(redo, "on")
+      assert {:ok, _definition} = Draft.definition(both)
     end
 
     test "a pipe back made a Lua loop keeps its expression in its data; made a loop again drops it" do
@@ -509,21 +529,23 @@ defmodule MishkaAutomation.PipeKindsTest do
                :colour
              ]
 
-      assert Enum.map(entries, & &1.config.pipe_kind) == ~w(always condition success failure)
+      assert Enum.map(entries, & &1.config.pipe_kind) ==
+               ~w(always condition success failure split)
 
       assert Enum.map(after_kinds, & &1.key) ==
                ~w(pipe_loop pipe_loop_taken pipe_loop_refused pipe_paths_hint)
 
       assert Enum.all?(after_kinds, &(&1.group == "Pipe kind"))
 
-      assert Enum.take(Enum.map(entries, & &1.label), 4) == [
+      assert Enum.take(Enum.map(entries, & &1.label), 5) == [
                "Make it Otherwise",
                "Make it a condition",
                "Make it the success path",
-               "Make it the failure path"
+               "Make it the failure path",
+               "Make it run at the same time"
              ]
 
-      assert Enum.map(entries, & &1.config.tone) == ~w(plain blue ok no)
+      assert Enum.map(entries, & &1.config.tone) == ~w(plain blue ok no teal)
       assert Enum.all?(entries, &(&1.group == "Pipe kind" and &1.priority < 10))
 
       assert Enum.all?(
@@ -562,7 +584,7 @@ defmodule MishkaAutomation.PipeKindsTest do
     test "only the kinds the pipe may be where it stands show, and none on a pipe back" do
       document = Graph.dump(graph())
 
-      assert shown(document, "go") == ~w(always condition success failure)
+      assert shown(document, "go") == ~w(always condition success failure split)
       assert shown(document, "back") == []
     end
 

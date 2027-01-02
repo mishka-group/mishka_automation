@@ -22,6 +22,9 @@ defmodule MishkaAutomation.Workflow.GroupRules do
   | `time_limit_seconds` | none | how long the group may take, waits included; `0` is no limit |
   | `retry` | `%{times: 0, only: "failed", then: "pipe"}` | run the group again after it failed, then a fallback (`MishkaAutomation.Fallback`) |
   | `join_options`, `failure_options` | `%{}` | a plugin's own options |
+
+  The ways a run leaves a group by at the same time (`MishkaAutomation.Workflow.Splits`) have rules of
+  their own in the group's `rules.ways`, filled the same way by `ways/3`.
   """
 
   alias MishkaAutomation.Helpers.Value
@@ -50,6 +53,18 @@ defmodule MishkaAutomation.Workflow.GroupRules do
     end)
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
     |> Map.put("retry", retry(own, workflow, defaults))
+  end
+
+  @doc """
+  The rules of the ways out of `group` (its `rules.ways`), every one filled as `resolve/3` fills a
+  group's. Ways are never run again by themselves: when a loop comes back to the group after they
+  failed, every way runs again, and none is kept from the round before.
+  """
+  @spec ways(map(), map(), Defaults.t()) :: map()
+  def ways(group, limits, defaults) do
+    %{rules: Map.get(rules(group), :ways)}
+    |> resolve(limits, defaults)
+    |> Map.put("retry", %{"times" => 0, "only" => "all", "then" => "pipe"})
   end
 
   defp retry(own, workflow, defaults) do
