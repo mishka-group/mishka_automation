@@ -236,6 +236,7 @@ SPDX-License-Identifier: Apache-2.0
     <div :if={@run_workflow}>
       <MishkaAutomationWeb.Workflow.Parts.run_notes
         workflow={@run_workflow}
+        user={@current_user}
         off={@run_off}
         refusal={@run_refusal}
       />
@@ -269,6 +270,7 @@ SPDX-License-Identifier: Apache-2.0
       <MishkaAutomationWeb.Workflow.Parts.run_start
         :if={@run_workflow}
         form={run_form_id(assigns) <> "-form"}
+        workflow={@run_workflow}
         off={@run_off}
       />
     </:footer>

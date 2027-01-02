@@ -86,6 +86,11 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- People are named by their name in every people picker and filter: two of one name on a site are "Name" and
+  "Name (2)", and a master also reads where another of the name is. The search still finds a person by address.
+- People: the Project box lists the projects a person may see.
+- "Run now" of a paused workflow says before the press that it starts nothing, with "Turn it on" for who may, and the
+  box of a refused save is small and stands apart from the fields, in every form.
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
 - A role picked under "Add people" of a project is gone after its drawer was closed with Discard.
 - The Overview says what it counts: today's share is of the runs that ended, as the pulse's is, a spend under a dollar

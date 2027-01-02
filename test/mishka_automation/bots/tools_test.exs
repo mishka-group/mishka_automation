@@ -78,11 +78,12 @@ defmodule MishkaAutomation.Bots.ToolsTest do
 
   defp redirects(site), do: Ash.read!(Redirect, tenant: site.id, authorize?: false)
 
+  # One that is not in use yet: the hub asks before whatever goes live, whatever its policy says.
   defp asks_for_redirect(ctx, from) do
     AI.expect_call(
       ctx.stand_in,
       {:tool_call, "runtime-redirect-create",
-       %{"input" => %{"from_path" => from, "to" => "/refunds"}}}
+       %{"input" => %{"from_path" => from, "to" => "/refunds", "active" => false}}}
     )
   end
 

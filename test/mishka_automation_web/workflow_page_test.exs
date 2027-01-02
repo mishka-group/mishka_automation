@@ -2018,7 +2018,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       for {person, now, next} <- [{ctx.admin, ann, bob}, {master, bob, cleo}] do
         view = build_conn_for_host() |> log_in(person) |> settings(workflow)
 
-        assert has_element?(view, @chips, now.email |> to_string())
+        assert has_element?(view, @chips, MishkaAutomation.People.display(now.email))
         said = field_text(view, "answered_by")
         assert said =~ "Steps that name nobody ask these people."
         assert said =~ "A change here counts from the next publish."
@@ -2027,8 +2027,17 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         |> element("[id^=multi-select-workflow-settings][id$=-answered_by]")
         |> render_hook("relation_search", %{"filter" => "answered_by", "value" => "site.test"})
 
-        assert has_element?(view, @answered <> " [role=option]", next.email |> to_string())
-        refute has_element?(view, @answered <> " [role=option]", stranger.email |> to_string())
+        assert has_element?(
+                 view,
+                 @answered <> " [role=option]",
+                 MishkaAutomation.People.display(next.email)
+               )
+
+        refute has_element?(
+                 view,
+                 @answered <> " [role=option]",
+                 MishkaAutomation.People.display(stranger.email)
+               )
 
         view |> toggle(next.id, "Next") |> toggle(now.id, "Now") |> save_settings(%{})
 
@@ -2037,8 +2046,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
         assert unmarked(render(view)) =~ "Changes not published"
         assert answerers(ctx, workflow) == [next.id]
-        assert has_element?(view, @chips, next.email |> to_string())
-        refute has_element?(view, @chips, now.email |> to_string())
+        assert has_element?(view, @chips, MishkaAutomation.People.display(next.email))
+        refute has_element?(view, @chips, MishkaAutomation.People.display(now.email))
       end
     end
 
@@ -2072,7 +2081,11 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
         assert Enum.filter(
                  ~w(ann bob carl dora emil fred gus hank),
-                 &has_element?(view, @answered <> " [role=option]", &1 <> ".one@site.test")
+                 &has_element?(
+                   view,
+                   @answered <> " [role=option]",
+                   String.capitalize(&1) <> " One"
+                 )
                ) == found
 
         search.("carl")
@@ -2101,7 +2114,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view = build_conn_for_host() |> log_in(ctx.admin) |> settings(workflow)
       chips = view |> element(@chips) |> render() |> unmarked()
       assert [chip] = Regex.scan(~r/>\s*([^<>]*), cannot open Decisions now/, chips)
-      assert List.last(chip) =~ "ann.one@site.test"
+      assert List.last(chip) =~ "Ann One"
 
       assert field_text(view, "answered_by") =~
                "1 of them cannot open Decisions now, so their cards wait for the others or a full admin."
@@ -2236,7 +2249,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       # Only a master reads who a person of another site is.
       for told <- ["bob.two", "Bob Two"], do: refute(has_element?(view, @chips, told))
       master = settings(ctx.conn, workflow)
-      assert has_element?(master, @chips, "bob.two@site.test")
+      assert has_element?(master, @chips, "Bob Two")
       assert has_element?(master, @chips, words("no longer of this site"))
 
       save_settings(view, %{"keep_days" => "365"})
@@ -2264,13 +2277,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       shut = "fieldset[disabled] " <> @chips
       view = build_conn_for_host() |> log_in(member) |> settings(workflow)
-      assert has_element?(view, shut, "ann.one@site.test")
+      assert has_element?(view, shut, "Ann One")
       refute has_element?(view, "[data-testid=settings-save]")
 
       refute has_element?(settings(ctx.conn, workflow), shut)
       archived = MishkaAutomation.archive_workflow!(workflow, ctx.opts)
       view = settings(ctx.conn, archived)
-      assert has_element?(view, shut, "ann.one@site.test")
+      assert has_element?(view, shut, "Ann One")
       assert has_element?(view, "[data-testid=settings-save][disabled]")
     end
 
