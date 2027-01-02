@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteReach do
 
   alias Ash.Changeset
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
+  alias MishkaAutomation.Knowledge.System.Postgres
   alias MishkaAutomation.{KnowledgeItem, KnowledgePiece}
   alias MishkaAutomation.Resources.Changes.{KnowledgeNoteItem, KnowledgeNoteLife}
 
@@ -98,17 +99,26 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteReach do
     stamp = Map.take(note, @stamped)
     opts = [tenant: note.site_id, authorize?: false, strategy: :atomic, return_errors?: true]
 
-    with %Ash.BulkResult{status: :success} <-
+    with %Ash.BulkResult{status: :success, records: items} <-
            KnowledgeItem
            |> Ash.Query.filter(note_id == ^note.id)
-           |> Ash.bulk_update(:restamp, stamp, opts),
+           |> Ash.bulk_update(:restamp, stamp, [return_records?: true] ++ opts),
          %Ash.BulkResult{status: :success} <-
            KnowledgePiece
            |> Ash.Query.filter(item.note_id == ^note.id)
            |> Ash.bulk_update(:restamp, stamp, opts) do
-      {:ok, note}
+      shared(note, items)
     else
       %Ash.BulkResult{errors: errors} -> {:error, errors}
+    end
+  end
+
+  # A piece another note of the old memory kept for both stays there, so this one is cut again in
+  # the new one (`MishkaAutomation.Knowledge.System.Postgres.left/2`).
+  defp shared(note, items) do
+    case Enum.filter(items, &(Postgres.left(&1.id, note.site_id) == :part)) do
+      [] -> {:ok, note}
+      parted -> KnowledgeNoteItem.track(note, Enum.any?(parted, & &1.index_private))
     end
   end
 end

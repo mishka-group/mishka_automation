@@ -100,6 +100,11 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
       share: hit.share,
       passages: hit.passages,
       from_outside: hit.from_outside,
+      also:
+        for(
+          other <- Map.get(hit, :also, []),
+          do: Map.put(other, :note, Routes.knowledge_note_path(other.note_id))
+        ),
       cite: cite(hit.cite)
     }
 
@@ -108,6 +113,7 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
       note: cite.note_id && Routes.knowledge_note_path(cite.note_id),
       note_id: cite.note_id,
       address: cite.address,
+      date: cite[:dated_on],
       title: cite.title,
       version: cite.version,
       piece: cite.piece,

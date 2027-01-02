@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<!--
+SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+
+SPDX-License-Identifier: Apache-2.0
+-->
+<html lang="en"><head><title>MishkaInstaller — Mishka Installer v0.1.19</title></head>
+<body>
+<a href="#main" class="skip-to-content">Skip to content</a>
+<nav class="sidebar"><ul><li><a href="readme.html">README</a></li></ul></nav>
+<main class="content page-module" id="main">
+  <div class="top-search"><form><input name="q"><button>Cancel search</button></form></div>
+  <div class="heading-with-actions top-heading">
+    <h1><span translate="no">MishkaInstaller</span> <small class="app-vsn">(Mishka Installer v0.1.19)</small></h1>
+    <a href="MishkaInstaller.md" class="copy-markdown icon-action"><i></i><span class="sr-only">Copy Markdown</span></a>
+    <a href="https://github.com/mishka-group/mishka_installer" class="icon-action"><i></i><span class="sr-only">View Source</span></a>
+  </div>
+  <section id="moduledoc"><p>A system of plugins and events, and an installer of packages at run time.</p></section>
+  <section id="functions" class="details-list"><h2><span class="text">Functions</span></h2>
+    <section class="detail" id="call/3">
+      <div class="detail-header"><div class="heading-with-actions"><h1 class="signature">call(event, state, opts \\ [])</h1>
+        <span class="note">(since 0.1.0)</span>
+        <a href="https://github.com/mishka-group/mishka_installer" class="icon-action"><span class="sr-only">View Source</span></a></div></div>
+      <section class="docstring"><p>Runs the plugins of an event in order, each one with the state the one before it answered.</p>
+        <pre><code class="makeup elixir">Hook.call("after_login", %{user: user})
+# Copy link
+Hook.call("after_login", %{user: nil})</code></pre></section>
+    </section>
+  </section>
+  <footer><p>Built using ExDoc</p></footer>
+</main></body></html>

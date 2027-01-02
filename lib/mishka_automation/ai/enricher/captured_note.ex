@@ -22,7 +22,7 @@ defmodule MishkaAutomation.AI.Enricher.CapturedNote do
 
   ## What is kept
 
-  The summary in the place of the first lines, on one line and at most 600 letters; at most 5
+  The summary in the place of the first lines, on one line and at most 400 letters; at most 5
   tags, each in small letters, its words joined by dashes, 2 to 30 letters, digits and dashes, any
   other left out. A summary or tags that a person or a plugin gave stay. When there is no answer
   the first lines stay and `why` says the reason; when there is one, `asked` names the model that
@@ -48,7 +48,7 @@ defmodule MishkaAutomation.AI.Enricher.CapturedNote do
   @job "fast_cheap"
   @timeout 30_000
   @most_sent 6_000
-  @most_summary 600
+  @most_summary 400
   @most_tags 5
   @tag ~r/\A[\p{L}\p{N}][\p{L}\p{M}\p{N}-]{0,28}[\p{L}\p{M}\p{N}]\z/u
 
@@ -63,12 +63,12 @@ defmodule MishkaAutomation.AI.Enricher.CapturedNote do
   @instructions """
   Say what the text itself says, in the language it is written in. Leave out menus, cookie notices and adverts. Add nothing the text does not say.
 
-  summary: one to three sentences, at most 600 letters, with what a person would look for later. Plain text, no heading and no list.
+  summary: one or two sentences, at most 400 letters, that say what the note answers, so a person knows whether to open it. Plain text, no heading and no list, and nothing that is not in the text.
   tags: one to five, the most telling first. Each is one word, or words joined by dashes (free-label), in small letters, at most 30 letters, with no # sign.
   """
 
   @schema [
-    %{name: "summary", help: "One to three sentences, at most 600 letters."},
+    %{name: "summary", help: "One or two sentences, at most 400 letters: what the note answers."},
     %{
       name: "tags",
       kind: "list",

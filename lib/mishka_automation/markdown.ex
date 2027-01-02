@@ -9,15 +9,21 @@ defmodule MishkaAutomation.Markdown do
       config :mishka_automation, MishkaAutomation.Markdown, parser: :auto
 
     * `:native` is the fast one, the Rust library comrak. Its package `mdex_native` is added by the host
-      (`mix mishka_automation.install`), since it does not compile on a server it has no ready-made binary for;
+      (`mix mishka_automation.install`), since it does not compile on a server it has no ready-made binary for. Where it
+      cannot be loaded the pure one reads;
     * `:pure` is the same written in Elixir, `mdex_pure`. It is always there, and about six times slower;
-    * `:auto`, as shipped, is the native one, and the pure one where the native cannot be loaded.
+    * `:auto`, as shipped, is the native one, and the pure one where the native cannot be loaded. The server says which one
+      reads as it starts (`tell/0`) while the native one is not there.
 
   Both answer the same tree and hold the same limits: a text of 5 MB, 5 seconds and 100 MB of memory. The native one looks
   at both limits while it reads, and the pure one reads in a process of its own that is stopped at them.
   """
 
+  require Logger
+
   @most 5_000_000
+  @pure "[mishka_automation] Markdown is read by the pure Elixir parser (mdex_pure), which is slower: mdex_native cannot be loaded. " <>
+          "Add {:mdex_native, \"~> 0.5\"} to the dependencies, or set parser: :pure for MishkaAutomation.Markdown to keep it so."
   @options MDEx.Options.validate!(
              extension: [table: true, front_matter_delimiter: "---"],
              parse: [leave_link_reference_definitions: true],
@@ -86,10 +92,16 @@ defmodule MishkaAutomation.Markdown do
       MDExPure
   """
   @spec module(parser()) :: module()
-  def module(:native), do: MDExNative
   def module(:pure), do: MDExPure
+  def module(_native_or_auto), do: if(native?(), do: MDExNative, else: MDExPure)
 
-  def module(:auto), do: if(native?(), do: MDExNative, else: MDExPure)
+  @doc "Writes one line to the server's log when the pure Elixir parser reads in the place of the native one, with what to add."
+  @spec tell(parser()) :: :ok
+  def tell(parser \\ parser()) do
+    if parser != :pure and module(parser) == MDExPure,
+      do: Logger.warning(@pure),
+      else: :ok
+  end
 
   # The package may be there with a binary this server cannot load: then its NIF module is not.
   defp native?, do: Code.ensure_loaded?(MDExNative) and Code.ensure_loaded?(MDExNative.Native)

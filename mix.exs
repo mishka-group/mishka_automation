@@ -75,7 +75,7 @@ defmodule MishkaAutomation.MixProject do
           ],
           "Knowledge SDK": [
             MishkaAutomation.Knowledge,
-            ~r/^MishkaAutomation\.Knowledge\.(Source|Parser|Chunker|Enricher|Embedder|Retriever|Reranker|System|Question|Reader|Tokens|Capture|Eval)$/,
+            ~r/^MishkaAutomation\.Knowledge\.(Source|Parser|Cleaner|Chunker|Enricher|Embedder|Retriever|Reranker|System|Question|Reader|Tokens|Capture|Eval)$/,
             MishkaAutomation.Knowledge.Chunker.Settings,
             MishkaAutomation.Knowledge.System.Filter,
             MishkaAutomation.Knowledge.Eval.Case,

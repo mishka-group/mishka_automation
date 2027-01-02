@@ -99,7 +99,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
       field :hits, list(),
         derives: "validate(list)",
         doc:
-          "Each hit: title, passage (its best piece, whole), score, scope, note_id, from_outside (words of somebody outside the site are in it), and cite (source, version, place, address)."
+          "Each hit: title, passage (its best piece, whole), score, scope, note_id, from_outside (words of somebody outside the site are in it), also (the note_id and title of each other note that says the same) and cite (source, version, place, address)."
 
       field :text, String.t(),
         derives: "validate(string)",
@@ -215,11 +215,17 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
       "scope" => to_string(hit.scope),
       "note_id" => hit.note_id,
       "from_outside" => hit.from_outside,
+      "also" =>
+        for(
+          other <- Map.get(hit, :also, []),
+          do: %{"note_id" => other.note_id, "title" => other.title}
+        ),
       "cite" => %{
         "source" => hit.cite.source && to_string(hit.cite.source),
         "version" => hit.cite.version,
         "place" => hit.cite.piece,
-        "address" => hit.cite.address
+        "address" => hit.cite.address,
+        "date" => hit.cite[:dated_on] && Date.to_iso8601(hit.cite.dated_on)
       }
     }
 end
