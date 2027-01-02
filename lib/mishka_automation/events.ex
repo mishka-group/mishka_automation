@@ -79,7 +79,7 @@ defmodule MishkaAutomation.Events do
   | `budget_near/0` | `"automation:budget:near"` | the budget gate: a budget reached its warning line, told once a period |
   | `model_test/0` | `"automation:models:test"` | a provider's "Test it" job (`MishkaAutomation.ModelProvider` `:conform`): the AI plugin runs its conformance test |
   | `model_key_check/0` | `"automation:models:key_check"` | the Provider page's key window (`MishkaAutomation.Settings.ProviderKeys`): the AI plugin checks a typed key with one listing call before it is sealed |
-  | `skills/0` | `"automation:skills"` | `MishkaAutomation.Skills`: an extension ships skills (folders or modules), shown as global, read-only skills |
+  | `skills/0` | `"automation:skills"` | `MishkaAutomation.Skills`: an extension ships skills (folders or modules), shown as global, read-only skills under the category each names |
 
   ## The MCP hub's events
 
@@ -110,6 +110,7 @@ defmodule MishkaAutomation.Events do
   | `knowledge_note_before_save/0` | `"knowledge:note:before_save"` | `MishkaAutomation.Knowledge.BeforeSave`: hold a note for a person or refuse it |
   | `knowledge_sources/0` | `"knowledge:sources"` | `MishkaAutomation.Plugins`: the `:knowledge_sources` kind; a package that must not depend on Automation adds plain maps (`MishkaAutomation.Knowledge.Source`) |
   | `knowledge_parsers/0` | `"knowledge:parsers"` | `MishkaAutomation.Plugins`: the `:knowledge_parsers` kind |
+  | `knowledge_cleaners/0` | `"knowledge:cleaners"` | `MishkaAutomation.Plugins`: the `:knowledge_cleaners` kind |
   | `knowledge_chunkers/0` | `"knowledge:chunkers"` | `MishkaAutomation.Plugins`: the `:knowledge_chunkers` kind |
   | `knowledge_enrichers/0` | `"knowledge:enrichers"` | `MishkaAutomation.Plugins`: the `:knowledge_enrichers` kind |
   | `knowledge_item_before_index/0` | `"knowledge:item:before_index"` | `MishkaAutomation.Knowledge.Index`: change an item's text or skip it with a reason |
@@ -593,6 +594,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:knowledge_parsers` kind: `"knowledge:parsers"`.)
   @spec knowledge_parsers() :: String.t()
   def knowledge_parsers, do: "knowledge:parsers"
+
+  @doc ~s(The event of the `:knowledge_cleaners` kind: `"knowledge:cleaners"`.)
+  @spec knowledge_cleaners() :: String.t()
+  def knowledge_cleaners, do: "knowledge:cleaners"
 
   @doc ~s(The event of the `:knowledge_chunkers` kind: `"knowledge:chunkers"`.)
   @spec knowledge_chunkers() :: String.t()

@@ -113,7 +113,7 @@ defmodule MishkaAutomation.Builder.AgentTest do
 
       assert read.stamp == saved(ctx.workflow).draft_revision
       assert Enum.any?(read.document.nodes, &(&1.id == "wait"))
-      assert %{needs: ["type", "group"]} = Enum.find(read.ops, &(&1.op == "add_step"))
+      assert %{needs: ["type"]} = Enum.find(read.ops, &(&1.op == "add_step"))
 
       assert %{setup: %{"mode" => modes}} = Enum.find(read.ops, &(&1.op == "add_group"))
       assert modes =~ "for_each"
@@ -208,6 +208,7 @@ defmodule MishkaAutomation.Builder.AgentTest do
           }
         },
         %{"op" => "add_group", "name" => "Tell", "id" => "tell"},
+        %{"op" => "add_step", "type" => "delay", "group" => "tell"},
         %{
           "op" => "add_pipe",
           "from" => "main",
@@ -341,7 +342,11 @@ defmodule MishkaAutomation.Builder.AgentTest do
             %{"op" => "add_pipe", "from" => "yes", "to" => "last"},
             %{"op" => "add_pipe", "from" => "main", "to" => "yes"},
             %{"op" => "add_pipe", "from" => "main", "to" => "no", "kind" => "failure"}
-          ]
+          ] ++
+          for(
+            key <- ~w(last yes no),
+            do: %{"op" => "add_step", "type" => "delay", "group" => key}
+          )
 
       assert {:ok, _landed} = apply!(ctx, ops)
       {:ok, graph} = ctx.workflow |> saved() |> Map.fetch!(:draft) |> Snapshot.drawn(nil)
@@ -503,7 +508,12 @@ defmodule MishkaAutomation.Builder.AgentTest do
         "settings" => %{"message" => "Hi"}
       }
 
-      next = [last, %{"op" => "add_group", "id" => "next", "name" => "Next"}]
+      next = [
+        last,
+        %{"op" => "add_group", "id" => "next", "name" => "Next"},
+        %{"op" => "add_step", "type" => "delay", "group" => "next"}
+      ]
+
       pipe = %{"op" => "add_pipe", "to" => "next"}
 
       assert refusal(apply!(ctx, next ++ [Map.put(pipe, "from", "wait")])) =~

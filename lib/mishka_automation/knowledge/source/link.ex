@@ -21,6 +21,9 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
   through `check/1` and `SafeFetch` like a link of its own, at most 3 times in a row. The note's source
   is the address that was read.
 
+  Where the site offers the page as Markdown (`MishkaAutomation.Knowledge.Source.Offered`), that is what is kept, with the
+  address of the page itself: it says the same without the menus around it. What its settings name (title, date) is the note's.
+
       config :mishka_automation, MishkaAutomation.Knowledge.Source.Link,
         fetch: [max_bytes: 5_000_000, timeout: 15_000, max_redirects: 3]
 
@@ -50,7 +53,7 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Html
-  alias MishkaAutomation.Knowledge.Source.Feed
+  alias MishkaAutomation.Knowledge.Source.{Feed, Offered}
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaCmsCore.Runtime.SafeFetch
 
@@ -129,12 +132,16 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
     with {:ok, url, bytes} <- url |> String.trim() |> read(@sends, most),
          :ok <- not_a_feed(bytes) do
       uri = URI.parse(url)
+      bytes = markdown(bytes, url, most)
+      type = media_type(bytes)
+      front = front(type, bytes)
 
       {:ok,
        %{
-         title: page_name(uri),
-         text: bytes,
-         media_type: media_type(bytes),
+         title: front.title || page_name(uri),
+         text: front.text,
+         media_type: type,
+         date: front.date,
          source: url |> String.replace_prefix("https://", "") |> String.slice(0, 300),
          tags: [String.replace_prefix(uri.host, "www.", "")]
        }}
@@ -144,13 +151,43 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
     end
   end
 
-  # sobelow_skip ["Traversal.FileModule"]
-  defp read(url, sends, most) do
-    with {:ok, path} <- SafeFetch.download(url, options()),
-         {:ok, bytes} <- File.read(path) do
-      File.rm(path)
-      bytes |> sent_to(url, most) |> follow(url, bytes, sends, most)
+  defp front("text/markdown", bytes) do
+    case String.valid?(bytes) do
+      true -> Offered.front(bytes)
+      false -> %{title: nil, date: nil, text: bytes}
     end
+  end
+
+  defp front(_type, bytes), do: %{title: nil, date: nil, text: bytes}
+
+  # The page's own Markdown in place of its HTML, where it names one or a list beside it does: also of a
+  # page that is too large to be read itself.
+  defp markdown(bytes, url, most) do
+    with "text/html" <- media_type(bytes),
+         address when is_binary(address) <- its_own(bytes, url, most) || beside(url),
+         {:ok, offered} <- Offered.body(address, options()),
+         "text/markdown" <- media_type(offered) do
+      offered
+    else
+      _only_this -> bytes
+    end
+  end
+
+  defp its_own(bytes, url, most) do
+    case Html.document(bytes, most_bytes: most) do
+      {:ok, page} -> Offered.named(page, url)
+      {:error, _not_read} -> nil
+    end
+  end
+
+  defp beside(url) do
+    listed = Offered.list(url, options())
+    listed |> Offered.pages([url]) |> Map.get(url)
+  end
+
+  defp read(url, sends, most) do
+    with {:ok, bytes} <- url |> Offered.body(Offered.asking(options())),
+         do: bytes |> sent_to(url, most) |> follow(url, bytes, sends, most)
   end
 
   defp follow(nil, url, bytes, _sends, _most), do: {:ok, url, bytes}

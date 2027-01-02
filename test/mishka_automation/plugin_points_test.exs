@@ -244,6 +244,9 @@ defmodule MishkaAutomation.PluginPointsTest do
     knowledge_parsers:
       {"test/mishka_automation/knowledge/index_plugins_test.exs",
        "plug_in(:knowledge_parsers, OrgParsers)"},
+    knowledge_cleaners:
+      {"test/mishka_automation/knowledge/cleaner_test.exs",
+       "plug_in(:knowledge_cleaners, Cleaners)"},
     knowledge_chunkers:
       {"test/mishka_automation/knowledge/index_plugins_test.exs",
        "plug_in(:knowledge_chunkers, ByLines)"},

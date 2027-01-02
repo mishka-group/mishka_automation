@@ -26,7 +26,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteItem do
   use Ash.Resource.Change
   require Ash.Query
 
-  alias MishkaAutomation.{KnowledgeItem, KnowledgePiece}
+  alias MishkaAutomation.Knowledge.System.Postgres
+  alias MishkaAutomation.KnowledgeItem
   alias MishkaAutomation.Resources.Changes.KnowledgeNoteSave
 
   @stale [:mishka_cms, :automation_knowledge, :item, :stale]
@@ -57,6 +58,13 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteItem do
 
   defp allowed?(%{action_type: :update, data: %{state: :needs_approval}}, _note, _actor), do: true
   defp allowed?(%{context: %{captured: true}}, _note, _actor), do: false
+
+  # A cleaned text holds no word its note did not hold, so what was decided of its private shapes stays.
+  defp allowed?(%{context: %{keeps_private: true}}, note, _actor) do
+    KnowledgeItem
+    |> Ash.Query.filter(note_id == ^note.id and index_private)
+    |> Ash.exists?(tenant: note.site_id, authorize?: false)
+  end
 
   defp allowed?(changeset, %{scope: :personal, owner_id: id}, %{id: id}),
     do: KnowledgeNoteSave.by_hand?(changeset)
@@ -114,14 +122,11 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteItem do
   def withdraw(note) do
     opts = [tenant: note.site_id, authorize?: false, strategy: :atomic, return_errors?: true]
 
-    with %Ash.BulkResult{status: :success} <-
-           KnowledgePiece
-           |> Ash.Query.filter(item.note_id == ^note.id)
-           |> Ash.bulk_destroy(:drop, %{}, opts),
-         %Ash.BulkResult{status: :success, records: _} <-
+    with %Ash.BulkResult{status: :success, records: items} <-
            KnowledgeItem
            |> Ash.Query.filter(note_id == ^note.id and state != :gone)
-           |> Ash.bulk_update(:withdraw, %{}, opts) do
+           |> Ash.bulk_update(:withdraw, %{}, [return_records?: true] ++ opts),
+         :ok <- items |> Enum.map(& &1.id) |> Postgres.forget(%{site_id: note.site_id}) do
       forgotten(note)
       MishkaAutomation.Knowledge.Embedding.wake(note.site_id)
       told(@gone, note)

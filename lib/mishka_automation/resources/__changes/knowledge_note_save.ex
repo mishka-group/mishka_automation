@@ -59,9 +59,13 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   the form keeps what the person wrote. The update itself is filtered on that version too, so two
   edits that pass the check at the same moment cannot both be kept.
 
+  A text the cleaners went through (`MishkaAutomation.Knowledge.Cleaner`) keeps with its version what they left out, from
+  the action's context `left_out`, and a page or a message the day it bears, from `dated_on`. A version that
+  "Clean what is here" wrote keeps which cleaning that was (`cleaning_id`, `MishkaAutomation.Knowledge.Tidy`). Only the server sets them; an
+  edit without them keeps those of the version before.
+
   Queries: an add reads its memory once, and the run or workflow its scope names and the note it
-  replaces when it names them; an edit reads its memory once, and its current text when it is
-  given none.
+  replaces when it names them; an edit reads its memory once, and its current version once.
   """
 
   use Ash.Resource.Change
@@ -118,6 +122,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
           number: number,
           text: Changeset.get_argument(changeset, :text),
           what_changed: Changeset.get_argument(changeset, :what_changed),
+          left_out: changeset.context[:left_out],
+          dated_on: changeset.context[:dated_on],
+          cleaning_id: changeset.context[:cleaning_id],
           summary: Changeset.get_attribute(changeset, :summary),
           by_id: actor && Map.get(actor, :id)
         }
@@ -149,25 +156,29 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   defp opened(changeset), do: changeset
 
   # An edit given no text (an agent's or a script's that changes only the title, the summary, the
-  # tags or the end date) keeps the text of the version it replaces: one read.
+  # tags or the end date) keeps the text of the version it replaces, and each keeps what that one left out: one read.
   defp kept_text(%{action_type: :update} = changeset) do
-    case Changeset.get_argument(changeset, :text) do
-      text when is_binary(text) and text != "" ->
+    case {Changeset.get_argument(changeset, :text), changeset.context} do
+      {<<_letter, _rest::binary>>, %{left_out: _given, dated_on: _day}} ->
         changeset
 
-      _none ->
+      {text, context} ->
         note_id = changeset.data.id
         number = changeset.data.version_number
 
         MishkaAutomation.KnowledgeNoteVersion
         |> Ash.Query.filter(note_id == ^note_id and number == ^number)
-        |> Ash.Query.select([:text])
+        |> Ash.Query.select([:text, :left_out, :dated_on])
         |> Ash.read_one(tenant: tenant(changeset), authorize?: false)
         |> case do
-          {:ok, %{text: text}} ->
+          {:ok, %{text: before} = version} ->
             changeset
-            |> Changeset.set_argument(:text, text)
-            |> Changeset.put_context(:same_text, true)
+            |> Changeset.set_context(beside(version, context))
+            |> Changeset.set_argument(:text, typed(text) || before)
+            |> Changeset.put_context(:same_text, typed(text) == nil)
+
+          _none when text not in [nil, ""] ->
+            changeset
 
           _none ->
             Changeset.add_error(changeset, field: :text, message: gettext("Write the text."))
@@ -176,6 +187,15 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   end
 
   defp kept_text(changeset), do: changeset
+
+  defp typed(text), do: if(text not in [nil, ""], do: text)
+
+  # What a version keeps beside its text goes on with the next one, unless its writer says another.
+  defp beside(version, context) do
+    version
+    |> Map.take([:left_out, :dated_on])
+    |> Map.merge(Map.take(context, [:left_out, :dated_on]))
+  end
 
   defp save(%{action_type: :create} = changeset, actor) do
     changeset = from_outside(changeset)

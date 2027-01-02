@@ -1761,6 +1761,12 @@ enricher asks the site's model for a captured note's summary and tags ("Summary 
 without an answer the note has its first lines ("First lines kept").
 _Avoid_: loader, splitter, extractor
 
+**Cleaner**, **Left out**:
+The plugin kind that takes what says nothing out of a captured text before it is kept (`MishkaAutomation.Knowledge.Cleaner`), and
+what it took, each block with its reason, kept with the note's version so a person can bring it back. "Left out" in UI text, never
+"removed" or "deleted".
+_Avoid_: filter, sanitizer, boilerplate
+
 **Held back (an item)**:
 An item that failed because its text holds a private shape (a key, an email address, a phone
 number) and nobody said it may be found; "Index it anyway" lets it be.
@@ -1923,6 +1929,16 @@ What a person talks to about a workflow's draft. One message is one run with one
 person, and it changes that draft alone (ADR 0053). What it says it changed is computed.
 _Avoid_: copilot, chatbot, AI agent
 
+**Whole** (of a draft an agent changed):
+The draft all ops of one call leave together (`MishkaAutomation.Builder.Whole`). What has one right answer is
+**mended** and named in the call's answer; what the person should still hear is **left**.
+_Avoid_: repaired, auto-fixed
+
+**Start that stands alone**:
+A start whose group holds no step and no pipe leaves it, while other groups hold steps. A run begins at the first of
+them all the same, marked "Starts here".
+_Avoid_: orphan start, disconnected trigger
+
 **Talk**:
 What was asked of the assistant about one workflow and what it answered
 (`MishkaAutomation.AssistantMessage`). Whoever may edit the workflow reads it and may clear it.
@@ -2079,6 +2095,12 @@ loads) and instructions an AI step or, later, a bot names in its `skills` settin
 files `SKILL.md` points to. A site's own, a global one every site reads, or a plugin's (global and
 read-only). Only `SKILL.md` goes in the stable prefix; another file is read when the model asks.
 _Avoid_: prompt template, macro, recipe, plugin (a plugin may ship skills)
+
+**Category (of a skill)**:
+What the Library's Skills are sorted by: Writing, Engineering and Support, those a site added, a
+master's for every site, and the ones plugins' skills name. It only sorts: who may use a skill and
+what a model reads stay the same. A hidden one is offered to no new skill and keeps those it has.
+_Avoid_: shelf (of step types), tag, group, folder (a skill is one)
 
 **Who may use a skill**:
 Which workflows may start to name it: every one, those of some projects, or its owner's. It is

@@ -13,9 +13,11 @@ defmodule MishkaAutomation.Knowledge.Source.Robots do
 
   The file is fetched through the CMS's guarded way out (`MishkaCmsCore.Runtime.SafeFetch.check/2`
   and `request/2`): each redirect checked again, at most 5, at most 500 KB read. A file that
-  answers 4xx allows everything; one that cannot be reached, or answers 5xx, allows nothing, as
-  the RFC asks.
+  answers 4xx allows everything; of a site whose file cannot be reached, or answers 5xx, nothing is
+  read, as the RFC asks, and the crawl says so.
   """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsCore.Runtime.SafeFetch
 
@@ -161,17 +163,22 @@ defmodule MishkaAutomation.Knowledge.Source.Robots do
 
   @doc """
   Reads the `robots.txt` of `host` through `SafeFetch` with `options` (the crawl's fetch options,
-  `MishkaAutomation.Knowledge.Source.Link.options/1`) and answers its rules: none for a 4xx, a
-  `Disallow: /` for a file that could not be read.
+  `MishkaAutomation.Knowledge.Source.Link.options/1`) and answers its rules, none for a 4xx, or why the
+  file could not be read.
   """
-  @spec fetch(String.t(), keyword()) :: rules()
+  @spec fetch(String.t(), keyword()) :: {:ok, rules()} | {:error, String.t()}
   def fetch(host, options) do
     case get("https://" <> host <> "/robots.txt", options, @max_redirects) do
-      {:ok, 200, body} -> parse(body)
-      {:ok, status, _body} when status in 400..499 -> {[], nil}
-      _unreachable -> {[{false, "/"}], nil}
+      {:ok, 200, body} -> {:ok, parse(body)}
+      {:ok, status, _body} when status in 400..499 -> {:ok, {[], nil}}
+      {:error, sentence} when is_binary(sentence) -> {:error, sentence}
+      _unreachable -> {:error, unread()}
     end
   end
+
+  @doc "What a source says whose site's `robots.txt` nobody answered."
+  @spec unread() :: String.t()
+  def unread, do: gettext("The site's robots.txt could not be read.")
 
   defp get(url, options, hops) do
     with {:ok, target} <- SafeFetch.check(url, options),

@@ -10,13 +10,19 @@ defmodule MishkaAutomation.LanguageFilesTest do
   code. A sentence in another language of the Latin script is not found here.
 
   Sample text is no translation: the cases of the shipped evals, the kits under `lib/**/test` and a
-  doctest's line may be in any language.
+  doctest's line may be in any language. Nor are the words a captured page is searched for ("Skip to content", "page not
+  found"), which nobody is shown.
   """
   use ExUnit.Case, async: true
 
   @files "{lib,priv}/**/*.{po,pot,mo}"
   @json "{lib,priv}/**/{gettext,i18n,lang,languages,locale,locales,translations}/**/*.{json,yml,yaml}"
-  @samples ["lib/mishka_automation/ai/evals/shipped/", "lib/mishka_automation/test/"]
+  @samples [
+    "lib/mishka_automation/ai/evals/shipped/",
+    "lib/mishka_automation/test/",
+    "lib/mishka_automation/knowledge/cleaner/frame_words.ex",
+    "lib/mishka_automation/knowledge/worth.ex"
+  ]
 
   # Two words of one script in a row: one letter or a sign in a pattern is no sentence.
   @spaced "[\\p{Arabic}\\p{Hebrew}\\p{Cyrillic}\\p{Greek}\\p{Devanagari}\\p{Thai}\\p{Hangul}]{2,}"

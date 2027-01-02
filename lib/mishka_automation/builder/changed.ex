@@ -23,10 +23,13 @@ defmodule MishkaAutomation.Builder.Changed do
 
   @doc "The sentence for `op`, which changed the graph `before` into `after_it`."
   @spec words(map(), map(), map()) :: String.t()
-  def words(%{op: "add_step"} = op, before, after_it) do
+  # An agent may leave the group out: the step itself has it.
+  def words(%{op: "add_step"}, before, after_it) do
+    step = added(before.nodes, after_it.nodes)
+
     said(gettext_noop(~s(Added the step "{$step}" to "{$group}".)),
-      step: name(added(before.nodes, after_it.nodes)),
-      group: group(after_it, op.group)
+      step: name(step),
+      group: group(after_it, step && Helpers.field(step, :container))
     )
   end
 

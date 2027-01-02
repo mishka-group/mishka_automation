@@ -39,7 +39,9 @@ defmodule MishkaAutomation.Knowledge.System do
       `hash`, `place`, `text`, `title`, `heading_path`, `overlap`, `language`, `tokens` and the
       copies the filter reads (`item_id`, `memory_id`, `scope`, `project_id`, `workflow_id`,
       `run_id`, `step_id`, `owner_id`, `reach`). They replace the item's pieces; a piece whose
-      `hash` it holds already may keep its row. Answers `{:ok, %{written:, kept:, dropped:}}`.
+      `hash` it holds already may keep its row. One whose `same` (what it says, whatever its item's title) another item of its
+      memory keeps for the same readers need not be kept twice (the context's `note_id` is nil for a
+      linked record, which shares nothing). Answers `{:ok, %{written:, kept:, dropped:}}`.
     * `search(%{words:, question:, vector:, filter:, limit:}, %{site_id:, reader:})`: its best
       pieces, at most `limit`, best first, each with an `id` it chose and the fields `keep/2`
       was handed. `words` is the question's text, `question` its parsed
@@ -89,8 +91,15 @@ defmodule MishkaAutomation.Knowledge.System do
     callback :keep,
              [pieces :: [map()], context :: map()],
              {:ok,
-              %{written: non_neg_integer(), kept: non_neg_integer(), dropped: non_neg_integer()}}
-             | {:error, term()}, doc: "Replaces the item's pieces with `pieces`."
+              %{
+                required(:written) => non_neg_integer(),
+                required(:kept) => non_neg_integer(),
+                required(:dropped) => non_neg_integer(),
+                optional(:elsewhere) => non_neg_integer()
+              }}
+             | {:error, term()},
+             doc:
+               "Replaces the item's pieces with `pieces`. `elsewhere` counts those another note of the memory keeps already."
 
     callback :search, [query :: query(), context :: map()], {:ok, [map()]} | {:error, term()},
       doc: "Its best pieces for the query, filtered before they are ranked."
