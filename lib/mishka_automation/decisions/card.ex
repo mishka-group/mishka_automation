@@ -81,7 +81,9 @@ defmodule MishkaAutomation.Decisions.Card do
       shows it to them alone and only they answer it;
     * `assistant_for` and `about`: on a card the page editor's assistant waits on
       (`MishkaAutomation.AI.Assistant.Card`), the person whose message it answers and the record that
-      person has open.
+      person has open;
+    * `components`: the new components such a card asks for, which it shows
+      (`MishkaAutomationWeb.Builder.NewComponent`).
 
   An Approval or Question step says its card's `title`, `subject`, `body`, `look`, `proof` and
   `risk` itself, in
@@ -331,6 +333,11 @@ defmodule MishkaAutomation.Decisions.Card do
       derives: "validate(optional=[map])",
       doc:
         "The record such a card is about (`MishkaAutomation.Hub.Asked.about/3`), with its editor's address."
+
+    field :components, list(map()),
+      derives: "validate(optional=[list])",
+      doc:
+        "The new components such a card asks for, each as the call gave it (`MishkaAutomation.Builder.NewComponent`), to show the markup and what it draws."
   end
 
   @doc """

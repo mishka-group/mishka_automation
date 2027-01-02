@@ -170,8 +170,9 @@ defmodule MishkaAutomation.Builder.PageComponents do
     |> without_nothing()
   end
 
-  # As the palette places it: a site's own by the site's name, a shared one by "Global".
-  defp call(component, ctx) do
+  @doc "The call that places `component`, as the palette does: a site's own by the site's name, a shared one by \"Global\"."
+  @spec call(map(), map()) :: String.t()
+  def call(component, ctx) do
     PaletteEntry.template(
       %{
         name: component.name,
@@ -191,7 +192,9 @@ defmodule MishkaAutomation.Builder.PageComponents do
     )
   end
 
-  defp site_name(site_id) do
+  @doc "The name of the site `site_id`, which a call names it by."
+  @spec site_name(String.t() | nil) :: String.t() | nil
+  def site_name(site_id) do
     case SiteState.get(site_id) do
       {:ok, %{name: name}} when is_binary(name) -> name
       _gone -> nil

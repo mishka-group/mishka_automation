@@ -139,12 +139,13 @@ defmodule MishkaAutomation.AI.Enricher.CapturedNote do
   defp put(_no_answer, facts, _wanted),
     do: Map.put(facts, :why, gettext("the model gave no answer"))
 
-  # The model that answered and what it cost, as the capture's steps keep them for the note's page.
+  # The model that answered, what it cost and when, as the capture's steps keep them for the note's page.
   defp asked(%{model: model, usage: usage}) do
     %{
       "model" => model,
       "cost" => usage["cost"] && to_string(usage["cost"]),
-      "unpriced" => usage["unpriced_calls"] || 0
+      "unpriced" => usage["unpriced_calls"] || 0,
+      "at" => DateTime.to_iso8601(DateTime.utc_now())
     }
   end
 

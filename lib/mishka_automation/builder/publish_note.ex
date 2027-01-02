@@ -104,7 +104,8 @@ defmodule MishkaAutomation.Builder.PublishNote.Writer do
   end
 
   @doc "The note of what a publish of the workflow `id` changes, by `model_id` or the site's own model for it."
-  @spec write(String.t(), map(), String.t() | nil) :: {:ok, String.t()} | {:error, String.t()}
+  @spec write(String.t(), map(), String.t() | nil) ::
+          {:ok, String.t(), map()} | {:error, String.t()}
   def write(id, actor, model_id \\ nil) do
     with {:ok, workflow} <- Publishing.workflow(id, actor, [:live_version]),
          :ok <- may(workflow, actor),

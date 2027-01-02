@@ -27,8 +27,9 @@ defmodule MishkaAutomationWeb.ChangeNoteWriter do
       }
 
   `write` is called with the person and the id of the model they picked, or nil, after its own arguments,
-  and answers `{:ok, text}` or `{:error, sentence}`. It checks there that the person may have the note, at
-  each press. A field with no writer is the plain text area.
+  and answers `{:ok, text, wrote}`, `wrote` being which model it was (`MishkaAutomation.Spend.AnsweredBy.asked/1`),
+  `{:ok, text}` where that is not known, or `{:error, sentence}`. It checks there that the person may have the
+  note, at each press. A field with no writer is the plain text area.
 
   It only fills the field: nothing is saved. "Put mine back" gives back what the model's text took the place
   of, as long as nobody typed since. The page goes on while the model writes, and a text typed meanwhile
@@ -61,7 +62,7 @@ defmodule MishkaAutomationWeb.ChangeNoteWriter do
 
   alias MishkaAutomation.{ChangeNote, Scope}
   alias MishkaAutomation.Settings.Providers
-  alias MishkaAutomationWeb.{Components, Helpers, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{AnsweredBy, Components, Helpers, Routes, UIAdapter}
   alias MishkaGervaz.Form.Web.Live, as: Form
   alias MishkaGervaz.Messages
   alias Phoenix.LiveView.JS
@@ -82,6 +83,7 @@ defmodule MishkaAutomationWeb.ChangeNoteWriter do
        mine: nil,
        back?: false,
        offer: nil,
+       wrote: nil,
        said: nil,
        row?: false,
        models: nil,
@@ -208,7 +210,11 @@ defmodule MishkaAutomationWeb.ChangeNoteWriter do
     end
   end
 
-  defp known(socket, :write, {:ok, answer}), do: answered(socket, answer)
+  defp known(socket, :write, {:ok, {:ok, text, wrote}}),
+    do: socket |> assign(:wrote, wrote) |> answered({:ok, text})
+
+  defp known(socket, :write, {:ok, answer}),
+    do: socket |> assign(:wrote, nil) |> answered(answer)
 
   defp known(socket, :write, {:exit, _reason}) do
     sentence = gettext("The model gave no answer. Write it yourself, or try again.")
@@ -394,6 +400,15 @@ defmodule MishkaAutomationWeb.ChangeNoteWriter do
           <Components.glyph name="undo" size={13} /> {gettext("Put mine back")}
         </button>
       </div>
+      <AnsweredBy.line
+        :if={@wrote && (@offer || match?({:ok, _sentence}, @said))}
+        id={@id <> "-by"}
+        by={@wrote.by}
+        at={@wrote.at}
+        cost={@wrote.cost}
+        site_id={@writer.site_id}
+        testid="change-note-by"
+      />
       <div id={@id <> "-offer"} role="status">
         <div
           :if={@offer}
