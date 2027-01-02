@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Resources.Actions.TrimSignals do
   The `:trim` action of `MishkaAutomation.Signal` (`MishkaAutomation.Resources.Fragments.SignalTrim`):
   for the action's site, deletes every signal older than the site's `signal_days`
   (`MishkaAutomation.Triggers.Defaults`), in one statement and one count before it, and the counts
-  of its triggers' minutes as old (`MishkaAutomation.StartCount`) and what came to its workflows' doors
+  of its triggers' minutes and its doors' days as old (`MishkaAutomation.StartCount`, `MishkaAutomation.GuardCount`) and what came to its workflows' doors
   (`MishkaAutomation.Arrival`) in one more each. What waits there for a person stays 30 days more, the
   longest its card may wait.
 
@@ -38,6 +38,16 @@ defmodule MishkaAutomation.Resources.Actions.TrimSignals do
     %Ash.BulkResult{status: :success} =
       MishkaAutomation.StartCount
       |> Ash.Query.filter(minute < ^before)
+      |> Ash.bulk_destroy(:trimmed, %{},
+        tenant: site_id,
+        authorize?: false,
+        strategy: [:atomic, :stream],
+        return_errors?: true
+      )
+
+    %Ash.BulkResult{status: :success} =
+      MishkaAutomation.GuardCount
+      |> Ash.Query.filter(day < ^DateTime.to_date(before))
       |> Ash.bulk_destroy(:trimmed, %{},
         tenant: site_id,
         authorize?: false,

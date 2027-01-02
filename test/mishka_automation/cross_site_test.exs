@@ -120,6 +120,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     MishkaAutomation.RefusedStreak,
     MishkaAutomation.AnswerChange,
     MishkaAutomation.StartCount,
+    MishkaAutomation.GuardCount,
     MishkaAutomation.GatheredEvent,
     MishkaAutomation.Arrival,
     MishkaAutomation.HubClaim,
@@ -348,6 +349,23 @@ defmodule MishkaAutomation.CrossSiteTest do
       )
 
     {:ok, _renewed} = Scope.update(webhook, :new_secret, admin)
+
+    {:ok, _known} =
+      Scope.create(
+        MishkaAutomation.GuardWriter,
+        :add,
+        %{trigger_id: webhook.id, name: "ada"},
+        admin,
+        site.id
+      )
+
+    Ash.create!(
+      MishkaAutomation.GuardCount,
+      %{door: webhook.id, name: "all", day: MishkaAutomation.SiteClock.today(site.id), count: 1},
+      action: :add,
+      tenant: site.id,
+      context: @engine
+    )
 
     {:ok, _draft} =
       MishkaAutomation.save_draft_as(
@@ -1717,6 +1735,25 @@ defmodule MishkaAutomation.CrossSiteTest do
            home.site.id
          )
        end},
+      {MishkaAutomation.GuardWriter, [:add, :master_add],
+       "knows a writer at a door of another site",
+       fn actor, home, there ->
+         attrs = %{trigger_id: hook(there).id, name: "grace"}
+         Scope.create(MishkaAutomation.GuardWriter, :add, attrs, actor, home.site.id)
+       end},
+      {MishkaAutomation.GuardWriter, [:add, :master_add], "knows a person of another site",
+       fn actor, home, there ->
+         door = %{
+           workflow_id: home.workflow.id,
+           type: "event",
+           settings: %{"event" => "blog:comment:after_create"}
+         }
+
+         with {:ok, %{id: id}} <- Scope.create(Trigger, :add, door, actor, home.site.id) do
+           attrs = %{trigger_id: id, user_id: there.newcomer.id}
+           Scope.create(MishkaAutomation.GuardWriter, :add, attrs, actor, home.site.id)
+         end
+       end},
       {SavedTemplate, [:save_from_workflow, :master_save_from_workflow],
        "saves a workflow of another site as a template",
        fn actor, home, there ->
@@ -2414,6 +2451,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.RefusedStreak, :refused},
     {MishkaAutomation.AnswerChange, :began},
     {MishkaAutomation.StartCount, :add},
+    {MishkaAutomation.GuardCount, :add},
+    {Run, :guard_over},
     {MishkaAutomation.Arrival, :count},
     {MishkaAutomation.Arrival, :take},
     {MishkaAutomation.StartCount, :told},
@@ -2447,6 +2486,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.AssistantMessage, :answer},
     {MishkaAutomation.AssistantMessage, :landed},
     {MishkaAutomation.AssistantMessage, :stands},
+    {MishkaAutomation.AssistantMessage, :draft_back},
     {Workflow, :create_ask},
     {MishkaAutomation.SkillVersion, :write},
     # What a call in flight may still cost is held by the budget gate alone.
@@ -2551,6 +2591,14 @@ defmodule MishkaAutomation.CrossSiteTest do
   defp project_memory(world) do
     KnowledgeMemory
     |> Ash.Query.filter(project_id == ^world.project.id)
+    |> Ash.read_one!(tenant: world.site.id, authorize?: false)
+  end
+
+  defp hook(world) do
+    Trigger
+    |> Ash.Query.filter(type == "webhook")
+    |> Ash.Query.sort(id: :asc)
+    |> Ash.Query.limit(1)
     |> Ash.read_one!(tenant: world.site.id, authorize?: false)
   end
 

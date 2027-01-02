@@ -278,6 +278,9 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
       drain()
       settled(view)
       assert text(view, "bot-item-answer") =~ "Fourteen days."
+      model = text(view, "bot-item-by-model")
+      assert model != ""
+      assert text(view, "bot-item-by-time") =~ ~r/\d\d:\d\d/
 
       assert has_element?(
                view,
@@ -289,6 +292,7 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
 
       wakes = open(ctx.conn, Routes.bot_path(bot.id, "wakes"))
       assert text(wakes, "bot-wake") =~ "How long does a refund take?"
+      assert text(wakes, "bot-wake-model") == model
       assert has_element?(wakes, "[data-testid=bot-item-run][href='#{Routes.run_path(run_id)}']")
       assert text(wakes, "bot-number-wakes") =~ "1"
 

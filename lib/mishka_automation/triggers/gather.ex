@@ -68,7 +68,7 @@ defmodule MishkaAutomation.Triggers.Gather do
 
   alias MishkaAutomation.Engine.{Branches, Origin}
   alias MishkaAutomation.{GatheredEvent, Topics, Trigger}
-  alias MishkaAutomation.Guard.Words
+  alias MishkaAutomation.Guard.{Limits, Words}
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Triggers.{Defaults, TurnedAway, Waiting}
   alias MishkaCmsCore.Localized
@@ -141,9 +141,14 @@ defmodule MishkaAutomation.Triggers.Gather do
 
   @doc """
   One event or call of `trigger`: `given` holds its `:event_id`, `:payload`, `:depth` and
-  `:origin`. Answers `:gathered`, `:repeated`, or `{:turned_away | :skipped, sentence}`.
+  `:origin`. Answers `:gathered`, `:repeated`, `{:turned_away | :skipped, sentence}`, or `{:limited, sentence, seconds}` for a
+  message from outside over a limit of its door (`MishkaAutomation.Guard.Limits`).
   """
-  @spec hear(Trigger.t(), map()) :: :gathered | :repeated | {:turned_away | :skipped, String.t()}
+  @spec hear(Trigger.t(), map()) ::
+          :gathered
+          | :repeated
+          | {:turned_away | :skipped, String.t()}
+          | {:limited, String.t(), pos_integer()}
   def hear(trigger, given) do
     origin = Origin.from(given[:origin])
 
@@ -151,11 +156,18 @@ defmodule MishkaAutomation.Triggers.Gather do
     with :ok <- Fire.live(trigger, %{state: :active}),
          :ok <- Origin.not_own(trigger, trigger.workflow_id, origin),
          :ok <- Origin.not_too_deep(trigger, trigger.workflow_id, origin),
-         :ok <- room(trigger) do
+         :ok <- room(trigger),
+         :ok <- Limits.asked(trigger, Map.put(given, :waits, false)) do
       trigger |> put(given) |> heard(trigger, given)
     else
-      {:skipped, note} -> unstarted(trigger, :skipped, note, given)
-      {:turned_away, _note} = turned_away -> turned_away
+      {:skipped, note} ->
+        unstarted(trigger, :skipped, note, given)
+
+      {:turned_away, _note} = turned_away ->
+        turned_away
+
+      {:limited, note, _seconds} = limited ->
+        with {:skipped, _} <- unstarted(trigger, :skipped, note, given), do: limited
     end
   end
 

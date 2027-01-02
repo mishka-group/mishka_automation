@@ -27,7 +27,7 @@ defmodule MishkaAutomationWeb.MeanwhileTest do
   alias MishkaAutomation.Settings.{JobsForm, OpenLimitsForm, ProviderLimitsForm, Providers}
   alias MishkaAutomation.Test.{AI, Evals, Knowledge, KnowledgeEval, Spend}
   alias MishkaAutomation.Test.StandInRunner
-  alias MishkaAutomation.Triggers.{DefaultsForm, TriggerForm}
+  alias MishkaAutomation.Triggers.{DayLimitsForm, DefaultsForm, TriggerForm}
   alias MishkaAutomation.Trust.BudgetForm
   alias MishkaAutomationWeb.Coding.MachineTabs
   alias MishkaAutomationWeb.Trust.Budgets
@@ -206,7 +206,14 @@ defmodule MishkaAutomationWeb.MeanwhileTest do
 
       asked = %{suite: suite, actor: ctx.admin}
 
+      webhook =
+        MishkaAutomation.add_trigger!(
+          %{workflow_id: workflow.id, type: "webhook", settings: %{"verify" => "address"}},
+          ctx.opts
+        )
+
       forms = [
+        {DayLimitsForm, DayLimitsForm.defaults(webhook), %{door_day: "7"}, %{door_day: "9"}},
         {TriggerForm, TriggerForm.defaults(workflow.id, trigger, ctx.site.id),
          %{how_often: "cron", cron: "0 3 * * *"}, %{how_often: "cron", cron: "0 4 * * *"}},
         {WorkflowCaseForm,

@@ -328,6 +328,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
     |> Ash.Query.limit(1)
     |> Ash.Query.select([:id])
     |> Ash.Query.calculate(:workflow_id, :uuid, expr(run.workflow_id))
+    |> Ash.Query.calculate(:trigger_id, :uuid, expr(run.trigger_id))
     |> Ash.read_one!(tenant: task.site_id, authorize?: false)
   end
 

@@ -653,8 +653,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
   @doc """
   Who wrote a captured note's summary and tags, with the model and, for who reads usage, what the
-  question cost: "Summary and tags by claude-haiku, $0.0002", or "no price" where none is known. A
-  note edited since says so.
+  question cost: "Summary and tags by claude-haiku, $0.0002, Oct 2 at 07:15", or "no price" where none is
+  known. A note edited since says so.
   """
   @spec written(map(), map()) :: String.t()
   def written(written, %{version_number: number}) when is_integer(number) and number > 1,
@@ -674,13 +674,16 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         [:tags] -> gettext("Tags by {$model}", model: model)
       end
 
-    case written do
-      %{model: model, cost: cost, unpriced: unpriced} when is_binary(model) ->
-        by <> ", " <> CostWords.cost(Decimal.new(cost || "0"), unpriced, 4)
+    cost =
+      case written do
+        %{model: model, cost: cost, unpriced: unpriced} when is_binary(model) ->
+          CostWords.cost(Decimal.new(cost || "0"), unpriced, 4)
 
-      _not_kept ->
-        by
-    end
+        _not_kept ->
+          nil
+      end
+
+    [by, cost, written[:at] && RunWords.clock(written.at)] |> Enum.filter(& &1) |> Enum.join(", ")
   end
 
   @doc "The id of a note's pieces table, which the page reads again when a piece moves."

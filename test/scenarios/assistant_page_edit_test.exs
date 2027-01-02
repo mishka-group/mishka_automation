@@ -253,7 +253,7 @@ defmodule MishkaAutomation.Scenarios.AssistantPageEditTest do
     assert told =~ link
 
     assert Assistant.tools("page") ==
-             ~w(builder:document:read builder:document:apply media.find components.find)
+             ~w(builder:document:read builder:document:apply media.find components.find page.details pages.find components.add)
 
     refute told =~ "workflows-apply"
   end

@@ -33,9 +33,12 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   each by its words. An answer whose run looked for a picture and placed none says so in `no_picture`, and
   the talk leads to the library.
 
-  One read for every run that ends, by the partial index on `run_id`; for an answer, one read of
-  the run, the Audit's own, and one update, for a failed one a read of its step, and in the page editor
-  one of the run's calls and one of the pictures it names.
+  Which model wrote it, when it ended and what that took stay with it (`answered_by` and `ended_at`,
+  `MishkaAutomation.Spend.AnsweredBy`), for the small line under the answer (#434).
+
+  One read for every run that ends, by the partial index on `run_id`; for an answer, one read each of
+  the run, its turns and the names of its models, the Audit's own, and one update, for a failed one a
+  read of its step, and in the page editor one of the pictures it names.
 
   ## Telemetry
 
@@ -49,9 +52,10 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.{AgentTurn, AssistantMessage, People, Run, StepRun}
-  alias MishkaAutomation.Builder.{Pictures, Subject}
+  alias MishkaAutomation.{AssistantMessage, People, Run, StepRun}
+  alias MishkaAutomation.Builder.{Door, OtherDocument, Pictures, Subject}
   alias MishkaAutomation.Decisions.Refused
+  alias MishkaAutomation.Spend.AnsweredBy
   alias MishkaCmsCore.Runtime.Media.Derivatives
 
   @answered [:mishka_cms, :automation_assistant, :answered]
@@ -91,7 +95,7 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   def run(%{arguments: %{signal: %{run_id: run_id}}, tenant: site_id}, _opts, _context)
       when is_binary(run_id) and is_binary(site_id) do
     case AssistantMessage.of_run(run_id, site_id) do
-      %{state: :working} = message -> message |> settle() |> kept()
+      %{state: :working} = message -> message |> settle() |> closed(message) |> kept()
       _none -> :ok
     end
   end
@@ -104,6 +108,14 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   @spec settle(AssistantMessage.t()) :: AssistantMessage.t() | {:error, term()}
   def settle(message), do: message |> read() |> ended(message)
 
+  # What it opened beside the page is of no more use. It is named by the ask, which an ended answer lost.
+  defp closed(%AssistantMessage{state: state} = ended, was) when state != :working do
+    if Door.there?(), do: OtherDocument.closed(was)
+    ended
+  end
+
+  defp closed(going, _was), do: going
+
   defp kept({:error, error}), do: {:error, error}
   defp kept(_message), do: :ok
 
@@ -113,21 +125,28 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
         action: :engine_read,
         tenant: message.site_id,
         authorize?: false,
-        load: [:cost]
+        load: [:cost, :model_calls, :unpriced_calls]
       )
 
   # A run that only parked (its provider asked to slow down) goes on.
   defp ended(%{state: state} = run, message) when state in @ended do
     to_do = to_do(message)
+    turns = AnsweredBy.turns(run, @step)
+    calls = Enum.flat_map(turns, & &1.calls)
 
     message
     |> Ash.Changeset.for_update(
       :finish,
       run
-      |> how(message)
+      |> how(message, calls)
       |> led_on(run, message, to_do)
-      |> with_pictures(run, message)
-      |> Map.merge(%{cost: run.cost, to_do: to_do}),
+      |> with_pictures(message, calls)
+      |> Map.merge(%{
+        cost: run.cost,
+        to_do: to_do,
+        answered_by: AnsweredBy.of(run, turns, @step),
+        ended_at: run.finished_at || DateTime.utc_now()
+      }),
       tenant: message.site_id,
       authorize?: false
     )
@@ -141,9 +160,9 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   @shown 4
 
   # No id of a picture is left in the words, and a question shows the pictures it names.
-  defp with_pictures(ended, run, message) do
+  defp with_pictures(ended, message, calls) do
     case Pictures.tool() in Subject.of(message.document_kind).finding() do
-      true -> ended |> shown(message) |> looked(run, message)
+      true -> ended |> shown(message) |> looked(message, calls)
       false -> ended
     end
   end
@@ -180,11 +199,10 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
     end
   end
 
-  defp looked(%{pictures: [_one | _more]} = ended, _run, _message), do: ended
+  defp looked(%{pictures: [_one | _more]} = ended, _message, _calls), do: ended
 
   # A change that left a picture out which was there to take did not want one.
-  defp looked(ended, run, %{changed: changed}) do
-    calls = calls(run)
+  defp looked(ended, %{changed: changed}, calls) do
     looks = Enum.filter(calls, &(&1["tool"] == Pictures.tool() and &1["state"] == "ran"))
 
     none? =
@@ -231,20 +249,20 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
 
   defp told({:error, error}, _run, _message), do: {:error, error}
 
-  defp how(%{state: :cancelled} = run, _message),
+  defp how(%{state: :cancelled} = run, _message, _calls),
     do: %{state: :stopped, note: run.error || said(gettext_noop("A person stopped it."))}
 
-  defp how(run, message), do: run.data |> step() |> how(run, message)
+  defp how(run, message, calls), do: run.data |> step() |> how(run, message, calls)
 
   defp step(%{"steps" => %{@step => %{} = step}}), do: step
   defp step(_data), do: %{}
 
-  defp how(%{"outcome" => "ok", "output" => %{"text" => text}}, run, message)
+  defp how(%{"outcome" => "ok", "output" => %{"text" => text}}, run, message, calls)
        when is_binary(text),
-       do: run |> answered(message, text) |> Map.put(:text, named(text, message))
+       do: run |> answered(message, text, calls) |> Map.put(:text, named(text, message))
 
   # A person said no to a part of it, or nobody answered: what else it did stays.
-  defp how(%{"outcome" => "stopped", "output" => %{"text" => text}}, run, message) do
+  defp how(%{"outcome" => "stopped", "output" => %{"text" => text}}, run, message, _calls) do
     note = Refused.why_not(run.id, run.site_id)
     answer = %{text: text && named(text, message), note: note, tried: []}
 
@@ -254,14 +272,24 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
     end
   end
 
-  defp how(%{"outcome" => "capped", "output" => %{"capped" => cap} = output}, _run, message),
-    do: %{state: :stopped, text: output["text"], note: capped(cap), tried: tried(true, message)}
+  defp how(
+         %{"outcome" => "capped", "output" => %{"capped" => cap} = output},
+         _run,
+         message,
+         _calls
+       ),
+       do: %{
+         state: :stopped,
+         text: output["text"],
+         note: capped(cap),
+         tried: tried(true, message)
+       }
 
-  defp how(%{"outcome" => _short, "output" => %{"why" => why}}, _run, _message)
+  defp how(%{"outcome" => _short, "output" => %{"why" => why}}, _run, _message, _calls)
        when is_binary(why),
        do: %{state: :failed, note: why}
 
-  defp how(_none, run, _message),
+  defp how(_none, run, _message, _calls),
     do: %{state: :failed, note: failed(run) || said(gettext_noop("The model gave no answer."))}
 
   # A model that names a person by the id a step's settings hold them by, whole or as its first part.
@@ -301,41 +329,29 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   # ends with a question back, or the model looked for steps to build it from and the draft had none
   # the question could be about.
   # A try of the draft was asked for and told; a fix it proposes is a question back.
-  defp answered(_run, %{trial: %{}} = message, text) do
+  defp answered(_run, %{trial: %{}} = message, text, _calls) do
     case {message.changed, ends_asking?(text)} do
       {[], true} -> %{state: :asks}
       _told -> %{state: :done}
     end
   end
 
-  defp answered(%{input: %{"text" => asked}} = run, %{changed: []} = message, text) do
+  defp answered(%{input: %{"text" => asked}}, %{changed: []} = message, text, calls) do
     subject = Subject.of(message.document_kind)
 
     cond do
       ends_asking?(Pictures.unlisted(text)) -> %{state: :asks}
       message.tried != [] -> %{state: :stopped, next: said(@again)}
       not asks?(asked) -> %{state: :asks}
-      not built?(run, subject) -> %{state: :done}
+      not built?(calls, subject) -> %{state: :done}
       subject.anything?(message) -> %{state: :done, next: says(message, :answered)}
       true -> %{state: :asks}
     end
   end
 
-  defp answered(_run, _changed, _text), do: %{state: :done}
+  defp answered(_run, _changed, _text, _calls), do: %{state: :done}
 
-  # Read for a question that changed nothing only.
-  defp built?(run, subject), do: run |> calls() |> Enum.any?(&(&1["tool"] in subject.building()))
-
-  defp calls(run) do
-    AgentTurn
-    |> Ash.Query.for_read(:of_step, %{run_id: run.id, step_id: @step},
-      tenant: run.site_id,
-      authorize?: false
-    )
-    |> Ash.Query.select([:calls])
-    |> Ash.read!()
-    |> Enum.flat_map(& &1.calls)
-  end
+  defp built?(calls, subject), do: Enum.any?(calls, &(&1["tool"] in subject.building()))
 
   defp asks?(text), do: is_binary(text) and String.match?(text, ~r/[?؟？]/u)
 

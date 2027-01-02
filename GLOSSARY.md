@@ -633,7 +633,7 @@ _Avoid_: high priority, important, emergency
 
 **Arrival**:
 One thing somebody outside sent to a door of a workflow, such as an issue on GitHub, as the day's limits count it: the
-door, the place, the writer's name there, the number and the day, and no word of it (`MishkaAutomation.Arrivals`). It is
+door, the place, the writer as a hash, the number and the day, and no word of it (`MishkaAutomation.Arrivals`). It is
 checked, held over a limit for a person's one answer, let go, or left alone.
 _Avoid_: request, submission, ticket
 
@@ -828,8 +828,20 @@ rule or a level can only add to it.
 _Avoid_: outside level, block
 
 **Known writer**:
-A writer somebody of the site said they know. It raises their limits and leaves the mark.
+A writer somebody of the site said they know, at one door that proves who writes: a person who signs in, or a name in the calls of
+a signed webhook (`MishkaAutomation.GuardWriter`). It raises their limits and leaves the mark.
 _Avoid_: trusted user, allow list
+
+**Day's limit**:
+How much words from outside may start at one door in a day of the site (`MishkaAutomation.Guard.Limits`, ADR 0110): a number for
+each writer, one for the door, its money, and what a message itself may be. Over the writer's nothing starts; over
+the door's the run waits.
+_Avoid_: rate limit (that is a trigger's "a minute"), quota, throttle
+
+**Held start**:
+A run that was made and has not begun, as its door is over a day's limit or a check held it (`held_for: :guard`). The door's card of
+the day answers for all of them, and the next day they begin by themselves.
+_Avoid_: blocked run, quarantined message
 
 **Vouch**:
 A person's "I read it, go on" on a card: the words read so far lower nothing more in that one run.

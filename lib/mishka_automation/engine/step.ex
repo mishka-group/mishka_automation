@@ -336,6 +336,7 @@ defmodule MishkaAutomation.Engine.Step do
               :actor_id,
               :step_run_id,
               :started_by_kind,
+              :trigger_id,
               :level,
               :visitor,
               :looked,
@@ -355,6 +356,7 @@ defmodule MishkaAutomation.Engine.Step do
   defp context_key("actor_id"), do: :actor_id
   defp context_key("step_run_id"), do: :step_run_id
   defp context_key("started_by_kind"), do: :started_by_kind
+  defp context_key("trigger_id"), do: :trigger_id
   defp context_key("level"), do: :level
   defp context_key("visitor"), do: :visitor
   defp context_key("looked"), do: :looked

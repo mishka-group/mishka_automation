@@ -59,10 +59,12 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.AgentActions,
     MishkaAutomation.Hooks.KnowledgePrechecks,
     MishkaAutomation.Hooks.ThemePrechecks,
+    MishkaAutomation.Hooks.ComponentPrechecks,
     MishkaAutomation.Hooks.ThemeCards,
     MishkaAutomation.Hooks.KnowledgeLessons,
     MishkaAutomation.Hooks.EvalCandidates,
     MishkaAutomation.Hooks.FindingAnswered,
+    MishkaAutomation.Hooks.HeldAnswered,
     MishkaAutomation.Hooks.PackCheckAnswered,
     MishkaAutomation.Hooks.ModelAnswered,
     MishkaAutomation.Hooks.HubDefaultRules
@@ -335,6 +337,7 @@ defmodule MishkaAutomation.Application do
         MishkaAutomation.Knowledge.RunReaders,
         MishkaAutomation.Triggers.DeepStops,
         MishkaAutomation.Triggers.TurnedAway,
+        MishkaAutomation.Guard.Counts,
         MishkaAutomation.Channels.Practice.World,
         {AshAuthentication.Oauth2Server.Supervisor,
          otp_app: :mishka_automation, list_tenants: &MishkaAutomation.Hub.OAuth.site_ids/0}
