@@ -1059,7 +1059,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   defp open_ask(socket, workflow, %{ask?: true}) do
     socket
     |> update(:form_round, &(&1 + 1))
-    |> assign(:ask, Parts.ask_defaults(workflow))
+    |> assign(:ask, Parts.ask_defaults(workflow, socket.assigns.current_user))
     |> Windows.open(Parts.ask_window_id())
   end
 

@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Hub.McpUsers do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.SitePick
   alias MishkaAutomationWeb.Hub.McpTabs
+  alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.Settings.ConnectionCells
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Localized
@@ -58,13 +59,25 @@ defmodule MishkaAutomationWeb.Hub.McpUsers do
     %{viewer: master, shown: shown, of_site: site_id} = socket.assigns
 
     MishkaGervaz.Messages.assign_async(socket, :users, fn ->
-      {:ok, %{users: McpPage.users_everywhere(view, master, shown, site_id)}}
+      found = McpPage.users_everywhere(view, master, shown, site_id)
+      {:ok, %{users: %{found | users: named(found.users, master)}}}
     end)
   end
 
-  defp read_users(%{assigns: %{record: view}} = socket) do
+  defp read_users(%{assigns: %{record: view, viewer: viewer}} = socket) do
     MishkaGervaz.Messages.assign_async(socket, :users, fn ->
-      {:ok, %{users: %{users: McpPage.users(view), more?: false}}}
+      {:ok, %{users: %{users: view |> McpPage.users() |> named(viewer), more?: false}}}
+    end)
+  end
+
+  # Each person by name, as in the pickers, and their address as the MCP's own people list writes
+  # it: this page is of who manages the MCP's people.
+  defp named(rows, viewer) do
+    names = rows |> Enum.map(& &1.user) |> Pickers.names_for(viewer)
+
+    Enum.map(rows, fn row ->
+      address = People.shown_address(row.user, viewer)
+      Map.merge(row, %{name: names[row.user.id], address: address})
     end)
   end
 
@@ -123,10 +136,13 @@ defmodule MishkaAutomationWeb.Hub.McpUsers do
       >
         <span class="min-w-0 max-[640px]:col-span-2">
           <span class="block truncate text-[13px] font-bold text-[#17161a]">
-            {People.shown(row.user, @viewer)}
+            {row.name}
           </span>
-          <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
-            {People.shown_address(row.user, @viewer)}
+          <span
+            :if={row.address}
+            class="block truncate text-[11.5px] font-medium text-[#6f6d68]"
+          >
+            {row.address}
           </span>
           <Components.site_label
             :if={@every_site?}
